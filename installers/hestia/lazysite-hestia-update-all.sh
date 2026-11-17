@@ -617,12 +617,20 @@ group_findings() {
         # "phase site" -> "site": the site is the LAST word of the label.
         my $site = ( split / /, $label )[-1] // $label;
         $msg =~ s/\A\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] //;
+        # SM1478: THE ORDER OF A LISTED SET IS NOT PART OF THE MESSAGE. A run of
+        # ".ext, .ext" names is sorted, so ".pdf, .txt served" and ".txt, .pdf
+        # served" are one message.
+        $msg =~ s{(\.[A-Za-z0-9]+(?:, \.[A-Za-z0-9]+)+)}{ join ', ', sort split /, /, $1 }ge;
         next if $seen{"$site\t$msg"}++;
         my @v;
-        ( my $key = $msg ) =~ s{(^|[\s"(=\[])(/[^\s'",;()\[\]]*[^\s'",;()\[\].:])|'([^'\s]*/[^'\s]*|[^'\s/]+\.[A-Za-z0-9]{1,8})'}{
+        ( my $pkey = $msg ) =~ s{(^|[\s"(=\[])(/[^\s'",;()\[\]]*[^\s'",;()\[\].:])|'([^'\s]*/[^'\s]*|[^'\s/]+\.[A-Za-z0-9]{1,8})'}{
             defined $2 ? do { push @v, $2; "$1<path>" } : do { push @v, $3; "'<path>'" } }ge;
-        push @{ $group{$key} }, [ $site, $msg, \@v ];
-        $msgs{$key}{$msg} = 1;
+        # SM1478: AND A NUMBER IN A COUNT CLAUSE IS NOT EITHER: "64 ok, 4
+        # warning(s), 0 failure(s)", "3 public page(s)", "2 directories". The
+        # numbers are kept per site and shown under the one message.
+        my @c;
+        ( my $key = $pkey ) =~ s{\b(\d+)(?= (?:ok\b|(?:[\w:.-]+ ){0,2}[\w:.-]*\(s\)|director(?:y|ies)\b|warnings?\b|failures?\b))}{ push @c, $1; 'N' }ge;
+        push @{ $group{$key} }, [ $site, $msg, \@v, \@c, $pkey ];
         $sites{$key}{$site} = 1;
     }
     # The longest common directory of a set of paths ("" when none).
@@ -638,12 +646,24 @@ group_findings() {
         my @rows  = sort { $a->[0] cmp $b->[0] || $a->[1] cmp $b->[1] } @{ $group{$key} };
         my @names = sort keys %{ $sites{$key} };
         my $n     = scalar @names;
-        my @m     = keys %{ $msgs{$key} };
-        if ( @m == 1 ) {
-            printf "  [%d] %s\n      sites: %s\n", $n, $m[0], join( ', ', @names );
+        my %ptuple = map { join( "\0", @{ $_->[2] } ) => 1 } @rows;
+        my %ctuple = map { join( "\0", @{ $_->[3] } ) => 1 } @rows;
+        if ( keys(%ptuple) == 1 ) {
+            if ( keys(%ctuple) == 1 ) {
+                printf "  [%d] %s\n      sites: %s\n", $n, $rows[0][1], join( ', ', @names );
+                next;
+            }
+            # The same message with different numbers: one line, the numbers by site.
+            my ( %by, @by );
+            for my $r (@rows) {
+                my $t = join '/', @{ $r->[3] };
+                push @by, "$r->[0] $t" unless $by{ $r->[0] }{$t}++;
+            }
+            printf "  [%d] %s\n      sites: %s\n      the numbers (N, in order), by site: %s\n",
+                $n, $key, join( ', ', @names ), join( '; ', @by );
             next;
         }
-        printf "  [%d] %s\n", $n, $key;
+        printf "  [%d] %s\n", $n, ( keys(%ctuple) == 1 ? $rows[0][4] : $key );
         printf "      %d instance(s); the paths named are under:\n", scalar @rows;
         for my $s (@names) {
             my @mine = grep { $_->[0] eq $s } @rows;
@@ -818,21 +838,56 @@ split_findings() {
         push @d, $1 while $msg =~ /Can't opendir\((.*?)\): Permission denied/g;
         return @d;
     };
-    my ( %cause, @keep );
+    # SM1478: A SITE'S OWN CONTENT WARNINGS ARE NOT THE UPGRADE'S RESULT. The
+    # check's findings about a site's pages, accounts and settings - the same
+    # kind whether or not this rollout changed them - fold into ONE line naming
+    # the sites (lazysite check --domain D shows each). WHAT STAYS LISTED is
+    # declared, not guessed: UPGRADE_RE is what an upgrade finds (a refused or
+    # unreadable path, a probe result, a root that did not answer, a content
+    # history that failed, a failure) and always stays; CONTENT_RE is the known
+    # content warnings. A check line in neither is UNKNOWN and stays listed: a
+    # new kind of finding is never hidden by this. The full list keeps every line.
+    my $UPGRADE_RE = qr/Permission denied|could not (?:read|move|run|write)|not writable|\brefus|\bNOT CONFIRMED|\bEXPOSED|SERVED ANONYMOUSLY|still being served|probe could not run|ACL PROBE|did not answer|ROUTING CHECK SKIPPED|content history|commit(?:s|ted)? (?:failed|did not)|\bFAIL(?:URE|ED)?\b|\[ *fail *\]|\bERROR\b|\[ *error *\]/i;
+    my $CONTENT_RE = qr/have no description|have no title|share a title|account called|trusted_proxies|is not declared|names no domain|\| html|shadows? |names no icons/;
+    my ( %content_site, @unfolded );
+    for my $r (@reported) {
+        if ( $r->[0] =~ /\Acheck / && $r->[1] !~ $UPGRADE_RE && $r->[1] =~ $CONTENT_RE ) {
+            $content_site{ ( split / /, $r->[0] )[-1] } = 1;
+            next;
+        }
+        push @unfolded, $r;
+    }
+    @reported = @unfolded;
+    # The check that named a directory, in its own words, for the line below.
+    my $what_of = sub {
+        my ($msg) = @_;
+        return '' unless $msg =~ /\A(?:\[ *\w+ *\] )?(?:the )?(.+?):? could not (?:read|move)\b/ && length $1 < 60;
+        my $w = $1;
+        return $w eq uc $w ? lc $w : $w;
+    };
+    my ( %cause, %by, @keep );
     for my $r (@reported) {
         my @d = $dirs_named->( $r->[1] );
-        if (@d) { $cause{ ( split / /, $r->[0] )[-1] }{$_} = 1 for @d; next }
+        my $w = $what_of->( $r->[1] );
+        my $s = ( split / /, $r->[0] )[-1];
+        if (@d) {
+            for my $d (@d) { $cause{$s}{$d} = 1; $by{$s}{$d}{$w} = 1 if length $w }
+            next;
+        }
         push @keep, $r;
     }
     my @rest;
     for my $r (@keep) {
         my $site = ( split / /, $r->[0] )[-1];
+        my $w    = $what_of->( $r->[1] );
         if ( $r->[1] =~ /Permission denied/ ) {
             my @p = $r->[1] =~ m{(?:^|[\s"(=\[:'])(/[^\s'",;()\[\]]*[^\s'",;()\[\].:])}g;
             if (@p) {
                 for my $p (@p) {
-                    next if grep { $p eq $_ || index( $p, "$_/" ) == 0 } keys %{ $cause{$site} || {} };
-                    $cause{$site}{ -d $p ? $p : dirname($p) } = 1;
+                    my ($cover) = grep { $p eq $_ || index( $p, "$_/" ) == 0 } sort keys %{ $cause{$site} || {} };
+                    my $d = defined $cover ? $cover : -d $p ? $p : dirname($p);
+                    $cause{$site}{$d} = 1;
+                    $by{$site}{$d}{$w} = 1 if length $w;
                 }
                 next;
             }
@@ -840,17 +895,23 @@ split_findings() {
         push @rest, $r;
     }
     for my $site ( sort keys %cause ) {
-        my @dirs = sort keys %{ $cause{$site} };
-        @dirs = grep { my $d = $_; !grep { $_ ne $d && index( $d, "$_/" ) == 0 } @dirs } @dirs;
+        my @all_dirs = sort keys %{ $cause{$site} };
+        my @dirs = grep { my $d = $_; !grep { $_ ne $d && index( $d, "$_/" ) == 0 } @all_dirs } @all_dirs;
         for my $d (@dirs) {
             my @st    = stat $d;
             my $owner = @st ? ( ( getpwuid $st[4] )[0] // "uid $st[4]" ) : undef;
+            my %w;
+            for my $x (@all_dirs) {
+                next unless $x eq $d || index( $x, "$d/" ) == 0;
+                $w{$_} = 1 for keys %{ $by{$site}{$x} || {} };
+            }
             push @rest,
                 [ $site,
                     $d
                         . ( defined $owner ? " is owned by $owner and" : '' )
                         . ' the upgrade could not read or move under it (Permission denied) - run the upgrade again as root or as '
-                        . ( defined $owner ? $owner : 'the user that owns it' ) ];
+                        . ( defined $owner ? $owner : 'the user that owns it' )
+                        . ( %w ? '; checks that could not look: ' . join( ', ', sort keys %w ) : '' ) ];
         }
     }
     open my $o, '>', "$work/reported.tsv" or die $!;
@@ -861,6 +922,9 @@ split_findings() {
     close $al;
     open my $s, '>', "$work/stats" or die $!;
     printf {$s} "%d %d %d\n", $standing // 0, scalar keys %standing_site, scalar keys %norecord;
+    open my $cs, '>', "$work/content" or die $!;
+    print {$cs} "$_\n" for sort keys %content_site;
+    close $cs;
     close $s;
 PERL
 )
@@ -922,6 +986,16 @@ report_findings() {
         printf '  %d standing check warning%s on %d site%s - unchanged since the last rollout; full list: %s%s\n' \
             "$n_standing" "$( [ "$n_standing" = 1 ] || echo s )" "$n_sites" "$( [ "$n_sites" = 1 ] || echo s )" "$FINDINGS_FULL" \
             "$( [ "$n_norec" -gt 0 ] && printf ' (%d site%s with no earlier rollout record: counted as standing)' "$n_norec" "$( [ "$n_norec" = 1 ] || echo s )" )"
+    fi
+    # SM1478: the sites whose own content the check has things to say about, as
+    # one line. Not the upgrade's result; the check shows each.
+    if [ -n "$work" ] && [ -s "$work/content" ]; then
+        local content_sites n_content
+        content_sites=$(paste -sd, "$work/content" | sed 's/,/, /g')
+        n_content=$(wc -l < "$work/content")
+        { [ -s "$reported" ] || [ "$n_standing" -gt 0 ]; } || echo
+        printf '  %d site%s %s content warnings - %s check --domain DOMAIN shows each: %s (full list: %s)\n' \
+            "$n_content" "$( [ "$n_content" = 1 ] || echo s )" "$( [ "$n_content" = 1 ] && echo has || echo have )" "$(cli_cmd)" "$content_sites" "$FINDINGS_FULL"
     fi
     [ -z "$work" ] || rm -rf "$work"
     return 0
