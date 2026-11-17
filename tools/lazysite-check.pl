@@ -1545,6 +1545,7 @@ sub run_checks {
     report_content_roots();             # ruling 206
     report_auth_numbers();              # ruling 206
     report_retired_conf_keys();
+    report_bad_url_blocker();           # SM1445 R4
     report_retired_notify_keys();       # SM1412
     report_app_settings();              # SM1155
     report_maintenance();               # SM1118
@@ -3709,6 +3710,35 @@ sub report_retired_conf_keys {
     report( 'WARN',
         'lazysite.conf sets ' . scalar(@found) . ' key(s) the engine no longer reads: ' . join( '; ', @found ),
         'rename manager_upload_blocked_paths to manager_blocked_paths, and delete db_render_raw' );
+    return;
+}
+
+# SM1445 R4: A BUILT-IN PROBE PATH SWITCHED OFF IS NAMED. A site that really serves one of
+# the blocker's built-in paths lists it in `bad_url_builtin_off`, and from then on a probe
+# at that path is never counted: the blocker is weaker by exactly that, and this says so
+# every run, so it is a decision somebody can see. An item that names no built-in (a typo, a
+# path that is not on the list) switches nothing off - the blocker still counts it - and is a
+# FAIL with the remedy: the engine does not guess what was meant (ruling 206). The key is
+# read as the engine reads it, the last line wins. Silent when the key is not set.
+sub report_bad_url_blocker {
+    open my $fh, '<', "$LZ/lazysite.conf" or return;
+    my $v;
+    while ( my $l = <$fh> ) { $v = $1 if $l =~ /^\s*bad_url_builtin_off\s*:\s*(.*?)\s*$/ }
+    close $fh;
+    return unless defined $v && $v =~ /\S/;
+    require Lazysite::BadUrl;
+    my ( undef, @unknown ) = Lazysite::BadUrl::builtin_off($v);
+    my @off = Lazysite::BadUrl::builtin_off_names($v);
+    report( 'FAIL',
+        'lazysite.conf bad_url_builtin_off names no built-in probe path: ' . join( ', ', @unknown )
+            . ' (it switches nothing off; the blocker still counts it)',
+        'use one of the names the Bad-URL auto-blocker settings list: ' . join( ' ', Lazysite::BadUrl::builtin_ids() ) )
+        if @unknown;
+    report( 'WARN',
+        'the bad-URL blocker has built-in probe paths SWITCHED OFF for this site: ' . join( ', ', @off )
+            . ' (a probe at these paths is not counted and blocks nobody)',
+        "intended when the site serves them; to count them again, remove them from bad_url_builtin_off in '$LZ/lazysite.conf' (Extensions, Bad-URL auto-blocker)" )
+        if @off;
     return;
 }
 

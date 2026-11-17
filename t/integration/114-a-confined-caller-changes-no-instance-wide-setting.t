@@ -144,6 +144,8 @@ my %CALL = (
     'git-init'           => [ {} ],
     'bad-url-block'      => [ { ip => '192.0.2.7' } ],
     'bad-url-unblock'    => [ { ip => '192.0.2.7' } ],
+    # SM1445: a pattern is the instance's key (the blocked-address read refuses a confined caller itself: t/integration/734).
+    'bad-url-pattern-add' => [ { pattern => '/probe-scan' } ],
     'rotate-auth-secret' => [ {} ],
     'backup-create'      => [ {} ],
     'backup-restore' => [ {}, 'action=backup-restore&name=lazysite-manual-20260101-000000.tar.gz' ],
@@ -193,6 +195,7 @@ my %MCP = (
     odoo_secret_clear => {},
     save_schedule   => { id => 'probe', handler => 'probe', every => 300 },
     delete_schedule => { id => 'probe' },
+    add_bad_url_pattern => { pattern => '/probe-scan' },
 );
 my %twin = Lazysite::ControlApi::Actions::mcp_twins();
 is_deeply( [ sort keys %MCP ], [ sort map { $twin{$_} } grep { $twin{$_} } keys %IW ],

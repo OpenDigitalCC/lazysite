@@ -89,6 +89,19 @@ Archive
   `.mg-acc-line` row on the Users page wrapped only at narrow widths, so an account with many
   role chips pushed its Edit button out of view. The row now wraps at every width and a button
   in it never shrinks, in all three manager styles. t/tools/745.
+- SM1445 (R1, R2, R4) (PENDING) **security: the bad-URL blocker for agents, and a built-in a site
+  serves**. R1: `add_bad_url_pattern` (MCP) and `bad-url-pattern-add` (control API) add one
+  pattern to the site's `bad_url_extra` under `manage_config`, by the one rule the Config page's
+  save now applies too (3 to 120 plain characters, at most 100, and nothing inside an address the
+  site serves: a page, the manager, the sign-in page); the audit trail names the account and the
+  pattern. R2: `list_bad_url_blocks` and `bad-url-blocks` (with `ip`) read the blocked addresses,
+  the site's patterns, the built-ins switched off, and for one address whether it is blocked and
+  why; read only, a store that cannot be read is a fault and not an empty list, and both are
+  refused to a grant confined to some domains (the list was open to one before). R4:
+  `bad_url_builtin_off` in `lazysite.conf` switches a built-in probe path off by name (`console/`,
+  `vendor/`, `.php`, ...); an upgrade keeps it, a name that is no built-in is refused at save and is
+  a failure in `lazysite check`, and `lazysite check` names every built-in switched off. R3 was
+  SM1444. t/tools/695 to 698, t/integration/733 and 734.
 - SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release

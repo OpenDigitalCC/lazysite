@@ -522,7 +522,9 @@ my %ACTION_INFO = (
             # is the half of SM654 a lint does not catch (it refuses
             # over-claiming, not silence).
             api => [ qw(config-read config-set git-init bad-url-blocks bad-url-block bad-url-unblock
-                    git-history-summary) ],
+                    bad-url-pattern-add git-history-summary) ],
+            # SM1445 R1, R2: the blocker's list read and the pattern add, twinned.
+            mcp => [qw(list_bad_url_blocks add_bad_url_pattern)],
         },
     },
 

@@ -60,6 +60,7 @@ use Lazysite::Manager::SitePackage qw(package_create apply_and_configure);
 use Lazysite::Manager::Extensions qw(action_form_submissions action_form_submission action_form_list);
 # SM918: the one notice reader, shared with the control API
 use Lazysite::Manager::Notices ();
+use Lazysite::Manager::BadUrl (); # SM1445: the blocker's list read and pattern add, one implementation with the control API
 use Lazysite::Handlers         ();               # SM842: handlers, bindings, the schedule
 use Lazysite::Lang             qw(set_members);
 use Lazysite::Validate         ();               # SM887 F2: the engine owns validation
@@ -2102,6 +2103,23 @@ my %TOOLS = (
             my ( $args, $user, $caps ) = @_;
             return Lazysite::Manager::Notices::action_notices($user);
         },
+    },
+    # SM1445 R2: what the Config page shows a sysop about the bad-URL blocker, read only.
+    list_bad_url_blocks => {
+        description => 'Read the BAD-URL BLOCKER (SM128): the addresses it has blocked, each with when it was blocked, the probe hits that tripped it and the path of the last, or who blocked it by hand; the site\'s own extra patterns (`extra`); and the built-in probe paths this site has switched off (`builtin_off`). With `ip`, answer for ONE address instead: `blocked` true or false and `why`. READ ONLY - nothing here unblocks an address (the manager does). Addresses are visitors\', so a grant confined to some domains is refused: needs manage_config and an unconfined grant, the same as the control API\'s `bad-url-blocks`. If the call fails with kind `store-uninspectable`, the blocked-address store exists and cannot be read; an empty list is NOT returned for it, and the site check names the file.',
+        cap         => 'manage_config',
+        inputSchema => { type => 'object',
+            properties => { ip => { type => 'string', description => 'one address (v4 or v6): is it blocked, and why. Omit to list every blocked address' } },
+            additionalProperties => JSON::PP::false },
+        run => sub { Lazysite::Manager::BadUrl::action_blocks( $DOCROOT, $_[0]->{ip}, scopes => ( ( $_[2] || {} )->{dav_scopes} || [] ) ) },
+    },
+    add_bad_url_pattern => {
+        description => 'Add ONE pattern to the site\'s own list of bad-URL probe paths (`bad_url_extra`): a part of a URL path that, requested often enough from one address, blocks that address (SM128). Example: "/secret-scan" counts every request whose path contains it. The built-in list still applies and is not changed here. REFUSED, with the reason, when the pattern is shorter than 3 characters, holds a space, or sits inside an address the site serves (one of its pages, the manager, the sign-in page) - it would block the site\'s own visitors. The write is recorded in the audit trail with your account and the pattern, and in the site\'s content history. Needs manage_config and an unconfined grant (the blocker is instance-wide). Adding a pattern already in the list is not an error (`added` false).',
+        cap         => 'manage_config',
+        inputSchema => { type => 'object',
+            properties => { pattern => { type => 'string', description => 'one part of a URL path, 3 to 120 printable characters with no space or comma, such as /secret-scan' } },
+            required => ['pattern'], additionalProperties => JSON::PP::false },
+        run => sub { Lazysite::Manager::BadUrl::action_pattern_add( $DOCROOT, $_[1], $_[0]->{pattern} ) },
     },
     form_list => {
         description => 'List the site\'s FORMS (not handlers) so you can answer "which forms exist?" and "were any submitted?" without guessing store names. Returns per form: name, handler_types (smtp/file/table/connector), has_store, and row_count (the submission COUNT only, never content). Needs read_submissions - the same capability on every channel (SM652; the control API accepted manage_forms until then, so the two doors disagreed about who may read a submission). Counts-only is deliberate, not a limitation: to read the submitted content call read_form_submissions, which needs the same capability. Pairs with list_handlers (the delivery handlers).',
@@ -5287,6 +5305,11 @@ elsif ( $method eq 'tools/call' ) {
         $target = $out->{name} // $args->{filename} // '' if $name eq 'install_theme' && ref $out eq 'HASH';
         # SM1387: a group verb names the group, as the control API's row does.
         $target = "\@$args->{group}" if $name eq 'delete_group' && defined $args->{group} && !ref $args->{group};
+        # SM1445: the pattern is the target, as the control API's row has it.
+        if ( $name eq 'add_bad_url_pattern' ) {
+            ( $target = ( defined $args->{pattern} && !ref $args->{pattern} ? $args->{pattern} : '' ) ) =~ s/[^\x21-\x7e]//g;
+            $target = substr( $target, 0, 120 );
+        }
         # Meaningful file-event labels (create/edit/delete/move) to match the
         # manager UI + WebDAV audit vocabulary.
         my $act =
@@ -5302,6 +5325,7 @@ elsif ( $method eq 'tools/call' ) {
             : $name eq 'rename_page'        ? 'move'
             : $name eq 'move_file'          ? 'move'
             : $name eq 'remove_permissions' ? 'acl-remove' # SM1263: the control API's line
+            : $name eq 'add_bad_url_pattern' ? 'bad-url-pattern-add' # SM1445: the control API's line
             : $name eq 'submit_feedback'    ? 'feedback'
             :                                 $name;
         # SM750 / SM711 half 2: audit_detail FIRST - the `kind: cause - remedy`

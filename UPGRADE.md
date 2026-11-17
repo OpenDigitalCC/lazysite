@@ -68,6 +68,17 @@ to do (SM1307).
 Sections below are per-release notes, newest first. Where an older section says
 `install.sh`, read it as a record of what that release did.
 
+## Unreleased (0.17.2): the bad-URL blocker's lists are the site's
+
+Nothing to do. Three things to know. The Config page's save of the bad-URL blocker's `bad_url_extra`
+now refuses a pattern that is shorter than 3 characters, holds a space, or sits inside an address
+the site serves (a page, the manager, the sign-in page); a list already saved is not changed, but
+saving the page again names the pattern that does, and it is removed or narrowed there. A grant
+confined to some domains no longer lists the blocked addresses (`bad-url-blocks`): they are every
+visitor's. A site that serves a built-in probe path on purpose (`console/`, `vendor/`) lists it in
+`bad_url_builtin_off` in `lazysite.conf`; an upgrade never rewrites that file's keys, and
+`lazysite check` names each built-in switched off.
+
 ## An unfinished backup is named, a full backup runs in the background, and the rest of 0.17.0 (the stable)
 
 0.17.0 is the stable (rulings 227, 242): the 0.16.12 beta plus only the fixes of the 0.16.11 and

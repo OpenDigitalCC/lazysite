@@ -71,7 +71,9 @@ A partner's grant (visible in `whoami.capabilities`) gates the tools:
   not reach; editing a page that already binds one, and removing a binding,
   still work.
 - `webdav` - the WebDAV transport / file-API mechanism flag.
-- `manage_config` - site configuration (control API, not exposed as MCP tools).
+- `manage_config` - site configuration (control API), and over MCP the bad-URL blocker's
+  two tools, `list_bad_url_blocks` and `add_bad_url_pattern` (below). A grant confined to
+  some domains is refused both: the blocker is the whole instance's.
 - `manage_connectors` - where site data may be sent: define connectors, set their
   secrets, read the call record (control API only in this release; see
   /docs/connectors). Calling a connector as a logged-in user needs no
@@ -504,6 +506,23 @@ submit_feedback `{ summary, good, bad, rating, context }`
 invalidate_cache `{ path }`
 : Drop a page's cached HTML so it re-renders (`"*"` for all). A normal write
   already clears its own page; use this for pages that embed another.
+
+list_bad_url_blocks `{ ip }`
+: Read the bad-URL blocker: the addresses it has blocked (when, how many probe hits,
+  the path of the last, or who blocked it by hand), the site's own extra patterns and
+  the built-in probe paths this site has switched off. With `ip`, answer for that one
+  address: blocked or not, and why. Read only - nothing here unblocks an address
+  (the manager does). A blocked-address store that cannot be read is a refusal of
+  kind `fault`, not an empty list. Needs `manage_config`.
+
+add_bad_url_pattern `{ pattern }`
+: Add one pattern to the site's own list of probe paths (`bad_url_extra`), such as
+  `/secret-scan`: a request whose path contains it counts toward blocking the address.
+  Refused, with the reason, when the pattern is under 3 characters, holds a space or
+  comma, or sits inside an address the site serves (a page, the manager, the sign-in
+  page). Recorded in the audit trail with your account and the pattern. The built-in
+  list is not changed here; switching a built-in off is the site owner's, on the
+  Config page. Needs `manage_config`.
 
 ### Site migration (move a whole site between domains or instances)
 

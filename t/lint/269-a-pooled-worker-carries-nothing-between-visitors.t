@@ -325,6 +325,13 @@ my %T = (
     'lib/Lazysite/Extensions/Hooks.pm' => {
         '%CACHE' => [ exempt => 'the hook index decoded, keyed on the file\'s device, inode, size and mtime, so a rebuilt index misses' ],
     },
+    # SM1445: the built-in probe list is one constant text; its parsed entries are built from it once.
+    # The warn-once latch names built-in names a site's conf listed wrongly, never a visitor.
+    'lib/Lazysite/BadUrl.pm' => {
+        '$BAD_SRC'  => [ exempt => 'the built-in probe list as source text: a constant' ],
+        '$BUILTINS' => [ exempt => 'the built-in probe list parsed into named entries, built once from the constant text above' ],
+        '%WARNED'   => [ exempt => 'warn-once latch for a bad_url_builtin_off name that is no built-in, per process on purpose; holds the site\'s configured names, never a request' ],
+    },
     'lib/Lazysite/Audit.pm' => {
         '$write_warned' => [ exempt => 'warn-once latch for a failing audit write, per process on purpose' ],
         '%_TRAIL_MEMO'  => [ exempt => $KEYED ],
