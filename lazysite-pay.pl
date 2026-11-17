@@ -249,7 +249,7 @@ sub _start {
     my $ip   = _ip($docroot);
     my $actor = Lazysite::Endpoint::session_token_ok( $user, $req ) ? "account:$user" : 'visitor:' . Lazysite::Endpoint::visitor_id($visitor);
     my %line = ( actor => $actor, ip => $ip, provider => $class->id, mode => $mode );
-    my $note = sub { my (%o) = @_; Lazysite::Payments::Record::record_call( $lz, %line, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
+    my $note = sub { my ( $kind, %o ) = @_; Lazysite::Payments::Record::record_call( $lz, %line, kind => $kind, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
 
     # The caps: per visitor key (or account) and per site, counted from the
     # record; a record that cannot be counted refuses (T13).
@@ -265,22 +265,22 @@ sub _start {
     unless ($capok) {
         require Lazysite::Util;
         Lazysite::Util::log_event( 'WARN', 'payments', 'a payment start was refused by its cap', why => $capwhy );
-        $note->( kind => 'start', phase => 'caps', outcome => 'rate' );
+        $note->( 'start', phase => 'caps', outcome => 'rate' );
         return refuse( { ok => 0, kind => 'rate', error => 'too many payments were started just now; try again later' } );
     }
-    $note->( kind => 'start', phase => 'caps', outcome => 'accepted' );
+    $note->( 'start', phase => 'caps', outcome => 'accepted' );
 
     # The order is the configured one and no other. THE AMOUNT IS NEVER READ FROM
     # THE REQUEST (T11).
     my $named = $req->{order};
     if ( defined $named && ( ref $named || ( length $named && $named ne $order ) ) ) {
-        $note->( kind => 'start', phase => 'order', outcome => 'not-found' );
+        $note->( 'start', phase => 'order', outcome => 'not-found' );
         return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } );
     }
 
     my ( $secret, $kst ) = Lazysite::Payments::Keys::get( $lz, $class, $mode, 'secret' );
     unless ( defined $secret ) {
-        $note->( kind => 'start', phase => 'key', outcome => $kst );
+        $note->( 'start', phase => 'key', outcome => $kst );
         return refuse( { ok => 0, kind => 'payments-config',
                 error => "the $mode secret key is " . ( $kst eq 'wrong-slot' ? 'not one that belongs in its slot' : $kst eq 'unreadable' ? 'present but cannot be read' : 'not set' ) } );
     }
@@ -291,11 +291,11 @@ sub _start {
     my $open = Lazysite::Payments::Record::open_attempt( $lz, order_ref => $order, actor => $actor, mode => $mode, provider => $class->id );
     if ($open) {
         if ( $open->{amount} == $amount && uc $open->{currency} eq uc $currency && defined $open->{url} && $class->redirect_ok( $open->{url} ) ) {
-            $note->( kind => 'start', phase => 'reuse', outcome => 'ok', attempt => $open->{id} );
+            $note->( 'start', phase => 'reuse', outcome => 'ok', attempt => $open->{id} );
             return _go( $open->{url} );
         }
         my $x = $class->expire_session( %call, session => $open->{session_id} );
-        $note->( kind => 'expire', phase => 'call', outcome => $x->{ok} ? 'ok' : $x->{kind}, attempt => $open->{id} );
+        $note->( 'expire', phase => 'call', outcome => $x->{ok} ? 'ok' : $x->{kind}, attempt => $open->{id} );
         return refuse( { ok => 0, kind => 'unavailable', reason => $x->{kind}, error => 'the earlier payment could not be ended just now; try again later' } )
             unless $x->{ok};
         Lazysite::Payments::Record::expired_by_us( $lz, $open->{id}, ip => $ip, actor => $actor );
@@ -308,20 +308,20 @@ sub _start {
     require Lazysite::Notify;
     my $base = Lazysite::Notify::site_base($docroot);
     unless ( length $base ) {
-        Lazysite::Payments::Record::refused( $lz, $att->{id}, kind => 'no-site-url', ip => $ip, actor => $actor );
-        $note->( kind => 'create', phase => 'return', outcome => 'no-site-url', attempt => $att->{id} );
+        Lazysite::Payments::Record::refused( $lz, $att->{id}, refusal => 'no-site-url', ip => $ip, actor => $actor );
+        $note->( 'create', phase => 'return', outcome => 'no-site-url', attempt => $att->{id} );
         return refuse( { ok => 0, kind => 'payments-config', error => 'the site\'s address (site_url) is not set, so the visitor cannot be sent back' } );
     }
     my $back = $base . $cfg->{payments_return_page} . '?payment=' . $att->{id};
     my $r = $class->create_session( %call, attempt => $att->{id}, order_ref => $order, amount => $amount, currency => $currency,
         success_url => $back, cancel_url => "$back&cancelled=1" );
     unless ( $r->{ok} ) {
-        Lazysite::Payments::Record::refused( $lz, $att->{id}, kind => $r->{kind}, ip => $ip, actor => $actor );
-        $note->( kind => 'create', phase => 'call', outcome => $r->{kind}, attempt => $att->{id} );
+        Lazysite::Payments::Record::refused( $lz, $att->{id}, refusal => $r->{kind}, ip => $ip, actor => $actor );
+        $note->( 'create', phase => 'call', outcome => $r->{kind}, attempt => $att->{id} );
         return refuse( { ok => 0, kind => 'unavailable', reason => $r->{kind}, error => 'the payment could not be started just now; try again later' } );
     }
     my ( $opened, $owhy ) = Lazysite::Payments::Record::opened( $lz, $att->{id}, session => $r->{session}, url => $r->{url}, ip => $ip, actor => $actor );
-    $note->( kind => 'create', phase => 'call', outcome => 'ok', attempt => $att->{id} );
+    $note->( 'create', phase => 'call', outcome => 'ok', attempt => $att->{id} );
     return refuse( { ok => 0, kind => 'unavailable', error => 'the payment cannot be recorded just now; try again later' } ) unless $opened;
     return _go( $r->{url} );
 }
@@ -372,7 +372,8 @@ sub _webhook {
         if ( $st eq 'ok' ) { $secrets{$m} = $v }
         elsif ( $st ne 'absent' ) { return refuse( { ok => 0, kind => 'payments-config', error => "the $m webhook secret is " . ( $st eq 'wrong-slot' ? 'not one that belongs in its slot' : 'present but cannot be read' ) } ) }
     }
-    my %line = ( actor => 'webhook:' . $class->id, ip => _ip($docroot), provider => $class->id, kind => 'webhook' );
+    my %line = ( actor => 'webhook:' . $class->id, ip => _ip($docroot), provider => $class->id );
+    $line{kind} = 'webhook';
     my $note = sub { my (%o) = @_; Lazysite::Payments::Record::record_call( $lz, %line, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
     unless (%secrets) {
         $note->( phase => 'verify', outcome => 'no-secret' );

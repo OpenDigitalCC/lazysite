@@ -217,7 +217,7 @@ sub opened {
 
 sub refused {
     my ( $lz, $id, %a ) = @_;
-    return _step( $lz, $id, 'refused', %a, set => { refusal => $a{kind} } );
+    return _step( $lz, $id, 'refused', %a, set => { refusal => $a{refusal} } );
 }
 
 sub expired_by_us {

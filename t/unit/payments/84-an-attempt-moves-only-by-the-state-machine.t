@@ -46,7 +46,7 @@ subtest 'a new attempt is validated and written whole' => sub {
         [ sort qw(id provider mode order_ref amount currency actor state events flags created updated) ],
         'the record holds the filing\'s fields and nothing about the payer or a card' );
     my $f = "$lz/payments/attempts/$rec->{id}.json";
-    ok( -f $f, 'the file is lazysite/payments/attempts/<id>.json' );
+    ok( -f $f, 'the file is payments/attempts/<id>.json under the site\'s state directory' );
     is( sprintf( '%04o', ( stat $f )[2] & 07777 ), '0660', 'group-writable, never world-readable' );
     my ( $got, $st ) = Lazysite::Payments::Record::get( $lz, $rec->{id} );
     is( $st, 'ok', 'read back' );
@@ -112,7 +112,7 @@ subtest 'the start steps: open and refused, only from started, each audited' => 
     ok( !$r2, 'an open attempt cannot be opened again' );
     like( $w2, qr/open cannot become open/, 'and says why' );
     my ($b) = Lazysite::Payments::Record::new_attempt( $lz, %NEW );
-    my ( $rf, $wf ) = Lazysite::Payments::Record::refused( $lz, $b->{id}, kind => 'egress' );
+    my ( $rf, $wf ) = Lazysite::Payments::Record::refused( $lz, $b->{id}, refusal => 'egress' );
     is( $rf->{state}, 'refused', 'a refused start' );
     is( $rf->{refusal}, 'egress', 'with its kind' );
     my ( $r3 ) = Lazysite::Payments::Record::opened( $lz, $b->{id}, session => 'cs_test_x3', url => 'https://checkout.stripe.com/c/pay/z' );
