@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PLANNED; rulings R1-R5 (L6's five questions) accepted by the release manager 2026-10-17 (\"all rulings accepted\"). Nothing built. Slices S0-S7; S5 and S6 wait on two asks of OOM (A1, A2); the account postings (O1) and four other owner questions are open."
+status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (met by Lazysite::Secrets) and S1 (extensions/payments.pl: manage_payments, payments-status/-secret-set/-secret-clear, the config, the four secrets). S2-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge, to be proved on edge with test keys after S6."
 ---
 
 # The request
