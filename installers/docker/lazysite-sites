@@ -16,6 +16,18 @@
 #   rollback-plan               each site's backups, and the restore commands
 #   check NAME                  lazysite check for one site
 #   sysop NAME USER             the site's first account (a single-use link)
+#   create [--dry-run] NAME DOMAIN BRIEF [ALIAS...]
+#                               add the site, then fill it from a brief (a JSON
+#                               file: layout, theme, owner, pages, data); repeatable
+#   export [--dry-run] NAME FILE [NEWDOMAIN]
+#                               pack the whole site (pages, history, accounts, data,
+#                               submissions, settings) into FILE. With NEWDOMAIN the
+#                               site then stops here and its old hosts 301 to it
+#   import [--dry-run] NAME DOMAIN FILE [ALIAS...]
+#                               lay a packed site as NAME and start it on DOMAIN
+#   move NAME NEWDOMAIN         the site's main host becomes NEWDOMAIN; the old one 301s to it
+#   redirects                   the hosts that 301, and where to
+#   redirect-remove HOST        stop a host's 301
 #
 # It talks to the supervisor (the entrypoint) by SIGHUP: the entrypoint re-reads
 # sites.conf and brings the running set to it. The paths are variables only so
@@ -25,6 +37,9 @@ set -u
 ENGINE=${LAZYSITE_ENGINE:-/usr/share/lazysite}
 SITES=${LAZYSITE_SITES:-/srv/sites}
 CONF=$SITES/sites.conf
+REDIRECTS=$SITES/redirects.conf
+TOOLS=${LAZYSITE_TOOLS:-$ENGINE/tools}
+CATALOGUE=${LAZYSITE_CATALOGUE:-/srv/catalogue}
 RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
 PERL=${LAZYSITE_PERL:-perl}
 CURL=${LAZYSITE_CURL:-curl}
@@ -33,7 +48,7 @@ PORT=${LAZYSITE_PORT_INTERNAL:-8080}
 fail() { printf 'lazysite-sites: %s\n' "$*" >&2; exit 2; }
 
 usage() {
-    sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -49,6 +64,24 @@ probe_url() {
 }
 
 listed() { [ -f "$CONF" ] && grep -q "^$1[[:space:]]" "$CONF"; }
+
+# A host that is another site's, or one that already redirects (never two owners).
+host_taken() {    # HOST [SKIP-NAME]
+    local h=$1
+    if [ -f "$CONF" ] && awk -v d="$h" -v skip="${2:-}" '$1 !~ /^#/ && $1 != skip { for (i = 2; i <= NF; i++) if ($i == d) f = 1 } END { exit !f }' "$CONF"; then
+        return 0
+    fi
+    [ -f "$REDIRECTS" ] && awk -v d="$h" '$1 == d { f = 1 } END { exit !f }' "$REDIRECTS"
+}
+
+# Append lines "OLD NEW" to redirects.conf, one per old host.
+redirect_add() {    # NEW OLD...
+    local new=$1 old
+    shift
+    for old in "$@"; do
+        printf '%s %s\n' "$old" "$new" >> "$REDIRECTS"
+    done
+}
 
 
 # Signal the supervisor, then wait (up to 60s) until NAME reaches a state other
@@ -89,8 +122,8 @@ cmd_add() {
     for d in "$@"; do valid_domain "$d" || fail "'$d' is not a domain"; done
     listed "$name" && fail "$name is already in $CONF"
     for d in "$@"; do
-        if [ -f "$CONF" ] && awk -v d="$d" '$1 !~ /^#/ { for (i = 2; i <= NF; i++) if ($i == d) f = 1 } END { exit !f }' "$CONF"; then
-            fail "$d is already another site's domain"
+        if host_taken "$d"; then
+            fail "$d is already another site's domain, or redirects (lazysite-sites redirects)"
         fi
     done
     printf '%s %s\n' "$name" "$*" >> "$CONF"
@@ -209,6 +242,156 @@ cmd_sysop() {
     exec "$PERL" "$ENGINE/tools/lazysite-users.pl" --docroot "$SITES/$1/html" setup-sysop --user "$2"
 }
 
+# ---- SM1361: create from a brief, and move to a domain ----
+
+# Every host name, as a word.
+check_hosts() {
+    local d
+    for d in "$@"; do valid_domain "$d" || fail "'$d' is not a domain"; done
+}
+
+cmd_create() {
+    local dry=0
+    if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
+    [ $# -ge 3 ] || fail 'create needs NAME DOMAIN BRIEF [ALIAS...]'
+    local name=$1 domain=$2 brief=$3 added=0 rc
+    shift 3
+    valid_name "$name" || fail "'$name' is not a site name (a-z, 0-9 and -, up to 63)"
+    check_hosts "$domain" "$@"
+    [ -f "$brief" ] || fail "no brief at $brief"
+    if ! listed "$name"; then
+        if [ "$dry" -eq 1 ]; then
+            printf 'dry run: would add %s on %s; the brief is checked against the site once it exists\n' "$name" "$domain"
+            return 0
+        fi
+        cmd_add "$name" "$domain" "$@" || return $?
+        added=1
+    fi
+    local args=(--docroot "$SITES/$name/html" --brief "$brief")
+    [ -d "$CATALOGUE" ] && args+=(--catalogue "$CATALOGUE")
+    [ "$dry" -eq 1 ] && args+=(--dry-run)
+    "$PERL" "$TOOLS/lazysite-site-create.pl" "${args[@]}"
+    rc=$?
+    if [ "$rc" -ne 0 ] && [ "$added" -eq 1 ]; then
+        printf 'lazysite-sites: %s was added and the brief was refused. Fix the brief and run create again (it is repeatable), or: lazysite-sites remove %s\n' "$name" "$name" >&2
+    fi
+    return "$rc"
+}
+
+# Hold a site (stopped) while its trees are read, and let it go again.
+hold_site() { mkdir -p "$RUN/hold"; : > "$RUN/hold/$1"; poke "$1" > /dev/null; }
+release_site() { rm -f "$RUN/hold/$1" "$RUN/status/$1"; poke "$1" > /dev/null; }
+
+cmd_export() {
+    local dry=0
+    if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
+    if [ $# -lt 2 ] || [ $# -gt 3 ]; then fail 'export needs NAME FILE [NEWDOMAIN]'; fi
+    local name=$1 file=$2 newdomain=${3:-} rc old domains
+    listed "$name" || fail "$name is not in $CONF"
+    [ -z "$newdomain" ] || check_hosts "$newdomain"
+    if [ -n "$newdomain" ] && host_taken "$newdomain"; then fail "$newdomain is already another site's domain, or redirects"; fi
+    domains=$(awk -v n="$name" '$1 == n { $1 = ""; print $0 }' "$CONF")
+    old=${domains# }
+    if [ "$dry" -eq 1 ]; then
+        "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}" --dry-run
+        return $?
+    fi
+    # The site is stopped while it is read: a page saved half way would be a half-copy.
+    hold_site "$name"
+    "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}"
+    rc=$?
+    if [ "$rc" -ne 0 ] || [ -z "$newdomain" ]; then
+        release_site "$name"
+        return "$rc"
+    fi
+    # Handed over: it stops here, and each host it answered to 301s to the new one.
+    local tmp=$CONF.tmp.$$
+    awk -v n="$name" '$1 != n' "$CONF" > "$tmp" && mv "$tmp" "$CONF"
+    # shellcheck disable=SC2086  # the hosts are words by construction
+    redirect_add "$newdomain" $old
+    rm -f "$RUN/hold/$name"
+    poke "$name" > /dev/null
+    printf '%s no longer serves here; %s redirect to %s. Its folder is kept: %s\n' "$name" "${old// /, }" "$newdomain" "$SITES/$name"
+}
+
+cmd_import() {
+    local dry=0
+    if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
+    [ $# -ge 3 ] || fail 'import needs NAME DOMAIN FILE [ALIAS...]'
+    local name=$1 domain=$2 file=$3
+    shift 3
+    valid_name "$name" || fail "'$name' is not a site name (a-z, 0-9 and -, up to 63)"
+    check_hosts "$domain" "$@"
+    [ -f "$file" ] || fail "no package at $file"
+    listed "$name" && fail "$name is already in $CONF"
+    [ ! -e "$SITES/$name" ] || fail "$SITES/$name exists; a package is laid as a new site"
+    local d
+    for d in "$domain" "$@"; do
+        ! host_taken "$d" || fail "$d is already another site's domain, or redirects (lazysite-sites redirects)"
+    done
+    if [ "$dry" -eq 1 ]; then
+        "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" --dry-run
+        return $?
+    fi
+    "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" || return $?
+    cmd_add "$name" "$domain" "$@"
+}
+
+cmd_move() {
+    [ $# -eq 2 ] || fail 'move needs NAME NEWDOMAIN'
+    local name=$1 new=$2 line old rest tmp rc
+    listed "$name" || fail "$name is not in $CONF"
+    check_hosts "$new"
+    host_taken "$new" && fail "$new is already another site's domain, or redirects"
+    line=$(awk -v n="$name" '$1 == n { $1 = ""; print $0 }' "$CONF")
+    line=${line# }
+    old=${line%% *}
+    rest=${line#"$old"}
+    rest=${rest# }
+    # Everything it changes is kept to put back: the list, the redirects and the conf.
+    local conf=$SITES/$name/html-lazysite/lazysite.conf
+    [ -f "$conf" ] || conf=$SITES/$name/html/lazysite/lazysite.conf
+    [ -f "$conf" ] || fail "$name has no lazysite.conf to name its new host in"
+    local keep=$CONF.keep.$$ keepr=$REDIRECTS.keep.$$ keepc=$conf.keep.$$
+    cp -p "$CONF" "$keep"
+    if [ -f "$REDIRECTS" ]; then cp -p "$REDIRECTS" "$keepr"; else : > "$keepr"; fi
+    cp -p "$conf" "$keepc"
+    "$PERL" "$TOOLS/lazysite-site-move.pl" rehost --docroot "$SITES/$name/html" --from "$old" --to "$new" > /dev/null || { rm -f "$keep" "$keepr" "$keepc"; return 1; }
+    tmp=$CONF.tmp.$$
+    awk -v n="$name" -v new="$new" -v rest="$rest" '$1 == n { print n, new (rest == "" ? "" : " " rest); next } { print }' "$CONF" > "$tmp" && mv "$tmp" "$CONF"
+    redirect_add "$new" "$old"
+    # A running site's block is made at its start, so it is held and let go again.
+    hold_site "$name"
+    release_site "$name"
+    rc=0
+    [ -f "$RUN/status/$name" ] && [ "$(cut -f1 "$RUN/status/$name")" = serving ] || rc=1
+    if [ "$rc" -ne 0 ]; then
+        # Not serving on the new host: the site is as it was.
+        mv "$keep" "$CONF"
+        if [ -s "$keepr" ]; then mv "$keepr" "$REDIRECTS"; else rm -f "$REDIRECTS" "$keepr"; fi
+        mv "$keepc" "$conf"
+        hold_site "$name"
+        release_site "$name"
+        printf 'lazysite-sites: %s did not serve on %s; it is back on %s\n' "$name" "$new" "$old" >&2
+        return 1
+    fi
+    rm -f "$keep" "$keepr" "$keepc"
+    printf '%s is now %s; %s redirects to it\n' "$name" "$new" "$old"
+}
+
+cmd_redirects() {
+    [ -s "$REDIRECTS" ] || { echo "no redirects"; return 0; }
+    awk '$1 !~ /^#/ && NF >= 2 { printf "%-40s -> %s\n", $1, $2 }' "$REDIRECTS"
+}
+
+cmd_redirect_remove() {
+    [ $# -eq 1 ] || fail 'redirect-remove needs HOST'
+    if [ ! -f "$REDIRECTS" ] || ! awk -v d="$1" '$1 == d { f = 1 } END { exit !f }' "$REDIRECTS"; then fail "$1 does not redirect"; fi
+    local tmp=$REDIRECTS.tmp.$$
+    awk -v d="$1" '$1 != d' "$REDIRECTS" > "$tmp" && mv "$tmp" "$REDIRECTS"
+    poke
+}
+
 verb=${1:-}
 [ -n "$verb" ] || usage 2
 shift
@@ -221,6 +404,12 @@ case "$verb" in
     rollback-plan) cmd_rollback_plan ;;
     check) cmd_check "$@" ;;
     sysop) cmd_sysop "$@" ;;
+    create) cmd_create "$@" ;;
+    export) cmd_export "$@" ;;
+    import) cmd_import "$@" ;;
+    move) cmd_move "$@" ;;
+    redirects) cmd_redirects ;;
+    redirect-remove) cmd_redirect_remove "$@" ;;
     -h | --help | help) usage 0 ;;
     *) fail "unknown verb '$verb' (lazysite-sites help)" ;;
 esac

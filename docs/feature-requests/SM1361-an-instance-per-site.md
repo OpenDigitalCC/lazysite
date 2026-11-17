@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: platform
-status-note: "PARTIAL: the shared engine and the many-site container built on n788 for 0.16.9 (rulings 201, 205, 208, 210). Create from a brief, move to a domain, paging and the scale test remain."
+status-note: "PARTIAL: the shared engine and container (0.16.9); on n858 for 0.17.2: create from a brief, export/import/move to a domain with a 301, and a scale run on an HPS lab VM (measured, not 2500). Paging and the shared layout catalogue remain."
 ---
 
 # Proposed
@@ -65,4 +65,39 @@ Tests
   real container walk is a by-hand step (ruling 204).
 
 Not built yet
-: Create from a brief, move to a domain, paging, and the 2500-instance scale test.
+: Paging, and the shared layout catalogue (see n858 below).
+
+# Built on n858 for 0.17.2
+
+Create from a brief
+: `lazysite-sites create NAME DOMAIN BRIEF` adds the site and runs `tools/lazysite-site-create.pl`
+  (also usable on a host: `--docroot D --brief FILE`). The brief is one JSON file: `site_name`,
+  `layout`, `theme`, `owner`, `pages` (content or a file) and `data` (rows for a declared
+  table). Idempotent and repeatable: what is as the brief says is `kept`; the owner gets one
+  claim link; a page with other bytes is a conflict and the run is refused before a write. It
+  prints what it made. One choice to rule on is below (the layout).
+
+Move to a domain
+: One package, `tools/lazysite-site-move.pl`: `export` (pages, content history, accounts,
+  data, submissions, the private store, settings; not the cache or backups) and `import`
+  (a new site, or a fresh one; every check before a write; a failed swap is put back).
+  `lazysite-sites export` holds the site while it reads it; `import` lays it as a new site on a
+  domain; `move` renames the main host in the same container with the old host answering 301
+  from `redirects.conf`, and puts everything back when the site does not serve; `export` with
+  a new domain hands the site over (out of `sites.conf`, its hosts 301 to it). On Hestia the
+  import lays the same package over a provisioned empty site. Why a package of our own and not
+  the manager's full backup: that backup tars the docroot, and on the container's layout (the
+  engine tree beside the docroot) it does not carry the accounts.
+
+Questions for the release manager
+: 1. The layout: a fresh site has none installed, and the shared read-only catalogue (this
+  filing's "Shared catalogue") is not built. A brief copies a named layout from a catalogue
+  folder it is given (`/srv/catalogue`). Is a folder the catalogue, or should it be built as a
+  shared layer under every site?
+: 2. A move's 301 points at `https://`. Right behind the operator's TLS?
+: 3. Paging (the filing's "Paging") is not built; ruling 205 said only if small, and the lists
+  are in the manager and the connector tools.
+
+Tests
+: `t/tools/730` (the package), `t/tools/731` (the brief), `t/tools/732` (the container verbs
+  against the real entrypoint).

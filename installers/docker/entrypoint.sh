@@ -48,6 +48,7 @@ set -u
 ENGINE=${LAZYSITE_ENGINE:-/usr/share/lazysite}
 SITES=${LAZYSITE_SITES:-/srv/sites}
 CONF=$SITES/sites.conf
+REDIRECTS=$SITES/redirects.conf
 RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
 STATUS=$RUN/status
 NGINX_DIR=${LAZYSITE_NGINX_DIR:-/tmp/nginx/sites}
@@ -245,6 +246,24 @@ vhost_refuse() {    # NAME DOMAIN [ALIAS...]
     # configuration kept, and the site answered the default server's 404.
     printf 'server {\n    listen %s;\n    server_name %s;\n    default_type text/plain;\n    access_log /dev/stdout;\n    error_log stderr;\n    add_header X-Lazysite-Site-State refused always;\n    return 503 "This site is not serving. Its operator: lazysite-sites status\\n";\n}\n' \
         "$PORT" "$*" > "$NGINX_DIR/$name.conf"
+}
+
+# SM1361: a host that moved to its own domain answers 301 to the new one, from
+# sites.conf's neighbour redirects.conf ("OLDHOST NEWHOST" per line). Behind the
+# operator's TLS proxy the new address is https.
+vhost_redirects() {
+    local old new f
+    for f in "$NGINX_DIR"/redirect-*.conf; do [ -e "$f" ] && rm -f "$f"; done
+    [ -f "$REDIRECTS" ] || return 0
+    while read -r old new; do
+        case "$old" in '' | '#'*) continue ;; esac
+        if ! [[ $old =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || ! [[ $new =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]]; then
+            log "redirects.conf: '$old $new' is not OLDHOST NEWHOST - left out"
+            continue
+        fi
+        printf 'server {\n    listen %s;\n    server_name %s;\n    access_log /dev/stdout;\n    error_log stderr;\n    return 301 https://%s$request_uri;\n}\n' \
+            "$PORT" "$old" "$new" > "$NGINX_DIR/redirect-$old.conf"
+    done < "$REDIRECTS"
 }
 
 vhost_default() {
@@ -459,6 +478,7 @@ reconcile() {
         rm -f "$NGINX_DIR/$name.conf" "$STATUS/$name"
         log "site $name: removed (its folder is left in $SITES)"
     done
+    vhost_redirects
     for f in "$STATUS"/*; do
         [ -f "$f" ] || continue
         name=$(basename "$f")

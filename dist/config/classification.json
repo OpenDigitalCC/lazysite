@@ -56,6 +56,12 @@
       "bucket": "code"
     },
     {
+      "_comment": "SM1361: a site is made from a brief, and moved as one package. Installed per site like the other tools, because both act on one site's trees.",
+      "pattern": "^tools/(lazysite-site-(?:create|move)\\.pl)$",
+      "install_to": "{DOCROOT}/../tools/$1",
+      "bucket": "code"
+    },
+    {
       "pattern": "^tools/lazysite-domains\\.pl$",
       "install_to": "{DOCROOT}/../tools/lazysite-domains.pl",
       "bucket": "code"
