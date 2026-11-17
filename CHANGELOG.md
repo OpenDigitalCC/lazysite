@@ -102,6 +102,12 @@ Archive
   `vendor/`, `.php`, ...); an upgrade keeps it, a name that is no built-in is refused at save and is
   a failure in `lazysite check`, and `lazysite check` names every built-in switched off. R3 was
   SM1444. t/tools/695 to 698, t/integration/733 and 734.
+- SM911 (PENDING) **layouts: the activation report reads what the layout renders**. LD1's
+  regex accepted the documented loop but still counted a variable only tested in an `IF`, in a
+  `[%-# %]` comment or assigned and never used, and missed one rendered by an `INCLUDE`d partial.
+  `renders` (nav, meta_title, meta_desc, content) now comes from the compiled template: output,
+  iterated, passed to a partial that renders it, or assigned to something rendered. With no
+  Template parser `renders` is empty and no warning is made. LD4 stays open. t/tools/705.
 - SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release

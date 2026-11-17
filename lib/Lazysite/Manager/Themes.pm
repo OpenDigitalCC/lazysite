@@ -1674,7 +1674,8 @@ sub action_layout_activate {
         # SM337: say what was bound, not merely that something was.
         if ( $res->{ok} ) {
             $res->{renders} = $renders;
-            unless ( $renders->{nav} ) {
+            # SM911: only when the validator measured it (no parser, no `renders`).
+            if ( exists $renders->{nav} && !$renders->{nav} ) {
                 # A WARNING, not a refusal. Activating a showcase layout is a
                 # legitimate choice; being unable to tell that you have is not.
                 $res->{warning} =
@@ -1801,60 +1802,115 @@ sub _validate_layout_dir {
         close $fh;
     }
 
-    # The documented contract is `[% nav %]` and `[% content %]`. Matched
-    # loosely on the directive name so `[%nav%]`, `[% nav %]` and a filtered
-    # `[% nav | ... %]` all count - a layout that renders the navigation
-    # through a filter still renders the navigation.
+    # SM911: WHAT THE LAYOUT RENDERS, read from the compiled template.
     #
-    # SM362 asks the adjacent question and the same read answers it: the engine
-    # resolves page_meta_title and page_meta_desc for the layout to use, and
-    # every catalogue layout overwrites them, so those two are reported here
-    # too rather than needing a second survey.
+    # LD1 (0.15.0) matched the name inside any [% %] tag by regex. That accepted
+    # `[% FOREACH item IN nav %]` and `head_title = page_meta_title || ...`,
+    # but a regex reads the text, not the template: it counted a variable that
+    # is only tested (`[% IF nav %]`), one in `[%-# nav %]`, and one assigned
+    # and never used, and it missed one rendered by a partial the layout
+    # INCLUDEs. _rendered_vars reads the compiled template the engine runs and
+    # asks whether the variable reaches the output.
     #
-    # SM911 LD1: THE VARIABLE ANYWHERE IN THE TAG, not only as its first token.
-    #
-    # This required the name to open the directive, so it missed
-    # `[% FOREACH item IN nav %]` - which is the ONLY way to render a multi-item
-    # navigation - and it missed `head_title = page_meta_title || page_title`,
-    # which is the fallback the layouts briefing's own <head> contract tells
-    # authors to write, because page_meta_title alone is empty on a page that
-    # sets no meta front matter. So the check punished exactly the two patterns
-    # the documentation recommends, and on a live site it reported nav 0,
-    # meta_title 0 and meta_desc 0 for a layout whose served page carried five
-    # nav items from nav.conf, a resolved title and a resolved description.
-    #
-    # A false negative here is expensive in a particular way: it tells an author
-    # their nav work is inert at the moment they have just done it correctly, so
-    # they hunt a bug that is not there or add a literal `[% nav %]` beside the
-    # loop to silence it.
-    #
-    # `[^%]*` keeps the match inside one directive, and `\b` keeps `navbar` and
-    # `navigation` out. A TT comment directive is excluded: `[%# nav %]` mentions
-    # the variable and renders nothing.
-    my $tag_has = sub {
-        my ($name) = @_;
-        return $src =~ /\[%(?!\#)[^%]*\b\Q$name\E\b/ ? 1 : 0;
-    };
-    my %renders = (
-        nav        => $tag_has->('nav'),
-        content    => $tag_has->('content'),
-        meta_title => $tag_has->('page_meta_title'),
-        meta_desc  => $tag_has->('page_meta_desc'),
-    );
-
+    # Without Template::Parser there is no answer, so `renders` is empty and the
+    # caller says nothing - it does not assert a negative it did not measure.
     my $ok = eval {
         require Template::Parser;
         my $p = Template::Parser->new( {} );
         $p->parse($src) or die( $p->error . "\n" );
         1;
     };
-    return { valid => 1, errors => [], renders => \%renders } if $ok;
-    my $e = $@ || 'parse error';
-    return { valid => 1, errors => [], renders => \%renders }
-        if $e =~ /Can't locate Template/;
-    chomp $e;
-    return { valid => 0, errors => ["layout.tt does not compile: $e"],
-        renders => \%renders };
+    unless ($ok) {
+        my $e = $@ || 'parse error';
+        return { valid => 1, errors => [], renders => {} }
+            if $e =~ /Can't locate Template/;
+        chomp $e;
+        return { valid => 0, errors => ["layout.tt does not compile: $e"], renders => {} };
+    }
+    my $live    = _rendered_vars( $src, $dir, 0 );
+    my %renders = (
+        nav        => $live->{nav}             ? 1 : 0,
+        content    => $live->{content}         ? 1 : 0,
+        meta_title => $live->{page_meta_title} ? 1 : 0,
+        meta_desc  => $live->{page_meta_desc}  ? 1 : 0,
+    );
+    return { valid => 1, errors => [], renders => \%renders };
+}
+
+# SM911: the variables a template's OUTPUT depends on, as { name => 1 }, read
+# from the compiled code (Template::Parser) - the analysis _page_filter_issues
+# makes of a page body, extended from filters to variables.
+#
+# A variable is rendered when it is output (`$output .= ...`), iterated
+# (FOREACH ... IN nav), handed to INCLUDE/PROCESS, or assigned to a variable
+# that is itself rendered (`head_title = page_meta_title || page_title`, then
+# `[% head_title %]`), which is a fixed point over the assignments. One only
+# tested (`[% IF nav %]`), or assigned and never used, is not.
+#
+# A partial the layout includes by a literal name is read from the layout's
+# own directory (a plain relative name, five deep at most); what it renders
+# counts, and an argument (`INCLUDE p items=nav`) counts when the partial
+# renders that name. A partial that cannot be read (a computed name, a file not
+# there) is not guessed at: the arguments handed to it count as rendered.
+sub _rendered_vars {
+    my ( $src, $dir, $depth ) = @_;
+    my $parsed = eval { Template::Parser->new( {} )->parse($src) };
+    return {} unless ref $parsed eq 'HASH' && defined $parsed->{BLOCK};
+
+    my $names = sub {
+        my ($text) = @_;
+        return ( $text =~ /\$stash->get\(\s*\[?\s*'(\w+)'/g );
+    };
+    my ( %live, %from );    # %from: assigned variable => [ names it is built from ]
+    for my $line ( split /\n/, $parsed->{BLOCK} ) {
+        next if $line =~ /^\s*#/;
+        if ( $line =~ /^\s*\$stash->set\(\s*'(\w+)'\s*,(.*)\);?\s*$/ ) {
+            push @{ $from{$1} }, $names->($2);
+        }
+        elsif ( $line =~ m{ \$context->(?:include|process)\( \s* '([\w./-]+)' \s* (?:,\s*\{(.*)\})? \s* \) }x ) {
+            my ( $file, $args ) = ( $1, $2 // '' );
+            my $part = _layout_partial( $dir, $file, $depth );
+            if ( defined $part ) {
+                $live{$_} = 1 for keys %{$part};
+                while ( $args =~ /'(\w+)'\s*=>\s*(\$stash->get\([^)]*\))/g ) {
+                    my ( $key, $expr ) = ( $1, $2 );
+                    $live{$_} = 1 for $part->{$key} ? $names->($expr) : ();
+                }
+            }
+            else { $live{$_} = 1 for $names->($line) }
+        }
+        elsif ( $line =~ /\$output\s*\.=/ || $line =~ /\$_tt_list\s*=/ || $line =~ /\$context->(?:include|process)\(/ ) {
+            $live{$_} = 1 for $names->($line);
+        }
+    }
+
+    # Whatever a rendered variable was built from is rendered too.
+    my $more = 1;
+    while ($more) {
+        $more = 0;
+        for my $v ( keys %from ) {
+            next unless $live{$v};
+            for my $n ( @{ $from{$v} } ) {
+                next if $live{$n}++;
+                $more = 1;
+            }
+        }
+    }
+    return \%live;
+}
+
+# The rendered variables of one partial named in a layout: undef when it cannot
+# be read, which the caller does not guess at.
+sub _layout_partial {
+    my ( $dir, $file, $depth ) = @_;
+    return undef if $depth >= 5;
+    return undef if $file =~ m{(?:^|/)\.\.?(?:/|$)} || $file =~ m{^/};
+    my $path = "$dir/$file";
+    return undef unless -f $path && open my $fh, '<:utf8', $path;
+    local $/;
+    my $text = <$fh> // '';
+    close $fh;
+    return _rendered_vars( $text, $dir, $depth + 1 );
 }
 
 sub _theme_declares_layout {

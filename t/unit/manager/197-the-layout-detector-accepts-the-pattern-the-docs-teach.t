@@ -51,7 +51,7 @@ subtest 'the forms an author actually writes are detected' => sub {
 
     my $meta = renders_of(
         '[% head_title = page_meta_title || page_title %]<title>[% head_title %]</title>'
-            . '[% head_desc = page_meta_desc || page_subtitle %]' );
+            . '[% head_desc = page_meta_desc || page_subtitle %]<meta content="[% head_desc %]">' );
     is( $meta->{meta_title}, 1, 'the title assignment the <head> contract teaches' );
     is( $meta->{meta_desc},  1, 'and the description assignment beside it' );
 };
