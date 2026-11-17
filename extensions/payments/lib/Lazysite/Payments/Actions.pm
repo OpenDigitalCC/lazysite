@@ -50,6 +50,8 @@ sub status {
             ( $m => { map { ( $_ => Lazysite::Payments::Keys::has( $lz, $class, $m, $_ ) ) } Lazysite::Payments::Keys::kinds() } )
         } Lazysite::Payments::Keys::modes()
     };
+    require Lazysite::Payments::Record;
+    $out{last_webhook} = Lazysite::Payments::Record::last_webhooks($lz);    # SM1158 S3: when a verified delivery last arrived, per mode
     $out{warning} = 'a secret file exists and cannot be read by this process - see the event log'
         if grep { !defined $_ } map { values %$_ } values %{ $out{has_secret} };
     return \%out;

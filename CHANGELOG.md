@@ -53,7 +53,7 @@ Archive
 
 ## Unreleased
 
-- SM1158 (S0-S2) (PENDING) **the payments extension: its configuration, its secrets and the Stripe client.** A new
+- SM1158 (S0-S3) (PENDING) **the payments extension: its configuration, its secrets, the Stripe client and the record.** A new
   `payments` extension ships in lazysite-common, off by default: `extensions/payments.pl` with the
   capability `manage_payments` (the operator group's), the settings in `lazysite/payments.conf`
   (provider, test or live, return page, signature tolerance, the two start caps, retention, and the
@@ -68,7 +68,15 @@ Archive
   a hosted payment (the amount only what the caller gave, the answer refused by name when a field is
   missing or disagrees, a redirect never followed, the hosted page on its declared host only, the
   attempt id as the idempotency key), and verifies a webhook signature (tolerance, a secret being
-  rolled, the mode of the secret that verified it). S3-S7 (the record, the endpoint) follow.
+  rolled, the mode of the secret that verified it). The record (`Lazysite::Payments::Record`) is one
+  file per attempt, written under its lock, with no card data and no customer detail; an attempt
+  moves only by the state machine (started, open, then paid, processing, failed or expired; refused
+  before the provider is called); a provider event is applied once, keyed on its id by an exclusive
+  create of its marker, even from two processes at once; a paid attempt whose amount is not the
+  one asked for, or that is the second paid for one order, is flagged; each state change is one
+  `payment` line in the audit trail, each event and call one fixed-field line in `calls.jsonl`
+  (a stray key is refused), and the records are pruned by age (an unfinished hand-off is kept).
+  S4-S7 (the endpoint, the hand-off, the page) follow.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - Docs: SM1469 (a form field can be hidden or read-only) filed as a candidate.

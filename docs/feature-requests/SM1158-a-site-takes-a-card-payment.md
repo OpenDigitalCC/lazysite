@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (met by Lazysite::Secrets), S1 (the extension, manage_payments, the config, the four secrets) and S2 (the provider seam, the Stripe client, the signature check, lint 670). S3-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge, to be proved on edge with test keys after S6."
+status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (Lazysite::Secrets), S1 (extension, config, four secrets), S2 (provider seam, Stripe client, lint 670), S3 (the record). S4-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
 ---
 
 # The request
@@ -274,6 +274,7 @@ content)*.
 | `amount`, `currency` | integer minor units and the ISO code, **from A1, never from the request** |
 | `actor` | `visitor:<hash>` or `account:<name>`, as the Odoo call record writes it |
 | `session_id`, `payment_id` | the Checkout Session and the PaymentIntent ids |
+| `url`, `refusal` | *(added by S3)* the address of the session's hosted page, kept so a second start for the same payer and order is sent to the same page; and, on a `refused` attempt, the kind of the refusal |
 | `state` | `started` → `open` → `paid` \| `processing` \| `failed` \| `expired`; `refused` when the start was refused before Stripe was called |
 | `events` | each applied event: id, type, `created`, received-at |
 | `fees` | from the job's retrieve: `fee`, `fee_currency`, `net`, the balance transaction id |
