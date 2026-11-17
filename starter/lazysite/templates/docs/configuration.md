@@ -492,6 +492,68 @@ Override the default path in `lazysite.conf`:
 
 The path is relative to the docroot.
 
+### Who sees an item
+
+An item can be offered to named viewers only. End its line with `| who:` and
+the users and groups, named as an ACL read list names them: `@group` for a
+group, a bare name for a user, separated by commas.
+
+```
+Home | /
+Handbook | /handbook | who: @staff
+Payroll | /payroll | who: @finance, alice
+Staff
+  Rota | /staff/rota
+```
+
+- A line with no `| who:` is shown to everyone, as it always was. A `|` later
+  in an address is still part of the address; only the `| who:` marker makes a
+  gate.
+- A child with no `| who:` of its own follows its parent's. Gate a heading and
+  everything under it goes with it.
+- A `who:` that names no valid user or group (a typo) shows the item to
+  nobody, and is logged.
+- **Hiding a link is not access control.** The item decides who is *offered*
+  the link; the page's own access rule decides who may open it, and wins if
+  the two disagree. Protect the page with `auth:`, `auth_groups:` or a folder
+  rule, and use `who:` to keep the menu to what each viewer can use.
+- A gated item is a placeholder in the cached page and is filled in for each
+  viewer as the page is sent, so the cache holds one copy of a page for
+  everyone. A page that carries one is sent `no-store, private`. On a site
+  with no `lazysite/auth/acls.json` the front end can serve a cached file
+  without asking the engine, so such a page is not cached at all; once
+  `acls.json` exists the front end sends every request through the engine and
+  the page is cached as usual.
+- A layout that marks the current page by comparing `request_uri` with
+  `item.url` does not mark a gated item.
+
+### Named navs
+
+A site can have more than one menu - an intranet menu, a footer. Each is a file
+`lazysite/navs/NAME.conf` in the format above, edited on the Navigation page
+(the picker beside the heading lists them; **New nav** adds one) or with
+`set_nav` and its `name`. A name is lowercase letters, digits and hyphens,
+starting with a letter.
+
+Place a nav where it is wanted - in a page body or in any layout:
+
+    [% navs.intranet.html %]
+
+That draws `<nav class="nav-intranet" aria-label="intranet">` with links in the
+fallback layout's classes (`nav-link`, `nav-child`, `nav-group`), so a variation
+is a stylesheet change: **the name is the class, so renaming a nav changes the
+class a stylesheet targets.** To draw it in your own markup:
+
+    [% FOREACH item IN navs.intranet.items %]
+    <a href="[% item.url | url_safe %]">[% item.label %]</a>
+    [% END %]
+
+Items carry `who:` gates like the site menu. Named navs belong to the default
+site and to the domains that share its menu; a domain with a `nav_file` of its
+own keeps that menu and has no named navs. Saving a named nav with no items
+removes it. The shipped layouts that drop the site menu (SM349) do not affect a
+named nav placed in a page.
+
 ## Authentication
 
 Authentication is configured through three mechanisms:

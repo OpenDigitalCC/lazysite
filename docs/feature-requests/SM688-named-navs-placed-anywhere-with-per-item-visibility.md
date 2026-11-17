@@ -5,7 +5,7 @@ raised: 2026-08-29
 raised-by: release manager
 area: navigation
 status: candidate
-status-note: "OPEN. Two requests sharing one format change: (1) a nav ITEM visible only to named users/groups; (2) MORE THAN ONE nav, named, includable where the builder wants, styled by name. THE CACHE QUESTION IS SETTLED AND SMALLER THAN IT LOOKED: the processor already refuses to cache any page carrying an auth level or group restriction, naming both hazards in its own comment (a stale menu, and one user's gated menu leaking to another), so per-viewer nav is already safe on gated pages. The cost falls on PUBLIC pages, which are the ones the cache exists for. Fragment composition - a cached shell with one nav-shaped hole - is the answer rather than per-viewer cache keys or a PWA, and it is possible because once acls.json exists the front end routes requests through the CGI rather than serving rendered HTML directly. Part 2 is half-built: per-DOMAIN nav files exist (`nav_file`), so the engine already resolves more than one nav - it just cannot NAME or PLACE them."
+status-note: "BUILT on branch claude/n855-named-navs-and-per-item-visibility (0.17.2, PENDING). Both requests. Format: a trailing `| who: @group, user` (marked, so nav.conf's current form reads unchanged). Cache: fragment composition, not per-viewer keys - a gated item is a token in the one cached page, resolved per viewer in output_page, response no-store, private; cached only once acls.json exists. Named navs: lazysite/navs/NAME.conf, navs.NAME.html (class nav-NAME) and navs.NAME.items, for the default site and hosts sharing its menu. nav-read/nav-save/read_nav/set_nav take name and who; editor has picker, New nav, Remove, Shown-to. Ruled 2026-11-17: ruling 266 (named navs only for hosts sharing the default nav; gated-nav pages cached only once lazysite/auth/acls.json exists) and ruling 267 (the chip expander is left out, so not built). SM349 is untouched."
 ---
 
 # Two requests, one format
@@ -185,4 +185,27 @@ the trap lives), [[SM678]] (the shared rights editor), [[SM687]] (its second
 caller, and the same expander pattern), SM635 (a thing that is hidden should
 say it is hidden, where the operator is looking).
 
-# Not started
+# Built (0.17.2)
+
+See the status-note and the CHANGELOG entry. Decisions the filing left open, taken here:
+
+- **Format**: `nav.conf` gains one optional marked field, `| who: @group, user`, not a structured file. A
+  marker rather than a third positional field because the current form allows a later `|` in an address
+  (docs and t/tools/140 say so), and a positional field would have changed what those lines mean.
+- **Cache**: the filing's fragment composition, at the narrowest hole: the item, not the page. The
+  token is resolved where the form timing token already is. Needs acls.json for the front end to
+  route through the engine; without it a page holding a gated item is simply not cached.
+- **Named navs** belong to the default site and to hosts that share its nav; a host with its own
+  `nav_file` has none (so no cross-domain reach to police). `name` is lowercase letters, digits,
+  hyphens, and is the CSS class.
+- **Editor**: the picker, New nav, Remove and a Shown-to field. The Files-style expander with the
+  `mgRights` chips was not built: each chip carries a read and a write toggle (an ACL has both), and a nav gate has one
+  meaning, who is offered the item, so the write toggle would be a control that does nothing.
+  The release manager ruled this out (ruling 267, below).
+
+# Rulings (release manager, 2026-11-17)
+
+- **Ruling 266**: named navs are only for hosts that share the default nav: yes. Pages holding a gated nav
+  item are cached only once `lazysite/auth/acls.json` exists: yes. Both are as built.
+- **Ruling 267**: the chip expander (the picker of users and groups) is left out. The Shown-to field takes
+  the users and `@groups` as text; nothing further is to be built for it.

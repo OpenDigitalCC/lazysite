@@ -243,8 +243,14 @@ sub nav_url_refusal {
 sub action_nav_read {
     local $_;    # SM420: while(<>) assigns the GLOBAL $_
     my ( $host, %who ) = @_;
+    my $name = delete $who{name};    # SM688: a named nav; the caller's reach is the rest
     if ( my $r = domain_reach_refusal( %who, host => ( $host // '' ) ) ) { return $r } # SM976
     my ( $path, $rel, $inherited ) = _nav_conf_info($host);
+    if ( defined $name && length $name ) {
+        my $why = named_nav_refusal( $name, $host );
+        return { ok => 0, kind => 'nav-name', error => $why } if $why;
+        ( $path, $rel, $inherited ) = ( named_nav_path($name), "lazysite/navs/$name.conf", 0 );
+    }
     my @items;
 
     if ( -f $path ) {
@@ -274,18 +280,24 @@ sub action_nav_read {
             my $is_child = /^\s+/;
             s/^\s+|\s+$//g;
 
-            my ( $label, $url ) = split /\s*\|\s*/, $_, 2;
+            my ( $rest, $who ) = Lazysite::Util::nav_split_who($_);
+            my ( $label, $url ) = split /\s*\|\s*/, $rest, 2;
             $label //= '';
             $url   //= '';
+            $who   //= '';
             $label =~ s/^\s+|\s+$//g;
             $url   =~ s/^\s+|\s+$//g;
+            $who   =~ s/^\s+|\s+$//g;
             next unless length $label;
 
+            # SM688: `who` is the item's own gate as written (`@staff, alice`),
+            # blank when it has none. A child shows the gate it inherits only
+            # at render; here it is what the file says.
             if ( $is_child && $current_parent >= 0 ) {
                 push @{ $items[$current_parent]{children} },
-                    { label => $label, url => $url };
+                    { label => $label, url => $url, who => $who };
             } else {
-                push @items, { label => $label, url => $url, children => [] };
+                push @items, { label => $label, url => $url, who => $who, children => [] };
                 $current_parent = $#items;
             }
         }
@@ -297,7 +309,50 @@ sub action_nav_read {
     # clients (e.g. /home/<user>/web/.../nav.conf). $rel is the relative form,
     # same value already carried in nav_file.
     return { ok => 1, items => \@items, path => $rel,
-        nav_file => $rel, inherited => $inherited };
+        nav_file => $rel, inherited => $inherited,
+        navs     => [ named_nav_names() ] };    # SM688: the navs the editor lists
+}
+
+# SM688: named navs - `lazysite/navs/<name>.conf`, the nav.conf format, placed
+# anywhere with [% navs.<name>.html %]. They belong to the primary site (and the
+# domains that inherit its nav): written and read with no `host`.
+sub named_nav_path { return "$LAZYSITE_DIR/navs/$_[0].conf" }
+
+sub named_nav_names {
+    my $dir = "$LAZYSITE_DIR/navs";
+    return () unless -d $dir;
+    opendir( my $dh, $dir ) or return ();
+    my @n = sort grep { /\A[a-z][a-z0-9-]{0,31}\z/ } map { /\A(.+)\.conf\z/ ? $1 : () } readdir $dh;
+    closedir $dh;
+    return @n;
+}
+
+# The refusal for a nav name (and the host it is asked for), or undef.
+sub named_nav_refusal {
+    my ( $name, $host ) = @_;
+    return 'A named nav is the primary site\'s: leave `host` out. (A domain with its own nav_file keeps its own menu.)'
+        if defined $host && length $host && lc($host) ne '(default)';
+    return "'$name' is not a nav name: use lowercase letters, digits and hyphens, starting with a letter, at most 32 - it becomes the CSS class nav-$name."
+        unless $name =~ /\A[a-z][a-z0-9-]{0,31}\z/;
+    return "'main' is the site's own menu (lazysite/nav.conf): leave `name` out to edit it."
+        if $name eq 'main';
+    return undef;
+}
+
+# One item's gate as the file holds it: principals as an ACL read list names
+# them. Returns ( text, error ); an empty string is no gate.
+sub nav_who_text {
+    my ($raw) = @_;
+    return ( '', undef ) unless defined $raw && $raw =~ /\S/;
+    my @p;
+    for my $e ( split /\s*,\s*/, $raw ) {
+        $e =~ s/^\s+|\s+$//g;
+        next unless length $e;
+        return ( '', "'$e' is not a user or group name: write \@group for a group, or a user name, separated by commas." )
+            unless $e =~ /\A\@?[A-Za-z0-9_.\-]+\z/;
+        push @p, $e;
+    }
+    return ( join( ', ', @p ), undef );
 }
 
 # SM443: REFUSE rather than silently writing the shared file.
@@ -324,9 +379,15 @@ sub action_nav_read {
 #                         base file is how the incident happened.
 sub action_nav_save {
     my ( $items, $host, %who ) = @_;
+    my $name = delete $who{name};    # SM688: a named nav; the caller's reach is the rest
     $host = '' unless defined $host;
     $host =~ s/^\s+|\s+$//g;
     $host = '' if lc($host) eq '(default)';
+    $name = undef unless defined $name && length $name;
+    if ( defined $name ) {
+        my $why = named_nav_refusal( $name, $host );
+        return { ok => 0, kind => 'nav-name', error => $why } if $why;
+    }
 
     if ( length $host ) {
         require Lazysite::Manager::Domains;
@@ -355,8 +416,20 @@ sub action_nav_save {
     my ( $path, $nav_file ) = _nav_conf_info($host);
     if ( my $r = nav_file_reach_refusal( $nav_file, 'write', %who ) ) { return $r }
 
+    # SM688: a named nav is its own file; the reach above was asked of the
+    # primary's nav, which is the set of domains that share it.
+    if ( defined $name ) {
+        $path     = named_nav_path($name);
+        $nav_file = "lazysite/navs/$name.conf";
+        if ( !@{ $items || [] } ) {    # no items removes the nav
+            if ( -f $path ) { unlink $path or return { ok => 0, error => "Cannot remove nav: $!" } }
+            my $inv = action_cache_invalidate('*');
+            return { ok => 1, removed => 1, cache_cleared => ( ref $inv eq 'HASH' ? ( $inv->{count} // 0 ) : 0 ) };
+        }
+    }
+
     my $content = "# lazysite navigation\n";
-    $content .= "# Format: Label | /url\n";
+    $content .= "# Format: Label | /url   (optionally: Label | /url | who: \@group, user)\n";
     $content .= "# Indent child items with any whitespace\n\n";
 
     for my $item (@$items) {
@@ -365,8 +438,12 @@ sub action_nav_save {
         $label =~ s/^\s+|\s+$//g;
         $url   =~ s/^\s+|\s+$//g;
         next unless length $label;
+        my ( $who, $werr ) = nav_who_text( $item->{who} );
+        return { ok => 0, kind => 'nav-who', error => "'$label': $werr" } if $werr;
 
-        if ( length $url ) {
+        if ( length $who ) {
+            $content .= "$label | $url | who: $who\n";
+        } elsif ( length $url ) {
             $content .= "$label | $url\n";
         } else {
             $content .= "$label\n";
@@ -378,7 +455,9 @@ sub action_nav_save {
             $cl =~ s/^\s+|\s+$//g;
             $cu =~ s/^\s+|\s+$//g;
             next unless length $cl;
-            $content .= "  $cl | $cu\n";
+            my ( $cw, $cerr ) = nav_who_text( $child->{who} );
+            return { ok => 0, kind => 'nav-who', error => "'$cl': $cerr" } if $cerr;
+            $content .= "  $cl | $cu" . ( length $cw ? " | who: $cw" : q{} ) . "\n";
         }
     }
 

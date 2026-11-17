@@ -37,7 +37,7 @@ Automatic variables (always available):
 - `page_modified` - file mtime formatted as "1 January 2024"
 - `page_modified_iso` - file mtime as "2024-01-01"
 - `content` - rendered page body (available in the view template)
-- `nav` - navigation array from `nav.conf`
+- `nav` - navigation array from `nav.conf`; `navs.NAME.html` and `navs.NAME.items` are the named navs (`lazysite/navs/NAME.conf`)
 - `query` - query parameter hash (when `query_params:` is declared)
 
 ### Value types

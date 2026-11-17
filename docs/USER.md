@@ -19,7 +19,7 @@ There is no build step, database, or CMS - the filesystem is the content.
   page (see the layouts guide).
 - **Fenced divs** (`::: classname`), oEmbed, content includes, forms, and
   remote `.url` pages are available - see the authoring reference.
-- **Navigation** is `lazysite/nav.conf`.
+- **Navigation** is `lazysite/nav.conf`; an item can carry a `| who:` gate, and further menus are named navs in `lazysite/navs/` (see the configuration guide).
 
 The full authoring/publishing references ship inside every site under
 `/docs/` (served pages): *AI briefing - publishing / authoring / layouts /

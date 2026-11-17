@@ -19,7 +19,7 @@ package main;
 # OWNS    the bytes of a response's head; which security headers it carries;
 #         what the site's discovery document says.
 # CALLS   process_md, _system_page_md, _chrome, load_form_secret, is_fresh,
-#         _draft_requested,
+#         _draft_requested, _resolve_nav_gates (SM688),
 #         confine_content_root, _cache_umask, read_file, resolve_site_vars,
 #         _request_identity, _session_renew_verdict and _lazy_lib (SM1430, the
 #         stale marker's clear),
@@ -81,6 +81,15 @@ sub output_page {
         my $tk = hmac_sha256_hex( $ts, load_form_secret() );
         $content =~ s/\Q$ph_ts\E/$ts/g;
         $content =~ s/\Q$ph_tk\E/$tk/g;
+    }
+
+    # SM688: a nav item gated to named viewers is a token in the page, cached once
+    # for everyone; it is resolved here, for this viewer, at the same choke point.
+    # Such a response differs by viewer, so no shared cache may keep it.
+    if ( defined $content && index( $content, 'lzsnavgate' ) >= 0 ) {
+        my $found;
+        ( $content, $found ) = _resolve_nav_gates($content);
+        $auth_protected = 1 if $found;
     }
 
     my ($code) = $status =~ /\A(\d{3})/;
