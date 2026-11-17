@@ -68,14 +68,30 @@ to do (SM1307).
 Sections below are per-release notes, newest first. Where an older section says
 `install.sh`, read it as a record of what that release did.
 
-## Unreleased (0.17.3): search results are rendered on the server (SM414)
+## Unreleased (0.17.3)
 
-Nothing to do. A site that edited its starter `search-results` page keeps that page as it is, and so
+**Search results are rendered on the server (SM414).** Nothing to do. A site that edited its starter `search-results` page keeps that page as it is, and so
 keeps its client-side search (the script that fetches the index and filters it in the browser); the
 upgrade does not replace an edited page. The starter's own page, and a page never edited, answer
 `/search-results?q=term` on the server. To give an edited page the same, add `query_params: [q]` and
 `results: scan:/**/*.md filter=searchable:true match=q` to its front matter, as the
 [search page of the manual](/docs/features/authoring/search) shows.
+
+**A site's stores belong to the site's own group (SM1461).** Nothing changes on its own: an
+existing site keeps its stores in the shared web group until you move them. `lazysite check` now
+warns for a site whose `lazysite/auth/` or `lazysite/forms/` is in the shared web group (or in a
+group the site user is not in) and names the commands. To move a site over, as root, with the
+site's real group and the web server's real user:
+
+```bash
+usermod -aG SITEGROUP WEBUSER                       # the web server's user joins the site's group
+# restart the web server (or the site's pool) so the new membership applies
+lazysite repair --domain example.com                # hands the stores to SITEGROUP: dirs 2770, files 0660
+```
+
+Run the `usermod` first: `repair` and `lazysite-fix-perms --apply` leave the group alone while the
+web user is not a member, so the web server never loses a store it is writing. The check reads the
+web server's user from `LAZYSITE_WEB_USER` (default `www-data`).
 
 ## Unreleased (0.17.2): the bad-URL blocker's lists are the site's
 

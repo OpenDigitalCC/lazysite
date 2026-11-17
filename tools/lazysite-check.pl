@@ -226,10 +226,32 @@ my $exp_grp  = ( getgrgid $exp_gid )[0] // $exp_gid;
 # The CGI (www-data) legitimately OWNS the files it creates at runtime - locks,
 # cache entries, generated html, audit.log - so www-data ownership is valid, not a
 # fault. Only a TRULY foreign owner (root, another user) breaks CGI access.
-my $cgi_uid = ( getpwnam 'www-data' )[2];
+# SM1461 (D): the web server's user is www-data unless LAZYSITE_WEB_USER names another
+# (the Hestia tool reads the same variable).
+my $web_user = length( $ENV{LAZYSITE_WEB_USER} // '' ) ? $ENV{LAZYSITE_WEB_USER} : 'www-data';
+my $cgi_uid = ( getpwnam $web_user )[2];
+
+# SM1461 (D): is the user in the group - as its primary group or as a listed member?
+sub user_in_group {    # ( $name, $gid )
+    my ( $name, $gid ) = @_;
+    return 0 unless defined $name && defined $gid;
+    my @pw = getpwnam $name or return 0;
+    return 1 if $pw[3] == $gid;
+    my @gr = getgrgid $gid or return 0;
+    return scalar( grep { $_ eq $name } split ' ', $gr[3] // '' ) ? 1 : 0;
+}
+
+# The CGI holds group access to a file whose group is the shared web group, or any
+# group the web user is a member of (a site's own group, SM1461 option D).
+sub cgi_in_group {
+    my ($gid) = @_;
+    return 1 if $gid == $exp_gid;
+    return user_in_group( $web_user, $gid );
+}
 
 # --- result collection -------------------------------------------------------
 my ( @results, @chmod_fixes, $chown_needed, $tt_cache_bad, @stale_registries );
+my @store_group_fixes; # SM1461 (D): [ $path, $gid ] a store path to hand to the site's own group
 my ( $git_fix_root, $git_shared_fix );
 my $store_create_needed;    # SM313: the private store to create under --fix
 my $store_repair_needed;    # SM323: an existing store whose owner/mode locks the CGI out
@@ -355,7 +377,7 @@ sub cgi_can {    # ( $bit, @stat )
     my ( $bit, @s ) = @_;
     my $mode = $s[2] & 07777;
     return 1 if defined $cgi_uid && $s[4] == $cgi_uid && $mode & ( $bit << 6 );
-    return 1 if $s[5] == $exp_gid && $mode & ( $bit << 3 );
+    return 1 if cgi_in_group( $s[5] ) && $mode & ( $bit << 3 );
     return ( $mode & $bit ) ? 1 : 0;
 }
 
@@ -390,12 +412,13 @@ my $conf = "$LZ/lazysite.conf";
 sub run_checks {
     @results = ();
     delete $unread_by{$_} for grep { $_ ne '--fix' } keys %unread_by;    # Q16g
-    @chmod_fixes      = ();
-    @stale_registries = ();
-    $chown_needed     = 0;
-    $tt_cache_bad     = 0;
-    $git_fix_root     = '';
-    $git_shared_fix   = '';
+    @chmod_fixes       = ();
+    @stale_registries  = ();
+    @store_group_fixes = ();
+    $chown_needed      = 0;
+    $tt_cache_bad      = 0;
+    $git_fix_root      = '';
+    $git_shared_fix    = '';
 
     # --- 1. ownership: nothing under lazysite/ should be foreign-owned -----------
     {
@@ -628,7 +651,7 @@ sub run_checks {
         my $path = model_path($rel);
         next unless -d $path;
         my $gid = ( stat $path )[5];
-        if ( $gid != $exp_gid ) {
+        if ( !cgi_in_group($gid) ) { # SM1461: the shared group, or one the web user is in
             report( 'FAIL',
                 "$rel group is " . group_name($path) . ", expected $exp_grp "
                     . "(the group the CGI runs as) - the CGI cannot access it",
@@ -751,7 +774,7 @@ sub run_checks {
         my $mode = $s[2] & 07777;
         my $cgi_writable =
             ( defined $cgi_uid && $s[4] == $cgi_uid && ( $mode & 0200 ) ) # www-data owner, owner-write
-            || ( $s[5] == $exp_gid && ( $mode & 0020 ) );    # www-data group, group-write
+            || ( cgi_in_group( $s[5] ) && ( $mode & 0020 ) ); # www-data group (or a group it is in), group-write
         unless ($cgi_writable) {
             report( 'FAIL',
                 sprintf( "%s (%04o, %s:%s) is not writable by the CGI (%s) - %s",
@@ -837,6 +860,9 @@ sub run_checks {
         }
         report( 'OK', 'nothing in lazysite/auth/ or lazysite/forms/ is world-readable' ) unless $bad;
     }
+
+    # --- 5d. SM1461 (D): a site's stores belong to its own group -----------------
+    report_store_groups();
 
     # --- 6. config present + readable BY THE CGI; cgi-bin scripts executable -----
     # (-r/-x here would answer for the invoking user - run as root they pass on
@@ -1796,7 +1822,8 @@ sub set_owner {
 # findings are things a human decides has nothing for --fix to do.
 sub fix_available {
     return 1 if @stale_registries || $tt_cache_bad || $git_fix_root || $git_shared_fix
-        || $store_create_needed || $store_repair_needed || $chown_needed;
+        || $store_create_needed || $store_repair_needed || $chown_needed
+        || scalar @store_group_fixes;
     for my $f (@chmod_fixes) {
         my ( $mode, $path, $how ) = @{$f};
         my @s   = stat $path or next;
@@ -1918,6 +1945,26 @@ sub apply_fixes {
             print "not fixed: git config core.sharedRepository group on $git_shared_fix "
                 . "did not take\n  as the repo's owner: git --git-dir='$git_shared_fix' "
                 . "config core.sharedRepository group\n";
+            $not_taken++;
+        }
+    }
+    # SM1461 (D): the group before the modes, so the setgid bit survives the chmod.
+    for my $f (@store_group_fixes) {
+        my ( $path, $gid ) = @{$f};
+        my @s = lstat $path or next;
+        next if $s[5] == $gid;
+        next if $attempted{"$path\0g$gid"}++;
+        my $gname = ( getgrgid $gid )[0] // $gid;
+        chown -1, $gid, $path;
+        my $err = "$!";
+        my @n   = lstat $path;
+        if ( @n && $n[5] == $gid ) {
+            print "fixed: chgrp $gname $path (was " . group_name_of_gid( $s[5] ) . ")\n";
+            $fixed++;
+        }
+        else {
+            print "not fixed: chgrp $gname $path (still " . ( @n ? group_name_of_gid( $n[5] ) : 'gone' )
+                . ") - $err\n  as root: sudo chgrp $gname '$path'\n";
             $not_taken++;
         }
     }
@@ -4814,6 +4861,118 @@ sub report_extension_checks {
     return;
 }
 
+
+sub group_name_of_gid { ( getgrgid $_[0] )[0] // $_[0] }
+
+# Can the site user read the file? Ownership and mode arithmetic, never -r: run as
+# root -r answers for root (see cgi_can).
+sub site_user_can_read {    # ( $site_uid, $site_user, @stat )
+    my ( $uid, $name, @s ) = @_;
+    my $mode = $s[2] & 07777;
+    return ( $mode & 0400 ) ? 1 : 0 if $s[4] == $uid;
+    return ( $mode & 0040 ) ? 1 : 0 if user_in_group( $name, $s[5] );
+    return ( $mode & 0004 ) ? 1 : 0;
+}
+
+# SM1461 (D): A SITE'S STORES BELONG TO ITS OWN GROUP.
+#
+# The stores the engine writes (lazysite/auth and lazysite/forms) are owned by a
+# per-site group - the site user's own group - setgid, files 0660, directories 2770.
+# The web server's user is a member of each site's group, which is host setup: this
+# check names the command (usermod) and never runs it. The site user and the web
+# user can then both read and write, and another site's user cannot. The shared web
+# group would let every site user read every site's web-group files on a multi-site
+# host, which is why the site user is not put into it (option B, withdrawn).
+#
+# THE FIX ORDER MATTERS. Handing a store to the site's group while the web user is
+# not in it would lock the web server out of its own stores, so --fix moves a group
+# only when the web user is already a member, and otherwise prints the usermod to
+# run first.
+sub report_store_groups {
+    return if $exp_uid < 1;    # no known site user (or root): nothing to compare with
+    my @pw        = getpwuid $exp_uid or return;
+    my $site_gid  = $pw[3];
+    my $site_user = $pw[0];
+    my $site_grp  = group_name_of_gid($site_gid);
+    my $web_known = defined $cgi_uid;
+    my $web_in    = $web_known ? user_in_group( $web_user, $site_gid ) : 0;
+
+    require Lazysite::Util;
+    my $cmd      = Lazysite::Util::check_command($LZ);
+    my $usermod  = "usermod -aG $site_grp $web_user";
+    my $bad_dirs = 0;
+    for my $rel (qw(lazysite/auth lazysite/forms)) {
+        my $path = model_path($rel);
+        next unless -d $path && !-l $path;
+        my @s       = stat $path;
+        my $shared  = $s[5] == $exp_gid && $exp_gid != $site_gid;
+        my $foreign = !$shared          && !user_in_group( $site_user, $s[5] );
+        next unless $shared || $foreign;
+        $bad_dirs++;
+        my $now = group_name_of_gid( $s[5] );
+        my $why = $shared
+            ? "its group is the shared web group ($now), which on a host with more than one site "
+            . "lets every site user read the files of every site in that group"
+            : "its group ($now) is one the site user $site_user is not in";
+        my $fix = "chgrp -R $site_grp '$path' && chmod 2770 '$path' (or $cmd --fix)";
+        $fix = "as root: $usermod (the web server's user joins the site's group; then restart "
+            . "the web server or its pool), then $fix"
+            if $web_known && !$web_in;
+        report( 'WARN',
+            sprintf( "%s/ (%04o, %s:%s) does not belong to the site's own group %s - %s",
+                $rel, $s[2] & 07777, owner_name($path), $now, $site_grp, $why ),
+            $fix );
+        next unless $web_in;
+        push @store_group_fixes, [ $path, $site_gid ];
+        push @chmod_fixes, [ 02770, $path ];
+        find_noting( 'the store group check',
+            { no_chdir => 1, wanted => sub {
+                    my $p = $File::Find::name;
+                    return if $p eq $path;
+                    my @fs = lstat $p or return;
+                    return if -l _;
+                    push @store_group_fixes, [ $p, $site_gid ];
+                    push @chmod_fixes, [ 0660, $p, 'add' ] if -f _ && $p !~ /\.example\z/;
+                    push @chmod_fixes, [ 02770, $p, 'add' ] if -d _;
+            } }, $path );
+    }
+
+    if ( $web_known && !$web_in && !$bad_dirs ) {
+        report( 'WARN',
+            "the web server's user $web_user is not in the site's group $site_grp, so the stores "
+                . "cannot be shared between $site_user and $web_user",
+            "as root: $usermod (then restart the web server or its pool)" );
+    }
+    elsif ( $web_known && !$bad_dirs ) {
+        report( 'OK', "the stores belong to the site's group $site_grp, and $web_user is in it" );
+    }
+
+    # The case in the field: a store file the site user cannot read.
+    my @unreadable;
+    for my $rel (qw(lazysite/auth lazysite/forms)) {
+        my $d = model_path($rel);
+        next unless -d $d && !-l $d;
+        find_noting( 'the store readability check',
+            { no_chdir => 1, wanted => sub {
+                    my $p  = $File::Find::name;
+                    my @fs = lstat $p or return;
+                    return if -l _ || !-f _;
+                    push @unreadable, [ $p, @fs ] unless site_user_can_read( $exp_uid, $site_user, @fs );
+            } }, $d );
+    }
+    for my $u (@unreadable) {
+        my ( $p, @fs ) = @$u;
+        ( my $rel = $p ) =~ s{^\Q$DOC/\E}{};
+        report( 'WARN',
+            sprintf( "%s (%04o, %s:%s) cannot be read by the site user %s",
+                $rel, $fs[2] & 07777, owner_name($p), group_name($p), $site_user ),
+            "as root: chgrp $site_grp '$p' && chmod 0660 '$p'"
+                . ( $web_in ? " (or $cmd --fix)" : " (after $usermod)" ) );
+        next unless $web_in;
+        push @store_group_fixes, [ $p, $site_gid ];
+        push @chmod_fixes, [ 0660, $p, 'add' ];
+    }
+}
 
 sub report_private_store_usable {
     my $d = $opt{docroot};

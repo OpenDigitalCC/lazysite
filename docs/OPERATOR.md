@@ -192,6 +192,26 @@ re-checks, which is what you want after an upgrade. They are one implementation
 behind four entrances, so none of them disagree - but use `repair`.
 :::
 
+**A site's stores belong to its own group (SM1461).** The stores the engine writes,
+`lazysite/auth/` and `lazysite/forms/`, are owned by a group of the site's own: the site
+user's own group, setgid, directories `2770`, files `0660`. The web server's user is a
+member of each site's group, and the site user is not put into the shared web group (that
+would give it every other site's files in that group on a host with more than one site).
+Both users can then read and write the stores, and no other site's user can. Adding the web
+user to the group is host setup, which lazysite never does for you: `lazysite check` names
+the command, with the real group and user, for example
+
+```bash
+sudo usermod -aG SITEGROUP WEBUSER    # then restart the web server or its pool
+```
+
+and `lazysite check` warns for a store directory in the shared web group (or in a group the
+site user is not in), for a web user that is not in the site's group, and for a store file
+the site user cannot read, each with the command to run (the check reads the web user from
+`LAZYSITE_WEB_USER`, default `www-data`). `lazysite repair` and `lazysite-fix-perms --apply`
+move the stores to the site's group once the web user is in it, and leave them alone before
+that, so the web server never loses a store it is writing.
+
 **A symbolic link in the asset mirror is left for you (SM1304).** Before 0.16.2
 a theme upload could plant a symbolic link under `lazysite-assets/`, which the
 front end then served publicly - whatever it pointed at, `lazysite/auth/.secret`
