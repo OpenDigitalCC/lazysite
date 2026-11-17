@@ -14,7 +14,7 @@ tt_page_var:
   <div id="search-results">
 [% FOREACH r IN results %]
     <article class="search-result">
-      <h2><a href="[% r.url | html %]">[% IF r.title %][% r.title | html %][% ELSE %][% r.url | html %][% END %]</a></h2>
+      <h2><a href="[% r.url | url_safe %]">[% IF r.title %][% r.title | html %][% ELSE %][% r.url | html %][% END %]</a></h2>
 [% IF r.subtitle %]      <p class="search-subtitle">[% r.subtitle | html %]</p>[% END %]
 [% IF r.snippet %]      <p class="search-excerpt">[% r.snippet | html %]</p>[% END %]
 [% IF r.tags.size %]      <p class="search-tags">[% FOREACH t IN r.tags %]<span class="search-tag">[% t | html %]</span> [% END %]</p>[% END %]

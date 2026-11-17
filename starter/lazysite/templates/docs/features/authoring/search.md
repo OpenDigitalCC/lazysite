@@ -72,7 +72,7 @@ scan that carries `match=q`:
       results: scan:/**/*.md filter=searchable:true match=q
     ---
     [% FOREACH r IN results %]
-    <h2><a href="[% r.url | html %]">[% r.title | html %]</a></h2>
+    <h2><a href="[% r.url | url_safe %]">[% r.title | html %]</a></h2>
     <p>[% r.snippet | html %]</p>
     [% END %]
 

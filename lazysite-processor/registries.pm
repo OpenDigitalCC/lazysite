@@ -605,6 +605,7 @@ sub _scan_page_unreadable {
 # search is refused and says so (`<var>_refused`), never cut down to something the
 # visitor did not ask for. Terms are matched as plain text (index), never as a
 # pattern, so nothing the visitor types is read as one.
+our %RENDER_QUERY;    # the script's, declared `our` there
 our $SEARCH_MAX_CHARS = 200;
 our $SEARCH_MAX_TERMS = 8;
 our $SEARCH_MAX_HITS  = 20;
@@ -613,7 +614,7 @@ our $SEARCH_MAX_HITS  = 20;
 # an empty one, is no search - no terms, nothing refused.
 sub _scan_match_terms {
     my ($name) = @_;
-    my $q = $main::RENDER_QUERY{$name};
+    my $q = $RENDER_QUERY{$name};
     return ( [], undef ) unless defined $q && !ref $q;
     $q =~ s/^\s+|\s+$//g;
     return ( [], undef ) unless length $q;
