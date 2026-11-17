@@ -68,6 +68,15 @@ to do (SM1307).
 Sections below are per-release notes, newest first. Where an older section says
 `install.sh`, read it as a record of what that release did.
 
+## Unreleased (0.17.3): search results are rendered on the server (SM414)
+
+Nothing to do. A site that edited its starter `search-results` page keeps that page as it is, and so
+keeps its client-side search (the script that fetches the index and filters it in the browser); the
+upgrade does not replace an edited page. The starter's own page, and a page never edited, answer
+`/search-results?q=term` on the server. To give an edited page the same, add `query_params: [q]` and
+`results: scan:/**/*.md filter=searchable:true match=q` to its front matter, as the
+[search page of the manual](/docs/features/authoring/search) shows.
+
 ## Unreleased (0.17.2): the bad-URL blocker's lists are the site's
 
 Nothing to do. Three things to know. The Config page's save of the bad-URL blocker's `bad_url_extra`
