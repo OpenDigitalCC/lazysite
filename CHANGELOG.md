@@ -61,11 +61,19 @@ Archive
   the supervisor and the scheduler, the users tool's refusal, the unreadable-file note and the
   check's group note. A web door's text keeps its placeholder (a page carries no host path).
   t/unit/auth/184.
-- SM1461 (PENDING) **the site user a refusal names cannot read a store the web server wrote**.
-  Filed on one decision, not built: user-settings.json is written by the web server's user at
-  0660, which the site user (owner of the directory, not in its group) cannot open, so `acl`
-  commands log "cannot read user-settings.json". Options A (0664), B (site user joins the web
-  group) and C are in the filing, for the release manager.
+- SM1461 (D) (PENDING) **a site's stores belong to its own group**. user-settings.json is written
+  by the web server's user at 0660 in the shared web group, which the site user (owner of the
+  directory, not in that group) cannot open, so `acl` commands logged "cannot read
+  user-settings.json". Ruling 272 built option D: `lazysite/auth/` and `lazysite/forms/` belong to
+  the site user's own group (setgid, directories 2770, files 0660) and the web server's user is a
+  member of it (host setup, which the engine never does). `lazysite check` names a store in the
+  shared web group or a group the site user is not in, a web user that is not in the site's group
+  (`usermod -aG SITEGROUP WEBUSER` as an operator command) and a store file the site user cannot
+  read, each with the real paths and names; `check --fix`, `lazysite repair` and
+  `lazysite-fix-perms --apply` hand the stores to the site's group once the web user is in it. The
+  check reads the web user from `LAZYSITE_WEB_USER` (default `www-data`). Option A is not built (it
+  rests the secrets' protection on the directory alone), B is withdrawn (the shared group would give
+  the site user every site's web-group files) and C is not built. t/tools/755, 756; UPGRADE.md.
 - SM1399 (PENDING) **the template filters can be tested from outside**. The layout reference
   documents loading the engine's real `| json` and `| url_safe` from an installed engine by
   requiring `lazysite-processor/include.pm` (no -I, no site, no Lazysite:: module loaded), and

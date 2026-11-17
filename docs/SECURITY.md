@@ -6766,3 +6766,49 @@ residual risk
 
 verdict
 : accepted, confirmed by the release manager on 16 Nov 2026 (ruling 261). A stable patch; no trigger fires.
+
+### 2026-11-17 - SM1461 (D) (PENDING): a site's stores belong to its own group
+
+Assessment drafted by the developer agent (n864), awaiting the release manager's confirmation. Option D of SM1461, ruled on 17 Nov 2026 (ruling 272); the area is access to the account and form stores.
+
+what changed
+: The check and its repair. The stores the engine writes (`lazysite/auth`, `lazysite/forms`) are
+  meant to belong to a per-site group, the site user's own, setgid: directories 2770, files 0660,
+  with the web server's user a member of it. `lazysite check` warns for a store directory in the
+  shared web group (or a group the site user is not in), for a web user that is not in the site's
+  group (naming `usermod -aG SITEGROUP WEBUSER` for the operator, which the engine never runs) and
+  for a store file the site user cannot read. `check --fix` (so `lazysite repair` and
+  `lazysite-fix-perms --apply`) hands the stores to the site's group, only where the web user is
+  already a member. The check's tests of group access now accept a group the web user is in, not
+  only the shared one. The engine's writers are unchanged: they already create 0660 files in the
+  directory's group. The web user is read from `LAZYSITE_WEB_USER` (default `www-data`).
+
+threat delta
+: Information disclosure and elevation of privilege, narrowed on a multi-site host. In the shared
+  web group the store files (account names, emails, token lifetimes, form submissions) are in a
+  group every site's web process shares, and putting each site user into that group (option B)
+  would let it read every site's files in it, which is why B is withdrawn. A per-site group admits
+  only that site's user and the web user. Option A (0664) was not built: it would rest the stores'
+  protection on the directory alone. The change is opt-in per site: nothing moves until the
+  operator adds the web user to the site's group and runs the repair, and the repair refuses to
+  move a store before that, so the web server cannot be locked out of a store it writes
+  (availability). The web user's membership is a host change by an operator, never by the engine.
+  No new interface, sign-in method or dependency, and no new restricted data: no ADR 0007 trigger
+  fires.
+
+controls
+: t/tools/755 (the check names a store in the shared group, a web user outside the site's group, a
+  store in a group the site user is not in, and a file the site user cannot read, each with the real
+  paths and names and no placeholder; a healthy site is quiet) and 756 (`lazysite-fix-perms
+  --apply` gives directories 2770 and files 0660 in the site's group, a dry run changes nothing,
+  and a web user outside the group moves nothing and is told the `usermod`). Both fail on the
+  unchanged check (755: all five subtests; 756: the apply and the web-user subtests).
+
+residual risk
+: An operator must add the web user to each site's group and restart the web server or its pool;
+  until then the check warns and the stores stay as they were, in the shared group. A host whose
+  web user is not `www-data` must set `LAZYSITE_WEB_USER` for the check to name the right user.
+  The installer still provisions the shared serving group; the move is the repair.
+
+verdict
+: awaiting the release manager's confirmation. A diagnostic and an opt-in repair; no trigger.

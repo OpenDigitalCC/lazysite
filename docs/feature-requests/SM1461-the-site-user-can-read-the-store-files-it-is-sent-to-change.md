@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "the 0.17.0 field walk (T2.2)"
 area: auth
-status-note: "OPEN, ON ONE DECISION: who is meant to be able to read a store the web server's user wrote (options below). Target 0.17.2. Nothing is changed in the code until it is ruled."
+status-note: "BUILT ON n864: option D (ruling 272), a site's stores belong to its own group; the check names a wrong group, a web user outside it and a file the site user cannot read, and fix-perms hands the stores over. A, B and C not built. Target 0.17.2."
 ---
 
 # What the walk found
@@ -64,6 +64,40 @@ C
 
 Recommendation: B for the engine, with the check naming it. A is simpler for the operator but
 trades a stored-secret posture for convenience, which is the release manager's to rule.
+
+D
+: A site's stores belong to its own group. The stores directory the engine writes (lazysite/auth,
+  lazysite/forms) is owned by a per-site group, the site user's own group, setgid: directories
+  2770, files 0660. The web server's user is a member of each site's group, which is host setup
+  (the engine never runs usermod or sudo; the check names the command). The site user and the web
+  user can both read and write, and other sites cannot. The engine's writers already create files
+  0660 in the directory's group (`Settings::_write_json_atomic`: a temp file, `secure_write_perms`
+  to 0660, the group of the directory), so under D the file the web user writes is in the site's
+  group and the site user reads it. Nothing in the writers changes.
+
+# The ruling
+
+Release manager ruling 272 (2026-11-17): build option D, a new option added to this filing. B is
+withdrawn: adding the site user to the shared web group gives it every site's web-group files on a
+multi-site host. A and C are not built.
+
+# What was built (n864)
+
+- `lazysite check` (section 5d) names, with the real docroot, group and user names and the exact
+  command (`lazysite check` spells the command through `Lazysite::Util::check_command`): a stores
+  directory whose group is the shared web group or a group the site user is not in; a web user
+  that is not in the site's group (`usermod -aG SITEGROUP WEBUSER`, an operator command); a store
+  file the site user cannot read (the case in the field). It reads the web user from
+  `LAZYSITE_WEB_USER` (default `www-data`). The checks that asked whether the CGI holds group
+  access (traversal, write, the group of the writable directories) now accept any group the web
+  user is a member of, not only the shared one, so a store in the site's group is not reported as
+  a fault by them.
+- `check --fix` (and so `lazysite repair` and `lazysite-fix-perms --apply`, which delegate to it)
+  hands the stores to the site's group, directories 2770 and files 0660, only where the web user is
+  already in that group; otherwise it moves nothing and the check names the `usermod` to run
+  first, so the web server never loses a store it is writing.
+- The installer and the deploy are unchanged: they provision the serving group, and the move to
+  the site's group is the repair above, once the host setup is done.
 
 # The request
 
