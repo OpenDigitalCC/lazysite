@@ -6828,3 +6828,50 @@ residual risk
 verdict
 : accepted, awaiting the release manager's confirmation. No trigger fires. 0.17.2 is an edge
   cut and is not security-critical: no change in it fixes a known vulnerability.
+
+### 2026-11-17 - SM1472 (PENDING): a person's Odoo call reads the field-definition stamp through the connection user
+
+Assessment drafted by the developer agent; awaiting the release manager's confirmation. A feature for 0.17.x edge, built to ruling 273 (option c: oomd is the answer, no identity is stored, nothing is trusted from a cookie).
+
+what changed
+: A call that runs as the person signed in to Odoo (`credential: session`) used to give OOM no
+  way to read the state of `ir.model.fields` for the person's own login. A login that may not
+  read that model keeps no field definitions in OOM, so the call fetched them live. The extension
+  now gives that call's OOM context a `stamp_source`: on first need it opens the connection
+  user's own context, in memory, and reads the state through it (`Odoo::Client::fields_stamp`: the
+  newest id, the row count and the newest write date of `ir.model.fields`, three read RPCs). OOM's
+  own daemon reads the same stamp the same way for every login (`Ops::Service::_stamp_source`). No
+  `cache_stamp_conf` file, setting or second credential exists. The same change adds
+  `odoo_fields_stamp_ttl` (default 60 s), which is how long the stamp is reused; OOM's is 5.
+  The person's own call is unchanged: it carries the person's session, is authorised by Odoo
+  against it, and never runs as the connection user.
+
+threat delta
+: One thing is new: the connection user's API key is now read, and the connection user's identity
+  reaches Odoo, during a person's call, for three metadata reads. Before, a session call did
+  neither (the Odoo docs said the key "is not read for the call"; that sentence is corrected to say
+  what is true). What those reads return is the schema's state (an id, a count, a date) held
+  as a cache stamp; no record, no field name and no person's data reaches the caller or the page,
+  and the connection user already reads Odoo for the site with exactly the rights Odoo gave it. A
+  connection with no key, or a key Odoo refuses, gives no stamp and the call fetches its field
+  definitions live as before: never a refusal and never a fallback of the call itself to the
+  connection user. What a visitor can trigger: a signed-in person's call may now cause these three
+  reads, at most once per call and per `odoo_fields_stamp_ttl` across calls; it cannot choose their
+  content. No new interface, sign-in method or dependency, and no new restricted data: no ADR 0007
+  trigger fires.
+
+controls
+: t/tools/761 holds that the stamp source of a session context is the connection user's, in memory
+  (no `cache_stamp_conf`; reading it reaches the injected connection transport and nothing before
+  it is asked). t/tools/760 holds the interval and its validation.
+
+residual risk
+: A field added or changed in Odoo is seen by a page up to `odoo_fields_stamp_ttl` seconds later
+  (default 60); it is a freshness trade-off, not an access one, and the setting names it. An
+  operator who revokes the connection user's right to read `ir.model.fields` makes every session
+  call fetch live again, as before.
+
+verdict
+: accepted, awaiting the release manager's confirmation. No trigger fires. The one change to what
+  reaches Odoo under which identity is the connection user's three metadata reads during a
+  person's call.

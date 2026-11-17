@@ -1861,7 +1861,38 @@ directories lacking an `index.md`, injects a breadcrumb nav into every page, rel
 the processor cache to `/tmp`, and suppresses scaffolding seeding (also forced off by
 `--no-seed`, and never done in a non-lazysite tree). It cleans up on `Ctrl-C`/kill.
 Crucially, auto-index is **dev-only and off by default** - the production path never
-lists a directory (processor 404 + Apache `-Indexes`), pinned by a test.
+
+**Odoo timings on the dev server are not a pooled site's** (SM1471). The server answers
+the Odoo extension's endpoint (`/cgi-bin/lazysite-odoo.pl`) as plain CGI: a fresh perl
+for every call, compiling the engine and the extension each time. It starts neither the
+warm-fork parent (SM1226) a pooled site's front door hands the endpoint to, nor oomd.
+A call timed on the dev server therefore includes 100 to 160 ms of process start and
+compile that a pooled site does not pay. With `odoo_daemon: on` and `lazysited` running
+for the docroot, the OOM share of the call is the same as a pooled site's; the rest is
+not. The dev server is not changed to hand the endpoint to a parent (SM1471 R1, not
+built, by ruling).
+
+To time a lab site the way a pooled site runs, put it behind a pool, which is the front
+end the warm-fork parent is started for (it runs only where the host has a pool conf for
+the docroot), and point the web server at it
+([webserver-wiring](reference/webserver-wiring.md)). On a Hestia host, one command writes
+the pool conf, the runtime conf and enables both units:
+
+```bash
+sudo lazysite-hestia-domain add lab lab.example.com --fcgi
+```
+
+On any other host, with the site at `/srv/lab/public_html` and run as the user `lab`:
+
+```bash
+printf 'DOCROOT=/srv/lab/public_html\nUSER=lab\n' | sudo tee /etc/lazysite/pools/lab.example.com.conf /etc/lazysite/daemon/lab.example.com.conf
+sudo systemctl enable --now lazysite@lab.example.com lazysited@lab.example.com.timer
+```
+
+Then enable the Odoo and daemon extensions on the site; within five minutes
+`lazysited --docroot /srv/lab/public_html --status` lists the `odoo-endpoint` service,
+and the endpoint answers from the warm-fork parent. `lazysite check` says `pool: yes`
+for the site once the conf exists.
 
 ## Static site generation
 

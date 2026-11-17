@@ -326,6 +326,13 @@ sub connection {
     my ( $dw, $dwwhy ) = Lazysite::Odoo::Daemon::workers_from( $kv->{odoo_daemon_workers} );
     return ( undef, $dwwhy ) unless defined $dw;
     $c{daemon_workers} = $dw;
+
+    # SM1472: how long the state of ir.model.fields is shared between calls
+    # (OOM's cache_ttl_fields_stamp), for the in-process Config below and for
+    # oomd's own conf. Default 60 s, not OOM's 5.
+    my ( $fst, $fswhy ) = Lazysite::Odoo::Daemon::fields_stamp_ttl_from( $kv->{odoo_fields_stamp_ttl} );
+    return ( undef, $fswhy ) unless defined $fst;
+    $c{fields_stamp_ttl} = $fst;
     return ( \%c, '' );
 }
 
@@ -991,6 +998,13 @@ sub operation_class {
 # ONE ATTEMPT. OOM's default retry ladder sleeps 2, 5 and 15 seconds before
 # retrying a transport failure, which is right for a batch run and wrong for a
 # page a visitor is waiting on.
+# SM1472: the site's field-stamp interval; a connection built by hand (a test)
+# that names none gets the default.
+sub _fields_stamp_ttl {
+    my ($conn) = @_;
+    return $conn->{fields_stamp_ttl} // 60;
+}
+
 sub context {
     my ( $conn, %o ) = @_;
     if ( defined $o{session} ) {
@@ -1008,6 +1022,7 @@ sub context {
             max_response_bytes => $conn->{max_kb} * 1024,
             allow_writes       => ( $conn->{allow_writes} ? 1 : 0 ),
             runs_dir           => plans_dir(),
+            cache_ttl_fields_stamp => _fields_stamp_ttl($conn),    # SM1472
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
         require Lazysite::Odoo::Session;
@@ -1017,8 +1032,22 @@ sub context {
             @t = ( transport => Odoo::Transport::Session->new(
                     url => $conn->{url}, session => $o{session}, http => $Lazysite::Odoo::Session::HTTP ) );
         }
+        # SM1472: a person's own login may not read ir.model.fields, and OOM then
+        # keeps no field definitions for it. The stamp is read through the
+        # CONNECTION user, in memory, opened on first need: no cache_stamp_conf
+        # file, no second credential on disk. It is the state of the schema (ids
+        # and a write date), no record, and nothing of the person's.
+        require Odoo::Ops::Trail;
+        my $cached;
+        my $stamp = sub {
+            return $cached if defined $cached;
+            my $sc = eval { context( $conn, actor => 'lazysite', nocache => 1 ) } or return undef;
+            return $cached = eval { Odoo::Ops::Trail->aside( sub { $sc->client->fields_stamp } ) };
+        };
         return Odoo::Ops::Context->new(
-            config => $scfg, actor => $o{actor} // 'lazysite', retries => [0], @t );
+            config => $scfg, actor => $o{actor} // 'lazysite', retries => [0], @t,
+            stamp_source => $stamp, stamp_source_name => 'connection' );
+
     }
     require Lazysite::Odoo::Secret;
     no warnings 'once';
@@ -1033,12 +1062,14 @@ sub context {
         max_response_bytes => $conn->{max_kb} * 1024,
         allow_writes       => ( $conn->{allow_writes} ? 1 : 0 ),
         runs_dir           => plans_dir(),
+        cache_ttl_fields_stamp => _fields_stamp_ttl($conn),    # SM1472
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );
     return Odoo::Ops::Context->new(
         config  => $cfg,
         actor   => $o{actor} // 'lazysite',
         retries => [0],
+        ( $o{nocache} ? ( cache => 0 ) : () ),
         ( $TRANSPORT ? ( transport => $TRANSPORT ) : () ),
     );
 }
