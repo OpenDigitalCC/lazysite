@@ -71,11 +71,11 @@ sub refuse {
 my ( $docroot, $brief_file, $dry, $catalogue );
 while (@ARGV) {
     my $a = shift @ARGV;
-    if    ( $a eq '--docroot' ) { $docroot    = shift @ARGV }
-    elsif ( $a eq '--brief' )   { $brief_file = shift @ARGV }
-    elsif ( $a eq '--dry-run' ) { $dry        = 1 }
-    elsif ( $a eq '--catalogue' ) { $catalogue = shift @ARGV }
-    else                        { print {*STDERR} "lazysite-site-create: unknown argument '$a'\n"; usage(2) }
+    if    ( $a eq '--docroot' )   { $docroot    = shift @ARGV }
+    elsif ( $a eq '--brief' )     { $brief_file = shift @ARGV }
+    elsif ( $a eq '--dry-run' )   { $dry        = 1 }
+    elsif ( $a eq '--catalogue' ) { $catalogue  = shift @ARGV }
+    else  { print {*STDERR} "lazysite-site-create: unknown argument '$a'\n"; usage(2) }
 }
 usage(2) unless defined $docroot && length $docroot && defined $brief_file && length $brief_file;
 $docroot =~ s{/+\z}{};
@@ -89,9 +89,9 @@ open my $bf, '<:raw', $brief_file or refuse("cannot read the brief $brief_file: 
 my $raw = do { local $/; <$bf> };
 close $bf;
 my $brief = eval { JSON::PP::decode_json($raw) };
-refuse("the brief $brief_file is not valid JSON: " . ( $@ =~ s/ at .*//sr ) ) unless ref $brief eq 'HASH';
+refuse( "the brief $brief_file is not valid JSON: " . ( $@ =~ s/ at .*//sr ) ) unless ref $brief eq 'HASH';
 
-my %KNOWN = map { $_ => 1 } qw(site_name layout theme owner pages data);
+my %KNOWN   = map  { $_ => 1 } qw(site_name layout theme owner pages data);
 my @unknown = grep { !$KNOWN{$_} } sort keys %$brief;
 refuse( "the brief has a key this tool does not know: " . join( ', ', @unknown ) . " (known: " . join( ', ', sort keys %KNOWN ) . ")" )
     if @unknown;
@@ -114,11 +114,11 @@ if ( defined $name ) {
         push @problems, 'site_name must be one line of text (up to 200 characters)';
     }
     elsif ( ( conf_value('site_name') // '' ) eq $name ) { push @plan, [ kept => "site_name '$name'" ] }
-    else                                                  { push @plan, [ set  => "site_name '$name'" ] }
+    else { push @plan, [ set => "site_name '$name'" ] }
 }
 
 my ( $cur_layout, $cur_theme ) = ( conf_value('layout') // '', conf_value('theme') // '' );
-my ( $layout, $theme ) = map { $brief->{$_} } qw(layout theme);
+my ( $layout,     $theme )     = map { $brief->{$_} } qw(layout theme);
 for my $v ( [ layout => $layout ], [ theme => $theme ] ) {
     next unless defined $v->[1];
     push @problems, "$v->[0] must be a name (letters, digits, - and _)" if ref $v->[1] || $v->[1] !~ /^[A-Za-z0-9_-]+$/;
@@ -160,7 +160,6 @@ if ( defined $owner ) {
     }
 }
 
-my @pages;
 if ( defined $brief->{pages} ) {
     if ( ref $brief->{pages} ne 'ARRAY' ) { push @problems, 'pages must be a list' }
     else {
@@ -220,7 +219,6 @@ if ( defined $brief->{pages} ) {
     }
 }
 
-my @tables;
 if ( defined $brief->{data} ) {
     if ( ref $brief->{data} ne 'HASH' ) { push @problems, 'data must be an object of table name to rows' }
     else {
@@ -233,7 +231,7 @@ if ( defined $brief->{data} ) {
             if ( !$r->{ok} ) { push @problems, "data '$tbl': the table cannot be read: " . ( $r->{error} // 'unknown' ); next }
             my $have = scalar @{ $r->{rows} || [] };
             if ($have) { push @plan, [ kept => "data $tbl ($have rows already)" ] }
-            else       { push @plan, [ rows => "data $tbl (" . scalar(@$rows) . " rows)", $tbl, $rows ] }
+            else { push @plan, [ rows => "data $tbl (" . scalar(@$rows) . " rows)", $tbl, $rows ] }
         }
     }
 }
@@ -266,7 +264,7 @@ for my $p ( grep { $_->[0] eq 'rows' } @plan ) {
     my ( undef, undef, $tbl, $rows ) = @$p;
     for my $row (@$rows) {
         my $r = Lazysite::Data::Tables::insert_row( $docroot, $tbl, $row, actor => 'system:site-create' );
-        fail_undo("data '$tbl': a row was refused: " . ( $r->{error} // 'unknown' ) ) unless $r->{ok};
+        fail_undo( "data '$tbl': a row was refused: " . ( $r->{error} // 'unknown' ) ) unless $r->{ok};
         push @made_rows, [ $tbl, $r->{key} ];
     }
 }
@@ -314,7 +312,7 @@ if ( grep { $_->[0] eq 'make' } @plan ) {
     report();
     print "\n";
     my $rc = system(@cmd);
-    fail_undo("the owner account was not made (lazysite-users exit " . ( $rc >> 8 ) . ")") if $rc;
+    fail_undo( "the owner account was not made (lazysite-users exit " . ( $rc >> 8 ) . ")" ) if $rc;
 }
 report() unless grep { $_->[0] eq 'make' } @plan;
 exit 0;
@@ -327,7 +325,7 @@ sub set_conf {
     my @lines = <$in>;
     close $in;
     my $done = 0;
-    for (@lines) { if ( /^\Q$key\E\s*:/ ) { $_ = "$key: $val\n"; $done = 1; last } }
+    for (@lines) { if (/^\Q$key\E\s*:/) { $_ = "$key: $val\n"; $done = 1; last } }
     push @lines, "$key: $val\n" unless $done;
     my $tmp = "$f.create.$$";
     open my $out, '>:raw', $tmp or return 0;

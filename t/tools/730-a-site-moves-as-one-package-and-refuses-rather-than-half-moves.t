@@ -23,7 +23,7 @@ use File::Path qw(make_path remove_tree);
 use JSON::PP   qw(decode_json encode_json);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root site_tempdir);
+use TestHelper qw(repo_root site_tempdir run_child);
 
 my $root = repo_root();
 my $tool = "$root/tools/lazysite-site-move.pl";
@@ -44,11 +44,8 @@ sub get { my ($p) = @_; open my $fh, '<', $p or return undef; local $/; return s
 # Run a tool: ( exit, stdout and stderr together ).
 sub run {
     my (@cmd) = @_;
-    my $pid = open( my $fh, '-|' ) // die;
-    if ( !$pid ) { open STDERR, '>&', \*STDOUT; exec(@cmd) or exit 127 }
-    my $out = do { local $/; <$fh> };
-    close $fh;
-    return ( $? >> 8, $out );
+    my $r = run_child( [@cmd], stderr => 'merge' );
+    return ( $r->{status} >> 8, $r->{out} );
 }
 
 # A listing of a tree: path, mode and content digest, for "as it was".

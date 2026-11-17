@@ -87,7 +87,7 @@ refuse("refusing to run as root: the trees would be made root's. Run it as the s
 if    ( $verb eq 'export' ) { do_export() }
 elsif ( $verb eq 'import' ) { do_import() }
 elsif ( $verb eq 'rehost' ) { do_rehost() }
-else                        { print {*STDERR} "lazysite-site-move: unknown verb '$verb'\n"; usage(2) }
+else { print {*STDERR} "lazysite-site-move: unknown verb '$verb'\n"; usage(2) }
 exit 0;
 
 # ---------------------------------------------------------------------------
@@ -101,7 +101,7 @@ sub trees_of {
         docroot  => $d,
         engine   => $e,
         private  => Lazysite::Private::private_root($d),
-        internal => ( $e eq "$d/lazysite" ? 1 : 0 ),
+        internal => ( $e eq Lazysite::Paths::internal_lazysite_dir($d) ? 1 : 0 ),
     };
 }
 
@@ -112,8 +112,8 @@ sub survey {
     my %r = ( files => 0, bytes => 0, link => undef );
     return \%r unless -d $root;
     File::Find::find(
-        {   no_chdir => 1,
-            wanted   => sub {
+        { no_chdir => 1,
+            wanted => sub {
                 my $p = $File::Find::name;
                 for my $s (@skip) {
                     if ( $p eq $s || index( $p, "$s/" ) == 0 ) { $File::Find::prune = 1; return }
@@ -180,11 +180,11 @@ sub engine_version {
 
 # What a tree holds that an operator would grieve over: said before a move.
 sub facts_of {
-    my ($t)  = @_;
-    my $e    = $t->{engine};
+    my ($t) = @_;
+    my $e = $t->{engine};
     my %f;
     $f{accounts} = ( -s "$e/auth/users" ) ? 1 : 0;
-    $f{history}  = ( -f "$e/git/HEAD" ) ? 1 : 0;
+    $f{history}  = ( -f "$e/git/HEAD" )   ? 1 : 0;
     my @tables = glob("$e/db/tables/*.yaml");
     $f{tables}      = scalar @tables;
     $f{submissions} = scalar( () = glob("$e/forms/*") );
@@ -196,30 +196,30 @@ sub facts_of {
 
 sub do_export {
     my $out = $opt{out} // '';
-    usage(2) unless length $out;
+    usage(2)                                        unless length $out;
     refuse("no site at $docroot (not a directory)") unless -d $docroot;
     my $t = trees_of($docroot);
     my $e = $t->{engine};
     refuse("$docroot holds no installed site: $e has no lazysite.conf")
         unless -f "$e/lazysite.conf";
     my $state = slurp_json("$e/.install-state.json");
-    refuse("the install state ($e/.install-state.json) cannot be read as a lazysite install state.\n"
-            . "  Run: lazysite check --docroot $docroot  (it names the fault); nothing was packed.")
+    refuse( "the install state ($e/.install-state.json) cannot be read as a lazysite install state.\n"
+            . "  Run: lazysite check --docroot $docroot  (it names the fault); nothing was packed." )
         unless ref $state eq 'HASH' && length( $state->{version} // '' );
     refuse("$out exists; name a file that does not") if -e $out;
-    refuse( "the package would be written into the site's own tree ($out)" )
+    refuse("the package would be written into the site's own tree ($out)")
         if index( Cwd::abs_path( dirname($out) ) // '', $docroot ) == 0
         || index( Cwd::abs_path( dirname($out) ) // '', $e ) == 0;
 
     my @skip_e = ( "$e/cache", "$e/backups" );
-    my %svy = (
+    my %svy    = (
         docroot => survey( $docroot, ( $t->{internal} ? ($e) : () ) ),
-        engine  => survey( $e, @skip_e ),
+        engine  => survey( $e,       @skip_e ),
         private => survey( $t->{private} ),
     );
     for my $k (qw(docroot engine private)) {
-        refuse("the $k tree holds a symlink ($svy{$k}{link}); a link is never moved.\n"
-                . "  Replace it with the real file, then export again. Nothing was packed.")
+        refuse( "the $k tree holds a symlink ($svy{$k}{link}); a link is never moved.\n"
+                . "  Replace it with the real file, then export again. Nothing was packed." )
             if defined $svy{$k}{link};
     }
     my $host  = $opt{host} // host_of_conf("$e/lazysite.conf");
@@ -240,8 +240,8 @@ sub do_export {
         host                  => $host,
         created               => strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime ),
         layout                => ( $t->{internal} ? 'internal' : 'external' ),
-        trees                 => { map { $_ => { files => $svy{$_}{files}, bytes => $svy{$_}{bytes} } } keys %svy },
-        carries               => $facts,
+        trees => { map { $_ => { files => $svy{$_}{files}, bytes => $svy{$_}{bytes} } } keys %svy },
+        carries => $facts,
     };
     my $part = "$out.part.$$";
     my $mdir = "$part.manifest";
@@ -257,12 +257,12 @@ sub do_export {
     }
     my ( @excl, @members );
     if ( $t->{internal} ) {
-        @excl    = ( '--exclude=./lazysite', '--exclude=lazysite/cache', '--exclude=lazysite/backups' );
+        @excl = ( '--exclude=./lazysite', '--exclude=lazysite/cache', '--exclude=lazysite/backups' );
         @members = ( '.', 'lazysite' );
     }
     else {
         @excl    = ( "--exclude=../$eleaf/cache", "--exclude=../$eleaf/backups" );
-        @members = ( '.', "../$eleaf" );
+        @members = ( '.',                         "../$eleaf" );
     }
     push @members, "../$pleaf" if -d $t->{private};
     ( my $pq = quotemeta $pleaf ) =~ s/\\-/-/g;
@@ -298,10 +298,10 @@ sub do_export {
 # tar's own warnings ("removing leading ../") are not faults; its exit is.
 sub run_tar {
     my @args = @_;
-    my $pid = fork();
+    my $pid  = fork();
     refuse("cannot fork tar: $!") unless defined $pid;
     if ( !$pid ) {
-        open STDERR, '>', '/dev/null';
+        open STDERR, '>', '/dev/null' or exit 127;
         exec(@args) or exit 127;
     }
     waitpid $pid, 0;
@@ -313,7 +313,7 @@ sub run_tar {
 
 sub do_import {
     my $pkg = $opt{package} // '';
-    usage(2) unless length $pkg;
+    usage(2)                     unless length $pkg;
     refuse("no package at $pkg") unless -f $pkg;
     refuse("'$pkg' is not a finished archive (it is empty, or stops part way). Nothing was changed.")
         unless -s $pkg && system( 'gzip', '-tq', $pkg ) == 0;
@@ -337,35 +337,35 @@ sub do_import {
     my $n = 0;
     while ( my $l = <$lh> ) {
         chomp $l;
-        my ( $type, $name ) = $l =~ /^(.)\S{9}\s+\S+\s+\d+\s+\d{4}-\d\d-\d\d \d\d:\d\d(?::\d\d)?\s(.*)$/
+        my ( $type, $name ) = $l =~ /^(.)\S{9}\s+\S+\s+\d+\s+\d{4}-\d\d-\d\d\ \d\d:\d\d(?::\d\d)?\s(.*)$/x
             or refuse("cannot read the package listing line: $l");
         refuse("the package holds a '$type' member ($name); only files and directories are laid. Nothing was changed.")
             unless $type eq '-' || $type eq 'd';
         refuse("the package holds the member '$name', which leaves the site's trees. Nothing was changed.")
             if $name =~ m{(?:^|/)\.\.(?:/|$)} || $name =~ m{^/}
-            || $name !~ m{^(?:MANIFEST\.json|\./?|docroot(?:/|$)|engine(?:/|$)|private(?:/|$))};
+            || $name !~ m{^(?:MANIFEST\.json|\./?|docroot(?:/|$)|engine(?:/|$)|private(?:/|$))}x;
         $n++;
     }
     close $lh;
     refuse("the package is empty. Nothing was changed.") unless $n;
 
     my ( $have, $want ) = ( engine_version(), $m->{version} // '' );
-    refuse("the package is at version $want and this engine is $have: an older engine is never run on newer state.\n"
-            . "  Move it to a site on $want or later. Nothing was changed.")
+    refuse( "the package is at version $want and this engine is $have: an older engine is never run on newer state.\n"
+            . "  Move it to a site on $want or later. Nothing was changed." )
         if length $have && length $want && vercmp( $want, $have ) > 0;
 
     # The target.
     my $t = trees_of($docroot);
     my ( $d, $e, $p ) = ( $docroot, $t->{engine}, $t->{private} );
     if ( !-d $d ) {
-        $e = Lazysite::Paths::external_lazysite_dir($d);    # a new site is laid beside, as the container does
+        $e = Lazysite::Paths::external_lazysite_dir($d); # a new site is laid beside, as the container does
     }
     elsif ( ( $m->{layout} // '' ) eq 'internal' || $t->{internal} ) {
-        $e = "$d/lazysite" if $t->{internal};
+        $e = Lazysite::Paths::internal_lazysite_dir($d) if $t->{internal};
     }
     if ( -d $d ) {
-        refuse("the target has accounts ($e/auth/users): a package is laid over a fresh site only.\n"
-                . "  Nothing was changed. Provision an empty site and import into that.")
+        refuse( "the target has accounts ($e/auth/users): a package is laid over a fresh site only.\n"
+                . "  Nothing was changed. Provision an empty site and import into that." )
             if -s "$e/auth/users";
         refuse("the target has a content history ($e/git): a package is laid over a fresh site only. Nothing was changed.")
             if -f "$e/git/HEAD";
@@ -394,7 +394,7 @@ sub do_import {
     my $rc = system( 'tar', '-xzpf', $pkg, '-C', $stage, '--no-same-owner' );
     if ($rc) {
         remove_tree($stage);
-        refuse("the package did not unpack (tar exit " . ( $rc >> 8 ) . "). Nothing was changed.");
+        refuse( "the package did not unpack (tar exit " . ( $rc >> 8 ) . "). Nothing was changed." );
     }
     for my $need ( 'engine/lazysite.conf', 'engine/.install-state.json', 'docroot' ) {
         next if -e "$stage/$need";
