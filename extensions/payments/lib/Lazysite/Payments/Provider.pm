@@ -17,16 +17,21 @@ package Lazysite::Payments::Provider;
 #                                      in that slot (a live key never runs in
 #                                      test mode, nor the reverse)
 #   create_session( %a )               start a hosted payment for an order
-#   expire_session( %a )               end an open one
+#                                      -> { ok, session, url, amount, currency }
+#   expire_session( %a )               end an open one -> { ok, session }
 #   retrieve_payment( %a )             the facts of a payment, with its fees
-#   verify_webhook( %a )               ( 1, '' ) or ( 0, reason ): the signature
-#   parse_event( $raw )                the delivery, normalised (below)
+#                                      -> { ok, payment, amount, currency, fee, ... }
+#                                      (each call answers { ok => 0, kind, error } on a refusal)
+#   verify_webhook( %a )               ( 1, '', $mode ) or ( 0, reason ): the signature,
+#                                      and the mode whose secret verified it
+#   parse_event( $raw )                the delivery, normalised (below), or ( undef, why )
 #   redirect_ok( $url )                1 when the URL is on a host the provider
 #                                      declares for the visitor's hosted page
 #
 # A NORMALISED EVENT is what the rest of the extension reads, with no provider
 # name in it: { id, livemode (0|1), created (epoch), outcome, kind, attempt,
-# session, payment, amount, currency }, where `outcome` is one of paid,
+# session (the provider's id for the hosted payment), payment, amount, currency },
+# where `outcome` is one of paid,
 # processing, failed, expired (the attempt's states it moves) or ignored (any
 # other event, `kind` carrying the provider's own name for it, for the record).
 use strict;
@@ -34,8 +39,8 @@ use warnings;
 
 my $ID = qr/\A[a-z][a-z0-9]{0,15}\z/;
 
-# S1 asks of a provider the secrets half; S2 adds the wire half.
-my @REQUIRED = qw(id secret_name key_ok);
+my @REQUIRED = qw(id secret_name key_ok create_session expire_session retrieve_payment
+    verify_webhook parse_event redirect_ok);
 
 # ( $class, '' ) or ( undef, why ). The class is loaded and checked against the
 # interface; an id that is not a lower-case word, or names no module, is refused.

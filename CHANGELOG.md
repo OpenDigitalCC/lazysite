@@ -53,7 +53,7 @@ Archive
 
 ## Unreleased
 
-- SM1158 (S0-S1) (PENDING) **the payments extension, its configuration and its secrets.** A new
+- SM1158 (S0-S2) (PENDING) **the payments extension: its configuration, its secrets and the Stripe client.** A new
   `payments` extension ships in lazysite-common, off by default: `extensions/payments.pl` with the
   capability `manage_payments` (the operator group's), the settings in `lazysite/payments.conf`
   (provider, test or live, return page, signature tolerance, the two start caps, retention, and the
@@ -63,7 +63,12 @@ Archive
   `payments-secret-clear` are control-API actions (no MCP twin); a key whose prefix does not belong in
   its slot is refused by name at set and again at use, so a live key never runs in test mode. A value
   in the config that is not one of the key's values is a fault, named, never a default. Live mode over
-  plain http is refused. S2-S7 (the provider client, the record, the endpoint) follow.
+  plain http is refused. The provider seam is one module per provider (`Lazysite::Payments::Provider`);
+  `Lazysite::Payments::Stripe` is the first and holds every Stripe name: it creates, ends and retrieves
+  a hosted payment (the amount only what the caller gave, the answer refused by name when a field is
+  missing or disagrees, a redirect never followed, the hosted page on its declared host only, the
+  attempt id as the idempotency key), and verifies a webhook signature (tolerance, a secret being
+  rolled, the mode of the secret that verified it). S3-S7 (the record, the endpoint) follow.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - Docs: SM1469 (a form field can be hidden or read-only) filed as a candidate.
