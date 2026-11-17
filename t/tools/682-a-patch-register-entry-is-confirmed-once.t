@@ -87,6 +87,11 @@ subtest 'the compliance check passes a drafted entry below certified, names it, 
         make_path( dirname("$scratch/$rel") );
         copy( "$root/$rel", "$scratch/$rel" ) or die "copy $rel: $!";
     }
+    # A branch that drafts its own register entry (every security-area change does) must not
+    # break the claim below about the tree as it stands: the scratch copy holds the register
+    # without the entries still awaiting confirmation, so the test counts only its own.
+    spit( "$scratch/docs/SECURITY.md",
+        join '', grep { !/awaiting the release manager's confirmation/ } split /(?=^### )/m, slurp("$scratch/docs/SECURITY.md") );
     my $run = sub { my $o = run_cmd( $^X, "$scratch/tools/lazysite-compliance.pl", '--check', '--channel', $_[0] ); return ( $? >> 8, $o ) };
 
     my ( $rc, $out ) = $run->('stable');
