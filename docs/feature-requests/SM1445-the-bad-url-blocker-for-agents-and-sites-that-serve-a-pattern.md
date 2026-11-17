@@ -33,9 +33,11 @@ R4 a built-in off | the Config page; `lazysite.conf` | none, on purpose | the si
 
 No new capability. The blocker's list, block and unblock actions already sat under
 `manage_config` (SM128, SM704), and the Config page that holds the blocker's settings is a
-`manage_config` page. The two new doors are instance-wide (the blocker's stores and its key
-belong to the instance), so a grant confined to some domains is refused, as it is for
-`bad-url-block`; the list of blocked addresses was readable to such a grant before, and now is not.
+`manage_config` page. The two new doors are the instance's (the blocker's stores and its key
+belong to the instance), so a grant confined to some domains is refused: the add by its
+`instance_wide` declaration, as for `bad-url-block`, and the read by asking the same rule itself
+(the declaration is for writes). The list of blocked addresses was readable to such a grant
+before, and now is not.
 
 ## R1: an agent adds a pattern
 

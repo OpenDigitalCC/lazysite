@@ -6782,7 +6782,8 @@ what changed
   content history as the account. R2: `bad-url-blocks` gains `ip` and an MCP twin,
   `list_bad_url_blocks`: the blocked addresses with when, hit count and last path or who blocked by
   hand, the site's patterns and the built-ins switched off, or for one address blocked or not and
-  why. Both new doors are instance-wide, so a grant confined to some domains is refused; that now
+  why. A grant confined to some domains is refused both: the add is declared instance-wide, and
+  the read asks the same rule itself (a read cannot be declared instance-wide, t/lint/218); that now
   covers the existing `bad-url-blocks` read too. R4: `bad_url_builtin_off` in `lazysite.conf` names
   built-in probe paths a site serves on purpose; the guard does not count those, the rest of the
   built-ins and `bad_url_extra` are unchanged, and an upgrade does not rewrite the file's keys.

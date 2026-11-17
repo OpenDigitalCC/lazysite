@@ -88,6 +88,7 @@ sub guard {
 # SM1445 R4: kept as SOURCE TEXT (a q{} string, /x syntax) so there is ONE list. $BAD_RE
 # below is compiled from it for the common check, and _builtins() reads the same text into
 # one entry per built-in path, which is how a site switches one off by name.
+## no critic (ValuesAndExpressions::ProhibitImplicitNewlines)
 my $BAD_SRC = q{
     (?: ^ | / )
     (?: wp-login\.php | wp-admin | wp-includes | wp-content | xmlrpc\.php
@@ -116,6 +117,7 @@ my $BAD_SRC = q{
       )
   | \.php (?: $ | [?/] )
 };
+## use critic
 my $BAD_RE = qr/$BAD_SRC/xi;
 
 # SM1445 R4: THE BUILT-IN LIST AS NAMED ENTRIES. A site that really serves one of these
@@ -269,7 +271,7 @@ sub _own_addresses {
     my %conf;
     if ( defined $lz && open my $fh, '<', "$lz/lazysite.conf" ) {
         while ( my $l = <$fh> ) {
-            $conf{$1} = $2 if $l =~ /^\s*(manager_path|auth_redirect|content_root)\s*:\s*(.+?)\s*$/;
+            $conf{$1} = $2 if $l =~ /^\s*(manager_path|auth_redirect|content_root)\s*:\s*(.+?)\s*$/x;
         }
         close $fh;
     }

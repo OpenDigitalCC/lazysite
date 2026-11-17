@@ -10,8 +10,9 @@ package Lazysite::Manager::BadUrl;
 # a manage_config page; an agent that may set the site's title may add a probe pattern,
 # which can only make the blocker count more of what is plainly a probe.
 #
-# Both are instance-wide (the blocker's stores and its key are the instance's), so a
-# domain-confined grant is refused before they run (the declaration says so).
+# Both are the instance's (the blocker's stores and its key belong to the instance), so a
+# domain-confined grant is refused: the add by its `instance_wide` declaration, the read by asking
+# the same rule itself (the declaration is for writes).
 #
 # R2 is a READ of what the Config page shows a sysop: the blocked addresses with when,
 # how many hits and the path that tripped each, or who blocked it by hand; the site's own
@@ -49,9 +50,16 @@ sub _items { return [ grep { length } map { s/\A\s+|\s+\z//gr } split /,/, ( $_[
 # R2. Without `ip`: every blocked address, with the site's patterns. With `ip`: whether
 # that one address is blocked, and why.
 sub action_blocks {
-    my ( $docroot, $ip )    = @_;
-    my ( $blocks,  $fault ) = Lazysite::BadUrl::read_blocks($docroot);
-    return { ok => 0, kind => 'fault', error => "$fault; repair or remove lazysite/cache/bad-url-blocked.json (the site check names it)" }
+    my ( $docroot, $ip, %who ) = @_;
+# The addresses are every visitor's, across the instance: a caller confined to some domains reads
+# none. A read cannot be declared instance_wide (that list is for writes, t/lint/218), so the
+# read asks the one rule itself; MCP passes its grant's scopes, the control API passes none.
+    return { ok => 0, kind => 'forbidden', instance_wide => 1,
+        error => 'The blocked addresses are every visitor\'s across the whole instance, and a domain-confined '
+            . 'caller reads none of them: it acts on its own domains only. An operator reads them.' }
+        if Lazysite::Manager::Common::caller_is_confined(%who);
+    my ( $blocks, $fault ) = Lazysite::BadUrl::read_blocks($docroot);
+    return { ok => 0, kind => 'store-uninspectable', error => "$fault; repair or remove lazysite/cache/bad-url-blocked.json (the site check names it)" }
         if length $fault;
 
     if ( defined $ip && length $ip ) {

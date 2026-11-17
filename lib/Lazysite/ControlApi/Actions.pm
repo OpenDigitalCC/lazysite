@@ -489,8 +489,8 @@ our %ACTION = (
     'backup-restore' => { instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params =>
             [ { name => 'name', in => 'query' }, { name => 'replace', in => 'query' } ] },
 # SM1445 R2: [mcp] list_bad_url_blocks. The blocked addresses are every visitor's, across the
-# instance, so a domain-confined grant is refused (instance_wide), and `ip` asks about one address.
-    'bad-url-blocks' => { mcp => 'list_bad_url_blocks', instance_wide => 1, cookie_cap => 'manage_config', params => [ { name => 'ip', in => 'query', note => 'one address: is it blocked, and why. Without it, every blocked address' } ] },
+# instance, so a domain-confined grant is refused by the read itself (Manager::BadUrl; instance_wide is for writes), and `ip` asks about one address.
+    'bad-url-blocks' => { mcp => 'list_bad_url_blocks', cookie_cap => 'manage_config', params => [ { name => 'ip', in => 'query', note => 'one address: is it blocked, and why. Without it, every blocked address' } ] },
     # SM1445 R1: [mcp] add_bad_url_pattern.
     'bad-url-pattern-add' => { mcp => 'add_bad_url_pattern', instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params => [ { name => 'pattern', in => 'query_or_body', required => 1, note => 'one part of a URL path to count as a probe, such as /secret-scan; refused when it would block the site\'s own pages' } ] },
     'bad-url-block' => { instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params => [ { name => 'ip', in => 'query' } ] },

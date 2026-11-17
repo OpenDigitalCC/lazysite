@@ -185,7 +185,7 @@ subtest 'who may read' => sub {
 subtest 'a store that cannot be read is a fault, not an empty list' => sub {
     spit( "$d/lazysite/cache/bad-url-blocked.json", '{not json' );
     my $r = api( 'tkc', 'action=bad-url-blocks' );
-    ok( !$r->{ok} && ( $r->{kind} // '' ) eq 'fault', 'the API says fault' ) or diag explain $r;
+    ok( !$r->{ok} && ( $r->{kind} // '' ) eq 'store-uninspectable', 'the API says the store cannot be inspected' ) or diag explain $r;
     like( $r->{error} // '', qr/not valid JSON.*bad-url-blocked\.json/, '...names the file and what is wrong' );
     my $m = mcp( 'mkc', 'list_bad_url_blocks', { ip => '198.51.100.7' } );
     ok( !$m->{ok}, 'a question about one address is not answered "not blocked" either' ) or diag explain $m;

@@ -2356,8 +2356,9 @@ elsif ( $action eq 'bad-url-blocks' ) {
 }
 elsif ( $action eq 'bad-url-pattern-add' ) {
     # SM1445 R1: one pattern onto bad_url_extra, the Config page's own rule.
-    my $pat = defined $params{pattern} ? $params{pattern} : ( eval { decode_json($body) } || {} )->{pattern};
-    $result = Lazysite::Manager::BadUrl::action_pattern_add( $DOCROOT, $auth_user, $pat );
+    my $req = _json_body();
+    $result = Lazysite::Manager::BadUrl::action_pattern_add( $DOCROOT, $auth_user,
+        ( defined $req->{pattern} ? $req->{pattern} : $params{pattern} ) );
 }
 elsif ( $action eq 'bad-url-block' ) {
 

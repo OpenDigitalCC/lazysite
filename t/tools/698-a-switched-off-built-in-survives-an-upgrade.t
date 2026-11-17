@@ -12,18 +12,20 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
+use File::Basename qw(dirname);
+use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
-use TestHelper qw(repo_root);
+use TestHelper qw(repo_root site_tempdir);
 use Lazysite::BadUrl ();
 
 my $root = repo_root();
 plan skip_all => 'no install.pl' unless -f "$root/install.pl";
 
-my $docroot = tempdir( 'lazysite-n851-XXXXXX',     TMPDIR => 1, CLEANUP => 1 );
-my $cgibin  = tempdir( 'lazysite-n851-cgi-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+my $docroot = site_tempdir();    # a level down: <tmp>/site/public_html
+my $cgibin  = dirname($docroot) . '/cgi-bin';
+make_path($cgibin);
 my $mf      = "$root/release-manifest.json";
 my $had_mf  = -f $mf;
 system( $^X, "$root/tools/build-manifest.pl", '--out', $mf ) == 0
@@ -33,7 +35,7 @@ END { unlink $mf if defined $mf && !$had_mf }
 my $group = getgrgid( $) + 0 ) // ( $) + 0 );
 sub install {
     my ($mode) = @_;
-    my @more = $mode eq 'provision' ? ( '--domain', 'n851.example.org' ) : ( '--force' );
+    my @more = $mode eq 'provision' ? ( '--domain', 'n851.example.org' ) : $mode eq 'upgrade' ? ('--force') : ();
     my $rc = system( $^X, "$root/install.pl", '--mode', $mode, '--docroot', $docroot, '--cgibin', $cgibin, '--serving-group', $group, @more );
     return $rc >> 8;    # 4: installed, and the health check named a fault the test user cannot fix
 }
@@ -59,16 +61,20 @@ subtest 'before the upgrade' => sub {
     is( blocked_by('/vendor/x'),       1, 'the other built-ins still block' );
 };
 
-my $up = install('upgrade');
-ok( $up == 0 || $up == 4, "the upgrade over the same site completes (rc $up)" );
+# The installer runs twice more over the same site: `upgrade` (a site already at this version
+# says so and moves nothing) and `reinstall` (the engine laid again as it ships, content kept).
+for my $mode (qw(upgrade reinstall)) {
+    my $rc = install($mode);
+    ok( $rc == 0 || $rc == 4 || $rc == 3, "install --mode $mode over the same site completes (rc $rc)" );
 
-subtest 'after the upgrade' => sub {
-    my $text = join '', @{ conf_lines() };
-    like( $text, qr/^bad_url_builtin_off: console\/$/m, 'the site\'s switch-off is still in lazysite.conf' );
-    like( $text, qr/^bad_url_extra: \/console\/login$/m, '...and so is its own pattern' );
-    is( blocked_by('/console/status'), 0, 'the switched-off built-in blocks nobody' );
-    is( blocked_by('/console/login'),  1, 'the narrower pattern still blocks' );
-    is( blocked_by('/vendor/x'),       1, 'the other built-ins still block' );
-};
+    subtest "after $mode" => sub {
+        my $text = join '', @{ conf_lines() };
+        like( $text, qr/^bad_url_builtin_off: console\/$/m, 'the site\'s switch-off is still in lazysite.conf' );
+        like( $text, qr/^bad_url_extra: \/console\/login$/m, '...and so is its own pattern' );
+        is( blocked_by('/console/status'), 0, 'the switched-off built-in blocks nobody' );
+        is( blocked_by('/console/login'),  1, 'the narrower pattern still blocks' );
+        is( blocked_by('/vendor/x'),       1, 'the other built-ins still block' );
+    };
+}
 
 done_testing;

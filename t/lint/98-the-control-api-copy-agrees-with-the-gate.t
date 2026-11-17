@@ -119,7 +119,9 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
     #        writable_by); data-row-changes and data-wizard-save, gated manage_data.
     #   138, SM1364: data-table-refresh, gated manage_data - a sourced table's refresh
     #        writes its rows; the connector's callers then decide the call.
-    is( scalar keys %caps, 138, '138 actions are reachable with a token' )
+    #   139, SM1445: bad-url-pattern-add, gated manage_config as config-set and the blocker's
+    #        other actions are - one pattern onto the site's own bad_url_extra.
+    is( scalar keys %caps, 139, '139 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 
