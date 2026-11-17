@@ -2514,7 +2514,7 @@ sub acknowledge_form {
         if $ctx{quarantined};
     my $words = $ack->{acknowledge_message} // '';
     my $tname = $ack->{acknowledge_template} // '';
-    return "the form names acknowledge_field but neither acknowledge_message nor acknowledge_template, so there is "
+    return "the form names acknowledge_field but no acknowledge_message (or acknowledge_template), so there is "
         . 'nothing of its own to say - nothing was sent to the submitter'
         unless $words =~ /\S/ || length $tname;
 

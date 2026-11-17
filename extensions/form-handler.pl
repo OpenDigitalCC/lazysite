@@ -406,6 +406,7 @@ eval {
         refuse('undelivered');
     }
 
+    _audit_submission( $name, $actor, _request_ip() );    # SM1018: verified, or none
     _after_delivery( $name, \%form, $conf, $actor, $stored, _request_ip() );
     _record_form_event( $name, $form{_quarantined} ? 'quarantined' : 'stored' ); # SM216-2
         # SM952: stored, so it spends the allowance - quarantined included, since the
@@ -446,22 +447,23 @@ if ($@) {
 # ( $delivered, $processed, $stored ): how many accepted it, how many were
 # connectors, and the row a file handler wrote (SM938 D5: the notice links to it).
 sub _deliver_targets {
-    my ( $name, $form, $conf, $actor, $ip ) = @_;
+    my ( $name, $submission, $conf, $actor, $ip ) = @_;
+    my %form     = %$submission;
     my $handlers = Lazysite::Handlers::read_handlers();
     my $stored;
     my $delivered = 0;
     my $processed = 0;    # SM579: a connector took it onward, see below
     for my $id ( @{ $conf->{targets} } ) {
         my $r = Lazysite::Handlers::deliver(
-            $id, { _visible_fields($form) },
+            $id, { _visible_fields( \%form ) },
             origin      => 'form',
             source      => "form:$name",
             store       => $name,
-            ip          => $ip,                    # SM929: the visitor, not the proxy
-            actor       => $actor,                 # SM1018: the verified account, or none
-            files       => $form->{_files},
-            quarantined => $form->{_quarantined},
-            spam_reason => $form->{_spam_reason},
+            ip          => $ip,                   # SM929: the visitor, not the proxy
+            actor       => $actor,                # SM1018: the verified account, or none
+            files       => $form{_files},
+            quarantined => $form{_quarantined},
+            spam_reason => $form{_spam_reason},
             ( defined $handlers ? ( handlers => $handlers ) : () ),
         );
         $delivered++             if $r->{ok};
@@ -480,9 +482,12 @@ sub _deliver_targets {
 sub _after_delivery {
     my ( $name, $form, $conf, $actor, $stored, $ip ) = @_;
     log_event( 'INFO', $name, 'form received', ip => ( $ip || 'unknown' ) );
-    _audit_submission( $name, $actor, $ip );    # SM1018: verified, or none
-        # SM216: a quarantined (suspect) submission is stored but does NOT ring the
-        # bell - the sysop finds it under the Submissions Quarantine filter.
+
+    # The audit row is the caller's, written beside the delivery that earned it
+    # (_audit_submission, SM1018: the verified actor, or none).
+    #
+    # SM216: a quarantined (suspect) submission is stored but does NOT ring the
+    # bell - the sysop finds it under the Submissions Quarantine filter.
     _notify_submission( $name, $conf->{notify_mode}, $form, $stored )
         unless $form->{_quarantined};    # SM113 badge
 
@@ -563,6 +568,7 @@ sub handle_verify {
             ip => ( _request_ip() || 'unknown' ) );
         return _verify_page( 503, 'Not available', 'This request could not be completed right now. Please try the link again later.' );
     }
+    _audit_submission( $form, '', $e->{ip} // '' );
     _after_delivery( $form, \%form, $conf, '', $stored, $e->{ip} // '' );
 
     # THE CONSENT RECORD: the click, kept on purpose.
