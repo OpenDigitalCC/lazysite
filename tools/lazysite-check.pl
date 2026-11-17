@@ -229,7 +229,7 @@ my $exp_grp  = ( getgrgid $exp_gid )[0] // $exp_gid;
 # SM1461 (D): the web server's user is www-data unless LAZYSITE_WEB_USER names another
 # (the Hestia tool reads the same variable).
 my $web_user = length( $ENV{LAZYSITE_WEB_USER} // '' ) ? $ENV{LAZYSITE_WEB_USER} : 'www-data';
-my $cgi_uid  = ( getpwnam $web_user )[2];
+my $cgi_uid = ( getpwnam $web_user )[2];
 
 # SM1461 (D): is the user in the group - as its primary group or as a listed member?
 sub user_in_group {    # ( $name, $gid )
@@ -251,7 +251,7 @@ sub cgi_in_group {
 
 # --- result collection -------------------------------------------------------
 my ( @results, @chmod_fixes, $chown_needed, $tt_cache_bad, @stale_registries );
-my @store_group_fixes;    # SM1461 (D): [ $path, $gid ] a store path to hand to the site's own group
+my @store_group_fixes; # SM1461 (D): [ $path, $gid ] a store path to hand to the site's own group
 my ( $git_fix_root, $git_shared_fix );
 my $store_create_needed;    # SM313: the private store to create under --fix
 my $store_repair_needed;    # SM323: an existing store whose owner/mode locks the CGI out
@@ -412,13 +412,13 @@ my $conf = "$LZ/lazysite.conf";
 sub run_checks {
     @results = ();
     delete $unread_by{$_} for grep { $_ ne '--fix' } keys %unread_by;    # Q16g
-    @chmod_fixes      = ();
-    @stale_registries = ();
+    @chmod_fixes       = ();
+    @stale_registries  = ();
     @store_group_fixes = ();
-    $chown_needed     = 0;
-    $tt_cache_bad     = 0;
-    $git_fix_root     = '';
-    $git_shared_fix   = '';
+    $chown_needed      = 0;
+    $tt_cache_bad      = 0;
+    $git_fix_root      = '';
+    $git_shared_fix    = '';
 
     # --- 1. ownership: nothing under lazysite/ should be foreign-owned -----------
     {
@@ -651,7 +651,7 @@ sub run_checks {
         my $path = model_path($rel);
         next unless -d $path;
         my $gid = ( stat $path )[5];
-        if ( !cgi_in_group($gid) ) {    # SM1461: the shared group, or one the web user is in
+        if ( !cgi_in_group($gid) ) { # SM1461: the shared group, or one the web user is in
             report( 'FAIL',
                 "$rel group is " . group_name($path) . ", expected $exp_grp "
                     . "(the group the CGI runs as) - the CGI cannot access it",
@@ -774,7 +774,7 @@ sub run_checks {
         my $mode = $s[2] & 07777;
         my $cgi_writable =
             ( defined $cgi_uid && $s[4] == $cgi_uid && ( $mode & 0200 ) ) # www-data owner, owner-write
-            || ( cgi_in_group( $s[5] ) && ( $mode & 0020 ) );    # www-data group (or a group it is in), group-write
+            || ( cgi_in_group( $s[5] ) && ( $mode & 0020 ) ); # www-data group (or a group it is in), group-write
         unless ($cgi_writable) {
             report( 'FAIL',
                 sprintf( "%s (%04o, %s:%s) is not writable by the CGI (%s) - %s",
@@ -4860,7 +4860,7 @@ sub site_user_can_read {    # ( $site_uid, $site_user, @stat )
 # run first.
 sub report_store_groups {
     return if $exp_uid < 1;    # no known site user (or root): nothing to compare with
-    my @pw = getpwuid $exp_uid or return;
+    my @pw        = getpwuid $exp_uid or return;
     my $site_gid  = $pw[3];
     my $site_user = $pw[0];
     my $site_grp  = group_name_of_gid($site_gid);
@@ -4876,13 +4876,13 @@ sub report_store_groups {
         next unless -d $path && !-l $path;
         my @s       = stat $path;
         my $shared  = $s[5] == $exp_gid && $exp_gid != $site_gid;
-        my $foreign = !$shared && !user_in_group( $site_user, $s[5] );
+        my $foreign = !$shared          && !user_in_group( $site_user, $s[5] );
         next unless $shared || $foreign;
         $bad_dirs++;
         my $now = group_name_of_gid( $s[5] );
         my $why = $shared
             ? "its group is the shared web group ($now), which on a host with more than one site "
-                . "lets every site user read the files of every site in that group"
+            . "lets every site user read the files of every site in that group"
             : "its group ($now) is one the site user $site_user is not in";
         my $fix = "chgrp -R $site_grp '$path' && chmod 2770 '$path' (or $cmd --fix)";
         $fix = "as root: $usermod (the web server's user joins the site's group; then restart "
@@ -4894,7 +4894,7 @@ sub report_store_groups {
             $fix );
         next unless $web_in;
         push @store_group_fixes, [ $path, $site_gid ];
-        push @chmod_fixes,       [ 02770, $path ];
+        push @chmod_fixes, [ 02770, $path ];
         find_noting( 'the store group check',
             { no_chdir => 1, wanted => sub {
                     my $p = $File::Find::name;
@@ -4940,7 +4940,7 @@ sub report_store_groups {
                 . ( $web_in ? " (or $cmd --fix)" : " (after $usermod)" ) );
         next unless $web_in;
         push @store_group_fixes, [ $p, $site_gid ];
-        push @chmod_fixes,       [ 0660, $p, 'add' ];
+        push @chmod_fixes, [ 0660, $p, 'add' ];
     }
 }
 
