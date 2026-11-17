@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (Lazysite::Secrets), S1 (extension, config, four secrets), S2 (provider seam, Stripe client, lint 670), S3 (the record). S4-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
+status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (Lazysite::Secrets), S1 (extension, config, four secrets), S2 (provider seam, Stripe client, lint 670), S3 (the record), S4 (lazysite-pay.pl). S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
 ---
 
 # The request
@@ -389,6 +389,33 @@ CSRF token, authenticated by the signature alone.**
 Every write is under the attempt's lock, and the marker is created before the
 attempt is changed, so a crash between the two leaves an event recorded and the
 attempt unchanged; the hand-off job's retrieve (below) reconciles it.
+
+### What S3 and S4 built, and what they decided (n870d)
+
+- **The fixed order.** Until S5 the start route pays for one order whose reference, amount and
+  currency are `payments_order_reference`, `payments_order_amount` and `payments_order_currency` in
+  `payments.conf` (all three or none; none is a configuration fault, 503). A request may name that
+  reference or none; any other is `not-found` (T14). The amount and the currency are never read
+  from a request (T11).
+- **One open attempt per order AND PAYER.** The filing says one per order; for a fixed order that
+  every visitor pays, one session for everyone would send visitor B to visitor A's page, so an open
+  attempt is reused only for the same actor (the visitor hash or the account), order, mode and
+  provider, with the same amount and currency. A changed amount expires the old session at the
+  provider first; if that fails the start is refused, so two are never open for one payer.
+  The record gained `url` (the session's hosted page, kept for the reuse) and `refusal`.
+- **The cancel flag.** `cancel_url` carries `cancelled=1`; the status route answers `cancelled`
+  for an attempt in `started` or `open` only, and never changes the record.
+- **Return URLs** are built from the pinned `site_url` (never the request's Host); without one a
+  start is refused (`payments-config`).
+- **The webhook's refusals** are `400 invalid` with `reason` naming the check (`missing-header`,
+  `malformed-header`, `outside-tolerance`, `bad-signature`, `mode-mismatch`, `malformed-event`),
+  `413` over 256 KB, `503` for a configuration fault, a secret in the wrong slot or a record that
+  cannot be written (so the provider retries). An event for an attempt this site did not make, and
+  any unhandled type, are `200` and recorded.
+- **The call record** counts the start caps (`kind start`, `outcome accepted`), so a cap refusal is
+  not counted against the cap that refused it, and a record that cannot be read refuses (T13).
+- **Not built in S4:** T22 (the crash between marker and attempt; S6's retrieve reconciles it),
+  the Odoo order (S5), the hand-off (S6), the operator page (S7). T14 is against the fixed order.
 
 ## The hand-off to Odoo (S6)
 

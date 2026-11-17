@@ -1026,6 +1026,50 @@ HttpOnly, SameSite=Strict cookie scoped to the endpoint.
 Not built: a site user's API-key sign-in (an API key cannot start an Odoo session), and the
 per-user path's own page and security entries. Page: `/docs/odoo`.
 
+## The payments extension (SM1158)
+
+`extensions/payments.pl`, a contract extension in lazysite-common (installed
+disabled), takes a card payment through the provider's **hosted page** (Stripe
+first, one module per provider behind one interface). The visitor is sent to the
+provider and back; no card number, expiry or security code reaches the site. The
+provider's **signed notice** says what was paid. Built so far: the configuration,
+the secrets, the provider client, the record and the page endpoint (SM1158 S0 to
+S4); the Odoo quotation, the hand-off to Odoo and the operator page follow.
+
+- **The settings** are `lazysite/payments.conf`: `payments_provider` (`stripe`),
+  `payments_mode` (`test` or `live`; live needs a site served over https, which a
+  TLS front end tells the engine by setting `HTTPS`), `payments_return_page` (a
+  path on this site, default `/payment`), `payments_signature_tolerance` (60 to 600
+  seconds, default 300), `payments_rate_per_visitor_hour` and `payments_rate_per_hour`
+  (the start caps, defaults 10 and 200), `payments_keep_days` (how long attempt
+  records are kept, 7 to 3650, default 400), and the **fixed order**
+  `payments_order_reference`, `payments_order_amount` (whole minor units, 1999 is
+  19.99) and `payments_order_currency` (set all three or none): until orders come
+  from Odoo, a payment can be started for that one order, and a request never
+  names an amount. A value that is not one of a key's values is a fault the engine
+  names, and it refuses until it is fixed.
+- **The four secrets** (API key and webhook signing secret, for test and for live)
+  are set and cleared with `payments-secret-set` and `payments-secret-clear` and
+  read as set or not with `payments-status` (control API, capability
+  `manage_payments`, operator-only), each in its own file in the secrets store and
+  never shown. A key belongs to its slot by its prefix and is checked when it is
+  set and again when it is used; `payments-status` also says when a signed notice
+  last arrived in each mode.
+- **The endpoint** `/cgi-bin/lazysite-pay.pl`: `GET ?csrf=1` gives the visitor
+  token; `POST ?start=1` (a JSON body or a form post, with the token) starts a
+  payment for the fixed order and answers `{ok, url}` or a `303` to the provider's
+  hosted page, reusing the payer's open attempt for the same order and amount;
+  `GET ?status=<attempt>` answers the code the return page shows (`paid`,
+  `processing`, `cancelled`, `expired`, `failed`, `refused` or `unknown`; the
+  cancel link adds `cancelled=1`); `POST ?webhook=stripe` is the provider's signed
+  notice, public and checked by its signature alone, applied once however often it
+  is sent.
+- **The record** is one file per attempt under `lazysite/payments/attempts/`, one
+  marker per provider event, `calls.jsonl` and one `payment` line per state change
+  in the audit trail; a paid attempt whose amount is not the one asked for, or that
+  is the second paid for an order, is flagged. Records are pruned by age, and an
+  attempt whose hand-off to Odoo is not done is kept.
+
 ## Notifications
 
 Operator notifications (SM136) ride a shared write path (`Lazysite::Notify`):

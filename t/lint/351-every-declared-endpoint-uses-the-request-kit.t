@@ -18,6 +18,11 @@
 #      and between the two nothing of the extension's own code is called: no
 #      function of a module in its payload lib, and no sub of the script that
 #      reaches one.
+#      THE ONE EXEMPTION (SM1158): a sub that reads its body with
+#      Lazysite::Endpoint::read_signed_body - a payment provider's webhook, which
+#      has no session and no visitor and answers to a signature - needs no
+#      post_guard, provided it reads no other body in the same sub and hands the
+#      kit its verifier. t/lint/671 holds the exemption to exactly that.
 #
 # Sabotage: move the post_guard call in lazysite-odoo.pl's main() below the
 # line that loads the engine (_engine), or read STDIN directly in
@@ -31,7 +36,11 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
-my $root = repo_root();
+# LINT351_ROOT names another tree to hold to the same rules: t/lint/671 plants
+# endpoints in a scratch tree and runs this file against it, to see it fail a
+# route that has neither guard.
+my $planted = defined $ENV{LINT351_ROOT} && length $ENV{LINT351_ROOT};
+my $root    = $planted ? $ENV{LINT351_ROOT} : repo_root();
 
 sub slurp { open my $fh, '<', $_[0] or die "open $_[0]: $!"; local $/; return scalar <$fh> }
 
@@ -81,7 +90,11 @@ for my $f (@desc) {
         grep { ref $_ eq 'HASH' && defined $_->{script} } @$eps;
 }
 ok( ( grep { $_->{script} eq 'lazysite-odoo.pl' } @endpoints ), 'the Odoo page endpoint is declared and found' )
-    or diag explain \@endpoints;
+    or diag explain \@endpoints
+    unless $planted;
+ok( ( grep { $_->{script} eq 'lazysite-pay.pl' } @endpoints ), 'the payments page endpoint is declared and found' )
+    or diag explain \@endpoints
+    unless $planted;
 
 for my $ep (@endpoints) {
     my $s = $ep->{script};
@@ -92,7 +105,7 @@ for my $ep (@endpoints) {
     # 1. the body
     my @direct = grep { /\b(?:sys)?read\s*\(?\s*STDIN\b|<STDIN>/ } split /\n/, $code;
     is_deeply( \@direct, [], "$s: no read of STDIN of its own" );
-    like( $code, qr/\bLazysite::Endpoint::read_body\s*\(/, "$s: it reads its body through the kit" );
+    like( $code, qr/\bLazysite::Endpoint::read_(?:signed_)?body\s*\(/, "$s: it reads its body through the kit" );
 
     # 2. no token of its own
     unlike( $code, qr/\bhmac_sha\d+/, "$s: it makes no HMAC of its own" );
@@ -117,10 +130,23 @@ for my $ep (@endpoints) {
         last if keys %reach == $n;
     }
 
-    my @readers = grep { $subs{$_} =~ /\bLazysite::Endpoint::read_body\s*\(/ } sort keys %subs;
+    my @readers = grep { $subs{$_} =~ /\bLazysite::Endpoint::read_(?:signed_)?body\s*\(/ } sort keys %subs;
     ok( scalar @readers, "$s: at least one sub reads a body" );
     for my $name (@readers) {
         my $body = $subs{$name};
+
+        # THE ONE EXEMPTION (SM1158): a signed delivery, read by the kit's
+        # read_signed_body, answers to the signature the provider module checks and
+        # carries no token. Nothing else is exempt: such a sub must read its body that
+        # way ONLY (a read_body of its own beside it would be an unguarded read) and
+        # must hand the kit a verifier; it need not call post_guard. A sub that reads
+        # with read_body is guarded as before.
+        if ( $body =~ /\bLazysite::Endpoint::read_signed_body\s*\(/ ) {
+            unlike( $body, qr/\bLazysite::Endpoint::read_body\s*\(/, "$s $name(): a signed body is the only body it reads" );
+            like( $body, qr/\bLazysite::Endpoint::read_signed_body\s*\(\s*[^,()]+,\s*[^,()]+,\s*(?:sub\b|\\&\w+)/,
+                "$s $name(): the signed read is given a verifier" );
+            next;
+        }
         my $r    = index( $body, 'Lazysite::Endpoint::read_body' );
         my $g    = index( $body, 'Lazysite::Endpoint::post_guard', $r );
         cmp_ok( $g, '>', $r, "$s $name(): the kit's post_guard follows the body read" ) or next;

@@ -53,7 +53,7 @@ Archive
 
 ## Unreleased
 
-- SM1158 (S0-S3) (PENDING) **the payments extension: its configuration, its secrets, the Stripe client and the record.** A new
+- SM1158 (S0-S4) (PENDING) **the payments extension: its configuration, its secrets, the Stripe client, the record and the page endpoint.** A new
   `payments` extension ships in lazysite-common, off by default: `extensions/payments.pl` with the
   capability `manage_payments` (the operator group's), the settings in `lazysite/payments.conf`
   (provider, test or live, return page, signature tolerance, the two start caps, retention, and the
@@ -76,7 +76,16 @@ Archive
   one asked for, or that is the second paid for one order, is flagged; each state change is one
   `payment` line in the audit trail, each event and call one fixed-field line in `calls.jsonl`
   (a stray key is refused), and the records are pruned by age (an unfinished hand-off is kept).
-  S4-S7 (the endpoint, the hand-off, the page) follow.
+  The page endpoint `/cgi-bin/lazysite-pay.pl` (SM1158 S4): `?start=1` starts a payment for one
+  fixed order set in the config (a request never names an amount; the visitor is sent only to the
+  host the provider module declares; one open attempt per payer and order; per-visitor and
+  per-site caps), `?status=<attempt>` gives the return page a code (`paid`, `processing`,
+  `cancelled`, `expired`, `failed`, `refused`, `unknown`) and prints nothing of the request, and
+  `?webhook=stripe` is the provider's signed notice: **a new public door, checked by its signature
+  alone** (the raw body read through the new `Lazysite::Endpoint::read_signed_body`, which t/lint/351
+  allows to go without the request token and nothing else; an ADR 0007 trigger, ruling 280, with a
+  register entry awaiting confirmation). `payments-status` says when a notice last arrived per
+  mode. S5-S7 (the Odoo quotation, the hand-off, the operator page) follow.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - Docs: SM1469 (a form field can be hidden or read-only) filed as a candidate.

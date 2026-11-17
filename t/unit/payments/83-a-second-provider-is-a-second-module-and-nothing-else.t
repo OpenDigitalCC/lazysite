@@ -23,11 +23,12 @@ use Lazysite::Payments::Config   ();
 use Lazysite::Payments::Actions  ();
 $ENV{LAZYSITE_LOG_LEVEL} = "ERROR";
 
-my @REQ = qw(id secret_name key_ok create_session expire_session retrieve_payment verify_webhook parse_event redirect_ok);
+my @REQ = qw(id secret_name key_ok create_session expire_session retrieve_payment verify_webhook parse_event redirect_ok signature_env);
 
 my ( $c, $why ) = Lazysite::Payments::Provider::class_for('stripe');
 is( $c, 'Lazysite::Payments::Stripe', 'stripe is a provider' );
 ok( $c->can($_), "... and answers $_" ) for @REQ;
+is( $c->signature_env, 'HTTP_STRIPE_SIGNATURE', '... and names the request variable its signature header arrives in' );
 
 for my $bad ( undef, '', 'Stripe', '../stripe', 'stripe/x', 'a b', 'x' x 40, '1abc', 'stripe;', [], 'nope' ) {
     my ( $k, $w ) = Lazysite::Payments::Provider::class_for($bad);
@@ -51,7 +52,7 @@ write_provider( 'halfway', grep { $_ ne 'id' } qw(secret_name key_ok) );
 push @INC, $lib;
 my ( $k, $w ) = Lazysite::Payments::Provider::class_for('halfway');
 ok( !defined $k, 'a module that answers part of the interface is refused' );
-like( $w, qr/does not answer create_session, expire_session, retrieve_payment, verify_webhook, parse_event, redirect_ok/, '... naming what it lacks' );
+like( $w, qr/does not answer create_session, expire_session, retrieve_payment, verify_webhook, parse_event, redirect_ok, signature_env/, "... naming what it lacks" );
 
 # a full second provider
 write_provider( 'acme', grep { $_ ne 'id' && $_ ne 'secret_name' && $_ ne 'key_ok' } @REQ );

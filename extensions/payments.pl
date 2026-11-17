@@ -14,10 +14,10 @@
 # declares is the whole of what core knows of it - its capability, its three
 # control-API actions and the refusal kinds they carry.
 #
-# THIS SLICE (S1) is the configuration, the capability and the four secrets.
-# The page endpoint that takes the provider's webhook (lazysite-pay.pl, an
-# unauthenticated signed door, ADR 0007) is S4's, and declares itself in
-# `owns.endpoints` when it is built.
+# S1 is the configuration, the capability and the four secrets; S3 the record;
+# S4 the page endpoint (lazysite-pay.pl): the start route, the status route for
+# the return page and the provider's signed webhook, an unauthenticated door
+# (ADR 0007, docs/SECURITY.md), declared in `owns.endpoints`.
 
 use strict;
 use warnings;
@@ -97,6 +97,12 @@ sub describe {
             # holds secrets and money records that a site package must not carry
             # to another site.
 
+            # SM1158 S4: the page endpoint - a visitor starts a payment, the
+            # provider's signed notice arrives, the return page asks what became
+            # of it. It verifies its own caller and its webhook route is public
+            # (ADR 0007, docs/SECURITY.md).
+            endpoints => ['lazysite-pay.pl'],
+
             # SM1158: where the money goes and who holds the keys is authority of
             # its own, so its capability is its own (the Odoo extension's
             # manage_odoo is the precedent). Operator-only by default.
@@ -149,6 +155,9 @@ sub hooks {
                     { name => 'kind', in => 'body', required => 1, note => 'secret or webhook' },
                 ] },
         ],
+
+        # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
+        endpoints => [ { script => 'lazysite-pay.pl' } ],
 
         # The payments-config kind: the configured provider is not one this
         # extension has, a fault in the config to be fixed there.

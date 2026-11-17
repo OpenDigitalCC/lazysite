@@ -51,6 +51,11 @@ my $SIG_HEADER  = 'Stripe-Signature';
 my $ANSWER_CAP  = 1024 * 1024;
 my $TIMEOUT     = 20;
 
+# The name of the request variable the webhook's signature header arrives in
+# (a CGI makes a header an HTTP_ variable), for the endpoint to read without
+# knowing the header's name.
+sub signature_env { ( my $e = uc $SIG_HEADER ) =~ tr/-/_/; return "HTTP_$e" }
+
 # THE TRANSPORT, FOR TESTS ONLY (as Lazysite::Odoo::$TRANSPORT): a code ref
 # called with { method, url, headers => {..}, body } that answers
 # { status, headers => {..}, body } or { error => 'timeout' }. Nothing in

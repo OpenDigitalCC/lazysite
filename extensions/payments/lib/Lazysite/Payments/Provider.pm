@@ -22,6 +22,8 @@ package Lazysite::Payments::Provider;
 #   retrieve_payment( %a )             the facts of a payment, with its fees
 #                                      -> { ok, payment, amount, currency, fee, ... }
 #                                      (each call answers { ok => 0, kind, error } on a refusal)
+#   signature_env                      the name of the request variable the signature
+#                                      header arrives in (a CGI: HTTP_<NAME>)
 #   verify_webhook( %a )               ( 1, '', $mode ) or ( 0, reason ): the signature,
 #                                      and the mode whose secret verified it
 #   parse_event( $raw )                the delivery, normalised (below), or ( undef, why )
@@ -40,7 +42,7 @@ use warnings;
 my $ID = qr/\A[a-z][a-z0-9]{0,15}\z/;
 
 my @REQUIRED = qw(id secret_name key_ok create_session expire_session retrieve_payment
-    verify_webhook parse_event redirect_ok);
+    verify_webhook parse_event redirect_ok signature_env);
 
 # ( $class, '' ) or ( undef, why ). The class is loaded and checked against the
 # interface; an id that is not a lower-case word, or names no module, is refused.
