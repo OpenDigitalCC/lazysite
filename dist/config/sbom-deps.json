@@ -308,6 +308,12 @@
       "debian_pkg": "libodoo-oom-perl",
       "used_by": "Odoo extension (SM747): applies a confirmed plan through OOM's journal; lazy-required only when the extension runs"
     },
+    "Odoo::Ops::Trail": {
+      "core": false,
+      "license": "Artistic-1.0-Perl",
+      "debian_pkg": "libodoo-oom-perl",
+      "used_by": "Odoo extension (SM1472): reads the field-definition stamp through the connection user without disturbing the call's own audit trail; lazy-required only when the extension runs"
+    },
     "Odoo::Client": {
       "core": false,
       "license": "Artistic-1.0-Perl",

@@ -265,7 +265,7 @@ sub report {    # (level, message, [hint])
     # vanished from both the tally and the exit code. A check whose answer
     # nobody sees is worse than a check that is not there.
     die "report: unknown level '$level' for: $msg\n"
-        unless $level =~ /\A(?:OK|WARN|FAIL)\z/;
+        unless $level =~ /\A(?:OK|WARN|FAIL|INFO)\z/; # SM1472: INFO is a note, never counted as a warning
     push @results, { level => $level, msg => $msg, hint => $hint };
 }
 
@@ -2126,8 +2126,8 @@ report_unread_walks();    # Q16g: after any --fix pass, with the results it desc
 report_diagnostic_sinks() if $opt{sinks};    # SM932 (2), after any --fix re-run
 
 # --- report ------------------------------------------------------------------
-my %icon = ( OK => '  ok  ', WARN => ' warn ', FAIL => ' FAIL ' );
-my ( $fails, $warns ) = ( 0, 0 );
+my %icon = ( OK => '  ok  ', WARN => ' warn ', FAIL => ' FAIL ', INFO => ' info ' );
+my ( $fails, $warns, $notes ) = ( 0, 0, 0 );
 print "\nlazysite-check  docroot=$DOC  expect-owner=$exp_user:$exp_grp\n";
 print "(--fix applied $fixes_applied change(s)"
     . ( $not_taken ? ", $not_taken not taken - see the \"not fixed\" lines above" : '' )
@@ -2140,12 +2140,14 @@ print "\n";
 for my $r (@results) {
     $fails++ if $r->{level} eq 'FAIL';
     $warns++ if $r->{level} eq 'WARN';
+    $notes++ if $r->{level} eq 'INFO';
     printf "[%s] %s\n", $icon{ $r->{level} }, $r->{msg};
     printf "         -> %s\n", $r->{hint} if $r->{hint} && $r->{level} ne 'OK';
 }
 my $fix_available = fix_available();
-printf "\n%d ok, %d warning(s), %d failure(s)%s\n",
+printf "\n%d ok, %d warning(s), %d failure(s)%s%s\n",
     scalar( grep { $_->{level} eq 'OK' } @results ), $warns, $fails,
+    ( $notes                       ? ", $notes note(s)" : '' ),
     ( !$opt{fix} && $fix_available ? "  (re-run with --fix to apply the chmod/chown fixes)" : "" );
 exit( $fails ? 1 : 0 );
 
@@ -4843,9 +4845,9 @@ sub report_extension_checks {
             }
             for my $f ( ref $rows eq 'ARRAY' ? @$rows : () ) {
                 my $level = ref $f eq 'HASH' && defined $f->{level} && !ref $f->{level} ? $f->{level} : '';
-                unless ( $level =~ /\A(?:OK|WARN|FAIL)\z/ && defined $f->{text} && !ref $f->{text} && length $f->{text} ) {
+                unless ( $level =~ /\A(?:OK|WARN|FAIL|INFO)\z/ && defined $f->{text} && !ref $f->{text} && length $f->{text} ) {
                     report( 'WARN', "the $name extension's check ($fn) answered a finding that is not one "
-                            . '(a level of OK, WARN or FAIL, and its text)' );
+                            . '(a level of OK, WARN, FAIL or INFO, and its text)' );
                     next;
                 }
                 report( $level, $f->{text}, defined $f->{fix} && !ref $f->{fix} && length $f->{fix} ? $f->{fix} : undef );

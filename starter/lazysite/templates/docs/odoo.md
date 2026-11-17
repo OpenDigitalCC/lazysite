@@ -74,6 +74,30 @@ page:
 : Seconds a page may show who a signed-in person is in Odoo before it is
   asked of Odoo again. 60 to 86400, default 900. Presentation only.
 
+`odoo_daemon`
+: `off` (the default), `on` or `required`. **Set it `on` for any Odoo call a person
+  waits for.** It turns on `oomd`, a resident OOM that lazysited runs for the site
+  (the daemon extension must be enabled, and the `odoo-oom-tools` package installed).
+  A call that goes through it takes tens of milliseconds instead of most of a second,
+  and `oomd` remembers what an in-process call asks Odoo again every time: who a
+  signed-in person is (for 60 seconds, forgotten the moment Odoo says the session has
+  ended) and the state of Odoo's field definitions. `on` falls back to the in-process
+  path when `oomd` is not running; `required` refuses the call instead. On a site
+  behind a pool, `lazysite check` notes it when this is `off`.
+
+`odoo_daemon_workers`
+: How many requests `oomd` serves at once, 1 to 64, default 4. Set it to the number
+  of workers your Odoo runs.
+
+`odoo_fields_stamp_ttl`
+: Seconds a call reuses what it last learned of Odoo's field definitions before it
+  asks Odoo whether they changed. 0 to 86400, default 60 (OOM's own default is 5,
+  which suits a batch and not a page a person waits for). It is passed to OOM for the
+  in-process path and for `oomd` alike. **The trade-off:** a field added or changed in
+  Odoo (a module installed or upgraded) is seen by a page up to this many seconds
+  later; 0 asks on every call. The check is read through the connection user, in
+  memory, so a person's own Odoo account needs no right to Odoo's field list.
+
 `odoo_remember_device`
 : Off by default. On, a person whose Odoo account has two-factor authentication is
   offered Odoo's own "don't ask again on this device" at the code step, over
@@ -681,8 +705,10 @@ What the binding is, as saved:
   neither has such a person;
 - no `callers` and no `visitor_param` (Odoo decides who may, and the call runs as
   a person, not a visitor key);
-- the connection user's API key is not read for the call (the connection itself -
-  URL, database, login - must still be configured). A call from someone with no
+- the call is never run as the connection user, and its key is not what authorises it (the
+  connection itself - URL, database, login - must still be configured). The one use of the
+  connection user in a person's call is a read of the state of Odoo's field definitions, an
+  id, a count and a date, which lets OOM keep them (`odoo_fields_stamp_ttl`). A call from someone with no
   Odoo session is refused and never run as the connection user, whose account is
   likely wider than the person's; a read says `signin-required` (`401`).
 

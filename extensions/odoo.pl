@@ -122,12 +122,19 @@ sub describe {
                     . 'callable by name from pages and agents beside OOM\'s.' },
             { key => 'odoo_daemon', label => 'Resident OOM (oomd)', type => 'text',
                 default => 'off',
-                note => 'off, on or required. On: the Odoo daemon extension\'s companion, oomd, a resident OOM that keeps OOM, '
+                note => 'off, on or required. Use on for any Odoo call a person waits for: oomd also remembers who a signed-in person is (for 60 seconds) and the field-definition check, which an in-process call asks Odoo again each time. On: the Odoo daemon extension\'s companion, oomd, a resident OOM that keeps OOM, '
                     . 'the operations, the sign-in and the TLS connection loaded, so a call takes tens of milliseconds '
                     . 'instead of most of a second. It runs under lazysited, so the daemon extension must be enabled '
                     . 'too, and needs the odoo-oom-tools package (oomd). If it is not running a call runs in-process '
                     . 'as before, slower and recorded as such. Required: the same, but a call is refused when the '
                     . 'daemon is not running, instead of falling back.' },
+            { key => 'odoo_fields_stamp_ttl', label => 'Field-definition check interval (seconds)', type => 'text',
+                default => '60',
+                note => 'How long a call reuses what it last learned of Odoo\'s field definitions before asking '
+                    . 'Odoo whether they changed (0 to 86400, default 60; OOM\'s own default is 5, which suits a '
+                    . 'batch and not a page a person waits for). The trade-off: a field added or changed in Odoo '
+                    . '(a module installed or upgraded) is seen by a page up to this long later. 0 asks on every call. '
+                    . 'It is read through the connection user, so a person\'s own account needs no right to it.' },
             { key => 'odoo_daemon_workers', label => 'Resident OOM workers', type => 'text',
                 default => '4',
                 note => 'How many requests oomd serves at once (1 to 64). Set it to match the number of workers '
@@ -144,7 +151,7 @@ sub describe {
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers)],
+                [qw(odoo_url odoo_db odoo_login odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package

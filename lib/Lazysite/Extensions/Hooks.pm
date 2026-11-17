@@ -129,7 +129,7 @@ our %KINDS = (
         functions => [qw(wanted run reason)], fields => [qw(name)], required => [qw(name wanted run)] },
     # SM1369 X6, H-6 (n782): LIVE. Functions `lazysite check` calls for an enabled
     # extension, each with ( docroot, lazysite_dir ), answering
-    # [ { level => OK|WARN|FAIL, text, fix } ], printed with the check's own
+    # [ { level => OK|WARN|FAIL|INFO, text, fix } ], printed with the check's own
     # report(); one that dies is a WARN naming the extension. Consumer:
     # tools/lazysite-check.pl, report_extension_checks.
     checks => { hook => 'H-6', slice => 'X6', live => 1, form => 'functions' },

@@ -55,6 +55,16 @@ Archive
 
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
+- SM1472 (PENDING) **odoo: oomd is the answer for a call a person waits for (ruling 273, option c)**.
+  The Odoo docs and the `odoo_daemon` note recommend `odoo_daemon: on` and say why. New setting
+  `odoo_fields_stamp_ttl` (default 60 s, OOM's own is 5) is passed as `cache_ttl_fields_stamp` in the
+  in-process Config and in oomd's conf. A person's session reads the field stamp through the
+  connection user in memory, with no `cache_stamp_conf` file. `lazysite check` has an INFO level
+  and notes a pooled site with `odoo_daemon` off. R1 (passing the identity) is not built, by
+  ruling. t/tools/760 to 762.
+- SM1471 (R2) (PENDING) **docs: what a lab's Odoo timing means**. The dev-server docs say its Odoo
+  endpoint is plain CGI (no warm-fork parent, no oomd) and give the commands to run a lab site
+  behind a pool. R1 (the dev server calling the parent) is not built, by ruling. No code.
 - Docs: SM1469 (a form field can be hidden or read-only) filed as a candidate.
 - SM1475 (PENDING) **a stable patch is built from its branch.** `tools/release.sh build VERSION
   --notes FILE --final --ref BRANCH` puts the release commit, the stable `download/` commit and

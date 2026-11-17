@@ -69,6 +69,22 @@ sub workers_from {
     return ( 0 + $v, '' );
 }
 
+# SM1472: the field-definition stamp's interval, whole seconds. Empty is the
+# default, 60: OOM's own 5 is right for a batch and re-reads the stamp (three
+# calls) several times a minute under a page a person waits for. 0 reads it
+# every call. A field added in Odoo is seen up to this long later.
+our $FIELDS_STAMP_TTL = 60;
+
+sub fields_stamp_ttl_from {
+    my ($v) = @_;
+    $v = '' unless defined $v;
+    $v =~ s/^\s+|\s+$//g;
+    return ( $FIELDS_STAMP_TTL, '' ) if $v eq '';
+    return ( undef, 'odoo_fields_stamp_ttl must be a whole number of seconds from 0 to 86400' )
+        unless $v =~ /\A[0-9]{1,5}\z/ && $v <= 86400;
+    return ( 0 + $v, '' );
+}
+
 # --- the places ------------------------------------------------------------------------
 
 sub conf_path { return _lz( $_[0] ) . '/odoo/oomd.conf' }
@@ -199,6 +215,7 @@ sub render_conf {
         'record_reads = 0', # a read leaves no run folder: the in-process path leaves none either
         'cache_dir = ' . _lz($root) . '/odoo/cache',
         "cache_ttl_version = $CACHE_TTL",
+        "cache_ttl_fields_stamp = $c->{fields_stamp_ttl}",    # SM1472: the site's own, as the in-process path passes it
         ( @{ $c->{pack_dirs} || [] } ? 'pack_dirs = ' . join( ':', @{ $c->{pack_dirs} } ) : () ),
         ( @{ $c->{packs} || [] } && reloads_namespaces() ? 'namespaces = ' . join( ',', @{ $c->{packs} } ) : () ),
         "workers = $c->{daemon_workers}",

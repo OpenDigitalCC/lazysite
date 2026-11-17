@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "a field report from a lab site (archived at inbox/archive/2026-11-17-dev-server-cannot-start-resident-odoo-parts.md)"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-17. Nothing built. Target 0.17.x edge. The report's claims are checked against the code below (confirmed, one corrected, measurements not checkable). Questions for a ruling at the end: which of R1 and R2 is wanted, and the warm-fork parent's gate."
+status-note: "PARTIAL, ruling 273 (2026-11-17). R2 built on n865 (the dev-server docs say its Odoo endpoint is plain CGI, and give the way to run a lab site behind a pool). R1 NOT BUILT, by ruling: no code. The filing stays open only for R1's record."
 ---
 
 # What was reported
@@ -109,3 +109,23 @@ for an endpoint call. It does not touch the OOM share of the call (SM1472, SM116
    (b) reopens the 2026-10-20 ruling's "front end decides" rule, (c) is outside this server.
 2. **Is the lab's timing worth a code change, or only a sentence?** The dev server is for
    development. If a lab's Odoo timing matters, R2 alone tells the reader what it measures.
+
+# Ruling 273 (2026-11-17), and what n865 built
+
+The release manager ruled R2 only: question 1 option (d) with the documented way of option (c),
+and question 2 answered "a sentence".
+
+R2, built
+: docs/FEATURES.md, "The dev server", says that the Odoo endpoint is plain CGI there (a fresh perl
+  per call, no warm-fork parent, no oomd), so a lab's timing is not a pooled site's. It gives the
+  way to run a lab site behind a pool, so SM1226's gate (`Lazysite::Paths::pool_conf_for`) starts the
+  warm-fork parent: `lazysite-hestia-domain add lab lab.example.com --fcgi` on a Hestia host, or the
+  pool and runtime confs written by `printf ... | sudo tee` and `systemctl enable --now
+  lazysite@... lazysited@....timer` elsewhere. Checked on this code: the conf written that way is
+  the one `pool_conf_for` finds (by the docroot in `DOCROOT=`), and t/unit/daemon/16 holds the
+  rest through the real supervisor (a pool conf for the docroot starts the `odoo-endpoint` service,
+  its removal stops it). Nothing in the engine changed.
+
+R1, not built
+: The dev server does not hand the endpoint to a parent. Ruled out, and the parent's gate stays as
+  SM1226 ruled it.

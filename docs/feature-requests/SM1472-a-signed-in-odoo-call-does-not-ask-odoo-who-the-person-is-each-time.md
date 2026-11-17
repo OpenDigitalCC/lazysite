@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "a field report from a lab site (archived at inbox/archive/2026-11-17-odoo-extension-per-call-identity-and-field-cache.md)"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-17. Nothing built. Target 0.17.x edge. Checked against the code below: the mechanism is corrected (the argument is OOM's session_identity, and the site record holds no uid), R3 confirmed. Questions for a ruling at the end, the first of them a security one."
+status-note: "PARTIAL, ruling 273 (2026-11-17), option (c). Built on n865: odoo_daemon: on recommended in the docs; odoo_fields_stamp_ttl (default 60 s) in the in-process Config and oomd's; the stamp read through the connection user in memory; check INFO note. R1 (passing identity) NOT BUILT, by ruling."
 ---
 
 # What was reported
@@ -197,3 +197,42 @@ register entry marked "awaiting the release manager's confirmation".
 5. **R3's warning.** Is a WARN from `lazysite check` for an unused oomd wanted, or only the docs? A
    WARN makes every pooled site without `odoo_daemon: on` report one, which is a sweep of existing
    sites.
+
+# Ruling 273 (2026-11-17), and what n865 built
+
+The release manager ruled question 1 option (c): oomd is the answer, no new identity store, nothing
+trusted from a cookie. So R1 (passing the person's identity to OOM from a record the site holds)
+is **not built**: it is replaced by (c), and nothing here stores an identity.
+
+R3, built (docs)
+: The Odoo extension's docs (starter/lazysite/templates/docs/odoo.md) and the `odoo_daemon`
+  setting's own note say to set `odoo_daemon: on` for any Odoo call a person waits for, and why:
+  oomd remembers a session's identity and the field stamp, which the in-process path asks Odoo for
+  on each call. No AI briefing page covers the Odoo connection (ai-briefing-layouts names only the
+  template variables), so none changed.
+
+R3, check
+: `lazysite check` says, at a new INFO level, when a site that has a pool conf
+  (`Lazysite::Paths::pool_conf_for`, SM1226's own test for a front end) has `odoo_daemon` off, and
+  names the setting to change. INFO is counted as a note, never a warning: the warning count and
+  the exit status are untouched (question 5 answered: not a WARN).
+
+R2, built (the interval, question 3)
+: `odoo_fields_stamp_ttl`, whole seconds 0 to 86400, default **60** (OOM's own is 5), is passed
+  as `cache_ttl_fields_stamp` in the Config the extension builds for in-process calls (both the
+  connection user's and a person's session), and written to oomd's own conf (oomd builds its own,
+  `Lazysite::Odoo::Daemon::render_conf`). The settings docs name the trade-off: a field added in
+  Odoo is seen up to that long later.
+
+R2, the stamp reader (question 4)
+: The stamp is read through the connection user, in memory: a person's session context is given
+  a `stamp_source` that opens the connection user's context on first need and asks it for
+  `fields_stamp` (the same thing OOM's own `Ops::Service::_stamp_source` does inside oomd). No
+  `cache_stamp_conf` setting or file exists. The read is of Odoo's field metadata (ids, a count and
+  a write date of `ir.model.fields`), through the account that already reads Odoo for the
+  connection, and never the person's session.
+
+Tests
+: t/tools/760 (the Config carries 60, a site's value, and refuses a bad one), 761 (the stamp source
+  is the connection user, no stamp conf), 762 (the INFO note for a pooled site with `odoo_daemon`
+  off, and not when it is on or the site has no pool).

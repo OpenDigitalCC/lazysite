@@ -134,6 +134,24 @@ sub oom_version {
     return;
 }
 
+# SM1472 (ruling 273): A POOLED SITE WITH odoo_daemon OFF. A site behind a pool
+# (the host has a pool conf for its docroot - SM1226's own test for "a front end
+# is here") is one that serves people, and a call a person waits for is faster
+# through oomd, which remembers who a session is and the field-definition stamp.
+# Nothing is wrong, so it is an INFO note and not a WARN: it names the setting
+# and nothing else, and an existing site is not made to report a warning.
+sub pool_note {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Paths;
+    return unless defined Lazysite::Paths::pool_conf_for($docroot);
+    $say->( 'INFO',
+        'the Odoo extension has odoo_daemon: off on a site that runs behind a pool: every Odoo call takes the '
+            . 'in-process path, which asks Odoo who a signed-in person is on each call',
+        'for any Odoo call a person waits for, set odoo_daemon: on on the Odoo page (lazysite/odoo.conf); '
+            . 'it needs the daemon extension and the odoo-oom-tools package' );
+    return;
+}
+
 # SM1164 D4: a site that sets odoo_daemon to on or required has asked for oomd.
 # When it is not running a call falls back to the slower in-process path (on) or
 # is refused (required), and nothing says so until a page is slow or fails: so
@@ -149,7 +167,8 @@ sub daemon {
         local $Lazysite::Odoo::DOCROOT = $docroot;
         Lazysite::Odoo::Daemon::status($docroot);
     };
-    return unless ref $st eq 'HASH' && $st->{mode} ne 'off';
+    return unless ref $st eq 'HASH';
+    return pool_note( $docroot, $say ) if $st->{mode} eq 'off';
     my $where = $st->{socket_in} eq 'site'
         ? "its socket is under the site ($st->{socket})"
         : "the site path is too long for a socket, so it uses oomd's default directory ($st->{socket})";
