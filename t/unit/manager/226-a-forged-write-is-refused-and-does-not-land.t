@@ -282,6 +282,7 @@ my %REQ = (
     'backup-restore'   => { query => "name=$S{backup}" },
     'bad-url-block'    => { query => 'ip=198.51.100.7' },
     'bad-url-unblock'  => { query => 'ip=203.0.113.9' },
+    'bad-url-pattern-add' => { body => { pattern => '/csrf-probe-trap' } },    # SM1445
     'brief-append'     => { query => 'path=other.md', body => { entry => 'another' } },
     'brief-delete'     => { query => 'path=page.md' },
     'cache-invalidate' => { query => 'path=/page.md' },
