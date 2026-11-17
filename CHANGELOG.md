@@ -139,6 +139,13 @@ Archive
   page has a picker, New nav, Remove and a Shown-to field. Not built: the editor's per-item
   expander in the Files style with the `mgRights` chips (the field is in the edit form and the
   add panel). t/tools/715-719; SECURITY register entry awaiting the release manager's confirmation.
+- SM414 (PENDING) **search: the results are rendered on the server**. `/search-results?q=...` is
+  read server-side and its results are in the HTML, so a crawler and a visitor without JavaScript
+  see them. A `scan:` takes `match=NAME`: it keeps the pages the query parameter NAME matches and
+  adds `score` and `snippet`, best first, the best 20; the starter page binds it, and its script
+  now only marks the search words. A query is limited to 200 characters and 8 words (`<var>_refused`
+  says so past either), matches as plain text, and is rendered fresh and never cached, so no query
+  fills the cache. Register entry drafted, awaiting the release manager's confirmation. t/tools/725.
 - SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release

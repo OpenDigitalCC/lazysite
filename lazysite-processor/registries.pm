@@ -3,7 +3,8 @@ package main;
 # lazysite-processor/registries.pm - the page scan and the generated registries.
 #
 # HOLDS   resolve_scan(): the `scan:` source a page names, with
-#         _scan_parse_modifiers (filter=, sort=, and limit=/offset=, P9),
+#         _scan_parse_modifiers (filter=, sort=, limit=/offset=, P9, and match=, SM414,
+#         with _scan_match_terms, _scan_plain_text and _scan_score: a search),
 #         _scan_collect_files, _page_date, _page_url,
 #         _scan_limit (the site's cap, P9), _front_matter_reserved (the
 #         engine's front-matter keys, shared with the page's own stash),
@@ -135,9 +136,15 @@ sub _scan_parse_modifiers {
         push @filters, { field => $1, value => $2 };
     }
 
+    # SM414: `match=NAME` keeps the pages the request's query parameter NAME
+    # names (a declared query_params name) and scores them - the server-side
+    # search. Sorted best first unless the pattern says otherwise.
+    my $match;
+    $match = $1 if $$pattern_ref =~ s/\s+match=(\w+)//;
+
     # Parse sort modifier: "sort=FIELD DIRECTION"
-    my $sort_field = 'filename';
-    my $sort_dir   = 'asc';
+    my $sort_field = defined $match ? 'score' : 'filename';
+    my $sort_dir   = defined $match ? 'desc'  : 'asc';
     if ( $$pattern_ref =~ s/\s+sort=(\w+)(?:\s+(asc|desc))?//i ) {
         $sort_field = lc($1);
         $sort_dir   = lc($2) if defined $2;
@@ -158,6 +165,8 @@ sub _scan_parse_modifiers {
         log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
             "scan: $k= is not a whole number - ignored", value => $v );
     }
+
+    $page{match} = $match if defined $match;
 
     return ( \@filters, $sort_field, $sort_dir, \%page );
 }
@@ -589,11 +598,100 @@ sub _scan_page_unreadable {
     return;
 }
 
+# SM414: THE BOUNDS ON A SEARCH A VISITOR TRIGGERS. A query is read from the
+# URL by anyone, and every one is rendered live (a query request is never cached,
+# so no query can fill the cache - process_md), reading at most scan_limit pages.
+# The length and the term count keep the scoring itself small; past either the
+# search is refused and says so (`<var>_refused`), never cut down to something the
+# visitor did not ask for. Terms are matched as plain text (index), never as a
+# pattern, so nothing the visitor types is read as one.
+our $SEARCH_MAX_CHARS = 200;
+our $SEARCH_MAX_TERMS = 8;
+our $SEARCH_MAX_HITS  = 20;
+
+# The terms of the query a `match=` names: ( \@terms, $refused ). No parameter, or
+# an empty one, is no search - no terms, nothing refused.
+sub _scan_match_terms {
+    my ($name) = @_;
+    no warnings 'once';    # the script's %RENDER_QUERY, declared `our` there
+    my $q = $main::RENDER_QUERY{$name};
+    return ( [], undef ) unless defined $q && !ref $q;
+    $q =~ s/^\s+|\s+$//g;
+    return ( [], undef ) unless length $q;
+    return ( [], 'the search term is longer than ' . $SEARCH_MAX_CHARS . ' characters' )
+        if length $q > $SEARCH_MAX_CHARS;
+    my %seen;
+    my @terms = grep { !$seen{$_}++ } map { lc } split /\s+/, $q;
+    return ( [], 'the search has more than ' . $SEARCH_MAX_TERMS . ' words' )
+        if @terms > $SEARCH_MAX_TERMS;
+    return ( \@terms, undef );
+}
+
+# A page's Markdown excerpt as plain text (what the browser script stripped).
+sub _scan_plain_text {
+    my ($s) = @_;
+    $s =~ s{<[^>]*>}{ }g;
+    $s =~ s/^```.*?^```//gms;
+    $s =~ s/^:::[^\n]*//gm;
+    $s =~ s/^#+\s+//gm;
+    $s =~ s/!\[[^\]]*\]\([^)]*\)//g;
+    $s =~ s/\[([^\]]+)\]\([^)]*\)/$1/g;
+    $s =~ s/`{1,3}[^`\n]*`{1,3}//g;
+    $s =~ s/\*\*(.+?)\*\*/$1/g;
+    $s =~ s/\*(.+?)\*/$1/g;
+    $s =~ s/\s+/ /g;
+    $s =~ s/^ | $//g;
+    return $s;
+}
+
+# One page against the terms: ( score, snippet ). Weights are the browser script's
+# own: title 10, subtitle 5, tag 4, heading 3, body 1, per term. The snippet is
+# plain text from the first body hit (the escape is the template's), 200 characters
+# on from 60 before it.
+sub _scan_score {
+    my ( $p, $terms ) = @_;
+    my $title    = lc( $p->{title}    // '' );
+    my $subtitle = lc( $p->{subtitle} // '' );
+    my $tags     = lc( join ' ', @{ $p->{tags} || [] } );
+    my $raw      = $p->{excerpt} // '';
+    my $headings = lc( join ' ', grep { /^#+\s/ } split /\n/, $raw );
+    my $body     = _scan_plain_text($raw);
+    my $lbody    = lc $body;
+    my $score    = 0;
+    my $first;
+    for my $t (@$terms) {
+        $score += 10 if index( $title,    $t ) >= 0;
+        $score += 5  if index( $subtitle, $t ) >= 0;
+        $score += 4  if index( $tags,     $t ) >= 0;
+        $score += 3  if index( $headings, $t ) >= 0;
+        my $at = index( $lbody, $t );
+        if ( $at >= 0 ) { $score += 1; $first //= $at }
+    }
+    my $snippet = '';
+    if ( length $body ) {
+        my $start = defined $first ? ( $first > 60 ? $first - 60 : 0 ) : 0;
+        $snippet = substr( $body, $start, 200 );
+        $snippet = "...$snippet" if $start > 0;
+        $snippet .= '...' if $start + 200 < length $body;
+    }
+    return ( $score, $snippet );
+}
+
 sub resolve_scan {
     my ($pattern) = @_;
 
     my ( $filters, $sort_field, $sort_dir, $page ) = _scan_parse_modifiers( \$pattern );
     my @filters = @$filters;
+
+    # SM414: a match= scan is a search. With no search term, or a refused one, it
+    # reads no page at all; and what it reads is this request's own, never the
+    # cached page's, so the dependency record is put back as it was.
+    my ( $terms, $refused );
+    if ( defined $page->{match} ) {
+        ( $terms, $refused ) = _scan_match_terms( $page->{match} );
+        unless (@$terms) { return wantarray ? ( [], 0, $refused ) : [] }
+    }
+    local @main::TT_DEPS = @main::TT_DEPS if $terms;
 
     # Pattern must be root-relative starting with /
     return [] unless $pattern =~ m{^/};
@@ -815,6 +913,19 @@ sub resolve_scan {
                 lc($pval) eq lc($val);
             }
         } @pages;
+    }
+
+    # SM414: keep the pages that match, each with its score and snippet; the
+    # best $SEARCH_MAX_HITS (or the pattern's own limit=) are kept after the sort.
+    if ($terms) {
+        my @hit;
+        for my $p (@pages) {
+            my ( $score, $snippet ) = _scan_score( $p, $terms );
+            next unless $score > 0;
+            push @hit, { %$p, score => $score, snippet => $snippet };
+        }
+        @pages = @hit;
+        $page->{limit} //= $SEARCH_MAX_HITS;
     }
 
     # Sort pages. date/title/filename are built-ins; any other field sorts on the

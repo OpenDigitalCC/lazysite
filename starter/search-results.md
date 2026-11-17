@@ -5,189 +5,55 @@ title: Search Results
 search: false
 query_params:
   - q
+tt_page_var:
+  results: scan:/**/*.md filter=searchable:true match=q
 ---
 
 <div id="search-container" data-query="[% query.q %]">
-  <div id="search-status"></div>
-  <div id="search-results"></div>
+  <div id="search-status">[% IF results_refused %]Search not run: [% results_refused | html %].[% ELSIF !query.q.trim.length %]No search term provided.[% ELSIF !results.size %]No results for "[% query.q %]".[% ELSE %][% results.size %] result[% results.size == 1 ? '' : 's' %] for "[% query.q %]"[% END %]</div>
+  <div id="search-results">
+[% FOREACH r IN results %]
+    <article class="search-result">
+      <h2><a href="[% r.url | url_safe %]">[% IF r.title %][% r.title | html %][% ELSE %][% r.url | html %][% END %]</a></h2>
+[% IF r.subtitle %]      <p class="search-subtitle">[% r.subtitle | html %]</p>[% END %]
+[% IF r.snippet %]      <p class="search-excerpt">[% r.snippet | html %]</p>[% END %]
+[% IF r.tags.size %]      <p class="search-tags">[% FOREACH t IN r.tags %]<span class="search-tag">[% t | html %]</span> [% END %]</p>[% END %]
+[% IF r.date %]      <time class="search-date">[% r.date | html %]</time>[% END %]
+    </article>
+[% END %]
+  </div>
 </div>
 
 <script>
+// The results above are in the page already (a crawler and a visitor without
+// JavaScript read them). This only marks the search words in them.
 (function() {
-  // --- Configuration ---
-  var INDEX_URL   = '/search-index';
-  var MAX_RESULTS = 20;
-  var EXCERPT_LEN = 200;
-
-  // --- State ---
-  var index = null;
-
-  // --- Markdown stripping ---
-  function stripMarkdown(text) {
-    return text
-      .replace(/^---[\s\S]*?---\n?/, '')
-      .replace(/^#+\s+/gm, '')
-      .replace(/\*\*(.+?)\*\*/g, '$1')
-      .replace(/\*(.+?)\*/g, '$1')
-      .replace(/`{1,3}[^`\n]*`{1,3}/g, '')
-      .replace(/^```[\s\S]*?```$/gm, '')
-      .replace(/^:::[^\n]*/gm, '')
-      .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
-      .replace(/!\[[^\]]*\]\([^)]+\)/g, '')
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-
-  // --- Highlighting ---
-  function highlight(text, terms) {
-    var escaped = terms.map(function(t) {
-      return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    });
-    var re = new RegExp('(' + escaped.join('|') + ')', 'gi');
-    return text.replace(re, '<mark>$1</mark>');
-  }
-
-  // --- Scoring ---
-  function score(page, terms) {
-    var s = 0;
-    var title    = (page.title    || '').toLowerCase();
-    var subtitle = (page.subtitle || '').toLowerCase();
-    var body     = stripMarkdown(page.excerpt || '').toLowerCase();
-    var tags     = (page.tags     || []).join(' ').toLowerCase();
-
-    for (var i = 0; i < terms.length; i++) {
-      var t = terms[i].toLowerCase();
-      if (title.indexOf(t) !== -1)    s += 10;
-      if (subtitle.indexOf(t) !== -1) s += 5;
-      if (tags.indexOf(t) !== -1)     s += 4;
-      var headings = (page.excerpt || '')
-        .split('\n')
-        .filter(function(l) { return /^#+\s/.test(l); })
-        .join(' ')
-        .toLowerCase();
-      if (headings.indexOf(t) !== -1) s += 3;
-      if (body.indexOf(t) !== -1)     s += 1;
-    }
-    return s;
-  }
-
-  // --- Excerpt extraction ---
-  function getExcerpt(page, terms) {
-    var body = stripMarkdown(page.excerpt || '');
-    if (!body) return '';
-
-    var lower = body.toLowerCase();
-    for (var i = 0; i < terms.length; i++) {
-      var idx = lower.indexOf(terms[i].toLowerCase());
-      if (idx !== -1) {
-        var start = Math.max(0, idx - 60);
-        var end   = Math.min(body.length, idx + EXCERPT_LEN);
-        var excerpt = body.slice(start, end);
-        if (start > 0) excerpt = '...' + excerpt;
-        if (end < body.length) excerpt += '...';
-        return excerpt;
-      }
-    }
-
-    return body.slice(0, EXCERPT_LEN) +
-      (body.length > EXCERPT_LEN ? '...' : '');
-  }
-
-  // --- Render results ---
-  function renderResults(results, terms, query) {
-    var container = document.getElementById('search-results');
-    var status    = document.getElementById('search-status');
-
-    if (!results.length) {
-      status.textContent = 'No results for "' + query + '".';
-      container.innerHTML = '';
-      return;
-    }
-
-    status.textContent = results.length + ' result' +
-      (results.length === 1 ? '' : 's') + ' for "' + query + '"';
-
-    container.innerHTML = results.map(function(r) {
-      var excerpt = getExcerpt(r.page, terms);
-      var title   = highlight(r.page.title || r.page.url, terms);
-      var exh     = highlight(excerpt, terms);
-      var tags    = (r.page.tags || [])
-        .map(function(t) { return '<span class="search-tag">' + t + '</span>'; })
-        .join(' ');
-
-      return '<article class="search-result">' +
-        '<h2><a href="' + r.page.url + '">' + title + '</a></h2>' +
-        (r.page.subtitle
-          ? '<p class="search-subtitle">' + r.page.subtitle + '</p>'
-          : '') +
-        (exh ? '<p class="search-excerpt">' + exh + '</p>' : '') +
-        (tags ? '<p class="search-tags">' + tags + '</p>' : '') +
-        (r.page.date
-          ? '<time class="search-date">' + r.page.date + '</time>'
-          : '') +
-        '</article>';
-    }).join('');
-  }
-
-  // --- Main search ---
-  function runSearch() {
-    var query = searchQuery;
-    var status = document.getElementById('search-status');
-
-    if (!query) {
-      status.textContent = '';
-      document.getElementById('search-results').innerHTML = '';
-      return;
-    }
-
-    var terms = query.split(/\s+/).filter(Boolean);
-
-    function doSearch() {
-      var scored = index
-        .map(function(page) {
-          return { page: page, score: score(page, terms) };
-        })
-        .filter(function(r) { return r.score > 0; })
-        .sort(function(a, b) { return b.score - a.score; })
-        .slice(0, MAX_RESULTS);
-
-      renderResults(scored, terms, query);
-    }
-
-    if (index) {
-      doSearch();
-      return;
-    }
-
-    status.textContent = 'Loading index...';
-
-    fetch(INDEX_URL)
-      .then(function(r) { return r.json(); })
-      .then(function(data) {
-        index = data;
-        doSearch();
-      })
-      .catch(function() {
-        status.textContent = 'Search unavailable.';
-      });
-  }
-
-  // SM709: read the term from a data ATTRIBUTE, not interpolated into this
-  // script. Inside <script> the browser decodes no HTML entities, so the
-  // `| html %]` this used to carry escaped a value that was ALREADY escaped in
-  // parse_query_string - a search for it's searched for it&amp;#39;s. In an
-  // attribute the parser decodes the single escaping and hands JS the real
-  // characters, which is why the attribute is the idiom and the filter is not.
-  var searchQuery = (document.getElementById('search-container').dataset.query || '').trim();
-
-  // Run search on page load
-  document.addEventListener('DOMContentLoaded', function() {
-    if (searchQuery) {
-      runSearch();
-    } else {
-      document.getElementById('search-status').textContent = 'No search term provided.';
-    }
+  var box = document.getElementById('search-container');
+  var query = ((box && box.dataset.query) || '').trim();
+  if (!query || !window.RegExp) return;
+  var terms = query.split(/\s+/).filter(Boolean).map(function(t) {
+    return t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   });
+  var re = new RegExp('(' + terms.join('|') + ')', 'gi');
+  var spots = box.querySelectorAll('.search-result h2 a, .search-excerpt');
+  for (var i = 0; i < spots.length; i++) {
+    var nodes = Array.prototype.slice.call(spots[i].childNodes);
+    nodes.forEach(function(node) {
+      if (node.nodeType !== 3) return;
+      var parts = node.nodeValue.split(re);
+      if (parts.length < 2) return;
+      var frag = document.createDocumentFragment();
+      parts.forEach(function(part, n) {
+        if (n % 2) {
+          var m = document.createElement('mark');
+          m.textContent = part;
+          frag.appendChild(m);
+        } else if (part) {
+          frag.appendChild(document.createTextNode(part));
+        }
+      });
+      node.parentNode.replaceChild(frag, node);
+    });
+  }
 })();
 </script>
-

@@ -75,6 +75,27 @@ Use `**` to scan all subdirectories:
 
     all_docs: scan:/**/*.md filter=searchable:true sort=date desc
 
+### Search: match=
+
+`match=NAME` turns a scan into a search of the request's query parameter
+`NAME` (declare it in `query_params`). Only pages that contain a word of
+the query are returned, best first, each with two more fields: `score`
+and `snippet` (plain text around the first body hit; escape it with
+`| html`). With no query, or a blank one, nothing is read and the list
+is empty.
+
+    query_params:
+      - q
+    tt_page_var:
+      results: scan:/**/*.md filter=searchable:true match=q
+
+A query is limited to 200 characters and 8 words. Past either the
+list is empty and `results_refused` says why, so the page can tell the
+visitor. At most 20 pages are returned (`limit=` changes that, up to
+`scan_limit`). Words are matched as plain text, never as patterns. The
+render of a page asked for a query is never kept in the page cache.
+See [Search](/docs/features/authoring/search).
+
 ### Notes
 
 - Filters apply after scanning but before sorting - sort order is
