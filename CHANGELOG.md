@@ -146,6 +146,16 @@ Archive
   now only marks the search words. A query is limited to 200 characters and 8 words (`<var>_refused`
   says so past either), matches as plain text, and is rendered fresh and never cached, so no query
   fills the cache. Register entry drafted, awaiting the release manager's confirmation. t/tools/725.
+- SM1361 (PENDING) **an instance per site: create from a brief, move to a domain**. Built:
+  `lazysite-sites create NAME DOMAIN BRIEF` adds a site and fills it from one JSON brief (name,
+  layout and theme, owner, pages, preloaded rows; repeatable, a differing page is a conflict that
+  refuses before any write); `export`, `import` and `move` pack a whole site (pages, content
+  history, accounts, data, submissions, settings) into one package, lay it as a new site, or give
+  a site a new main host, with the old host answering 301 (`redirects`, `redirect-remove`); a move
+  that does not serve on the new host puts everything back, and an import that fails half way
+  undoes its swap. The same tools run on the host: `tools/lazysite-site-create.pl`,
+  `tools/lazysite-site-move.pl`. Not built: paging, the shared layout catalogue (a brief copies a
+  layout from a catalogue folder you give it). t/tools/730 to 732.
 - SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release

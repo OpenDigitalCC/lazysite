@@ -54,6 +54,11 @@ environment or a `.env` file beside `compose.yaml`).
 | `sysop NAME USER` | the site's first account: a single-use link for that person to set a password |
 | `restore NAME BACKUP` | puts the site back to a backup the upgrade took (rollback, below) |
 | `rollback-plan` | each site's backups, and the restore commands |
+| `create [--dry-run] NAME DOMAIN BRIEF [ALIAS...]` | adds the site, then fills it from a brief (below). Repeatable. |
+| `export [--dry-run] NAME FILE [NEWDOMAIN]` | packs the whole site into FILE (below) |
+| `import [--dry-run] NAME DOMAIN FILE [ALIAS...]` | lays a package as the new site NAME and starts it |
+| `move NAME NEWDOMAIN` | the site's main host becomes NEWDOMAIN; the old host answers 301 |
+| `redirects`, `redirect-remove HOST` | the hosts that answer 301, and stopping one |
 
 A fresh site has **no accounts**, by design: `sysop` makes the first.
 
@@ -67,6 +72,88 @@ A fresh site has **no accounts**, by design: `sysop` makes the first.
 | `NAME/html-lazysite-private` | its protected content |
 
 Nothing of the engine is copied into a site: every site runs the image's.
+
+## Creating a site from a brief
+
+A brief is one JSON file that says what a new site is. Every key is optional, and a key
+the tool does not know is refused, so a typo is never ignored:
+
+```json
+{ "site_name": "Cafe Roma",
+  "layout": "LAYOUT", "theme": "THEME",
+  "owner": "jo",
+  "pages": [ { "path": "index.md", "content": "---\ntitle: Home\n---\nHello.\n" },
+             { "path": "menu.md", "file": "pages/menu.md" } ],
+  "data": { "hours": [ { "day": "Mon", "opens": "08:00" } ] } }
+```
+
+```bash
+docker compose cp cafe.json lazysite:/tmp/cafe.json
+docker compose exec lazysite lazysite-sites create cafe cafe.pre.example.com /tmp/cafe.json
+```
+
+`create` adds the site (as `add` does) and applies the brief, then prints what it `made` and
+what it `kept`. Running it again changes nothing: the same name, the active layout, an owner
+account that exists (no second claim link), a page with the same bytes and a table that has
+rows are all `kept`. A page that exists with different bytes is a conflict, and the run is
+refused, naming every one, before anything is written: it never overwrites a page an owner
+may have edited. The same refusal covers a layout or theme the site lacks, a table the site
+does not declare, a page path outside the site, and a page the validator refuses. A row the
+table refuses undoes the rows this run had added. `owner` makes a sysop account with a
+single-use link, as `sysop` does. `file` is a path inside the brief's folder. `--dry-run`
+lists what would be made.
+
+A new site has no layouts installed. A brief that names one needs it copied in: mount a
+read-only folder of layouts (`LAYOUT/layout.json`, `LAYOUT/layout.tt`, `LAYOUT/themes/THEME/`
+and so on) at `/srv/catalogue` (or set `LAZYSITE_CATALOGUE`), and `create` copies the named
+layout from it. The site's copy is its own; the catalogue is never written. A brief that names a
+layout nobody has installed is refused and says so. A site made for a brief that is then refused
+is left added: fix the brief and run `create` again, or `remove` it.
+
+## Moving a site
+
+A site is one folder, so a move is one package. `export` stops the site while it is read,
+and lets it go again:
+
+```bash
+docker compose exec lazysite lazysite-sites export --dry-run cafe /tmp/cafe.tar.gz
+docker compose exec lazysite lazysite-sites export cafe /tmp/cafe.tar.gz
+```
+
+The package holds the pages, the content history, the accounts with their secrets, the data
+tables, the form submissions, the private store and the settings; the render cache and the
+backups are left out. It is as secret as the site itself: keep it as you keep the volume.
+The dry run lists the size of each tree and what the site carries. `export` refuses, and
+writes nothing, for a tree that holds a symlink, or an install state that cannot be read
+(`lazysite-sites check NAME` names it).
+
+To a domain of its own, in the same container: `lazysite-sites move cafe cafe.example.com`.
+The site's main host becomes the new one (also in its `site_name` and `site_url`, where they
+name the old host), and the old host answers `301` to `https://cafe.example.com` (the new
+address is https because TLS is your proxy's job). The change is made with the site held and
+started again; when the site does not serve on the new host, the list, the redirects and the
+conf are put back and the command says so. `redirects.conf`, beside `sites.conf`, holds one
+`OLDHOST NEWHOST` line per redirect; `redirects` lists them and `redirect-remove HOST` ends one.
+A host that redirects cannot be given to another site.
+
+To another host, or to Hestia: `export cafe /tmp/cafe.tar.gz cafe.example.com` writes the package
+and then takes the site out of this container, its hosts answering `301` to the new domain. Its
+folder is kept here. Carry the package across (`docker compose cp`), then lay it:
+
+- on another container: `lazysite-sites import cafe cafe.example.com /tmp/cafe.tar.gz`. The name
+  and host must be new. The site is brought to the image like any other at its first start; a
+  package newer than the image is refused;
+- on Hestia: provision an empty site (`lazysite provision`), run
+  `perl tools/lazysite-site-move.pl import --docroot DOCROOT --package FILE --domain cafe.example.com`
+  as the site's user, then `lazysite check --docroot DOCROOT --fix`. The import lays the three
+  trees (the docroot, the engine tree and the private store, wherever the target keeps them),
+  renames the old host in the site's conf, and keeps what the provisioned site held beside it as
+  `DOCROOT.before-import-STAMP`.
+
+An import refuses, with the target as it was, when the package is newer than the engine, does not
+match its digest (`FILE.sha256`), holds a link or a file outside its three trees, or is not a site
+package, or when the target already has accounts or a content history. A swap that fails half way
+puts back what it moved. `--dry-run` lists what would be laid.
 
 ## Starts, upgrades and rollback
 

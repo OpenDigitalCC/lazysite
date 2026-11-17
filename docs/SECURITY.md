@@ -7105,3 +7105,50 @@ residual risk
 
 verdict
 : awaiting the release manager's confirmation. Proposed: accepted; no trigger fires.
+
+### 2026-11-17 - SM1361 (PENDING): a site is packed whole to move it, and made from a brief
+
+Assessment drafted by the developer agent (n858); awaiting the release manager's confirmation. A feature for 0.17.2.
+
+what changed
+: `lazysite-sites export` writes the site's three trees (the docroot, the engine tree with its
+  accounts, secrets, content history, data and submissions, and the private store) as one
+  package, and `import` lays one. `move` gives a site a new main host and the old one answers
+  301. `create` applies a brief to a site: pages, rows, an owner account with a single-use
+  claim link, a layout. All run as the operator, in the container or on the host as the site's
+  user, never as root. Nothing a visitor can send reaches any of them. The nginx redirect
+  blocks are made from `redirects.conf`, which only the operator's command writes, and a host
+  or name is checked against `[A-Za-z0-9.-]` before it reaches a configuration line.
+
+threat delta
+: A package is a second copy of the account store and the secrets, outside the site's tree,
+  so its confidentiality is the operator's: the README says to keep it as the volume. It is
+  written mode 0600 under the path the operator names, never inside the site's own trees
+  (export refuses that). The import is the new way to write a site's accounts:
+  it reads a file the operator names, so the package is trusted as the operator is. It is
+  still vetted before one byte is laid: a finished archive, a matching digest where there is
+  one, only files and directories, every name under one of the three trees and no `..`, a
+  version no newer than the engine (an older engine is never run on newer state), and a target
+  that is a new site or a fresh one (no accounts, no content history). A failed swap puts back
+  what it moved. A brief writes only pages under the site, with `.md` and no hidden or engine
+  path, never over a page that differs, and the engine's own validator reads each page first.
+  Proposed ADR 0007 reading, for the release manager: the package is a new copy of restricted
+  data (accounts and secrets) kept by the operator, so it may be a trigger; the drafted view is
+  that it is not a new interface or sign-in method, and the trigger is the copy.
+
+controls
+: t/tools/730 (the move tool: everything moves, the cache and backups do not, the host is
+  renamed and nothing else; every refusal leaves the target's tree listing equal; a swap that
+  fails half way is undone), t/tools/731 (a brief: made, then kept; a conflict, a typo, an
+  unknown table, a path out of the site and invalid JSON refuse before a write; a refused row
+  undoes the rows), t/tools/732 (the container verbs against the real entrypoint and
+  installer: the redirect blocks, the hold during export, the move put back when the site
+  does not serve).
+
+residual risk
+: A package is not encrypted. The container's sites share one user (ruling 210), as before.
+  A package taken while the site is held is as consistent as the held site; a package taken
+  with the export tool alone, on a running Hestia site, may hold a page mid-write, so stop it
+  first. The redirect target is written as `https://`, the proxy's scheme.
+
+verdict : accepted, awaiting the release manager's confirmation. Drafted view: no new trigger except the one named above, which is the release manager's to decide.
