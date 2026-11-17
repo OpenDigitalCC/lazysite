@@ -87,6 +87,14 @@ subtest 'the compliance check passes a drafted entry below certified, names it, 
         make_path( dirname("$scratch/$rel") );
         copy( "$root/$rel", "$scratch/$rel" ) or die "copy $rel: $!";
     }
+    # The real register may hold entries a developer agent drafted and the release manager has not
+    # confirmed yet (every branch that changes the security area adds one). This test counts the
+    # drafted entries it writes itself, so the copy it reads holds none of the others.
+    {
+        my $reg = slurp("$scratch/docs/SECURITY.md");
+        $reg = join '', grep { !/awaiting the release manager's confirmation/ } split /(?=^### )/m, $reg;
+        spit( "$scratch/docs/SECURITY.md", $reg );
+    }
     my $run = sub { my $o = run_cmd( $^X, "$scratch/tools/lazysite-compliance.pl", '--check', '--channel', $_[0] ); return ( $? >> 8, $o ) };
 
     my ( $rc, $out ) = $run->('stable');
