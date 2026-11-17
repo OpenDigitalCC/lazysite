@@ -221,7 +221,7 @@ Three sentences, all written by the engine:
 |---|---|
 | The submission reached a store, a table or a mailbox | Thank you - your message has been sent. |
 | A connector took it onward to a service | Thank you - your submission has been received and sent for processing. |
-| The form is a [confirmed opt-in](#confirmedoptin) and held it | Thank you - we have sent a message to your email address. Open the link in it to complete your request. |
+| The form is a [confirmed opt-in](#confirmedopt-in) and held it | Thank you - we have sent a message to your email address. Open the link in it to complete your request. |
 
 The second applies when any target on the form is a connector handler,
 because then the submission left the site for a service to act on rather

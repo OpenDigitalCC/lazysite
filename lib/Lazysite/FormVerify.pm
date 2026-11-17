@@ -18,8 +18,8 @@ package Lazysite::FormVerify;
 # the cooldown is not mailed again (the first link is still good); after it, it
 # replaces the first hold and its link, so an old link is not a second key.
 #
-# BOUNDED. The store holds at most MAX_PENDING entries site-wide and one entry at
-# most MAX_ENTRY_BYTES, so a flood of submissions is a refusal and not a growing
+# BOUNDED. The store holds at most 500 entries site-wide and one entry at most
+# 64 KB, so a flood of submissions is a refusal and not a growing
 # file; the per-address and per-site mail caps (SM877, shared) bound the mail.
 #
 # THE CONSENT RECORD. A confirmation is the evidence that the owner of the address
@@ -42,13 +42,14 @@ use Lazysite::Paths ();
 
 our $VERSION = '1.0';
 
-use constant {
-    DEFAULT_HOURS   => 24,
-    MAX_HOURS       => 168,
-    COOLDOWN        => 600,
-    MAX_PENDING     => 500,
-    MAX_ENTRY_BYTES => 65536,
-};
+my $DEFAULT_HOURS   = 24;
+my $MAX_HOURS       = 168;
+my $COOLDOWN        = 600;
+my $MAX_PENDING     = 500;
+my $MAX_ENTRY_BYTES = 65536;
+my $TOKEN_RE        = qr/\A[0-9abcdef]{64}\z/;
+
+sub max_pending { return $MAX_PENDING }
 
 sub _lz          { return Lazysite::Paths::lazysite_dir( $_[0] ) }
 sub store_file   { return _lz( $_[0] ) . '/forms/verify.jsonl' }
@@ -58,7 +59,7 @@ sub consent_file { return _lz( $_[0] ) . '/forms/consent.jsonl' }
 # is the default, said so by the caller's validation (form_conf_problems).
 sub hours {
     my ($v) = @_;
-    return DEFAULT_HOURS unless defined $v && $v =~ /\A\d{1,3}\z/ && $v >= 1 && $v <= MAX_HOURS;
+    return $DEFAULT_HOURS unless defined $v && $v =~ /\A\d{1,3}\z/ && $v >= 1 && $v <= $MAX_HOURS;
     return 0 + $v;
 }
 
@@ -116,7 +117,7 @@ sub hold {
         sent   => $a{sent} // '',
         fields => $a{fields},
     };
-    return ( undef, 'too-large' ) if length( JSON::PP->new->canonical->encode($entry) ) > MAX_ENTRY_BYTES;
+    return ( undef, 'too-large' ) if length( JSON::PP->new->canonical->encode($entry) ) > $MAX_ENTRY_BYTES;
 
     my $f = store_file($docroot);
     eval { make_path( dirname($f) ) unless -d dirname($f); 1 } or return ( undef, 'fault' );
@@ -126,10 +127,10 @@ sub hold {
     my @live = grep { $_->{exp} > $now } @$all;
     for my $e (@live) {
         return ( undef, 'cooldown' )
-            if $e->{form} eq $a{form} && ( $e->{key} // '' ) eq $a{key} && $now - $e->{t} < COOLDOWN;
+            if $e->{form} eq $a{form} && ( $e->{key} // '' ) eq $a{key} && $now - $e->{t} < $COOLDOWN;
     }
     @live = grep { !( $_->{form} eq $a{form} && ( $_->{key} // '' ) eq $a{key} ) } @live;
-    return ( undef, 'full' ) if @live >= MAX_PENDING;
+    return ( undef, 'full' ) if @live >= $MAX_PENDING;
 
     require Lazysite::Auth::Credential;
     my $token = Lazysite::Auth::Credential::generate_random_hex(32);
@@ -158,7 +159,7 @@ sub drop {
 sub peek {
     my ( $docroot, $token, $now ) = @_;
     $now //= time;
-    return ('unknown') unless defined $token && $token =~ /\A[0-9a-f]{64}\z/;
+    return ('unknown') unless defined $token && $token =~ $TOKEN_RE;
     my $all = _read($docroot) or return ('fault');
     my $h   = sha256_hex($token);
     for my $e (@$all) {
@@ -174,9 +175,9 @@ sub peek {
 sub take {
     my ( $docroot, $token, $now ) = @_;
     $now //= time;
-    return ('unknown') unless defined $token && $token =~ /\A[0-9a-f]{64}\z/;
+    return ('unknown') unless defined $token && $token =~ $TOKEN_RE;
     my $f = store_file($docroot);
-    return ('unknown') unless -e $f;
+    eval { make_path( dirname($f) ) unless -d dirname($f); 1 } or return ('fault');
     my $lock = store_lock($f)  or return ('fault');
     my $all  = _read($docroot) or return ('fault');
     my $h    = sha256_hex($token);

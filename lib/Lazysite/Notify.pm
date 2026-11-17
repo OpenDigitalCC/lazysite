@@ -1034,6 +1034,9 @@ sub _conf_value {
 
 sub _site_name { return _conf_value( $_[0], 'site_name' ) }
 
+# SM761: the site's name for a message a form sends (the same reader).
+sub site_name { return _site_name( $_[0] ) }
+
 # SM926: `site_url` HOLDS A TEMPLATE, NOT A URL - `${REQUEST_SCHEME}://${SERVER_NAME}`
 # is what install.pl and TestHelper write, so one config works on any domain. This
 # returned the raw line, so the first XMPP notification to arrive on a live site

@@ -69,7 +69,7 @@ is( $bwhy, 'too-large', 'a hold over the entry bound is refused' );
     my $d2 = site_tempdir();
     make_path("$d2/lazysite/forms");
     open my $fh, '>', "$d2/lazysite/forms/verify.jsonl" or die $!;
-    for my $i ( 1 .. Lazysite::FormVerify::MAX_PENDING() ) {
+    for my $i ( 1 .. Lazysite::FormVerify::max_pending() ) {
         print {$fh} qq({"exp":) . ( $now + 3600 ) . qq(,"fields":{},"form":"eval","h":") . sprintf( '%064x', $i )
             . qq(","key":") . sprintf( '%024x', $i ) . qq(","t":$now}\n);
     }

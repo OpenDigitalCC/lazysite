@@ -2564,15 +2564,7 @@ sub acknowledge_form {
 sub _engine_vars {
     my ($form) = @_;
     require Lazysite::Notify;
-    my $lz   = _lz();
-    my $name = '';
-    # not a store - the site's own configuration
-    if ( defined $lz && open my $fh, '<:utf8', "$lz/lazysite.conf" ) {
-        local $/;
-        my $t = <$fh>;
-        close $fh;
-        $name = Lazysite::Util::conf_text_value( $t, 'site_name' ) // '';
-    }
+    my $name = Lazysite::Notify::site_name($DOCROOT);
     return ( site_name => $name, site_url => Lazysite::Notify::site_base($DOCROOT), form_name => $form // '' );
 }
 
