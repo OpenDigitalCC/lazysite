@@ -654,6 +654,9 @@ sub _form_outcome_banner {
             # only the author knows whether the site shows the answer anywhere.
             'ok-processing' =>
                 'Thank you - your submission has been received and sent for processing.',
+            # SM761: a confirmed opt-in form held it; it promises only the message.
+            'ok-verify' =>
+                'Thank you - we have sent a message to your email address. Open the link in it to complete your request.',
         );
         # SM1124 F-3: A REFUSAL IS A CODE TOO. This banner printed any other
         # outcome, escaped, as "the refusal text" - so a link carrying

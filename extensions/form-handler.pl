@@ -118,6 +118,9 @@ our %OUTCOME_SAID = (
     # promises neither a reply nor a page.
     'ok-processing' =>
         'Thank you - your submission has been received and sent for processing.',
+    # SM761: a confirmed opt-in form held it. It promises nothing but the message.
+    'ok-verify' =>
+        'Thank you - we have sent a message to your email address. Open the link in it to complete your request.',
 );
 
 # SM1124 F-3: THE SENTENCES A REFUSAL MAY BE TOLD, keyed by a CODE. A no-JS
@@ -197,6 +200,13 @@ my $MAX_NOTICE_FIELD_CHARS = 400;
 my %PROTOCOL_KEY = map { $_ => 1 } qw(_form _page _hp _ts _tk);
 
 # --- Main ---
+
+# SM761: the confirm link is a GET (or the page's POST) on this CGI, with the
+# token in the query - it never reaches the form pipeline below.
+if ( ( $ENV{QUERY_STRING} // '' ) =~ /(?:\A|&)verify=([^&]*)/ ) {
+    handle_verify($1);
+    exit 0;
+}
 
 my $name = '';    # hoisted so the catch below can attribute a block to its form
 eval {
@@ -352,33 +362,37 @@ eval {
         $form{_spam_reason} = $spam_reason;
     }
 
-    # SM842: each target NAMES a handler, and the handler contract delivers -
-    # the same code the schedule calls, one audit line per handler.
-    my $handlers = Lazysite::Handlers::read_handlers();
-    my $stored;    # SM938 D5: the row a file handler wrote - the notice links to it
-    my $delivered = 0;
-    my $processed = 0;    # SM579: a connector took it onward, see below
-    for my $id ( @{ $conf->{targets} } ) {
-        my $r = Lazysite::Handlers::deliver(
-            $id, { _visible_fields( \%form ) },
-            origin      => 'form',
-            source      => "form:$name",
-            store       => $name,
-            ip          => _request_ip(),         # SM929: the visitor, not the proxy
-            actor       => $actor,                # SM1018: the verified account, or none
-            files       => $form{_files},
-            quarantined => $form{_quarantined},
-            spam_reason => $form{_spam_reason},
-            ( defined $handlers ? ( handlers => $handlers ) : () ),
-        );
-        $delivered++             if $r->{ok};
-        $stored //= $r->{stored} if $r->{ok} && ref $r->{stored} eq 'HASH';
-        # SM579: DID ANYTHING LEAVE THE SITE FOR A SERVICE? A connector handler
-        # sends the submission onward to be processed rather than to a person, so
-        # "your message has been sent" is the one thing that did not happen. The
-        # type comes from deliver's own answer, not from reading the conf again.
-        $processed++ if $r->{ok} && ( $r->{type} // '' ) eq 'connector';
+    # SM761: A CONFIRMED OPT-IN FORM DOES NOT DELIVER YET. The submission is held,
+    # the address in verify_field is mailed a link, and the handlers run when the
+    # link is followed (handle_verify) - so the confirm link is the only path to
+    # whatever they deliver. A QUARANTINED submission is not held and mails
+    # nobody: it takes the ordinary path below, where every handler that writes
+    # to a submitter refuses a quarantined submission (SM913).
+    if ( $conf->{verify} && !$quarantined ) {
+        refuse('no-uploads') if $form{_files} && @{ $form{_files} };
+        my ( $state, $why ) = Lazysite::Handlers::verify_submission(
+            $conf->{verify}, $name, { _visible_fields( \%form ) },
+            ip   => _request_ip(),
+            page => $REDIRECT_PAGE );
+        if ( $state eq 'bad-address' ) {
+            reject_invalid( 'field_email', 'field-email', $conf->{verify}{verify_field} );
+        }
+        if ( $state eq 'unavailable' ) {
+            log_event( 'ERROR', $name, 'a confirmation could not be started - nothing was held or sent',
+                why => $why // '', ip => ( _request_ip() || 'unknown' ) );
+            refuse('unavailable');
+        }
+        log_event( 'INFO', $name,
+            $state eq 'sent' ? 'submission held, confirmation sent' : 'submission held, confirmation already sent',
+            ip => ( _request_ip() || 'unknown' ) );
+        # Held, not stored - but it cost a mail, so it spends the allowance.
+        record_rate_stamp( $name, _request_ip() || '0.0.0.0', $conf->{rate_limit} )
+            unless $signed_in;
+        return respond_ok( $OUTCOME_SAID{'ok-verify'}, 'ok-verify' );
     }
+
+    my ( $delivered, $processed, $stored ) =
+        _deliver_targets( $name, \%form, $conf, $actor, _request_ip() );
 
     # If NOTHING actually accepted the submission - every target disabled, unknown,
     # or failed (e.g. the form handler / its delivery extension is turned off) - the
@@ -392,23 +406,7 @@ eval {
         refuse('undelivered');
     }
 
-    log_event( 'INFO', $name, 'form received', ip => ( _request_ip() || 'unknown' ) );
-    _audit_submission( $name, $actor, _request_ip() );    # SM1018: verified, or none
-        # SM216: a quarantined (suspect) submission is stored but does NOT ring the
-        # bell - the sysop finds it under the Submissions Quarantine filter.
-    _notify_submission( $name, $conf->{notify_mode}, \%form, $stored )
-        unless $form{_quarantined};    # SM113 badge
-
-    # SM1362 (ruling 123): the form's own acknowledgement, when its conf asks for
-    # one. Best-effort: the submission is kept whatever becomes of this, so the
-    # visitor's answer does not change, and the reason goes to the log.
-    if ( $conf->{acknowledge} ) {
-        my $ack_why = Lazysite::Handlers::acknowledge_form( $conf->{acknowledge}, { _visible_fields( \%form ) },
-            quarantined => $form{_quarantined} );
-        log_event( ( length $ack_why ? 'WARN' : 'INFO' ), $name,
-            ( length $ack_why ? 'the submitter was not acknowledged' : 'the submitter was acknowledged' ),
-            ( length $ack_why ? ( why => $ack_why )                  : () ) );
-    }
+    _after_delivery( $name, \%form, $conf, $actor, $stored, _request_ip() );
     _record_form_event( $name, $form{_quarantined} ? 'quarantined' : 'stored' ); # SM216-2
         # SM952: stored, so it spends the allowance - quarantined included, since the
         # form kept it. A member's post was waived above and spends nothing.
@@ -439,6 +437,195 @@ if ($@) {
     # submitter; everything else gets a generic message.
     if ( $err =~ /^USER:(.*)/s ) { respond_error( $1, $REFUSAL_CODE, \%REFUSAL_PARAMS ); }
     else                         { respond_error( $REFUSAL_SAID{error}, 'error' ); }
+}
+
+# --- Delivery, shared by a submission and by a confirmed one (SM761) ---
+
+# SM842: each target NAMES a handler, and the handler contract delivers - the
+# same code the schedule calls, one audit line per handler. Returns
+# ( $delivered, $processed, $stored ): how many accepted it, how many were
+# connectors, and the row a file handler wrote (SM938 D5: the notice links to it).
+sub _deliver_targets {
+    my ( $name, $form, $conf, $actor, $ip ) = @_;
+    my $handlers = Lazysite::Handlers::read_handlers();
+    my $stored;
+    my $delivered = 0;
+    my $processed = 0;    # SM579: a connector took it onward, see below
+    for my $id ( @{ $conf->{targets} } ) {
+        my $r = Lazysite::Handlers::deliver(
+            $id, { _visible_fields($form) },
+            origin      => 'form',
+            source      => "form:$name",
+            store       => $name,
+            ip          => $ip,                    # SM929: the visitor, not the proxy
+            actor       => $actor,                 # SM1018: the verified account, or none
+            files       => $form->{_files},
+            quarantined => $form->{_quarantined},
+            spam_reason => $form->{_spam_reason},
+            ( defined $handlers ? ( handlers => $handlers ) : () ),
+        );
+        $delivered++             if $r->{ok};
+        $stored //= $r->{stored} if $r->{ok} && ref $r->{stored} eq 'HASH';
+        # SM579: DID ANYTHING LEAVE THE SITE FOR A SERVICE? A connector handler
+        # sends the submission onward to be processed rather than to a person, so
+        # "your message has been sent" is the one thing that did not happen. The
+        # type comes from deliver's own answer, not from reading the conf again.
+        $processed++ if $r->{ok} && ( $r->{type} // '' ) eq 'connector';
+    }
+    return ( $delivered, $processed, $stored );
+}
+
+# What follows a delivery that was accepted: the log line, the audit row, the
+# notice, and the form's own acknowledgement.
+sub _after_delivery {
+    my ( $name, $form, $conf, $actor, $stored, $ip ) = @_;
+    log_event( 'INFO', $name, 'form received', ip => ( $ip || 'unknown' ) );
+    _audit_submission( $name, $actor, $ip );    # SM1018: verified, or none
+        # SM216: a quarantined (suspect) submission is stored but does NOT ring the
+        # bell - the sysop finds it under the Submissions Quarantine filter.
+    _notify_submission( $name, $conf->{notify_mode}, $form, $stored )
+        unless $form->{_quarantined};    # SM113 badge
+
+    # SM1362 (ruling 123): the form's own acknowledgement, when its conf asks for
+    # one. Best-effort: the submission is kept whatever becomes of this, so the
+    # visitor's answer does not change, and the reason goes to the log.
+    if ( $conf->{acknowledge} ) {
+        my $ack_why = Lazysite::Handlers::acknowledge_form( $conf->{acknowledge}, { _visible_fields($form) },
+            quarantined => $form->{_quarantined}, form => $name );
+        log_event( ( length $ack_why ? 'WARN' : 'INFO' ), $name,
+            ( length $ack_why ? 'the submitter was not acknowledged' : 'the submitter was acknowledged' ),
+            ( length $ack_why ? ( why => $ack_why )                  : () ) );
+    }
+    return;
+}
+
+# SM761: THE CONFIRM LINK, ?verify=<token> on this CGI.
+#
+#   GET   a page asking to confirm, and changes nothing: a mail scanner fetches
+#         links, and a fetch must not confirm anybody (the unsubscribe link's
+#         rule, SM1073).
+#   POST  uses the token - once - and runs the form's handlers on what was held.
+#
+# The token is 256 random bits and the store keeps only its hash, so there is
+# nothing to guess and a lookup is one bounded file read (the store holds at most
+# 500 holds). A used or unknown token says the same thing, so a probe learns
+# nothing. If every target refuses the confirmed submission, the hold is put back
+# and the link works again: a confirmation must not lose what it confirmed.
+sub handle_verify {
+    my ($token) = @_;
+    my $method = $ENV{REQUEST_METHOD} // 'GET';
+    return _verify_page( 405, 'Not allowed', 'This link takes a GET or a POST.' )
+        unless $method eq 'GET' || $method eq 'HEAD' || $method eq 'POST';
+    return _verify_page( 503, 'Not available', 'This site cannot confirm requests right now. Please try the link again later.' )
+        unless $HANDLERS_OK;
+    $token = '' unless defined $token && $token =~ /\A[0-9a-f]{64}\z/;
+    require Lazysite::FormVerify;
+    my $posting = $method eq 'POST';
+    my ( $state, $e ) = $posting
+        ? Lazysite::FormVerify::take( $DOCROOT, $token )
+        : Lazysite::FormVerify::peek( $DOCROOT, $token );
+
+    return _verify_page( 503, 'Not available',
+        'This site cannot confirm requests right now. Please try the link again later.' )
+        if $state eq 'fault';
+    return _verify_page( 400, 'This link is not valid',
+        'This link is not one this site is holding, or it has already been used. Nothing was changed.' )
+        if $state eq 'unknown';
+
+    my $form = $e->{form} // '';
+    $form =~ s/[^a-zA-Z0-9_-]//g;
+    my $conf = eval { load_form_conf($form) };
+    my $ver  = ref $conf eq 'HASH' ? ( $conf->{verify} || {} ) : {};
+
+    if ( $state eq 'expired' ) {
+        return _verify_redirect( $ver->{verify_expired} )
+            if $posting && defined $ver->{verify_expired};
+        return _verify_page( 410, 'This link has expired',
+            'The time to confirm this request has passed. Nothing was done; please send the form again.' );
+    }
+
+    # An unexpired hold, not yet used.
+    return _verify_page( 200, 'Confirm your request',
+        'Confirm that you asked for this. Nothing happens until you do.', $token )
+        unless $posting;
+
+    unless ( ref $conf eq 'HASH' ) {
+        Lazysite::FormVerify::restore( $DOCROOT, $e );
+        log_event( 'ERROR', $form, 'a confirmation could not run: the form is not configured',
+            ip => ( _request_ip() || 'unknown' ) );
+        return _verify_page( 503, 'Not available', 'This request could not be completed right now. Please try the link again later.' );
+    }
+    my %form = %{ $e->{fields} || {} };
+    my ( $delivered, $processed, $stored ) = _deliver_targets( $form, \%form, $conf, '', $e->{ip} // '' );
+    unless ($delivered) {
+        Lazysite::FormVerify::restore( $DOCROOT, $e );
+        log_event( 'ERROR', $form, 'a confirmed form was not delivered - no active target; the hold is kept',
+            ip => ( _request_ip() || 'unknown' ) );
+        return _verify_page( 503, 'Not available', 'This request could not be completed right now. Please try the link again later.' );
+    }
+    _after_delivery( $form, \%form, $conf, '', $stored, $e->{ip} // '' );
+
+    # THE CONSENT RECORD: the click, kept on purpose.
+    my ( $ok, $why ) = Lazysite::FormVerify::consent( $DOCROOT,
+        form    => $form,
+        page    => $e->{page},
+        address => $form{ $ver->{verify_field} // '' },
+        sent    => $e->{sent},
+        ip      => _request_ip() || '' );
+    log_event( 'WARN', $form, 'the consent record could not be written', why => $why // '' ) unless $ok;
+    _record_form_event( $form, 'stored' );
+    require Lazysite::Audit;
+    {
+        no warnings 'once';
+        local $Lazysite::Audit::LAZYSITE_DIR = $LAZYSITE_DIR;
+        eval { Lazysite::Audit::audit_log( '', 'verify', $form, _request_ip() || '', 'ok', 'form', 'confirmed' ); 1 };
+    }
+    return _verify_redirect( $ver->{verify_done} )
+        if defined $ver->{verify_done};
+    return _verify_page( 200, 'Confirmed', 'Thank you - your request is confirmed.' );
+}
+
+# A site path from the form's conf, or nothing: one /, no scheme, no spaces.
+sub _verify_redirect {
+    my ($path) = @_;
+    return _verify_page( 200, 'Done', 'Thank you.' )
+        unless defined $path && $path =~ m{\A/(?!/)[^\s\\]{0,499}\z};
+    print "Status: 303 See Other\r\n";
+    print "Location: $path\r\n";
+    print "Cache-Control: no-store\r\n";
+    print "Referrer-Policy: no-referrer\r\n\r\n";
+    return;
+}
+
+# A page of its own - no layout, script, stylesheet or outside resource, and no
+# Referer, because the URL that reached it carries the token.
+sub _verify_page {
+    my ( $code, $title, $text, $token ) = @_;
+    my $esc = sub {
+        my $s = shift // '';
+        $s =~ s/&/&amp;/g;
+        $s =~ s/</&lt;/g;
+        $s =~ s/>/&gt;/g;
+        $s =~ s/"/&quot;/g;
+        $s =~ s/'/&#39;/g;
+        return $s;
+    };
+    my $form = defined $token
+        ? '<form method="post" action="?verify=' . $esc->($token) . '">'
+        . '<button type="submit" name="confirm" value="1">Confirm</button></form>'
+        : '';
+    binmode( STDOUT, ':utf8' );
+    print "Status: $code\r\n";
+    print "Content-Type: text/html; charset=utf-8\r\n";
+    print "Cache-Control: no-store\r\n";
+    print "Referrer-Policy: no-referrer\r\n";
+    print "X-Robots-Tag: noindex\r\n";
+    print "Content-Security-Policy: default-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'\r\n\r\n";
+    print '<!doctype html><html lang="en"><head><meta charset="utf-8">'
+        . '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        . '<meta name="robots" content="noindex"><title>' . $esc->($title) . '</title></head>'
+        . '<body><main><h1>' . $esc->($title) . '</h1><p>' . $esc->($text) . "</p>$form</main></body></html>\n";
+    return;
 }
 
 # --- Config ---
@@ -568,6 +755,7 @@ sub load_form_conf {
         rate_limit         => $rate_limit,    # SM401; undef = default
         timestamp_window   => $ts_window,     # SM501; undef = default, 0 = off
         acknowledge        => Lazysite::Handlers::form_acknowledgement($text),    # SM1362
+        verify             => Lazysite::Handlers::form_verification($text),       # SM761
     };
 }
 

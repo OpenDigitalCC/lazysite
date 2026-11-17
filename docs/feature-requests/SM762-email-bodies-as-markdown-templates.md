@@ -5,7 +5,7 @@ subtitle: "Filed from the sites agent's request of 2026-09-06; the operator aske
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "candidate 2026-09-06, awaiting the release manager's word. Not built. The request is archived at inbox/archive/2026-09-06-request-markdown-email-templates.md; this filing adds what the source says and the decisions the build would need."
+status-note: "BUILT on branch claude/n854-a-form-mails-its-submitter (awaiting the release manager): Markdown templates in lazysite/forms/templates/ word an smtp handler's mail, a form's acknowledgement and a confirmation, as text and HTML from one source. Decisions below."
 ---
 
 # The need
@@ -47,3 +47,30 @@ part and HTML part from one source.
 SM761 (confirmed opt-in) is the first message that needs a body worth
 sending; each stands alone. SM184 (publish by email) is a different thing -
 inbound mail, not outbound wording.
+
+# What was built (branch n854)
+
+`Lazysite::FormMail` renders a template to `{ subject, text, html }` from one source. The
+template is `lazysite/forms/templates/NAME.md`; its first line may be `Subject: ...`, the
+rest is Markdown with `{{name}}` placeholders. Three places name one:
+
+- an `smtp` handler's `template` (the operator's copy, and the submitter's acknowledgement
+  when that handler sends one): the submission's fields are in scope;
+- a form's `acknowledge_template`, instead of `acknowledge_message`;
+- a form's `verify_template` (SM761).
+
+The Form SMTP extension's composed-message path takes an optional `html` and sends
+multipart/alternative, text part first.
+
+| # | Decision, as taken |
+| --- | --- |
+| 1 | Templates are engine-owned, under `lazysite/forms/templates/`, never served. A template is a file the operator places there; editing from the Forms manager page and over MCP is **not built** (no existing editor reaches that directory; it would be its own piece of work). The handler save and `form_conf_problems` check that a named template exists. |
+| 2 | Every value is text. The HTML part is made from the template alone, each placeholder held as an inert word, and the escaped value put in afterwards; so a value of `[x](http://evil)` or `<b>` is never markup (t/tools/710, 712). The text part carries the value as typed. |
+| 3 | The Subject is templated and stricter: a value with a line break in it refuses the send; tabs become spaces; 200 characters at most. The transport folds CR/LF again. |
+| 4 | A template naming a variable the send does not have, or holding a `{{` that is not a placeholder, refuses the send, naming it. |
+| 5 | Scope: the submission's fields for an smtp handler (the operator's own copy; the submitter's acknowledgement from that handler already echoed the fields, SM877). For `acknowledge_template` and `verify_template` **the submission is not in scope**: those go to an address a visitor typed, and ruling 123's rule is that the visitor chooses the recipient and never the words. They get `site_name`, `site_url`, `form_name` (and `confirm_link`, `expires_in` for a confirmation). The engine's variables win over a submitted field of the same name. |
+
+Why not Template Toolkit, which notification rules use: it puts a value into the template's
+text, which is the Markdown injection decision 2 rules out; a form template needs only
+placeholders. A template message carries no attachments (the handler save refuses `template`
+with `attach_files`).

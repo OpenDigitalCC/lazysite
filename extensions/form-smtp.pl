@@ -433,6 +433,24 @@ sub send_message {
     $body =~ s/\r\n?/\n/g;
     utf8::encode($body) if utf8::is_utf8($body);
     my $ctype = 'text/plain; charset=utf-8';
+
+    # SM762: A MESSAGE WORDED FROM A TEMPLATE CARRIES BOTH PARTS OF ONE SOURCE -
+    # the text, and the HTML the same template rendered to - as
+    # multipart/alternative, text first so a client that shows only one shows the
+    # last it understands.
+    if ( defined $msg->{html} && length $msg->{html} ) {
+        require MIME::Base64;
+        my $html = $msg->{html};
+        $html =~ s/\r\n?/\n/g;
+        utf8::encode($html) if utf8::is_utf8($html);
+        my $b = 'lzs_alt_' . time() . '_' . int( rand 1_000_000 );
+        $body = "--$b\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            . MIME::Base64::encode_base64($body)
+            . "--$b\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n"
+            . MIME::Base64::encode_base64($html)
+            . "--$b--\r\n";
+        $ctype = qq(multipart/alternative; boundary="$b");
+    }
     if ( $conf->{method} eq 'sendmail' ) {
         send_via_sendmail( $conf->{sendmail_path}, $from, $to, $subject, $body, $ctype, \@extra );
     }
