@@ -6934,3 +6934,75 @@ verdict
 : proposed: accepted, no trigger fired; awaiting the release manager's confirmation. Recorded
   because agents gain a way to change a setting that blocks visitors and a read of visitors'
   addresses, both under the existing `manage_config`, and a site gains a way to lower one guard.
+
+### 2026-11-17 - SM761, SM762 (PENDING): a form can mail its submitter only after the address is confirmed, and its mail is worded from templates
+
+Assessment drafted by the developer agent (n854); awaiting the release manager's confirmation. A feature for 0.17.2, in the area where a visitor makes the site send mail to an address they typed.
+
+what changed
+: (1) SM761. A form's conf may name `verify_field`. The submission is then HELD in
+  `lazysite/forms/verify.jsonl` instead of delivered; the address in that field is mailed one minimal
+  message (the site's words and a link, never the submission), and the form's handlers run when the
+  link is confirmed. The link is `form-handler.pl?verify=TOKEN`: GET shows a page and changes nothing,
+  the POST it sends confirms. The token is 256 random bits, the store keeps its SHA-256, it is
+  single-use and expires (24 hours by default, 168 at most). A confirmation writes a consent record
+  (`lazysite/forms/consent.jsonl`: time, form, page, address, the submission's source address, a hash of
+  the wording). (2) SM762. Markdown templates in `lazysite/forms/templates/` (engine-owned, never
+  served) word an smtp handler's mail, a form's acknowledgement and a confirmation, as text and HTML
+  from one source; the Form SMTP extension sends multipart/alternative.
+
+threat delta
+: The question is the same as SM877's and SM1362's, with a stronger answer: the site sends mail to an
+  address a visitor typed. Abuse of the site as a mailer (Denial of service against a third party's
+  inbox and the site's sending reputation; Spoofing, by mail that comes from the site), and the new
+  surface, a public link that causes a delivery (Elevation: a guessed or replayed link would deliver a
+  payload to the wrong person). Bounded as follows. NO OPEN RELAY: the recipient is the visitor's, the
+  words are the site's - a confirmation and an acknowledgement template have the site's own values and
+  never a submitted field, a template that names one sends nothing, and the engine's variables win over a
+  field of the same name - so the visitor chooses where, never what. RATE: the form's per-source limit
+  (SM401) applies first and a held submission spends it; the mail is counted in SM877's shared record,
+  per recipient (3 an hour) and per site (60 an hour), and an unreadable record refuses; a second
+  submission for one form and address inside ten minutes sends nothing; at most 500 holds exist at once
+  and one is at most 64 KB, so a flood is a refusal and not a growing file. NOTHING IS SENT UNTIL VETTED:
+  the keys are in the form's conf, which `manage_forms` writes, and the targets are handlers a sysop
+  made; a confirmation needs `site_url` set (no address, no link: nothing held, nothing sent) and the
+  Form SMTP settings. THE TOKEN: 256 bits from the kernel's CSPRNG, the store holds only the hash so
+  reading it yields no working link, a lookup is constant-time, taking it removes the entry (a second
+  click finds nothing), an expired one is removed and delivers nothing, a malformed or unknown one says
+  the same as a used one. A mail scanner that follows the link changes nothing (GET never confirms).
+  QUARANTINE: a quarantined submission is not held and mails nobody. TEMPLATES: a value is text, never
+  markup, in both parts (the HTML is rendered from the template alone and the escaped value put in
+  after); a value with a line break cannot go in the Subject; a variable the send lacks, or a stray
+  `{{`, refuses the send; a template name is `[A-Za-z0-9_-]`, never a path. Information disclosure: a
+  held submission sits in the store (its fields, as the file handler would store them) until it is
+  confirmed or expires, and the consent record keeps an address, deliberately and only on a click - the
+  one place the site keeps an address on purpose. The address rule is `Lazysite::Mail::one_address`
+  (SM1017), as on every other path. ADR 0007: a new request shape on an existing CGI (the confirm link) and
+  new keeping of restricted data (held submissions; the consent record) - the triggers may fire and are put
+  to the release manager; no new sign-in method and no new dependency (Text::MultiMarkdown is the
+  processor's).
+
+controls
+: t/tools/711 drives the real form handler CGI and the Form SMTP extension with a mock sendmail: the
+  submission is held and not stored; the message carries the link and nothing typed; the store holds a hash;
+  GET delivers nothing; the POST delivers once and writes the consent; a second use, a guess and a
+  malformed token find nothing; an expired link delivers nothing; a quarantined submission mails nobody; a
+  resubmission inside the cooldown mails nothing; the per-address cap refuses; a bad address, no
+  `site_url` and an unreadable store hold nothing; a confirmation whose handlers refuse keeps the hold.
+  t/tools/714 holds the store: single use, expiry, one hold per address, the entry and store bounds, a
+  fault is not an empty store. t/tools/710 and 712: values are data, the Subject refuses a line break, a
+  missing variable refuses, a confirmation and an acknowledgement have no submitted field, no header
+  injection. t/tools/713: a key the code would ignore is refused at save.
+
+residual risk
+: A visitor can still make the site send one minimal, fixed-wording message to an address they name, once
+  per ten minutes per form and address, three an hour per address and 60 an hour per site; the owner should
+  word it so that receiving it unasked is harmless (the default says to ignore it). A link in a mailbox
+  is a bearer token for its day: whoever holds the mail can confirm. A held submission that is never
+  confirmed stays in the store until the next write removes it past its expiry. An smtp handler's
+  template is given the submission's fields and goes to the handler's addresses, including the submitter's
+  acknowledgement from that handler, as its generated field list already did.
+
+verdict
+: accepted, awaiting the release manager's confirmation. ADR 0007's new-interface and
+  new-processing-of-restricted-data triggers may fire and are put to the release manager.

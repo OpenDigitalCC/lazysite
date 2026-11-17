@@ -261,12 +261,13 @@ handler and whether it delivered, never the fields.
 
 ### What the visitor is told
 
-Two sentences, both written by the engine:
+Three sentences, all written by the engine:
 
 | What happened | What the visitor sees |
 |---|---|
 | The submission reached a store, a table or a mailbox | Thank you - your message has been sent. |
 | A connector took it onward to a service | Thank you - your submission has been received and sent for processing. |
+| The form is a [confirmed opt-in](#confirmedopt-in) and held it | Thank you - we have sent a message to your email address. Open the link in it to complete your request. |
 
 The second applies when any target on the form is a connector handler,
 because then the submission left the site for a service to act on rather
@@ -281,7 +282,7 @@ without JavaScript is answered by a redirect back to the page, and the
 sentence is chosen from the outcome the redirect carries in the query
 string. A query string is writable by whoever composes the link, so
 anything travelling in it could be put on your page by a crafted URL. What
-travels is a short token naming one of the two sentences above; an
+travels is a short token naming one of the sentences above; an
 attacker choosing between them gains nothing, and a token that is not one
 of them is shown as a refusal rather than as text.
 
@@ -349,7 +350,9 @@ operator) creates, changes or deletes one.
 `smtp`
 : Sends form data as a formatted email. Requires `from`, `to`, and
   `subject_prefix`. Connection settings come from
-  `lazysite/forms/smtp.conf`. See [Forms SMTP](/docs/forms-smtp).
+  `lazysite/forms/smtp.conf`. An optional `template` words the body in
+  Markdown ([Wording a message](#wordingamessage)). See
+  [Forms SMTP](/docs/forms-smtp).
 
 `file`
 : Writes each submission to a file under `path`. Useful for logging,
@@ -616,6 +619,119 @@ value that is not exactly one address, and it is bounded per address (3 an hour)
 and per site (60 an hour), counted together with any email handler's
 acknowledgements; `submitter_per_destination_hour` and `submitter_per_site_hour`
 in the form's conf change them. It needs the Form SMTP extension's settings.
+
+Instead of `acknowledge_message` the form may name a Markdown template,
+`acknowledge_template: thanks` (see [Wording a message](#wordingamessage)). The
+template has the site's own values - `{{site_name}}`, `{{site_url}}`,
+`{{form_name}}` - and nothing of the submission: a template that names a
+submitted field sends nothing and the log says which.
+
+### Wording a message
+
+A message can be worded in Markdown instead of generated. A template is a
+file the site engine owns, `lazysite/forms/templates/NAME.md`; it is never served
+(a file in the document root would answer an anonymous request). Its first line
+may be `Subject: ...`; the rest is Markdown with `{{name}}` placeholders:
+
+```markdown
+Subject: Your enquiry to {{site_name}}
+
+Hello {{name}},
+
+We have your enquiry and will reply within two days.
+
+{{message}}
+```
+
+One source makes both parts of the message: the text part is the template with
+the values put in, and the HTML part is the template rendered. **Every value is
+text, never markup**: a value of `[x](http://example.org)` or `<b>` is shown as
+typed, escaped in the HTML part, and is never a link. A value with a line break
+cannot go in the Subject, and nothing a visitor types reaches a header.
+
+A message is not sent if its template names a variable the message does not
+have, or holds a `{{` that is not a placeholder; the log names the template and
+the variable. Three places use a template:
+
+`template`
+: On an `smtp` handler: the body of the operator's copy, and of the submitter's
+  acknowledgement if the handler sends one. The submission's fields are the
+  variables (the site's `site_name`, `site_url` and `form_name` win over a field of
+  the same name), and `subject_prefix` goes in front of the template's Subject.
+  A template message carries no attachments, so `template` with `attach_files`
+  on is refused when the handler is saved.
+
+`acknowledge_template`
+: In the form's conf, instead of `acknowledge_message`. Site values only.
+
+`verify_template`
+: For a confirmed opt-in, below. The site values and `{{confirm_link}}` and
+  `{{expires_in}}`. If the template does not place `{{confirm_link}}`, the link is
+  added at the end, so a message cannot go out without the one thing it is for.
+
+### Confirmed opt-in
+
+A form that gives the visitor something back - a download, a key, an account -
+must not give it to an address nobody has proved. Anyone can type a stranger's
+address into a public form; the bot defences stop scripts, not that. In the
+form's conf:
+
+```yaml
+verify_field: email
+verify_template: confirm
+verify_expiry_hours: 24
+verify_done: /thanks
+verify_expired: /expired
+```
+
+With `verify_field` set, a submission does **not** reach the form's handlers. It
+is held, and the address in that field is sent one minimal message: what was
+asked and a link. The handlers run when the link is confirmed, and only then -
+the confirm link is the only path to whatever they deliver (a handler that mails
+a download link, writes a row, takes the submission to a connector).
+
+| Key | What it does |
+|---|---|
+| `verify_field` | The field holding the address. Required; the rest are optional. |
+| `verify_subject`, `verify_message` | The message's Subject and words (`\n` is a line break). The engine adds the link. With neither, a plain default names the site. |
+| `verify_template` | A [template](#wordingamessage) instead of `verify_message`. |
+| `verify_expiry_hours` | How long the link works: 1 to 168, 24 by default. |
+| `verify_done` | A path on this site the visitor is taken to after confirming. Without it, the engine's own "Confirmed" page. |
+| `verify_expired` | The same for a link that has expired. |
+| `submitter_per_destination_hour`, `submitter_per_site_hour` | The caps below. |
+
+What the visitor sees: after the form, "Thank you - we have sent a message to your
+email address..." (the form's page, as for any form); in the mail, the link; at the
+link, a page asking to **Confirm** - a mail program that fetches a link does not
+confirm anybody, only the button does; then your `verify_done` page. A link that has
+been used, or never was one, says so and does nothing; an expired one says so and
+goes to `verify_expired`.
+
+The link is `/cgi-bin/form-handler.pl?verify=TOKEN` on the site's `site_url`, which
+must be set (the Config page): with no address to put in the link nothing is held and
+nothing is sent, and the log says so. The token is 256 random bits; the site keeps
+only its hash in `lazysite/forms/verify.jsonl`, so reading the store gives nobody a
+link that works. It is single-use and it expires. If every handler refuses a
+confirmed submission, the hold is kept and the same link works again once they are
+fixed. A form with `verify_field` takes no file uploads.
+
+**The bounds.** One open hold per form and address: submitting again within ten
+minutes sends nothing more (the first link still works); after that the new hold
+replaces the first and the old link stops. At most 500 submissions wait for
+confirmation site-wide, and one hold is at most 64 KB. Mail to an address a
+visitor typed is capped per address (3 an hour) and per site (60 an hour), counted
+with every other acknowledgement, and the form's usual limit per source address
+applies first. A submission the spam controls quarantine is **not** held and mails
+nobody: it takes the ordinary path, where every handler that writes to a submitter
+refuses a quarantined submission.
+
+**The consent record.** A confirmation is the evidence that the owner of the address
+asked, so it is kept on purpose: `lazysite/forms/consent.jsonl` holds one line per
+confirmation - the time, the form, the page it was posted from, the address, the
+source address of the submission and a hash of the wording the visitor was sent. It
+is written by the confirmation and by nothing else, and it is the one place the site
+keeps an address deliberately. A store that will not read is a fault: nothing is held
+or confirmed until `lazysite check` has been run and the store repaired.
 
 **What the spam controls look at.** Quarantine is **on unless you turn it off**
 (`quarantine: off` in the form's conf) and is content-based - no puzzle for the

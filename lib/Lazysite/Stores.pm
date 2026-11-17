@@ -122,7 +122,9 @@ my @STORES = (
     # schedule.conf and the form bindings.
     { dir => 'forms',
         store   => 1,
-        modules => ['lib/Lazysite/Handlers.pm'],
+        # SM761: FormVerify is the reader and writer of verify.jsonl (the held
+        # submissions) and consent.jsonl.
+        modules => [ 'lib/Lazysite/Handlers.pm', 'lib/Lazysite/FormVerify.pm' ],
     },
 
     # SM1019/SM1020: THE NOTIFICATION OUTBOX AND ITS LEDGER. A store: an outbox

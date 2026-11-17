@@ -111,6 +111,15 @@ our %TYPES      = (
             # duplicated a delivery path, and this duplicates the whole of one.
             # So: the same type, and a key that says the site will write to a
             # stranger.
+            # SM762: THE BODY, WORDED IN MARKDOWN. A name, not text: the template is
+            # a file the engine owns (lazysite/forms/templates/NAME.md) and is
+            # never served. Both the operator's copy and the submitter's
+            # acknowledgement use it; it carries no attachments.
+            { key => 'template', label => 'Message template', type => 'text',
+                note => 'The name of a Markdown template in lazysite/forms/templates/ (NAME.md). '
+                    . 'Set it and the message body is the template, with {{field}} placeholders '
+                    . 'filled from the submission, as text and HTML from one source. Blank keeps '
+                    . 'the generated field list. A template message carries no attachments.' },
             { key => 'mail_the_submitter_field', label => 'Also acknowledge the submitter',
                 type => 'text',
                 note => 'The name of a form field holding an email address. Set it and the '
@@ -732,6 +741,7 @@ sub form_conf_problems {
         push @p, "targets: '- $k: ...' is not a handler reference - a form's targets name "
             . 'handlers only (- handler: <id>); create the handler first';
     }
+    push @p, _verify_problems($text);
     my $all = read_handlers();
     if ( defined $all ) {
         for my $id (@$ids) {
@@ -741,6 +751,47 @@ sub form_conf_problems {
         }
     }
     return \@p;
+}
+
+# SM761/SM762: what a form conf's verify_* and acknowledge_template keys say
+# wrong, as sentences. A key the code would ignore is a problem, not a default.
+sub _verify_problems {
+    my ($text) = @_;
+    my @p;
+    my %has = map { $_ => 1 } ( $text // '' ) =~ /^\s*(verify_[a-z_]+)\h*:/mg;
+    my $v   = form_verification($text);
+    if ( !$v ) {
+        push @p, 'verify_*: ' . join( ', ', sort keys %has ) . ' set without verify_field - the form is not a '
+            . 'confirmed opt-in until verify_field names the field holding the address'
+            if %has;
+    }
+    else {
+        push @p, "verify_field: '$v->{verify_field}' is not a field name"
+            unless $v->{verify_field} =~ /\A[A-Za-z0-9_.-]{1,64}\z/;
+        if ( defined( my $eh = $v->{verify_expiry_hours} ) ) {
+            push @p, 'verify_expiry_hours: must be a whole number of hours from 1 to 168'
+                unless $eh =~ /\A\d{1,3}\z/ && $eh >= 1 && $eh <= 168;
+        }
+        push @p, 'verify_message and verify_template are both set - name one'
+            if length( $v->{verify_message} // '' ) && length( $v->{verify_template} // '' );
+        for my $k (qw(verify_done verify_expired)) {
+            next unless defined $v->{$k};
+            push @p, "$k: must be a path on this site (starting with one /, no spaces)"
+                unless $v->{$k} =~ m{\A/(?!/)[^\s\\]{0,499}\z};
+        }
+    }
+    my %ack = %{ form_acknowledgement($text) || {} };
+    for my $pair ( [ verify_template => $v ? $v->{verify_template} : undef ],
+        [ acknowledge_template => $ack{acknowledge_template} ] )
+    {
+        my ( $k, $name ) = @$pair;
+        next unless defined $name && length $name;
+        require Lazysite::FormMail;
+        if ( !Lazysite::FormMail::valid_name($name) ) { push @p, "$k: '$name' is not a template name (letters, digits, - and _)"; next }
+        my ( $t, $why ) = Lazysite::FormMail::load( $DOCROOT, $name );
+        push @p, "$k: $why" unless defined $t;
+    }
+    return @p;
 }
 
 # --- the schedule ------------------------------------------------------------
@@ -985,6 +1036,16 @@ sub validate_handler {
         $out{$k} = $v;
     }
 
+    if ( $type eq 'smtp' && length( $out{template} // '' ) ) {
+        require Lazysite::FormMail;
+        return ( undef, 'template must be a name (letters, digits, - and _), not a path', 'template' )
+            unless Lazysite::FormMail::valid_name( $out{template} );
+        return ( undef, 'a template message carries no attachments: turn off attach_files, or leave the template blank',
+            'template' )
+            if _bool( $out{attach_files} // 'false' ) eq 'true';
+        my ( $t, $why ) = Lazysite::FormMail::load( $DOCROOT, $out{template} );
+        return ( undef, $why, 'template' ) unless defined $t;
+    }
     if ( $type eq 'file' ) {
         my $why = _check_path( $out{path} );
         return ( undef, $why, 'path' ) if length $why;
@@ -2180,7 +2241,14 @@ sub _to_smtp {
     my $script = _find_script('form-smtp.pl')
         or return { ok => 0, why => 'the Form SMTP extension\'s script was not found' };
     my %payload = ( config => {%$h}, form => { _visible($fields) } );
-    if ( _bool( $h->{attach_files} // 'false' ) eq 'true'
+
+    # SM762: the body from the handler's template, when it names one.
+    if ( length( $h->{template} // '' ) ) {
+        my ( $msg, $why ) = _template_message( $h, $fields, $ctx );
+        return { ok => 0, why => "the mail was not sent: $why" } unless $msg;
+        $payload{message} = $msg;
+    }
+    if ( !length( $h->{template} // '' ) && _bool( $h->{attach_files} // 'false' ) eq 'true'
         && ref $ctx->{files} eq 'ARRAY' && @{ $ctx->{files} } )
     {
         require MIME::Base64;
@@ -2390,6 +2458,11 @@ sub _acknowledge_submitter {
         config => { %$h, to => $addr },
         form   => { _visible($fields) },
     );
+    if ( length( $h->{template} // '' ) ) {
+        my ( $msg, $mwhy ) = _template_message( $h, $fields, $ctx );
+        return "the acknowledgement was not sent: $mwhy" unless $msg;
+        $payload{message} = $msg;
+    }
     my $r = _run_smtp_script( $script, \%payload );
     return 'the acknowledgement was not sent: ' . ( $r->{error} // 'no answer' )
         unless $r->{ok};
@@ -2425,7 +2498,7 @@ our $FORM_ACK_SUBJECT = 'Thank you - we have your message';
 sub form_acknowledgement {
     my ($text) = @_;
     my %a;
-    for my $k ( qw(acknowledge_field acknowledge_subject acknowledge_message
+    for my $k ( qw(acknowledge_field acknowledge_subject acknowledge_message acknowledge_template
         submitter_per_destination_hour submitter_per_site_hour) )
     {
         $a{$k} = $1 if ( $text // '' ) =~ /^\s*\Q$k\E\h*:\h*(.*?)\h*$/m && length $1;
@@ -2440,9 +2513,10 @@ sub acknowledge_form {
         . 'answering a suspect submission writes to an address somebody else chose'
         if $ctx{quarantined};
     my $words = $ack->{acknowledge_message} // '';
-    return "the form names acknowledge_field but no acknowledge_message, so there is "
+    my $tname = $ack->{acknowledge_template} // '';
+    return "the form names acknowledge_field but no acknowledge_message (or acknowledge_template), so there is "
         . 'nothing of its own to say - nothing was sent to the submitter'
-        unless $words =~ /\S/;
+        unless $words =~ /\S/ || length $tname;
 
     my ( $addr, $why ) = _submitter_address( { mail_the_submitter_field => $ack->{acknowledge_field} }, $fields );
     return $why unless defined $addr;
@@ -2465,11 +2539,178 @@ sub acknowledge_form {
     $words =~ s/\\n/\n/g;
     my $subject = $ack->{acknowledge_subject};
     $subject = $FORM_ACK_SUBJECT unless defined $subject && $subject =~ /\S/;
-    my $r = _run_smtp_script( $script,
-        { config => { to => $addr }, form => {}, message => { subject => $subject, text => "$words\n" } } );
+    my %message = ( subject => $subject, text => "$words\n" );
+
+    # SM762: the form's words from a template. THE SUBMISSION IS NOT IN SCOPE -
+    # this goes to an address a visitor typed, and ruling 123's rule is that the
+    # visitor chooses the recipient and never the words - so the template has the
+    # site's own values and nothing else.
+    if ( length $tname ) {
+        my ( $m, $mwhy ) = _form_template_message( $tname, { _engine_vars( $ctx{form} ) } );
+        return "the acknowledgement was not sent: $mwhy" unless $m;
+        $m->{subject} = $subject unless length $m->{subject};
+        %message      = %$m;
+    }
+    my $r = _run_smtp_script( $script, { config => { to => $addr }, form => {}, message => \%message } );
     return 'the acknowledgement was not sent: ' . ( $r->{error} // 'no answer' ) unless $r->{ok};
     _record_submitter_send($key);
     return '';
+}
+
+# --- SM762: a message worded from a template ---------------------------------
+
+# The variables every form message has. A submitted field of the same name never
+# overrides one, so a visitor cannot choose what `site_url` or `confirm_link` says.
+sub _engine_vars {
+    my ($form) = @_;
+    require Lazysite::Notify;
+    my $name = Lazysite::Notify::site_name($DOCROOT);
+    return ( site_name => $name, site_url => Lazysite::Notify::site_base($DOCROOT), form_name => $form // '' );
+}
+
+# { subject, text, html } for the template named, or ( undef, $why ).
+sub _form_template_message {
+    my ( $name, $vars, %o ) = @_;
+    require Lazysite::FormMail;
+    my ( $src, $lwhy ) = Lazysite::FormMail::load( $DOCROOT, $name );
+    return ( undef, $lwhy ) unless defined $src;
+    my ( $r, $rwhy ) = Lazysite::FormMail::render( $src, $vars, %o );
+    return ( undef, $rwhy ) unless $r;
+    return { subject => $r->{subject}, text => $r->{text}, html => $r->{html} };
+}
+
+# An smtp handler's templated message: the submission's fields and the engine's
+# variables (the engine's win), the subject prefix in front of the template's
+# Subject line.
+sub _template_message {
+    my ( $h, $fields, $ctx ) = @_;
+    my ( $m, $why ) = _form_template_message( $h->{template}, { _visible($fields), _engine_vars( $ctx->{store} ) } );
+    return ( undef, $why ) unless $m;
+    $m->{subject} = ( $h->{subject_prefix} // '[Contact] ' ) . ( length $m->{subject} ? $m->{subject} : 'Form submission' );
+    return $m;
+}
+
+# --- SM761: a confirmed opt-in ----------------------------------------------
+#
+# A form's conf names the field holding the address and, if it likes, the words:
+#
+#   verify_field:          email
+#   verify_subject:        Please confirm your request       (optional)
+#   verify_message:        Follow the link to confirm.       (or verify_template)
+#   verify_template:       confirm                           (a Markdown template)
+#   verify_expiry_hours:   24                                (1 to 168)
+#   verify_done:           /thanks                           (a path on this site)
+#   verify_expired:        /expired
+#
+# With verify_field set the form's handlers do not run at submission: the
+# submission is held (Lazysite::FormVerify), the address is mailed a link, and the
+# handlers run when the link is confirmed. SM877's caps bound the mail, counted
+# with every other message to an address a visitor typed.
+sub form_verification {
+    my ($text) = @_;
+    my %v;
+    for my $k ( qw(verify_field verify_subject verify_message verify_template verify_expiry_hours
+        verify_done verify_expired submitter_per_destination_hour submitter_per_site_hour) )
+    {
+        $v{$k} = $1 if ( $text // '' ) =~ /^\s*\Q$k\E\h*:\h*(.*?)\h*$/m && length $1;
+    }
+    return length( $v{verify_field} // '' ) ? \%v : undef;
+}
+
+our $VERIFY_SUBJECT = 'Please confirm your email address';
+
+# ( 'sent' ), ( 'cooldown' ) - a link already went and is still good -
+# ( 'bad-address', $why ), or ( 'unavailable', $why ): nothing was held or sent.
+sub verify_submission {
+    my ( $ver, $form, $fields, %ctx ) = @_;
+    my ( $addr, $why ) = _submitter_address( { mail_the_submitter_field => $ver->{verify_field} }, $fields );
+    return ( 'bad-address', $why // 'no address' ) unless defined $addr;
+
+    my $key = _submitter_key($addr);
+    my ( $dest, $site ) = _submitter_counts($key);
+    require Lazysite::Egress;
+    my ( $ok, $refusal ) = Lazysite::Egress::within_caps(
+        what => 'form',
+        axes => [
+            { name => 'per-recipient', limit => _submitter_cap( $ver, 'submitter_per_destination_hour', 3 ),
+                used => $dest, window => 'hour', setting => 'submitter_per_destination_hour' },
+            { name => 'per-site', limit => _submitter_cap( $ver, 'submitter_per_site_hour', 60 ),
+                used => $site, window => 'hour', setting => 'submitter_per_site_hour' },
+        ],
+    );
+    return ( 'unavailable', $refusal ) unless $ok;
+
+    require Lazysite::Notify;
+    my $base = Lazysite::Notify::site_base($DOCROOT);
+    return ( 'unavailable',
+        'site_url is not set to an address this request can resolve, so there is no link to put in the '
+            . 'confirmation - set it on the Config page' )
+        unless length $base;
+    my $script = _find_script('form-smtp.pl')
+        or return ( 'unavailable', 'the Form SMTP extension\'s script was not found, so no confirmation was sent' );
+
+    # What the visitor will be sent, found before anything is held: a template
+    # that is missing or will not render is the site's fault, and a hold nobody
+    # can confirm is a held submission for nothing.
+    my $tname   = $ver->{verify_template} // '';
+    my $wording = length $tname ? undef : ( $ver->{verify_message} // '' );
+    $wording =~ s/\\n/\n/g if defined $wording;
+    require Lazysite::FormMail;
+    my $tsrc;
+    if ( length $tname ) {
+        my ( $s, $lwhy ) = Lazysite::FormMail::load( $DOCROOT, $tname );
+        return ( 'unavailable', $lwhy ) unless defined $s;
+        $tsrc = $s;
+    }
+    require Lazysite::FormVerify;
+    my $words_hash = Lazysite::FormVerify::words_hash( $tsrc // $wording // $VERIFY_SUBJECT );
+
+    my ( $token, $hwhy ) = Lazysite::FormVerify::hold(
+        $DOCROOT,
+        form   => $form,
+        key    => $key,
+        fields => { _visible($fields) },
+        ip     => $ctx{ip},
+        page   => $ctx{page},
+        sent   => $words_hash,
+        hours  => $ver->{verify_expiry_hours},
+    );
+    unless ( defined $token ) {
+        return ('cooldown') if $hwhy eq 'cooldown';
+        return ( 'unavailable',
+            $hwhy eq 'full' ? 'the confirmation store is full (too many submissions waiting to be confirmed)'
+            : $hwhy eq 'too-large' ? 'the submission is too large to hold for confirmation'
+            :   'the confirmation store could not be read or written - lazysite check names the fault' );
+    }
+
+    my $link  = "$base/cgi-bin/form-handler.pl?verify=$token";
+    my $hours = Lazysite::FormVerify::hours( $ver->{verify_expiry_hours} );
+    my %vars  = ( _engine_vars($form), confirm_link => $link,
+        expires_in => $hours == 1 ? '1 hour' : "$hours hours" );
+    my %msg;
+    if ( defined $tsrc ) {
+        my ( $r, $rwhy ) = Lazysite::FormMail::render( $tsrc, \%vars,
+            link => { var => 'confirm_link', words => 'To confirm, open this link:' } );
+        unless ($r) { Lazysite::FormVerify::drop( $DOCROOT, $token ); return ( 'unavailable', $rwhy ) }
+        %msg = ( subject => ( length $r->{subject} ? $r->{subject} : ( $ver->{verify_subject} // $VERIFY_SUBJECT ) ),
+            text => $r->{text}, html => $r->{html} );
+    }
+    else {
+        my $body = length( $wording // '' ) && $wording =~ /\S/
+            ? $wording
+            : "Someone asked for something from $vars{site_name} using this address.\n"
+            . "If that was you, confirm it with the link below ($vars{expires_in}). "
+            . 'If it was not, ignore this message and nothing will happen.';
+        %msg = ( subject => ( $ver->{verify_subject} // $VERIFY_SUBJECT ),
+            text => "$body\n\nTo confirm, open this link: $link\n" );
+    }
+    my $r = _run_smtp_script( $script, { config => { to => $addr }, form => {}, message => \%msg } );
+    unless ( $r->{ok} ) {
+        Lazysite::FormVerify::drop( $DOCROOT, $token );
+        return ( 'unavailable', 'the confirmation was not sent: ' . ( $r->{error} // 'no answer' ) );
+    }
+    _record_submitter_send($key);
+    return ('sent');
 }
 
 # SM1020: the two, published for Lazysite::Outbox, which sends through the same

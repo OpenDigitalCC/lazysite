@@ -108,6 +108,22 @@ Archive
   `renders` (nav, meta_title, meta_desc, content) now comes from the compiled template: output,
   iterated, passed to a partial that renders it, or assigned to something rendered. With no
   Template parser `renders` is empty and no warning is made. LD4 stays open. t/tools/705.
+- SM761 (PENDING) **forms: a confirmed opt-in**. A form whose conf names `verify_field` holds the
+  submission (`lazysite/forms/verify.jsonl`) and mails that address a single-use, expiring link
+  (256-bit token, hash kept, 24 hours by default); the form's handlers run only when the link is
+  confirmed (GET shows a page and changes nothing, the POST confirms), and a consent record is
+  kept. Quarantined submissions are not held and mail nobody; one hold per form and address, a
+  ten-minute cooldown, 500 holds at most, the SM877 caps shared. Keys `verify_subject`,
+  `verify_message`, `verify_template`, `verify_expiry_hours`, `verify_done`, `verify_expired`.
+  All of the filing is built except a manager page for held submissions. Register entry drafted.
+  t/tools/711 and 714 fail on the old code.
+- SM762 (PENDING) **forms: mail worded from Markdown templates**. `lazysite/forms/templates/NAME.md`
+  (engine-owned, never served) words an smtp handler's mail (`template`), a form's acknowledgement
+  (`acknowledge_template`) and a confirmation (`verify_template`), as text and HTML from one source;
+  every value is text, never markup, a line break cannot reach the Subject, and a missing variable
+  refuses the send. An acknowledgement or confirmation template has the site's values and no
+  submitted field. Built except editing templates from the Forms page and over MCP. t/tools/710,
+  712 and 713 fail on the old code.
 - SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release
