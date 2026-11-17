@@ -6767,7 +6767,7 @@ residual risk
 verdict
 : accepted, confirmed by the release manager on 16 Nov 2026 (ruling 261). A stable patch; no trigger fires.
 
-### 2026-11-17 - SM1459 (PENDING): a refused provider sign-in names its cause, and the rest of 0.17.2
+### 2026-11-17 - SM1459 (PENDING): a refused provider sign-in names its cause, and the rest of 0.17.3
 
 Assessment drafted by the developer agent for 0.17.2's cut; awaiting the release manager's confirmation. 0.17.2 is an **edge** cut from main after the 0.17.1 stable, not security-critical. The walk read the CHANGELOG's `## Unreleased` section and `git diff v0.17.1 main`. SM1459 is the one change in the auth area and has the weight of this entry; the rest is named under it. Each change was checked against the code it names, and none of ADR 0007's four triggers (new interface, sign-in method, dependency, processing of restricted data) fires.
 

@@ -94,13 +94,6 @@ subtest 'the compliance check passes a drafted entry below certified, names it, 
     spit( "$scratch/docs/SECURITY.md", $reg );
     my $run = sub { my $o = run_cmd( $^X, "$scratch/tools/lazysite-compliance.pl", '--check', '--channel', $_[0] ); return ( $? >> 8, $o ) };
 
-    # What this asserts is the fixtures' entries, so the copy of the real register
-    # is read with its own drafted entries confirmed: a branch that drafts one
-    # (every security-relevant branch does, until the release manager rules) must
-    # not fail a test of the check that names them.
-    spit( "$scratch/docs/SECURITY.md",
-        slurp("$scratch/docs/SECURITY.md") =~ s/awaiting the release manager's confirmation/confirmed by the release manager on 1 Jan 2026 (ruling 1)/gr );
-
     my ( $rc, $out ) = $run->('stable');
     is( $rc, 0, 'the tree as it stands passes a stable check' ) or return diag($out);
     unlike( $out, qr/awaiting the release manager/, 'and names no drafted entry' );
