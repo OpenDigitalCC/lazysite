@@ -53,6 +53,21 @@ Archive
 
 ## Unreleased
 
+- SM688 (PENDING) **navigation: an item offered to named viewers, and named navs placed
+  anywhere**. Both requests. A nav line may end `| who: @group, user`: the item is shown only to
+  those users and groups (a child with none of its own follows its parent; a `who:` naming no
+  valid principal shows to nobody; a nav.conf without the marker reads exactly as before, a later
+  `|` in an address included). The page stays cached once for everyone: a gated item is a token
+  in the cached file, resolved for the viewer as the response is sent, and such a response is
+  `no-store, private`; a page holding one is cached only once `auth/acls.json` exists, since the
+  front end then sends every request through the engine. Hiding a link is not access control: the
+  page's own ACL wins, and the docs and the editor say so. Named navs are `lazysite/navs/NAME.conf`
+  in the same format, placed with `navs.NAME.html` (class `nav-NAME`, the styling hook) or
+  `navs.NAME.items`, for the default site and the domains that share its menu; `nav-read`,
+  `nav-save`, `read_nav` and `set_nav` take a `name` and carry each item's `who`, and the Navigation
+  page has a picker, New nav, Remove and a Shown-to field. Not built: the editor's per-item
+  expander in the Files style with the `mgRights` chips (the field is in the edit form and the
+  add panel). t/tools/715-719; SECURITY register entry awaiting the release manager's confirmation.
 - SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release

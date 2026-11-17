@@ -87,6 +87,12 @@ subtest 'the compliance check passes a drafted entry below certified, names it, 
         make_path( dirname("$scratch/$rel") );
         copy( "$root/$rel", "$scratch/$rel" ) or die "copy $rel: $!";
     }
+    # A branch in flight carries its own drafted register entry (the marker this test is about),
+    # so the copy of the register is read as confirmed before the baseline: the baseline is the
+    # tree with no entry awaiting a ruling, and the entries above are the only ones added.
+    my $reg = slurp("$scratch/docs/SECURITY.md");
+    $reg =~ s/awaiting the release manager's confirmation/confirmed by the release manager (ruling 0)/g;
+    spit( "$scratch/docs/SECURITY.md", $reg );
     my $run = sub { my $o = run_cmd( $^X, "$scratch/tools/lazysite-compliance.pl", '--check', '--channel', $_[0] ); return ( $? >> 8, $o ) };
 
     my ( $rc, $out ) = $run->('stable');

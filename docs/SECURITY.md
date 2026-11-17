@@ -6766,3 +6766,58 @@ residual risk
 
 verdict
 : accepted, confirmed by the release manager on 16 Nov 2026 (ruling 261). A stable patch; no trigger fires.
+
+### 2026-11-17 - SM688 (PENDING): a nav item is offered to named viewers, and navs have names
+
+Assessment drafted by the developer agent (n855); awaiting the release manager's confirmation. A feature for 0.17.2, in the access-adjacent area: what a visitor is shown depends on who they are.
+
+what changed
+: A nav line may end `| who: @group, user`: the item is offered only to those users and groups,
+  named as an ACL read list names them. Visibility is decided per viewer, but the page stays
+  cached once for everyone (the filing's answer, not per-viewer cache keys): a gated item enters
+  the render as two inert tokens, and `output_page` - the one point every response passes, where
+  the form timing token is already minted - resolves them for the identity `_request_identity`
+  reports (the one reader), removing the whole element for a viewer outside the gate. Every
+  response that held a token is sent `no-store, private`. A render holding tokens is written to the
+  page cache only when `lazysite/auth/acls.json` exists (the front end then routes every
+  request through the engine); otherwise it is not cached, so the front end cannot serve a
+  file with a token in it. The cache's freshness check also watches the named-nav files.
+  Separately, a nav can have a name: `lazysite/navs/<name>.conf`, placed with `navs.<name>.html`
+  or `navs.<name>.items`, written through nav-save / set_nav with a `name` (the same
+  `manage_nav` capability and reach rule as the site menu, which the primary's nav asks of every
+  domain that shares it).
+
+threat delta
+: The new thing a visitor can trigger is a different menu for a different identity. Hazards
+  considered: (1) one viewer's gated menu reaching another through the shared cache - the cached
+  file holds tokens only, never a gated label or address, and the response is no-store, private;
+  (2) a token served unresolved - a token the table does not know, or one left in an unexpected
+  place, is removed, and the cache is not written where the front end could serve it;
+  (3) a gate that fails open - a `who:` naming no valid principal admits nobody (logged), a gated
+  parent's children inherit its gate, and a store that cannot be read gives an identity of no
+  one, which sees only ungated items; (4) the gate read as protection - it is not: the page's own
+  access rule decides who may open a page, and the docs, the editor and the MCP descriptions say
+  so where the gate is set. A viewer who is told a link exists learns nothing the page's own
+  refusal does not already give. New write surface: `lazysite/navs/`, reachable only through
+  nav-save / set_nav (WebDAV and the file editor already refuse writes under `lazysite/`). A
+  name is `[a-z][a-z0-9-]{0,31}` and is a CSS class, never a path. Residual: a layout that
+  compares `request_uri` with `item.url` does not mark a gated item as the current page.
+  No new interface, sign-in method, dependency or restricted data store: no ADR 0007 trigger
+  fires.
+
+controls
+: t/tools/716 drives the processor for an anonymous visitor, a member of the group, a named user
+  and a signed-in user outside both, over one cached page: the cached file holds no gated label
+  or address, each viewer gets their own answer from it, and nothing carries over. t/tools/718
+  holds the cache rule (no acls.json: not cached; acls.json: cached; a signed-in page is never
+  cached). t/tools/717 holds the named navs, including that a host with its own nav file has
+  none. t/tools/715 and 719 hold the save and read through the manager and both surfaces,
+  and that a bad principal or name is refused with nothing written.
+
+residual risk
+: A cached file whose acls.json was removed afterwards can be served by the front end with
+  its tokens (inert text, no label or address). The fix is `lazysite` clearing the cache, which
+  the nav save already does.
+
+verdict
+: accepted, awaiting the release manager's confirmation. No trigger fires.

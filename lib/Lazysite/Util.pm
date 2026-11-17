@@ -89,6 +89,19 @@ sub unsafe_link_scheme {
     return 'undecodable';
 }
 
+# SM688: a nav line's trailing `| who: @staff, alice` - who sees the item. The
+# marker makes it unambiguous, so a line without it (an address holding a later
+# `|` included) reads as it always did. Returns ( the line without it, the gate
+# text or undef ). The processor's parse_nav carries the module-free copy of this
+# one regex; t/tools/715 drives both over the same lines.
+sub nav_split_who {
+    my ($line) = @_;
+    $line //= '';
+    my $who;
+    $who = $1 if $line =~ s/\s*\|\s*who\s*:(.*)\z//s;
+    return ( $line, $who );
+}
+
 # P23: the entries of a nav file (`Label | url`, a child indented) whose
 # address unsafe_link_scheme refuses, in file order: [ { line, label, scheme } ].
 # Read line by line as the processor's parse_nav reads it; a line with no label
@@ -101,6 +114,7 @@ sub nav_unsafe_entries {
         $n++;
         next if $line =~ /^\s*#/ || $line =~ /^\s*$/;
         ( my $l = $line ) =~ s/^\s+|\s+$//g;
+        ( $l, undef ) = nav_split_who($l);    # SM688: the gate is not part of the address
         my ( $label, $url ) = split /\s*\|\s*/, $l, 2;
         $label //= '';
         $url   //= '';

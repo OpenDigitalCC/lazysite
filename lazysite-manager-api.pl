@@ -2598,7 +2598,7 @@ elsif ( $action eq 'extension-action' ) {
     $result = action_extension_action( $params{extension}, $req->{script}, $req->{action_id},
         $req->{params} );
 }
-elsif ( $action eq 'nav-read' ) { $result = action_nav_read( $params{host} ) }
+elsif ( $action eq 'nav-read' ) { $result = action_nav_read( $params{host}, name => $params{name} ) } # SM688
 elsif ( $action eq 'pages' )    { $result = action_pages() }
 elsif ( $action eq 'notices' ) {
     # Operator notifications require the 'notifications' capability (granted via
@@ -2627,7 +2627,8 @@ elsif ( $action eq 'nav-save' ) {
     # primary's file. The record agreed with the intention and not with what
     # happened.
     $result = action_nav_save( $req->{items} // [],
-        $params{host} // $req->{host} );
+        $params{host} // $req->{host},
+        name => ( $params{name} // $req->{name} ) );    # SM688: a named nav
 }
 elsif ( $action eq 'handler-list' ) {
     # SM1010 R5: the grant decides which handler types are listed.

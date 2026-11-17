@@ -16,6 +16,18 @@ search: false
   <span id="nav-inherit-note" class="mg-muted" style="display:none;font-size:0.8em;"></span>
 </div>
 
+<!-- SM688: the site menu and any named navs. A named nav is placed with the
+     navs.<name>.html template variable and its name is the CSS class
+     nav-<name>, so renaming one changes the class a stylesheet targets. -->
+<div id="nav-pick-row" class="mg-nav-pick">
+  <label class="mg-muted">Navigation:
+    <select id="nav-name" class="mg-inp" onchange="onNavChange()"></select>
+  </label>
+  <button class="mg-btn mg-btn-sm" data-impact="edit" onclick="newNav()">+ New nav</button>
+  <button class="mg-btn mg-btn-sm mg-btn-danger" data-impact="destroy" id="nav-remove" hidden onclick="removeNav()">Remove this nav</button>
+  <span id="nav-place-note" class="mg-muted" hidden></span>
+</div>
+
 <div class="mg-toolbar">
 <button class="mg-btn" id="add-toggle" onclick="toggleAdd()">+ Add menu item</button>
 <span style="flex:1;"></span>
@@ -34,12 +46,15 @@ search: false
     <label style="display:flex;flex-direction:column;gap:2px;font-size:0.85em;color:var(--mg-text-muted);">Link
       <input type="text" id="add-url" placeholder="/about (blank = group heading)" class="mg-inp" style="width:240px;" list="page-urls" onkeydown="if(event.key==='Enter'){addItem();event.preventDefault();}"></label>
     <datalist id="page-urls"></datalist>
+    <label class="mg-nav-field">Shown to
+      <input type="text" id="add-who" placeholder="everyone, or @group, user" class="mg-inp mg-nav-who-input" onkeydown="if(event.key==='Enter'){addItem();event.preventDefault();}"></label>
     <label style="display:flex;flex-direction:column;gap:2px;font-size:0.85em;color:var(--mg-text-muted);">Under
       <select id="add-parent" class="mg-inp" style="padding:4px;"><option value="">Top level</option></select></label>
     <button class="mg-btn mg-btn-primary" onclick="addItem()">Add to menu</button>
     <button class="mg-btn" onclick="toggleAdd()">Done</button>
   </div>
   <div style="font-size:0.8em;color:var(--mg-text-muted);margin-top:6px;">A blank link makes a group heading (its children drop down under it). Items are added to the list below &mdash; reorder by dragging, then <strong>Save</strong>.</div>
+  <div class="mg-nav-explain"><strong>Shown to</strong> decides who is <em>offered</em> the link: leave it blank for everyone, or name users and <code>@groups</code> separated by commas. It does not protect the page &mdash; the page's own access rule does, and wins if the two disagree. A child with no entry of its own follows its parent.</div>
 </div>
 
 <div id="nav-list">Loading...</div>
@@ -75,8 +90,76 @@ function clearNavDirty() { mgDirtyGuard.clear('nav'); }
 
 // SM159: which domain's nav is being edited ('' = the default/base nav).
 var navHost = '';
+// SM688: which nav is being edited ('' = the site menu, else a named nav).
+var navName = '';
 function navQuery(extra) {
+  if (navName) extra += '&name=' + encodeURIComponent(navName);
   return navHost ? (extra + '&host=' + encodeURIComponent(navHost)) : extra;
+}
+function confirmDiscard(what) {
+  return !(mgDirtyGuard && mgDirtyGuard.isDirty && mgDirtyGuard.isDirty('nav'))
+    || window.confirm('You have unsaved nav changes. ' + what + ' and discard them?');
+}
+// The list of navs: the site menu first, then the named ones.
+function fillNavPicker(names) {
+  var sel = document.getElementById('nav-name');
+  var html = '<option value="">Site menu</option>';
+  (names || []).forEach(function (n) {
+    html += '<option value="' + esc(n) + '">' + esc(n) + ' (nav-' + esc(n) + ')</option>';
+  });
+  if (navName && (names || []).indexOf(navName) < 0) {
+    html += '<option value="' + esc(navName) + '">' + esc(navName) + ' (new)</option>';
+  }
+  sel.innerHTML = html;
+  sel.value = navName;
+  document.getElementById('nav-remove').hidden = !navName;
+  var note = document.getElementById('nav-place-note');
+  if (navName) {
+    // Built apart so this page does not carry a template tag of its own.
+    note.textContent = 'Place it with ' + '[' + '% navs.' + navName + '.html %' + ']'
+      + ' in a page or layout. Its name is the CSS class nav-' + navName + '.';
+    note.hidden = false;
+  } else { note.hidden = true; }
+}
+function onNavChange() {
+  var sel = document.getElementById('nav-name');
+  if (!confirmDiscard('Switch nav')) { sel.value = navName; return; }
+  navName = sel.value || '';
+  if (navName) { navHost = ''; var p = document.getElementById('nav-domain'); if (p) p.value = ''; }
+  loadNav();
+}
+function newNav() {
+  if (!confirmDiscard('Start a new nav')) return;
+  mgModal({ msg: 'New navigation', ok: 'Create', fields: [
+    { name: 'name', label: 'Name (lowercase letters, digits, hyphens; it is the CSS class nav-NAME)', value: '' } ] })
+  .then(function (v) {
+    if (v === null) return;
+    var n = (v.name || '').trim();
+    if (!/^[a-z][a-z0-9-]{0,31}$/.test(n) || n === 'main') {
+      showStatus('A nav name is lowercase letters, digits and hyphens, starting with a letter (and not "main").', true);
+      return;
+    }
+    navName = n; navHost = '';
+    var p = document.getElementById('nav-domain'); if (p) p.value = '';
+    navItems = [];
+    fillNavPicker(Array.prototype.map.call(document.getElementById('nav-name').options, function (o) { return o.value; }).filter(Boolean));
+    markNavDirty();
+    renderNav();
+    updateParentSelect();
+  });
+}
+function removeNav() {
+  mgConfirm('Remove the nav "' + navName + '"? Pages that place it will show nothing there.', { danger: true, ok: 'Remove' }).then(function (ok) {
+    if (!ok) return;
+    fetch(API + '?action=nav-save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: [], name: navName }) })
+    .then(function (r) { return r.json(); })
+    .then(function (data) {
+      if (!data.ok) { showStatus(data.error || 'Remove failed', true); return; }
+      navName = ''; clearNavDirty(); showStatus('Nav removed.'); loadNav();
+    })
+    .catch(function (e) { showStatus('Error: ' + e.message, true); });
+  });
 }
 function toggleAdd() {
   var p = document.getElementById('add-panel');
@@ -114,6 +197,7 @@ function onDomainChange() {
     }
   }
   navHost = document.getElementById('nav-domain').value || '';
+  if (navHost) navName = '';    // SM688: named navs are the default site's
   loadNav();
 }
 
@@ -137,10 +221,13 @@ function loadNav() {
       // domain's own nav or the shared default - so a domain whose nav_file
       // override is not actually in effect is obvious (you see the base file,
       // not the one you set), instead of silently editing a different file.
+      fillNavPicker(data.navs);
       var note = document.getElementById('nav-inherit-note');
       if (note) {
         var f = data.nav_file || 'lazysite/nav.conf';
-        if (navHost && data.inherited) {
+        if (navName) {
+          note.textContent = 'Editing the named nav ' + navName + ': ' + f + '. Named navs belong to the default site and the domains that share its menu.';
+        } else if (navHost && data.inherited) {
           note.textContent = 'ℹ This domain has no nav file of its own, so it shares the default site’s menu (' + f + '). Editing here changes the shared menu; to give this domain its own, set a nav file for it on the Domains page.';
         } else if (navHost) {
           note.textContent = 'Editing this domain’s own menu: ' + f + '.';
@@ -151,9 +238,9 @@ function loadNav() {
       }
       navItems = [];
       (data.items || []).forEach(function(item) {
-        navItems.push({ label: item.label, url: item.url || '', indent: 0 });
+        navItems.push({ label: item.label, url: item.url || '', who: item.who || '', indent: 0 });
         (item.children || []).forEach(function(child) {
-          navItems.push({ label: child.label, url: child.url || '', indent: 1 });
+          navItems.push({ label: child.label, url: child.url || '', who: child.who || '', indent: 1 });
         });
       });
       clearNavDirty();
@@ -191,6 +278,7 @@ function renderNav() {
       + (canIndent ? '' : ' disabled') + '>&#8594;</button>';
     html += '<span class="mg-nav-label">' + esc(item.label) + '</span>';
     html += '<span class="mg-nav-url">' + (item.url ? esc(item.url) : '<em>group</em>') + '</span>';
+    if (item.who) html += '<span class="mg-muted" title="Shown only to these users and groups. The page\'s own access rule still decides who may open it.">only: ' + esc(item.who) + '</span>';
     html += '<button onclick="editItem(' + idx + ')" class="mg-btn mg-btn-sm" title="Edit">&#9998;</button>';
     html += '<button onclick="deleteItem(' + idx + ')" class="mg-btn mg-btn-sm mg-btn-danger" title="Delete">&times;</button>';
     html += '</div>';
@@ -256,20 +344,22 @@ function addItem() {
   var label = document.getElementById('add-label').value.trim();
   if (!label) { showStatus('Label is required', true); return; }
   var url = document.getElementById('add-url').value.trim();
+  var who = document.getElementById('add-who').value.trim();
   var parentVal = document.getElementById('add-parent').value;
 
   if (parentVal === '') {
-    navItems.push({ label: label, url: url, indent: 0 });
+    navItems.push({ label: label, url: url, who: who, indent: 0 });
   } else {
     var afterIdx = parseInt(parentVal);
     // Insert after the parent and its existing children
     var insertAt = afterIdx + 1;
     while (insertAt < navItems.length && navItems[insertAt].indent > 0) insertAt++;
-    navItems.splice(insertAt, 0, { label: label, url: url, indent: 1 });
+    navItems.splice(insertAt, 0, { label: label, url: url, who: who, indent: 1 });
   }
 
   document.getElementById('add-label').value = '';
   document.getElementById('add-url').value = '';
+  document.getElementById('add-who').value = '';
   markNavDirty();
   renderNav();
   updateParentSelect();
@@ -285,12 +375,14 @@ function editItem(idx) {
     ok: 'Save',
     fields: [
       { name: 'label', label: 'Label', value: item.label },
-      { name: 'url',   label: 'URL (blank = group heading)', value: item.url || '' }
+      { name: 'url',   label: 'URL (blank = group heading)', value: item.url || '' },
+      { name: 'who',   label: 'Shown to (blank = everyone; users and @groups, comma separated). Offers the link only - the page\'s own access rule decides who may open it.', value: item.who || '' }
     ]
   }).then(function (v) {
     if (v === null) return;
     item.label = v.label;
     item.url   = v.url;
+    item.who   = v.who;
     markNavDirty();
     renderNav();
   });
@@ -336,23 +428,26 @@ function saveNav() {
   var currentParent = null;
   navItems.forEach(function(item) {
     if (item.indent === 0) {
-      currentParent = { label: item.label, url: item.url, children: [] };
+      currentParent = { label: item.label, url: item.url, who: item.who || '', children: [] };
       items.push(currentParent);
     } else if (currentParent) {
-      currentParent.children.push({ label: item.label, url: item.url });
+      currentParent.children.push({ label: item.label, url: item.url, who: item.who || '' });
     }
   });
+  // A named nav saved with no items is removed (Remove this nav is the way to ask).
+  if (navName && !items.length) { showStatus('Add at least one item, or use Remove this nav.', true); return; }
 
   showStatus('Saving...');
   fetch(API + '?action=nav-save', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ items: items, host: navHost })
+    body: JSON.stringify({ items: items, host: navHost, name: navName })
   })
   .then(function(r) { return r.json(); })
   .then(function(data) {
     if (data.ok) {
       clearNavDirty();
+      if (navName) loadNav();    // the picker now lists a nav that was new
       // SM168: the save also refreshes the page cache, so the new menu is live
       // immediately - tell the operator it is published, not just saved.
       var n = data.cache_cleared || 0;

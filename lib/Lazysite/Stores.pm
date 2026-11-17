@@ -250,6 +250,12 @@ my @STORES = (
         store => 0,
         why   => 'page templates - content the processor renders from',
     },
+    { dir => 'navs',
+        store => 0,
+        why => 'named navs (SM688): operator-written menus in the nav.conf format, read by '
+            . 'the same parser as nav.conf, which is not a store either; a nav that will not '
+            . 'open renders no menu where it is placed',
+    },
     { dir => 'i18n',
         store => 0,
         why   => 'translation tables; a missing string falls back to the source language',

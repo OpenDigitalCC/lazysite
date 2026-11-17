@@ -108,6 +108,14 @@ the first non-blank character starts a comment. The format is not YAML - a
 YAML list renders as labels with no links. The `set_nav` tool takes the items
 as a structure and writes this file.
 
+An item can be offered to named viewers: end its line with `| who: @group, user`
+(`set_nav`: `who` on the item). It decides who is offered the link, not who may
+open the page - the page's own ACL does that. A line without it is for everyone;
+a child follows its parent. `set_nav` and `read_nav` also take a `name` for a
+named nav (`lazysite/navs/NAME.conf`, primary site only), placed with
+`[% navs.NAME.html %]`, whose class is `nav-NAME`; see
+[Configuration](/docs/configuration).
+
 Override the path in `lazysite.conf`:
 
     nav_file: lazysite/docs-nav.conf

@@ -802,8 +802,8 @@ our %ACTION = (
     'migrate-to-local' => { mutates => 1, content_write => 1, scoped => 1, file_surface => 'write', params => [ { name => 'path', in => 'query' } ] },
     'mkdir' => { mutates => 1, content_write => 1, member_content => 1, scoped => 1, file_surface => 'write', params => [ { name => 'path', in => 'query' } ] },
     'move' => { mutates => 1, content_write => 1, member_content => 1, scoped => 1, file_surface => 'write', params => [ { name => 'path', in => 'query' }, { name => 'to', in => 'query' } ] },
-    'nav-read' => { mcp => 'read_nav', params => [ { name => 'host', in => 'query' } ] }, # SM568
-    'nav-save' => { mcp => 'set_nav', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_nav', params => [ { name => 'items', in => 'body', required => 1 }, { name => 'host', in => 'query_or_body' } ] },
+    'nav-read' => { mcp => 'read_nav', params => [ { name => 'host', in => 'query' }, { name => 'name', in => 'query' } ] }, # SM568
+    'nav-save' => { mcp => 'set_nav', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_nav', params => [ { name => 'items', in => 'body', required => 1 }, { name => 'host', in => 'query_or_body' }, { name => 'name', in => 'query_or_body' } ] },
     # [mcp] SM918: the notice bell, read by both doors through one reader
     # (Lazysite::Manager::Notices). Same capability either side - `notifications`
     # - because the ruling was that the capability is the gate and not the

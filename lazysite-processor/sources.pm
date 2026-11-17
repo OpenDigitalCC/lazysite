@@ -17,7 +17,9 @@ package main;
 #         _tt_dep_stamp and _tt_dep_expires (SM1356/SM1357), deps_cache_path,
 #         write_deps, deps_fresh, deps_stamps_fresh, deps_expires); the nav file and its parse
 #         (_nav_file_for, _site_path: the module-free copy t/lint/37 drives,
-#         parse_nav); the conf peeks (peek_conf_key, peek_search_default); and
+#         parse_nav, and SM688's named navs and per-item visibility: _nav_who,
+#         _named_nav_names, _named_navs_mtime, _nav_gate, _nav_block_html,
+#         _resolve_nav_gates, _nav_gates_cacheable); the conf peeks (peek_conf_key, peek_search_default); and
 #         the scan's identity and visibility tests (_scan_identity,
 #         _scan_hidden, _registry_hidden, _scan_scalar).
 # OWNS    which sources a page may name and what each resolves to; which files
@@ -25,7 +27,8 @@ package main;
 # CALLS   fetch_url, read_file, log_event, resolve_scan, _request_host,
 #         _draft_requested,
 #         _path_under, _acl_allows_read, _acl_is_draft, _acl_governed,
-#         _content_rel, peek_auth, _lazy_lib, _url_safe_filter (P23) and the
+#         _content_rel, peek_auth, _lazy_lib, _url_safe_filter (P23),
+#         _request_identity, _group_closure, _esc_html, resolve_site_vars and the
 #         rest of the script and its parts; realpath, decode_json, make_path
 #         (imported by the script's `use`, before its parts load).
 # READS   $DOCROOT, $LAZYSITE_DIR, $CONF_FILE, $CT_CACHE_DIR, $REQUEST_CROOT,
@@ -1050,6 +1053,13 @@ sub parse_nav {
         my $is_child = $line =~ /^\s+/;
         $line =~ s/^\s+|\s+$//g;     # trim
 
+        # SM688: an optional trailing `| who: @staff, alice` says who sees the
+        # item, named as an ACL read list names them. Marked, not positional: a
+        # line that never had the marker reads exactly as before, a later `|`
+        # in its address included. (Copies: Util::nav_split_who, which the
+        # editor and the save read through; t/tools/715 pins them.)
+        my $who_raw;
+        $who_raw = $1 if $line =~ s/\s*\|\s*who\s*:(.*)\z//s;
         my ( $label, $url ) = split /\s*\|\s*/, $line, 2;
         $label = defined $label ? $label : '';
         $label =~ s/^\s+|\s+$//g;
@@ -1057,6 +1067,7 @@ sub parse_nav {
         $url =~ s/^\s+|\s+$//g;
 
         next unless length $label;
+        my $who = _nav_who( $who_raw, $nav_path, $label );
 
         # P23 (WORK-PLAN-0154, ruled 2026-10-12): an address whose scheme can
         # run script renders as `#`, logged - the `| url_safe` rule (SM970),
@@ -1074,23 +1085,183 @@ sub parse_nav {
         if ($is_child) {
             # Add to current parent's children
             if ( defined $current_parent ) {
+                # SM688: a child with no gate of its own takes its parent's.
+                my $cw = defined $who ? $who : $nav[$current_parent]{who};
                 push @{ $nav[$current_parent]{children} },
-                    { label => $label, url => $url };
+                    { label => $label, url => $url, ( defined $cw ? ( who => $cw ) : () ) };
             }
             # Orphan child (no parent yet) - treat as top-level
             else {
-                push @nav, { label => $label, url => $url, children => [] };
+                push @nav, { label => $label, url => $url, children => [], ( defined $who ? ( who => $who ) : () ) };
             }
         }
         else {
             # Top-level item
-            push @nav, { label => $label, url => $url, children => [] };
+            push @nav, { label => $label, url => $url, children => [], ( defined $who ? ( who => $who ) : () ) };
             $current_parent = $#nav;
         }
     }
 
     close $fh;
     return \@nav;
+}
+
+# SM688: the third field of a nav line, as a list of principals - `@group` or a
+# user name, the words an ACL read list uses. undef = no gate (field absent or
+# blank). A field with no usable principal is a gate that admits NOBODY, logged:
+# a typo must hide an item, never publish it (ruling 206: refuse, name it).
+sub _nav_who {
+    my ( $raw, $nav_path, $label ) = @_;
+    return undef unless defined $raw && $raw =~ /\S/;
+    my @p;
+    for my $e ( split /\s*,\s*/, $raw ) {
+        $e =~ s/^\s+|\s+$//g;
+        push @p, $e if $e =~ /\A\@?[A-Za-z0-9_.\-]+\z/;
+    }
+    unless (@p) {
+        ( my $rel = $nav_path // '' ) =~ s{^\Q$DOCROOT\E/*}{};
+        log_event( 'WARN', 'nav', 'a nav entry names no valid user or group; it is shown to nobody',
+            nav => $rel, label => $label );
+    }
+    return \@p;
+}
+
+# SM688: named navs. `lazysite/navs/<name>.conf`, the same line format as nav.conf,
+# belong to the default site and to every host that shares its nav; a host with a
+# nav_file of its own has none (its menu is its own). Names are the CSS hook
+# (`nav-<name>`), so they are a fixed small alphabet.
+sub _named_nav_names {
+    my $dir = "$LAZYSITE_DIR/navs";
+    return () unless -d $dir;
+    opendir( my $dh, $dir ) or return ();
+    my @n = sort grep { /\A[a-z][a-z0-9-]{0,31}\z/ } map { /\A(.+)\.conf\z/ ? $1 : () } readdir $dh;
+    closedir $dh;
+    return @n;
+}
+
+# The newest mtime among the named navs and their directory (a file added or
+# removed moves the directory's), for the cache's freshness check.
+sub _named_navs_mtime {
+    my $dir = "$LAZYSITE_DIR/navs";
+    my $m   = ( stat $dir )[9] // 0;
+    for my $n ( _named_nav_names() ) {
+        my $f = ( stat "$dir/$n.conf" )[9] // 0;
+        $m = $f if $f > $m;
+    }
+    return $m;
+}
+
+# SM688 (the cache answer, SM688 Part 1): a gated item is never baked into a
+# render. It enters the stash as two inert tokens (`lzsnavgate<N>l` for the label,
+# `...u` for the address); the page - cached, shared by everyone - holds the
+# tokens, and output_page resolves them per viewer at the one choke point every
+# response passes (_resolve_nav_gates), the way the form timing token is minted.
+# The table (id => label, url, who) rides in the host's site vars, so a cache hit
+# resolves from the same files the cache's own freshness check watches.
+sub _nav_gate {
+    my ( $items, $gates, $n ) = @_;
+    my @out;
+    for my $it (@$items) {
+        my %c = ( label => $it->{label}, url => $it->{url}, children => [] );
+        if ( $it->{who} ) {
+            my $id = ++$$n;
+            $gates->{$id} = { label => $it->{label}, url => $it->{url}, who => $it->{who} };
+            $c{label}     = "lzsnavgate${id}l";
+            $c{url}       = "lzsnavgate${id}u" if length $it->{url};
+        }
+        $c{children} = _nav_gate( $it->{children}, $gates, $n ) if @{ $it->{children} || [] };
+        push @out, \%c;
+    }
+    return \@out;
+}
+
+# The engine-drawn element for one nav: `<nav class="nav-<name>">`, links in the
+# fallback layout's own classes. $current is the request path (the page cache is
+# per URL, so it may be baked). Gated items carry tokens, as above.
+sub _nav_block_html {
+    my ( $name, $items, $current ) = @_;
+    my $link = sub {
+        my ( $it, $cls ) = @_;
+        return length $it->{url}
+            ? '<a href="' . _esc_html( $it->{url} ) . '" class="' . $cls . '"'
+            . ( ( $current // '' ) eq $it->{url} ? ' aria-current="page"' : '' )
+            . '>' . _esc_html( $it->{label} ) . '</a>'
+            : '<span class="nav-group">' . _esc_html( $it->{label} ) . '</span>';
+    };
+    my $h = qq{<nav class="nav-$name" aria-label="$name">\n};
+    for my $it (@$items) {
+        $h .= '  ' . $link->( $it, 'nav-link' ) . "\n";
+        $h .= '  ' . $link->( $_, 'nav-link nav-child' ) . "\n" for @{ $it->{children} || [] };
+    }
+    return $h . "</nav>\n";
+}
+
+# Resolve the tokens in a finished response for the viewer asking. Returns
+# ( html, found ): `found` makes the response per-viewer, so output_page sends it
+# no-store, private. A token the table does not know (a cache older than the nav)
+# is treated as refused - nothing unresolved reaches a visitor.
+sub _resolve_nav_gates {
+    my ($html) = @_;
+    return ( $html, 0 ) unless defined $html && index( $html, 'lzsnavgate' ) >= 0;
+    my %ids = map { $_ => 1 } $html =~ /lzsnavgate(\d+)[lu]/g;
+    return ( $html, 0 ) unless %ids;
+
+    my %v     = resolve_site_vars();
+    my $table = ref $v{_nav_gates} eq 'HASH' ? $v{_nav_gates} : {};
+    my $who   = eval { _request_identity() };
+    my ( $user, @groups ) = ( '', () );
+    if ( ref $who eq 'HASH' ) {
+        $user   = $who->{user} // '';
+        @groups = @{ $who->{groups} || [] };
+    }
+    my %grp     = map { lc($_) => 1 } _group_closure(@groups);
+    my $removed = 0;
+
+    for my $id ( sort { $b <=> $a } keys %ids ) {
+        my ( $l, $u ) = ( "lzsnavgate${id}l", "lzsnavgate${id}u" );
+        my $g  = $table->{$id};
+        my $ok = 0;
+        if ( ref $g eq 'HASH' ) {
+            for my $e ( @{ $g->{who} || [] } ) {
+                if ( $e =~ /\A\@(.+)\z/ ) {
+                    my $name = lc $1;
+                    $ok = 1 if $grp{$name};
+                }
+                elsif ( length $user && $e eq $user ) { $ok = 1 }
+                last if $ok;
+            }
+        }
+        if ($ok) {
+            my ( $lt, $ut ) = ( _esc_html( $g->{label} ), _esc_html( $g->{url} ) );
+            $html =~ s/\Q$u\E/$ut/g;
+            $html =~ s/\Q$l\E/$lt/g;
+            next;
+        }
+
+        # Not for this viewer: the whole element goes, with its list item when
+        # the item is all the list item holds.
+        $removed = 1;
+        my $a = qr{<a\b(?:(?!</a>).)*?\Q$u\E(?:(?!</a>).)*</a>}s;
+        unless ( $html =~ s{<li\b[^>]*>\s*$a\s*</li>}{}g ) { $html =~ s{$a}{}g }
+        my $e = qr{<(\w+)\b[^>]*>\s*\Q$l\E\s*</\1>}s;
+        unless ( $html =~ s{<li\b[^>]*>\s*$e\s*</li>}{}g ) { $html =~ s{$e}{}g }
+        $html =~ s/\Q$u\E//g;
+        $html =~ s/\Q$l\E//g;
+    }
+
+    # A parent whose own anchor and children all went leaves an empty item.
+    $html =~ s{<li\b[^>]*>\s*</li>}{}g if $removed;
+    return ( $html, 1 );
+}
+
+# May a render holding gate tokens go into the page cache? Only where the front
+# end cannot serve the cached file without the processor (SM688: once
+# auth/acls.json exists the front end routes requests through the CGI), or the
+# tokens would reach a visitor unresolved.
+sub _nav_gates_cacheable {
+    my ($page) = @_;
+    return 1 unless defined $page && index( $page, 'lzsnavgate' ) >= 0;
+    return -f "$LAZYSITE_DIR/auth/acls.json" ? 1 : 0;
 }
 
 # search_default as a boolean. peek_conf_key below reads the same file with the

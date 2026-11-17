@@ -29,7 +29,7 @@ package main;
 #         write_html, resolve_site_vars, _peek_md, _engine_mtime, _lazy_lib,
 #         _acl_governed, _acl_refused, _content_abs, _private_root,
 #         _lazysite_dir_for, _security_headers, read_file, _draft_is,
-#         _draft_text, log_event (the
+#         _draft_text, _nav_gates_cacheable (SM688), log_event (the
 #         script and its parts); realpath (imported by the script's `use`,
 #         before its parts load); Lazysite::I18n and Lazysite::Fetch, through
 #         _lazy_lib, on their cold paths only.
@@ -988,7 +988,9 @@ sub process_md {
     # its author, so the gap would have been met on exactly those pages. A
     # signed-in viewer still gets a cache hit; the cache is filled by the next
     # anonymous render.
-    if ( !%$query && !_render_has_viewer() ) {
+    # SM688: and a render holding nav gate tokens only where the front end cannot
+    # serve the file without the processor resolving them (_nav_gates_cacheable).
+    if ( !%$query && !_render_has_viewer() && _nav_gates_cacheable($page) ) {
         _timing_to('write');    # SM1144
         write_html( $html_path, $page );
         _timing_to('render');
@@ -1101,6 +1103,7 @@ sub process_url {
     $page = _strip_leaked_refs( $page, $raw, $url_path );    # SM833
 
     return $page if $protected;    # SM1069: a gated render is written nowhere
+    return $page unless _nav_gates_cacheable($page);    # SM688
     _timing_to('write');           # SM1144
     write_html( $html_path, $page );
     _timing_to('render');

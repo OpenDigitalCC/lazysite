@@ -16,7 +16,7 @@ package main;
 #         SM869) and the documented `_raw` exception (SM824); the code-block
 #         placeholder pass (SM931, SM967); the TAGS refusal (SM968); a
 #         compile-cache fault never breaking a render.
-# CALLS   resolve_site_vars, resolve_tt_vars, _is_manager, _site_grants_manager,
+# CALLS   resolve_site_vars, resolve_tt_vars, _is_manager, _site_grants_manager, _nav_block_html (SM688),
 #         _passkeys_available (the script's, SM1352),
 #         _draft_requested,
 #         _groups_grant_cap, _domain_scopes, _domain_home, _language_set,
@@ -430,6 +430,17 @@ sub _render_stash {
         # request path"; it is baked into the cached page, so a query here was also
         # the first visitor's query served to the next.
         request_uri => _esc_html( _request_path() ),
+        # SM688: the named navs, placed where a layout or a page asks for them:
+        # `[% navs.intranet.html %]` is the element (class nav-intranet),
+        # `[% FOREACH i IN navs.intranet.items %]` the items for a layout's own
+        # markup. An item gated to named viewers is a token here, resolved per
+        # viewer at output (_resolve_nav_gates).
+        navs => {
+            map {
+                my $items = $site_vars{_navs_named}{$_};
+                ( $_ => { name => $_, items => $items, html => _nav_block_html( $_, $items, _request_path() ) } )
+            } sort keys %{ $site_vars{_navs_named} || {} }
+        },
         # SM1190: the page's own address - the canonical domain's address (never the
         # request's Host) and the path, no query - escaped ONCE, so a layout writes
         # `[% page_url %]` for og:url and the canonical link without `| html`.

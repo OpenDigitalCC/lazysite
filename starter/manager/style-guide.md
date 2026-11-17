@@ -593,14 +593,18 @@ the words to use; anything else needs a reason.</p>
 <div class="mg-apply-preview"><span class="mg-sg-tag">.mg-apply-preview</span></div>
 <div class="mg-apply-warn"><span class="mg-sg-tag">.mg-apply-warn</span></div>
 </div>
-<h3 class="mg-sg-fam">mg-nav <span class="mg-sg-count">6</span></h3>
+<h3 class="mg-sg-fam">mg-nav <span class="mg-sg-count">10</span></h3>
 <p class="mg-sg-note">Used by <code>nav.md</code>. Nested as the pages compose it: the outer class wraps the parts named after it.</p>
 <div class="mg-sg-demo mg-sg-family">
 <div class="mg-nav"><span class="mg-sg-tag">.mg-nav</span><div class="mg-nav-group"><span class="mg-sg-tag">.mg-nav-group</span></div>
 <div class="mg-nav-handle"><span class="mg-sg-tag">.mg-nav-handle</span></div>
 <div class="mg-nav-item"><span class="mg-sg-tag">.mg-nav-item</span></div>
 <div class="mg-nav-label"><span class="mg-sg-tag">.mg-nav-label</span></div>
-<div class="mg-nav-url"><span class="mg-sg-tag">.mg-nav-url</span></div></div>
+<div class="mg-nav-url"><span class="mg-sg-tag">.mg-nav-url</span></div>
+<div class="mg-nav-explain"><span class="mg-sg-tag">.mg-nav-explain</span></div>
+<div class="mg-nav-field"><span class="mg-sg-tag">.mg-nav-field</span></div>
+<div class="mg-nav-pick"><span class="mg-sg-tag">.mg-nav-pick</span></div>
+<div class="mg-nav-who-input"><span class="mg-sg-tag">.mg-nav-who-input</span></div></div>
 </div>
 <h3 class="mg-sg-fam">mg-bar <span class="mg-sg-count">5</span></h3>
 <p class="mg-sg-note">Used by <code>stats.md</code>. Nested as the pages compose it: the outer class wraps the parts named after it.</p>

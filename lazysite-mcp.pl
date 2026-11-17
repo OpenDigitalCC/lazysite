@@ -2333,9 +2333,10 @@ my %TOOLS = (
         inputSchema => { type => 'object',
             properties => {
                 host => { type => 'string', description => 'configured domain to read; omit for the primary site' },
+                name => { type => 'string', description => 'a named nav to read (lazysite/navs/<name>.conf), placed with [% navs.<name>.html %]; omit for the site menu. The reply lists every named nav in `navs`. Items carry `who`: the users and @groups that see the item, blank for everyone. Hiding a link is not access control: the page\'s own ACL decides who may open it.' },
             },
             additionalProperties => JSON::PP::false },
-        run => sub { action_nav_read( $_[0]->{host}, _grant_reach( $_[2] ) ) },    # SM976
+        run => sub { action_nav_read( $_[0]->{host}, name => $_[0]->{name}, _grant_reach( $_[2] ) ) }, # SM976, SM688
     },
     set_nav => {
         description => 'Replace a site navigation. items is an ordered list of { label, url } (a child list under "children" becomes an indented sub-menu; an item with no url is a section header). WITHOUT `host` this writes the PRIMARY site nav. WITH `host` it writes that one configured domain and leaves the others alone - call list_domains first if the instance may serve more than one site. Writes the domain nav_file and clears the render cache, reporting how many pages were refreshed: the nav is baked into every page, so a nav change is invisible until they re-render.',
@@ -2344,9 +2345,10 @@ my %TOOLS = (
             properties => {
                 items => { type => 'array', items => { type => 'object' } },
                 host => { type => 'string', description => 'configured domain to write; omit for the primary site' },
+                name => { type => 'string', description => 'write the named nav lazysite/navs/<name>.conf instead of the site menu (lowercase letters, digits, hyphens; it is the CSS class nav-<name>; primary site only, so no `host`). An empty items list removes it. Each item may carry `who`: users and @groups, comma separated, who see the item; the page ACL, not this, protects the page.' },
             },
             required => ['items'], additionalProperties => JSON::PP::false },
-        run => sub { action_nav_save( $_[0]->{items}, $_[0]->{host}, _grant_reach( $_[2] ) ) }, # SM976
+        run => sub { action_nav_save( $_[0]->{items}, $_[0]->{host}, name => $_[0]->{name}, _grant_reach( $_[2] ) ) }, # SM976, SM688
     },
     submit_feedback => {
         description => 'Submit a brief feedback report on your experience building this site through the connector - what worked, what got in the way, anything confusing or missing. You are encouraged to use this whenever something helps or hinders: it is how the operators improve the tools. Provide the content; your identity and context are recorded automatically. Returns the saved report id.',

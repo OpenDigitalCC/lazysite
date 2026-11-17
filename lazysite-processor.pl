@@ -993,6 +993,10 @@ sub try_serve_cache {
     my $nav_mtime = ( stat _nav_file_for( { resolve_site_vars() } ) )[9] // 0;
     $conf_mtime = $nav_mtime if $nav_mtime > $conf_mtime;
 
+    # SM688: and on the named navs, which are baked into the render the same way.
+    my $named_mtime = _named_navs_mtime();
+    $conf_mtime = $named_mtime if $named_mtime > $conf_mtime;
+
     # SM812: and on the section index pages above it. A theme set on a section's
     # index dresses every page beneath it, and each of those caches as its own
     # .html with the resolved stylesheet baked in - so a section index changing
@@ -2114,6 +2118,7 @@ sub _lazy_lib {
         my $base_maint = $defs{maintenance};
         my $base_croot = $defs{content_root} // '';    # SM1340, below
         my $own_dg     = 0;    # SM1340 ruling 114: this host names its own guide
+        my $own_nav    = 0;    # SM688: this host has a nav_file of its own: no named navs
         if ( defined $defs{alias_hosts} ) {
             my $req_host = _request_host();
             my %declared;
@@ -2151,6 +2156,7 @@ sub _lazy_lib {
                     next unless $host eq $alias_host;
                     if ( $ALIAS_OVERRIDE_KEYS{$key} ) {
                         $defs{$key} = $val;
+                        $own_nav    = 1 if $key eq 'nav_file';       # SM688
                         $own_dg = 1 if $key eq 'design_guide';
                     }
                     else {
@@ -2208,7 +2214,22 @@ sub _lazy_lib {
                 : ( do { my %r = resolve_tt_vars( { site_url => $canon_url } ); $r{site_url} } // $canon_url );
         }
 
-        $vars{nav} = parse_nav( _nav_file_for( \%vars ) );
+        # SM688: a gated item is a token in the render, never its text (see
+        # _nav_gate); the table that resolves the tokens rides with the vars.
+        # Named navs go to the hosts that share the default nav.
+        {
+            my ( %gates, $n );
+            $n = 0;
+            $vars{nav} = _nav_gate( parse_nav( _nav_file_for( \%vars ) ), \%gates, \$n );
+            my %named;
+            unless ($own_nav) {
+                for my $name ( _named_nav_names() ) {
+                    $named{$name} = _nav_gate( parse_nav("$LAZYSITE_DIR/navs/$name.conf"), \%gates, \$n );
+                }
+            }
+            $vars{_navs_named} = \%named;
+            $vars{_nav_gates}  = \%gates;
+        }
 
         %_site_vars_cache  = %vars;
         $_site_vars_loaded = 1;

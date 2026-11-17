@@ -56,7 +56,7 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
     unnamed unbound domain descriptor data manager service
     extension refused retired csrf anonymous integrity cert-mismatch
     bad-encoding binary template-parse template-parse-refused not-a-cache
-    nav-not-here inherits-nav nav-unsafe-url raw-content-refused brief-sidecar-refused
+    nav-not-here inherits-nav nav-unsafe-url nav-name nav-who raw-content-refused brief-sidecar-refused
     address-profile-refused address-profile-missing
     active-artifact-refused db-binding-unchecked db-table-not-published
 
