@@ -513,6 +513,15 @@ yourself** over the control API.
    next site-wide theme switch. Once active, the canonical `/lazysite-assets/`
    mirror serves the theme CSS.
 
+   The activation reply's `renders` (`nav`, `meta_title`, `meta_desc`,
+   `content`) says whether the layout's **output** carries that variable,
+   read from the compiled template, so the loop form (`FOREACH item IN nav`),
+   an assignment that is then output (`head_title = page_meta_title ||
+   page_title`) and a partial the layout includes all count. A variable
+   only tested (`IF nav`), only commented, or assigned and never used does
+   not, and `nav` at 0 comes with a warning that `nav.conf` has no effect on
+   pages using the layout. Do not add a literal `[% nav %]` to silence it.
+
 ## Theme assets and the activation mirror
 
 `main.css` and other theme assets must live under the theme's **`assets/`**
