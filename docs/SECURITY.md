@@ -6766,3 +6766,47 @@ residual risk
 
 verdict
 : accepted, confirmed by the release manager on 16 Nov 2026 (ruling 261). A stable patch; no trigger fires.
+
+### 2026-11-17 - SM414 (PENDING): a search is answered on the server, from a query anyone can send
+
+Assessment drafted by the developer agent, awaiting the release manager's confirmation. A feature for 0.17.2.
+
+what changed
+: `/search-results?q=...` used to be a shell and a script that filtered the whole search index in the
+  browser. The starter page now binds `results: scan:/**/*.md filter=searchable:true match=q`, and the
+  engine reads `q` and scores the pages itself (`match=` in `resolve_scan`). A visitor can now make the
+  server do work with a URL: read up to `scan_limit` pages (200 by default), score them, and render the
+  best 20. The bounds: a query of more than 200 characters or more than 8 words is refused and the page
+  says so (`results_refused`), never cut down; words are matched with `index`, never compiled into a
+  pattern; the query reaches the page only through the escaped query stash and the `| html` filter, as
+  every other query value does. The scan's own visibility test (`_scan_hidden`) still decides what this
+  requester may see, so a gated or draft page is not listed to one who cannot read it, which the shared
+  `/search-index` JSON never had to answer per viewer. A query request is rendered fresh and neither
+  read from nor written to the page cache (it already was not, for a declared query parameter), so no
+  number of distinct queries can grow the cache; the dependency record of the cached no-query page is
+  left as it was.
+
+threat delta
+: A new request a visitor can make that costs about 0.2 s of one worker for 200 pages (measured, one
+  timed request), where the old page cost the page cache's hit. There is no rate limit on it beyond
+  what the front end applies to any page, so a client sending many queries can use more of a site's
+  workers than before; that is the same exposure as any uncached page (a `nocache` page, a form
+  outcome) and is bounded per request, not per client. No new data is exposed: the pages searched are
+  the pages `scan:` already listed to the same requester, and the fields shown are those the search
+  index already published. No new sign-in method, restricted data store, outside address or dependency:
+  no ADR 0007 trigger fires.
+
+controls
+: t/tools/725 renders the shipped starter page: a real query and a nonsense one give different bodies;
+  a `search: false` page is not listed; a script tag, template syntax, a regular expression and an
+  unbalanced pattern in the term are each shown as text and matched as text; 201 characters and nine
+  words are refused with the reason, 200 characters and eight words are searched; twelve distinct
+  queries add no file to the site's cache. It fails against the old page and engine (17 of 28).
+
+residual risk
+: Per-client request rate is the front end's, as for every page. A site that wants a tighter bound
+  lowers `scan_limit`. The scan reads the first 500 characters of a page, so a word later in a long
+  page is not found, as before.
+
+verdict
+: awaiting the release manager's confirmation. Proposed: accepted; no trigger fires.

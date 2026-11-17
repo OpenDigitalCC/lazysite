@@ -951,9 +951,12 @@ sub resolve_tt_vars {
             $val =~ s/^\s+|\s+$//g;
             # P9: and how many it matched, as db: does (SM511), so a page
             # can say "showing 200 of 1,745" when the scan was capped.
-            my ( $list, $total ) = resolve_scan($val);
+            my ( $list, $total, $refused ) = resolve_scan($val);
             $vars{$key} = $list;
             $vars{ $key . '_total' } = 0 + ( $total // 0 );
+            # SM414: a search the engine refused (too long, too many words)
+            # says why, so the page does not answer it as "no results".
+            $vars{ $key . '_refused' } = $refused if defined $refused;
         }
         elsif ( $val =~ s/^db://i ) {
             $val =~ s/^\s+|\s+$//g;
