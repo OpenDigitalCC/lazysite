@@ -87,6 +87,16 @@ subtest 'the compliance check passes a drafted entry below certified, names it, 
         make_path( dirname("$scratch/$rel") );
         copy( "$root/$rel", "$scratch/$rel" ) or die "copy $rel: $!";
     }
+    # A branch that changes something security-relevant carries its own drafted entry (awaiting
+    # the release manager) until it is confirmed; that is the register working. The checker is
+    # what this test checks, so the real tree's drafts are set aside from the scratch copy and
+    # the fixtures below are the only drafts it sees (n854: SM761's entry broke the first
+    # assertion, as any drafting branch's would).
+    {
+        my $reg = slurp("$scratch/docs/SECURITY.md");
+        $reg = join '', grep { !( /\A### \S+ - [^\n]*\(PENDING\)/ && /awaiting the release manager's confirmation/ ) } split /(?=^### )/m, $reg;
+        spit( "$scratch/docs/SECURITY.md", $reg );
+    }
     my $run = sub { my $o = run_cmd( $^X, "$scratch/tools/lazysite-compliance.pl", '--check', '--channel', $_[0] ); return ( $? >> 8, $o ) };
 
     my ( $rc, $out ) = $run->('stable');
