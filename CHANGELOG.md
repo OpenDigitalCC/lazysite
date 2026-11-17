@@ -53,6 +53,13 @@ Archive
 
 ## Unreleased
 
+- SM1478 (PENDING) **tools: the quiet report lists what the upgrade found**. Findings that differ
+  only by a number in a count clause or the order of a listed set are one line, with the numbers by
+  site under it. One site's unreadable directory is one line that names the checks that met it. A
+  changed `lazysite check` finding that is a known content warning (and not an upgrade finding,
+  by a declared list) is one line, `N sites have content warnings - lazysite check --domain DOMAIN
+  shows each`; an unknown message stays listed, `--verbose` and the full-list file keep every line.
+  Rollout output only; what is checked or refused is unchanged. t/tools/770.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - Docs: SM1469 (a form field can be hidden or read-only) filed as a candidate.

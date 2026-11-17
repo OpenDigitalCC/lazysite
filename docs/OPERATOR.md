@@ -57,6 +57,12 @@ holds every finding. "Changed" is read from `.rollout-check-findings`, which the
 writes beside `.install-state.json` in each site's engine tree as the site's own user;
 a site with no record yet counts every warning as standing. A record that does not start
 with its header line is named as damaged: remove it and the next rollout starts afresh.
+Findings that differ only by a number in a count clause or the order of a listed set are
+one line, with the numbers by site under it; the line for an unreadable directory names
+the checks that could not look. A changed check finding that is a site's own content (a
+page with no description, an account called "manager", no app icons ...) is one line,
+`N sites have content warnings - lazysite check --domain DOMAIN shows each`; a message
+not known to be content stays listed.
 `--verbose` prints every phase in full and neither reads nor writes the records.
 
 **Update channel.** Each site has an `update_channel`, and it names the
