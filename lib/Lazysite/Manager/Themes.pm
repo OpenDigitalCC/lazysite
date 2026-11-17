@@ -1827,7 +1827,7 @@ sub _validate_layout_dir {
         chomp $e;
         return { valid => 0, errors => ["layout.tt does not compile: $e"], renders => {} };
     }
-    my $live = _rendered_vars( $src, $dir, 0 );
+    my $live    = _rendered_vars( $src, $dir, 0 );
     my %renders = (
         nav        => $live->{nav}             ? 1 : 0,
         content    => $live->{content}         ? 1 : 0,
@@ -1867,7 +1867,7 @@ sub _rendered_vars {
         if ( $line =~ /^\s*\$stash->set\(\s*'(\w+)'\s*,(.*)\);?\s*$/ ) {
             push @{ $from{$1} }, $names->($2);
         }
-        elsif ( $line =~ /\$context->(?:include|process)\(\s*'([\w.\/-]+)'\s*(?:,\s*\{(.*)\})?\s*\)/ ) {
+        elsif ( $line =~ m{ \$context->(?:include|process)\( \s* '([\w./-]+)' \s* (?:,\s*\{(.*)\})? \s* \) }x ) {
             my ( $file, $args ) = ( $1, $2 // '' );
             my $part = _layout_partial( $dir, $file, $depth );
             if ( defined $part ) {
