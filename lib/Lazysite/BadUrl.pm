@@ -17,7 +17,8 @@ use Lazysite::Paths ();
 use JSON::PP        ();
 use Fcntl           qw(:flock);
 use Exporter 'import';
-our @EXPORT_OK = qw(guard is_bad_url is_blocked exempt exempt_names validate_exempt site_has_file record_and_check list_blocks block unblock);
+our @EXPORT_OK = qw(guard is_bad_url is_blocked exempt exempt_names validate_exempt site_has_file record_and_check list_blocks block unblock
+    read_blocks builtin_ids builtin_off builtin_off_names validate_builtin_off validate_extra);
 
 # SM128 / SM1181 S1: THE GUARD, one function for every caller in the request path.
 #
@@ -58,7 +59,9 @@ sub guard {
     return 1 if is_blocked( $docroot, $ip ) && !exempt( $docroot, $ip, $c{bad_url_exempt} );
 
     my @extra = grep { length } map { s/^\s+|\s+$//gr } split /,/, ( $c{bad_url_extra} // '' );
-    return 0 unless is_bad_url( $path, \@extra );
+    my ( $off, @unknown ) = builtin_off( $c{bad_url_builtin_off} );
+    _warn_unknown_off(@unknown);
+    return 0 unless is_bad_url( $path, \@extra, $off );
     return 0 if site_has_file( $docroot, $path );
     return 0 if exempt( $docroot, $ip, $c{bad_url_exempt} );
 
@@ -81,7 +84,11 @@ sub guard {
 
 # Built-in probe patterns. A lazysite site serves no PHP, so any .php is a probe.
 # Mirrors the stats extension's noise set (kept in sync by t/unit/lib/12-bad-url.t).
-my $BAD_RE = qr{
+#
+# SM1445 R4: kept as SOURCE TEXT (a q{} string, /x syntax) so there is ONE list. $BAD_RE
+# below is compiled from it for the common check, and _builtins() reads the same text into
+# one entry per built-in path, which is how a site switches one off by name.
+my $BAD_SRC = q{
     (?: ^ | / )
     (?: wp-login\.php | wp-admin | wp-includes | wp-content | xmlrpc\.php
       | phpmyadmin | \bpma\b | \.env | \.git | \.aws | \.ssh
@@ -108,7 +115,193 @@ my $BAD_RE = qr{
       | wp-json/batch
       )
   | \.php (?: $ | [?/] )
-}xi;
+};
+my $BAD_RE = qr/$BAD_SRC/xi;
+
+# SM1445 R4: THE BUILT-IN LIST AS NAMED ENTRIES. A site that really serves one of these
+# paths (a /console/ it runs on purpose) switches that one off by name in
+# `bad_url_builtin_off` (lazysite.conf: the site's own file, which an upgrade leaves
+# alone), instead of exempting every visitor or turning the blocker off.
+#
+# The name of an entry is the path as a sysop reads it: `console/`, `vendor/`, `.git`,
+# `.php`, `wp-login.php`, `.docker/`. It is made from the source above and not typed a
+# second time, so the list the guard counts and the list a site may switch off cannot
+# disagree. Editing a built-in is switching it off and adding a narrower pattern to
+# `bad_url_extra` (the site keeps `/console/login` counted and spares the rest).
+#
+# _builtins() -> [ { id, re } ... ] in the source's order.
+my $BUILTINS;
+
+sub _split_top {
+    my ($s) = @_;
+    my ( $depth, $class, $cur, @out ) = ( 0, 0, '' );
+    my @c = split //, $s;
+    while (@c) {
+        my $ch = shift @c;
+        if    ( $ch eq '\\' ) { $cur .= $ch . ( shift(@c) // '' ); next }
+        if    ($class)        { $class = 0 if $ch eq ']'; $cur .= $ch; next }
+        if    ( $ch eq '[' )  { $class = 1 }
+        elsif ( $ch eq '(' )                { $depth++ }
+        elsif ( $ch eq ')' )                { $depth-- }
+        elsif ( $ch eq '|' && $depth == 0 ) { push @out, $cur; $cur = ''; next }
+        $cur .= $ch;
+    }
+    push @out, $cur;
+    return @out;
+}
+
+sub _builtins {
+    return $BUILTINS if $BUILTINS;
+    ( my $s = $BAD_SRC ) =~ s/\#[^\n]*//g;    # the comments
+    $s =~ s/\s+//g;                           # /x: no literal space in any entry
+    my @entries;
+    for my $top ( _split_top($s) ) {
+        if ( $top eq '\.php(?:$|[?/])' ) {
+            push @entries, { id => '.php', re => qr/\.php (?: $ | [?\/] )/xi };
+            next;
+        }
+        $top =~ m{\A\(\?:\^\|/\)\(\?:(.*)\)\z}s or next;
+        for my $piece ( _split_top($1) ) {
+            if ( $piece =~ m{\A\\\.\(\?:([\w|]+)\)/\z} ) {
+                push @entries, { id => ".$_/", re => qr{(?:^|/)\.\Q$_\E/}i } for split /\|/, $1;
+                next;
+            }
+            ( my $id = $piece ) =~ s/\(\?:\\\.\[\\w-\]\+\)\?//;
+            $id                 =~ s/\\b//g;
+            $id                 =~ s/\\//g;
+            push @entries, { id => lc $id, re => qr{(?:^|/)$piece}i };
+        }
+    }
+    return $BUILTINS = \@entries;
+}
+
+# The names a site may switch off, in order.
+sub builtin_ids { return map { $_->{id} } @{ _builtins() } }
+
+# `bad_url_builtin_off`'s value -> ( \%off, @unknown ): the built-ins named, and the
+# items that name none (a typo, a path that is not built in). An unknown item switches
+# nothing off, so a damaged list leaves the blocker counting more and never less
+# (ruling 206: no guess about what was meant); it is reported, never silently dropped.
+sub builtin_off {
+    my ($spec) = @_;
+    my ( %off, @unknown );
+    return ( \%off ) unless defined $spec && $spec =~ /\S/;
+    my %known = map { $_ => 1 } builtin_ids();
+    for my $i ( grep { length } map { s/\A\s+|\s+\z//gr } split /,/, $spec ) {
+        if ( $known{ lc $i } ) { $off{ lc $i } = 1 }
+        else                   { push @unknown, $i }
+    }
+    return ( \%off, @unknown );
+}
+
+# SM1445 R4: the Config page's save-time check of `bad_url_builtin_off` (the descriptor
+# names it): '' when every item is a built-in's name, else which are not and what is.
+sub validate_builtin_off {
+    my ($value) = @_;
+    return '' unless defined $value && $value =~ /\S/;
+    my ( undef, @unknown ) = builtin_off($value);
+    return '' unless @unknown;
+    return join( ', ', map { "'$_'" } @unknown )
+        . ' names no built-in pattern; the names are: '
+        . join( ' ', builtin_ids() );
+}
+
+# The names the value switches off, in the built-in order (lazysite check says them).
+sub builtin_off_names {
+    my ($spec) = @_;
+    my ($off)  = builtin_off($spec);
+    return grep { $off->{$_} } builtin_ids();
+}
+
+# An unknown item is named in the log once per process, not once per request.
+my %WARNED;
+
+sub _warn_unknown_off {
+    for my $n (@_) {
+        next if $WARNED{$n}++;
+        require Lazysite::Util;
+        Lazysite::Util::log_event( 'WARN', '-',
+            "bad_url_builtin_off names no built-in pattern, so it switches nothing off (the blocker still counts it); run the site check",
+            name => $n );
+    }
+    return;
+}
+
+# SM1445 R1: THE ONE RULE FOR A SITE'S OWN PATTERNS (bad_url_extra), shared by the Config
+# page's save (the descriptor names it) and the agent's add. '' when the value may be
+# stored, else why not. A pattern is a substring of the request path, so a short or
+# punctuation-only one blocks the whole site, and one that sits inside an address the site
+# serves would count (and block) its own visitors: refused, naming the address.
+my $EXTRA_MAX = 100;    # patterns in the key: the value is read on every request
+my $EXTRA_LEN = 120;    # one pattern
+
+sub validate_extra {
+    my ( $value, $lz ) = @_;
+    return '' unless defined $value && $value =~ /\S/;
+    my @items = grep { length } map { s/\A\s+|\s+\z//gr } split /,/, $value;
+    return "at most $EXTRA_MAX patterns can be kept (this has " . scalar(@items) . ')' if @items > $EXTRA_MAX;
+    my ( @why, $own );
+    for my $i (@items) {
+        if ( length $i > $EXTRA_LEN ) {
+            push @why, "'" . substr( $i, 0, 20 ) . "...' is longer than $EXTRA_LEN characters";
+        }
+        elsif ( $i !~ /\A[\x21-\x7e]+\z/ ) {
+            push @why, "'$i' holds a space, a control or a non-ASCII character (a pattern is part of a URL path)";
+        }
+        elsif ( length $i < 3 || $i !~ /[A-Za-z0-9]/ ) {
+            push @why, "'$i' is too short or too plain: it would match almost every address (at least 3 characters, one of them a letter or digit)";
+        }
+        else {
+            $own //= _own_addresses($lz);
+            my ($hit) = grep { index( $_->[0], $i ) >= 0 || ( $_->[1] && index( $i, $_->[0] ) == 0 ) } @{$own};
+            push @why, "'$i' would block the site's own address $hit->[0]" if $hit;
+        }
+    }
+    return join '; ', @why;
+}
+
+# The addresses the site serves that a pattern must not match: the front page, the
+# engine's own entry points, the manager and the sign-in page (an AREA: a pattern that
+# starts inside one is refused too), and every page of the content tree.
+sub _own_addresses {
+    my ($lz) = @_;
+    my @a = ( [ '/', 0 ], [ '/index', 0 ], [ '/lazysite-assets/', 1 ], [ '/cgi-bin/', 1 ] );
+    my %conf;
+    if ( defined $lz && open my $fh, '<', "$lz/lazysite.conf" ) {
+        while ( my $l = <$fh> ) {
+            $conf{$1} = $2 if $l =~ /^\s*(manager_path|auth_redirect|content_root)\s*:\s*(.+?)\s*$/;
+        }
+        close $fh;
+    }
+    push @a, [ $conf{manager_path} || '/manager', 1 ], [ $conf{auth_redirect} || '/login', 1 ];
+    my $docroot = defined $lz ? Lazysite::Paths::docroot_of($lz) : undef;
+    return \@a unless defined $docroot;
+    ( my $root = $docroot ) =~ s{/+\z}{};
+    my $cr = $conf{content_root};
+    $root = "$docroot/$cr" if defined $cr && $cr =~ m{\A[A-Za-z0-9._/-]+\z} && $cr !~ /\.\./ && -d "$docroot/$cr";
+    my $n = 0;
+    require File::Find;
+    no warnings "once";
+    File::Find::find(
+        { no_chdir => 1,
+            wanted => sub {
+                return if $n > 5000;
+                if ( -d $_ ) {
+                    my $b = ( split m{/}, $_ )[-1] // '';
+                    $File::Find::prune = 1 if $_ ne $root && ( $b =~ /\A\./ || $b eq $Lazysite::Paths::DIRNAME );
+                    return;
+                }
+                return unless /\.md\z/ && -f _;
+                ( my $rel = substr( $_, length($root) ) ) =~ s/\.md\z//;
+                $n++;
+                push @a, [ $rel, 0 ];
+                if ( $rel =~ m{(\A.*)/index\z} ) { push @a, [ ( length $1 ? $1 : '' ) . '/', 0 ] }
+            },
+        },
+        $root
+    );
+    return \@a;
+}
 
 my $BLOCK_CAP = 10_000;    # keep the blocked store bounded (drop oldest over this)
 my $HIT_CAP   = 20_000;    # keep the hit store bounded (drop oldest IPs over this)
@@ -227,11 +420,17 @@ sub _blocked_path { return Lazysite::Paths::lazysite_dir( $_[0] ) . "/cache/bad-
 sub _hits_path { return Lazysite::Paths::lazysite_dir( $_[0] ) . "/cache/bad-url-hits.json" }
 
 # Does this request path look like a scanner probe? $extra is an optional arrayref
-# of sysop-added substrings.
+# of sysop-added substrings. SM1445 R4: $off is an optional hashref of built-in names the
+# site switched off (builtin_off); a path then counts only if a built-in still on matches.
 sub is_bad_url {
-    my ( $path, $extra ) = @_;
+    my ( $path, $extra, $off ) = @_;
     return 0 unless defined $path && length $path;
-    return 1 if $path =~ $BAD_RE;
+    if ( $path =~ $BAD_RE ) {
+        return 1 unless ref $off eq 'HASH' && %{$off};
+        for my $e ( @{ _builtins() } ) {
+            return 1 if !$off->{ $e->{id} } && $path =~ $e->{re};
+        }
+    }
     if ( ref $extra eq 'ARRAY' ) {
         for my $p ( @{$extra} ) {
             next unless defined $p && length $p;
@@ -302,6 +501,22 @@ sub list_blocks {
     my $b = _read_json( _blocked_path($docroot) );
     return {} unless ref $b eq 'HASH';
     return $b;
+}
+
+# SM1445 R2: the blocked store with its fourth state kept apart. ( \%blocks, '' ) for a
+# store that is absent (nothing blocked) or read; ( {}, $why ) for one that EXISTS and
+# cannot be read or decoded, which an agent must not be told is an empty list.
+sub read_blocks {
+    my ($docroot) = @_;
+    my $f = _blocked_path($docroot);
+    return ( {}, '' ) unless -e $f;
+    open my $fh, '<', $f or return ( {}, "the blocked-address store cannot be opened ($!)" );
+    my $raw = do { local $/; <$fh> };
+    close $fh;
+    return ( {}, '' ) unless defined $raw && length $raw;
+    my $b = eval { JSON::PP::decode_json($raw) };
+    return ( {}, 'the blocked-address store is not valid JSON' ) unless ref $b eq 'HASH';
+    return ( $b, '' );
 }
 
 # SM704: block an address the operator names, rather than only one the

@@ -131,6 +131,15 @@ sub _audit_implicit_target {
         }
     }
 
+    # SM1445 R1: who added WHICH pattern is the question the trail is asked, so the
+    # pattern is the target (the account is the row's user); cut to one line.
+    if ( $action eq 'bad-url-pattern-add' ) {
+        my $p = $params->{pattern} // $req->{pattern} // '';
+        $p = '' if ref $p;
+        $p =~ s/[^\x21-\x7e]//g;
+        return substr( $p, 0, 120 ) if length $p;
+    }
+
     if ( $action eq 'nav-save' ) {    # nav-save edits the site navigation
         my $h = $params->{host} // $req->{host} // '';
         return length $h ? "nav ($h)" : 'nav';

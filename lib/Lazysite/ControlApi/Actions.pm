@@ -249,6 +249,7 @@ our %GATE = (
     'form-uploads-save' => [qw(manage_forms)],
     'form-notify-save'  => [qw(manage_forms)],     # SM938 D4: the form's own notify: line
     'bad-url-blocks'    => [qw(manage_config)],    # SM128: blocked-IP list
+    'bad-url-pattern-add' => [qw(manage_config)], # SM1445 R1: one pattern onto bad_url_extra
     'bad-url-block'     => [qw(manage_config)],    # SM704: block by hand
     'bad-url-unblock'   => [qw(manage_config)],
     # SM097: page-URL list for the nav editor. SM568: a content read too,
@@ -487,7 +488,11 @@ our %ACTION = (
     # too. Absent or false keeps the historic overlay behaviour.
     'backup-restore' => { instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params =>
             [ { name => 'name', in => 'query' }, { name => 'replace', in => 'query' } ] },
-    'bad-url-blocks' => { cookie_cap => 'manage_config', params => [] },
+# SM1445 R2: [mcp] list_bad_url_blocks. The blocked addresses are every visitor's, across the
+# instance, so a domain-confined grant is refused (instance_wide), and `ip` asks about one address.
+    'bad-url-blocks' => { mcp => 'list_bad_url_blocks', instance_wide => 1, cookie_cap => 'manage_config', params => [ { name => 'ip', in => 'query', note => 'one address: is it blocked, and why. Without it, every blocked address' } ] },
+    # SM1445 R1: [mcp] add_bad_url_pattern.
+    'bad-url-pattern-add' => { mcp => 'add_bad_url_pattern', instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params => [ { name => 'pattern', in => 'query_or_body', required => 1, note => 'one part of a URL path to count as a probe, such as /secret-scan; refused when it would block the site\'s own pages' } ] },
     'bad-url-block' => { instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params => [ { name => 'ip', in => 'query' } ] },
     'bad-url-unblock' => { instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params => [ { name => 'ip', in => 'query' } ] },
     'cache-invalidate' => { mutates => 1, audited => 0, scoped => 1, params => [ { name => 'path', in => 'query' }, { name => 'host', in => 'query' } ] },

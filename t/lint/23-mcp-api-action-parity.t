@@ -311,7 +311,9 @@ my %API_ONLY = (
     'artifact-manifest'       => 'undecided',
     'artifact-validate'       => 'undecided',
     'artifact-backups-delete' => 'undecided',
-    'bad-url-blocks'          => 'undecided',
+    # SM1445: bad-url-blocks (list_bad_url_blocks) and bad-url-pattern-add (add_bad_url_pattern)
+    # are PAIRED. Blocking by hand and unblocking stay one-sided: an agent reads and adds a
+    # probe pattern, and does not decide who is let back in.
     'bad-url-block'           => 'undecided',
     'bad-url-unblock'         => 'undecided',
 );

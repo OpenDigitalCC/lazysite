@@ -31,7 +31,8 @@ use Lazysite::Paths        ();
 use Lazysite::Audit        qw(audit_log);
 use Lazysite::Capabilities        qw(describe capability_keys channel_service);
 use Lazysite::ControlApi::Actions ();                        # SM350
-use Lazysite::BadUrl              qw(list_blocks block unblock);
+use Lazysite::BadUrl              qw(block unblock);
+use Lazysite::Manager::BadUrl (); # SM1445: the list read and the pattern add, shared with MCP
 use Lazysite::Auth::Settings      qw(site_grants_manager);
 use Lazysite::Auth::Identity      ();
 use Lazysite::Auth::Acl           qw(load_acls save_acls _acl_norm _to_list _acl_allows);
@@ -2349,7 +2350,15 @@ elsif ( $action eq 'config-set' ) {
         ( defined $req->{key}   ? $req->{key}   : $params{key} ),
         ( defined $req->{value} ? $req->{value} : $params{value} ) );
 }
-elsif ( $action eq 'bad-url-blocks' ) { $result = { ok => 1, blocks => list_blocks($DOCROOT) } }
+elsif ( $action eq 'bad-url-blocks' ) {
+  # SM1445 R2: one reader for both doors (Lazysite::Manager::BadUrl); `ip` asks about one.
+    $result = Lazysite::Manager::BadUrl::action_blocks( $DOCROOT, $params{ip} );
+}
+elsif ( $action eq 'bad-url-pattern-add' ) {
+    # SM1445 R1: one pattern onto bad_url_extra, the Config page's own rule.
+    my $pat = defined $params{pattern} ? $params{pattern} : ( eval { decode_json($body) } || {} )->{pattern};
+    $result = Lazysite::Manager::BadUrl::action_pattern_add( $DOCROOT, $auth_user, $pat );
+}
 elsif ( $action eq 'bad-url-block' ) {
 
     # SM704: block an address by hand. The same store, the same shape and the

@@ -2961,6 +2961,33 @@ sub write_conf_key {
         ( $message // "edit lazysite/lazysite.conf ($key)" ) );
 }
 
+# SM1445: ADD ONE ITEM TO A LIST KEY (`key: a,b`), the read and the write one step under
+# the conf lock, so two adds do not drop each other's item. Returns ( ok, err, added ):
+# added is 0 when the item is already in the list (nothing is written then). Every
+# occurrence of the key takes the new value, so the last-match-wins reader and the
+# first-match writer agree.
+sub conf_list_add {
+    my ( $key, $item, $sep, $message ) = @_;
+    return ( 0, 'a name-shaped key is required', 0 ) unless defined $key && $key =~ /^[A-Za-z_][A-Za-z0-9_-]*$/;
+    return ( 0, 'an item is required', 0 ) unless defined $item && length $item;
+    $sep = ',' unless defined $sep && length $sep;
+    my $added = 0;
+    my ( $ok, $err ) = _write_conf(
+        sub {
+            my ($c) = @_;
+            my @have;
+            while ( $c =~ /^$key\s*:[ \t]*(.*?)[ \t]*$/mg ) { @have = grep { length } map { s/\A\s+|\s+\z//gr } split /\Q$sep\E/, $1 }
+            return undef if grep { $_ eq $item } @have;
+            my $value = join $sep, @have, $item;
+            $added = 1;
+            if   ( $c =~ /^$key\s*:/m ) { $c =~ s/^$key\s*:.*$/$key: $value/mg }
+            else                        { $c =~ s/\n?$/\n/; $c .= "$key: $value\n" }
+            return $c;
+        },
+        ( $message // "edit lazysite/lazysite.conf ($key)" ) );
+    return ( $ok, $err, $added );
+}
+
 # Replace the whole file. The domain verbs rewrite it wholesale (alias_hosts plus
 # a set of alias.<host>.<key> lines), which a per-key setter cannot express.
 sub write_conf_content {

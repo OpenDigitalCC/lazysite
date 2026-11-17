@@ -6766,3 +6766,70 @@ residual risk
 
 verdict
 : accepted, confirmed by the release manager on 16 Nov 2026 (ruling 261). A stable patch; no trigger fires.
+
+### 2026-11-17 - SM1445 (PENDING): an agent adds and reads the bad-URL blocker's patterns and blocks, and a site switches a built-in off
+
+Assessment drafted by the developer agent (n851); awaiting the release manager's confirmation. Three requests from a site owner (R1, R2, R4) held by ruling 246 until after stable and built for 0.17.2; R3 was SM1444.
+
+what changed
+: R1: a token or MCP grant holding `manage_config` adds one pattern to the site's own list of
+  bad-URL probe paths (`bad_url_extra` in `lazysite.conf`) with `bad-url-pattern-add` (control API)
+  or `add_bad_url_pattern` (MCP). The rule is one function, `Lazysite::BadUrl::validate_extra`, now
+  applied by the Config page's save as well: 3 to 120 printable characters, no space, one letter or
+  digit, at most 100 in the list, and nothing that sits inside an address the site serves (a page of
+  the content tree, the front page, the manager and sign-in paths, the engine's assets). The write
+  is the one conf writer under its lock (`Manager::Common::conf_list_add`) and is committed to the
+  content history as the account. R2: `bad-url-blocks` gains `ip` and an MCP twin,
+  `list_bad_url_blocks`: the blocked addresses with when, hit count and last path or who blocked by
+  hand, the site's patterns and the built-ins switched off, or for one address blocked or not and
+  why. Both new doors are instance-wide, so a grant confined to some domains is refused; that now
+  covers the existing `bad-url-blocks` read too. R4: `bad_url_builtin_off` in `lazysite.conf` names
+  built-in probe paths a site serves on purpose; the guard does not count those, the rest of the
+  built-ins and `bad_url_extra` are unchanged, and an upgrade does not rewrite the file's keys.
+  `lazysite check` warns of each built-in switched off and fails an item that names none. No new
+  capability, setting store, dependency or job. One Perl module (`Lazysite::Manager::BadUrl`) holds
+  R1 and R2 for both doors.
+
+threat delta
+: No ADR 0007 trigger fires: the actions are new verbs on the existing control-API and MCP doors
+  under their existing authentication, no new sign-in method, no new dependency, and no restricted
+  data is newly processed (the blocked-address store is read as the manager reads it). Elevation of
+  privilege, by an agent weakening the guard: R4 is NOT reachable by a token or MCP (no tool, and
+  `config-set`'s allowlist does not name the key), so an agent can only add patterns, which move
+  the blocker towards counting more. Denial of service, by an agent adding a pattern that blocks
+  the site's own visitors or everyone: refused by the rule above, which asks the content tree, the
+  manager and sign-in paths and the length and shape of the pattern; the 100-pattern cap bounds the
+  value the guard reads on every request. A pattern an agent could add that a visitor reaches by
+  accident (a path the site does not serve today and serves later) is the owner's to remove on the
+  Config page; the tool cannot remove. Information disclosure, by R2: the blocked addresses are
+  visitors' addresses; the read is the same data the Config page shows an operator, needs
+  `manage_config` and an unconfined grant (a confined grant, which could read them before this
+  change, is now refused), omits the hit counters the page does not show, and unblocks nothing.
+  Spoofing and repudiation: the audit trail names the account, the pattern and the door for every
+  add and every refusal. Tampering: a switched-off built-in lowers the guard by exactly that path,
+  by the site owner's own edit, and `lazysite check` names it on every run.
+
+controls
+: t/tools/695 (the named built-ins, each switched off alone, through the guard, a damaged name
+  counts more and never less), t/tools/696 (`lazysite check` names a switched-off built-in and
+  fails a bad name), t/tools/697 (the rule's refusals and the one-line, de-duplicated write),
+  t/tools/698 (a real install, the site's choice, an upgrade, the choice kept and honoured),
+  t/integration/733 (both doors add, the same refusals, a content-only grant refused, the audit
+  rows, the pattern live, the Config page refuses the same pattern), t/integration/734 (both doors
+  read, one address and why, read only, no hit counters, a confined grant refused, an unreadable
+  store is a fault), t/integration/114 and t/lint/23 (the declarations). Each new test fails on the
+  commit before the change (c0e66a8cc).
+
+residual risk
+: A pattern an agent adds is live at once for every visitor; the audit trail and the content
+  history say who and when, and the owner removes it on the Config page. The rule cannot know a
+  path the site will serve tomorrow, only the ones it serves. A site that switches a built-in off
+  is weaker by that path, on purpose, and `lazysite check` says so. An item of `bad_url_builtin_off`
+  edited by hand to a name that is no built-in switches nothing off (the blocker still counts) and
+  is a failure in `lazysite check` and a WARN in the event log once per process. A saved
+  `bad_url_extra` that the new rule would refuse is not changed; saving the Config page names it.
+
+verdict
+: proposed: accepted, no trigger fired; awaiting the release manager's confirmation. Recorded
+  because agents gain a way to change a setting that blocks visitors and a read of visitors'
+  addresses, both under the existing `manage_config`, and a site gains a way to lower one guard.

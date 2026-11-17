@@ -27,7 +27,7 @@ if ( grep { $_ eq '--describe' } @ARGV ) {
                 . 'unblock, are on this page.',
             version     => '1.0',
             config_file => 'lazysite/lazysite.conf',
-            config_keys => [qw(bad_url_block bad_url_threshold bad_url_window bad_url_extra bad_url_exempt)],
+            config_keys => [qw(bad_url_block bad_url_threshold bad_url_window bad_url_extra bad_url_builtin_off bad_url_exempt)],
             config_schema => [
                 {
                     key     => 'bad_url_block',
@@ -60,8 +60,24 @@ if ( grep { $_ eq '--describe' } @ARGV ) {
                     label   => 'Extra probe paths',
                     type    => 'text',
                     default => '',
+                    validate => 'Lazysite::BadUrl::validate_extra',
                     note    => 'Comma-separated substrings to treat as probes on top of '
-                        . 'the built-ins.',
+                        . 'the built-ins. A pattern that would block one of the site\'s own '
+                        . 'pages, or nearly every address, is refused. An agent holding '
+                        . 'the Config capability can add to this list too.',
+                },
+                # SM1445 R4: a built-in the site really serves, switched off by name.
+                {
+                    key      => 'bad_url_builtin_off',
+                    label    => 'Built-in probe paths switched off',
+                    type     => 'text',
+                    default  => '',
+                    validate => 'Lazysite::BadUrl::validate_builtin_off',
+                    note => 'Comma-separated names of built-in probe paths this site serves on '
+                        . 'purpose, for example console/ or vendor/ (a wrong name is refused and '
+                        . 'lists the names). A path switched off is never counted; to keep part of it '
+                        . 'counted, switch it off and add a narrower pattern above. The site check '
+                        . 'names every built-in switched off.',
                 },
                 # SM1321 (rulings 48, 83, 84): address profiles never counted or refused.
                 {

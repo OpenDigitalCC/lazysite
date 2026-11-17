@@ -68,7 +68,8 @@ tone: medium
 `backup-list` | cookie only |  
 `backup-restore` | cookie only | name (query), replace (query)
 `bad-url-block` | manage_config | ip (query)
-`bad-url-blocks` | manage_config |  
+`bad-url-blocks` | manage_config | ip (query)
+`bad-url-pattern-add` | manage_config | pattern (query_or_body)
 `bad-url-unblock` | manage_config | ip (query)
 `brief-append` | manage_briefs | path (query), entry (body)
 `brief-delete` | purge | path (query)
