@@ -54,7 +54,7 @@ sub describe {
         config_schema => [
             { key => 'payments_provider', label => 'Payment provider', type => 'text', default => 'stripe',
                 validate => 'Lazysite::Payments::Config::validate_provider',
-                note => 'The one provider in use. stripe is the only one built.' },
+                note     => 'The one provider in use. stripe is the only one built.' },
             { key => 'payments_mode', label => 'Test or live', type => 'text', default => 'test',
                 validate => 'Lazysite::Payments::Config::validate_mode',
                 note => 'test or live. Switching it changes which pair of secrets is read, and nothing else; '
@@ -69,29 +69,29 @@ sub describe {
                     . 'A notice outside it is refused.' },
             { key => 'payments_rate_per_visitor_hour', label => 'Cap: payment starts per visitor per hour', type => 'text',
                 default => '10', validate => 'Lazysite::Payments::Config::validate_rate',
-                note => 'A whole number from 1 to 100000.' },
+                note    => 'A whole number from 1 to 100000.' },
             { key => 'payments_rate_per_hour', label => 'Cap: payment starts per site per hour', type => 'text',
                 default => '200', validate => 'Lazysite::Payments::Config::validate_rate',
-                note => 'A whole number from 1 to 100000.' },
+                note    => 'A whole number from 1 to 100000.' },
             { key => 'payments_keep_days', label => 'Keep attempt records (days)', type => 'text', default => '400',
                 validate => 'Lazysite::Payments::Config::validate_keep',
-                note => 'How long a payment attempt\'s record is kept (7 to 3650).' },
+                note     => 'How long a payment attempt\'s record is kept (7 to 3650).' },
             { key => 'payments_order_reference', label => 'The fixed order: reference', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_reference',
                 note => 'Until orders come from Odoo, a payment can be started for this one order only: its '
                     . 'reference, amount and currency are set here and never taken from a request. Set all three or none.' },
             { key => 'payments_order_amount', label => 'The fixed order: amount (minor units)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_amount',
-                note => 'Whole minor units: 1999 is 19.99.' },
+                note     => 'Whole minor units: 1999 is 19.99.' },
             { key => 'payments_order_currency', label => 'The fixed order: currency', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_currency',
-                note => 'A three-letter ISO 4217 code, such as EUR.' },
+                note     => 'A three-letter ISO 4217 code, such as EUR.' },
         ],
 
         owns => {
-            config_keys => [qw(payments_provider payments_mode payments_return_page payments_signature_tolerance
-                payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days
-                payments_order_reference payments_order_amount payments_order_currency)],
+            config_keys => [ qw(payments_provider payments_mode payments_return_page payments_signature_tolerance
+                    payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days
+                    payments_order_reference payments_order_amount payments_order_currency) ],
 
             # NO `storage`, deliberately, as the Odoo extension: lazysite/payments/
             # holds secrets and money records that a site package must not carry
@@ -137,14 +137,14 @@ sub hooks {
             { name => 'payments-secret-set', handler => 'Lazysite::Payments::Actions::secret_set',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
                 params => [
-                    { name => 'mode',   in => 'body', required => 1, note => 'test or live' },
-                    { name => 'kind',   in => 'body', required => 1, note => 'secret (the API key) or webhook (the signing secret)' },
+                    { name => 'mode', in => 'body', required => 1, note => 'test or live' },
+                    { name => 'kind', in => 'body', required => 1, note => 'secret (the API key) or webhook (the signing secret)' },
                     { name => 'secret', in => 'body', required => 1 },
                 ] },
             { name => 'payments-secret-clear', handler => 'Lazysite::Payments::Actions::secret_clear',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
                 destructive => 1,
-                params => [
+                params      => [
                     { name => 'mode', in => 'body', required => 1, note => 'test or live' },
                     { name => 'kind', in => 'body', required => 1, note => 'secret or webhook' },
                 ] },
@@ -191,7 +191,7 @@ sub status {
     $out{has_secret} = $s->{has_secret};
     $out{config}     = $s->{config};
     my $problem = $s->{config}{problem};
-    my $set = 0;
+    my $set     = 0;
     $set += grep { $_ } map { values %$_ } values %{ $s->{has_secret} || {} };
     $out{message} = 'Payments: '
         . ( $problem ? "the configuration is faulty - $problem" : "mode $s->{mode}, provider $s->{provider}, $set of 4 secrets set" );
