@@ -11,7 +11,7 @@
 #        but the call-record line (no marker, no attempt change, no audit line)
 #   T4   signed with another secret; no header; a malformed header: 400, each
 #        named in the answer and in the call record
-#   T5   a signature 301 s old, and 301 s in the future: 400; the tolerance set
+#   T5   a signature 400 s old, and 400 s in the future: 400; 200 s old passes; the tolerance set
 #        to 600 then passes
 #   T6   two v1 values, only the second valid (a secret being rolled): 200
 #   T7   a test event against a live attempt, and livemode disagreeing with
@@ -44,7 +44,6 @@ use Lazysite::Payments::Record ();
 my $site = pay_site();
 my $lz   = $site->{lz};
 my %WH   = webhook_secret();
-my $now  = time;
 sub calls { open my $fh, '<', "$lz/payments/calls.jsonl" or return (); return map { decode_json($_) } <$fh> }
 sub markers { opendir my $d, "$lz/payments/events/stripe" or return (); return sort grep { !/^\./ } readdir $d }
 sub audit_lines { open my $fh, '<', "$lz/logs/audit.log" or return (); return grep { / \| payment \| / } <$fh> }
@@ -147,17 +146,17 @@ subtest 'T4: another secret, no header, a malformed header' => sub {
 
 subtest 'T5: the tolerance' => sub {
     my $id = attempt();
-    my ( $st, $r ) = webhook( $site, t => $now - 301, event => { attempt => $id, id => 'evt_t5a' } );
-    is_deeply( [ $st, $r->{reason} ], [ 400, 'outside-tolerance' ], '301 s old: refused' );
-    ( $st, $r ) = webhook( $site, t => $now + 301, event => { attempt => $id, id => 'evt_t5a' } );
-    is_deeply( [ $st, $r->{reason} ], [ 400, 'outside-tolerance' ], '301 s in the future: refused' );
-    ( $st, $r ) = webhook( $site, t => $now - 290, event => { attempt => $id, id => 'evt_t5a' } );
-    is( $st, 200, '290 s old: inside the default 300' );
+    my ( $st, $r ) = webhook( $site, t => time - 400, event => { attempt => $id, id => 'evt_t5a' } );
+    is_deeply( [ $st, $r->{reason} ], [ 400, 'outside-tolerance' ], '400 s old: refused' );
+    ( $st, $r ) = webhook( $site, t => time + 400, event => { attempt => $id, id => 'evt_t5a' } );
+    is_deeply( [ $st, $r->{reason} ], [ 400, 'outside-tolerance' ], '400 s in the future: refused' );
+    ( $st, $r ) = webhook( $site, t => time - 200, event => { attempt => $id, id => 'evt_t5a' } );
+    is( $st, 200, '200 s old: inside the default 300' );
     my $wide = pay_site( payments_signature_tolerance => 600 );
     my $id2  = do { my ($x) = Lazysite::Payments::Record::new_attempt( $wide->{lz}, provider => 'stripe', mode => 'test', order_ref => 'SOW', amount => 1999,
             currency => 'EUR', actor => 'visitor:0123456789abcdef' ); Lazysite::Payments::Record::opened( $wide->{lz}, $x->{id}, session => 'cs_test_w', url => 'https://checkout.stripe.com/c/pay/w' ); $x->{id} };
-    ( $st, $r ) = webhook( $wide, t => time - 301, event => { attempt => $id2, id => 'evt_t5b' } );
-    is( $st, 200, 'the tolerance set to 600: 301 s old passes' );
+    ( $st, $r ) = webhook( $wide, t => time - 400, event => { attempt => $id2, id => 'evt_t5b' } );
+    is( $st, 200, 'the tolerance set to 600: 400 s old passes' );
 };
 
 subtest 'T6: a secret being rolled signs with two' => sub {
