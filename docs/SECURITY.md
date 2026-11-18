@@ -6769,7 +6769,7 @@ verdict
 
 ### 2026-11-17 - SM1459 (PENDING): a refused provider sign-in names its cause, and the rest of 0.17.3
 
-Assessment drafted by the developer agent for 0.17.2's cut; confirmed by the release manager on 17 Nov 2026 (ruling 279). 0.17.2 is an **edge** cut from main after the 0.17.1 stable, not security-critical. The walk read the CHANGELOG's `## Unreleased` section and `git diff v0.17.1 main`. SM1459 is the one change in the auth area and has the weight of this entry; the rest is named under it. Each change was checked against the code it names, and none of ADR 0007's four triggers (new interface, sign-in method, dependency, processing of restricted data) fires.
+Assessment drafted by the developer agent for 0.17.3's cut; confirmed by the release manager on 17 Nov 2026 (ruling 279). 0.17.3 is an **edge** cut from main after the 0.17.2 stable patch, not security-critical. The walk read the CHANGELOG's `## Unreleased` section and `git diff v0.17.1 main`. SM1459 is the one change in the auth area and has the weight of this entry; the rest is named under it. Each change was checked against the code it names, and none of ADR 0007's four triggers (new interface, sign-in method, dependency, processing of restricted data) fires.
 
 what changed
 : SM1459. `Lazysite::Auth::Session::mint_provider_session` refuses for four reasons: the
@@ -6826,7 +6826,7 @@ residual risk
   the certified cut (ADR 0010).
 
 verdict
-: accepted, confirmed by the release manager on 17 Nov 2026 (ruling 279). No trigger fires. 0.17.2 is an edge
+: accepted, confirmed by the release manager on 17 Nov 2026 (ruling 279). No trigger fires. 0.17.3 is an edge
   cut and is not security-critical: no change in it fixes a known vulnerability.
 
 ### 2026-11-17 - SM1473 (PENDING): a WebDAV PUT reads only the files its checks judge
@@ -6869,7 +6869,7 @@ verdict
 
 ### 2026-11-17 - SM1445 (PENDING): an agent adds and reads the bad-URL blocker's patterns and blocks, and a site switches a built-in off
 
-Assessment drafted by the developer agent (n851); confirmed by the release manager on 17 Nov 2026 (ruling 279). Three requests from a site owner (R1, R2, R4) held by ruling 246 until after stable and built for 0.17.2; R3 was SM1444.
+Assessment drafted by the developer agent (n851); confirmed by the release manager on 17 Nov 2026 (ruling 279). Three requests from a site owner (R1, R2, R4) held by ruling 246 until after stable and built for 0.17.3; R3 was SM1444.
 
 what changed
 : R1: a token or MCP grant holding `manage_config` adds one pattern to the site's own list of
@@ -6937,7 +6937,7 @@ verdict
 
 ### 2026-11-17 - SM761, SM762 (PENDING): a form can mail its submitter only after the address is confirmed, and its mail is worded from templates
 
-Assessment drafted by the developer agent (n854); confirmed by the release manager on 17 Nov 2026 (ruling 279). A feature for 0.17.2, in the area where a visitor makes the site send mail to an address they typed.
+Assessment drafted by the developer agent (n854); confirmed by the release manager on 17 Nov 2026 (ruling 279). A feature for 0.17.3, in the area where a visitor makes the site send mail to an address they typed.
 
 what changed
 : (1) SM761. A form's conf may name `verify_field`. The submission is then HELD in
@@ -7009,7 +7009,7 @@ verdict
 
 ### 2026-11-17 - SM688 (PENDING): a nav item is offered to named viewers, and navs have names
 
-Assessment drafted by the developer agent (n855); confirmed by the release manager on 17 Nov 2026 (ruling 277). A feature for 0.17.2, in the access-adjacent area: what a visitor is shown depends on who they are.
+Assessment drafted by the developer agent (n855); confirmed by the release manager on 17 Nov 2026 (ruling 277). A feature for 0.17.3, in the access-adjacent area: what a visitor is shown depends on who they are.
 
 what changed
 : A nav line may end `| who: @group, user`: the item is offered only to those users and groups,
@@ -7064,7 +7064,7 @@ verdict
 
 ### 2026-11-17 - SM414 (PENDING): a search is answered on the server, from a query anyone can send
 
-Assessment drafted by the developer agent, confirmed by the release manager on 17 Nov 2026 (ruling 279). A feature for 0.17.2.
+Assessment drafted by the developer agent, confirmed by the release manager on 17 Nov 2026 (ruling 279). A feature for 0.17.3.
 
 what changed
 : `/search-results?q=...` used to be a shell and a script that filtered the whole search index in the
@@ -7108,7 +7108,7 @@ verdict
 
 ### 2026-11-17 - SM1361 (PENDING): a site is packed whole to move it, and made from a brief
 
-Assessment drafted by the developer agent (n858); confirmed by the release manager on 17 Nov 2026 (ruling 276). A feature for 0.17.2.
+Assessment drafted by the developer agent (n858); confirmed by the release manager on 17 Nov 2026 (ruling 276). A feature for 0.17.3.
 
 what changed
 : `lazysite-sites export` writes the site's three trees (the docroot, the engine tree with its

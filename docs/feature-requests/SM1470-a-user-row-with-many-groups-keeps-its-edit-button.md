@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "the release manager, with a screenshot of the Users page"
 area: manager
-status-note: "BUILT, not yet released (n861). Target 0.17.2. Manager stylesheets only (all three styles); no engine change. t/tools/745 holds the rule."
+status-note: "BUILT, not yet released (n861). Target 0.17.3. Manager stylesheets only (all three styles); no engine change. t/tools/745 holds the rule."
 ---
 
 # What happened

@@ -93,9 +93,7 @@ Run the `usermod` first: `repair` and `lazysite-fix-perms --apply` leave the gro
 web user is not a member, so the web server never loses a store it is writing. The check reads the
 web server's user from `LAZYSITE_WEB_USER` (default `www-data`).
 
-## Unreleased (0.17.2): the bad-URL blocker's lists are the site's
-
-Nothing to do. Three things to know. The Config page's save of the bad-URL blocker's `bad_url_extra`
+**The bad-URL blocker's lists are the site's.** Nothing to do. Three things to know. The Config page's save of the bad-URL blocker's `bad_url_extra`
 now refuses a pattern that is shorter than 3 characters, holds a space, or sits inside an address
 the site serves (a page, the manager, the sign-in page); a list already saved is not changed, but
 saving the page again names the pattern that does, and it is removed or narrowed there. A grant

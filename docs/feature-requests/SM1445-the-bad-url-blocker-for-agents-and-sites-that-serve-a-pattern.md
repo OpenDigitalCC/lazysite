@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-12
 raised-by: "a site owner's requests R1, R2 and R4, ruling 246"
 area: security
-status-note: "SHIPPED (0.17.2, PENDING) on n851. R1: add_bad_url_pattern and bad-url-pattern-add add one pattern to bad_url_extra; R2: list_bad_url_blocks and bad-url-blocks (with ip) read the blocks, one address and why; R4: bad_url_builtin_off switches a built-in off by name. All under manage_config, instance-wide. R3 was SM1444 (0.17.0). Register entry drafted, awaiting the release manager."
+status-note: "SHIPPED (0.17.3, PENDING) on n851. R1: add_bad_url_pattern and bad-url-pattern-add add one pattern to bad_url_extra; R2: list_bad_url_blocks and bad-url-blocks (with ip) read the blocks, one address and why; R4: bad_url_builtin_off switches a built-in off by name. All under manage_config, instance-wide. R3 was SM1444 (0.17.0). Register entry drafted, awaiting the release manager."
 ---
 
 # What was asked

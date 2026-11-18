@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: platform
-status-note: "PARTIAL: the shared engine and container (0.16.9); on n858 for 0.17.2: create from a brief, export/import/move to a domain with a 301, and a scale run on an HPS lab VM (160 sites measured, 2500 extrapolated: 43 MB and 5 processes a site). Paging and the shared layout catalogue remain."
+status-note: "PARTIAL: the shared engine and container (0.16.9); on n858 for 0.17.3: create from a brief, export/import/move to a domain with a 301, and a scale run on an HPS lab VM (160 sites measured, 2500 extrapolated: 43 MB and 5 processes a site). Paging and the shared layout catalogue remain."
 ---
 
 # Proposed
@@ -67,7 +67,7 @@ Tests
 Not built yet
 : Paging, and the shared layout catalogue (see n858 below).
 
-# Built on n858 for 0.17.2
+# Built on n858 for 0.17.3
 
 Create from a brief
 : `lazysite-sites create NAME DOMAIN BRIEF` adds the site and runs `tools/lazysite-site-create.pl`

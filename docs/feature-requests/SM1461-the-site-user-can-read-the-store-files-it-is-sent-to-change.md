@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "the 0.17.0 field walk (T2.2)"
 area: auth
-status-note: "BUILT ON n864: option D (ruling 272), a site's stores belong to its own group; the check names a wrong group, a web user outside it and a file the site user cannot read, and fix-perms hands the stores over. A, B and C not built. Target 0.17.2."
+status-note: "BUILT ON n864: option D (ruling 272), a site's stores belong to its own group; the check names a wrong group, a web user outside it and a file the site user cannot read, and fix-perms hands the stores over. A, B and C not built. Target 0.17.3."
 ---
 
 # What the walk found
