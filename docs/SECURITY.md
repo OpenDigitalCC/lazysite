@@ -7009,7 +7009,7 @@ verdict
 
 ### 2026-11-17 - SM688 (PENDING): a nav item is offered to named viewers, and navs have names
 
-Assessment drafted by the developer agent (n855); awaiting the release manager's confirmation. A feature for 0.17.2, in the access-adjacent area: what a visitor is shown depends on who they are.
+Assessment drafted by the developer agent (n855); confirmed by the release manager on 17 Nov 2026 (ruling 277). A feature for 0.17.2, in the access-adjacent area: what a visitor is shown depends on who they are.
 
 what changed
 : A nav line may end `| who: @group, user`: the item is offered only to those users and groups,
@@ -7060,7 +7060,7 @@ residual risk
   the nav save already does.
 
 verdict
-: accepted, awaiting the release manager's confirmation. No trigger fires.
+: accepted, confirmed by the release manager on 17 Nov 2026 (ruling 277). No trigger fires.
 
 ### 2026-11-17 - SM414 (PENDING): a search is answered on the server, from a query anyone can send
 
