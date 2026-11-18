@@ -1,0 +1,164 @@
+package Lazysite::Payments::Config;
+
+# SM1158 S1: THE PAYMENTS EXTENSION'S CONFIGURATION, read once, whole, or refused.
+#
+# lazysite/payments.conf holds `key: value` lines (the extension's
+# `config_file`, written by the Extensions page's save). Only the keys the
+# slices S1-S4 read are declared; each later slice adds its own.
+#
+# A VALUE THE FILE HOLDS THAT IS NOT ONE OF THE KEY'S VALUES IS A FAULT, NOT A
+# DEFAULT (ruling 206): load() refuses by naming the key, and the endpoint, the
+# actions and `lazysite check` say so. A guess at what the operator meant would
+# be a guess about where money goes. The save-time validators (validate_*, named
+# by the descriptor's fields) say the same words to the operator on the form.
+#
+#   payments_provider             the one provider in use                 stripe
+#   payments_mode                 test | live                             test
+#   payments_return_page          the site page the visitor comes back to /payment
+#   payments_signature_tolerance  seconds either way, 60 to 600           300
+#   payments_rate_per_visitor_hour  payment starts per visitor per hour   10
+#   payments_rate_per_hour        payment starts per site per hour        200
+#   payments_keep_days            how long attempt records are kept       400
+#
+# THE FIXED ORDER (S4, "a fixed order for now"; S5 replaces it with the
+# order Odoo answers for): the one thing a start may pay for is configured, and
+# a request never names an amount or a currency (T11):
+#
+#   payments_order_reference      the one reference a start accepts       (none)
+#   payments_order_amount         its amount, whole minor units           (none)
+#   payments_order_currency       its ISO 4217 code                       (none)
+use strict;
+use warnings;
+use Lazysite::Util qw(cannot_read);
+
+our %DEFAULT = (
+    payments_provider               => 'stripe',
+    payments_mode                   => 'test',
+    payments_return_page            => '/payment',
+    payments_signature_tolerance    => 300,
+    payments_rate_per_visitor_hour  => 10,
+    payments_rate_per_hour          => 200,
+    payments_keep_days              => 400,
+);
+
+our @KEYS = ( sort( keys %DEFAULT ), qw(payments_order_reference payments_order_amount payments_order_currency) );
+
+sub conf_file { my ($lz) = @_; return "$lz/payments.conf" }
+
+# ( $hashref, '' ) or ( undef, why ). The hashref holds every key, defaults
+# applied, the order keys undef when not set.
+sub load {
+    my ($lz)  = @_;
+    my $path  = conf_file($lz);
+    my %kv;
+    if ( open my $fh, '<:utf8', $path ) {
+        while ( my $l = <$fh> ) {
+            chomp $l;
+            $l =~ s/^\s+|\s+$//g;
+            next if $l =~ /^#/ || !length $l;
+            my ( $k, $v ) = split /\s*:\s*/, $l, 2;
+            $kv{$k} = $v // '' if defined $k && length $k;
+        }
+        close $fh;
+    }
+    elsif ( !$!{ENOENT} ) {
+        cannot_read( 'the payments extension config', $path );
+        return ( undef, 'the payments config exists and cannot be read by this process; see the event log' );
+    }
+    my %c;
+    for my $k (@KEYS) {
+        my $v = $kv{$k};
+        if ( !defined $v || !length $v ) {
+            $c{$k} = $DEFAULT{$k};
+            next;
+        }
+        my $why = _check( $k, $v );
+        return ( undef, "$k: $why" ) if length $why;
+        $c{$k} = $v;
+    }
+    # the three order keys stand or fall together
+    my $set = grep { defined $c{$_} } qw(payments_order_reference payments_order_amount payments_order_currency);
+    return ( undef, 'payments_order_reference, payments_order_amount and payments_order_currency are set together or not at all' )
+        if $set && $set != 3;
+    return ( \%c, '' );
+}
+
+# '' when the value is one the key may hold, else the sentence saying why not.
+sub _check {
+    my ( $k, $v ) = @_;
+    return _in( $v, qw(test live) )                      if $k eq 'payments_mode';
+    return _provider($v)                                 if $k eq 'payments_provider';
+    return _return_page($v)                              if $k eq 'payments_return_page';
+    return _int( $v, 60, 600 )                           if $k eq 'payments_signature_tolerance';
+    return _int( $v, 1, 100000 )                         if $k =~ /\Apayments_rate_per_(?:visitor_)?hour\z/;
+    return _int( $v, 7, 3650 )                           if $k eq 'payments_keep_days';
+    return _reference($v)                                if $k eq 'payments_order_reference';
+    return _int( $v, 1, 99999999 )                       if $k eq 'payments_order_amount';
+    return _currency($v)                                 if $k eq 'payments_order_currency';
+    return "is not a key of this extension";
+}
+
+sub _in {
+    my ( $v, @ok ) = @_;
+    return ( grep { $_ eq $v } @ok ) ? '' : 'must be one of ' . join( ', ', @ok );
+}
+
+sub _int {
+    my ( $v, $lo, $hi ) = @_;
+    return "must be a whole number from $lo to $hi" unless $v =~ /\A[0-9]{1,9}\z/ && $v >= $lo && $v <= $hi;
+    return '';
+}
+
+sub _provider {
+    my ($v) = @_;
+    require Lazysite::Payments::Provider;
+    my ( $class, $why ) = Lazysite::Payments::Provider::class_for($v);
+    return defined $class ? '' : $why;
+}
+
+# The page the visitor comes back to: a path on this site, never a URL.
+sub _return_page {
+    my ($v) = @_;
+    return 'must be a path on this site, such as /payment'
+        unless $v =~ m{\A/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?\z} && $v !~ m{/\.\.?(?:/|\z)};
+    return '';
+}
+
+sub _reference {
+    my ($v) = @_;
+    return 'must be 1 to 64 letters, digits, - _ . or /' unless $v =~ m{\A[A-Za-z0-9][A-Za-z0-9._/-]{0,63}\z};
+    return '';
+}
+
+sub _currency {
+    my ($v) = @_;
+    return 'must be a three-letter ISO 4217 code, such as EUR' unless $v =~ /\A[A-Za-z]{3}\z/;
+    return '';
+}
+
+# LIVE OVER PLAIN HTTP IS REFUSED (developer decision, 2026-11-17). The engine has
+# no request-scheme helper of its own: every place that must know a request is
+# secure (a Secure cookie, the DAV refusal) reads $ENV{HTTPS}, which the web
+# server sets for a TLS request and which a TLS-terminating proxy must set for the
+# engine to see it. This is that same test, taken as a parameter so a caller and a
+# test say which request it is. '' when the mode may run, else the sentence.
+sub scheme_refusal {
+    my ( $cfg, $https ) = @_;
+    return '' unless ref $cfg eq 'HASH' && ( $cfg->{payments_mode} // '' ) eq 'live';
+    return '' if $https;
+    return 'payments_mode is live and this request is not over https; a TLS front end must set HTTPS for the engine to know it is secured';
+}
+
+# The save-time validators the descriptor's fields name (the Extensions page
+# calls each as validate_x( $value, $lazysite_dir ) and refuses on a sentence).
+sub validate_mode      { return _check( 'payments_mode',                  $_[0] ) }
+sub validate_provider  { return _check( 'payments_provider',              $_[0] ) }
+sub validate_return    { return _check( 'payments_return_page',           $_[0] ) }
+sub validate_tolerance { return _check( 'payments_signature_tolerance',   $_[0] ) }
+sub validate_rate      { return _check( 'payments_rate_per_hour',         $_[0] ) }
+sub validate_keep      { return _check( 'payments_keep_days',             $_[0] ) }
+sub validate_reference { return _check( 'payments_order_reference',       $_[0] ) }
+sub validate_amount    { return _check( 'payments_order_amount',          $_[0] ) }
+sub validate_currency  { return _check( 'payments_order_currency',        $_[0] ) }
+
+1;

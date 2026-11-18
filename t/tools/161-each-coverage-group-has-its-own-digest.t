@@ -40,7 +40,7 @@ sub groups {
 }
 
 my @list = split /\n/, groups('--list');
-is( scalar @list, 9, 'nine groups' );
+is( scalar @list, 10, 'ten groups' );
 like( $list[0], qr/^processor\tlazysite-processor\.pl\tlazysite-processor\//, 'a group is a name and its prefixes' );
 
 is( groups( '--files', 'processor' ), 'lazysite-processor.pl', 'the processor group gates its CGI' );

@@ -168,6 +168,13 @@ for my $a ( sort keys %PAIR ) {
 
 # --- 3. one-sided actions, each with a recorded reason -----------------------
 my %API_ONLY = (
+    # SM1158 S1: the payments extension's three actions are the operator's. Setting or
+    # clearing a provider's secret is a credential write (as odoo-secret-set, which has a
+    # twin only because an agent's own Odoo account needs one); the status only says which
+    # secrets are set. No agent has asked, and the filing rules no MCP twin.
+    'payments-status'       => 'SM1158: no twin - the payments configuration is the operator\'s; nothing has asked',
+    'payments-secret-set'   => 'SM1158: no twin - setting a payment provider\'s credential is an operator act, never an agent\'s',
+    'payments-secret-clear' => 'SM1158: as payments-secret-set',
     # n571: removing a staged import is the stager's or the operator's. Staging
     # has an MCP twin since n573 (stage_accounts); removing is undecided for MCP -
     # the brief built the staging twin only.

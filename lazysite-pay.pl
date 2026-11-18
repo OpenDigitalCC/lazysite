@@ -1,0 +1,422 @@
+#!/usr/bin/perl
+
+# SM1158 S4: THE PAYMENTS ENDPOINT - a visitor starts a card payment, the
+# provider's signed notice says what was paid, and the return page asks what
+# became of it.
+#
+# ITS OWN ENDPOINT, as the Odoo one is, so the webhook's unauthenticated door is
+# not a branch of an endpoint with a session-authenticated one.
+#
+#   GET  ?csrf=1             the visitor token (minting the visitor cookie if there
+#                            is none) and, for a signed-in account, the session one
+#   POST ?start=1            start a payment. A JSON body {order, visitor_token}
+#                            is answered {ok, url}; a form post (order,
+#                            visitor_token fields) is answered 303 to the URL.
+#                            THE AMOUNT AND THE CURRENCY ARE NEVER IN THE REQUEST:
+#                            for now there is a FIXED ORDER, the one reference,
+#                            amount and currency set in payments.conf
+#                            (payments_order_reference / _amount / _currency); a
+#                            request may name that reference or none, and any
+#                            other is `not-found`. S5 replaces it with the order
+#                            Odoo answers for. The visitor goes to the URL the
+#                            provider returned, and only if it is on the host the
+#                            provider module declares.
+#   GET  ?status=<attempt>   what became of an attempt, as a CODE for the return
+#                            page: paid, processing, cancelled, expired, failed,
+#                            refused or unknown. `&cancelled=1` (the cancel link's
+#                            flag) chooses `cancelled` over `processing` for an
+#                            attempt the provider has not yet reported on, and
+#                            never changes the record. The page shows the record,
+#                            never the query: nothing of the request is echoed.
+#   POST ?webhook=<provider> the provider's signed notice. PUBLIC, NO SESSION, NO
+#                            TOKEN: authenticated by its signature alone, read by
+#                            the kit's read_signed_body (the provider module
+#                            does the check; t/lint/351 lets this route go without
+#                            post_guard and nothing else). ADR 0007: a new
+#                            unauthenticated door, docs/SECURITY.md.
+#
+# IT IS OFF UNLESS THE EXTENSION IS ON (contract extension). A configuration the
+# engine cannot read whole, a live mode over plain http, and a secret in the wrong
+# slot are refusals (payments-config, 503), never a guess.
+
+use strict;
+use warnings;
+use JSON::PP    ();
+use Time::HiRes ();
+
+BEGIN {
+    require Cwd;
+    require File::Basename;
+    # SM1078: then the docroot's ../lib, where install.pl puts it whatever
+    # --cgibin was (one rule in every script a cgi-bin runs, t/lint/263).
+    my $bin = File::Basename::dirname( Cwd::abs_path(__FILE__) );
+    my $doc = $ENV{DOCUMENT_ROOT} || $ENV{REDIRECT_DOCUMENT_ROOT} || '';
+    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib", ( length $doc ? "$doc/../lib" : () ) ) {
+        if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
+    }
+    # SM1369 X7: the extension's own modules are in its payload lib, beside the
+    # descriptor in the extensions/ next to that lib, on @INC by the X1 rule.
+    require Lazysite::Extensions;
+    my $root = Lazysite::Extensions::engine_root();
+    Lazysite::Extensions::add_payload_lib( Lazysite::Extensions::extensions_dir($root) . '/payments.pl' )
+        if defined $root;
+}
+
+exit main() if !caller;
+
+# Headers set for this response before the body - the visitor cookie, when one
+# is minted. Reset at the top of every request.
+our @EXTRA;
+
+our $ID = 'payments';    # the extension's id: its visitor cookie and token are its own
+our $WEBHOOK_CAP = 256 * 1024;    # the largest delivery read (413 over it)
+our $START_CAP   = 16 * 1024;     # the largest start request read
+
+sub reply {
+    my ( $status, $data ) = @_;
+    my $body = JSON::PP->new->utf8->canonical->encode($data);
+    binmode STDOUT;
+    print "Status: $status\r\n";
+    print "Content-Type: application/json; charset=utf-8\r\n";
+    # What an answer says depends on who asks and what became of their payment:
+    # never cached by anything.
+    print "Cache-Control: no-store\r\n";
+    print "$_\r\n" for @EXTRA;
+    print 'Content-Length: ' . length($body) . "\r\n\r\n";
+    print $body;
+    return 0;
+}
+
+# 303 to $url, for a form post.
+sub see_other {
+    my ($url) = @_;
+    binmode STDOUT;
+    print "Status: 303 See Other\r\n";
+    print "Location: $url\r\n";
+    print "Cache-Control: no-store\r\n";
+    print "$_\r\n" for @EXTRA;
+    print "Content-Length: 0\r\n\r\n";
+    return 0;
+}
+
+# A refusal's status comes from its kind, by the one map every surface uses. This
+# extension's own kind (payments-config) is its declaration's, read from the
+# site's extension index, so the map is mirrored here before it is asked.
+sub refuse {
+    my ($r) = @_;
+    require Lazysite::Manager::Common;
+    require Lazysite::Extensions::Hooks;
+    require Lazysite::Paths;
+    my $docroot = $ENV{DOCUMENT_ROOT} // '';
+    Lazysite::Extensions::Hooks::mirror( Lazysite::Paths::lazysite_dir($docroot), 'light' ) if length $docroot;
+    return reply( Lazysite::Manager::Common::refusal_status( $r->{kind} ), $r );
+}
+
+sub _query {
+    my %q;
+    for my $pair ( split /&/, ( $ENV{QUERY_STRING} // '' ) ) {
+        my ( $k, $v ) = split /=/, $pair, 2;
+        next unless defined $k && length $k;
+        for ( $k, $v ) {
+            next unless defined;
+            tr/+/ /;
+            s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+        }
+        $q{$k} = $v // '';
+    }
+    return \%q;
+}
+
+sub main {
+    local @EXTRA = ();
+    my $docroot = $ENV{DOCUMENT_ROOT} // '';
+    return reply( '500 Internal Server Error', { ok => 0, kind => 'internal', error => 'no document root' } )
+        unless length $docroot && -d $docroot;
+    my $method = $ENV{REQUEST_METHOD} // 'GET';
+    return reply( '405 Method Not Allowed', { ok => 0, kind => 'invalid', error => 'this endpoint takes GET to read and POST to act' } )
+        unless $method eq 'GET' || $method eq 'POST';
+
+    no warnings 'once';
+    require Lazysite::Manager::Extensions;
+    require Lazysite::Paths;
+    local $Lazysite::Manager::Extensions::DOCROOT = $docroot;
+    return refuse( { ok => 0, kind => 'disabled', error => 'The payments extension is disabled. A sysop can enable it on the Extensions page.' } )
+        unless Lazysite::Manager::Extensions::extension_enabled('extensions/payments.pl');
+
+    require Lazysite::Endpoint;    # the request kit
+    my $lz = Lazysite::Paths::lazysite_dir($docroot);
+    my $q  = _query();
+
+    # The webhook is its own door: no session, no cookie, no token, and nothing of
+    # a visitor is read for it.
+    if ( defined $q->{webhook} ) {
+        return reply( '405 Method Not Allowed', { ok => 0, kind => 'invalid', error => 'a delivery is a POST' } ) unless $method eq 'POST';
+        return _webhook( $docroot, $lz, $q->{webhook} );
+    }
+    return _status( $lz, $q ) if $method eq 'GET' && defined $q->{status};
+
+    # THE IDENTITY, verified here (SM411): the session cookie, else a visitor.
+    require Lazysite::Auth::Session;
+    local $Lazysite::Auth::Session::LAZYSITE_DIR = $lz;
+    my ($session) = Lazysite::Auth::Session::verify_session_cookie();
+    my $user      = ( ref $session eq 'HASH' ) ? ( $session->{user} // '' ) : '';
+    my $visitor = Lazysite::Endpoint::visitor_key( $docroot, $ID, $ENV{HTTP_COOKIE} // '' );
+
+    return _csrf( $docroot, $user, $visitor ) if $method eq 'GET' && ( $q->{csrf} // '' ) eq '1';
+    return _start( $docroot, $lz, $user, $visitor ) if $method eq 'POST' && ( $q->{start} // '' ) eq '1';
+    return reply( '400 Bad Request',
+        { ok => 0, kind => 'invalid', error => 'name a route: ?csrf=1, ?start=1, ?status=<attempt> or ?webhook=<provider>' } );
+}
+
+# ---- ?csrf=1 -----------------------------------------------------------------
+
+sub _csrf {
+    my ( $docroot, $user, $visitor ) = @_;
+    unless ($visitor) {
+        my ( $key, $cookie ) = Lazysite::Endpoint::visitor_mint( $docroot, $ID );
+        return refuse( { ok => 0, kind => 'unavailable', error => 'a visitor key cannot be made on this host' } ) unless $key;
+        $visitor = $key;
+        push @EXTRA, Lazysite::Endpoint::visitor_cookie_header( $ID, $cookie, secure => $ENV{HTTPS} ? 1 : 0 );
+    }
+    return reply( '200 OK',
+        { ok => 1, visitor_token => Lazysite::Endpoint::visitor_token( $docroot, $ID, $visitor ),
+            ( length $user ? ( token => Lazysite::Auth::Session::generate_csrf_token($user) ) : () ) } );
+}
+
+# ---- ?status=<attempt> -------------------------------------------------------
+
+# The state of one attempt as a code. Nothing of the request is echoed: the id is
+# looked up and never printed, and any other parameter is not read.
+sub _status {
+    my ( $lz, $q ) = @_;
+    require Lazysite::Payments::Record;
+    my ( $rec, $st ) = Lazysite::Payments::Record::get( $lz, $q->{status} );
+    return refuse( { ok => 0, kind => 'unavailable', error => 'the record of this payment cannot be read just now' } )
+        if $st eq 'unreadable';
+    return reply( '200 OK', { ok => 1, code => Lazysite::Payments::Record::page_code( $rec, ( $q->{cancelled} // '' ) eq '1' ) } );
+}
+
+# ---- POST ?start=1 -----------------------------------------------------------
+
+# A request body: a JSON object, or a form post's fields. undef when it is neither.
+sub _request {
+    my ($raw) = @_;
+    if ( ( $ENV{CONTENT_TYPE} // '' ) =~ m{\Aapplication/x-www-form-urlencoded\b}i ) {
+        my %f;
+        for my $pair ( split /&/, $raw ) {
+            my ( $k, $v ) = split /=/, $pair, 2;
+            next unless defined $k && length $k;
+            for ( $k, $v ) {
+                next unless defined;
+                tr/+/ /;
+                s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+            }
+            $f{$k} = $v // '';
+        }
+        return \%f;
+    }
+    my $j = eval { JSON::PP->new->decode($raw) };
+    return ref $j eq 'HASH' ? $j : undef;
+}
+
+sub _start {
+    my ( $docroot, $lz, $user, $visitor ) = @_;
+    my $t0 = Time::HiRes::time();
+    my ( $raw, $refused ) = Lazysite::Endpoint::read_body( $ENV{CONTENT_LENGTH}, $START_CAP );
+    return reply(@$refused) if $refused;
+    my $req = _request($raw);
+    return refuse( { ok => 0, kind => 'invalid', error => 'the body is not a JSON object or a form' } ) unless $req;
+    my $g = Lazysite::Endpoint::post_guard( docroot => $docroot, id => 'payments', req => $req, user => $user, visitor => $visitor );
+    return reply(@$g) if $g;
+
+    # Past the token: the extension's own code.
+    require Lazysite::Payments::Config;
+    require Lazysite::Payments::Record;
+    require Lazysite::Payments::Keys;
+    my ( $cfg, $why ) = Lazysite::Payments::Config::load($lz);
+    return refuse( { ok => 0, kind => 'payments-config', error => "the payments configuration is faulty: $why" } ) unless $cfg;
+    my $scheme = Lazysite::Payments::Config::scheme_refusal( $cfg, $ENV{HTTPS} );
+    return refuse( { ok => 0, kind => 'payments-config', error => $scheme } ) if length $scheme;
+    my @fixed = map { $cfg->{$_} } qw(payments_order_reference payments_order_amount payments_order_currency);
+    return refuse( { ok => 0, kind => 'payments-config', error => 'no order is configured to be paid for' } )
+        unless 3 == grep { defined && length } @fixed;
+    my ( $order, $amount, $currency ) = @fixed;
+    require Lazysite::Payments::Provider;
+    my ( $class, $pwhy ) = Lazysite::Payments::Provider::class_for( $cfg->{payments_provider} );
+    return refuse( { ok => 0, kind => 'payments-config', error => "the payments provider is not usable: $pwhy" } ) unless $class;
+    my $mode = $cfg->{payments_mode};
+    my $now  = time;
+    my $ip   = _ip($docroot);
+    my $actor = Lazysite::Endpoint::session_token_ok( $user, $req ) ? "account:$user" : 'visitor:' . Lazysite::Endpoint::visitor_id($visitor);
+    my %line = ( actor => $actor, ip => $ip, provider => $class->id, mode => $mode );
+    my $note = sub { my ( $kind, %o ) = @_; Lazysite::Payments::Record::record_call( $lz, %line, kind => $kind, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
+
+    # The caps: per visitor key (or account) and per site, counted from the
+    # record; a record that cannot be counted refuses (T13).
+    require Lazysite::Egress;
+    my ( $mine,  $all ) = Lazysite::Payments::Record::count_starts( $lz, $actor, $now );
+    my ( $capok, $capwhy ) = Lazysite::Egress::within_caps(
+        what => 'payments start',
+        axes => [
+            { name => 'per-visitor', limit => $cfg->{payments_rate_per_visitor_hour}, used => $mine, window => 'hour', setting => 'payments_rate_per_visitor_hour' },
+            { name => 'site', limit => $cfg->{payments_rate_per_hour}, used => $all, window => 'hour', setting => 'payments_rate_per_hour' },
+        ]
+    );
+    unless ($capok) {
+        require Lazysite::Util;
+        Lazysite::Util::log_event( 'WARN', 'payments', 'a payment start was refused by its cap', why => $capwhy );
+        $note->( 'start', phase => 'caps', outcome => 'rate' );
+        return refuse( { ok => 0, kind => 'rate', error => 'too many payments were started just now; try again later' } );
+    }
+    $note->( 'start', phase => 'caps', outcome => 'accepted' );
+
+    # The order is the configured one and no other. THE AMOUNT IS NEVER READ FROM
+    # THE REQUEST (T11).
+    my $named = $req->{order};
+    if ( defined $named && ( ref $named || ( length $named && $named ne $order ) ) ) {
+        $note->( 'start', phase => 'order', outcome => 'not-found' );
+        return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } );
+    }
+
+    my ( $secret, $kst ) = Lazysite::Payments::Keys::get( $lz, $class, $mode, 'secret' );
+    unless ( defined $secret ) {
+        $note->( 'start', phase => 'key', outcome => $kst );
+        return refuse( { ok => 0, kind => 'payments-config',
+                error => "the $mode secret key is " . ( $kst eq 'wrong-slot' ? 'not one that belongs in its slot' : $kst eq 'unreadable' ? 'present but cannot be read' : 'not set' ) } );
+    }
+    my %call = ( invoke_mode => 'public', mode => $mode, secret => $secret );
+
+    # One open attempt per order and payer: reused when the amount is the same;
+    # when it has changed, the old session is ended at the provider first.
+    my $open = Lazysite::Payments::Record::open_attempt( $lz, order_ref => $order, actor => $actor, mode => $mode, provider => $class->id );
+    if ($open) {
+        if ( $open->{amount} == $amount && uc $open->{currency} eq uc $currency && defined $open->{url} && $class->redirect_ok( $open->{url} ) ) {
+            $note->( 'start', phase => 'reuse', outcome => 'ok', attempt => $open->{id} );
+            return _go( $open->{url} );
+        }
+        my $x = $class->expire_session( %call, session => $open->{session_id} );
+        $note->( 'expire', phase => 'call', outcome => $x->{ok} ? 'ok' : $x->{kind}, attempt => $open->{id} );
+        return refuse( { ok => 0, kind => 'unavailable', reason => $x->{kind}, error => 'the earlier payment could not be ended just now; try again later' } )
+            unless $x->{ok};
+        Lazysite::Payments::Record::expired_by_us( $lz, $open->{id}, ip => $ip, actor => $actor );
+    }
+
+    my ( $att, $awhy ) = Lazysite::Payments::Record::new_attempt( $lz, provider => $class->id, mode => $mode, order_ref => $order,
+        amount => $amount, currency => $currency, actor => $actor, ip => $ip, now => $now );
+    return refuse( { ok => 0, kind => 'unavailable', error => 'the payment cannot be recorded just now; try again later' } ) unless $att;
+
+    require Lazysite::Notify;
+    my $base = Lazysite::Notify::site_base($docroot);
+    unless ( length $base ) {
+        Lazysite::Payments::Record::refused( $lz, $att->{id}, refusal => 'no-site-url', ip => $ip, actor => $actor );
+        $note->( 'create', phase => 'return', outcome => 'no-site-url', attempt => $att->{id} );
+        return refuse( { ok => 0, kind => 'payments-config', error => 'the site\'s address (site_url) is not set, so the visitor cannot be sent back' } );
+    }
+    my $back = $base . $cfg->{payments_return_page} . '?payment=' . $att->{id};
+    my $r = $class->create_session( %call, attempt => $att->{id}, order_ref => $order, amount => $amount, currency => $currency,
+        success_url => $back, cancel_url => "$back&cancelled=1" );
+    unless ( $r->{ok} ) {
+        Lazysite::Payments::Record::refused( $lz, $att->{id}, refusal => $r->{kind}, ip => $ip, actor => $actor );
+        $note->( 'create', phase => 'call', outcome => $r->{kind}, attempt => $att->{id} );
+        return refuse( { ok => 0, kind => 'unavailable', reason => $r->{kind}, error => 'the payment could not be started just now; try again later' } );
+    }
+    my ( $opened, $owhy ) = Lazysite::Payments::Record::opened( $lz, $att->{id}, session => $r->{session}, url => $r->{url}, ip => $ip, actor => $actor );
+    $note->( 'create', phase => 'call', outcome => 'ok', attempt => $att->{id} );
+    return refuse( { ok => 0, kind => 'unavailable', error => 'the payment cannot be recorded just now; try again later' } ) unless $opened;
+    return _go( $r->{url} );
+}
+
+# The visitor is sent to $url: a 303 for a form post, {ok, url} for a script. The
+# URL has already been checked against the provider's declared host.
+sub _go {
+    my ($url) = @_;
+    return see_other($url) if ( $ENV{CONTENT_TYPE} // '' ) =~ m{\Aapplication/x-www-form-urlencoded\b}i;
+    return reply( '200 OK', { ok => 1, url => $url } );
+}
+
+# ---- POST ?webhook=<provider> ------------------------------------------------
+
+# The signature check the kit's read_signed_body asks of the provider module: the
+# header, the raw bytes, the secrets of the modes that have one, the tolerance.
+# undef when it holds - $$mode is then the mode whose secret verified it - else
+# the refusal, with the reason named.
+sub _verify_delivery {
+    my ( $class, $cfg, $secrets, $mode, $reason, $raw ) = @_;
+    my ( $ok, $why, $m ) = $class->verify_webhook( header => $ENV{ $class->signature_env }, body => $raw,
+        secrets => $secrets, tolerance => $cfg->{payments_signature_tolerance} );
+    if ($ok) { $$mode = $m; return undef }
+    $$reason = $why;
+    return [ '400 Bad Request', { ok => 0, kind => 'invalid', reason => $why, error => "the delivery is not verified: $why" } ];
+}
+
+sub _webhook {
+    my ( $docroot, $lz, $named ) = @_;
+    my $t0 = Time::HiRes::time();
+    require Lazysite::Payments::Config;
+    require Lazysite::Payments::Record;
+    require Lazysite::Payments::Provider;
+    require Lazysite::Payments::Keys;
+    my ( $cfg, $why ) = Lazysite::Payments::Config::load($lz);
+    return refuse( { ok => 0, kind => 'payments-config', error => "the payments configuration is faulty: $why" } ) unless $cfg;
+    my $scheme = Lazysite::Payments::Config::scheme_refusal( $cfg, $ENV{HTTPS} );
+    return refuse( { ok => 0, kind => 'payments-config', error => $scheme } ) if length $scheme;
+    my ( $class, $pwhy ) = Lazysite::Payments::Provider::class_for( $cfg->{payments_provider} );
+    return refuse( { ok => 0, kind => 'payments-config', error => "the payments provider is not usable: $pwhy" } ) unless $class;
+    return refuse( { ok => 0, kind => 'not-found', error => 'this site takes no deliveries from that provider' } ) unless $named eq $class->id;
+
+    # The webhook signing secret of each mode that has one; a secret in the wrong
+    # slot or one that cannot be read is a fault to fix, never a mode to skip.
+    my %secrets;
+    for my $m ( Lazysite::Payments::Keys::modes() ) {
+        my ( $v, $st ) = Lazysite::Payments::Keys::get( $lz, $class, $m, 'webhook' );
+        if ( $st eq 'ok' ) { $secrets{$m} = $v }
+        elsif ( $st ne 'absent' ) { return refuse( { ok => 0, kind => 'payments-config', error => "the $m webhook secret is " . ( $st eq 'wrong-slot' ? 'not one that belongs in its slot' : 'present but cannot be read' ) } ) }
+    }
+    my %line = ( actor => 'webhook:' . $class->id, ip => _ip($docroot), provider => $class->id );
+    $line{kind} = 'webhook';
+    my $note = sub { my (%o) = @_; Lazysite::Payments::Record::record_call( $lz, %line, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
+    unless (%secrets) {
+        $note->( phase => 'verify', outcome => 'no-secret' );
+        return refuse( { ok => 0, kind => 'payments-config', error => 'no webhook signing secret is set' } );
+    }
+
+    my ( $mode, $reason );
+    my ( $raw, $refused ) = Lazysite::Endpoint::read_signed_body( $ENV{CONTENT_LENGTH}, $WEBHOOK_CAP,
+        sub { _verify_delivery( $class, $cfg, \%secrets, \$mode, \$reason, $_[0] ) } );
+    if ($refused) {
+        # One line naming which check refused; no audit line; nothing else written.
+        $note->( phase => 'verify', outcome => $reason // ( $refused->[1]{kind} // 'refused' ) );
+        return reply(@$refused);
+    }
+    $line{mode} = $mode;
+    Lazysite::Payments::Record::seen_webhook( $lz, $mode );
+
+    my ( $ev, $ewhy ) = $class->parse_event($raw);
+    unless ($ev) {
+        $note->( phase => 'parse', outcome => 'malformed-event' );
+        return reply( '400 Bad Request', { ok => 0, kind => 'invalid', reason => 'malformed-event', error => "the delivery cannot be read: $ewhy" } );
+    }
+    my $res = Lazysite::Payments::Record::apply_event( $lz, provider => $class->id, mode => $mode, ev => $ev, ip => $line{ip} );
+    $line{id}         = $ev->{id};
+    $line{event_type} = $ev->{kind};
+    if ( !$res->{ok} ) {
+        $note->( phase => 'apply', outcome => $res->{reason} );
+        return reply( '400 Bad Request', { ok => 0, kind => 'invalid', reason => $res->{reason}, error => $res->{detail} } )
+            if $res->{reason} eq 'mode-mismatch';
+        return refuse( { ok => 0, kind => 'unavailable', error => 'the delivery cannot be recorded just now; it will be sent again' } );
+    }
+    $note->( phase => 'apply', outcome => $res->{outcome}, ( $res->{attempt} ? ( attempt => $res->{attempt} ) : () ) );
+    Lazysite::Payments::Record::prune_due( $lz, keep_days => $cfg->{payments_keep_days} );
+    return reply( '200 OK', { ok => 1, outcome => $res->{outcome} } );
+}
+
+# SM929: the visitor's address, not the front proxy's.
+sub _ip {
+    my ($docroot) = @_;
+    require Lazysite::Util;
+    require Lazysite::Paths;
+    return Lazysite::Util::request_address(
+        Lazysite::Util::trusted_proxy_spec( Lazysite::Paths::lazysite_dir($docroot) ) ) // '';
+}
+
+1;

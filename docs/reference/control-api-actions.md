@@ -219,6 +219,9 @@ tone: medium
 `page-copy-publish` | publish_copies | path (query), via (query)
 `page-pdf` | manage_content | path (query)
 `pages` | manage_content / manage_nav |  
+`payments-secret-clear` | manage_payments | mode (body), kind (body)
+`payments-secret-set` | manage_payments | mode (body), kind (body), secret (body)
+`payments-status` | manage_payments |  
 `preview` | cookie only | path (query), theme (query)
 `preview-clear` | cookie only |  
 `preview-grant` | manage_themes / manage_layouts |  

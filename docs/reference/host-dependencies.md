@@ -29,6 +29,7 @@ sudo apt-get install \
     libfcgi-perl \
     libfcgi-procmanager-perl \
     libio-socket-ssl-perl \
+    liblwp-protocol-https-perl \
     libnet-dns-perl \
     libnet-ssleay-perl \
     libnet-xmpp-perl \
@@ -56,6 +57,7 @@ libdbi-perl | DBI | data extension: the database interface every adapter is writ
 libfcgi-perl | FCGI | FastCGI accept loop (SM142, optional; lazy-required - plain CGI needs nothing)
 libfcgi-procmanager-perl | FCGI::ProcManager | FastCGI prefork pool (SM142, optional; lazy-required when LAZYSITE_FCGI_WORKERS>0)
 libio-socket-ssl-perl | IO::Socket::SSL | SMTP form delivery over STARTTLS; domain-check TLS/cert probe (SM156, lazy-required)
+liblwp-protocol-https-perl | LWP::Protocol::https | https for the payments extension's call to the provider
 libnet-dns-perl | Net::DNS | XMPP endpoint from the domain's SRV record (SM925 X2; notify-xmpp extension, optional; lazy-required only when enabled)
 libnet-ssleay-perl | Net::SSLeay | domain-check certificate expiry read (SM156; also IO::Socket::SSL's own backend)
 libnet-xmpp-perl | Net::XMPP | XMPP notification delivery (notify-xmpp extension, optional; lazy-required only when enabled)
@@ -63,7 +65,7 @@ libodoo-oom-perl | Odoo::Client, Odoo::Error, Odoo::Ops, Odoo::Ops::Blob, Odoo::
 libtemplate-perl | Template, Template::Filters, Template::Parser | SM071 layout.tt compile validation in the control API (ships with Template); Template Toolkit page rendering (processor core); n785 the page-parse guard's list of Template Toolkit's standard filters (ships with Template)
 libtext-multimarkdown-perl | Text::MultiMarkdown | Markdown to HTML conversion (processor core)
 liburi-perl | URI | URL parsing in SSRF guard and remote-fetch path resolution
-libwww-perl | LWP::UserAgent | remote content fetch for :::include and url: variables, form webhook delivery
+libwww-perl | HTTP::Request, LWP::UserAgent | remote content fetch for :::include and url: variables, form webhook delivery; the payments extension's call to the provider (with LWP::UserAgent)
 libyaml-pp-perl | YAML::PP | data extension: reading table field descriptors
 ```
 

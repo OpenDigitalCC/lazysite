@@ -47,6 +47,9 @@ my @MAP = (
     # daemon services (oomd, the endpoint's warm-fork parent) - and its page endpoint.
     [ 'extensions/odoo/lib/' => qw(t/unit/odoo/ t/unit/daemon/ integration:lazysite-odoo integration:OdooTest) ],
     [ 'lazysite-odoo.pl'      => qw(t/unit/odoo/ integration:lazysite-odoo) ],
+    # SM1158: the payments extension's payload lib.
+    [ 'extensions/payments/lib/' => qw(t/unit/payments/ t/unit/extensions/ integration:lazysite-pay) ],
+    [ 'lazysite-pay.pl' => qw(t/unit/payments/ integration:lazysite-pay) ],
     # SM1351: the OIDC extension's payload lib and its sign-in endpoint.
     [ 'extensions/oidc/lib/'     => qw(t/unit/extensions/) ],
     [ 'lazysite-oidc.pl'         => qw(t/unit/extensions/) ],

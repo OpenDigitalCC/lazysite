@@ -7245,3 +7245,104 @@ verdict
 : accepted, confirmed by the release manager on 17 Nov 2026 (ruling 280). No trigger fires. The one change to what
   reaches Odoo under which identity is the connection user's three metadata reads during a
   person's call.
+
+### 2026-11-17 - SM1158 (S0-S4) (PENDING): a site takes a card payment - a signed webhook door and a payment start, on a new endpoint
+
+Assessment drafted by the developer agent (n870d); awaiting the release manager's confirmation. Ruling 280: the webhook IS an ADR 0007 trigger. The payments extension ships in lazysite-common and is off by default; S5 (the Odoo quotation), S6 (the hand-off) and S7 (the operator page) are not built.
+
+what changed
+: A new extension, `payments` (a contract extension: off until a sysop enables it), and its page
+  endpoint `/cgi-bin/lazysite-pay.pl` with four routes. `POST ?webhook=stripe` is the provider's
+  signed notice: **a new unauthenticated door with a new request shape** - no session, no visitor
+  token, authenticated by its signature alone. `POST ?start=1` starts a hosted payment (a visitor
+  or a signed-in account, token-guarded) for one fixed order whose reference, amount and currency
+  are in `payments.conf`; the visitor is sent to the provider's hosted page and back, so **no card
+  data reaches the site** (R3). `GET ?status=<attempt>` tells the return page what became of an
+  attempt as a code. `GET ?csrf=1` gives the visitor token. The site makes outbound calls to the
+  provider through `Lazysite::Egress` (create, end and read a hosted payment), and keeps a record:
+  one file per attempt, one marker per provider event, a call record (`calls.jsonl`) and one
+  `payment` audit line per state change. The four secrets (API key and webhook signing secret, test
+  and live) are in the one shared secrets store, set and cleared through three control-API actions
+  gated by the new capability `manage_payments` (operator-only; no MCP twin). `Lazysite::Endpoint`
+  gains `read_signed_body`, the kit's read for a signed body, and t/lint/351 exempts a route that
+  uses it from `post_guard` and nothing else.
+
+threat delta
+: ADR 0007 triggers. **New external interface: fires** (ruling 280) - an unauthenticated endpoint
+  with a new request shape, and outbound calls to a payment provider. New authentication method:
+  does not fire; the signature is not a sign-in and mints no session. New dependency with
+  authentication logic: does not fire; the signature check is `Digest::SHA` (core) and LWP, as the
+  connectors use; no CPAN client. New processing of restricted data: not fired on the design - no
+  card number, expiry or security code ever reaches the site and the record holds no customer name,
+  email or address, only an order reference, an amount, a currency and the provider's own ids; the
+  release manager is asked to confirm that reading. STRIDE. Spoofing: a forged delivery (marks an
+  attempt paid); a replayed one; a delivery signed for the other mode; a visitor acting as another
+  (the start token). Tampering: a body altered after signing; an amount in a start request; a hosted
+  page address on a host of the request's choosing (an open redirect). Repudiation: money taken with
+  nothing recorded. Information disclosure: a secret in an answer, a log line or a record; an
+  attempt's state read by someone it is not for. Denial of service: a flood of unsigned deliveries
+  writing the record; a flood of starts using up the site's cap; a provider that hangs. Elevation:
+  a live key in test mode, and the reverse.
+
+controls
+: **The signature alone** (S2, t/unit/payments/80, 82): the raw body is read whole, capped at 256 KB
+  before a byte is read (413), and handed to the provider module, which checks the header (`t` and
+  `v1`, every `v1` compared in constant time, so a secret being rolled works) against the webhook
+  secret of each mode that has one and within the tolerance (default 300 s, 60 to 600); a missing,
+  malformed, wrong or stale signature is 400, one call-record line naming which, **no audit line and
+  nothing else written** (t/integration/807 T3 to T6). The kit does the read and the endpoint
+  makes no HMAC (t/lint/351), and `read_signed_body` fails closed: a verifier that dies, answers
+  nothing a refusal or is not given is a 500 and the body is not returned (t/unit/payments/88).
+  **The exemption is held to one shape** (t/lint/671 runs lint 351 against planted endpoints): a
+  signed read is exempt from the token and must read no other body in its sub and be given a
+  verifier; a route with neither guard, an unguarded read beside a good signed one, a signed read
+  without a verifier and a read of STDIN of its own all still fail. **Once only**: the event id's
+  marker is an exclusive create, made before the attempt is changed, so a redelivery, even from
+  two processes at once, applies once and answers 200 `duplicate` (t/unit/payments/85, 86;
+  t/integration/807 T2, forked). **The modes**: the event's `livemode` must be the mode of the
+  secret that verified it and the attempt's mode too, else 400 before any marker (T7); a live key
+  never runs in test mode, nor the reverse, at set and again at use (t/unit/payments/78), and live
+  mode over plain http is refused in both routes. **Applied by a table** (85): a late event cannot
+  take `paid` back, money taken is always recorded as paid, and a paid amount or currency that is
+  not the attempt's, and a second paid attempt for one order, are flagged. **The start**
+  (t/integration/808): the token before any of the extension's code (t/lint/351), the amount and
+  currency from the configured order and never the request (T11), an order the configured one does
+  not name is 404 and the provider is not called (T14), caps per visitor or account and per site
+  counted from the call record, an uncountable record refusing (T13, Egress), one open attempt per
+  order and payer (T15), and **the hosted page address must be on the host the provider module
+  declares, https only, before the visitor is sent there** and again before a reused one (T16);
+  the return URLs are built from the pinned `site_url`, never the request's Host. The status route
+  answers a code and prints nothing of the request (T21). No secret, signature or event body is
+  in any answer, record, log line or audit line (the call record takes a fixed list of fields and
+  refuses any other, t/unit/payments/87). Egress: one destination, declared in the provider
+  module, no redirect followed, a timeout and a size cap.
+
+residual risk
+: **Unsigned deliveries write the call record.** A forged or malformed delivery costs one
+  call-record line (and a 256 KB read at most); nothing else is written, but the file is pruned
+  by age only (`payments_keep_days`, 400), so a sustained flood of forged deliveries grows
+  `calls.jsonl`. A rate limit at the web server is the control for a flood; none is built in. The
+  release manager may want one (a size ceiling past which unverified refusals go to the log and not
+  the record). **The start's caps can be used up.** The per-visitor cap is per visitor cookie,
+  which any client mints at will, so a script that discards its cookie is held only by the
+  site's cap (200 an hour by default), and so can use it up and refuse real customers for the
+  hour; the address-based limiter in front of the endpoint is the control. **Until S6 nothing acts
+  on `paid`**; when the hand-off job is built it reads the payment's facts back from the provider
+  and never takes the webhook as evidence (the filing's design), so a forged paid event, which
+  needs the webhook secret, would at most mark an attempt. **The webhook secret and the API key
+  are files** the web user can read, like every secret in the store; the secret in a leaked
+  backup is the operator's to roll. **The call record keeps the visitor's address** for 400 days
+  (shorter by setting) and the actor's hash; the operator's privacy notice should say so. **Live
+  over plain http** is refused only as far as the server tells the engine the request was secured
+  (`HTTPS`); a TLS-terminating proxy must set it. Stripe's particulars (paths, field and event
+  names, the signature scheme and its tolerance, key prefixes) are from knowledge and are to be
+  proved on edge with test keys after S6. A third-party penetration test of the webhook door and
+  the start route should be named in the scope of the engagement ADR 0007 already requires
+  (docs/compliance/OBLIGATIONS.md).
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: the new-external-interface trigger
+  fires (ruling 280) and is contained by the signature-only door with its exemption held to one
+  shape, the once-only marker, the mode checks and the fixed order; the two residuals above (the
+  unsigned write and the cap that can be used up) are the points the release manager is asked to
+  rule on, and whether the new-processing-of-restricted-data trigger is read as not fired.

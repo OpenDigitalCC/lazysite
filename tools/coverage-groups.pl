@@ -45,6 +45,7 @@ our @GROUPS = (
     [ front  => qw(lazysite-dav.pl lazysite-mcp.pl lazysite-front.pl) ],
     [ daemon => qw(lib/Lazysite/Daemon/) ],
     [ odoo => qw(lazysite-odoo.pl extensions/odoo/lib/ lib/Lazysite/Extensions/ extensions/) ],
+    [ payments => qw(lazysite-pay.pl extensions/payments/lib/) ],
     [ lib   => qw(lib/Lazysite/ lib/Lazysite/WarmFork.pm lib/Lazysite/WarmFork/) ],
     [ tools => qw(tools/ tools/lazysite-bundle-apply.pl) ],
 );

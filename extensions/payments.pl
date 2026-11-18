@@ -1,0 +1,210 @@
+#!/usr/bin/perl
+
+# SM1158: the payments extension - a site takes a card payment through a hosted
+# page, and the facts of what was paid are the site's to hand on.
+#
+# BUILT TO THE FILING'S RULINGS R1-R5. A provider seam (one module per provider,
+# Stripe first); the visitor is sent to the provider's hosted page and no card
+# data ever reaches the site (R3); the secrets are the shared store's, one file
+# each (R2); a small direct client over core and already-recommended modules
+# (R4); Odoo stays private and is told by a named OOM operation (R5, S6).
+#
+# SHIPPED WITH THE ENGINE, OFF BY DEFAULT (ruling 280). It is a `contract`
+# extension: born disabled, and it executes only while it is listed. What it
+# declares is the whole of what core knows of it - its capability, its three
+# control-API actions and the refusal kinds they carry.
+#
+# S1 is the configuration, the capability and the four secrets; S3 the record;
+# S4 the page endpoint (lazysite-pay.pl): the start route, the status route for
+# the return page and the provider's signed webhook, an unauthenticated door
+# (ADR 0007, docs/SECURITY.md), declared in `owns.endpoints`.
+
+use strict;
+use warnings;
+use JSON::PP qw(encode_json);
+
+BEGIN {
+    # As the Odoo extension: find the Lazysite tree beside this script, and leave
+    # --describe answerable when it is not found. Its own modules are in its
+    # payload lib, beside this file, found by the one resolver.
+    require Cwd;
+    require File::Basename;
+    my $bin = File::Basename::dirname( Cwd::abs_path(__FILE__) );
+    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib" ) {
+        if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
+    }
+    eval { require Lazysite::Extensions; Lazysite::Extensions::add_payload_lib( Cwd::abs_path(__FILE__) ); 1 };
+}
+
+exit run(@ARGV) if !caller;
+
+sub describe {
+    return {
+        id          => 'payments',
+        name        => 'Payments',
+        description => 'A site takes a card payment through the provider\'s hosted page '
+            . '(Stripe first): the visitor is sent there and back, no card data reaches '
+            . 'the site, and the provider\'s signed notice says what was paid. Off by default.',
+        version     => '0.1',
+        config_file => 'lazysite/payments.conf',
+
+        # SM409: born disabled, executes only while listed.
+        contract => 1,
+
+        config_schema => [
+            { key => 'payments_provider', label => 'Payment provider', type => 'text', default => 'stripe',
+                validate => 'Lazysite::Payments::Config::validate_provider',
+                note     => 'The one provider in use. stripe is the only one built.' },
+            { key => 'payments_mode', label => 'Test or live', type => 'text', default => 'test',
+                validate => 'Lazysite::Payments::Config::validate_mode',
+                note => 'test or live. Switching it changes which pair of secrets is read, and nothing else; '
+                    . 'an attempt keeps the mode it was made in. Live is refused on a site served over plain '
+                    . 'http:// (a TLS front end must set HTTPS for the engine to know the site is secured).' },
+            { key => 'payments_return_page', label => 'Return page', type => 'text', default => '/payment',
+                validate => 'Lazysite::Payments::Config::validate_return',
+                note => 'The page on this site the visitor comes back to from the provider. A path, never a URL.' },
+            { key => 'payments_signature_tolerance', label => 'Webhook signature tolerance (seconds)', type => 'text',
+                default => '300', validate => 'Lazysite::Payments::Config::validate_tolerance',
+                note => 'How far the time in a signed notice may differ from now, either way (60 to 600). '
+                    . 'A notice outside it is refused.' },
+            { key => 'payments_rate_per_visitor_hour', label => 'Cap: payment starts per visitor per hour', type => 'text',
+                default => '10', validate => 'Lazysite::Payments::Config::validate_rate',
+                note    => 'A whole number from 1 to 100000.' },
+            { key => 'payments_rate_per_hour', label => 'Cap: payment starts per site per hour', type => 'text',
+                default => '200', validate => 'Lazysite::Payments::Config::validate_rate',
+                note    => 'A whole number from 1 to 100000.' },
+            { key => 'payments_keep_days', label => 'Keep attempt records (days)', type => 'text', default => '400',
+                validate => 'Lazysite::Payments::Config::validate_keep',
+                note     => 'How long a payment attempt\'s record is kept (7 to 3650).' },
+            { key => 'payments_order_reference', label => 'The fixed order: reference', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_reference',
+                note => 'Until orders come from Odoo, a payment can be started for this one order only: its '
+                    . 'reference, amount and currency are set here and never taken from a request. Set all three or none.' },
+            { key => 'payments_order_amount', label => 'The fixed order: amount (minor units)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_amount',
+                note     => 'Whole minor units: 1999 is 19.99.' },
+            { key => 'payments_order_currency', label => 'The fixed order: currency', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_currency',
+                note     => 'A three-letter ISO 4217 code, such as EUR.' },
+        ],
+
+        owns => {
+            config_keys => [ qw(payments_provider payments_mode payments_return_page payments_signature_tolerance
+                    payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days
+                    payments_order_reference payments_order_amount payments_order_currency) ],
+
+            # NO `storage`, deliberately, as the Odoo extension: lazysite/payments/
+            # holds secrets and money records that a site package must not carry
+            # to another site.
+
+            # SM1158 S4: the page endpoint - a visitor starts a payment, the
+            # provider's signed notice arrives, the return page asks what became
+            # of it. It verifies its own caller and its webhook route is public
+            # (ADR 0007, docs/SECURITY.md).
+            endpoints => ['lazysite-pay.pl'],
+
+            # SM1158: where the money goes and who holds the keys is authority of
+            # its own, so its capability is its own (the Odoo extension's
+            # manage_odoo is the precedent). Operator-only by default.
+            capabilities => [qw(manage_payments)],
+
+            hooks => hooks(),
+        },
+
+        actions => [ { id => 'status', label => 'Status', run => 'action', read => 1 }, ],
+    };
+}
+
+# What this extension declares to core (SM1369 X2): the capability's metadata,
+# three control-API actions with their handlers in the payload lib, and the
+# refusal kind its answers carry. No MCP twin on any: setting a credential is an
+# operator's act.
+sub hooks {
+    my $F   = JSON::PP::false();
+    my $str = sub { { type => 'string' } };
+    return {
+        capability_info => {
+            manage_payments => {
+                section => 'Site',
+                label   => 'Payments',
+                title => 'Configure payments: the mode, the provider\'s secrets and the payment settings of the '
+                    . 'payments extension.',
+                grants => 'Set and clear the payments provider\'s secret key and webhook signing secret for the test '
+                    . 'and the live mode (never read one back), and read the payments configuration and which '
+                    . 'secrets are set. Where the money goes and who holds the keys is authority of its own, so '
+                    . 'this is held by the operator group by default and given to no other.',
+                unlocks => { ui => ['the payments extension\'s settings and Status (Extensions)'] },
+            },
+        },
+
+        api_actions => [
+            { name => 'payments-status', handler => 'Lazysite::Payments::Actions::status',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', params => [] },
+            { name => 'payments-secret-set', handler => 'Lazysite::Payments::Actions::secret_set',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
+                params => [
+                    { name => 'mode', in => 'body', required => 1, note => 'test or live' },
+                    { name => 'kind', in => 'body', required => 1, note => 'secret (the API key) or webhook (the signing secret)' },
+                    { name => 'secret', in => 'body', required => 1 },
+                ] },
+            { name => 'payments-secret-clear', handler => 'Lazysite::Payments::Actions::secret_clear',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
+                destructive => 1,
+                params      => [
+                    { name => 'mode', in => 'body', required => 1, note => 'test or live' },
+                    { name => 'kind', in => 'body', required => 1, note => 'secret or webhook' },
+                ] },
+        ],
+
+        # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
+        endpoints => [ { script => 'lazysite-pay.pl' } ],
+
+        # The payments-config kind: the configured provider is not one this
+        # extension has, a fault in the config to be fixed there.
+        refusal_kinds => { 'payments-config' => '503 Service Unavailable' },
+    };
+}
+
+sub run {
+    my (@argv) = @_;
+    my %opt;
+    for my $i ( 0 .. $#argv ) {
+        $opt{describe} = 1 if $argv[$i] eq '--describe';
+        $opt{status} = 1 if $argv[$i] eq '--action' && ( $argv[ $i + 1 ] // '' ) eq 'status';
+        $opt{status}  = 1                     if $argv[$i] eq '--scan';
+        $opt{docroot} = $argv[ $i + 1 ] // '' if $argv[$i] eq '--docroot';
+    }
+    if ( $opt{describe} ) {
+        print encode_json( describe() );
+        return 0;
+    }
+    if ( $opt{status} ) {
+        print encode_json( status( $opt{docroot} // $ENV{DOCUMENT_ROOT} // '' ) );
+        return 0;
+    }
+    print encode_json( { ok => 0, error => 'usage: --describe | --action status --docroot DIR' } );
+    return 1;
+}
+
+# What an operator needs before trusting it: is the configuration sound, and
+# which of the four secrets are set. REPORTS, never repairs, and never shows a key.
+sub status {
+    my ($docroot) = @_;
+    my %out       = ( ok => 1 );
+    my $have      = eval { require Lazysite::Payments::Actions; 1 };
+    unless ($have) {
+        $out{message} = 'Payments: the lazysite modules could not be loaded';
+        return \%out;
+    }
+    my $s = Lazysite::Payments::Actions::status( {}, { docroot => $docroot } );
+    $out{has_secret} = $s->{has_secret};
+    $out{config}     = $s->{config};
+    my $problem = $s->{config}{problem};
+    my $set     = 0;
+    $set += grep { $_ } map { values %$_ } values %{ $s->{has_secret} || {} };
+    $out{message} = 'Payments: '
+        . ( $problem ? "the configuration is faulty - $problem" : "mode $s->{mode}, provider $s->{provider}, $set of 4 secrets set" );
+    return \%out;
+}
+
+1;

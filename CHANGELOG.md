@@ -60,6 +60,39 @@ Archive
   by a declared list) is one line, `N sites have content warnings - lazysite check --domain DOMAIN
   shows each`; an unknown message stays listed, `--verbose` and the full-list file keep every line.
   Rollout output only; what is checked or refused is unchanged. t/tools/770.
+- SM1158 (S0-S4) (PENDING) **the payments extension: its configuration, its secrets, the Stripe client, the record and the page endpoint.** A new
+  `payments` extension ships in lazysite-common, off by default: `extensions/payments.pl` with the
+  capability `manage_payments` (the operator group's), the settings in `lazysite/payments.conf`
+  (provider, test or live, return page, signature tolerance, the two start caps, retention, and the
+  one fixed order a payment can be started for until orders come from Odoo - a request never names an
+  amount), and the four secrets (the API key and the webhook signing secret, for test and for live),
+  each in its own 0600 file in the shared secrets store. `payments-status`, `payments-secret-set` and
+  `payments-secret-clear` are control-API actions (no MCP twin); a key whose prefix does not belong in
+  its slot is refused by name at set and again at use, so a live key never runs in test mode. A value
+  in the config that is not one of the key's values is a fault, named, never a default. Live mode over
+  plain http is refused. The provider seam is one module per provider (`Lazysite::Payments::Provider`);
+  `Lazysite::Payments::Stripe` is the first and holds every Stripe name: it creates, ends and retrieves
+  a hosted payment (the amount only what the caller gave, the answer refused by name when a field is
+  missing or disagrees, a redirect never followed, the hosted page on its declared host only, the
+  attempt id as the idempotency key), and verifies a webhook signature (tolerance, a secret being
+  rolled, the mode of the secret that verified it). The record (`Lazysite::Payments::Record`) is one
+  file per attempt, written under its lock, with no card data and no customer detail; an attempt
+  moves only by the state machine (started, open, then paid, processing, failed or expired; refused
+  before the provider is called); a provider event is applied once, keyed on its id by an exclusive
+  create of its marker, even from two processes at once; a paid attempt whose amount is not the
+  one asked for, or that is the second paid for one order, is flagged; each state change is one
+  `payment` line in the audit trail, each event and call one fixed-field line in `calls.jsonl`
+  (a stray key is refused), and the records are pruned by age (an unfinished hand-off is kept).
+  The page endpoint `/cgi-bin/lazysite-pay.pl` (SM1158 S4): `?start=1` starts a payment for one
+  fixed order set in the config (a request never names an amount; the visitor is sent only to the
+  host the provider module declares; one open attempt per payer and order; per-visitor and
+  per-site caps), `?status=<attempt>` gives the return page a code (`paid`, `processing`,
+  `cancelled`, `expired`, `failed`, `refused`, `unknown`) and prints nothing of the request, and
+  `?webhook=stripe` is the provider's signed notice: **a new public door, checked by its signature
+  alone** (the raw body read through the new `Lazysite::Endpoint::read_signed_body`, which t/lint/351
+  allows to go without the request token and nothing else; an ADR 0007 trigger, ruling 280, with a
+  register entry awaiting confirmation). `payments-status` says when a notice last arrived per
+  mode. S5-S7 (the Odoo quotation, the hand-off, the operator page) follow.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - SM1472 (PENDING) **odoo: oomd is the answer for a call a person waits for (ruling 273, option c)**.

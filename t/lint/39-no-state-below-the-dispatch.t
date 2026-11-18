@@ -67,6 +67,7 @@ my @SCRIPTS = qw(
     lazysite-data.pl
     lazysite-odoo.pl
     lazysite-oidc.pl
+    lazysite-pay.pl
     tools/lazysite-check.pl
 );
 

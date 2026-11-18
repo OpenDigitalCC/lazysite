@@ -235,6 +235,10 @@ my %COOKIE_READ = map { $_ => 1 } map { ( my $l = $_ ) =~ s/#.*//; split ' ', $l
     # call record; the writers, odoo-secret-set and -clear, are in %MUTATING.
     odoo-status odoo-calls
 
+    # SM1158 S1: the payments configuration and which secrets are set (1, 0 or null,
+    # never the value); the writers, payments-secret-set and -clear, are in %MUTATING.
+    payments-status
+
     # SM1278: the Odoo runs left unknown, read only; dismissing one (odoo-dismiss)
     # and resuming one (odoo-resume) are in %MUTATING.
     odoo-unknown-runs

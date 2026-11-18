@@ -1,0 +1,545 @@
+package Lazysite::Payments::Record;
+
+# SM1158 S3: THE RECORD. One file per ATTEMPT (a visitor pressing Pay once for
+# one order) in lazysite/payments/attempts/<id>.json, written under that
+# attempt's lock; one marker per provider EVENT in
+# lazysite/payments/events/<provider>/<event id>; one fixed-field line per event
+# and per call out in lazysite/payments/calls.jsonl; one `payment` line per state
+# change in the shared audit trail.
+#
+# A file per attempt, as the Odoo plans are, and not the data extension's tables:
+# a payment record is engine state, not site content. Like the secrets' store it
+# is outside every site package (the descriptor declares no `storage`).
+#
+# IT HOLDS NO CARD DATA (none reaches the site) AND NO CUSTOMER NAME, EMAIL OR
+# ADDRESS: the customer is Odoo's partner, and the provider's own record is the
+# provider's. Never a secret, a signature, or the body of an event, in a file or
+# a line.
+#
+# IDEMPOTENCY IS KEYED ON THE PROVIDER'S EVENT ID. Applying an event begins with
+# an exclusive create (O_CREAT|O_EXCL) of its marker. The file system makes that
+# atomic, so two deliveries of one event, even at the same instant in two
+# processes, apply once: the second finds the marker and answers `duplicate`. The
+# marker is created BEFORE the attempt is changed, so a crash between the two
+# leaves an event recorded and the attempt unchanged (the hand-off job's retrieve
+# reconciles it, S6).
+#
+# THE STATE MACHINE. started -> open -> paid | processing | failed | expired, and
+# `refused` when the start was refused before the provider was called. A state
+# is moved only by an event or a start step that the table below allows; `paid`
+# is reachable from every state a payment can be in (money taken is always
+# recorded, even after a late `failed`), and nothing leaves `paid`.
+use strict;
+use warnings;
+use Errno          qw(EEXIST);
+use Fcntl          qw(:flock O_WRONLY O_CREAT O_EXCL);
+use File::Path     qw(make_path);
+use JSON::PP       ();
+use Lazysite::Util qw(log_event write_private_atomic secure_write_perms);
+use Lazysite::Endpoint ();
+
+my $ID       = qr/\A[0-9a-f]{32}\z/;
+my $PROVIDER = qr/\A[a-z][a-z0-9]{0,15}\z/;
+my $EVENT_ID = qr/\A[A-Za-z0-9_]{1,200}\z/;
+my $ACTOR    = qr/\A(?:visitor:[0-9a-f]{16}|account:[A-Za-z0-9_.\@:-]{1,64})\z/;
+
+our @STATES = qw(started open paid processing failed expired refused);
+
+# The states each outcome may move an attempt FROM. Anything else is
+# `out-of-order`: recorded, answered 200, and the attempt left as it is.
+my %FROM = (
+    open       => [qw(started)],
+    refused    => [qw(started)],
+    processing => [qw(started open)],
+    failed     => [qw(started open processing)],
+    expired    => [qw(started open processing)],
+    paid       => [qw(started open processing failed expired)],
+);
+
+our $EVENTS_KEPT = 50;    # events one attempt's record lists
+
+sub root         { my ($lz) = @_; return "$lz/payments" }
+sub attempts_dir { my ($lz) = @_; return root($lz) . '/attempts' }
+sub events_dir   { my ( $lz, $provider ) = @_; return root($lz) . "/events/$provider" }
+sub calls_file   { my ($lz) = @_; return root($lz) . '/calls.jsonl' }
+
+sub _mkdir {
+    my ($dir) = @_;
+    return 1 if -d $dir;
+    my $old = umask 007;
+    my $ok  = eval { make_path( $dir, { mode => 0770 } ); 1 };
+    umask $old;
+    return $ok && -d $dir ? 1 : 0;
+}
+
+sub valid_id { my ($id) = @_; return defined $id && !ref $id && $id =~ $ID ? 1 : 0 }
+
+# ---- the state machine ------------------------------------------------------
+
+# 1 when an attempt in state $from may move to state $to.
+sub move_ok {
+    my ( $from, $to ) = @_;
+    return 0 unless defined $from && defined $to && $FROM{$to};
+    return ( grep { $_ eq $from } @{ $FROM{$to} } ) ? 1 : 0;
+}
+
+# What the return page says of an attempt, as a CODE (the wording is the page's,
+# SM1124): paid, processing, cancelled, expired, failed, refused or unknown.
+# `cancelled` is the visitor's own word, a flag on the cancel link; it chooses
+# `cancelled` over `processing` for an attempt the provider has not yet reported
+# on (started or open), and it never changes the record.
+sub page_code {
+    my ( $rec, $cancelled ) = @_;
+    return 'unknown' unless ref $rec eq 'HASH' && defined $rec->{state};
+    my $s = $rec->{state};
+    return $s if $s =~ /\A(?:paid|processing|failed|expired|refused)\z/;
+    return $cancelled ? 'cancelled' : 'processing' if $s eq 'started' || $s eq 'open';
+    return 'unknown';
+}
+
+# ---- the attempt ------------------------------------------------------------
+
+# new_attempt( $lz, provider, mode, order_ref, amount, currency, actor [, now] )
+#   -> ( $record, '' ) or ( undef, why ). State `started`.
+sub new_attempt {
+    my ( $lz, %a ) = @_;
+    return ( undef, 'no provider' ) unless defined $a{provider} && $a{provider} =~ $PROVIDER;
+    return ( undef, 'mode is test or live' ) unless defined $a{mode} && $a{mode} =~ /\A(?:test|live)\z/;
+    return ( undef, 'no order reference' ) unless defined $a{order_ref} && $a{order_ref} =~ /\A[\x21-\x7e]{1,128}\z/;
+    return ( undef, 'the amount must be whole minor units above zero' ) unless defined $a{amount} && $a{amount} =~ /\A[1-9][0-9]{0,11}\z/;
+    return ( undef, 'the currency must be a three-letter code' ) unless defined $a{currency} && $a{currency} =~ /\A[A-Za-z]{3}\z/;
+    return ( undef, 'the actor must be visitor:<hash> or account:<name>' ) unless defined $a{actor} && $a{actor} =~ $ACTOR;
+    my $dir = attempts_dir($lz);
+    return ( undef, 'the attempts directory cannot be made' ) unless _mkdir($dir);
+    my $now = $a{now} // time;
+    my $id  = Lazysite::Endpoint::random_hex(16) // return ( undef, 'no random source on this host' );
+    my %rec = (
+        id => $id, provider => $a{provider}, mode => $a{mode}, order_ref => $a{order_ref},
+        amount => $a{amount} + 0, currency => uc $a{currency}, actor => $a{actor},
+        state => 'started', events => [], flags => [], created => $now, updated => $now,
+    );
+    my ( $ok, $why ) = _write( $lz, \%rec );
+    return ( undef, $why ) unless $ok;
+    _audit( $lz, \%rec, undef, 'started', ip => $a{ip}, now => $now );
+    return ( \%rec, '' );
+}
+
+sub _file { my ( $lz, $id ) = @_; return attempts_dir($lz) . "/$id.json" }
+
+# ( $record, 'ok' ), ( undef, 'absent' ), ( undef, 'unreadable' ). An id that is
+# not 32 hex digits names nothing.
+sub get {
+    my ( $lz, $id ) = @_;
+    return ( undef, 'absent' ) unless valid_id($id);
+    my $f = _file( $lz, $id );
+    open my $fh, '<:raw', $f or return ( undef, $!{ENOENT} ? 'absent' : 'unreadable' );
+    local $/;
+    my $raw = <$fh>;
+    close $fh;
+    my $rec = defined $raw ? eval { JSON::PP->new->decode($raw) } : undef;
+    return ( undef, 'unreadable' ) unless ref $rec eq 'HASH' && ( $rec->{id} // '' ) eq $id;
+    return ( $rec, 'ok' );
+}
+
+sub _write {
+    my ( $lz, $rec ) = @_;
+    my ( $ok, $why ) = write_private_atomic( _file( $lz, $rec->{id} ), JSON::PP->new->canonical->encode($rec) . "\n", 0660 );
+    secure_write_perms( _file( $lz, $rec->{id} ), 0660 ) if $ok;
+    return ( $ok, $why );
+}
+
+# update( $lz, $id, sub { my ($rec) = @_; ...mutate...; return 1 to save } [, now => N] )
+#   -> ( $record, '' ) or ( undef, why ). The whole read-change-write is under the
+# attempt's lock, so two processes changing one attempt are applied one after the
+# other and neither's change is lost.
+sub update {
+    my ( $lz, $id, $cb, %o ) = @_;
+    return ( undef, 'no such attempt' ) unless valid_id($id);
+    my $lockf = attempts_dir($lz) . "/$id.lock";
+    my $old   = umask 007;
+    my $ok    = sysopen( my $lock, $lockf, O_WRONLY | O_CREAT, 0660 );
+    umask $old;
+    return ( undef, 'the attempt\'s lock cannot be taken' ) unless $ok;
+    unless ( flock $lock, LOCK_EX ) { close $lock; return ( undef, 'the attempt\'s lock cannot be taken' ) }
+    my ( $rec, $st ) = get( $lz, $id );
+    my ( $out, $why );
+    if ( !$rec ) { ( $out, $why ) = ( undef, $st eq 'absent' ? 'no such attempt' : 'the attempt\'s record cannot be read' ) }
+    else {
+        my $save = eval { $cb->($rec) };
+        if ( !defined $save && $@ ) { ( $out, $why ) = ( undef, 'the change failed' ) }
+        elsif ($save) {
+            $rec->{updated} = $o{now} // time;
+            my ( $w, $e ) = _write( $lz, $rec );
+            ( $out, $why ) = $w ? ( $rec, '' ) : ( undef, $e );
+        }
+        else { ( $out, $why ) = ( $rec, '' ) }
+    }
+    close $lock;
+    return ( $out, $why );
+}
+
+# Every attempt record, as a list of hashes. ( \@records, $unreadable_count ).
+sub all_attempts {
+    my ($lz) = @_;
+    my $dir = attempts_dir($lz);
+    opendir my $dh, $dir or return ( [], $!{ENOENT} ? 0 : 1 );
+    my ( @rec, $bad );
+    for my $f ( sort readdir $dh ) {
+        next unless $f =~ /\A([0-9a-f]{32})\.json\z/;
+        my ( $r, $st ) = get( $lz, $1 );
+        if ($r) { push @rec, $r } else { $bad++ }
+    }
+    closedir $dh;
+    return ( \@rec, $bad // 0 );
+}
+
+# The open attempt this payer already has for an order, in a mode: the one a
+# second start reuses. undef when there is none.
+sub open_attempt {
+    my ( $lz, %a ) = @_;
+    my ($all) = all_attempts($lz);
+    my @hit = sort { $b->{created} <=> $a->{created} }
+        grep {
+        $_->{state} eq 'open' && ( $_->{order_ref} // '' ) eq $a{order_ref} && ( $_->{actor} // '' ) eq $a{actor}
+            && ( $_->{mode} // '' ) eq $a{mode} && ( $_->{provider} // '' ) eq $a{provider}
+        } @$all;
+    return $hit[0];
+}
+
+# A start's own steps: the provider's session is made (state open, the session's
+# id and the address its hosted page is at), or the start is refused before it
+# could be (state refused, the kind of the refusal). Each is one state change,
+# audited.
+sub opened {
+    my ( $lz, $id, %a ) = @_;
+    return _step( $lz, $id, 'open', %a, set => { session_id => $a{session}, url => $a{url} } );
+}
+
+sub refused {
+    my ( $lz, $id, %a ) = @_;
+    return _step( $lz, $id, 'refused', %a, set => { refusal => $a{refusal} } );
+}
+
+sub expired_by_us {
+    my ( $lz, $id, %a ) = @_;
+    return _step( $lz, $id, 'expired', %a, set => {} );
+}
+
+sub _step {
+    my ( $lz, $id, $to, %a ) = @_;
+    my $from;
+    my ( $rec, $why ) = update(
+        $lz, $id,
+        sub {
+            my ($r) = @_;
+            return 0 unless move_ok( $r->{state}, $to );
+            $from = $r->{state};
+            $r->{state} = $to;
+            for my $k ( keys %{ $a{set} || {} } ) {
+                $r->{$k} = $a{set}{$k} if defined $a{set}{$k};
+            }
+            return 1;
+        },
+        now => $a{now}
+    );
+    return ( undef, $why ) unless $rec;
+    return ( undef, "an attempt in state $rec->{state} cannot become $to" ) unless defined $from;
+    _audit( $lz, $rec, $from, $to, ip => $a{ip}, now => $a{now}, actor => $a{actor} );
+    return ( $rec, '' );
+}
+
+# ---- the event --------------------------------------------------------------
+
+# apply_event( $lz, provider => id, mode => the mode whose secret verified it,
+#              ev => the normalised event, ip, now )
+# Answers a hash:
+#   { ok => 1, outcome => applied | no-change | out-of-order | duplicate | ignored | unknown-attempt,
+#     attempt, state, flags }
+#   { ok => 0, reason => mode-mismatch | unavailable }   - nothing written (for
+#     mode-mismatch), or the provider is to be answered so that it retries
+#
+# The order is the filing's: the modes are compared BEFORE any marker is written
+# (T7); the marker is created exclusively; a duplicate applies nothing; an event
+# that names no attempt this site made in that mode is recorded and answered so
+# the provider stops retrying; the attempt is changed under its lock.
+sub apply_event {
+    my ( $lz, %a ) = @_;
+    my ( $ev, $mode, $provider ) = @a{qw(ev mode provider)};
+    return { ok => 0, reason => 'unavailable' }
+        unless ref $ev eq 'HASH' && defined $mode && $mode =~ /\A(?:test|live)\z/ && defined $provider && $provider =~ $PROVIDER
+            && defined $ev->{id} && $ev->{id} =~ $EVENT_ID;
+
+    # T7: the event's own mode is the verifying secret's, and the attempt's is too.
+    return { ok => 0, reason => 'mode-mismatch', detail => 'the event\'s mode is not the mode of the secret that signed it' }
+        if ( $ev->{livemode} ? 'live' : 'test' ) ne $mode;
+    my ( $rec, $st );
+    if ( defined $ev->{attempt} ) {
+        ( $rec, $st ) = get( $lz, $ev->{attempt} );
+        return { ok => 0, reason => 'unavailable' } if $st eq 'unreadable';
+        return { ok => 0, reason => 'mode-mismatch', detail => 'the attempt was made in the other mode' }
+            if $rec && ( $rec->{mode} // '' ) ne $mode;
+    }
+
+    # The marker, exclusively, before anything is changed.
+    my $mdir = events_dir( $lz, $provider );
+    return { ok => 0, reason => 'unavailable' } unless _mkdir($mdir);
+    my $now = $a{now} // time;
+    my $old = umask 007;
+    my $made = sysopen( my $mfh, "$mdir/$ev->{id}", O_WRONLY | O_CREAT | O_EXCL, 0660 );
+    my $merr = $!;
+    umask $old;
+    if ( !$made ) {
+        return { ok => 1, outcome => 'duplicate', ( $rec ? ( attempt => $rec->{id} ) : () ) } if $merr+0 == EEXIST;
+        log_event( 'ERROR', 'payments', 'an event marker cannot be made', error => "$merr" );
+        return { ok => 0, reason => 'unavailable' };
+    }
+    print {$mfh} JSON::PP->new->canonical->encode( { id => $ev->{id}, kind => $ev->{kind}, at => $now } ), "\n";
+    close $mfh;
+
+    return { ok => 1, outcome => 'ignored' } if ( $ev->{outcome} // '' ) eq 'ignored';
+    return { ok => 1, outcome => 'unknown-attempt' } unless $rec;
+
+    my ( $outcome, $flags, $from );
+    my ( $new, $why ) = update(
+        $lz, $rec->{id},
+        sub {
+            my ($r) = @_;
+            my $to = $ev->{outcome};
+            $from = $r->{state};
+            push @{ $r->{events} }, { id => $ev->{id}, type => $ev->{kind}, created => $ev->{created}, at => $now };
+            splice @{ $r->{events} }, 0, @{ $r->{events} } - $EVENTS_KEPT if @{ $r->{events} } > $EVENTS_KEPT;
+            if    ( $from eq $to )            { $outcome = 'no-change' }
+            elsif ( !move_ok( $from, $to ) ) { $outcome = 'out-of-order' }
+            else {
+                $outcome    = 'applied';
+                $r->{state} = $to;
+                $r->{session_id} //= $ev->{session} if defined $ev->{session};
+                $r->{payment_id} //= $ev->{payment} if defined $ev->{payment};
+                if ( $to eq 'paid' ) {
+                    my @f = @{ $r->{flags} || [] };
+                    push @f, 'amount-mismatch' if _amount_differs( $r, $ev );
+                    push @f, 'second-payment' if _other_paid( $lz, $r );
+                    my %seen;
+                    $r->{flags}   = [ grep { !$seen{$_}++ } @f ];
+                    $r->{handoff} = { state => 'pending', attempts => 0 };
+                }
+            }
+            return 1;
+        },
+        now => $now
+    );
+    return { ok => 0, reason => 'unavailable' } unless $new;
+    _audit( $lz, $new, $from, $new->{state}, ip => $a{ip}, now => $now, event => $ev->{id}, actor => "webhook:$provider" )
+        if $outcome eq 'applied';
+    return { ok => 1, outcome => $outcome, attempt => $new->{id}, state => $new->{state}, flags => [ @{ $new->{flags} || [] } ] };
+}
+
+# A paid event whose amount or currency is not the attempt's, or that does not
+# say: money was taken for something other than what was asked, or cannot be
+# told to be what was asked.
+sub _amount_differs {
+    my ( $r, $ev ) = @_;
+    return 1 unless defined $ev->{amount} && defined $ev->{currency};
+    return ( $ev->{amount} != $r->{amount} || uc $ev->{currency} ne uc $r->{currency} ) ? 1 : 0;
+}
+
+# Another attempt for the same order, in the same provider and mode, already paid.
+sub _other_paid {
+    my ( $lz, $r ) = @_;
+    my ( $all, $bad ) = all_attempts($lz);
+    log_event( 'WARN', 'payments', 'an attempt record could not be read while looking for a second payment', count => $bad ) if $bad;
+    return scalar grep {
+        $_->{id} ne $r->{id} && $_->{state} eq 'paid' && ( $_->{order_ref} // '' ) eq $r->{order_ref}
+            && ( $_->{provider} // '' ) eq $r->{provider} && ( $_->{mode} // '' ) eq $r->{mode}
+    } @$all;
+}
+
+# ---- the call record --------------------------------------------------------
+
+# The fields a line may carry, and no others: the sink refuses a stray key as
+# Lazysite::Odoo::record_call does, so nothing sensitive can be added by
+# mistake and become a permanent record.
+my %CALL_FIELD = map { $_ => 1 } qw(at id attempt actor ip provider mode kind event_type phase outcome ms);
+
+sub record_call {
+    my ( $lz, %rec ) = @_;
+    my @stray = grep { !$CALL_FIELD{$_} } sort keys %rec;
+    if (@stray) {
+        log_event( 'ERROR', 'payments', 'a call record carried a field it may not', fields => join( ',', @stray ) );
+        return 0;
+    }
+    for my $k ( keys %rec ) {
+        return 0 if ref $rec{$k};
+        delete $rec{$k} unless defined $rec{$k};
+        $rec{$k} = substr( $rec{$k}, 0, 200 ) if defined $rec{$k} && $k ne 'at' && $k ne 'ms';
+    }
+    $rec{at} //= time;
+    return 0 unless _mkdir( root($lz) );
+    my $f = calls_file($lz);
+    my $old = umask 007;
+    my $ok = open my $fh, '>>:raw', $f;
+    umask $old;
+    unless ($ok) { log_event( 'WARN', 'payments', 'cannot append the call record', error => "$!" ); return 0 }
+    flock $fh, LOCK_EX;
+    print {$fh} JSON::PP->new->canonical->encode( \%rec ), "\n";
+    close $fh;
+    secure_write_perms( $f, 0660 );
+    return 1;
+}
+
+# The lines of the call record, oldest first: ( \@rows, '' ), or ( undef, why )
+# when it exists and cannot be read in full (a line that is not a record
+# included), so a count taken from it is not a count.
+sub read_calls {
+    my ($lz) = @_;
+    my $f = calls_file($lz);
+    open my $fh, '<:raw', $f or return $!{ENOENT} ? ( [], '' ) : ( undef, 'the call record cannot be opened' );
+    my @rows;
+    while ( my $l = <$fh> ) {
+        my $r = eval { JSON::PP->new->decode($l) };
+        return ( undef, 'the call record holds a line that is not a record' ) unless ref $r eq 'HASH';
+        push @rows, $r;
+    }
+    close $fh;
+    return ( \@rows, '' );
+}
+
+# The starts counted for the caps: ( $by_this_actor, $by_the_site ) in the hour
+# up to $now, or ( undef, undef ) when the record cannot be read (Egress's
+# within_caps then refuses: an uncountable cap is not a cap that has not been
+# reached). A start the cap itself refused is not counted.
+sub count_starts {
+    my ( $lz, $actor, $now ) = @_;
+    $now //= time;
+    my ( $rows, $why ) = read_calls($lz);
+    return ( undef, undef ) unless $rows;
+    my ( $mine, $all ) = ( 0, 0 );
+    for my $r (@$rows) {
+        next unless ( $r->{kind} // '' ) eq 'start' && ( $r->{outcome} // '' ) eq 'accepted';
+        next unless defined $r->{at} && $r->{at} =~ /\A\d+\z/ && $r->{at} > $now - 3600;
+        $all++;
+        $mine++ if defined $actor && ( $r->{actor} // '' ) eq $actor;
+    }
+    return ( $mine, $all );
+}
+
+# ---- the shared audit trail -------------------------------------------------
+
+# One `payment` line per state change: who, which attempt, from where, the state
+# it became, and the state it left and the event that moved it. Never an amount's
+# payer, a secret, a signature or a body.
+sub _audit {
+    my ( $lz, $rec, $from, $to, %o ) = @_;
+    eval {
+        require Lazysite::Audit;
+        no warnings 'once';
+        local $Lazysite::Audit::LAZYSITE_DIR = $lz;
+        Lazysite::Audit::audit_log(
+            $o{actor} // $rec->{actor} // '', 'payment', $rec->{id}, $o{ip} // '', $to, 'payments',
+            join( ' ', grep { length } ( defined $from ? "from=$from" : () ), "mode=$rec->{mode}",
+                ( defined $o{event} ? "event=$o{event}" : () ) )
+        );
+        1;
+    };
+    return;
+}
+
+# ---- what the operator sees -------------------------------------------------
+
+# A verified delivery was seen in a mode: the moment, kept in one small file per
+# mode, so the status can say when a webhook last arrived without reading a log.
+sub seen_webhook {
+    my ( $lz, $mode, $now ) = @_;
+    return 0 unless defined $mode && $mode =~ /\A(?:test|live)\z/ && _mkdir( root($lz) );
+    my ($ok) = write_private_atomic( root($lz) . "/webhook-seen-$mode", ( $now // time ) . "\n", 0660 );
+    return $ok ? 1 : 0;
+}
+
+# { test => epoch|undef, live => epoch|undef }
+sub last_webhooks {
+    my ($lz) = @_;
+    my %out;
+    for my $m (qw(test live)) {
+        my $v;
+        if ( open my $fh, '<', root($lz) . "/webhook-seen-$m" ) {
+            chomp( $v = <$fh> // '' );
+            close $fh;
+        }
+        $out{$m} = defined $v && $v =~ /\A[0-9]{1,12}\z/ ? $v + 0 : undef;
+    }
+    return \%out;
+}
+
+# ---- pruning ----------------------------------------------------------------
+
+# prune( $lz, keep_days => N [, now] ) -> { attempts, events, calls }: counts removed.
+# By AGE and nothing else, except that an attempt whose hand-off to Odoo is not
+# done is kept however old it is: money was taken for it and nobody has said so
+# to the books. An attempt that cannot be read is left alone and counted.
+sub prune {
+    my ( $lz, %o ) = @_;
+    my $now = $o{now} // time;
+    my $cut = $now - ( $o{keep_days} // 400 ) * 86400;
+    my %n   = ( attempts => 0, events => 0, calls => 0 );
+    my $ad  = attempts_dir($lz);
+    if ( opendir my $dh, $ad ) {
+        for my $f ( sort readdir $dh ) {
+            next unless $f =~ /\A([0-9a-f]{32})\.json\z/;
+            my ( $r, $st ) = get( $lz, $1 );
+            next unless $r;
+            my $at = $r->{updated} // $r->{created};
+            next unless defined $at && $at < $cut;
+            next if ref $r->{handoff} eq 'HASH' && ( $r->{handoff}{state} // '' ) ne 'done';
+            unlink "$ad/$1.json" and $n{attempts}++;
+            unlink "$ad/$1.lock";
+        }
+        closedir $dh;
+    }
+    my $ed = root($lz) . '/events';
+    if ( opendir my $pd, $ed ) {
+        for my $p ( sort grep { $_ =~ $PROVIDER } readdir $pd ) {
+            opendir my $dh, "$ed/$p" or next;
+            for my $f ( grep { $_ =~ $EVENT_ID } readdir $dh ) {
+                my $m = ( stat "$ed/$p/$f" )[9];
+                next unless defined $m && $m < $cut;
+                unlink "$ed/$p/$f" and $n{events}++;
+            }
+            closedir $dh;
+        }
+        closedir $pd;
+    }
+    $n{calls} = _prune_calls( $lz, $cut );
+    return \%n;
+}
+
+# The call record by age: a line that cannot be dated is kept.
+sub _prune_calls {
+    my ( $lz, $cut ) = @_;
+    my $f = calls_file($lz);
+    open my $in, '<:raw', $f or return 0;
+    my ( @keep, $dropped );
+    while ( my $l = <$in> ) {
+        my $r = eval { JSON::PP->new->decode($l) };
+        if ( ref $r eq 'HASH' && defined $r->{at} && $r->{at} =~ /\A\d+\z/ && $r->{at} < $cut ) { $dropped++; next }
+        push @keep, $l;
+    }
+    close $in;
+    return 0 unless $dropped;
+    my ($ok) = write_private_atomic( $f, join( '', @keep ), 0660 );
+    return $ok ? $dropped : 0;
+}
+
+# Prune at most once a day: the stamp is a file's modification time, so the
+# common request costs one stat.
+sub prune_due {
+    my ( $lz, %o ) = @_;
+    my $now   = $o{now} // time;
+    my $stamp = root($lz) . '/pruned';
+    my $m     = ( stat $stamp )[9];
+    return undef if defined $m && $m > $now - 86400;
+    return undef unless _mkdir( root($lz) );
+    write_private_atomic( $stamp, "$now\n", 0660 );
+    return prune( $lz, %o );
+}
+
+1;

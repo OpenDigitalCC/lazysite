@@ -12,6 +12,11 @@ package Lazysite::Endpoint;
 #     refused. The endpoint names its cap (64 KB, or a larger one it has decided
 #     from the query before the body - an Odoo binding's declared budget); the
 #     kit holds every read to it.
+#   * THE BODY OF A SIGNED DELIVERY (read_signed_body, SM1158): the same capped
+#     read, then handed raw to the provider module's own signature check before
+#     it is returned. It is the one POST that may go without post_guard - a
+#     payment provider's webhook has no session and no visitor, only a
+#     signature - and t/lint/351 allows it for nothing else.
 #   * THE VISITOR, for a caller with no account (visitor_*). Moved here from the
 #     Odoo extension (SM747 CU / Q1, ruled 2026-10-12): a 256-bit key minted
 #     here, never accepted from outside, in a cookie SIGNED with the extension's
@@ -46,7 +51,7 @@ use File::Path      qw(make_path);
 use Lazysite::Util  qw(cannot_read const_eq);
 use Lazysite::Paths ();
 
-our @EXPORT_OK = qw(read_body multipart_boundary parse_multipart post_guard csrf_refusal session_token_ok visitor_cookie_name
+our @EXPORT_OK = qw(read_body read_signed_body multipart_boundary parse_multipart post_guard csrf_refusal session_token_ok visitor_cookie_name
     visitor_secret visitor_mint visitor_key visitor_id visitor_token verify_visitor_token
     visitor_cookie_header random_hex);
 
@@ -76,6 +81,37 @@ sub read_body {
             { ok => 0, kind => 'invalid', error => "the body is $got bytes where Content-Length said $len" } ] )
         unless $got == $len;
     return ( $body, undef );
+}
+
+# SM1158 S4: THE BODY OF A SIGNED DELIVERY, for the one kind of POST that carries
+# no session and no visitor token and is authenticated by a signature over its
+# own bytes (a payment provider's webhook). Read exactly as read_body reads it -
+# capped before a byte is read, the whole of it - and then handed, raw, to
+# $verify, which is the PROVIDER MODULE's check (the kit makes no HMAC of its
+# own). $verify answers undef when the signature holds, or the refusal as
+# [ status, data ]; a verifier that dies or answers anything else is a refusal
+# too. Nothing is written here, so a body that does not verify has cost nothing
+# but the read. ( $raw, undef ) or ( undef, [ status, data ] ).
+#
+# THIS IS THE ONE EXEMPTION from post_guard, and t/lint/351 allows it for nothing
+# else: a route that reads its body with read_signed_body may skip the token,
+# because the signature is what it answers to; a route that reads with read_body
+# must still be guarded.
+sub read_signed_body {
+    my ( $len, $cap, $verify ) = @_;
+    my ( $raw, $refusal ) = read_body( $len, $cap );
+    return ( undef, $refusal ) if $refusal;
+    my $fail = sub { return ( undef, [ '500 Internal Server Error', { ok => 0, kind => 'internal', error => $_[0] } ] ) };
+    return $fail->('no signature check was given') unless ref $verify eq 'CODE';
+    my ( $r, $ran );
+    {
+        local $@;
+        $ran = eval { $r = $verify->($raw); 1 };
+    }
+    return $fail->('the signature check failed to run') unless $ran;
+    if ( ref $r eq 'ARRAY' ) { return ( undef, $r ) }
+    return $fail->('the signature check gave no answer') if defined $r;
+    return ( $raw, undef );
 }
 
 # THE BODY OF A multipart/form-data POST, so the tokens its `json` part carries
