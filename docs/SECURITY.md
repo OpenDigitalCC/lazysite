@@ -7108,7 +7108,7 @@ verdict
 
 ### 2026-11-17 - SM1361 (PENDING): a site is packed whole to move it, and made from a brief
 
-Assessment drafted by the developer agent (n858); awaiting the release manager's confirmation. A feature for 0.17.2.
+Assessment drafted by the developer agent (n858); confirmed by the release manager on 17 Nov 2026 (ruling 276). A feature for 0.17.2.
 
 what changed
 : `lazysite-sites export` writes the site's three trees (the docroot, the engine tree with its
@@ -7151,7 +7151,7 @@ residual risk
   with the export tool alone, on a running Hestia site, may hold a page mid-write, so stop it
   first. The redirect target is written as `https://`, the proxy's scheme.
 
-verdict : accepted, awaiting the release manager's confirmation. Drafted view: no new trigger except the one named above, which is the release manager's to decide.
+verdict : accepted, confirmed by the release manager on 17 Nov 2026 (ruling 276). Drafted view: no new trigger except the one named above, which is the release manager's to decide.
 
 ### 2026-11-17 - SM1461 (D) (PENDING): a site's stores belong to its own group
 
