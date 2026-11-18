@@ -19,7 +19,7 @@ like( $o, qr/^coverage groups \(store \Q$d\E\/store\):\n/, 'headed with the stor
 like( $o, qr/^  processor\s+stale\s+[0-9a-f]{12}  1 gated file\(s\) to measure$/m, 'a stale group: its digest and what a run would measure' );
 like( $o, qr/^  auth\s+pass\s+\Q${\ substr $ad, 0, 12}\E  captured 2026-10-14T01:02:03Z$/m, 'a matched group: its digest and when the pass was measured' );
 like( $o, qr/^  data\s+nothing-gated\s+[0-9a-f]{12}  no file of this group is floor-checked$/m, 'a group with no floor-checked file' );
-is( scalar( () = $o =~ /^  \S+\s+(?:stale|pass|nothing-gated)\s/mg ), 9, 'nine rows, one a group' );
+is( scalar( () = $o =~ /^  \S+\s+(?:stale|pass|nothing-gated)\s/mg ), 10, 'ten rows, one a group' );
 ok( !-e "$d/calls", 'nothing ran' );
 
 # A pass whose record is not a pass is stale.

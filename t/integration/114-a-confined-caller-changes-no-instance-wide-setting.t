@@ -35,7 +35,7 @@ plan skip_all => 'manager api missing' unless -f "$root/lazysite-manager-api.pl"
 local $ENV{LAZYSITE_PROCESSOR} = "$root/lazysite-processor.pl";
 
 my @ALL = qw(api ui mcp manage_domains manage_users manage_config manage_content manage_themes
-    manage_layouts manage_connectors manage_odoo manage_forms manage_data audit_switch purge manage_briefs);
+    manage_layouts manage_connectors manage_odoo manage_payments manage_forms manage_data audit_switch purge manage_briefs);
 # SM1369 X2 (ruling 71): manage_odoo beside manage_connectors, as the top-up gives it; the
 # site's extension index is built as the upgrade builds it, so the doors know Odoo's rows.
 my @WORK = grep { !/^(?:api|ui|mcp|manage_users)$/ } @ALL;
@@ -156,6 +156,9 @@ my %CALL = (
     'connector-delete'     => [ { id => 'probe' } ],
     'odoo-secret-set'      => [ { secret => 's' } ],
     'odoo-secret-clear'    => [ {} ],
+    # SM1158: the payments extension's key actions are the instance's (declared, mirrored by the helper above).
+    'payments-secret-set'   => [ { mode => 'test', kind => 'secret', secret => 'sk_test_probe' } ],
+    'payments-secret-clear' => [ { mode => 'test', kind => 'secret' } ],
     # SM1051: handler-save and handler-delete left the list - a handler may carry
     # domain:, and an instance handler (none) is refused to a confined caller in
     # the branch: t/integration/210.
