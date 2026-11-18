@@ -7064,7 +7064,7 @@ verdict
 
 ### 2026-11-17 - SM414 (PENDING): a search is answered on the server, from a query anyone can send
 
-Assessment drafted by the developer agent, awaiting the release manager's confirmation. A feature for 0.17.2.
+Assessment drafted by the developer agent, confirmed by the release manager on 17 Nov 2026 (ruling 279). A feature for 0.17.2.
 
 what changed
 : `/search-results?q=...` used to be a shell and a script that filtered the whole search index in the
@@ -7104,7 +7104,7 @@ residual risk
   page is not found, as before.
 
 verdict
-: awaiting the release manager's confirmation. Proposed: accepted; no trigger fires.
+: confirmed by the release manager on 17 Nov 2026 (ruling 279). Proposed: accepted; no trigger fires.
 
 ### 2026-11-17 - SM1361 (PENDING): a site is packed whole to move it, and made from a brief
 
