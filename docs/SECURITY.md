@@ -6869,7 +6869,7 @@ verdict
 
 ### 2026-11-17 - SM1445 (PENDING): an agent adds and reads the bad-URL blocker's patterns and blocks, and a site switches a built-in off
 
-Assessment drafted by the developer agent (n851); awaiting the release manager's confirmation. Three requests from a site owner (R1, R2, R4) held by ruling 246 until after stable and built for 0.17.2; R3 was SM1444.
+Assessment drafted by the developer agent (n851); confirmed by the release manager on 17 Nov 2026 (ruling 279). Three requests from a site owner (R1, R2, R4) held by ruling 246 until after stable and built for 0.17.2; R3 was SM1444.
 
 what changed
 : R1: a token or MCP grant holding `manage_config` adds one pattern to the site's own list of
@@ -6931,7 +6931,7 @@ residual risk
   `bad_url_extra` that the new rule would refuse is not changed; saving the Config page names it.
 
 verdict
-: proposed: accepted, no trigger fired; awaiting the release manager's confirmation. Recorded
+: proposed: accepted, no trigger fired; confirmed by the release manager on 17 Nov 2026 (ruling 279). Recorded
   because agents gain a way to change a setting that blocks visitors and a read of visitors'
   addresses, both under the existing `manage_config`, and a site gains a way to lower one guard.
 
