@@ -7201,7 +7201,7 @@ verdict
 
 ### 2026-11-17 - SM1472 (PENDING): a person's Odoo call reads the field-definition stamp through the connection user
 
-Assessment drafted by the developer agent; awaiting the release manager's confirmation. A feature for 0.17.x edge, built to ruling 273 (option c: oomd is the answer, no identity is stored, nothing is trusted from a cookie).
+Assessment drafted by the developer agent; confirmed by the release manager on 17 Nov 2026 (ruling 280). A feature for 0.17.x edge, built to ruling 273 (option c: oomd is the answer, no identity is stored, nothing is trusted from a cookie).
 
 what changed
 : A call that runs as the person signed in to Odoo (`credential: session`) used to give OOM no
@@ -7242,6 +7242,6 @@ residual risk
   call fetch live again, as before.
 
 verdict
-: accepted, awaiting the release manager's confirmation. No trigger fires. The one change to what
+: accepted, confirmed by the release manager on 17 Nov 2026 (ruling 280). No trigger fires. The one change to what
   reaches Odoo under which identity is the connection user's three metadata reads during a
   person's call.
