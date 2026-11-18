@@ -1069,6 +1069,8 @@ S4); the Odoo quotation, the hand-off to Odoo and the operator page follow.
   in the audit trail; a paid attempt whose amount is not the one asked for, or that
   is the second paid for an order, is flagged. Records are pruned by age, and an
   attempt whose hand-off to Odoo is not done is kept.
+  A call whose signature is missing or bad comes from anyone, so the line it writes holds at most 64
+  bytes of printable ASCII per field.
 
 ## Notifications
 

@@ -387,6 +387,25 @@ sub record_call {
     return 1;
 }
 
+# ONE LINE'S BOUND FOR AN UNVERIFIED CALL. A webhook call whose signature is
+# missing or bad comes from anyone, and each one writes a line, so the line is
+# bounded: every field is cut to $UNVERIFIED_FIELD_BYTES bytes of printable ASCII
+# (anything else becomes `?`, so a character is a byte). 64 is room for an IPv6
+# address (45) and the longest refusal name, and keeps a whole line near 1 KB.
+# The record has no total-size bound: it is pruned by age only (prune), so this
+# is the per-line bound. A verified call is not cut here (record_call's 200).
+our $UNVERIFIED_FIELD_BYTES = 64;
+
+sub record_unverified_call {
+    my ( $lz, %rec ) = @_;
+    for my $k ( keys %rec ) {
+        next if ref $rec{$k} || !defined $rec{$k} || $k eq 'at' || $k eq 'ms';
+        ( my $v = $rec{$k} ) =~ s/[^\x20-\x7e]/?/g;
+        $rec{$k} = substr( $v, 0, $UNVERIFIED_FIELD_BYTES );
+    }
+    return record_call( $lz, %rec );
+}
+
 # The lines of the call record, oldest first: ( \@rows, '' ), or ( undef, why )
 # when it exists and cannot be read in full (a line that is not a record
 # included), so a count taken from it is not a count.

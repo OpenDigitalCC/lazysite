@@ -93,6 +93,12 @@ Archive
   allows to go without the request token and nothing else; an ADR 0007 trigger, ruling 280, with a
   register entry awaiting confirmation). `payments-status` says when a notice last arrived per
   mode. S5-S7 (the Odoo quotation, the hand-off, the operator page) follow.
+- SM1158 (unverified calls) (PENDING) **payments: a webhook call that is not verified writes a bounded line.**
+  A delivery with no signature or a bad one, and a delivery when no webhook secret is set, still write
+  one line to the call record, but every field of that line is now cut to 64 bytes of printable ASCII
+  (`$Lazysite::Payments::Record::UNVERIFIED_FIELD_BYTES`), so a flood of unauthenticated calls cannot
+  write large lines (about 1 KB at most each). A verified call's line is unchanged. The record is
+  still pruned by age only. t/unit/payments/89.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - SM1472 (PENDING) **odoo: oomd is the answer for a call a person waits for (ruling 273, option c)**.

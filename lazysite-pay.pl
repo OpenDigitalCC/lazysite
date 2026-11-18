@@ -375,8 +375,10 @@ sub _webhook {
     my %line = ( actor => 'webhook:' . $class->id, ip => _ip($docroot), provider => $class->id );
     $line{kind} = 'webhook';
     my $note = sub { my (%o) = @_; Lazysite::Payments::Record::record_call( $lz, %line, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
+    # A call not yet verified comes from anyone: what its line can hold is bounded.
+    my $unver = sub { my (%o) = @_; Lazysite::Payments::Record::record_unverified_call( $lz, %line, ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ), %o ) };
     unless (%secrets) {
-        $note->( phase => 'verify', outcome => 'no-secret' );
+        $unver->( phase => 'verify', outcome => 'no-secret' );
         return refuse( { ok => 0, kind => 'payments-config', error => 'no webhook signing secret is set' } );
     }
 
@@ -385,7 +387,7 @@ sub _webhook {
         sub { _verify_delivery( $class, $cfg, \%secrets, \$mode, \$reason, $_[0] ) } );
     if ($refused) {
         # One line naming which check refused; no audit line; nothing else written.
-        $note->( phase => 'verify', outcome => $reason // ( $refused->[1]{kind} // 'refused' ) );
+        $unver->( phase => 'verify', outcome => $reason // ( $refused->[1]{kind} // 'refused' ) );
         return reply(@$refused);
     }
     $line{mode} = $mode;
