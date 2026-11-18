@@ -1071,6 +1071,8 @@ S4); the Odoo quotation, the hand-off to Odoo and the operator page follow.
   attempt whose hand-off to Odoo is not done is kept.
   A call whose signature is missing or bad comes from anyone, so the line it writes holds at most 64
   bytes of printable ASCII per field.
+  A payer starts one payment at a time: a second start waits (up to 10 seconds) for the
+  first and reuses its open attempt, or is refused as busy, never run alongside it.
 
 ## Notifications
 

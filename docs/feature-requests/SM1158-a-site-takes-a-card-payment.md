@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (Lazysite::Secrets), S1 (extension, config, four secrets), S2 (provider seam, Stripe client, lint 670), S3 (the record), S4 (lazysite-pay.pl). S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
+status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (Lazysite::Secrets), S1 (extension, config, four secrets), S2 (provider seam, Stripe client, lint 670), S3 (the record), S4 (lazysite-pay.pl); then, ruling 281, a 64-byte cap per field on an unverified call's record line and a start lock per payer. S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
 ---
 
 # The request
@@ -389,6 +389,13 @@ CSRF token, authenticated by the signature alone.**
 Every write is under the attempt's lock, and the marker is created before the
 attempt is changed, so a crash between the two leaves an event recorded and the
 attempt unchanged; the hand-off job's retrieve (below) reconciles it.
+
+Two starts by one payer take turns (ruling 281): a start holds an exclusive flock,
+one of 64 files chosen by the payer's hash, from before the open-attempt scan until
+its attempt is opened or refused, so the second finds the first's attempt and reuses
+it; the wait is 10 seconds, after which the start is refused (`unavailable`, `busy`),
+never run unlocked. A call whose signature is missing or bad writes a record line of
+at most 64 bytes of printable ASCII per field. A site-wide start cap is not built.
 
 ### What S3 and S4 built, and what they decided (n870d)
 

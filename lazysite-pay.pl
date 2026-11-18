@@ -286,6 +286,17 @@ sub _start {
     }
     my %call = ( invoke_mode => 'public', mode => $mode, secret => $secret );
 
+    # One start per payer at a time: the scan below and the attempt made after it
+    # are under one lock, so a second start finds the first's open attempt. The
+    # handle is held to the end of this sub.
+    my ( $lock, $lwhy ) = Lazysite::Payments::Record::start_lock( $lz, $actor );
+    unless ($lock) {
+        require Lazysite::Util;
+        Lazysite::Util::log_event( 'WARN', 'payments', 'a payment start could not take the start lock', why => $lwhy );
+        $note->( 'start', phase => 'lock', outcome => 'busy' );
+        return refuse( { ok => 0, kind => 'unavailable', reason => 'busy',
+                error => $lwhy eq 'timeout' ? 'another payment is being started for you; wait a moment and try again' : "the payment cannot be started just now: $lwhy" } );
+    }
     # One open attempt per order and payer: reused when the amount is the same;
     # when it has changed, the old session is ended at the provider first.
     my $open = Lazysite::Payments::Record::open_attempt( $lz, order_ref => $order, actor => $actor, mode => $mode, provider => $class->id );

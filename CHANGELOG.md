@@ -99,6 +99,13 @@ Archive
   (`$Lazysite::Payments::Record::UNVERIFIED_FIELD_BYTES`), so a flood of unauthenticated calls cannot
   write large lines (about 1 KB at most each). A verified call's line is unchanged. The record is
   still pruned by age only. t/unit/payments/89.
+- SM1158 (start lock) (PENDING) **payments: one payer starts one payment at a time.** Two `?start=1`
+  requests from one payer used to each pass the open-attempt scan and each make a provider session.
+  A start now holds an exclusive lock (one of 64 files chosen by the payer, so they never pile up)
+  from before the scan until its attempt is opened or refused, so the second finds the first's
+  attempt and reuses it. The wait is 10 seconds; after that the start is refused (`unavailable`,
+  reason `busy`) and asks the provider nothing, never run unlocked. No site-wide start cap.
+  t/integration/809.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
 - SM1472 (PENDING) **odoo: oomd is the answer for a call a person waits for (ruling 273, option c)**.

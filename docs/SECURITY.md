@@ -7346,3 +7346,43 @@ verdict
   shape, the once-only marker, the mode checks and the fixed order; the two residuals above (the
   unsigned write and the cap that can be used up) are the points the release manager is asked to
   rule on, and whether the new-processing-of-restricted-data trigger is read as not fired.
+
+### 2026-11-18 - SM1158 (unverified calls, start lock) (PENDING): two follow-up controls on the payments endpoint
+
+Assessment drafted by the developer agent (n872), awaiting the release manager's confirmation. It amends the entry above (confirmed, ruling 281); it opens no new door and fires no further ADR 0007 trigger: both changes narrow what the door already allowed.
+
+what changed
+: Two controls the release manager ruled on the residual risks of the SM1158 entry. (1) The call-record
+  line written for a webhook call that is not verified (no signature, a bad one, or no webhook secret
+  set) has every field cut to 64 bytes of printable ASCII; a verified call's line is unchanged. (2) A
+  `?start=1` takes an exclusive lock, one of 64 files by the payer's hash, from before the open-attempt
+  scan until its attempt is opened or refused.
+
+threat delta
+: Denial of service by a flood of unsigned deliveries: each still writes one line, but a line can no
+  longer be large. Duplicate spend: two simultaneous starts by one payer each made a provider
+  session. A new lock is a new way to wait: a payer's start can be held up by another start of the
+  same payer, or by one of another payer that hashes to the same file.
+
+controls
+: **The line is bounded** (`Lazysite::Payments::Record::UNVERIFIED_FIELD_BYTES`, 64; t/unit/payments/89):
+  every text field, so the caller-supplied address, however long, writes a line of about 1 KB at
+  most, and a character outside printable ASCII becomes `?` so a character is a byte. **One start at a
+  time per payer** (t/integration/809): a second start waits for the first and reuses its open
+  attempt (L1), two at the same instant make one session (L5), and a start that cannot get the lock in
+  10 seconds is refused `unavailable` / `busy`, asks the provider nothing, makes no attempt and says
+  so in the call record, and is never run without the lock (L2). The lock files are 64 at most, so
+  none piles up and none needs pruning.
+
+residual risk
+: **The file still grows by one line per unsigned call**, and the record has no total-size bound (it
+  is pruned by age only, 400 days by default): a sustained flood grows `calls.jsonl` by a small line
+  per call. The web server's rate limit is the control for the count. **Two payers can share a
+  lock** (1 in 64): one is held for as long as the other's start takes (the provider's timeout at
+  most) and is refused as busy past 10 seconds; a retry succeeds. **The site's start cap** is not
+  built (not ruled): a script that discards its cookie is still held only by the per-site cap.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: both changes narrow the residuals the
+  entry above named and open no door; the ceiling and the lock are held by tests that fail without
+  them.

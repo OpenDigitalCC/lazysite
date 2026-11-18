@@ -35,6 +35,7 @@ use Errno          qw(EEXIST);
 use Fcntl          qw(:flock O_WRONLY O_CREAT O_EXCL);
 use File::Path     qw(make_path);
 use JSON::PP       ();
+use Time::HiRes    ();
 use Lazysite::Util qw(log_event write_private_atomic secure_write_perms);
 use Lazysite::Endpoint ();
 
@@ -204,6 +205,36 @@ sub open_attempt {
             && ( $_->{mode} // '' ) eq $a{mode} && ( $_->{provider} // '' ) eq $a{provider}
         } @$all;
     return $hit[0];
+}
+
+# THE START LOCK. Two starts by one payer must not both pass the open-attempt
+# scan and each make a provider session, so a start holds an exclusive flock from
+# before the scan until it has opened or refused its attempt. The lock is one of
+# $START_LOCKS files chosen by the payer's hash: a fixed few, so they never pile
+# up and need no pruning, and two payers share one only by chance. The wait is
+# short ($START_LOCK_WAIT seconds); a start that cannot get the lock in time is
+# refused, never run unlocked. Returns the handle (held until it is closed or
+# dropped), or ( undef, why ).
+our $START_LOCKS     = 64;
+our $START_LOCK_WAIT = 10;
+
+sub start_lock {
+    my ( $lz, $actor, %o ) = @_;
+    my $wait = $o{wait} // $START_LOCK_WAIT;
+    return ( undef, 'the payments directory cannot be made' ) unless _mkdir( root($lz) );
+    require Digest::SHA;
+    my $n   = hex( substr( Digest::SHA::sha1_hex( $actor // '' ), 0, 8 ) ) % $START_LOCKS;
+    my $f   = root($lz) . "/start-$n.lock";
+    my $old = umask 007;
+    my $ok  = sysopen( my $fh, $f, O_WRONLY | O_CREAT, 0660 );
+    umask $old;
+    return ( undef, 'the start lock cannot be opened' ) unless $ok;
+    my $until = Time::HiRes::time() + $wait;
+    while (1) {
+        return $fh if flock $fh, LOCK_EX | LOCK_NB;
+        if ( Time::HiRes::time() >= $until ) { close $fh; return ( undef, 'timeout' ) }
+        Time::HiRes::sleep(0.05);
+    }
 }
 
 # A start's own steps: the provider's session is made (state open, the session's
