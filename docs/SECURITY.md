@@ -7155,7 +7155,7 @@ verdict : accepted, confirmed by the release manager on 17 Nov 2026 (ruling 276)
 
 ### 2026-11-17 - SM1461 (D) (PENDING): a site's stores belong to its own group
 
-Assessment drafted by the developer agent (n864), awaiting the release manager's confirmation. Option D of SM1461, ruled on 17 Nov 2026 (ruling 272); the area is access to the account and form stores.
+Assessment drafted by the developer agent (n864), confirmed by the release manager on 17 Nov 2026 (ruling 278). Option D of SM1461, ruled on 17 Nov 2026 (ruling 272); the area is access to the account and form stores.
 
 what changed
 : The check and its repair. The stores the engine writes (`lazysite/auth`, `lazysite/forms`) are
@@ -7197,7 +7197,7 @@ residual risk
   The installer still provisions the shared serving group; the move is the repair.
 
 verdict
-: awaiting the release manager's confirmation. A diagnostic and an opt-in repair; no trigger.
+: confirmed by the release manager on 17 Nov 2026 (ruling 278). A diagnostic and an opt-in repair; no trigger.
 
 ### 2026-11-17 - SM1472 (PENDING): a person's Odoo call reads the field-definition stamp through the connection user
 
