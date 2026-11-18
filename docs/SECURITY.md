@@ -7349,7 +7349,7 @@ verdict
 
 ### 2026-11-18 - SM1158 (unverified calls, start lock) (PENDING): two follow-up controls on the payments endpoint
 
-Assessment drafted by the developer agent (n872), awaiting the release manager's confirmation. It amends the entry above (confirmed, ruling 281); it opens no new door and fires no further ADR 0007 trigger: both changes narrow what the door already allowed.
+Assessment drafted by the developer agent (n872), confirmed by the release manager on 18 Nov 2026 (ruling 282). It amends the entry above (confirmed, ruling 281); it opens no new door and fires no further ADR 0007 trigger: both changes narrow what the door already allowed.
 
 what changed
 : Two controls the release manager ruled on the residual risks of the SM1158 entry. (1) The call-record
@@ -7383,6 +7383,6 @@ residual risk
   built (not ruled): a script that discards its cookie is still held only by the per-site cap.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: both changes narrow the residuals the
+: confirmed by the release manager on 18 Nov 2026 (ruling 282). Drafted as: both changes narrow the residuals the
   entry above named and open no door; the ceiling and the lock are held by tests that fail without
   them.
