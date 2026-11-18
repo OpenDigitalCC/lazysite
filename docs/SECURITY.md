@@ -7248,7 +7248,7 @@ verdict
 
 ### 2026-11-17 - SM1158 (S0-S4) (PENDING): a site takes a card payment - a signed webhook door and a payment start, on a new endpoint
 
-Assessment drafted by the developer agent (n870d); awaiting the release manager's confirmation. Ruling 280: the webhook IS an ADR 0007 trigger. The payments extension ships in lazysite-common and is off by default; S5 (the Odoo quotation), S6 (the hand-off) and S7 (the operator page) are not built.
+Assessment drafted by the developer agent (n870d); confirmed by the release manager on 18 Nov 2026 (ruling 281). Ruling 280: the webhook IS an ADR 0007 trigger. The payments extension ships in lazysite-common and is off by default; S5 (the Odoo quotation), S6 (the hand-off) and S7 (the operator page) are not built.
 
 what changed
 : A new extension, `payments` (a contract extension: off until a sysop enables it), and its page
@@ -7341,7 +7341,7 @@ residual risk
   (docs/compliance/OBLIGATIONS.md).
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: the new-external-interface trigger
+: confirmed by the release manager on 18 Nov 2026 (ruling 281). Drafted as: the new-external-interface trigger
   fires (ruling 280) and is contained by the signature-only door with its exemption held to one
   shape, the once-only marker, the mode checks and the fixed order; the two residuals above (the
   unsigned write and the cap that can be used up) are the points the release manager is asked to
