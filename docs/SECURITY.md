@@ -6937,7 +6937,7 @@ verdict
 
 ### 2026-11-17 - SM761, SM762 (PENDING): a form can mail its submitter only after the address is confirmed, and its mail is worded from templates
 
-Assessment drafted by the developer agent (n854); awaiting the release manager's confirmation. A feature for 0.17.2, in the area where a visitor makes the site send mail to an address they typed.
+Assessment drafted by the developer agent (n854); confirmed by the release manager on 17 Nov 2026 (ruling 279). A feature for 0.17.2, in the area where a visitor makes the site send mail to an address they typed.
 
 what changed
 : (1) SM761. A form's conf may name `verify_field`. The submission is then HELD in
@@ -7004,7 +7004,7 @@ residual risk
   acknowledgement from that handler, as its generated field list already did.
 
 verdict
-: accepted, awaiting the release manager's confirmation. ADR 0007's new-interface and
+: accepted, confirmed by the release manager on 17 Nov 2026 (ruling 279). ADR 0007's new-interface and
   new-processing-of-restricted-data triggers may fire and are put to the release manager.
 
 ### 2026-11-17 - SM688 (PENDING): a nav item is offered to named viewers, and navs have names
