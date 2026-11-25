@@ -4,11 +4,11 @@ title: "SM1460: the auth session's hints spell the check in full"
 subtitle: "Four hints in the session code, and a dozen more across the engine, name a bare `lazysite check` or a <docroot> placeholder where every other advice line spells the command as this host runs it, with the real docroot."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "the SM1459 review"
 area: check
-status-note: "BUILT in 0.17.3 (50ce942f, 8b34912ae): the four auth-session hints spell the check in full. Advice text only. Follows SM1458, which fixed the check's own advice, and SM1459, which spelled the new provider hints."
+status-note: "SHIPPED (PENDING) (50ce942f, 8b34912ae): the four auth-session hints spell the check in full. Advice text only. Follows SM1458, which fixed the check's own advice, and SM1459, which spelled the new provider hints."
 ---
 
 # What was found

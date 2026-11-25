@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "a field report from a lab site (archived at inbox/archive/2026-11-17-odoo-extension-per-call-identity-and-field-cache.md)"
 area: performance
-status-note: "PARTIAL, ruling 273 (2026-11-17), option (c). Built on n865: odoo_daemon: on recommended in the docs; odoo_fields_stamp_ttl (default 60 s) in the in-process Config and oomd's; the stamp read through the connection user in memory; check INFO note. R1 (passing identity) NOT BUILT, by ruling."
+status-note: "PARTIAL, ruling 273 (2026-11-17), option (c). Built on n865: odoo_daemon: on recommended in the docs; odoo_fields_stamp_ttl (default 60 s) in the in-process Config and oomd's; the stamp read through the connection user in memory; check INFO note. R1 (passing identity) left out, by ruling."
 ---
 
 # What was reported

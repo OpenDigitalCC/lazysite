@@ -4,11 +4,11 @@ title: "SM1399: the engine's template filters can be tested from outside"
 subtitle: "A candidate: a test export of the engine's json and url_safe template filters, or a documented way to load them from an installed engine, so a layouts catalogue can test its layouts against the real ones rather than copies."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-07
 raised-by: "the n770 brief, item 5, from the layouts catalogue"
 area: layouts
-status-note: "BUILT in 0.17.3 as the smallest form (F-2, without a new module or verb): the layout reference documents loading the real filters by requiring lazysite-processor/include.pm from an installed engine, and t/tools/700 holds it. Filed on n770; the filters are processor subs in lazysite-processor/include.pm."
+status-note: "SHIPPED (PENDING): built as the smallest form (F-2, without a new module or verb): the layout reference documents loading the real filters by requiring lazysite-processor/include.pm from an installed engine, and t/tools/700 holds it. Filed on n770; the filters are processor subs in lazysite-processor/include.pm."
 ---
 
 # The gap
