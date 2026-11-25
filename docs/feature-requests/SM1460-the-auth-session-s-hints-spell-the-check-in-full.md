@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "the SM1459 review"
 area: check
-status-note: "OPEN. Target 0.17.3. Advice text only. Follows SM1458, which fixed the check's own advice, and SM1459, which spelled the new provider hints."
+status-note: "BUILT in 0.17.3 (50ce942f, 8b34912ae): the four auth-session hints spell the check in full. Advice text only. Follows SM1458, which fixed the check's own advice, and SM1459, which spelled the new provider hints."
 ---
 
 # What was found
