@@ -112,6 +112,22 @@ for my $script (qw(lazysite-manager-api.pl lazysite-mcp.pl)) {
     close $mf;
     Lazysite::Manager::Lazy->import( 'Fake::Lazy::Mod2' => [] );
     is( Fake::Lazy::Mod2::fq(), 'fq-ok', 'a fully-qualified call loads the module as well' );
+
+    # A module that `use`s another declared module loads it straight away, not through the
+    # stub: what the script set on the second must survive that load too.
+    open $mf, '>', "$lib/Outer.pm" or die $!;
+    print {$mf} "package Fake::Lazy::Outer;\nuse strict; use warnings;\nuse Fake::Lazy::Inner ();\nsub ask { Fake::Lazy::Inner::root() }\n1;\n";
+    close $mf;
+    open $mf, '>', "$lib/Inner.pm" or die $!;
+    print {$mf} "package Fake::Lazy::Inner;\nuse strict; use warnings;\nour \$DOCROOT = '';\nsub root { \$DOCROOT }\n1;\n";
+    close $mf;
+    {
+        package Fake::Caller2;
+        no warnings 'once';
+        Lazysite::Manager::Lazy->import( 'Fake::Lazy::Outer' => [qw(ask)], 'Fake::Lazy::Inner' => [] );
+        $Fake::Lazy::Inner::DOCROOT = '/inner/site';
+    }
+    is( Fake::Caller2::ask(), '/inner/site', 'a declared module loaded by another keeps what the script set on it' );
 }
 
 done_testing;

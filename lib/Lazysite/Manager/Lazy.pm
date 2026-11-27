@@ -81,18 +81,34 @@ sub _install_autoload {
     };
 }
 
-# Require $mod once, keeping what the script set on its package.
+# Require $mod once, keeping what the script set on its package - and on the package of every
+# other declared module this require pulls in: a module that `use`s another one loads it
+# straight away, not through here, and its own `our $DOCROOT = '';` would otherwise reset
+# what the script set on that one before it was loaded.
 sub load {
     my ($mod) = @_;
     return 1 if $LOADED{$mod};
     no strict 'refs';
-    my %keep = _snapshot($mod);
+    my %not_yet = map { $_ => 1 } grep { !$INC{ _file($_) } } keys %DECLARED;
+    $not_yet{$mod} = 1;
+    my %keep = map { $_ => { _snapshot($_) } } keys %not_yet;
     delete ${"${mod}::"}{AUTOLOAD}; # the stub goes: the module's own subs answer from here
-    ( my $file = "$mod.pm" ) =~ s{::}{/}g;
     $LOADED{$mod} = 1;
+    my $file = _file($mod);
     require $file;
-    _restore( $mod, %keep );
+    for my $m ( keys %not_yet ) {
+        next unless $INC{ _file($m) };
+        delete ${"${m}::"}{AUTOLOAD} if $m ne $mod;
+        $LOADED{$m} = 1;
+        _restore( $m, %{ $keep{$m} } );
+    }
     return 1;
+}
+
+sub _file {
+    my ($mod) = @_;
+    ( my $file = "$mod.pm" ) =~ s{::}{/}g;
+    return $file;
 }
 
 sub _snapshot {
