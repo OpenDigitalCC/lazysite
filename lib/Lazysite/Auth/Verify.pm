@@ -105,7 +105,7 @@ sub heal_state {
     require Digest::SHA;
     my @sig;
     for my $f ( $tool, "$lazysite_dir/.install-state.json", "$lazysite_dir/lazysite.conf",
-        map {"$lazysite_dir/auth/$_"} qw(groups-settings.json groups bundles-adopted.json) )
+        map { "$lazysite_dir/auth/$_" } qw(groups-settings.json groups bundles-adopted.json) )
     {
         my @st = Time::HiRes::stat($f);
         push @sig, @st ? join( ':', @st[ 1, 7, 9 ] ) : '-';
@@ -117,7 +117,8 @@ sub heal_stamp_current {
     my ( $lazysite_dir, $tool ) = @_;
     my $want = heal_state( $lazysite_dir, $tool );
     return 0 unless defined $want;
-    open my $fh, '<', "$lazysite_dir/auth/groups-healed" or return 0;
+    my $file = "$lazysite_dir/auth/groups-healed";
+    open my $fh, '<', $file or do { cannot_read( 'groups-healed', $file ); return 0 };
     my $have = <$fh>;
     close $fh;
     return 0 unless defined $have;
@@ -132,7 +133,7 @@ sub write_heal_stamp {
     my $state = heal_state( $lazysite_dir, $tool );
     return 0 unless defined $state;
     my $file = "$lazysite_dir/auth/groups-healed";
-    if ( open my $in, '<', $file ) {
+    if ( open my $in, '<', $file or do { cannot_read( 'groups-healed', $file ); 0 } ) {
         my $have = <$in>;
         close $in;
         if ( defined $have ) { chomp $have; return 1 if $have eq $state }

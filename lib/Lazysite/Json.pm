@@ -56,7 +56,7 @@ sub encode_json {
     my ($data) = @_;
     if ($XS) {
         my $out = eval { $XS->encode($data) };
-        return $out if defined $out && $out !~ /\d\.0(?=[,\]}eE])|[:,\[]-?(?:inf|nan)\b/i;
+        return $out if defined $out && $out !~ /\d\.0(?=[,\]\x7deE])|[:,\[]-?(?:inf|nan)\b/i;
     }
     return $PP->encode($data);
 }

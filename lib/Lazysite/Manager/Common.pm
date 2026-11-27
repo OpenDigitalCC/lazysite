@@ -14,7 +14,7 @@ use Errno          ();                  # %! (errno names) for the permission-fa
 use File::Basename qw(dirname basename);
 use Fcntl          qw(:flock);
 use IPC::Open2     qw(open2);           # SM944 S22b: the users-tool client
-use JSON::PP ();
+use JSON::PP       ();
 use Lazysite::Json    qw(encode_json decode_json);    # n879 (SM1497)
 use Lazysite::Util    qw(log_event);
 use Lazysite::Private ();
@@ -23,7 +23,7 @@ use Lazysite::Paths          ();
 use Lazysite::PageCopy       ();        # SM1354: where a page's copy lives
 use Lazysite::Auth::Settings ();        # SM944 S31: _display_names
 use Lazysite::Auth::Identity ();        # SM1135: _user_caps asks the request's groups
-use Lazysite::Auth::Verify   ();        # n879: the in-process reads of users_api
+use Lazysite::Auth::Verify   ();    # n879: the in-process reads of users_api
 use Lazysite::Auth::Acl      qw(_is_operator);    # SM944 S32: _operator
 use Lazysite::Timing ();    # SM1144: the Server-Timing header on the two JSON emitters
 
@@ -273,8 +273,8 @@ sub _users_api_in_process {
 
     local $Lazysite::Auth::Settings::AUTH_DIR        = "$lz/auth";
     local $Lazysite::Auth::AddressProfiles::AUTH_DIR = "$lz/auth";
-    local $Lazysite::Auth::Settings::ADDRESS_RULES   = 0;    # as the tool sets it: not for one request
-    local $Lazysite::Auth::Verify::STORE_READABLE    = 1;
+    local $Lazysite::Auth::Settings::ADDRESS_RULES = 0; # as the tool sets it: not for one request
+    local $Lazysite::Auth::Verify::STORE_READABLE  = 1;
     my $r;
     if ( $act eq 'groups' ) {
         my %groups = Lazysite::Auth::Verify::read_groups();

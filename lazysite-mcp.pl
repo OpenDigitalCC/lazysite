@@ -16,7 +16,7 @@
 # not the manager-only operations (user admin, secrets).
 use strict;
 use warnings;
-use JSON::PP ();
+use JSON::PP       ();
 use File::Basename qw(dirname);
 use IPC::Open2;
 
@@ -58,21 +58,21 @@ use Lazysite::Auth::Acl qw(_acl_denied);    # SM1308: read_file's question, per 
 # n879 (SM1497): a Manager module is compiled when an action that needs it runs, not on every call.
 # The names are the ones each `use` imported; t/unit/manager checks every one is still in its module.
 use Lazysite::Manager::Lazy
-    'Lazysite::Handlers' => [qw()],
+    'Lazysite::Handlers'                 => [qw()],
     'Lazysite::Manager::AddressProfiles' => [qw()],
-    'Lazysite::Manager::BadUrl' => [qw()],
-    'Lazysite::Manager::Data' => [qw()],
-    'Lazysite::Manager::Domains' => [qw()],
+    'Lazysite::Manager::BadUrl'          => [qw()],
+    'Lazysite::Manager::Data'            => [qw()],
+    'Lazysite::Manager::Domains'         => [qw()],
     'Lazysite::Manager::Extensions' => [qw(action_form_submissions action_form_submission action_form_list)],
     'Lazysite::Manager::Files' => [qw(action_list action_read action_save action_delete action_save_binary copy_target_refusal action_move action_acl_get action_acl_set action_acl_remove action_git_history action_git_history_summary action_git_show action_git_restore)],
     'Lazysite::Manager::Groups' => [qw()],
     'Lazysite::Manager::Layouts' => [qw(action_layouts_manifest action_layout_install action_layout_delete action_layouts_available)],
-    'Lazysite::Manager::Nav' => [qw(action_nav_read action_nav_save)],
-    'Lazysite::Manager::Notices' => [qw()],
-    'Lazysite::Manager::PageCopy' => [qw()],
+    'Lazysite::Manager::Nav'         => [qw(action_nav_read action_nav_save)],
+    'Lazysite::Manager::Notices'     => [qw()],
+    'Lazysite::Manager::PageCopy'    => [qw()],
     'Lazysite::Manager::SitePackage' => [qw(package_create apply_and_configure)],
     'Lazysite::Manager::Themes' => [qw(action_theme_activate action_layout_activate action_cache_invalidate _read_active_layout_and_theme action_themes_list_all action_theme_tokens action_create_theme action_theme_copy action_theme_upload _record_theme_creator theme_config_issues _layout_declared_tokens _theme_config_tokens _token_mismatch _token_warning_list)];
-no warnings 'once';    # n879: the script sets variables of modules that load later; they are not declared yet
+no warnings 'once'; # n879: the script sets variables of modules that load later; they are not declared yet
 use Lazysite::Lang             qw(set_members);
 use Lazysite::Validate         ();               # SM887 F2: the engine owns validation
 use Lazysite::ControlApi::Actions ();            # SM943: the twins' annotations

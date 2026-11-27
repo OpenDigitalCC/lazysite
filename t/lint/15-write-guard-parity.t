@@ -186,9 +186,9 @@ like( sub_body( $files, 'action_git_restore' ), qr/action_save\(/,
 
 # --- 3. MCP: content writes go through the guarded handlers, not raw opens ------
 my $mcp = slurp("$root/lazysite-mcp.pl");
-like( $mcp, qr/use Lazysite::Manager::Files\b[^;]*\baction_save\b/s,
+like( $mcp, qr/(?:use Lazysite::Manager::Files\b[^;]*|'Lazysite::Manager::Files'\s*=>\s*\[qw\([^)]*)\baction_save\b/s,
     'MCP imports the guarded action_save' );
-like( $mcp, qr/use Lazysite::Manager::Files\b[^;]*\baction_delete\b/s,
+like( $mcp, qr/(?:use Lazysite::Manager::Files\b[^;]*|'Lazysite::Manager::Files'\s*=>\s*\[qw\([^)]*)\baction_delete\b/s,
     'MCP imports the guarded action_delete' );
 # No raw write-open in the MCP server may target a user-supplied CONTENT path -
 # those must go through action_save. (The only permitted raw writes are to fixed,

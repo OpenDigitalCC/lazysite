@@ -12,15 +12,14 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../../lib", "$FindBin::Bin/../../../lib";
-use TestHelper qw(repo_root run_child);
+use TestHelper qw(repo_root run_child site_tempdir);
 
 my $root = repo_root();
 
 # --- 1 and 2, in a child so the scripts' own start-up is what is measured ------
-my $dr = tempdir( CLEANUP => 1 );
+my $dr = site_tempdir();
 mkdir "$dr/lazysite";
 mkdir "$dr/probe";
 my $probe = "$dr/probe/N879Probe.pm";

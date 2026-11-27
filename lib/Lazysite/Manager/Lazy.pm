@@ -29,6 +29,9 @@ package Lazysite::Manager::Lazy;
 use strict;
 use warnings;
 
+## no critic (TestingAndDebugging::ProhibitNoStrict, TestingAndDebugging::ProhibitProlongedStrictureOverride)
+# The whole job is symbolic: naming a package's subs and variables by string.
+
 my %DECLARED;    # module => [names]
 my %LOADED;
 
@@ -67,7 +70,7 @@ sub _install_autoload {
     return if defined &{"${mod}::AUTOLOAD"};
     *{"${mod}::AUTOLOAD"} = sub {
         our $AUTOLOAD;
-        my $full = $AUTOLOAD;
+        my $full   = $AUTOLOAD;
         my ($name) = $full =~ /::([^:]+)\z/;
         return if $name =~ /\A(?:DESTROY|import|unimport)\z/;
         load($mod);
@@ -84,7 +87,7 @@ sub load {
     return 1 if $LOADED{$mod};
     no strict 'refs';
     my %keep = _snapshot($mod);
-    delete ${"${mod}::"}{AUTOLOAD};    # the stub goes: the module's own subs answer from here
+    delete ${"${mod}::"}{AUTOLOAD}; # the stub goes: the module's own subs answer from here
     ( my $file = "$mod.pm" ) =~ s{::}{/}g;
     $LOADED{$mod} = 1;
     require $file;
@@ -99,9 +102,9 @@ sub _snapshot {
     for my $sym ( keys %{"${mod}::"} ) {
         next if $sym eq 'AUTOLOAD' || $sym =~ /\A(?:BEGIN|ISA|EXPORT|EXPORT_OK|VERSION)\z/ || $sym =~ /::\z/;
         my $glob = \*{"${mod}::$sym"};
-        $keep{$sym}{scalar} = ${*$glob{SCALAR}} if defined ${*$glob{SCALAR}};
-        $keep{$sym}{array}  = [ @{*$glob{ARRAY}} ] if *$glob{ARRAY} && @{*$glob{ARRAY}};
-        $keep{$sym}{hash}   = { %{*$glob{HASH}} } if *$glob{HASH} && %{*$glob{HASH}};
+        $keep{$sym}{scalar} = ${ *$glob{SCALAR} }   if defined ${ *$glob{SCALAR} };
+        $keep{$sym}{array} = [ @{ *$glob{ARRAY} } ] if *$glob{ARRAY} && @{ *$glob{ARRAY} };
+        $keep{$sym}{hash}  = { %{ *$glob{HASH} } }  if *$glob{HASH}  && %{ *$glob{HASH} };
         delete $keep{$sym} unless %{ $keep{$sym} || {} };
     }
     return %keep;
@@ -112,9 +115,9 @@ sub _restore {
     no strict 'refs';
     for my $sym ( keys %keep ) {
         my $k = $keep{$sym};
-        ${"${mod}::$sym"} = $k->{scalar} if exists $k->{scalar};
+        ${"${mod}::$sym"} = $k->{scalar}     if exists $k->{scalar};
         @{"${mod}::$sym"} = @{ $k->{array} } if exists $k->{array};
-        %{"${mod}::$sym"} = %{ $k->{hash} } if exists $k->{hash};
+        %{"${mod}::$sym"} = %{ $k->{hash} }  if exists $k->{hash};
     }
 }
 

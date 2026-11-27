@@ -3,7 +3,7 @@
 use strict;
 use warnings;
 use Digest::SHA qw(hmac_sha256_hex sha256_hex);
-use JSON::PP ();
+use JSON::PP    ();
 use File::Find;
 use File::Path     qw(make_path);
 use File::Basename qw(dirname basename);
@@ -75,13 +75,13 @@ use Lazysite::Manager::Common qw(validate_path is_blocked_path write_file_checke
 # n879: Lazysite::Manager::AccountImport is loaded lazily (below)    # SM1053: accounts-import-*
 # n879: Lazysite::Manager::AddressProfiles is loaded lazily (below) # SM1138: address-profiles, address-profile-set, address-profile-delete
 # n879: Lazysite::Manager::SiteBackup is loaded lazily (below) # SM944 S33: backup-list's branch
-use Lazysite::Manager::Csrf qw(csrf_refusal);         # SM944 S34: the M-1 CSRF gate
+use Lazysite::Manager::Csrf qw(csrf_refusal);    # SM944 S34: the M-1 CSRF gate
 # n879 (SM1497): a Manager module is compiled when an action that needs it runs, not on every call.
 # The names are the ones each `use` imported; t/unit/manager checks every one is still in its module.
 use Lazysite::Manager::Lazy
     'Lazysite::Handlers' => [qw()],
     'Lazysite::Manager::Account' => [qw(action_me dispatch_me_password action_me_sessions dispatch_me_session_revoke action_me_sign_out_everywhere action_me_notices dispatch_me_notices_seen dispatch_me_2fa_enrol dispatch_me_2fa_confirm dispatch_me_2fa_disable dispatch_me_recovery_codes action_me_passkeys dispatch_me_passkey_begin dispatch_me_passkey_add dispatch_me_passkey_remove action_me_push dispatch_me_push_subscribe dispatch_me_push_unsubscribe dispatch_me_phone)],
-    'Lazysite::Manager::AccountImport' => [qw()],
+    'Lazysite::Manager::AccountImport'   => [qw()],
     'Lazysite::Manager::AddressProfiles' => [qw()],
     'Lazysite::Manager::AuditTrail' => [qw(_audit_trail_set _audit_implicit_target _audit_extension_target action_recent_changes dispatch_audit)],
     'Lazysite::Manager::Backups' => [qw(action_backup_create action_backup_start action_backup_download action_backup_restore action_backup_delete)],
@@ -94,21 +94,21 @@ use Lazysite::Manager::Lazy
     'Lazysite::Manager::Files' => [qw(action_list action_read action_save action_delete action_mkdir action_move action_copy action_migrate_to_local action_aliases_list acquire_lock release_lock renew_lock _get_lock_info lock_refusal action_acl_get dispatch_acl_set action_acl_remove action_protected_sections action_git_status action_git_history action_git_history_summary action_git_show action_git_restore action_git_init action_regenerate_registries)],
     'Lazysite::Manager::Groups' => [qw()],
     'Lazysite::Manager::Layouts' => [qw(action_layouts_releases action_layouts_install action_layouts_release_contents action_layouts_available action_themes_for_layout action_layout_delete action_layouts_manifest action_layout_install action_artifact_backups_delete action_layouts_repo_get action_layouts_repo_set)],
-    'Lazysite::Manager::Nav' => [qw(action_nav_read action_nav_save)],
-    'Lazysite::Manager::Notices' => [qw(_notices_gate)],
+    'Lazysite::Manager::Nav'      => [qw(action_nav_read action_nav_save)],
+    'Lazysite::Manager::Notices'  => [qw(_notices_gate)],
     'Lazysite::Manager::PageCopy' => [qw()],
-    'Lazysite::Manager::PagePdf' => [qw(action_page_pdf)],
+    'Lazysite::Manager::PagePdf'  => [qw(action_page_pdf)],
     'Lazysite::Manager::Preview' => [qw(action_preview action_preview_grant action_preview_clear)],
     'Lazysite::Manager::Remap' => [qw(_remap_list _remap_save)],
     'Lazysite::Manager::Services' => [qw(action_channel_services action_analyse_visitors action_version)],
     'Lazysite::Manager::Sessions' => [qw(dispatch_sessions_keys)],
     'Lazysite::Manager::SiteBackup' => [qw(action_site_backup_create action_site_backup_upload action_site_backup_apply action_site_export_primary action_site_backup_inspect action_site_backup_delete action_site_backup_download _package_scope_refusal dispatch_backup_list)],
     'Lazysite::Manager::SitePackage' => [qw(package_create package_apply package_inspect)],
-    'Lazysite::Manager::StartPage' => [qw(action_start_page dispatch_start_page_set)],
+    'Lazysite::Manager::StartPage'   => [qw(action_start_page dispatch_start_page_set)],
     'Lazysite::Manager::Themes' => [qw(action_theme_list dispatch_themes_list_all action_theme_activate action_layout_activate action_theme_delete action_theme_copy action_theme_upload action_cache_list action_cache_invalidate action_artifact_manifest action_artifact_validate)],
     'Lazysite::Manager::Upload' => [qw(action_file_upload action_file_download action_file_zip_download stream_bytes collect_zip_paths check_upload_rate is_editable_text parse_multipart_body)],
     'Lazysite::Manager::Users' => [qw(action_whoami _handler_who action_display_names action_principals action_users action_rotate_auth_secret)];
-no warnings 'once';    # n879: the script sets variables of modules that load later; they are not declared yet
+no warnings 'once'; # n879: the script sets variables of modules that load later; they are not declared yet
 $Lazysite::Util::COMPONENT = 'manager-api';
 
 # SM556: resolved once, here, so every module confines against one spelling
@@ -1627,7 +1627,8 @@ END { _audit_crashed_dispatch() }
 # SM1152: a content write drops the generated registries; once its response is
 # out, start the rebuild they are owed, detached, so no visitor's request builds
 # them. Not when the file is only loaded (the unit tests).
-END { Lazysite::Manager::Files::start_registry_rebuild() if $INC{'Lazysite/Manager/Files.pm'} && !$ENV{LAZYSITE_API_LOAD_ONLY} }    # n879: only a Files that was loaded can have a rebuild owed
+# n879: only a Files that was loaded can have a rebuild owed.
+END { Lazysite::Manager::Files::start_registry_rebuild() if $INC{'Lazysite/Manager/Files.pm'} && !$ENV{LAZYSITE_API_LOAD_ONLY} }
 
 my $result;
 if ( $action eq 'list' ) {
