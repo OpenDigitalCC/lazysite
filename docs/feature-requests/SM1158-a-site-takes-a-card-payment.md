@@ -509,6 +509,11 @@ Overall: L. S0 to S4 can be built and tested now with the fake Stripe; S5 and S6
 wait on A1 and A2 for their real bindings and are testable against OOM's own
 test double meanwhile.
 
+SM1480 (rulings 286 and 287) is the shop these slices serve: the basket is the Odoo quotation, so
+S5's order is the basket's quotation and A1 answers its amount and version. A2 records the payment as
+a transaction under Odoo's Stripe provider, so that Odoo's own refund works. Both operations are
+shaped by those rulings; read SM1480 before building S5 to S7.
+
 # Test plan
 
 No test reaches a network. **The fake Stripe** is a transport injected into

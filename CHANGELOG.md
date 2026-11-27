@@ -201,7 +201,7 @@ Archive
   kept. Quarantined submissions are not held and mail nobody; one hold per form and address, a
   ten-minute cooldown, 500 holds at most, the SM877 caps shared. Keys `verify_subject`,
   `verify_message`, `verify_template`, `verify_expiry_hours`, `verify_done`, `verify_expired`.
-  All of the filing is built except a manager page for held submissions. Register entry drafted.
+  All of the filing is built except a manager page for held submissions. Register entry confirmed by the release manager on 17 Nov 2026 (ruling 279).
   t/tools/711 and 714 fail on the old code.
 - SM762 (fc09e2e6) **forms: mail worded from Markdown templates**. `lazysite/forms/templates/NAME.md`
   (engine-owned, never served) words an smtp handler's mail (`template`), a form's acknowledgement
