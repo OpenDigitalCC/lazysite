@@ -53,6 +53,14 @@ Archive
 
 ## Unreleased
 
+- SM1496 (PENDING) **tools: the performance gate checks counters**. `tools/bench-surfaces.sh
+  --counters` takes, for the anonymous page (CGI and pool), the signed-in page, the manager page,
+  the manager API, a control API call and the Odoo csrf call, the processes started, the failed
+  stat calls, the modules loaded and the CPU; `dist/config/bench-counters-baseline.json` holds them
+  (taken on main 7be369403) and `tools/bench.pl --check` fails a counter above it, naming the
+  surface and the counter and how to re-baseline: exact for the three counts, 40 per cent and 5 ms
+  for CPU. Without strace the counts are skipped by name, never passed. Tools and tests only.
+  t/tools/777 and 778.
 - SM1449 (R2) (PENDING) **tools: a coverage group that runs over an hour is run as parts**. The
   processor group, one instrumented `prove` of some 280 tests that ran for hours, is now six
   parts, `processor-1` to `processor-6`: `tools/coverage-groups.pl` deals the group's tests among

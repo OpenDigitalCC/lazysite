@@ -10,6 +10,10 @@
 #   perl tools/bench.pl            # run + print ms/op
 #   perl tools/bench.pl --baseline # write dist/config/bench-baseline.json
 #   perl tools/bench.pl --check    # compare to baseline; exit 1 on regression
+#
+# --check also runs the per-surface COUNTERS gate (SM1496): processes started, failed stat
+# calls, modules loaded and CPU for each surface, against
+# dist/config/bench-counters-baseline.json, through tools/bench-surfaces.sh --counters --check.
 use strict;
 use warnings;
 use Time::HiRes qw(time);
@@ -61,7 +65,7 @@ my $BASELINE  = "$ROOT/dist/config/bench-baseline.json";
 # stay with the full bench and the gate; they read the fixture alone (SM1184).
 my @STATIC_WORK = qw(work_users_tool_statements);
 my $WORK_ONLY   = ( grep { $_ eq '--work' } @ARGV )     ? 1 : 0;
-my $mode      = ( grep { $_ eq '--baseline' } @ARGV ) ? 'baseline'
+my $mode        = ( grep { $_ eq '--baseline' } @ARGV ) ? 'baseline'
     : ( grep { $_ eq '--check' } @ARGV ) ? 'check'
     :                                      'run';
 
@@ -414,6 +418,19 @@ if ( $mode eq 'baseline' ) {
     print "wrote baseline: $BASELINE\n";
 }
 
+# SM1496: the counters gate. The wrapper pins itself to one CPU at nice 19 and refuses (exit 2) a host that
+# cannot pin; that is said by name here, loudly, and is not a pass of the counters: the line says SKIPPED.
+# Any other failure (a counter above its baseline, a surface that did not answer) fails the gate.
+sub counters_gate {
+    print "\n";
+    my $rc = system( '/bin/bash', "$ROOT/tools/bench-surfaces.sh", '--counters', '--check' ) >> 8;
+    if ( $rc == 2 ) {
+        print "perf counters: SKIPPED - this host cannot run them (the reason is above); NOT a pass of the counters.\n";
+        return 0;
+    }
+    return $rc ? 1 : 0;
+}
+
 if ( $mode eq 'check' ) {
     die "no baseline ($BASELINE) - run --baseline first\n" unless -f $BASELINE;
     open my $b, '<:raw', $BASELINE or die "$BASELINE: $!\n";
@@ -475,6 +492,9 @@ if ( $mode eq 'check' ) {
     if (@faster) { print "FASTER / LESS WORK than baseline:\n", map { "$_\n" } @faster }
     if (@slower) { print "SLOWER than baseline (reported, not failed):\n", map { "$_\n" } @slower }
 
+# SM1496: the counters per surface. Run here so the one gate that runs bench.pl --check (the
+# release gate, handoff --release) holds them, and before the exit below so both results show.
+    my $crc = counters_gate();
     if (@fail) {
         print "WORK REGRESSION - the code is doing more than it did:\n",
             map { "  $_\n" } @fail;
@@ -486,4 +506,5 @@ if ( $mode eq 'check' ) {
     printf "perf: %d timing(s) reported, %d work counter(s) checked%s\n",
         $timed, $work,
         ( @unbaselined ? sprintf( ', %d not checked', scalar @unbaselined ) : '' );
+    exit 1 if $crc;
 }
