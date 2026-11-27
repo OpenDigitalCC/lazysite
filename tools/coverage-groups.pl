@@ -97,15 +97,15 @@ sub group_row { return ( resolve( $_[0] ) )[0] }
 # part; 1 (not split) when that comes to fewer than two.
 sub parts_of {
     my ($base) = @_;
-    my $max = $SPLIT{$base} or return 1;
-    my $n = int( scalar( @{ $TESTS{$base} //= [ tests_for($base) ] } ) / $MINPART );
+    my $max    = $SPLIT{$base} or return 1;
+    my $n      = int( scalar( @{ $TESTS{$base} //= [ tests_for($base) ] } ) / $MINPART );
     $n = $max if $n > $max;
     return $n < 2 ? 1 : $n;
 }
 
 # The groups as they are RUN: a split group as its parts, the others as themselves.
 sub group_names {
-    return map { my $b = $_->[0]; my $n = parts_of($b); $n > 1 ? ( map {"$b-$_"} 1 .. $n ) : $b } @GROUPS;
+    return map { my $b = $_->[0]; my $n = parts_of($b); $n > 1 ? ( map { "$b-$_" } 1 .. $n ) : $b } @GROUPS;
 }
 
 # Which of $n parts a test belongs to: its path's hash.
