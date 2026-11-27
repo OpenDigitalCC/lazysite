@@ -7386,3 +7386,52 @@ verdict
 : confirmed by the release manager on 18 Nov 2026 (ruling 282). Drafted as: both changes narrow the residuals the
   entry above named and open no door; the ceiling and the lock are held by tests that fail without
   them.
+
+### 2026-11-27 - SM1499 (PENDING): the Hestia deploy puts a lazysite-app site on the FastCGI pool, as a root launcher dropping to the site's user
+
+Assessment drafted by the developer agent, awaiting the release manager's confirmation. A new systemd unit that starts as root, installed and enabled by the tarball deploy for every site on lazysite-app (ruling 292).
+
+what changed
+: `lazysite-hestia-deploy.sh` (root) now installs `tools/lazysite-pool.pl` from the release to
+  `/usr/local/lib/lazysite/tools/` (root-owned), `installers/systemd/lazysite@.service` into
+  `/etc/systemd/system` (the deb unit with that one path and its sandboxing unchanged), writes
+  `/etc/lazysite/pools/<domain>.conf` when there is none (`USER=` the CGI's user, `www-data`
+  by default; `GROUP=www-data`), installs the `lazysite-fcgi` Hestia templates, enables
+  `proxy` and `proxy_fcgi` in Apache, starts the pool and, once it answers on its socket,
+  changes the domain's template to `lazysite-fcgi`. It records `pool=on` or `pool=off` in the
+  site's registry entry. The updater keeps a site with that key in its rollouts.
+
+threat delta
+: A root process now starts for each site on a tarball host. It is the existing launcher: it binds
+  the socket, chowns it to USER:GROUP 0660, drops to USER and execs the SITE's own processor,
+  never the package's, and refuses `USER=root`. The new risk is where it is read from: it was
+  `/usr/share/lazysite` on the deb host and is here a copy under `/usr/local/lib/lazysite/tools`,
+  root-owned and written only by the deploy, so a site user cannot replace what root executes. The
+  site's own `tools/` (which the site user can write) is not used. The pool runs as the user the CGI
+  runs as today, so no file changes owner and the pool reads and writes what the CGI did. What a
+  visitor can reach is unchanged in kind: the `lazysite-fcgi` template sends cookie-less anonymous
+  page requests to the pool and keeps every session-bearing request, the manager, the auth wrapper
+  and WebDAV on the CGI path, as on the deb flow. The deploy switches the template only after the
+  pool answers a FastCGI request, so a pool that is down is never put in front of a site. No new
+  sign-in method, input or restricted data. ADR 0007: a new service that starts as root (a
+  privilege boundary, the drop in `lazysite-pool.pl`) may count as a trigger; flagged for the
+  release manager.
+
+controls
+: t/tools/790 drives the deploy's pool functions against stubbed systemctl, Hestia and Apache: on
+  by default, on twice, an upgrade that keeps it and restarts it, a pool that does not answer
+  keeps lazysite-app, an unmet prerequisite is named, another template is untouched, the opt-out
+  survives an upgrade, and the probe is a real FastCGI exchange. t/tools/791 holds the updater's
+  scope. The unit passes `systemd-analyze verify` (lint 147) and keeps the deb unit's sandbox
+  (`NoNewPrivileges`, `ProtectSystem=full`, `PrivateTmp`, `PrivateDevices`, `RestrictSUIDSGID`).
+
+residual risk
+: The launcher drops privileges with the code it always had; this adds only a second place to
+  install it from. A root-owned file under `/usr/local/lib` is as safe as the host's `/usr/local`.
+  `--pool off` and `pool=` in the registry entry are writable by root only. A pool conf an
+  operator wrote by hand is never rewritten, so a hand-set `USER=` stays.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: no new input reaches the engine; the
+  new root surface is the existing launcher, run from a root-owned copy; the ADR 0007 question is
+  the release manager's.

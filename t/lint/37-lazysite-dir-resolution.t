@@ -247,6 +247,7 @@ subtest 'nothing derives the engine dir behind the resolver' => sub {
 my @SHELL_COPIES = qw(
     installers/hestia/install-hestia.sh
     installers/hestia/lazysite-app.sh
+    installers/hestia/lazysite-fcgi.sh
     installers/hestia/lazysite-hestia-deploy.sh
     installers/hestia/lazysite-hestia-list.sh
     installers/hestia/lazysite-hestia-update-all.sh
