@@ -1612,10 +1612,11 @@ for i in "${!DOMAINS[@]}"; do
     # path was the one nobody exercised.
     #
     # Guarded explicitly, the way the scope loop already guards its own call.
-    set +e
     # n881: the deploy puts its pool notes in the findings file, so the quiet report
     # carries one line for a pool switched on or off.
-    LAZYSITE_FINDINGS_FILE="${FINDINGS_FILE:-}" run_quiet "$d" bash "$DEPLOY" "$u" "$d" "$STAGE"
+    export LAZYSITE_FINDINGS_FILE="${FINDINGS_FILE:-}"
+    set +e
+    run_quiet "$d" bash "$DEPLOY" "$u" "$d" "$STAGE"
     rc=$?
     set -e
     if   [ "$rc" = 0 ]; then ok=$(( ok + 1 )); RESULTS+=( "updated" )

@@ -61,7 +61,7 @@ like( $src, qr/STAGED_REV_FCGI="\$\(template_rev "\$STAGE\/installers\/hestia\/l
     'a pooled site\'s VHOST column is judged against the fcgi template\'s revision, not the app template\'s' );
 like( $src, qr/TPL_NEW=0 refresh_template "\$TPLDIR" lazysite-fcgi tpl stpl sh\b/,
     'Hestia\'s installed lazysite-fcgi follows the release, hook included, wherever it is installed' );
-like( $src, qr/LAZYSITE_FINDINGS_FILE="\$\{FINDINGS_FILE:-\}" run_quiet "\$d" bash "\$DEPLOY"/,
+like( $src, qr/export LAZYSITE_FINDINGS_FILE="\$\{FINDINGS_FILE:-\}"\n\s*set \+e\n\s*run_quiet "\$d" bash "\$DEPLOY"/,
     'the deploy is given the findings file, so a pool switched on or off is one line in the quiet report' );
 like( $src, qr/--tpl lazysite-app\)\n.*?declare -A _POOLED/s, 'the pooled sites are read right after the lazysite-app ones, before the excluded set is built' );
 unlike( $src, qr/--pool/, 'and the updater has no option that turns the pool on or off - that is the per-site deploy\'s' );
