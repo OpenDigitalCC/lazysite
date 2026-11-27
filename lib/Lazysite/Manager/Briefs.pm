@@ -19,7 +19,7 @@ our @EXPORT_OK = qw(action_brief_read action_brief_append
     action_briefs_migrate extension_status store_entry_move store_entry_remove);
 
 our $DOCROOT;
-our $auth_user //= '';
+our $auth_user //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
 
 sub _gate {
     local $Lazysite::Manager::Extensions::DOCROOT = $DOCROOT;

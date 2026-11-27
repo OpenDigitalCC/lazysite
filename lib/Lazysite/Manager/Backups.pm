@@ -26,9 +26,9 @@ our @EXPORT_OK = qw(action_backup_list action_backup_create action_backup_start 
     write_sha256 read_sha256 verify_sha256
     _claim_name _apply_retention);
 
-our $DOCROOT      //= '';
-our $LAZYSITE_DIR //= '';
-our $auth_user    //= '';
+our $DOCROOT //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $LAZYSITE_DIR //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
 
 sub _dir { return "$LAZYSITE_DIR/backups" }
 

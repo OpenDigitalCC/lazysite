@@ -75,8 +75,8 @@ our @CALLER_SCOPES;
 # serve a principal whose scopes were RESOLVED; the CLI, the render path and a
 # cookie operator (who skips resolution entirely, by !_operator()) leave it
 # alone and stay unconfined, which they genuinely are rather than accidentally.
-our $CALLER_CONFINED //= 0;
-our $auth_user //= '';    # SM468: the actor for schema-history rows; set by each surface
+our $CALLER_CONFINED //= 0; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= ''; # SM468: the actor for schema-history rows; set by each surface ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM469: OFF MEANS OFF, on this path too.
 #
