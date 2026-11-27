@@ -15,14 +15,21 @@ package main;
 #         and _pp_page_may_ask (SM1266, the Permissions-Policy features), _pp_ceiling (SM1294,
 #         the site's cap on them); _conf_value
 #         and _conf_flag_enabled, the lazysite.conf readers; _ai_partner_doc, the .well-known/ai-partner
-#         document built from the live config; _request_croot.
+#         document built from the live config; _request_croot; SM1498: the public
+#         page's validators and conditional answer - write_enc_sidecar, _enc_path,
+#         _gzip_bytes, _enc_entry, _fresh_entry, _entry_is, _entry_gzip,
+#         _accepts_gzip, _entry_etag, _anon_cacheable_request, _page_cache_control,
+#         _conditional_match, _send_not_modified.
 # OWNS    the bytes of a response's head; which security headers it carries;
-#         what the site's discovery document says.
+#         what the site's discovery document says; SM1498: which responses are
+#         the same bytes for everyone (and so public, validated, compressed and
+#         answered 304), and the sidecar that holds their validators.
 # CALLS   process_md, _system_page_md, _chrome, load_form_secret, is_fresh,
 #         _draft_requested, _resolve_nav_gates (SM688),
 #         confine_content_root, _cache_umask, read_file, resolve_site_vars,
 #         _request_identity, _session_renew_verdict and _lazy_lib (SM1430, the
-#         stale marker's clear),
+#         stale marker's clear), _http_date and _parse_http_date (pipeline.pm),
+#         _timing_header, make_path, sha256_hex (SM1498),
 #         log_event (the script
 #         and its parts); hmac_sha256_hex, sha256, encode_base64 (imported by
 #         the script's `use`, before its parts load).
@@ -38,7 +45,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, $RESPONSE_LANG, %ACCESS_REC, $FORM_TS_PLACEHOLDER, $FORM_TK_PLACEHOLDER, %MAINT, $PREVIEW_THEME, $PREVIEW_THEME_STATE );
+our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, $RESPONSE_LANG, %ACCESS_REC, $FORM_TS_PLACEHOLDER, $FORM_TK_PLACEHOLDER, %MAINT, $PREVIEW_THEME, $PREVIEW_THEME_STATE, $CACHE_BASE, %AUTH_CONTEXT );
 
 # --- Output ---
 
@@ -53,7 +60,11 @@ sub output_page {
     # asks for (`camera: self`, `geolocation: self`), as _peek_md read them.
     # Passed by the three paths that serve a page from its source (fresh render,
     # cache hit, ttl hit) so a cached page keeps ITS policy and no other page's.
-    my ( $content, $content_type, $ttl, $auth_protected, $status, $extra, $permissions ) = @_;
+    # SM1498: $entry is the cached page's validators (_enc_entry), passed by the
+    # three paths that answer from a page the shared cache holds, and only when
+    # the bytes about to be sent ARE the cached bytes. It is what makes the
+    # response public and conditional; without it nothing below changes.
+    my ( $content, $content_type, $ttl, $auth_protected, $status, $extra, $permissions, $entry ) = @_;
     $content_type //= 'text/html; charset=utf-8';
     $status       //= '200 OK';
 
@@ -92,9 +103,28 @@ sub output_page {
         $auth_protected = 1 if $found;
     }
 
+    # SM1498: IS THIS RESPONSE A PUBLIC PAGE? Only when every one of these holds,
+    # and the list is the whole of it: the caller vouched that the bytes are the
+    # cached bytes ($entry), the answer is a plain 200, nothing above marked it
+    # per viewer (a gate, a form token, the maintenance page, a stale marker),
+    # nobody signed in is asking, and no caller-supplied header rides with it.
+    # Anything else keeps the headers it had before, byte for byte.
+    my $public = defined $entry
+        && $status =~ /\A200/
+        && !$auth_protected
+        && !$has_form
+        && !@{ $extra || [] }
+        && _anon_cacheable_request() ? 1 : 0;
+
+    if ( $public && _conditional_match($entry) ) {
+        _send_not_modified( $entry, $ttl, $permissions );
+        return;
+    }
+    my $gz = $public ? _entry_gzip($entry) : undef;
+
     my ($code) = $status =~ /\A(\d{3})/;
-    $ACCESS_REC{s} //= ( $code // 200 );          # SM140
-    $ACCESS_REC{b} = length( $content // '' );    # SM140
+    $ACCESS_REC{s} //= ( $code // 200 );    # SM140
+    $ACCESS_REC{b} = defined $gz ? length($gz) : length( $content // '' );    # SM140
     binmode( STDOUT, ':utf8' );
     print "Status: $status\n";
     print "Content-type: $content_type\n";
@@ -135,16 +165,255 @@ sub output_page {
         # must not be publicly cacheable however generous its page TTL.
         print "Cache-Control: no-store, private\n";
     }
+    elsif ($public) {
+        print _page_cache_control($ttl) . "\n";
+    }
     elsif ( defined $ttl && $ttl > 0 ) {
         print "Cache-Control: public, max-age=$ttl\n";
     }
     else {
         print "Cache-Control: no-cache, must-revalidate\n";
     }
-    print "Vary: Cookie\n";
+    if ($public) {
+        print "ETag: " . _entry_etag( $entry, defined $gz ) . "\n";
+        print "Last-Modified: " . _http_date( $entry->{mtime} ) . "\n";
+        print "Content-Encoding: gzip\n" if defined $gz;
+        print "Vary: Cookie, Accept-Encoding\n" if $entry->{gzlen};
+        print "Vary: Cookie\n"                  if !$entry->{gzlen};
+    }
+    else {
+        print "Vary: Cookie\n";
+    }
+    print "Content-Length: " . length($gz) . "\n" if defined $gz;
     print "$_\n" for _timing_header();    # SM1144
     print "\n";
+    if ( defined $gz ) {
+        binmode(STDOUT);    # the compressed bytes are bytes, not characters
+        print $gz;
+        return;
+    }
     print $content;
+}
+
+# --- SM1498: the public page's validators, compressed copy and conditional answer ---
+#
+# THE PROBLEM. The engine sent every page with `no-cache, must-revalidate` and
+# nothing to revalidate WITH: no ETag, no Last-Modified, so a repeat view cost a
+# full request and the whole body, and nothing was compressed (n876: measured on
+# the dev host; ruling 290 - an anonymous page is sent with max-age 0 and
+# revalidation).
+#
+# THE SHAPE. The cache writer (write_html) leaves a small SIDECAR for each page it
+# writes, in the engine's own cache directory ($CACHE_BASE/enc, never the
+# docroot, which a front end serves): the sha256 of the bytes written, the
+# identity of the cache file it describes (inode, mtime, size) and a gzip copy.
+# A cache hit that may be shared reads the sidecar's first line, finds it still
+# describes THIS cache file, and either answers 304 from it without reading or
+# rendering the page, or sends the page with an ETag and, when the client takes
+# gzip, the compressed copy. A sidecar that does not describe the file in front
+# of it is ignored - never repaired on the request - so a missing, torn or stale
+# one costs the headers, not correctness.
+#
+# WHAT MAY BE SHARED is decided in one place (_anon_cacheable_request and the
+# `$public` test in output_page) and is the answer to "is this the same byte
+# string for everyone": a page the shared cache holds, sent as it is cached, to a
+# request that carries no identity. Pages with a form token, a gated nav item, an
+# ACL, `auth:`, payment, a draft, a preview, a query-bound render or the
+# maintenance page never get a sidecar or never pass that test, and keep
+# no-store / no-cache exactly as before (t/unit/processor/259).
+
+# The sidecar's path: one flat file per cache entry, named by the digest of the
+# cache entry's path so the alias-host slots and the docroot siblings cannot meet.
+sub _enc_path {
+    my ($html_path) = @_;
+    return "$CACHE_BASE/enc/" . sha256_hex($html_path);
+}
+
+# Write the sidecar for a cache file that has just been renamed into place.
+# $st is stat() of that file, taken before the rename (a rename keeps the inode,
+# mtime and size), so the sidecar is bound to the file it was made from and not
+# to whatever is at the path a moment later. Best effort: a sidecar that cannot be
+# written leaves the page served as it was.
+sub write_enc_sidecar {
+    my ( $html_path, $page, $st ) = @_;
+    return 0 unless ref $st eq 'ARRAY' && @$st;
+    return 0 if !defined $page || !length $page;
+
+    # A page with a per-response token in it is never the same bytes twice, and a
+    # gated nav item is resolved per viewer: neither is shareable, so neither gets
+    # validators.
+    return 0 if index( $page, $FORM_TS_PLACEHOLDER ) >= 0 || index( $page, 'lzsnavgate' ) >= 0;
+
+    my $bytes = $page;
+    utf8::encode($bytes);
+    my $digest = sha256_hex($bytes);
+    my $gz     = _gzip_bytes($bytes);
+
+    my $path = _enc_path($html_path);
+    my $dir  = "$CACHE_BASE/enc";
+    my $old  = _cache_umask();
+    make_path($dir) unless -d $dir;
+    my $tmp = "$path.tmp.$$";
+    my $ok  = open( my $fh, '>:raw', $tmp );
+    if ($ok) {
+        printf {$fh} "lzs-enc 1 %d %d %d %s %d\n", $st->[1], $st->[9], $st->[7], $digest, length $gz;
+        print {$fh} $gz;
+        $ok = close($fh);
+    }
+    umask $old;
+    if ( !$ok || !rename( $tmp, $path ) ) {
+        unlink $tmp;
+        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot write the page cache sidecar', path => $path, error => "$!" );
+        return 0;
+    }
+    return 1;
+}
+
+# The gzip copy, or '' when it would not pay (a page under 256 bytes, or one that
+# does not shrink). Minimal: no name or clock in the header, so the same page is
+# the same bytes every time and the compressed ETag is stable. IO::Compress::Gzip
+# is core and is loaded here only, on the write; a cache hit never compiles it.
+sub _gzip_bytes {
+    my ($bytes) = @_;
+    return '' if length($bytes) < 256;
+    require IO::Compress::Gzip;
+    my $out;
+    IO::Compress::Gzip::gzip( \$bytes => \$out, Minimal => 1, Level => 9 ) or return '';
+    return length($out) < length($bytes) ? $out : '';
+}
+
+# The sidecar for a cache file whose stat() is $st (an arrayref, empty when the
+# file is not there), or undef when there is none or it describes another file.
+# Returns { digest, mtime, gzlen, fh } - the handle is left open for _entry_gzip.
+sub _enc_entry {
+    my ( $html_path, $st ) = @_;
+    return undef unless ref $st eq 'ARRAY' && @$st;
+    open( my $fh, '<:raw', _enc_path($html_path) ) or return undef;
+    my $line = <$fh>;
+    return undef unless defined $line;
+    my ( $ino, $mtime, $size, $digest, $gzlen )
+        = $line =~ /\Alzs-enc 1 (\d+) (\d+) (\d+) ([0-9a-f]{64}) (\d+)\n\z/
+        or return undef;
+    return undef unless $ino == $st->[1] && $mtime == $st->[9] && $size == $st->[7];
+    return undef unless ( ( stat $fh )[7] // -1 ) == length($line) + $gzlen;
+    return { digest => $digest, mtime => $mtime, gzlen => $gzlen + 0, fh => $fh, hdr => length $line };
+}
+
+# The entry for a page just rendered and written, or undef. The render's own
+# string is hashed and must be what the sidecar says: a cache file another
+# process replaced a moment ago, or a page written by something other than
+# write_html, then has no validators rather than the wrong ones.
+sub _fresh_entry {
+    my ( $html_path, $page ) = @_;
+    return undef unless defined $page && length $page;
+    my @st = stat($html_path);
+    my $e  = _enc_entry( $html_path, \@st ) or return undef;
+    return _entry_is( $e, $page ) ? $e : undef;
+}
+
+# Do these characters hash to the digest the entry holds? (The bytes sent are the
+# page encoded as UTF-8, the same encoding write_html wrote it with.)
+sub _entry_is {
+    my ( $entry, $page ) = @_;
+    my $bytes = $page;
+    utf8::encode($bytes);
+    return sha256_hex($bytes) eq $entry->{digest} ? 1 : 0;
+}
+
+# The body of the gzip representation to send, or undef: the client must take
+# gzip (a listed `gzip` with a non-zero q) and the sidecar must hold a copy.
+sub _entry_gzip {
+    my ($entry) = @_;
+    return undef unless $entry->{gzlen} && _accepts_gzip();
+    my $fh = $entry->{fh} or return undef;
+    seek( $fh, $entry->{hdr}, 0 ) or return undef;
+    my $n = read( $fh, my $gz, $entry->{gzlen} );
+    return ( defined $n && $n == $entry->{gzlen} ) ? $gz : undef;
+}
+
+sub _accepts_gzip {
+    my $ae = $ENV{HTTP_ACCEPT_ENCODING} // '';
+    for my $tok ( split /\s*,\s*/, $ae ) {
+        my ( $coding, $q ) = $tok =~ /\A\s*([A-Za-z0-9*-]+)\s*(?:;\s*q\s*=\s*([0-9.]+))?\s*\z/ or next;
+        next unless lc $coding eq 'gzip';
+        return ( !defined $q || $q > 0 ) ? 1 : 0;
+    }
+    return 0;
+}
+
+# The strong validator of the representation this request would be sent: the
+# digest of the bytes, and the same digest marked for the compressed copy (two
+# representations of one page are two entities).
+sub _entry_etag {
+    my ( $entry, $gzipped ) = @_;
+    my $d = substr( $entry->{digest}, 0, 32 );
+    return $gzipped ? qq{"$d-gz"} : qq{"$d"};
+}
+
+# May this request be answered from, and sent as, the shared copy of a page? The
+# one place that says "anonymous": no signed-in identity (the one reader's answer,
+# %AUTH_CONTEXT, which also covers a trusted proxy's), no session cookie of the
+# engine's (a stale one is not anonymous either: its response clears a marker),
+# the maintenance page and a holder's banner are per request, and only GET and
+# HEAD read a page.
+sub _anon_cacheable_request {
+    return 0 unless ( $ENV{REQUEST_METHOD} // 'GET' ) =~ /\A(?:GET|HEAD)\z/;
+    return 0 if $AUTH_CONTEXT{authenticated} || length( $AUTH_CONTEXT{auth_user} // '' );
+    return 0 if $MAINT{page} || $MAINT{holder};
+    return 0 if ( $ENV{HTTP_COOKIE} // '' ) =~ /(?:\A|[;\s])(?:lazysite_auth|lzs_session)=/;
+    return 0 if length( $ENV{HTTP_AUTHORIZATION} // '' );
+    return 1;
+}
+
+# Cache-Control of a public page: revalidate on every use (ruling 290), unless
+# the author declared a `ttl:`, whose window they chose.
+sub _page_cache_control {
+    my ($ttl) = @_;
+    return "Cache-Control: public, max-age=$ttl" if defined $ttl && $ttl > 0;
+    return 'Cache-Control: public, max-age=0, must-revalidate';
+}
+
+# Does the request's validator match this page? If-None-Match is primary and
+# decides alone when present (RFC 9110 13.1.2, weak comparison: a weak prefix is
+# ignored); otherwise If-Modified-Since, to the second.
+sub _conditional_match {
+    my ($entry) = @_;
+    my $inm = $ENV{HTTP_IF_NONE_MATCH};
+    if ( defined $inm ) {
+        my %mine = map { $_ => 1 } _entry_etag( $entry, 0 ), _entry_etag( $entry, 1 );
+        for my $cand ( split /\s*,\s*/, $inm ) {
+            $cand =~ s/\A\s+|\s+\z//g;
+            return 1 if $cand eq '*';
+            $cand =~ s{\AW/}{};
+            return 1 if $mine{$cand};
+        }
+        return 0;
+    }
+    if ( defined $ENV{HTTP_IF_MODIFIED_SINCE} ) {
+        my $since = _parse_http_date( $ENV{HTTP_IF_MODIFIED_SINCE} );
+        return 1 if defined $since && $entry->{mtime} <= $since;
+    }
+    return 0;
+}
+
+# The 304: no body, the validators and the headers a cache keeps from it. The
+# security headers go too (the processor's rule: every response), without the
+# CSP, which hashes a body this one does not have - so a client that updates its
+# stored copy from this response keeps the CSP of the 200 it already holds.
+sub _send_not_modified {
+    my ( $entry, $ttl, $permissions ) = @_;
+    $ACCESS_REC{s} //= 304;
+    $ACCESS_REC{b} = 0;
+    binmode( STDOUT, ':utf8' );
+    print "Status: 304 Not Modified\n";
+    print "$_\n" for _security_headers( permissions => $permissions );
+    print "Content-Language: $RESPONSE_LANG\n" if $RESPONSE_LANG;
+    print _page_cache_control($ttl) . "\n";
+    print "ETag: " . _entry_etag( $entry, $entry->{gzlen} && _accepts_gzip() ? 1 : 0 ) . "\n";
+    print "Last-Modified: " . _http_date( $entry->{mtime} ) . "\n";
+    print( ( $entry->{gzlen} ? "Vary: Cookie, Accept-Encoding\n" : "Vary: Cookie\n" ) );
+    print "$_\n" for _timing_header();    # SM1144
+    print "\n";
 }
 
 # SM1430 (0.16.10 edge, O-1): THE SIGNED-IN MARKER IS CLEARED WHEN THE SESSION NO

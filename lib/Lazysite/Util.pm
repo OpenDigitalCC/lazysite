@@ -1317,9 +1317,16 @@ sub unlink_host_page {
 sub clear_host_cache {
     my ($docroot) = @_;
     return 0 unless defined $docroot && length $docroot;
-    my $hosts = Lazysite::Paths::lazysite_dir($docroot) . "/cache/hosts";
-    return 0 unless -d $hosts;
+    my $cache = Lazysite::Paths::lazysite_dir($docroot) . "/cache";
+    my $hosts = "$cache/hosts";
     require File::Path;
+
+    # SM1498: the validators and compressed copies of the pages the sweep is
+    # dropping (cache/enc). A sidecar that no longer matches its page is never
+    # used, so this is housekeeping and not correctness: the sweep that removes
+    # every render should not leave the files that described them.
+    File::Path::remove_tree( "$cache/enc", { safe => 1 } ) if -d "$cache/enc";
+    return 0 unless -d $hosts;
     File::Path::remove_tree( $hosts, { safe => 1 } );
     return 1;
 }

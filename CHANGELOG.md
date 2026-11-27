@@ -60,6 +60,19 @@ Archive
   own digest, cover DB, floors and pass record. Each part gates the group's whole file set, so no
   floor moves. `coverage-parts.sh` says when a group or part took over an hour. A tree with too
   few tests to give each part 20 is not split. t/tools/775 and 776.
+- SM1498 (PENDING) **performance: an anonymous page carries a validator, answers 304 and is sent
+  compressed**. A page the shared cache holds, sent as cached to a request with no identity, is now
+  `Cache-Control: public, max-age=0, must-revalidate` with a strong `ETag` of the bytes sent and
+  `Last-Modified`; a request that holds that version is answered `304` from a sidecar written beside
+  the cache entry (`lazysite/cache/enc`), without the page being read or rendered, and a client that
+  takes gzip is sent the compressed copy kept in the same sidecar (`Vary: Cookie, Accept-Encoding`, its
+  own ETag). Anything signed in, ACL-governed, `auth:`-gated, with a form token or a gated nav item,
+  rendered per request, or carrying a session cookie keeps the header it had and is never answered 304
+  or compressed. An engine-served static is `public, max-age=31536000, immutable` only at a versioned
+  URL (the theme mirror's fingerprint or the file's hash, or the engine version on its own assets) and
+  otherwise keeps max-age 0 with its ETag; the dev server's own static serve sends validators and
+  answers 304 as the engine does. No front-end configuration changes. Register entry drafted. t/unit/processor/259
+  to 262, t/tools/779 and t/integration/810.
 
 ## 0.17.3 - EDGE: a payments extension, forms with sections and a confirmed opt-in, a site per instance, and a refused sign-in that names its cause (2026-11-27)
 

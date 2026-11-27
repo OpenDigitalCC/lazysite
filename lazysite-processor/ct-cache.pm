@@ -6,7 +6,8 @@ package main;
 #         whose content type is not text/html keeps it beside the cache in
 #         $CT_CACHE_DIR/<base with / as :>.ct; write_html($path, $page): the
 #         cached page, written atomically (tempfile + rename), refused when
-#         empty or outside the docroot.
+#         empty or outside the docroot. SM1498: it also leaves the
+#         page's sidecar (write_enc_sidecar, output.pm) in $CACHE_BASE/enc.
 # OWNS    what a cache hit reads back: the cached bytes and their content type.
 # CALLS   _path_under, _cache_umask, _draft_requested, log_event
 #         (lazysite-processor.pl and request.pm);
@@ -138,12 +139,22 @@ sub write_html {
         log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cache write failed, tempfile dropped', path => $tmp, error => $err );
         return;
     }
+    # SM1498: the file's identity, taken from the tempfile - a rename keeps it -
+    # so the sidecar below describes THIS file and not whatever is at the path
+    # when it is written.
+    my @written = stat($tmp);
     unless ( rename $tmp, $html_path ) {
         my $err = $!;
         unlink $tmp;
         log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot rename cache tempfile', path => $html_path, error => $err );
         return;
     }
+
+    # SM1498: the validators and the compressed copy, beside the cache in the
+    # engine's cache directory. Never allowed to fail the render: a page without
+    # its sidecar is served exactly as it was before there was one.
+    eval { write_enc_sidecar( $html_path, $page, \@written ); 1 }
+        or log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'page cache sidecar failed', path => $html_path, error => "$@" );
 }
 
 1;

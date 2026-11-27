@@ -7386,3 +7386,80 @@ verdict
 : confirmed by the release manager on 18 Nov 2026 (ruling 282). Drafted as: both changes narrow the residuals the
   entry above named and open no door; the ceiling and the lock are held by tests that fail without
   them.
+
+### 2026-11-27 - SM1498 (PENDING): an anonymous page carries a validator, answers 304 and is sent compressed; a versioned static is kept for a year
+
+Assessment drafted by the developer agent (n880), awaiting the release manager's confirmation. It touches the access path, the place where a response is allowed to be kept by someone other than the engine, so it is assessed whole. It opens no door: no new endpoint, request shape, authentication method or dependency, and no new restricted data is processed, so none of the four ADR 0007 triggers fires. What it adds is a way for a response to be stored and reused, and the whole question is which responses.
+
+what changed
+: (1) A page the shared cache holds, sent as it is cached to a request that carries no identity, is
+  `Cache-Control: public, max-age=0, must-revalidate` (a `ttl:` page keeps its own window) with a
+  strong `ETag` of the bytes sent and `Last-Modified`. A request that already holds that version is
+  answered 304 with no body, from a sidecar written beside the cache entry, without the page being
+  rendered (it is not read either, when the request has no identity). (2) When the client accepts
+  gzip, the same page is sent from a compressed copy in that sidecar, with `Vary: Cookie,
+  Accept-Encoding` and its own ETag. (3) An engine-served static is `public, max-age=31536000,
+  immutable` where, and only where, its URL carries a token the engine can check against the file
+  (the theme mirror's fingerprint or the file's own hash, or the installed engine version on the
+  engine's own assets); every other static keeps `no-cache, must-revalidate` and its ETag. The dev
+  server's own static serve now follows the same rules. Before: every page was `no-cache,
+  must-revalidate` with nothing to revalidate with, and the engine compressed nothing.
+
+threat delta
+: A response shared that should not be: a signed-in view, an ACL-governed page, a page with a form
+  token or a gated nav item given `public` headers, an ETag, a gzip copy or a 304, so that a shared
+  cache or a browser serves one viewer's page to another or keeps a page after it was protected.
+  A stale or torn sidecar giving a page the wrong validator or the wrong compressed body. A 304
+  naming a version the client was never sent. A static kept for a year after the operator protected
+  it. Compression of a response with a per-response secret in it (BREACH). The ETag as an oracle.
+
+controls
+: **One gate says "shared"** (`_anon_cacheable_request` and the `$public` test in `output_page`,
+  lazysite-processor/output.pm), and everything else keeps the header it had: the caller must vouch
+  that the bytes are the cached bytes; the answer must be a plain 200; nothing may have marked it
+  per viewer (`auth_protected`, a form token, a nav gate, the maintenance page, a stale marker);
+  nobody signed in is asking (`%AUTH_CONTEXT`, which includes a trusted proxy's identity), the
+  request carries neither the engine's session cookies nor an `Authorization` header, and the method
+  is GET or HEAD. **Each class has a test that asks it three ways, plainly, with gzip and with the
+  public page's own ETag, `*` and date, and requires no public header, no validator, no gzip and no
+  304** (t/unit/processor/260): a signed-in view of a public page, a request with the marker cookie,
+  a session cookie, or credentials, an ACL-governed page (to a reader it passes and to one it does
+  not), an `auth: required` page, a form page, and a page with a gated nav item. The page and the
+  `nocache:` page are in 259, gzip in 261, statics in 262. **A page that cannot be the same bytes
+  twice never gets a sidecar** (a form token or a nav gate in the cached HTML), and **a response
+  that is not a cache hit is not offered one**: `protected`, NOCACHE, a draft, a query-bound render
+  and a preview all fail the call before it reaches the gate. **A sidecar is bound to the cache file it
+  describes** (inode, mtime and size, taken from the tempfile before the rename) and is ignored, not
+  repaired, when any differs or its length is wrong: a replaced cache file, a hand edit or a torn
+  write costs the validators and never serves another page's bytes (t/unit/processor/261). The
+  digest in a 200 is recomputed over the bytes being sent, so a file changed between the stat and
+  the read has no validator. **The sidecar lives in `lazysite/cache/enc`, not in the docroot**: a
+  front end that serves files by name cannot hand out the compressed copy of a page that was since
+  protected, which a `.gz` beside the page would allow. **The ETag is the digest of a public body**:
+  it tells a reader nothing the body does not. **No page the gate passes holds a secret to
+  compress**: the form token is minted per response and such a page is never shared; a page with
+  per-viewer content is not passed. **A static is kept for a year only at a versioned URL**; an
+  ACL-governed or address-limited file stays `no-store` whatever it carries; a token the engine
+  cannot confirm, or one for an older version, is not versioned (t/unit/processor/262, t/tools/779).
+
+residual risk
+: **A versioned static outlives its protection in a browser**: the operator who later puts
+  `/lazysite-assets/...` under a read rule leaves each visitor's copy valid for the year the URL
+  was fetched (SM387's concern, accepted by ruling 290 for URLs that name their bytes; the URL changes
+  when the file does, and an ACL-governed file is never sent immutable in the first place). The
+  assets are the theme's and the engine's own chrome, public by purpose. **A shared cache that
+  ignores `Vary: Cookie`** could hand a page to a signed-in viewer; they would receive the public
+  page, which is what the cache already served them. **A front end that compresses** is the double-
+  compression question: nginx's gzip module and Apache's mod_deflate leave a response that already
+  has a `Content-Encoding` alone; no template in the tree turns compression on, and nothing is
+  added to any. The nginx case is driven in t/integration/810; Apache is not run on this host.
+  **The 304 path answers without reading the page**, so a request that is anonymous by every test
+  the gate has but for which `_inject_admin_bar_live` would have added something is answered 304
+  for the unadorned page; no such case is known (the bar needs a manager identity, which the gate
+  refuses), and the 200 path compares the bytes and offers no validator for a difference.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: no new door and no ADR 0007 trigger; the
+  responses that may be shared are the ones that are the same bytes for everyone, decided in one
+  place and held by a test per class that fails with the gate removed (sabotage in the n880
+  report); the one lasting trade is a year's life for versioned assets, ruled in 290.
