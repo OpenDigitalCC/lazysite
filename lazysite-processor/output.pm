@@ -123,7 +123,7 @@ sub output_page {
     my $gz = $public ? _entry_gzip($entry) : undef;
 
     my ($code) = $status =~ /\A(\d{3})/;
-    $ACCESS_REC{s} //= ( $code // 200 );    # SM140
+    $ACCESS_REC{s} //= ( $code // 200 );                                      # SM140
     $ACCESS_REC{b} = defined $gz ? length($gz) : length( $content // '' );    # SM140
     binmode( STDOUT, ':utf8' );
     print "Status: $status\n";
@@ -177,7 +177,7 @@ sub output_page {
     if ($public) {
         print "ETag: " . _entry_etag( $entry, defined $gz ) . "\n";
         print "Last-Modified: " . _http_date( $entry->{mtime} ) . "\n";
-        print "Content-Encoding: gzip\n" if defined $gz;
+        print "Content-Encoding: gzip\n"        if defined $gz;
         print "Vary: Cookie, Accept-Encoding\n" if $entry->{gzlen};
         print "Vary: Cookie\n"                  if !$entry->{gzlen};
     }
@@ -188,7 +188,7 @@ sub output_page {
     print "$_\n" for _timing_header();    # SM1144
     print "\n";
     if ( defined $gz ) {
-        binmode(STDOUT);    # the compressed bytes are bytes, not characters
+        binmode(STDOUT);                  # the compressed bytes are bytes, not characters
         print $gz;
         return;
     }
@@ -325,7 +325,7 @@ sub _entry_is {
 sub _entry_gzip {
     my ($entry) = @_;
     return undef unless $entry->{gzlen} && _accepts_gzip();
-    my $fh = $entry->{fh} or return undef;
+    my $fh = $entry->{fh}         or return undef;
     seek( $fh, $entry->{hdr}, 0 ) or return undef;
     my $n = read( $fh, my $gz, $entry->{gzlen} );
     return ( defined $n && $n == $entry->{gzlen} ) ? $gz : undef;

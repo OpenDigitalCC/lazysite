@@ -410,7 +410,7 @@ sub _static_versioned {
     ( my $path = $uri // '' ) =~ s/\?.*\z//;
 
     if ( $path =~ m{\A/lazysite-assets/} ) {
-        if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/} ) {
+        if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/}x ) {
             my ( $root, $layout, $theme ) = ( $1, $2, $3 );
             for my $dir ( grep { defined } ( defined $theme ? "$root/$layout/$theme" : undef ), "$root/$layout" ) {
                 open my $fh, '<', "$dir/.fingerprint" or next;
@@ -727,7 +727,7 @@ sub _serve_content_static {
     # a shared host is the cost this is trying to remove.
     my @st   = stat($real);
     my $etag = @st ? sprintf( 'W/"%x-%x"', $st[9], $st[7] ) : undef;
-    my $versioned = _static_versioned( $real, $uri // ( $ENV{REDIRECT_URL} // '' ) );    # SM1498
+    my $versioned = _static_versioned( $real, $uri // ( $ENV{REDIRECT_URL} // '' ) ); # SM1498
 
     # SM1120: THE FILE SAYS WHEN IT CHANGED. A date is the one validator a
     # client can use to make If-Range work (RFC 9110 13.1.5: the strong
@@ -889,7 +889,7 @@ sub _serve_content_static {
         # lazysite: a site with no ACL store keeps it, because nothing there can
         # become protected without a sysop noticing. The docs say so now
         # rather than describing the stock template as though it were the rule.
-    print _static_cache_control( $real, $versioned ) . "\n";    # SM416: sysop-set max-age, SM1498: versioned
+    print _static_cache_control( $real, $versioned ) . "\n"; # SM416: sysop-set max-age, SM1498: versioned
                                                   # or the revalidation default
     print "ETag: $etag\n" if defined $etag;       # SM388
     print "Last-Modified: $lastmod\n" if defined $lastmod;    # SM1120

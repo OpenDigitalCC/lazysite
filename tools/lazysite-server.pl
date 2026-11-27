@@ -929,7 +929,7 @@ sub handle_request {
     # SM091: --auto-index also injects a breadcrumb nav at the top of each
     # rendered page, so any note links back up to its folder and the root
     # without a nav.conf and without writing anything.
-    if ( $auto_index && $content_type =~ /html/i && !grep { lc $_->[0] eq 'content-encoding' } @extra_headers && $body =~ /<body[^>]*>/i ) {    # SM1498: not a gzip body
+    if ( $auto_index && $content_type =~ /html/i && !grep { lc $_->[0] eq 'content-encoding' } @extra_headers && $body =~ /<body[^>]*>/i ) { # SM1498: not a gzip body
         my $crumb = breadcrumb_html($uri);
         $body =~ s{(<body[^>]*>)}{$1\n$crumb}i;
     }
@@ -1026,7 +1026,7 @@ sub _dev_static_versioned {
     my ( $real, $uri, $query, $ldir ) = @_;
     my ($v) = ( $query // '' ) =~ /(?:\A|&)v=([A-Za-z0-9._-]{1,64})(?:&|\z)/ or return 0;
     if ( $uri =~ m{\A/lazysite-assets/} ) {
-        if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/} ) {
+        if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/}x ) {
             my ( $root, $layout, $theme ) = ( $1, $2, $3 );
             for my $dir ( grep { defined } ( defined $theme ? "$root/$layout/$theme" : undef ), "$root/$layout" ) {
                 open my $fh, '<', "$dir/.fingerprint" or next;
@@ -1043,7 +1043,7 @@ sub _dev_static_versioned {
         require Digest::SHA;
         return ( defined $bytes && substr( Digest::SHA::sha256_hex($bytes), 0, 12 ) eq $v ) ? 1 : 0;
     }
-    if (   $uri eq '/assets/lazysite-chrome.css'
+    if ( $uri eq '/assets/lazysite-chrome.css'
         || $uri eq '/assets/lazysite-chrome.js'
         || $uri eq '/assets/lazysite-data.js'
         || $uri eq '/assets/lazysite-account.js'
@@ -1082,7 +1082,7 @@ sub _dev_not_modified {
         }
         return 0;
     }
-    if ( defined $ims && $ims =~ /\A\s*\w{3},[ ](\d\d)[ ](\w{3})[ ](\d{4})[ ](\d\d):(\d\d):(\d\d)[ ]GMT\s*\z/ ) {
+    if ( defined $ims && $ims =~ /\A\s*\w{3},[ ](\d\d)[ ](\w{3})[ ](\d{4})[ ](\d\d):(\d\d):(\d\d)[ ]GMT\s*\z/x ) {
         my %mon = ( Jan => 0, Feb => 1, Mar => 2, Apr => 3, May => 4, Jun => 5, Jul => 6, Aug => 7, Sep => 8, Oct => 9, Nov => 10, Dec => 11 );
         return 0 unless exists $mon{$2};
         require Time::Local;
@@ -1120,7 +1120,7 @@ sub serve_static {
     my @st      = stat($fh);
     my $etag    = sprintf( 'W/"%x-%x"', $st[9], $st[7] );
     my $lastmod = _dev_http_date( $st[9] );
-    my $cc      = _dev_static_versioned( $file_path, $uri, $query, $LAZYSITE_DIR ) ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate';
+    my $cc = _dev_static_versioned( $file_path, $uri, $query, $LAZYSITE_DIR ) ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate';
     if ( _dev_not_modified( $etag, $st[9], $req_headers->{"if-none-match"}, $req_headers->{"if-modified-since"} ) ) {
         close $fh;
         print $client "HTTP/1.0 304 Not Modified\r\n";

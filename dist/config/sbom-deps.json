@@ -65,6 +65,11 @@
       "alpine_pkg": "perl-dbi",
       "used_by": "data extension: the database interface every adapter is written against"
     },
+    "IO::Compress::Gzip": {
+      "core": true,
+      "license": "Artistic-1.0-Perl",
+      "used_by": "the gzip copy of a cached page, written once with the cache entry (SM1498); loaded on the write only"
+    },
     "Digest::SHA": {
       "core": true,
       "license": "Artistic-1.0-Perl",

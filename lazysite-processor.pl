@@ -1111,7 +1111,7 @@ sub try_serve_cache {
 sub _serve_cached_page {
     my ( $base, $md_path, $html_path, $html_stat, $ttl ) = @_;
     my $ct    = read_ct($base);
-    my $perms = _peek_md($md_path)->{permissions};    # SM1174, SM1266
+    my $perms = _peek_md($md_path)->{permissions};      # SM1174, SM1266
     my $entry = _enc_entry( $html_path, $html_stat );
     if ( $entry && _anon_cacheable_request() && _conditional_match($entry) ) {
         _send_not_modified( $entry, $ttl, $perms );
