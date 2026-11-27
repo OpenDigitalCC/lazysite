@@ -152,8 +152,8 @@ capabilities, actions, tools, checks, menu entry, jobs, stores, migrations and r
 descriptor, and core reads those declarations from the extension index instead of holding rows for
 the extension. SM1369 did this for Odoo; SM1481 to SM1495 do it for data, briefs, bad-url-blocker,
 remap, forms, content-history, the outbox, login-rate and payment gating, then widen lint 321 to
-every extension's names. The manifest stays the Perl descriptor. The filings carry the order and
-the dependencies.
+every extension's names. SM1506 adds the PDF extension's `page-pdf` action, after SM1483 and
+SM1484. The manifest stays the Perl descriptor. The filings carry the order and the dependencies.
 
 ## Non-core dependencies
 

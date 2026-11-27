@@ -202,8 +202,28 @@ Start content headings at `##`.
 
 ### Text, links, lists
 
-Standard Markdown. Internal links should be extensionless:
+lazysite renders original-style Markdown (Text::MultiMarkdown), not
+GitHub-flavoured Markdown. Internal links should be extensionless:
 `[Docs](/docs/authoring)` not `[Docs](/docs/authoring.html)`.
+
+### Coming from GitHub Markdown
+
+Lists follow the original Markdown rules. Write them this way:
+
+- **A blank line before a list.** A list straight after a paragraph line
+  renders as text in that paragraph.
+- **Four spaces to nest.** A sub-item indented two spaces is not nested.
+- **Something between two lists.** Two lists in a row merge, even with a blank
+  line between them: the second lands inside the last item of the first. Put a
+  line of text between them, or an HTML comment line `<!-- -->`.
+- **No task boxes or strikethrough syntax.** `- [ ]` shows its brackets and
+  `~~text~~` stays as text; write `<del>text</del>`, and a list without boxes.
+- **Bare URLs are not links.** Write `<https://example.com>` or
+  `[text](https://example.com)`.
+
+Pipe tables and fenced code blocks work as on GitHub. Converting pages
+imported from a GitHub site in bulk, and a check that names a list after a
+paragraph line, are planned (SM1507); until then, fix the source by hand.
 
 ### Tables
 
