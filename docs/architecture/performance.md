@@ -147,6 +147,39 @@ The `.html` cache is content only - there is no separate metadata
 store. Content-type overrides (for `raw:` and `api:` pages) live in a
 sibling `.ct` file under `lazysite/cache/ct/`.
 
+## HTTP caching of pages (SM1498)
+
+An anonymous page the shared cache holds is sent `Cache-Control: public, max-age=0,
+must-revalidate` with a strong `ETag` (the sha256 of the bytes sent, 128 bits of it) and
+`Last-Modified`; a request holding that version is answered `304` and, when the client takes
+gzip, the page is sent from a compressed copy. Both come from a sidecar the cache writer
+leaves in `lazysite/cache/enc`: one line (the cache file's inode, mtime and size, the digest,
+the gzip length) then the gzip bytes. A conditional request reads that line, checks it
+describes the cache file in front of it, and answers without reading or rendering the page.
+What may be shared is decided in one place (`_anon_cacheable_request` and the `$public` test
+in `output_page`); anything signed in, ACL-governed, `auth:`-gated, with a form token or a
+gated nav item, rendered per request, or carrying a session cookie keeps its header
+(t/unit/processor/259 to 263). The register entry is in docs/SECURITY.md (SM1498).
+
+A static is `public, max-age=31536000, immutable` only at a versioned URL (the theme
+mirror's fingerprint or the file's hash, or the engine version on its own assets); every
+other static keeps max-age 0 with its ETag.
+
+Measured on the shared dev host (load 14 to 33), one CGI process per case, the engine
+reading a cached 4.6 KB page; counters, because wall time and CPU are noisy there:
+
+| Request | Before (main) | After |
+|---|---|---|
+| repeat view (a browser holding the page) | 200, 4,662 body bytes; openat 123, read 313, newfstatat 930 | 304, 0 body bytes; openat 121, read 310, newfstatat 919 |
+| client taking gzip | 200, 4,662 bytes | 200, 1,657 bytes (Content-Encoding: gzip); openat 124, read 317 |
+| processes started, modules loaded (`%INC`) | 1, 82 | 1, 82 |
+
+A CGI request is dominated by starting perl and compiling the engine (150 to 250 ms of CPU
+here, which no case moved measurably), so the gain on CGI is bytes: a repeat view costs no body
+and a gzip view about a third of it. The saving that matters is under the pool (SM142), where
+the process is already running: the 304 skips the page read, the admin-bar pass and the output.
+The pool's 304 was not measured here (no pool on the shared host).
+
 ## Optimisations in place
 
 - `LWP::UserAgent` is `require`d lazily inside `fetch_url`,

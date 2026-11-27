@@ -716,7 +716,7 @@ sub handle_request {
 
     # Static file serving
     if ( $method eq 'GET' && _dev_serve_direct( $file_path, $DOCROOT ) ) {
-        serve_static( $client, $file_path, $method, $uri, $t0 );
+        serve_static( $client, $file_path, $method, $uri, $t0, $query_string, \%req_headers );
         return;
     }
 
@@ -929,7 +929,7 @@ sub handle_request {
     # SM091: --auto-index also injects a breadcrumb nav at the top of each
     # rendered page, so any note links back up to its folder and the root
     # without a nav.conf and without writing anything.
-    if ( $auto_index && $content_type =~ /html/i && $body =~ /<body[^>]*>/i ) {
+    if ( $auto_index && $content_type =~ /html/i && !grep { lc $_->[0] eq 'content-encoding' } @extra_headers && $body =~ /<body[^>]*>/i ) { # SM1498: not a gzip body
         my $crumb = breadcrumb_html($uri);
         $body =~ s{(<body[^>]*>)}{$1\n$crumb}i;
     }
@@ -1017,8 +1017,84 @@ sub serve_denied {
         denied => 1 );
 }
 
+# SM1498 (ruling 290): the engine's rules for a static, for the files this server
+# hands over itself. A DELIBERATE COPY of the processor's _static_versioned and
+# its validators (the processor's render path loads no module and this server
+# runs no processor for a static); t/tools/779 drives this and the processor on
+# one table of URLs and compares the answers.
+sub _dev_static_versioned {
+    my ( $real, $uri, $query, $ldir ) = @_;
+    my ($v) = ( $query // '' ) =~ /(?:\A|&)v=([A-Za-z0-9._-]{1,64})(?:&|\z)/ or return 0;
+    if ( $uri =~ m{\A/lazysite-assets/} ) {
+        if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/}x ) {
+            my ( $root, $layout, $theme ) = ( $1, $2, $3 );
+            for my $dir ( grep { defined } ( defined $theme ? "$root/$layout/$theme" : undef ), "$root/$layout" ) {
+                open my $fh, '<', "$dir/.fingerprint" or next;
+                my $fp = <$fh> // '';
+                close $fh;
+                return 1 if $fp =~ /\A([0-9a-f]{12})\s*\z/ && $1 eq $v;
+            }
+        }
+        return 0 unless ( -s $real // 0 ) <= 1048576;
+        open my $fh, '<:raw', $real or return 0;
+        local $/;
+        my $bytes = <$fh>;
+        close $fh;
+        require Digest::SHA;
+        return ( defined $bytes && substr( Digest::SHA::sha256_hex($bytes), 0, 12 ) eq $v ) ? 1 : 0;
+    }
+    if ( $uri eq '/assets/lazysite-chrome.css'
+        || $uri eq '/assets/lazysite-chrome.js'
+        || $uri eq '/assets/lazysite-data.js'
+        || $uri eq '/assets/lazysite-account.js'
+        || $uri eq '/assets/lazysite-app.js' )
+    {
+        my $ver = '';
+        if ( open my $fh, '<', ( $ldir // '' ) . "/.install-state.json" ) {
+            local $/;
+            my $j = <$fh>;
+            close $fh;
+            require JSON::PP;
+            my $d = eval { JSON::PP::decode_json($j) };
+            $ver = $d->{version} if ref $d eq 'HASH' && defined $d->{version};
+        }
+        return ( length $ver && $ver eq $v ) ? 1 : 0;
+    }
+    return 0;
+}
+
+sub _dev_http_date {
+    my ($t) = @_;
+    my @d   = qw(Sun Mon Tue Wed Thu Fri Sat);
+    my @m   = qw(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec);
+    my @g   = gmtime $t;
+    return sprintf '%s, %02d %s %04d %02d:%02d:%02d GMT', $d[ $g[6] ], $g[3], $m[ $g[4] ], $g[5] + 1900, @g[ 2, 1, 0 ];
+}
+
+# Does the request's If-None-Match (or, without one, If-Modified-Since) name this
+# version of the file? Environment-free so the harness can drive it.
+sub _dev_not_modified {
+    my ( $etag, $mtime, $inm, $ims ) = @_;
+    if ( defined $inm ) {
+        for my $cand ( split /\s*,\s*/, $inm ) {
+            $cand =~ s/\A\s+|\s+\z//g;
+            return 1 if $cand eq '*' || $cand eq $etag;
+        }
+        return 0;
+    }
+    if ( defined $ims && $ims =~ /\A\s*\w{3},[ ](\d\d)[ ](\w{3})[ ](\d{4})[ ](\d\d):(\d\d):(\d\d)[ ]GMT\s*\z/x ) {
+        my %mon = ( Jan => 0, Feb => 1, Mar => 2, Apr => 3, May => 4, Jun => 5, Jul => 6, Aug => 7, Sep => 8, Oct => 9, Nov => 10, Dec => 11 );
+        return 0 unless exists $mon{$2};
+        require Time::Local;
+        my $since = eval { Time::Local::timegm( $6, $5, $4, $1, $mon{$2}, $3 ) };
+        return 1 if defined $since && $mtime <= $since;
+    }
+    return 0;
+}
+
 sub serve_static {
-    my ( $client, $file_path, $method, $uri, $t0 ) = @_;
+    my ( $client, $file_path, $method, $uri, $t0, $query, $req_headers ) = @_;
+    $req_headers ||= {};
 
     # Determine MIME type
     my $ext = '';
@@ -1037,6 +1113,26 @@ sub serve_static {
         log_event( 'ERROR', $uri, 'request', method => $method, status => '500 Internal Server Error', ms => $ms, error => $! );
         return;
     };
+    # SM1498: a validator, and the engine's Cache-Control (max-age 0 with
+    # revalidation, a year only for a versioned URL), as the engine's own static
+    # serve sends - the dev server must not answer a request differently from
+    # the production path it stands in for.
+    my @st      = stat($fh);
+    my $etag    = sprintf( 'W/"%x-%x"', $st[9], $st[7] );
+    my $lastmod = _dev_http_date( $st[9] );
+    my $cc = _dev_static_versioned( $file_path, $uri, $query, $LAZYSITE_DIR ) ? 'public, max-age=31536000, immutable' : 'no-cache, must-revalidate';
+    if ( _dev_not_modified( $etag, $st[9], $req_headers->{"if-none-match"}, $req_headers->{"if-modified-since"} ) ) {
+        close $fh;
+        print $client "HTTP/1.0 304 Not Modified\r\n";
+        print $client "ETag: $etag\r\n";
+        print $client "Last-Modified: $lastmod\r\n";
+        print $client "Cache-Control: $cc\r\n";
+        print $client "Connection: close\r\n";
+        print $client "\r\n";
+        my $ms = $has_hires ? int( ( Time::HiRes::time() - $t0 ) * 1000 ) : 0;
+        log_event( 'INFO', $uri, 'request', method => $method, status => '304 Not Modified', ms => $ms, static => 1 );
+        return;
+    }
     local $/;
     my $body = <$fh>;
     close $fh;
@@ -1045,10 +1141,10 @@ sub serve_static {
 
     print $client "HTTP/1.0 200 OK\r\n";
     print $client "Content-Type: $content_type\r\n";
-    if ( $ext eq 'html' || $ext eq 'htm' ) {
-        print $client "Cache-Control: no-cache, must-revalidate\r\n";
-        print $client "Vary: Cookie\r\n";
-    }
+    print $client "ETag: $etag\r\n";
+    print $client "Last-Modified: $lastmod\r\n";
+    print $client "Cache-Control: $cc\r\n";
+    print $client "Vary: Cookie\r\n" if $ext eq 'html' || $ext eq 'htm';
     print $client "Content-Length: $length\r\n";
     print $client "Connection: close\r\n";
     print $client "\r\n";

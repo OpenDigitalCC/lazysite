@@ -1060,10 +1060,8 @@ sub try_serve_cache {
     {
         $ACCESS_REC{c} = 1;    # SM140: served from the page cache
         log_event( 'DEBUG', $ENV{REDIRECT_URL} // '-', 'cache hit' );
-        my $ct  = read_ct($base);
         my $ttl = _ttl_until( peek_ttl($md_path), deps_expires($base) );    # SM1356
-        output_page( _inject_admin_bar_live( read_file($html_path), $md_path ),
-            $ct, $ttl, undef, undef, undef, _peek_md($md_path)->{permissions} ); # SM1174, SM1266
+        _serve_cached_page( $base, $md_path, $html_path, $html_stat, $ttl );
         return 1;
     }
 
@@ -1097,13 +1095,34 @@ sub try_serve_cache {
         && is_fresh_ttl_val_stat( $html_stat, $ttl )
         && deps_stamps_fresh( $base, $html_stat->[9] ) )
     {
-        my $ct = read_ct($base);
         $ttl = _ttl_until( $ttl, deps_expires($base) );
-        output_page( _inject_admin_bar_live( read_file($html_path), $md_path ),
-            $ct, $ttl, undef, undef, undef, _peek_md($md_path)->{permissions} ); # SM1174, SM1266
+        _serve_cached_page( $base, $md_path, $html_path, $html_stat, $ttl );
         return 1;
     }
     return 0;
+}
+
+# SM1498: answer from a cache file that is fresh. The page the shared cache
+# holds is public when it is sent as it is cached to a request with no identity:
+# then it carries Cache-Control: public, max-age=0, must-revalidate, a strong
+# ETag and Last-Modified, a gzip copy if the client takes one, and a request
+# that already holds this version is answered 304 from the sidecar's first line
+# without the page being read. Anything else is the page as it was sent before.
+sub _serve_cached_page {
+    my ( $base, $md_path, $html_path, $html_stat, $ttl ) = @_;
+    my $ct    = read_ct($base);
+    my $perms = _peek_md($md_path)->{permissions};      # SM1174, SM1266
+    my $entry = _enc_entry( $html_path, $html_stat );
+    if ( $entry && _anon_cacheable_request() && _conditional_match($entry) ) {
+        _send_not_modified( $entry, $ttl, $perms );
+        return;
+    }
+    my $page = read_file($html_path);
+    my $sent = _inject_admin_bar_live( $page, $md_path );
+
+    # The validators describe the cached bytes: they go only with those bytes.
+    undef $entry unless $entry && $sent eq $page && _entry_is( $entry, $page );
+    output_page( $sent, $ct, $ttl, undef, undef, undef, $perms, $entry );
 }
 
 # Match the auth surface (login / logout) for "never cache these"
@@ -1792,8 +1811,16 @@ sub main {
         write_deps($base) unless $protected;
         log_event( 'INFO', $uri, 'page rendered' );
         # Admin bar added here (post-cache, per-viewer), not inside the cached page.
-        output_page( _inject_admin_bar_live( $page, $md_path ), $ct, $ttl, $protected, undef, undef,
-            _peek_md($md_path)->{permissions} );    # SM1174, SM1266
+        my $sent = _inject_admin_bar_live( $page, $md_path );
+
+        # SM1498: the render just written to the cache is the shared copy, so it
+        # is sent as one - only when it was written (not protected, not NOCACHE,
+        # not a query-bound render) and is what is being sent.
+        my $entry;
+        $entry = _fresh_entry( $html_path, $page )
+            if !$protected && !$ENV{LAZYSITE_NOCACHE} && !$has_query_request && !defined $DRAFT_MD && $sent eq $page;
+        output_page( $sent, $ct, $ttl, $protected, undef, undef,
+            _peek_md($md_path)->{permissions}, $entry );    # SM1174, SM1266
         return;
     }
 

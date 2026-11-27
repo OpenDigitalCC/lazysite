@@ -369,16 +369,68 @@ sub _favicon_ico {
 # ACL-governed paths are no-store ABSOLUTELY, whatever the setting: a protected
 # asset must never sit in a shared or private cache at all.
 sub _static_cache_control {
-    my ($real) = @_;
+    my ( $real, $versioned ) = @_;
     # SM1139: a file limited by address answers by who is asking, so it is private
     # as well as uncached - a shared cache must not hold one visitor's copy.
     return 'Cache-Control: no-store, private' if @{ _address_layers_for($real) };
     return 'Cache-Control: no-store' if _acl_governed($real);
+
+    # SM1498 (ruling 290): A VERSIONED URL NEVER CHANGES ITS BYTES, so it may be
+    # kept for a year. Only after the two refusals above (an ACL-governed or
+    # address-limited file is never kept at all), and before the operator's
+    # asset_max_age, which is the dial for URLs that are NOT versioned.
+    return 'Cache-Control: public, max-age=31536000, immutable' if $versioned;
     my %sv  = resolve_site_vars();
     my $age = $sv{asset_max_age} // '';
     return "Cache-Control: public, max-age=$age, must-revalidate"
         if $age =~ /\A\d{1,9}\z/ && $age > 0;
     return 'Cache-Control: no-cache, must-revalidate';
+}
+
+# SM1498 (ruling 290): IS THIS STATIC REQUESTED BY A VERSIONED URL - one whose
+# query carries a token that names THESE bytes, so that a changed file is a
+# different URL and the one asked for can be kept for a year? Three kinds, and
+# only these, each checked against what the engine would write into a page today:
+#
+#   - a theme mirror file (/lazysite-assets/<layout>[/<theme>]/...) with `v=` the
+#     mirror's own fingerprint (.fingerprint, a hash over every file in it, which
+#     `[% theme_version %]` puts in the link), or the file's own content hash
+#     (12 hex of its sha256: the theme-tokens.css link's token);
+#   - one of the engine's own assets (_is_engine_asset's exact list) with `v=`
+#     the installed engine version, which is what the chrome and app links carry;
+#   - nothing else. A `?v=` an author typed on /assets/logo.png names nothing the
+#     engine can check, so it stays on the revalidating default; so does an old
+#     token, which is no longer the page's token.
+#
+# A token the engine cannot confirm is "not versioned", never an error: the answer
+# is the safe one (max-age 0 with a validator), exactly as before this existed.
+sub _static_versioned {
+    my ( $real, $uri ) = @_;
+    my ($v) = ( $ENV{QUERY_STRING} // '' ) =~ /(?:\A|&)v=([A-Za-z0-9._-]{1,64})(?:&|\z)/ or return 0;
+    ( my $path = $uri // '' ) =~ s/\?.*\z//;
+
+    if ( $path =~ m{\A/lazysite-assets/} ) {
+        if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/}x ) {
+            my ( $root, $layout, $theme ) = ( $1, $2, $3 );
+            for my $dir ( grep { defined } ( defined $theme ? "$root/$layout/$theme" : undef ), "$root/$layout" ) {
+                open my $fh, '<', "$dir/.fingerprint" or next;
+                my $fp = <$fh> // '';
+                close $fh;
+                return 1 if $fp =~ /\A([0-9a-f]{12})\s*\z/ && $1 eq $v;
+            }
+        }
+        return 0 unless ( -s $real // 0 ) <= 1048576;
+        open my $fh, '<:raw', $real or return 0;
+        local $/;
+        my $bytes = <$fh>;
+        close $fh;
+        return ( defined $bytes && substr( sha256_hex($bytes), 0, 12 ) eq $v ) ? 1 : 0;
+    }
+    if ( _is_engine_asset($path) ) {
+        my $ver = _lazysite_version();
+        return ( length $ver && $ver eq $v ) ? 1 : 0;
+    }
+    return 0;
 }
 
 # SM797: WHAT THE ANONYMOUS STATIC SERVE NEVER HANDS OUT, by the extension of the
@@ -675,6 +727,7 @@ sub _serve_content_static {
     # a shared host is the cost this is trying to remove.
     my @st   = stat($real);
     my $etag = @st ? sprintf( 'W/"%x-%x"', $st[9], $st[7] ) : undef;
+    my $versioned = _static_versioned( $real, $uri // ( $ENV{REDIRECT_URL} // '' ) ); # SM1498
 
     # SM1120: THE FILE SAYS WHEN IT CHANGED. A date is the one validator a
     # client can use to make If-Range work (RFC 9110 13.1.5: the strong
@@ -716,7 +769,7 @@ sub _serve_content_static {
             print "$_\n" for _timing_header();      # SM1144
             print "ETag: $etag\n";
             print "Last-Modified: $lastmod\n" if defined $lastmod;    # SM1120
-            print _static_cache_control($real) . "\n";    # SM416
+            print _static_cache_control( $real, $versioned ) . "\n";    # SM416
             print "\n";
             return 1;
         }
@@ -780,7 +833,7 @@ sub _serve_content_static {
         print "Content-Range: bytes */$size\n";    # the length, so a client can retry
         print "Accept-Ranges: bytes\n";
         print "Content-Length: 0\n";
-        print _static_cache_control($real) . "\n";
+        print _static_cache_control( $real, $versioned ) . "\n";
         print "ETag: $etag\n" if defined $etag;
         print "Last-Modified: $lastmod\n" if defined $lastmod;    # SM1120
         print "\n";
@@ -836,7 +889,7 @@ sub _serve_content_static {
         # lazysite: a site with no ACL store keeps it, because nothing there can
         # become protected without a sysop noticing. The docs say so now
         # rather than describing the stock template as though it were the rule.
-    print _static_cache_control($real) . "\n";    # SM416: sysop-set max-age
+    print _static_cache_control( $real, $versioned ) . "\n"; # SM416: sysop-set max-age, SM1498: versioned
                                                   # or the revalidation default
     print "ETag: $etag\n" if defined $etag;       # SM388
     print "Last-Modified: $lastmod\n" if defined $lastmod;    # SM1120
