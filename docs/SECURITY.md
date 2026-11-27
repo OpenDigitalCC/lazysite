@@ -7386,3 +7386,44 @@ verdict
 : confirmed by the release manager on 18 Nov 2026 (ruling 282). Drafted as: both changes narrow the residuals the
   entry above named and open no door; the ceiling and the lock are held by tests that fail without
   them.
+
+### 2026-11-27 - SM1497 (PENDING): a door reads an account's settings in its own process, behind a heal stamp
+
+Assessment drafted by the developer agent (n879), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door and widens no grant; it changes where one read of the account store is made, and writes one new file into the auth store directory.
+
+what changed
+: The manager API, the control API and MCP answered an account's capabilities by starting
+  `tools/lazysite-users.pl --api` (`settings-get`, the call under `_user_caps`, whoami and the Groups
+  page). `Manager::Common::users_api` now answers `settings-get` and `groups` in its own process through
+  `Lazysite::Auth::Verify`, the library the tool answers them with, when a heal stamp
+  (`lazysite/auth/groups-healed`) is current. The tool writes the stamp after an `--api` read verb has
+  healed the group store.
+
+threat delta
+: A capability answer that differs from the tool's. The in-process read heals nothing (SM685), the tool
+  heals on every `settings-get` (SM645), so an upgraded store could answer a role's old grants until a
+  heal. A forged or stale stamp that makes a door skip a heal. A stamp file in the auth directory.
+
+controls
+: **The stamp names the state the heal looked at**: the capability list, the identity (inode, size,
+  nanosecond mtime) of the tool, `.install-state.json`, `lazysite.conf`, `groups-settings.json`, `groups`
+  and `bundles-adopted.json`. Any change, an upgrade, a group edit, a new extension capability or a
+  legacy conf key, makes the stamp not current and the call is the tool's, which heals and stamps again
+  (t/unit/users/549). A missing, unreadable or short stamp is "not current". **The answer is the tool's**:
+  the same function derives it, with the tool's own address-rule setting, and it carries the tool's
+  refusal for an unknown account and `store_readable` (t/integration/818 compares every cookie, token and
+  MCP case byte for byte with the tool's). An operator-named tool (`LAZYSITE_USERS_TOOL`), root, no tool and
+  no auth directory are always the tool's. The CLI never stamps; the stamp is a derived value, so a copy
+  restored from a backup names other inodes and is not current.
+
+residual risk
+: **A write to the stores that lands between the heal and the stamp's stat** is stamped as healed
+  (a window of microseconds; the next tool call heals). **A caller who can write the auth directory**
+  could write a stamp, but that caller can write the stores themselves. **`partner-caps`** (MCP's OAuth
+  path) still starts the tool. The `.0`, infinity and unwritable-code-point differences of the JSON
+  backend are encoded by JSON::PP (lib/Lazysite/Json.pm), so the bytes of an answer do not change.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: the read is the same derivation of the same
+  stores, taken in this process only while the tool's last heal is still the store's state; the
+  permissions and refusals are unchanged by the wire test.

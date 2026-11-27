@@ -205,6 +205,27 @@ one-worker pool. Its default N is small enough to be a test; quote a figure from
 N=20 or more on a quiet host. `lazysite check` reports `pool: yes, N workers` or
 `pool: no (plain CGI)` for the site it is run against.
 
+## What a manager, control-API or MCP call does (SM1497)
+
+Measured on the dev host (CPU by rusage, median of 3; counters by `strace -c -f`), one request, a
+settled site:
+
+| Call | CPU before | after | programs started before | after | modules loaded before | after |
+|---|---:|---:|---:|---:|---:|---:|
+| manager `whoami` (cookie) | 1,100 ms | 470 ms | 2 | 1 | 114 | 90 |
+| manager `list` (cookie) | 950 ms | 300 ms | 2 | 1 | 115 | 69 |
+| control API `whoami` (token) | 1,180 ms | 570 ms | 2 | 1 | 115 | 90 |
+| MCP `whoami` (token) | 630 ms | 370 ms | 1 | 1 | 99 | 73 |
+
+Three things changed. `Manager::Common::users_api` answers `settings-get` and `groups` in-process
+(`Lazysite::Auth::Verify`) while the heal stamp `lazysite/auth/groups-healed` is current, so the
+users tool is started only when the group store has changed since it last healed it. The doors encode
+JSON through `Lazysite::Json` (`Cpanel::JSON::XS` when installed, the bytes `JSON::PP` writes). The
+manager API and MCP declare their Manager modules with `Lazysite::Manager::Lazy`, so a module is compiled
+when an action that needs it first runs. The failed `stat` calls are the search of perl's own `@INC`
+(the system directories are probed one after another for a module that lives in `perl-base`); the
+Lazysite lib is already first, so no door reorders them.
+
 ## Remaining opportunities
 
 - Replace `Text::MultiMarkdown` with a lighter Markdown parser. MMD
