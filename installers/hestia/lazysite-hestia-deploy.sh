@@ -814,7 +814,7 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   # capability its account held: www-data had rewritten groups-settings.json
   # and the panel user could not open it.
   RUNTIME_USER="${LAZYSITE_CGI_USER:-www-data}"
-  POOL_CONF="$(pool_conf)"
+  POOL_CONF="/etc/lazysite/pools/$DOMAIN.conf"
   if [ -f "$POOL_CONF" ]; then
     POOL_USER=$(sed -n 's/^USER=//p' "$POOL_CONF" | head -1)
     [ -n "$POOL_USER" ] && RUNTIME_USER="$POOL_USER"

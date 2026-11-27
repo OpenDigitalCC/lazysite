@@ -288,7 +288,7 @@ subtest 'the runtime conf follows the pool conf\'s USER=' => sub {
     my $sync = index( $d, "  pool_sync || true\n" );
     my $rt   = index( $d, 'RUNTIME_USER="${LAZYSITE_CGI_USER:-www-data}"' );
     ok( $sync > 0 && $rt > $sync, 'the pool is settled before the runtime conf reads its USER= (SM760)' );
-    like( $d, qr/POOL_CONF="\$\(pool_conf\)"/, 'and reads the same conf the pool block writes' );
+    like( $d, qr{POOL_CONF="/etc/lazysite/pools/\$DOMAIN\.conf"}, "and reads the conf path the pool block writes by default" );
     like( $d, qr/\[ "\$POOL_HANDLED" != 1 \]/, 'the old restart-if-running step stays for a pool this deploy does not manage (N141-05)' );
 };
 
