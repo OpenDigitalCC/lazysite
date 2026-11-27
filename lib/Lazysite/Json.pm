@@ -37,28 +37,34 @@ use JSON::PP ();
 
 our @EXPORT_OK = qw(encode_json decode_json backend);
 
-my $CANON = $ENV{LAZYSITE_JSON_CANONICAL} ? 1 : 0;
-my $PP    = JSON::PP->new->utf8;
-$PP->canonical(1) if $CANON;
-
-my $XS;
-unless ( $ENV{LAZYSITE_JSON_PP} ) {
-    if ( eval { require Cpanel::JSON::XS; Cpanel::JSON::XS->VERSION(4.0); 1 } ) {
-        $XS = Cpanel::JSON::XS->new->utf8->allow_nonref;
-        $XS->stringify_infnan(2);
-        $XS->canonical(1) if $CANON;
-    }
+# No file-scope state: a warm-fork parent compiles this file once and every request inherits
+# whatever it computed (t/lint/272, t/lint/269), so the two encoders are built where they are used.
+# Building one is a few microseconds; the loaded backend is Perl's own `require` cache.
+sub _xs {
+    return undef if $ENV{LAZYSITE_JSON_PP};
+    return undef unless eval { require Cpanel::JSON::XS; Cpanel::JSON::XS->VERSION(4.0); 1 };
+    my $x = Cpanel::JSON::XS->new->utf8->allow_nonref;
+    $x->stringify_infnan(2);
+    $x->canonical(1) if $ENV{LAZYSITE_JSON_CANONICAL};
+    return $x;
 }
 
-sub backend { return $XS ? 'Cpanel::JSON::XS' : 'JSON::PP' }
+sub _pp {
+    my $p = JSON::PP->new->utf8;
+    $p->canonical(1) if $ENV{LAZYSITE_JSON_CANONICAL};
+    return $p;
+}
+
+sub backend { return _xs() ? 'Cpanel::JSON::XS' : 'JSON::PP' }
 
 sub encode_json {
     my ($data) = @_;
-    if ($XS) {
-        my $out = eval { $XS->encode($data) };
+    my $xs = _xs();
+    if ($xs) {
+        my $out = eval { $xs->encode($data) };
         return $out if defined $out && $out !~ /\d\.0(?=[,\]\x7deE])|[:,\[]-?(?:inf|nan)\b/i;
     }
-    return $PP->encode($data);
+    return _pp()->encode($data);
 }
 
 sub decode_json { return JSON::PP::decode_json( $_[0] ) }

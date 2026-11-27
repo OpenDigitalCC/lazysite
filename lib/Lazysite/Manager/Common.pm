@@ -274,7 +274,6 @@ sub _users_api_in_process {
     local $Lazysite::Auth::Settings::AUTH_DIR        = "$lz/auth";
     local $Lazysite::Auth::AddressProfiles::AUTH_DIR = "$lz/auth";
     local $Lazysite::Auth::Settings::ADDRESS_RULES = 0; # as the tool sets it: not for one request
-    local $Lazysite::Auth::Verify::STORE_READABLE  = 1;
     my $r;
     if ( $act eq 'groups' ) {
         my %groups = Lazysite::Auth::Verify::read_groups();

@@ -122,6 +122,9 @@ sub _restore {
 }
 
 sub declared { return map { $_ => [ @{ $DECLARED{$_} } ] } keys %DECLARED }
-sub loaded   { return sort grep { $LOADED{$_} } keys %LOADED }
+sub loaded {
+    my @m = sort grep { $LOADED{$_} } keys %LOADED;
+    return @m;
+}
 
 1;
