@@ -43,7 +43,7 @@ after another, to seven surfaces and records four counters for each:
 | `execs` | strace: successful `execve` calls (processes started) | exact |
 | `failed_stats` | strace: `stat`, `lstat`, `newfstatat`, `statx` calls that returned an error | exact |
 | `modules` | strace: distinct `.pm` files opened. A pooled request counts those loaded after the worker's first request | exact |
-| `cpu_ms` | user plus system CPU, the median of N requests (a pool: the workers' on-CPU time per request, from `/proc/PID/schedstat`) | the baseline plus 40 per cent and 5 ms |
+| `cpu_ms` | user plus system CPU, the median of N requests (a pool: the least of at least five requests' on-CPU time, from `/proc/PID/schedstat`) | the baseline plus 40 per cent and 5 ms |
 
 The CPU is taken in its own untraced run, because tracing changes it. The pool is started twice, once
 plain for the CPU and once under strace for the three counts; the launcher's engine root is a

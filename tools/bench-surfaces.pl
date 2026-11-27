@@ -68,31 +68,31 @@ BEGIN {
         if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
     }
 }
-use Lazysite::Paths ();
+use Lazysite::Paths      ();
 use Lazysite::Extensions ();
 
 my %opt = ( n => 3, surface => '', json => 0, docroot => '', socket => '', with_pool => 0, cold_workers => 0, with_warm_fork => 0,
     odoo_margin => 0, margin_ms => 20, margin_docroot => '', margin_binding => '', margin_query => '',
     counters => 0, check => 0, baseline => 0, accept_regression => 0, counters_file => '' );
 Getopt::Long::GetOptions(
-    'n=i'              => \$opt{n},
-    'surface=s'        => \$opt{surface},
-    'json'             => \$opt{json},
-    'docroot=s'        => \$opt{docroot},
-    'socket=s'         => \$opt{socket},
-    'with-pool'        => \$opt{with_pool},
-    'cold-workers'     => \$opt{cold_workers},
-    'with-warm-fork'   => \$opt{with_warm_fork},
-    'odoo-margin'      => \$opt{odoo_margin},
-    'margin-ms=f'      => \$opt{margin_ms},
-    'margin-docroot=s' => \$opt{margin_docroot},
-    'margin-binding=s' => \$opt{margin_binding},
-    'margin-query=s'   => \$opt{margin_query},
-    'counters'         => \$opt{counters},
-    'check'            => \$opt{check},
-    'baseline'         => \$opt{baseline},
+    'n=i'               => \$opt{n},
+    'surface=s'         => \$opt{surface},
+    'json'              => \$opt{json},
+    'docroot=s'         => \$opt{docroot},
+    'socket=s'          => \$opt{socket},
+    'with-pool'         => \$opt{with_pool},
+    'cold-workers'      => \$opt{cold_workers},
+    'with-warm-fork'    => \$opt{with_warm_fork},
+    'odoo-margin'       => \$opt{odoo_margin},
+    'margin-ms=f'       => \$opt{margin_ms},
+    'margin-docroot=s'  => \$opt{margin_docroot},
+    'margin-binding=s'  => \$opt{margin_binding},
+    'margin-query=s'    => \$opt{margin_query},
+    'counters'          => \$opt{counters},
+    'check'             => \$opt{check},
+    'baseline'          => \$opt{baseline},
     'accept-regression' => \$opt{accept_regression},
-    'counters-file=s'  => \$opt{counters_file},
+    'counters-file=s'   => \$opt{counters_file},
     'help' => sub { print "see the header of tools/bench-surfaces.pl\n"; exit 0 },
 ) or exit 2;
 
@@ -185,7 +185,7 @@ sub build_site {
     put( "$docroot/index.md",
         "---\ntitle: Home\n---\n\n# Hello\n\nA page with **markdown**, a [link](/about), and a list:\n\n- one\n- two\n- three\n" );
     put( "$docroot/404.md", "---\ntitle: Not Found\n---\nNot found.\n" );
-    # SM1496: the manager's own page and layout, as an install lays them (the manager-page counters)
+# SM1496: the manager's own page and layout, as an install lays them (the manager-page counters)
     make_path( "$docroot/manager", "$LZ/manager" );
     File::Copy::copy( "$ROOT/starter/manager/index.md", "$docroot/manager/index.md" );
     File::Copy::copy( "$ROOT/starter/lazysite/manager/layout.tt", "$LZ/manager/layout.tt" );
@@ -356,9 +356,9 @@ sub margin_check {
 }
 
 my %COUNTER_MARGIN = ( execs => 0, modules => 0, failed_stats => 0, cpu_pct => 40, cpu_floor_ms => 5 );
-my @COUNTERS       = qw(execs failed_stats modules cpu_ms);
-my @STRACED        = qw(execs failed_stats modules);
-my $STRACE_EVENTS  = 'execve,stat,lstat,newfstatat,statx,openat,open';
+my @COUNTERS      = qw(execs failed_stats modules cpu_ms);
+my @STRACED       = qw(execs failed_stats modules);
+my $STRACE_EVENTS = 'execve,stat,lstat,newfstatat,statx,openat,open';
 
 # The cases: name => [ surface spec name, path, expected status ]. Each is a request the
 # engine answers, so a refusal or an error page (a 503 from a pool that did not start, a 403
@@ -425,8 +425,8 @@ sub spec_for {
             env => { %e, QUERY_STRING => 'csrf=1', REQUEST_URI => '/cgi-bin/lazysite-odoo.pl?csrf=1' } },
         'odoo-direct' => { script => 'lazysite-odoo.pl', anon => 1, uri => '/cgi-bin/lazysite-odoo.pl?csrf=1',
             env => { %e, QUERY_STRING => 'csrf=1', REQUEST_URI => '/cgi-bin/lazysite-odoo.pl?csrf=1' } },
-        # SM1496: the two surfaces the counters add. The manager's own page (the wrapper, then the
-        # processor rendering /manager/), and a control-API call carrying the operator's token.
+# SM1496: the two surfaces the counters add. The manager's own page (the wrapper, then the
+# processor rendering /manager/), and a control-API call carrying the operator's token.
         'manager-page' => { script => 'lazysite-processor.pl', wrapped => 1, uri => '/manager/',
             env => { %e, REDIRECT_URL => '/manager/', REQUEST_URI => '/manager/', HTTP_COOKIE => $acct{cookie} } },
         'control-api' => { script => 'lazysite-manager-api.pl', uri => '/cgi-bin/lazysite-manager-api.pl?action=whoami',
@@ -463,7 +463,7 @@ sub parse_response {
 
 # One CGI request: a process, as the web server would start one.
 sub run_cgi {
-    my ( $s, @prefix ) = @_;    # @prefix: a command that runs the program (strace, for the counters)
+    my ( $s, @prefix ) = @_; # @prefix: a command that runs the program (strace, for the counters)
     my %env    = %{ $s->{env} };
     my $script = "$ROOT/$s->{script}";
     if ( $s->{wrapped} ) {
@@ -547,36 +547,36 @@ sub run_pool {
 my ( $pool_pid, $pool_traced );
 sub start_pool {
     my (@prefix) = @_;    # a command that runs the launcher (strace, for the counters)
-    my $sock = "$tmp/bench.sock";
+    my $sock     = "$tmp/bench.sock";
     $sock = "$tmp/bench-traced.sock" if @prefix;
-    # The launcher serves a site from its own engine tree unless its engine root carries
-    # SHARED-ENGINE, and a source tree has no installed layout, so a bare run answers 503. The
-    # bench makes a throwaway engine root: a copy of the launcher (it finds its root from its own
-    # path), the library and the processor linked, and the mark. Nothing is written to the tree.
+# The launcher serves a site from its own engine tree unless its engine root carries
+# SHARED-ENGINE, and a source tree has no installed layout, so a bare run answers 503. The
+# bench makes a throwaway engine root: a copy of the launcher (it finds its root from its own
+# path), the library and the processor linked, and the mark. Nothing is written to the tree.
     my $engine = "$tmp/engine" . ( @prefix ? '-traced' : '' );
     make_path("$engine/tools");
     File::Copy::copy( "$ROOT/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
     chmod 0755, "$engine/tools/lazysite-pool.pl";
-    symlink( "$ROOT/lib",                  "$engine/lib" );
+    symlink( "$ROOT/lib",                   "$engine/lib" );
     symlink( "$ROOT/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     put( "$engine/SHARED-ENGINE", '' );
-    my $pid  = fork() // die "fork: $!";
+    my $pid = fork() // die "fork: $!";
     if ( !$pid ) {
         my $user = getpwuid($<) // $ENV{USER} // 'nobody';
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $docroot, USER => $user, WORKERS => 1, MAX_REQUESTS => ( $opt{cold_workers} ? 1 : 500 ),
             FRONT_DOOR => 1, CGIBIN => $ROOT, SOCKET => $sock );
         open STDOUT, '>', '/dev/null' or exit 127;
         open STDERR, '>', '/dev/null' or exit 127;
-        # Its own process group, so stop_pool can end every worker; and no inherited descriptor beyond
-        # stderr: a caller's flock (agent-heavy.lock) is held by whoever has the descriptor open, and a
-        # worker that outlives the bench must not hold it.
+# Its own process group, so stop_pool can end every worker; and no inherited descriptor beyond
+# stderr: a caller's flock (agent-heavy.lock) is held by whoever has the descriptor open, and a
+# worker that outlives the bench must not hold it.
         setpgrp( 0, 0 );
         require POSIX;
         POSIX::close($_) for 3 .. 255;
         exec( @prefix, $^X, "$engine/tools/lazysite-pool.pl", '--instance', 'bench', '--socket', $sock, '--run-dir', $tmp )
             or exit 127;
     }
-    $pool_pid = $pid;
+    $pool_pid    = $pid;
     $pool_traced = scalar @prefix;
     for ( 1 .. 100 ) {
         return $sock if -S $sock;
@@ -732,8 +732,8 @@ sub summarise {
 #   modules       distinct .pm files opened - a CGI request loads all of them; a pooled request
 #                 reports those loaded AFTER the worker's first request, which is 0 when the
 #                 worker preloaded what it needs
-#   cpu_ms        user + system CPU of the request, the median of N runs (a pool: the workers'
-#                 on-CPU time per request, from /proc/PID/schedstat)
+#   cpu_ms        user + system CPU of the request, the median of N runs (a pool: the least of at least
+#                 five requests' on-CPU time, from /proc/PID/schedstat)
 #
 # The first three come from strace (-f, a seccomp filter so only the calls named are
 # stopped on) and are exact. Where strace is not installed, or the kernel will not let it
@@ -743,10 +743,14 @@ sub summarise {
 # above it by its margin, --counters --baseline writes it.
 sub strace_probe {
     my $bin = '';
-    for my $d ( split /:/, $ENV{PATH} // '' ) { $bin = "$d/strace", last if -x "$d/strace" }
+    for my $d ( split /:/, $ENV{PATH} // q() ) {
+        next unless -x "$d/strace";
+        $bin = "$d/strace";
+        last;
+    }
     return ( undef, 'strace is not installed on this host' ) unless length $bin;
-    # --seccomp-bpf keeps the calls that are not named out of the tracer; a kernel without it
-    # is traced the slow way, and a kernel that refuses ptrace is named.
+ # --seccomp-bpf keeps the calls that are not named out of the tracer; a kernel without it
+ # is traced the slow way, and a kernel that refuses ptrace is named.
     for my $opts ( [ '-f', '-qq', '--seccomp-bpf' ], [ '-f', '-qq' ] ) {
         my $out = "$tmp/strace-probe";
         unlink $out;
@@ -793,7 +797,7 @@ sub settled_size {
     return $last;
 }
 
-sub cpu_ticks {    # the on-CPU nanoseconds of a process, or undef where there is no schedstat
+sub cpu_ticks { # the on-CPU nanoseconds of a process, or undef where there is no schedstat
     my ($pid) = @_;
     open my $f, '<', "/proc/$pid/schedstat" or return undef;
     my $l = <$f>;
@@ -825,9 +829,9 @@ sub counters_main {
         die "bench-surfaces: $label ($name) answered $r->{status}, not $want, so it is not measured\n" if $r->{status} != $want;
         my @cpu;
         for ( 1 .. $opt{n} ) {
-            my $c0 = ( times )[2] + ( times )[3];
+            my $c0 = (times)[2] + (times)[3];
             my $x  = run_cgi($spec);
-            push @cpu, ( ( times )[2] + ( times )[3] - $c0 ) * 1000;
+            push @cpu, ( (times)[2] + (times)[3] - $c0 ) * 1000;
             die "bench-surfaces: $label ($name) answered $x->{status}, not $want, when it was measured\n" if $x->{status} != $want;
         }
         my %row = ( cpu_ms => median(@cpu) );
@@ -846,7 +850,7 @@ sub counters_main {
     # --- the pool: a worker answering a request
     my @pooled = grep { $_->[1] eq q(pool) } @cases;
     if (@pooled) {
-        my $why = '';
+        my $why  = '';
         my $sock = start_pool();
         if ( !$sock ) { $why = 'the pool did not start' }
         else {
@@ -856,16 +860,20 @@ sub counters_main {
                 my $r    = run_pool( $spec, $sock );    # the worker's first request
                 die "bench-surfaces: $label ($name) answered $r->{status}, not $want, so it is not measured\n" if $r->{status} != $want;
                 my @w = children_of($pool_pid);
-                my $t0 = 0;
+# Each request's on-CPU time on its own, and the LEAST of them: a pooled request is a few
+# milliseconds, and a contended host adds to one request what it adds to none of the others
+# (6.7 and 31 ms were both seen for the same request). The least is what the request costs.
                 my $have = 1;
-                for my $w (@w) { my $n = cpu_ticks($w); if ( defined $n ) { $t0 += $n } else { $have = 0 } }
-                for ( 1 .. $opt{n} ) {
-                    my $x = run_pool( $spec, $sock );
+                my @one;
+                my $sum = sub { my $t = 0; for my $w (@w) { my $n = cpu_ticks($w); if ( defined $n ) { $t += $n } else { $have = 0 } } return $t };
+                for ( 1 .. ( $opt{n} < 5 ? 5 : $opt{n} ) ) {
+                    my $t0 = $sum->();
+                    my $x  = run_pool( $spec, $sock );
                     die "bench-surfaces: $label ($name) answered $x->{status}, not $want, when it was measured\n" if $x->{status} != $want;
+                    push @one, ( $sum->() - $t0 ) / 1e6;
                 }
-                my $t1 = 0;
-                for my $w (@w) { my $n = cpu_ticks($w); $t1 += $n // 0 }
-                $got{"$name/$path"} = { cpu_ms => ( $have && @w ? ( $t1 - $t0 ) / 1e6 / $opt{n} : undef ) };
+                @one = sort { $a <=> $b } @one;
+                $got{"$name/$path"} = { cpu_ms => ( $have && @w ? $one[0] : undef ) };
                 $skip{cpu_ms} = 'the pool worker has no /proc/PID/schedstat on this kernel' unless $have && @w;
             }
         }
@@ -941,18 +949,18 @@ sub counters_baseline_write {
     my $tmpf = "$file.tmp.$$";
     open my $o, '>', $tmpf or die "$tmpf: $!\n";
     print {$o} JSON::PP->new->canonical->pretty->encode( {
-        _doc => 'Per-surface work counters (SM1496). Exact for execs, failed_stats and modules; cpu_ms may rise by margins.cpu_pct percent '
-            . '(and margins.cpu_floor_ms) before the gate fails. A counter above its baseline fails tools/bench.pl --check and '
-            . 'tools/bench-surfaces.sh --counters --check, naming the surface and counter. Re-baseline on a quiet host, from a tip '
-            . 'whose counters are right: tools/bench-surfaces.sh --counters --baseline (a rise over the old baseline needs '
-            . '--accept-regression). A change that LOWERS a counter re-baselines in its own commit.',
-        captured_at => POSIX::strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime ),
-        host        => Sys::Hostname::hostname(),
-        perl        => "$^V",
-        loadavg     => $load,
-        requests    => $opt{n},
-        margins     => \%COUNTER_MARGIN,
-        surfaces    => \%surf,
+            _doc => 'Per-surface work counters (SM1496). Exact for execs, failed_stats and modules; cpu_ms may rise by margins.cpu_pct percent '
+                . '(and margins.cpu_floor_ms) before the gate fails. A counter above its baseline fails tools/bench.pl --check and '
+                . 'tools/bench-surfaces.sh --counters --check, naming the surface and counter. Re-baseline on a quiet host, from a tip '
+                . 'whose counters are right: tools/bench-surfaces.sh --counters --baseline (a rise over the old baseline needs '
+                . '--accept-regression). A change that LOWERS a counter re-baselines in its own commit.',
+            captured_at => POSIX::strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime ),
+            host        => Sys::Hostname::hostname(),
+            perl        => "$^V",
+            loadavg     => $load,
+            requests    => $opt{n},
+            margins     => \%COUNTER_MARGIN,
+            surfaces    => \%surf,
     } );
     close $o or die "$tmpf: $!\n";
     rename $tmpf, $file or die "$file: $!\n";
@@ -996,10 +1004,10 @@ sub counters_check {
     print "bench-counters: WARNING the baseline host differs from this host (" . Sys::Hostname::hostname() . "); the module search and the CPU are host-relative\n"
         if defined $base->{host} && $base->{host} ne Sys::Hostname::hostname();
     my %rep;
-    my @fail = counters_compare( $base, $got, \%rep );
-    my @unbase = grep { !$base->{surfaces}{$_} } sort keys %$got;
+    my @fail    = counters_compare( $base, $got, \%rep );
+    my @unbase  = grep { !$base->{surfaces}{$_} } sort keys %$got;
     my @missing = grep { !$got->{$_} } sort keys %{ $base->{surfaces} };
-    print "bench-counters: NOT CHECKED, no baseline for: @unbase\n" if @unbase;
+    print "bench-counters: NOT CHECKED, no baseline for: @unbase\n"        if @unbase;
     print "bench-counters: NOT CHECKED, not measured this run: @missing\n" if @missing;
     print "bench-counters: SKIPPED $_ (every surface): $skip->{$_}\n" for sort keys %$skip;
     print "bench-counters: LOWER than baseline (re-baseline in the same commit):\n", map { "  $_\n" } @{ $rep{lower} } if $rep{lower};
@@ -1022,7 +1030,7 @@ sub counters_run {
     my ( $got, $skip ) = counters_main();
     counters_print( $got, $skip );
     counters_baseline_write( $got, $skip ) if $opt{baseline};
-    return counters_check( $got, $skip ) if $opt{check};
+    return counters_check( $got, $skip )   if $opt{check};
     return 0;
 }
 exit counters_run() if $opt{counters};

@@ -20,7 +20,7 @@ use File::Temp qw(tempdir);
 use JSON::PP   qw(encode_json decode_json);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root);
+use TestHelper qw(repo_root run_child);
 
 my $root = repo_root();
 my $sh   = "$root/tools/bench-surfaces.sh";
@@ -48,8 +48,8 @@ sub run {
     put_json( "$d/stub.json", { got => $got, skip => $skip || {} } );
     local $ENV{BENCH_COUNTERS_STUB} = "$d/stub.json";
     delete $ENV{BENCH_SURFACES_CONSTRAINED};
-    my $out = `/bin/bash $sh --counters --counters-file $base @args 2>&1`;
-    return ( $? >> 8, $out );
+    my $r = run_child( [ '/bin/bash', $sh, '--counters', '--counters-file', $base, @args ], stderr => 'merge' );
+    return ( $? >> 8, $r->{out} );
 }
 
 my %row = ( 'page/cgi' => counters(), 'page/pool' => counters( execs => 0, failed_stats => 27, modules => 0, cpu_ms => 10 ) );

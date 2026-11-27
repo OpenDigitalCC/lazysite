@@ -18,7 +18,7 @@ use File::Temp qw(tempdir);
 use JSON::PP   qw(decode_json);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root);
+use TestHelper qw(repo_root run_child);
 
 my $root = repo_root();
 my $sh   = "$root/tools/bench-surfaces.sh";
@@ -35,8 +35,8 @@ sub run {
     local $ENV{PATH} = $path // $ENV{PATH};
     delete $ENV{BENCH_SURFACES_CONSTRAINED};
     delete $ENV{BENCH_COUNTERS_STUB};
-    my $out = `/bin/bash $sh --counters --counters-file $base --n 2 --surface page @args 2>&1`;
-    return ( $? >> 8, $out );
+    my $r = run_child( [ '/bin/bash', $sh, '--counters', '--counters-file', $base, '--n', 2, '--surface', 'page', @args ], stderr => 'merge', timeout => 300 );
+    return ( $? >> 8, $r->{out} );
 }
 
 sub json_file { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return decode_json(<$fh>) }

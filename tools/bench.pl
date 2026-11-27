@@ -65,7 +65,7 @@ my $BASELINE  = "$ROOT/dist/config/bench-baseline.json";
 # stay with the full bench and the gate; they read the fixture alone (SM1184).
 my @STATIC_WORK = qw(work_users_tool_statements);
 my $WORK_ONLY   = ( grep { $_ eq '--work' } @ARGV )     ? 1 : 0;
-my $mode      = ( grep { $_ eq '--baseline' } @ARGV ) ? 'baseline'
+my $mode        = ( grep { $_ eq '--baseline' } @ARGV ) ? 'baseline'
     : ( grep { $_ eq '--check' } @ARGV ) ? 'check'
     :                                      'run';
 
@@ -492,8 +492,8 @@ if ( $mode eq 'check' ) {
     if (@faster) { print "FASTER / LESS WORK than baseline:\n", map { "$_\n" } @faster }
     if (@slower) { print "SLOWER than baseline (reported, not failed):\n", map { "$_\n" } @slower }
 
-    # SM1496: the counters per surface. Run here so the one gate that runs bench.pl --check (the
-    # release gate, handoff --release) holds them, and before the exit below so both results show.
+# SM1496: the counters per surface. Run here so the one gate that runs bench.pl --check (the
+# release gate, handoff --release) holds them, and before the exit below so both results show.
     my $crc = counters_gate();
     if (@fail) {
         print "WORK REGRESSION - the code is doing more than it did:\n",

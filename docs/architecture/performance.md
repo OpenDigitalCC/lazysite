@@ -218,7 +218,7 @@ Odoo endpoint's `?csrf=1`):
 | `execs` | strace: processes started | exact |
 | `failed_stats` | strace: `stat` calls that failed (the module search along `@INC`) | exact |
 | `modules` | strace: distinct `.pm` files opened (a pool: those loaded after the worker's first request) | exact |
-| `cpu_ms` | user plus system CPU, the median of N requests (a pool: `/proc/PID/schedstat`) | baseline plus 40 per cent and 5 ms |
+| `cpu_ms` | user plus system CPU, the median of N requests (a pool: the least of five requests, from `/proc/PID/schedstat`) | baseline plus 40 per cent and 5 ms |
 
 `dist/config/bench-counters-baseline.json` is the baseline. `tools/bench.pl --check` (the release
 gate and `handoff --release`) runs `--counters --check`, which exits 1 naming the surface, the counter
