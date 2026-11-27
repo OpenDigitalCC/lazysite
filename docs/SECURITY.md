@@ -7466,7 +7466,7 @@ verdict
 
 ### 2026-11-27 - SM1499 (PENDING): the Hestia deploy puts a lazysite-app site on the FastCGI pool, as a root launcher dropping to the site's user
 
-Assessment drafted by the developer agent, awaiting the release manager's confirmation. A new systemd unit that starts as root, installed and enabled by the tarball deploy for every site on lazysite-app (ruling 292).
+Assessment drafted by the developer agent, confirmed by the release manager on 27 Nov 2026 (ruling 295). A new systemd unit that starts as root, installed and enabled by the tarball deploy for every site on lazysite-app (ruling 292).
 
 what changed
 : `lazysite-hestia-deploy.sh` (root) now installs `tools/lazysite-pool.pl` from the release to
@@ -7509,7 +7509,7 @@ residual risk
   operator wrote by hand is never rewritten, so a hand-set `USER=` stays.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: no new input reaches the engine; the
+: confirmed by the release manager on 27 Nov 2026 (ruling 295). Drafted as: no new input reaches the engine; the
   new root surface is the existing launcher, run from a root-owned copy; the ADR 0007 question is
   the release manager's.
 
