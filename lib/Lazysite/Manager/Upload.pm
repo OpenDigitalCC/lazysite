@@ -28,7 +28,7 @@ our @EXPORT_OK = qw(
 
 our $DOCROOT;
 our $LAZYSITE_DIR;
-our $auth_user //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 our %CONTENT_TYPE_MAP = (
     md    => 'text/plain; charset=utf-8',

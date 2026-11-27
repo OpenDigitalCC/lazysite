@@ -47,8 +47,8 @@ our $DOCROOT;
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
 our $LAZYSITE_DIR;
-our $auth_user //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
-our $action //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
+our $action    //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM255 (completion): the pointer setters below used a bare open('>') - not
 # atomic, not locked, and unrecorded - on the same file config-set writes

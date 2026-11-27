@@ -76,7 +76,7 @@ use Lazysite::Egress ();    # X4: who may invoke - the policy, shared with the O
 # here, above call(), because the agent is built there.
 our $ANSWER_CAP = 64 * 1024;
 
-our $DOCROOT //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $DOCROOT //= '';    ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # The three modes are Lazysite::Egress's vocabulary since X4, not this module's.
 # Kept as a reference to the one list rather than a copy of it: a reader here

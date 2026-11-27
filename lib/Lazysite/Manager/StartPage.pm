@@ -45,7 +45,7 @@ our @EXPORT_OK = qw(parse_start_page validate_start_page start_page_choices
     resolve_start_page fallback_landing manager_pages current_start_page apply_start_page
     action_start_page action_start_page_set dispatch_start_page_set);
 
-our $DOCROOT //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $DOCROOT //= '';    ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # THE MANAGER PAGES A START PAGE MAY NAME, with the capability that reaches
 # each (any-of; an empty list means every interactive account). This is the

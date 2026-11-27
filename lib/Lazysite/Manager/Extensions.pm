@@ -36,7 +36,7 @@ our $DOCROOT;
 # inside it before. Asked, never computed, so both layouts work on one
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
-our $action //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $action //= '';    ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM1361: a refused site extension file is logged once per process
 # (extension_registry).

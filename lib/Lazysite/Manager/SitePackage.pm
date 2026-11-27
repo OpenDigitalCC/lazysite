@@ -38,13 +38,13 @@ use Lazysite::Paths            ();
 use Exporter 'import';
 our @EXPORT_OK = qw(package_create package_apply apply_and_configure package_inspect);
 
-our $DOCROOT //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $DOCROOT //= '';    ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM293: this site's engine tree - beside the docroot once migrated,
 # inside it before. Asked, never computed, so both layouts work on one
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
-our $auth_user //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # The 7 presentation keys that define a site (mirrors Domains @DOMAIN_KEYS).
 # SM158 + SM185: the presentation keys that travel in a package. lang/lang_group

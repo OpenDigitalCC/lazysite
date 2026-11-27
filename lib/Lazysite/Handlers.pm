@@ -55,7 +55,7 @@ use Lazysite::Paths ();
 use Lazysite::Extensions ();
 
 our $VERSION = '1.0';
-our $DOCROOT //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $DOCROOT //= '';    ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # --- the catalogue -----------------------------------------------------------
 #

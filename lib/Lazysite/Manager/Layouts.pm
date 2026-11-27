@@ -35,8 +35,8 @@ our $DOCROOT;
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
 our $LAZYSITE_DIR;
-our $auth_user //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
-our $action //= ''; ## no critic (ValuesAndExpressions::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
+our $action    //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # The catalogue repo as OWNER/REPO. Five actions ask the same question of the
 # same value before they use it; repo-set applies GitHub's own, stricter naming
