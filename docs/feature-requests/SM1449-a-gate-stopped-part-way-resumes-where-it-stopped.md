@@ -4,11 +4,11 @@ title: "SM1449: a gate stopped part way resumes where it stopped"
 subtitle: "The suite stage records a pass for its tree, the large coverage groups are split, and the cheap groups run first, so a killed gate loses minutes, not hours."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-11-13
 raised-by: "the release manager, after the 0.17.0 stable gate was stopped part way"
 area: release
-status-note: "PARTIAL. R1 and R3 built on n846 (the suite pass record is SM1454 R2, now named with its time; coverage groups run cheapest first). R2, splitting a group over an hour, is OPEN. Tools only; no engine code."
+status-note: "PARTIALLY SHIPPED (0.17.3): PARTIAL. R1 and R3 built on n846 (the suite pass record is SM1454 R2, now named with its time; coverage groups run cheapest first). R2, splitting a group over an hour, is OPEN. Tools only; no engine code."
 ---
 
 # What happened

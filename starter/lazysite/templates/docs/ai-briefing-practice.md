@@ -7,11 +7,11 @@ register:
 <!-- lazysite:field-practice-import
      generator: tools/import-field-practice.pl
      engine-version: 0.17.3
-     imported: 2026-11-17
+     imported: 2026-11-27
      agent: the lazysite site agent (Claude Code)
      source: docs/practice/authoring-practice.md sha256=7a25c9bd08bd3cd5ec37cc427f264f943494eb81c315743d1c84b272cf9e6334 modified=2026-11-17
      source: docs/practice/app-practice.md sha256=a1618a0b4f96a44a245143ef650c4612c72032c404a2b040b9bbb63e9ef62f3e modified=2026-11-06
-     body-sha256: 9cb24f68aeac61a5b6aead68a15ca12333e413734a0d0f7c719cd9030a3f4c5a
+     body-sha256: 3562922e8684b49e67071e2f4fbd18d9f93c5a68b53dbc1366a1d8ca4dcd2be4
 -->
 
 ## What this is, and what it is not
@@ -1657,7 +1657,7 @@ history, backup, what happens when two people edit at once.
 
 ## Where this came from
 
-Imported on **2026-11-17** by `tools/import-field-practice.pl`, for the engine version stamped at the top of this page. Written by **the lazysite site agent (Claude Code)** - the agent that builds and maintains sites on this engine - as a working record, and kept current in its own project trees:
+Imported on **2026-11-27** by `tools/import-field-practice.pl`, for the engine version stamped at the top of this page. Written by **the lazysite site agent (Claude Code)** - the agent that builds and maintains sites on this engine - as a working record, and kept current in its own project trees:
 
 | Source | Covers | Last changed |
 | --- | --- | --- |

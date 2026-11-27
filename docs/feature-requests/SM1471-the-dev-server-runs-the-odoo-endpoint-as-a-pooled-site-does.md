@@ -4,11 +4,11 @@ title: "SM1471: the dev server runs the Odoo endpoint as a pooled site does"
 subtitle: "The dev server starts a new perl for every call to the Odoo endpoint, and starts neither the warm-fork parent (SM1226) nor oomd (SM1164), so a lab on it measures a cost a pooled site does not pay."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-11-17
 raised-by: "a field report from a lab site (archived at inbox/archive/2026-11-17-dev-server-cannot-start-resident-odoo-parts.md)"
 area: performance
-status-note: "PARTIAL, ruling 273 (2026-11-17). R2 built on n865 (the dev-server docs say its Odoo endpoint is plain CGI, and give the way to run a lab site behind a pool). R1 NOT BUILT, by ruling: no code. The filing stays open only for R1's record."
+status-note: "PARTIALLY SHIPPED (0.17.3): PARTIAL, ruling 273 (2026-11-17). R2 built on n865 (the dev-server docs say its Odoo endpoint is plain CGI, and give the way to run a lab site behind a pool). R1 NOT BUILT, by ruling: no code. The filing stays open only for R1's record."
 ---
 
 # What was reported

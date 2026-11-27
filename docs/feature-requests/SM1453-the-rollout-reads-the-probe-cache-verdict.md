@@ -4,11 +4,11 @@ title: "SM1453: the rollout reads the probe's cache verdict as a verdict"
 subtitle: "When the ACL probe finds only front-end cache residue, the rollout reports that the probe could not run, though it ran and answered."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-16
 raised-by: "the 0.17.0 rollout, read by the developer"
 area: tools
-status-note: "BUILT, not yet released (n842). Target 0.17.x edge. Tools only; no engine change, no new exposure. The cache verdict counts with the verified (exit 0), said apart; t/tools/683 builds it from the check's text."
+status-note: "SHIPPED (0.17.3): BUILT, not yet released (n842). Target 0.17.x edge. Tools only; no engine change, no new exposure. The cache verdict counts with the verified (exit 0), said apart; t/tools/683 builds it from the check's text."
 ---
 
 # What happened

@@ -53,14 +53,16 @@ Archive
 
 ## Unreleased
 
-- SM1478 (PENDING) **tools: the quiet report lists what the upgrade found**. Findings that differ
+## 0.17.3 - EDGE: a payments extension, forms with sections and a confirmed opt-in, a site per instance, and a refused sign-in that names its cause (2026-11-27)
+
+- SM1478 (990c3f89) **tools: the quiet report lists what the upgrade found**. Findings that differ
   only by a number in a count clause or the order of a listed set are one line, with the numbers by
   site under it. One site's unreadable directory is one line that names the checks that met it. A
   changed `lazysite check` finding that is a known content warning (and not an upgrade finding,
   by a declared list) is one line, `N sites have content warnings - lazysite check --domain DOMAIN
   shows each`; an unknown message stays listed, `--verbose` and the full-list file keep every line.
   Rollout output only; what is checked or refused is unchanged. t/tools/770.
-- SM1158 (S0-S4) (PENDING) **the payments extension: its configuration, its secrets, the Stripe client, the record and the page endpoint.** A new
+- SM1158 (S0-S4) (5c699de7) **the payments extension: its configuration, its secrets, the Stripe client, the record and the page endpoint.** A new
   `payments` extension ships in lazysite-common, off by default: `extensions/payments.pl` with the
   capability `manage_payments` (the operator group's), the settings in `lazysite/payments.conf`
   (provider, test or live, return page, signature tolerance, the two start caps, retention, and the
@@ -93,13 +95,13 @@ Archive
   allows to go without the request token and nothing else; an ADR 0007 trigger, ruling 280, with a
   register entry awaiting confirmation). `payments-status` says when a notice last arrived per
   mode. S5-S7 (the Odoo quotation, the hand-off, the operator page) follow.
-- SM1158 (unverified calls) (PENDING) **payments: a webhook call that is not verified writes a bounded line.**
+- SM1158 (unverified calls) (d478ea7d) **payments: a webhook call that is not verified writes a bounded line.**
   A delivery with no signature or a bad one, and a delivery when no webhook secret is set, still write
   one line to the call record, but every field of that line is now cut to 64 bytes of printable ASCII
   (`$Lazysite::Payments::Record::UNVERIFIED_FIELD_BYTES`), so a flood of unauthenticated calls cannot
   write large lines (about 1 KB at most each). A verified call's line is unchanged. The record is
   still pruned by age only. t/unit/payments/89.
-- SM1158 (start lock) (PENDING) **payments: one payer starts one payment at a time.** Two `?start=1`
+- SM1158 (start lock) (827b2802) **payments: one payer starts one payment at a time.** Two `?start=1`
   requests from one payer used to each pass the open-attempt scan and each make a provider session.
   A start now holds an exclusive lock (one of 64 files chosen by the payer, so they never pile up)
   from before the scan until its attempt is opened or refused, so the second finds the first's
@@ -108,18 +110,18 @@ Archive
   t/integration/809.
 - Docs: SM1472 (a signed-in Odoo call does not ask Odoo who the person is each time) filed as a candidate.
 - Docs: SM1471 (the dev server runs the Odoo endpoint as a pooled site does) filed as a candidate.
-- SM1472 (PENDING) **odoo: oomd is the answer for a call a person waits for (ruling 273, option c)**.
+- SM1472 (f3718324) **odoo: oomd is the answer for a call a person waits for (ruling 273, option c)**.
   The Odoo docs and the `odoo_daemon` note recommend `odoo_daemon: on` and say why. New setting
   `odoo_fields_stamp_ttl` (default 60 s, OOM's own is 5) is passed as `cache_ttl_fields_stamp` in the
   in-process Config and in oomd's conf. A person's session reads the field stamp through the
   connection user in memory, with no `cache_stamp_conf` file. `lazysite check` has an INFO level
   and notes a pooled site with `odoo_daemon` off. R1 (passing the identity) is not built, by
   ruling. t/tools/760 to 762.
-- SM1471 (R2) (PENDING) **docs: what a lab's Odoo timing means**. The dev-server docs say its Odoo
+- SM1471 (R2) (f3718324) **docs: what a lab's Odoo timing means**. The dev-server docs say its Odoo
   endpoint is plain CGI (no warm-fork parent, no oomd) and give the commands to run a lab site
   behind a pool. R1 (the dev server calling the parent) is not built, by ruling. No code.
 - Docs: SM1469 (a form field can be hidden or read-only) filed as a candidate.
-- SM1475 (PENDING) **a stable patch is built from its branch.** `tools/release.sh build VERSION
+- SM1475 (77e53dd5) **a stable patch is built from its branch.** `tools/release.sh build VERSION
   --notes FILE --final --ref BRANCH` puts the release commit, the stable `download/` commit and
   the tag on the patch branch it was gated on and does not move local main; the build prints the
   merge that brings the release to main. Refused off stable, for main, and unless the gate receipt
@@ -138,7 +140,7 @@ Archive
   0660, which the site user (owner of the directory, not in its group) cannot open, so `acl`
   commands log "cannot read user-settings.json". Options A (0664), B (site user joins the web
   group) and C are in the filing, for the release manager.
-- SM1461 (D) (PENDING) **a site's stores belong to its own group**. user-settings.json is written
+- SM1461 (D) (59cc359d) **a site's stores belong to its own group**. user-settings.json is written
   by the web server's user at 0660 in the shared web group, which the site user (owner of the
   directory, not in that group) cannot open, so `acl` commands logged "cannot read
   user-settings.json". Ruling 272 built option D: `lazysite/auth/` and `lazysite/forms/` belong to
@@ -155,17 +157,17 @@ Archive
   documents loading the engine's real `| json` and `| url_safe` from an installed engine by
   requiring `lazysite-processor/include.pm` (no -I, no site, no Lazysite:: module loaded), and
   t/tools/700 holds it: the documented load, the filters' answers, and a Template that uses them.
-- SM1469 (R1) (PENDING) **forms: a field can be hidden**. `type:hidden` renders a hidden input with its `value:` or `prefill:` value and no label; validate_page refuses a hidden field with neither. The value is whatever the browser sends and proves nothing. R2 (readonly) and the two questions are WONT-DO (ruling 264).
-- SM923 (limit 1) (PENDING) **forms: a long form has sections**. A `--- section: Heading ---`
+- SM1469 (R1) (a419dc22) **forms: a field can be hidden**. `type:hidden` renders a hidden input with its `value:` or `prefill:` value and no label; validate_page refuses a hidden field with neither. The value is whatever the browser sends and proves nothing. R2 (readonly) and the two questions are WONT-DO (ruling 264).
+- SM923 (limit 1) (843373e5) **forms: a long form has sections**. A `--- section: Heading ---`
   line (optionally `--- section: Heading | intro ---`) inside a `:::form` groups the fields after
   it as a `<fieldset>` with a `<legend>`, the intro naming it by `aria-describedby`. It adds no
   field and no rule, so what a handler receives is unchanged; `validate_page` reads the line as
   a delimiter. Limit 2 was built earlier. t/tools/720.
-- SM1470 (PENDING) **manager: a user row with many groups keeps its Edit button**. The
+- SM1470 (07533508) **manager: a user row with many groups keeps its Edit button**. The
   `.mg-acc-line` row on the Users page wrapped only at narrow widths, so an account with many
   role chips pushed its Edit button out of view. The row now wraps at every width and a button
   in it never shrinks, in all three manager styles. t/tools/745.
-- SM1445 (R1, R2, R4) (PENDING) **security: the bad-URL blocker for agents, and a built-in a site
+- SM1445 (R1, R2, R4) (019b535e) **security: the bad-URL blocker for agents, and a built-in a site
   serves**. R1: `add_bad_url_pattern` (MCP) and `bad-url-pattern-add` (control API) add one
   pattern to the site's `bad_url_extra` under `manage_config`, by the one rule the Config page's
   save now applies too (3 to 120 plain characters, at most 100, and nothing inside an address the
@@ -178,13 +180,13 @@ Archive
   `vendor/`, `.php`, ...); an upgrade keeps it, a name that is no built-in is refused at save and is
   a failure in `lazysite check`, and `lazysite check` names every built-in switched off. R3 was
   SM1444. t/tools/695 to 698, t/integration/733 and 734.
-- SM911 (PENDING) **layouts: the activation report reads what the layout renders**. LD1's
+- SM911 (2ffd66f0) **layouts: the activation report reads what the layout renders**. LD1's
   regex accepted the documented loop but still counted a variable only tested in an `IF`, in a
   `[%-# %]` comment or assigned and never used, and missed one rendered by an `INCLUDE`d partial.
   `renders` (nav, meta_title, meta_desc, content) now comes from the compiled template: output,
   iterated, passed to a partial that renders it, or assigned to something rendered. With no
   Template parser `renders` is empty and no warning is made. LD4 stays open. t/tools/705.
-- SM761 (PENDING) **forms: a confirmed opt-in**. A form whose conf names `verify_field` holds the
+- SM761 (fc09e2e6) **forms: a confirmed opt-in**. A form whose conf names `verify_field` holds the
   submission (`lazysite/forms/verify.jsonl`) and mails that address a single-use, expiring link
   (256-bit token, hash kept, 24 hours by default); the form's handlers run only when the link is
   confirmed (GET shows a page and changes nothing, the POST confirms), and a consent record is
@@ -193,14 +195,14 @@ Archive
   `verify_message`, `verify_template`, `verify_expiry_hours`, `verify_done`, `verify_expired`.
   All of the filing is built except a manager page for held submissions. Register entry drafted.
   t/tools/711 and 714 fail on the old code.
-- SM762 (PENDING) **forms: mail worded from Markdown templates**. `lazysite/forms/templates/NAME.md`
+- SM762 (fc09e2e6) **forms: mail worded from Markdown templates**. `lazysite/forms/templates/NAME.md`
   (engine-owned, never served) words an smtp handler's mail (`template`), a form's acknowledgement
   (`acknowledge_template`) and a confirmation (`verify_template`), as text and HTML from one source;
   every value is text, never markup, a line break cannot reach the Subject, and a missing variable
   refuses the send. An acknowledgement or confirmation template has the site's values and no
   submitted field. Built except editing templates from the Forms page and over MCP. t/tools/710,
   712 and 713 fail on the old code.
-- SM688 (PENDING) **navigation: an item offered to named viewers, and named navs placed
+- SM688 (82db4960) **navigation: an item offered to named viewers, and named navs placed
   anywhere**. Both requests. A nav line may end `| who: @group, user`: the item is shown only to
   those users and groups (a child with none of its own follows its parent; a `who:` naming no
   valid principal shows to nobody; a nav.conf without the marker reads exactly as before, a later
@@ -215,14 +217,14 @@ Archive
   page has a picker, New nav, Remove and a Shown-to field. Not built: the editor's per-item
   expander in the Files style with the `mgRights` chips (the field is in the edit form and the
   add panel). t/tools/715-719; SECURITY register entry awaiting the release manager's confirmation.
-- SM414 (PENDING) **search: the results are rendered on the server**. `/search-results?q=...` is
+- SM414 (df5f7205) **search: the results are rendered on the server**. `/search-results?q=...` is
   read server-side and its results are in the HTML, so a crawler and a visitor without JavaScript
   see them. A `scan:` takes `match=NAME`: it keeps the pages the query parameter NAME matches and
   adds `score` and `snippet`, best first, the best 20; the starter page binds it, and its script
   now only marks the search words. A query is limited to 200 characters and 8 words (`<var>_refused`
   says so past either), matches as plain text, and is rendered fresh and never cached, so no query
   fills the cache. Register entry drafted, awaiting the release manager's confirmation. t/tools/725.
-- SM1361 (PENDING) **an instance per site: create from a brief, move to a domain**. Built:
+- SM1361 (d80794fa) **an instance per site: create from a brief, move to a domain**. Built:
   `lazysite-sites create NAME DOMAIN BRIEF` adds a site and fills it from one JSON brief (name,
   layout and theme, owner, pages, preloaded rows; repeatable, a differing page is a conflict that
   refuses before any write); `export`, `import` and `move` pack a whole site (pages, content
@@ -232,24 +234,24 @@ Archive
   undoes its swap. The same tools run on the host: `tools/lazysite-site-create.pl`,
   `tools/lazysite-site-move.pl`. Not built: paging, the shared layout catalogue (a brief copies a
   layout from a catalogue folder you give it). t/tools/730 to 732.
-- SM1449 (R1, R3) (PENDING) **tools: a stopped gate resumes where it stopped**. R1: the suite
+- SM1449 (R1, R3) (e5ef0056) **tools: a stopped gate resumes where it stopped**. R1: the suite
   pass record SM1454 R2 keeps by tree id is now named when it is reused - `suite: passed on this
   tree (TREE) at WHEN, reused` - and the receipt carries `suite_passed_at=`, so the release
   evidence says what was reused and from when. R3: `tools/coverage-parts.sh` stamps each measured
   group's wall time into its pass record and runs the groups cheapest first by the time of their
   last pass, groups never timed after, in map order. R2 (splitting a group over an hour) is not
   built and the filing stays open. t/tools/688 and 689.
-- SM1458 (PENDING) **check: the advice for what it could not read names the owner of it, and
+- SM1458 (c5e6b427) **check: the advice for what it could not read names the owner of it, and
   the full command**. The address-rule and address-profile walks no longer advise "run the
   check as X, who owns the store files" while running as X: they name the owner of what they
   could not read, and where that is the running user's own, say its permissions are the fault.
   The different-owners sentence spells the command as every other advice does, not a bare
   `lazysite`, and where the owner is root the advice says root once. t/unit/lib/212 and
   t/tools/690 fail on the old text.
-- SM1452 (PENDING) **tests: t/integration/315 does not race the clock**. Its Retry-After bound
+- SM1452 (c5e6b427) **tests: t/integration/315 does not race the clock**. Its Retry-After bound
   is the time from the clock read just before the request to `maintenance_until`, and the
   tolerance covers the render, not the run, as SM1450 did for t/unit/processor/185. Test only.
-- SM1459 (PENDING) **auth: a refused provider sign-in names its cause**. `mint_provider_session`
+- SM1459 (003b8225) **auth: a refused provider sign-in names its cause**. `mint_provider_session`
   refuses for four reasons - the provider is not usable (not in the extensions index, the extension
   or one it requires off), the login is not a session's, there is no auth secret (a missing
   `.secret` was silent), the registry cannot be written - and each now gives its own reason and one
@@ -258,7 +260,7 @@ Archive
   registry unwritable". `lazysite check` warns of an extensions index built by an older engine, with
   the rebuild command. The log hints that name the check spell it as every other advice does
   (SM1458), with the real docroot. t/unit/auth/178, t/unit/odoo/63, t/tools/691.
-- SM1457 (PENDING) **tools: the deploy reports what it did, and a test holds it to that**. The quiet
+- SM1457 (368942e4) **tools: the deploy reports what it did, and a test holds it to that**. The quiet
   rollout report lists only the deploy's own findings (a failure, a repair needing a human, a
   probe exposure or one that could not run, a refused permission, a site root that did not
   answer) and a `lazysite check` finding that changed since that site's last rollout; a site's
@@ -267,19 +269,19 @@ Archive
   owner and the fix. The baseline is `.rollout-check-findings`, written beside
   `.install-state.json` as the site's own user. t/tools/684 runs a 32-site fleet with two real
   faults and fails over 15 lines after the summary table. `--verbose` is unchanged.
-- SM1453 (PENDING) **tools: the rollout reads the probe's cache verdict as a verdict**. When the ACL
+- SM1453 (28c5b876) **tools: the rollout reads the probe's cache verdict as a verdict**. When the ACL
   probe finds only the front end's cache holding files the engine refuses, `lazysite probe` now
   says `cache residue, clears itself`, counts it with the verified (exit 0; exposure stays exit 1)
   and the rollout's summary reads `probe: N clean (K cache residue, clears itself), ...` where it
   said the probe could not run. A test builds the verdict from lazysite-check.pl's own text.
-- SM1454 (R3) (PENDING) **tools: the full suite can run on an HPS lab VM, with a local fallback**.
+- SM1454 (R3) (b2bb1d49) **tools: the full suite can run on an HPS lab VM, with a local fallback**.
   `tools/suite-lab.sh STAGE_DIR JOBS OUTFILE` is a suite runner for the gate's
   `LAZYSITE_SUITE_RUNNER` hook: when `LAZYSITE_SUITE_LAB=1` and a bounded check finds the lab
   available, it runs the suite on a throwaway 8 vCPU / 16 GiB VM, writes prove's output to
   OUTFILE, exits with prove's status and destroys the VM; otherwise it says `suite-lab: lab not
   available (REASON) - running locally` and runs `tools/suite-local.sh`. A lab failure after the
   tests started is a failure, never a fallback.
-- SM1454 (R6) (PENDING) **release: a patch's records are written by the release, not by a branch**.
+- SM1454 (R6) (922f4dc2) **release: a patch's records are written by the release, not by a branch**.
   `tools/release-material.pl`, in the gate's stage and the build's release commit alike, now
   stamps what 0.17.1 walked by hand. For a stable patch of a release at which OBLIGATIONS.md and
   TECHNICAL-FILE.md were walked it sets `reviewed_at_version`, `reviewed_on` and `covers_version`
@@ -293,7 +295,7 @@ Archive
   new branch `claude/confirm-SMNNNN` from main, held for vcs-review, and the developer agent runs
   it on the release manager's ruling. t/lint/594 holds a drafted register entry to the marker
   `confirm-register` reads. Tests t/tools/685 to 687, 682 and t/lint/594.
-- SM1454 (R7) (PENDING) **release: an edge or beta patch's records are written by the release too**
+- SM1454 (R7) (3f441331) **release: an edge or beta patch's records are written by the release too**
   (ruling 262). R6 stamped the compliance records only for a stable patch, so the 0.17.2 edge gate
   stopped at the check with the records at 0.17.1. `tools/release-material.pl` now stamps a patch
   (X.Y.Z, Z above 0) on the edge and beta channels as it does on stable, from the line's newest

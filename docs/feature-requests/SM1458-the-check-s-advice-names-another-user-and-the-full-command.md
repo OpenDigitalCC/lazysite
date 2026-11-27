@@ -4,11 +4,11 @@ title: "SM1458: the check's advice names the user who owns what it could not rea
 subtitle: "Three wording faults in the advice a check walk gives for something it could not read: it can send the running user to run the check as themselves, it spells the command bare in one place, and it names root twice."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-16
 raised-by: "the 0.17.0 field walk (T2.3, T2.4)"
 area: check
-status-note: "OPEN. Target 0.17.x edge. The advice text only; what the check reads and reports is unchanged. Follows SM1447."
+status-note: "SHIPPED (0.17.3): The advice text only; what the check reads and reports is unchanged. Follows SM1447."
 ---
 
 # What the walk found

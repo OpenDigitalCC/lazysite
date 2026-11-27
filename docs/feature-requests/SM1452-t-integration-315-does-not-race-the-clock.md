@@ -4,11 +4,11 @@ title: "SM1452: t/integration/315 does not race the clock"
 subtitle: "The maintenance test reads the clock once at load, to the minute, and checks Retry-After within two minutes of it; a slow run can fail it though the engine is right."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-16
 raised-by: "the developer, reviewing the tests after SM1450"
 area: tests
-status-note: "OPEN. Target 0.17.x edge. Test only; no engine change. The same pattern as SM1450."
+status-note: "SHIPPED (0.17.3): Test only; no engine change. The same pattern as SM1450."
 ---
 
 # What the test does

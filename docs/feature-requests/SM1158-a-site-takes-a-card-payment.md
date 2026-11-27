@@ -4,11 +4,11 @@ title: "SM1158: a site takes a card payment, and Odoo is told what was paid"
 subtitle: "The plan for L6: a payments extension with a provider seam, Stripe first, through Stripe's hosted Checkout. The site starts the payment for an Odoo quotation, receives Stripe's signed webhook once, and hands the facts to Odoo through a named OOM operation. Odoo stays private and does the accounting."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "R1-R5 accepted 2026-10-17. BUILT on n870: S0 (secrets), S1 (extension, config), S2 (Stripe client), S3 (the record), S4 (lazysite-pay.pl); ruling 281: a 64-byte cap on an unverified call's record line, a start lock per payer. S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
+status-note: "PARTIALLY SHIPPED (0.17.3): R1-R5 accepted 2026-10-17. BUILT on n870: S0 (secrets), S1 (extension, config), S2 (Stripe client), S3 (the record), S4 (lazysite-pay.pl); ruling 281: a 64-byte cap on an unverified call's record line, a start lock per payer. S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
 ---
 
 # The request

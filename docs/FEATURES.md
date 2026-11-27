@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.2"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.3"
 brand: plain
 ---
 
@@ -2140,6 +2140,19 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.3** (2026-11-27, edge) - **A payments extension, forms with sections
+  and a confirmed opt-in, a site per instance, and a refused sign-in that names
+  its cause.** A payments extension ships in lazysite-common, off by default
+  (SM1158 S0-S4): the settings, the secrets, the Stripe client, the record and
+  the page endpoint. Forms gain a hidden field (SM1469), sections (SM923), a
+  confirmed opt-in (SM761) and Markdown mail templates (SM762). Navigation
+  items can be shown to named viewers and named navs placed anywhere (SM688).
+  Search results are rendered on the server (SM414). An agent can add bad-URL
+  patterns and read the blocks (SM1445). A site's stores belong to its own
+  group (SM1461), and lazysite-sites creates a site from a brief and moves one
+  to a domain (SM1361). A refused provider sign-in names its cause (SM1459),
+  the deploy says only what it did (SM1457, SM1478), and a stable patch is
+  built from its branch (SM1475).
 - **0.17.2** (2026-11-17, stable) - **A binary upload over WebDAV writes no
   warnings.** A binary upload over WebDAV writes nothing to the error log
   (SM1473): a PUT ran the page checks on every file through a UTF-8 decode, so

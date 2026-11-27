@@ -4,11 +4,11 @@ title: "SM1478: the quiet report lists what the upgrade found"
 subtitle: "The 0.17.2 rollout of 32 sites printed about ninety finding lines. Messages that differ only by a count or the order of a list were separate lines, one unreadable directory was several, and a site's own content warnings were most of the rest."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "the release manager, on the 0.17.2 rollout"
 area: tools
-status-note: "BUILT, not yet released (n868). Tools only (the rollout's quiet report); no engine change, and what is checked or refused is unchanged. Builds on SM1453 and SM1457. t/tools/770."
+status-note: "SHIPPED (0.17.3): BUILT, not yet released (n868). Tools only (the rollout's quiet report); no engine change, and what is checked or refused is unchanged. Builds on SM1453 and SM1457. t/tools/770."
 ---
 
 # What happened

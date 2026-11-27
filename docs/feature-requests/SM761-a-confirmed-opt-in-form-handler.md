@@ -4,8 +4,8 @@ title: "SM761: a confirmed opt-in form handler - the confirm link is the only pa
 subtitle: "Filed from the sites agent's request of 2026-09-06, raised while designing an evaluation-download form on sites.lazysite.io; the operator asked for it to be put to dev. Verified against the engine: no site can mail a submitter today, so the primitive is absent, not merely unused."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "BUILT on branch claude/n854-a-form-mails-its-submitter (awaiting the release manager): verify_field in a form's conf holds the submission, mails a single-use expiring link, and runs the handlers on confirmation; register entry drafted. Decisions below."
+status: shipped
+status-note: "SHIPPED (0.17.3): BUILT on branch claude/n854-a-form-mails-its-submitter (awaiting the release manager): verify_field in a form's conf holds the submission, mails a single-use expiring link, and runs the handlers on confirmation; register entry drafted. Decisions below."
 ---
 
 # The need, in one sentence

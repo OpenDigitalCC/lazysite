@@ -4,11 +4,11 @@ title: "SM1470: a user row with many groups keeps its Edit button"
 subtitle: "On the manager Users page an account holding many roles ran its chips off the row and pushed the Edit button out of view, so the account could not be edited. The row now wraps at every width and the button never shrinks."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "the release manager, with a screenshot of the Users page"
 area: manager
-status-note: "BUILT, not yet released (n861). Target 0.17.3. Manager stylesheets only (all three styles); no engine change. t/tools/745 holds the rule."
+status-note: "SHIPPED (0.17.3): BUILT, not yet released (n861). Target 0.17.3. Manager stylesheets only (all three styles); no engine change. t/tools/745 holds the rule."
 ---
 
 # What happened

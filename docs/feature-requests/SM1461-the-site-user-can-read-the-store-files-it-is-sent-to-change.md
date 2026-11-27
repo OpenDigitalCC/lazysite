@@ -4,11 +4,11 @@ title: "SM1461: the site user a refusal names can read the store files the comma
 subtitle: "The CLI's `acl` commands read user-settings.json for display names. On a host where the web server writes that file, the site user the refusal names cannot open it."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "the 0.17.0 field walk (T2.2)"
 area: auth
-status-note: "BUILT ON n864: option D (ruling 272), a site's stores belong to its own group; the check names a wrong group, a web user outside it and a file the site user cannot read, and fix-perms hands the stores over. Options A, B and C were left out by the ruling."
+status-note: "SHIPPED (0.17.3): BUILT ON n864: option D (ruling 272), a site's stores belong to its own group; the check names a wrong group, a web user outside it and a file the site user cannot read, and fix-perms hands the stores over. Options A, B and C were left out by the ruling."
 ---
 
 # What the walk found

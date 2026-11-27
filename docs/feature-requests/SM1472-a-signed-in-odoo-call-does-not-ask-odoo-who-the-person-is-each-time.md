@@ -4,11 +4,11 @@ title: "SM1472: a signed-in Odoo call does not ask Odoo who the person is each t
 subtitle: "An in-process signed-in call opens with Odoo's get_session_info, the slowest RPC of the call, and the extension passes OOM no field-cache setting, so the field-definition stamp is re-read every few seconds or the cache is bypassed."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "a field report from a lab site (archived at inbox/archive/2026-11-17-odoo-extension-per-call-identity-and-field-cache.md)"
 area: performance
-status-note: "PARTIAL, ruling 273 (2026-11-17), option (c). Built on n865: odoo_daemon: on recommended in the docs; odoo_fields_stamp_ttl (default 60 s) in the in-process Config and oomd's; the stamp read through the connection user in memory; check INFO note. R1 (passing identity) left out, by ruling."
+status-note: "SHIPPED (0.17.3): PARTIAL, ruling 273 (2026-11-17), option (c). Built on n865: odoo_daemon: on recommended in the docs; odoo_fields_stamp_ttl (default 60 s) in the in-process Config and oomd's; the stamp read through the connection user in memory; check INFO note. R1 (passing identity) left out, by ruling."
 ---
 
 # What was reported

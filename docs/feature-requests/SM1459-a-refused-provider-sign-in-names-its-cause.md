@@ -4,11 +4,11 @@ title: "SM1459: a refused provider sign-in names its cause"
 subtitle: "mint_provider_session refuses for four reasons and says none of them, so a stale extensions index was reported as a missing auth secret."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-16
 raised-by: "a project running a development tree"
 area: auth
-status-note: "OPEN. R1 to R4 built on branch claude/n848-a-refused-provider-sign-in-names-its-cause (awaiting the release manager). R4 is a `lazysite check` warning, not a rebuild on load."
+status-note: "SHIPPED (0.17.3): R1 to R4 built on branch claude/n848-a-refused-provider-sign-in-names-its-cause (awaiting the release manager). R4 is a `lazysite check` warning, not a rebuild on load."
 ---
 
 # What happened

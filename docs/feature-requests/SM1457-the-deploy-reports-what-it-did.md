@@ -4,11 +4,11 @@ title: "SM1457: the deploy reports what it did, and a test holds it to that"
 subtitle: "The 0.17.1 quiet rollout printed about a hundred lines of findings for 32 clean updates, most of them each site's standing content warnings. A deploy reports what it changed, what failed and what needs a human; the rest is one line and a file. A line budget in a test keeps it so."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-16
 raised-by: "the release manager, on the 0.17.1 deploy ('the deploy is very verbose again')"
 area: tools
-status-note: "BUILT, not yet released (n842). Target 0.17.x edge. Tools only (the rollout's quiet report); no engine change. The third time: SM701 (0.11.9), SM889 (2026-09-15). t/tools/684 holds the budget; see Settled when built."
+status-note: "SHIPPED (0.17.3): BUILT, not yet released (n842). Target 0.17.x edge. Tools only (the rollout's quiet report); no engine change. The third time: SM701 (0.11.9), SM889 (2026-09-15). t/tools/684 holds the budget; see Settled when built."
 ---
 
 # What happened

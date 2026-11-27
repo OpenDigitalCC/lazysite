@@ -4,11 +4,11 @@ title: "SM1469: a form field can be hidden or read-only"
 subtitle: "The form grammar has no hidden and no read-only field type, so a form cannot carry a value the page sets - a campaign, a product, a reference - except as a field the visitor can see and change."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-11-17
 raised-by: "the release manager"
 area: forms
-status-note: "R1 (type:hidden) built on branch n860, awaiting release. R2 (readonly) and both questions are WONT-DO, ruled 264: a readonly field looks protected and is not, and a value trusted from the browser is a risk, so the engine offers none."
+status-note: "PARTIALLY SHIPPED (0.17.3): R1 (type:hidden) built on branch n860, awaiting release. R2 (readonly) and both questions are WONT-DO, ruled 264: a readonly field looks protected and is not, and a value trusted from the browser is a risk, so the engine offers none."
 ---
 
 # What the grammar has

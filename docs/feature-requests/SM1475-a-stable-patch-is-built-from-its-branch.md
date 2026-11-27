@@ -4,11 +4,11 @@ title: "SM1475: a stable patch is built from its branch"
 subtitle: "The release build releases only main's tip, and main carries the next release's unreleased work. A stable patch is gated on its own branch, so the build takes --ref BRANCH, puts the release on that branch, and leaves main for a merge."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "the release manager (ruling 274), with the 0.17.2 stable patch waiting"
 area: release
-status-note: "BUILT, not released: release.sh build --ref BRANCH (stable patch only; release commit, download/ commit and tag on the branch, main not moved, the merge to main printed), and publish waits for the tag to reach main. Release tooling only."
+status-note: "SHIPPED (0.17.3): BUILT, not released: release.sh build --ref BRANCH (stable patch only; release commit, download/ commit and tag on the branch, main not moved, the merge to main printed), and publish waits for the tag to reach main. Release tooling only."
 ---
 
 # What happened

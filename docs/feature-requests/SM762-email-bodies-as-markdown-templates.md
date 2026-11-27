@@ -4,8 +4,8 @@ title: "SM762: email bodies as markdown templates with the submission's fields i
 subtitle: "Filed from the sites agent's request of 2026-09-06; the operator asked for it to be put to dev. Verified against the engine: the smtp handler's body is generated and fixed - three config fields, one of them a subject prefix, and no template anywhere in the mail path."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "BUILT on branch claude/n854-a-form-mails-its-submitter (awaiting the release manager): Markdown templates in lazysite/forms/templates/ word an smtp handler's mail, a form's acknowledgement and a confirmation, as text and HTML from one source. Decisions below."
+status: shipped
+status-note: "SHIPPED (0.17.3): BUILT on branch claude/n854-a-form-mails-its-submitter (awaiting the release manager): Markdown templates in lazysite/forms/templates/ word an smtp handler's mail, a form's acknowledgement and a confirmation, as text and HTML from one source. Decisions below."
 ---
 
 # The need
