@@ -65,7 +65,9 @@ is( $k[0]{p},  '/portal', 'and its path' );
 # and it changes nothing about the response
 my $again = visit( $e, '/portal' );    # the cached copy the keeping fetch made
 my $fresh = visit( $d, '/portal' );    # served from the copy a plain visit made
-for ( $plain, $kept, $again, $fresh ) { s/^Date:.*\r?\n//mg }
+# Date, and since SM1498 Last-Modified (the cached copy's mtime, which differs
+# between the two sites by the second the copy was written), are timestamps
+for ( $plain, $kept, $again, $fresh ) { s/^(?:Date|Last-Modified):.*\r?\n//mg }
 is( $kept,  $plain, 'the response to the keeping fetch is the response to a visit, head and body' );
 is( $again, $plain, 'the copy it cached answers a visit with the same page' );
 @k = log_lines($e);
