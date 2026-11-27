@@ -7389,7 +7389,7 @@ verdict
 
 ### 2026-11-27 - SM1498 (PENDING): an anonymous page carries a validator, answers 304 and is sent compressed; a versioned static is kept for a year
 
-Assessment drafted by the developer agent (n880), awaiting the release manager's confirmation. It touches the access path, the place where a response is allowed to be kept by someone other than the engine, so it is assessed whole. It opens no door: no new endpoint, request shape, authentication method or dependency, and no new restricted data is processed, so none of the four ADR 0007 triggers fires. What it adds is a way for a response to be stored and reused, and the whole question is which responses.
+Assessment drafted by the developer agent (n880), confirmed by the release manager on 27 Nov 2026 (ruling 296). It touches the access path, the place where a response is allowed to be kept by someone other than the engine, so it is assessed whole. It opens no door: no new endpoint, request shape, authentication method or dependency, and no new restricted data is processed, so none of the four ADR 0007 triggers fires. What it adds is a way for a response to be stored and reused, and the whole question is which responses.
 
 what changed
 : (1) A page the shared cache holds, sent as it is cached to a request that carries no identity, is
@@ -7459,7 +7459,7 @@ residual risk
   refuses), and the 200 path compares the bytes and offers no validator for a difference.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: no new door and no ADR 0007 trigger; the
+: confirmed by the release manager on 27 Nov 2026 (ruling 296). Drafted as: no new door and no ADR 0007 trigger; the
   responses that may be shared are the ones that are the same bytes for everyone, decided in one
   place and held by a test per class that fails with the gate removed (sabotage in the n880
   report); the one lasting trade is a year's life for versioned assets, ruled in 290.
