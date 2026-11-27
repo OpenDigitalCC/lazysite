@@ -1,0 +1,67 @@
+# n881: THE TARBALL FLOW'S COPY of debian/lazysite@.service. The deb ships its unit
+# with the launcher under /usr/share/lazysite/tools, which a tarball host does not
+# have; the Hestia deploy (lazysite-hestia-deploy.sh, root) installs THIS file into
+# /etc/systemd/system, and a root-owned copy of the launcher from the release to
+# the ExecStart path below, on every deploy. The launcher runs as root until it has
+# bound the socket, so it is never run from the site's own (site-user-writable)
+# tools/. Everything else is the deb unit's, sandboxing included; keep them in step.
+#
+# lazysite@.service - one persistent FastCGI pool per lazysite site
+# (SM142 runtime, packaged by SM139). Instance name = the site, normally
+# its domain: `systemctl enable --now lazysite@example.com`.
+#
+# THE PATTERN (documented here on purpose - correctness over cleverness):
+# systemd cannot template User= from an instance name, so the pool's
+# identity lives in /etc/lazysite/pools/%i.conf (DOCROOT=, USER=, and
+# optionally GROUP=, WORKERS=, MAX_REQUESTS=, SOCKET=). The unit starts
+# the launcher as root; the launcher binds /run/lazysite/%i.sock, chowns
+# it USER:GROUP 0660 so the web server can connect, drops privileges to
+# USER, puts the listen socket on fd 0 (the spawn-fcgi convention the
+# processor's dual-mode dispatch detects) and execs the SITE'S OWN
+# lazysite-processor.pl, from its cgi-bin (ruling 203), never the package's.
+# No root remains in the request path and nothing writes into the site
+# tree. Point the web server at the socket (see README.Debian), e.g.
+# Apache mod_proxy_fcgi:
+#   SetHandler "proxy:unix:/run/lazysite/example.com.sock|fcgi://localhost/"
+# Plain CGI keeps working untouched wherever no pool is configured.
+
+[Unit]
+Description=lazysite FastCGI pool (%i)
+# SM891: there is no lazysite(1) man page. `systemd-analyze verify` reports
+# "Command 'man lazysite(1)' failed with code 16" - a pointer to a page that
+# does not exist tells an operator to stop looking.
+Documentation=https://lazysite.io/docs/
+After=network.target
+ConditionPathExists=/etc/lazysite/pools/%i.conf
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/lazysite/pools/%i.conf
+# /run/lazysite is shared by every instance; Preserve stops the first
+# pool to stop from deleting the other pools' sockets.
+RuntimeDirectory=lazysite
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+ExecStart=/usr/bin/perl /usr/local/lib/lazysite/tools/lazysite-pool.pl --instance %i
+# With WORKERS=0 the single worker exits after MAX_REQUESTS requests
+# (memory hygiene) and Restart= respawns it; with WORKERS>0
+# FCGI::ProcManager recycles children itself.
+Restart=always
+RestartSec=2
+
+# SEC-2026-07 (L-SYSTEMD): sandbox the request-path process. The launcher starts
+# as root only to bind + chown the socket, then drops to USER - a privilege DROP,
+# which these directives never impede - so they simply shrink the blast radius of
+# the long-running worker. ProtectSystem=full makes /usr, /boot and /etc read-
+# only; docroots live under /home|/var|/srv (still writable), so content history,
+# caches and form submissions are unaffected.
+NoNewPrivileges=yes
+ProtectSystem=full
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictSUIDSGID=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+
+[Install]
+WantedBy=multi-user.target

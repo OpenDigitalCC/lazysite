@@ -304,6 +304,53 @@ plain-CGI path; only anonymous visitor pages are pooled.
 `pool: configured, N workers ... but its socket ... is not there` when the conf
 exists and the pool is not running (SM1144).
 
+#### A tarball Hestia host: the pool is on by default (n881)
+
+On the tarball flow (`lazysite-hestia-deploy.sh`, and the updater that runs it)
+a site on the **lazysite-app** template is put on the pool by every deploy and
+upgrade, with no option. The deploy, as root:
+
+- copies the release's `tools/lazysite-pool.pl` to
+  `/usr/local/lib/lazysite/tools/` (root-owned, outside every site's tree: the
+  launcher runs as root until the socket is bound, so it is never run from a
+  directory the site user can write), refreshed on each deploy;
+- installs the release's `lazysite@.service` into `/etc/systemd/system` (the
+  deb's unit points at `/usr/share/lazysite`, which a tarball host does not
+  have);
+- writes `/etc/lazysite/pools/<domain>.conf` if there is none: `DOCROOT=`,
+  `USER=` (the user the CGI runs as today, `www-data` unless
+  `LAZYSITE_CGI_USER` says otherwise, so no store changes owner), `GROUP=www-data`,
+  `CGIBIN=`. `WORKERS=` is left to the launcher's default (2); a conf that is
+  already there is never rewritten, so a tuned `WORKERS=` survives;
+- installs `lazysite-fcgi.tpl`, `.stpl` and the rebuild hook `lazysite-fcgi.sh`
+  into Hestia's `apache2/php-fpm` templates when missing or older (the old copy is
+  kept as `.bak-STAMP`), and enables `proxy` and `proxy_fcgi` in Apache if they
+  are off;
+- starts the pool, waits for it to ANSWER on `/run/lazysite/<domain>.sock` (a
+  FastCGI management request, not just a socket file), and only then runs
+  `v-change-web-domain-tpl <user> <domain> lazysite-fcgi yes`.
+
+A pool that does not answer leaves the site on lazysite-app (plain CGI) and prints
+one `WARN: pool: <domain>: ...` line saying why; the next deploy tries again. A
+site on any other template is left alone. The switch is recorded as `pool=on` in
+the site's `/etc/lazysite/sites.d/<domain>` entry, which is how the updater keeps
+a pooled site in its rollouts. `v-rebuild-web-domain` keeps the template (Hestia
+re-renders from the `TPL=` in the domain's `web.conf`), and the
+`lazysite-fcgi.sh` hook puts the docroot permissions back as the lazysite-app hook
+does.
+
+To take one site off the pool, and to put it back:
+
+```bash
+lazysite-hestia-deploy.sh <user> <domain> --pool off
+lazysite-hestia-deploy.sh <user> <domain> --pool on
+```
+
+`--pool off` puts lazysite-app back, stops and disables the pool, removes its conf
+and records `pool=off` in the registry entry, so every later upgrade leaves the
+site on CGI. `--pool on` clears it. `lazysite check` reports the result on its
+`pool:` line.
+
 ### The persistent runtime (lazysited)
 
 Since 0.13.0 a site may run a second per-site process, the persistent runtime

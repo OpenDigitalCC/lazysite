@@ -6,7 +6,9 @@
 #
 # It discovers lazysite sites Hestia-authoritatively, via lazysite-hestia-list.sh
 # --template-only: a domain is updated only when its Hestia web template is
-# lazysite-app. It then runs the normal per-site deploy (install.pl + perms) for
+# lazysite-app (n881: or lazysite-fcgi with a pool= registry key, the template the
+# deploy itself moves a site to when it switches the FastCGI pool on - on by default,
+# ruling 292). It then runs the normal per-site deploy (install.pl + perms) for
 # each - i.e. the code, starter content and permissions are updated everywhere
 # from one release. The per-site deploy treats each as an UPGRADE and leaves the
 # Hestia web template assignment untouched (it does not re-run
@@ -1286,6 +1288,20 @@ while IFS=$'\t' read -r u d doc; do
     USERS+=( "$u" ); DOMAINS+=( "$d" ); DOCS+=( "$doc" )
     VERS+=( "$(ver_of "$(lazysite_dir "$doc")/.install-state.json")" )
 done < <(bash "$LISTER" --plain --template-only --tpl lazysite-app)
+# n881 (ruling 292): THE POOL IS ON BY DEFAULT, and a site on the pool is on the
+# lazysite-fcgi template - which this loop would otherwise take for a site that had
+# been moved off lazysite-app, and exclude from its own upgrades. A lazysite-fcgi
+# site is in scope when its registry entry says pool= (the per-site deploy wrote it
+# when it switched the pool on): the deb flow's sites, set up by hand, have no such
+# key and stay out, as before.
+declare -A _POOLED=()
+while IFS=$'\t' read -r u d doc; do
+    [ -n "$d" ] || continue
+    grep -q '^pool=' "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$d" 2>/dev/null || continue
+    USERS+=( "$u" ); DOMAINS+=( "$d" ); DOCS+=( "$doc" )
+    VERS+=( "$(ver_of "$(lazysite_dir "$doc")/.install-state.json")" )
+    _POOLED["$u/$d"]=1
+done < <(bash "$LISTER" --plain --template-only --tpl lazysite-fcgi)
 # Marker-only domains = the union minus the template set: excluded from the
 # update, but surfaced so the operator can reconcile template vs marker.
 # SM1249: the union is every lazysite template (the lister's default) and the
@@ -1339,11 +1355,16 @@ fi
 IN_USERS=(); IN_DOMAINS=(); IN_DOCS=(); IN_VERS=(); OUT_OF_SCOPE=(); FORCED=()
 CHANS=(); SCOPES=(); ENGINES=(); VHOSTS=()
 STAGED_REV="$(template_rev "$STAGE/installers/hestia/lazysite-app.stpl")"
+STAGED_REV_FCGI="$(template_rev "$STAGE/installers/hestia/lazysite-fcgi.stpl")"
 for i in "${!DOMAINS[@]}"; do
     _d="${DOMAINS[$i]}"; _u="${USERS[$i]}"
     _dr="${DOCS[$i]}"
     ENGINES+=( "$(engine_state "$_dr")" )
-    VHOSTS+=( "$(vhost_state "$_u" "$_d" "$STAGED_REV")" )
+    if [ "${_POOLED[$_u/$_d]:-0}" = 1 ]; then
+        VHOSTS+=( "$(vhost_state "$_u" "$_d" "$STAGED_REV_FCGI")" )
+    else
+        VHOSTS+=( "$(vhost_state "$_u" "$_d" "$STAGED_REV")" )
+    fi
     if [ ! -d "$_dr" ]; then
         # No docroot: leave it to the deploy loop to report properly rather than
         # silently dropping it here. Its row still gets a channel and a scope -
@@ -1469,7 +1490,7 @@ if [ -d "$TPLDIR" ]; then
     # The Apache cgi/fcgi templates (the deb flow) are refreshed where they were
     # copied and never installed by a rollout.
     TPL_NEW=0 refresh_template "$TPLDIR" lazysite-cgi  tpl stpl
-    TPL_NEW=0 refresh_template "$TPLDIR" lazysite-fcgi tpl stpl
+    TPL_NEW=0 refresh_template "$TPLDIR" lazysite-fcgi tpl stpl sh
 fi
 
 # SM283: the nginx PROXY template. Separate because it is a different layer, in
@@ -1591,6 +1612,9 @@ for i in "${!DOMAINS[@]}"; do
     # path was the one nobody exercised.
     #
     # Guarded explicitly, the way the scope loop already guards its own call.
+    # n881: the deploy puts its pool notes in the findings file, so the quiet report
+    # carries one line for a pool switched on or off.
+    export LAZYSITE_FINDINGS_FILE="${FINDINGS_FILE:-}"
     set +e
     run_quiet "$d" bash "$DEPLOY" "$u" "$d" "$STAGE"
     rc=$?

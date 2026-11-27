@@ -61,6 +61,14 @@ Archive
   surface and the counter and how to re-baseline: exact for the three counts, 40 per cent and 5 ms
   for CPU. Without strace the counts are skipped by name, never passed. Tools and tests only.
   t/tools/777 and 778.
+- SM1499 (PENDING) **hestia: the tarball deploy puts a site on the FastCGI pool**. On a tarball
+  Hestia host, every deploy and upgrade of a site on the lazysite-app template now installs the pool
+  (a root-owned launcher under `/usr/local/lib/lazysite/tools`, `lazysite@.service`, the pool conf,
+  the `lazysite-fcgi` templates and its rebuild hook), starts it, and changes the template only once
+  it answers; a pool that does not answer leaves the site on lazysite-app with one `WARN: pool:`
+  line. A site on another template is left alone. `lazysite-hestia-deploy.sh USER DOMAIN --pool
+  off` is the per-site opt-out (`pool=off` in the registry entry; `--pool on` clears it), and the
+  updater keeps a pooled site in its rollouts. t/tools/790 and 791.
 - SM1449 (R2) (PENDING) **tools: a coverage group that runs over an hour is run as parts**. The
   processor group, one instrumented `prove` of some 280 tests that ran for hours, is now six
   parts, `processor-1` to `processor-6`: `tools/coverage-groups.pl` deals the group's tests among

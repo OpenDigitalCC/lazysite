@@ -1,5 +1,5 @@
 #!/bin/bash
-# lazysite-hestia-deploy USER DOMAIN [STAGE_DIR] [--sysop NAME] [--channel C]
+# lazysite-hestia-deploy USER DOMAIN [STAGE_DIR] [--sysop NAME] [--channel C] [--pool on|off]
 #
 # One-command lazysite install/upgrade for a HestiaCP domain. RUN AS ROOT.
 # It folds the whole INSTALL-RUNBOOK into a single invocation:
@@ -32,6 +32,17 @@
 #     Without it the script says how to add one. A rerun on a site that already has
 #     accounts does what setup-sysop does there, and says so.
 # It ends with one summary: the URLs, the claim link, the registry entry, the probe.
+#
+# THE FastCGI POOL (n881, ruling 292) is ON BY DEFAULT for a site on the lazysite-app
+# template, on every deploy and upgrade, with no option: the root-owned launcher and
+# the lazysite@.service unit are installed from the release, the pool conf is written,
+# the lazysite-fcgi Hestia template is installed or refreshed, the pool is started, and
+# only once it ANSWERS on its socket is the site moved to lazysite-fcgi. A pool that
+# does not answer leaves the site on lazysite-app and prints one WARN line saying why.
+# A site on any other template is left alone. `--pool off` is the per-site opt-out:
+# it puts lazysite-app back, stops and disables the pool, removes its conf, and
+# records pool=off in the registry entry so every later upgrade keeps it; `--pool on`
+# clears the opt-out. The registry key is pool=on (switched on here) or pool=off.
 #
 # Exit status (read by lazysite-hestia-update-all.sh; Q16f):
 #   0  installed, and the site passed the health check after the repair
@@ -66,8 +77,8 @@ lazysite_dir() {
     if [ -d "$d-lazysite" ]; then printf '%s\n' "$d-lazysite"; else printf '%s\n' "$d/lazysite"; fi
 }
 
-USAGE="usage: $0 USER DOMAIN [STAGE_DIR] [--sysop NAME] [--channel edge|beta|stable|certified]"
-SYSOP=""; CHANNEL=""; POS=()
+USAGE="usage: $0 USER DOMAIN [STAGE_DIR] [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]"
+SYSOP=""; CHANNEL=""; POOL_REQ=""; POS=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --sysop)      [ $# -ge 2 ] || { echo "$0: --sysop needs a name" >&2; echo "$USAGE" >&2; exit 2; }
@@ -76,6 +87,9 @@ while [ $# -gt 0 ]; do
     --channel)    [ $# -ge 2 ] || { echo "$0: --channel needs a value" >&2; echo "$USAGE" >&2; exit 2; }
                   CHANNEL="$2"; shift 2 ;;
     --channel=*)  CHANNEL="${1#--channel=}"; shift ;;
+    --pool)       [ $# -ge 2 ] || { echo "$0: --pool needs on or off" >&2; echo "$USAGE" >&2; exit 2; }
+                  POOL_REQ="$2"; shift 2 ;;
+    --pool=*)     POOL_REQ="${1#--pool=}"; shift ;;
     -*)           echo "$0: unknown option '$1'" >&2; echo "$USAGE" >&2; exit 2 ;;
     *)            POS+=("$1"); shift ;;
   esac
@@ -87,6 +101,8 @@ STAGE="${STAGE_ARG:-$(cd "$(dirname "$0")/../.." && pwd)}"
 # the install has run.
 case "$CHANNEL" in ""|edge|beta|stable|certified) ;;
   *) echo "$0: --channel must be edge, beta, stable or certified (got '$CHANNEL')" >&2; exit 2 ;; esac
+case "$POOL_REQ" in ""|on|off) ;;
+  *) echo "$0: --pool must be on or off (got '$POOL_REQ')" >&2; exit 2 ;; esac
 if [ -n "$SYSOP" ] && ! printf '%s' "$SYSOP" | grep -Eq '^[A-Za-z0-9_.-]+$'; then
   echo "$0: --sysop NAME may hold letters, digits, '.', '_' and '-' only (got '$SYSOP')" >&2; exit 2
 fi
@@ -256,6 +272,263 @@ print_summary() {
   fi
   echo "    probe:     curl -sI https://$DOMAIN/ | grep -i x-lazysite-front        # X-Lazysite-Front: hestia-proxy/acl"
   echo "               grep -n X-Forwarded-For $HESTIA/data/templates/web/nginx/lazysite-proxy.*tpl   # trusted_proxies: the front end must overwrite it"
+}
+
+# n881: THE FastCGI POOL (ruling 292: on by default for a lazysite-app site).
+# These read the script's variables (U DOMAIN DOC CGI LZ STAGE HESTIA POOL_REQ) and
+# the knobs the tests move: LAZYSITE_REGISTRY_DIR, LAZYSITE_POOLS_DIR,
+# LAZYSITE_HESTIA_USERS, LAZYSITE_UNIT_DIR, LAZYSITE_POOL_LAUNCHER_DIR,
+# LAZYSITE_RUN_DIR, LAZYSITE_APACHE_DIR, LAZYSITE_POOL_WAIT, LAZYSITE_FINDINGS_FILE.
+POOL_WHY=""
+POOL_HANDLED=0
+
+pool_registry() { printf '%s\n' "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$DOMAIN"; }
+pool_conf()     { printf '%s\n' "${LAZYSITE_POOLS_DIR:-/etc/lazysite/pools}/$DOMAIN.conf"; }
+pool_sock()     { printf '%s\n' "${LAZYSITE_RUN_DIR:-/run/lazysite}/$DOMAIN.sock"; }
+
+# The site's web template as Hestia records it (web.conf, TPL=), or empty.
+domain_web_tpl() {
+  local wc="${LAZYSITE_HESTIA_USERS:-$HESTIA/data/users}/$U/web.conf" line v
+  [ -f "$wc" ] || return 0
+  while IFS= read -r line; do
+    case "$line" in "DOMAIN='$DOMAIN' "*) ;; *) continue ;; esac
+    case " $line" in *" TPL='"*) ;; *) return 0 ;; esac
+    v=" $line"; v="${v#*" TPL='"}"
+    printf '%s\n' "${v%%\'*}"
+    return 0
+  done < "$wc"
+  return 0
+}
+
+# pool= in the site's registry entry: on (the deploy switched it on), off (the
+# operator's opt-out), or empty.
+registry_pool_get() {
+  local f; f="$(pool_registry)"
+  [ -f "$f" ] || return 0
+  sed -n 's/^pool=//p' "$f" | tail -1
+}
+
+# registry_pool_set VALUE - set the key; an empty VALUE removes it. A site with no
+# entry gets one first (the same five lines a first deploy writes, channel from the
+# site's own conf), because the key has to live somewhere every upgrade reads.
+registry_pool_set() {
+  local val="$1" f tmp ch
+  f="$(pool_registry)"
+  if [ ! -f "$f" ]; then
+    [ -n "$val" ] || return 0
+    ch="$(sed -n 's/^update_channel:[[:space:]]*//p' "$LZ/lazysite.conf" 2>/dev/null | head -1)"
+    case "$ch" in edge|beta|stable|certified) ;; *) ch="" ;; esac
+    ( CHANNEL="${CHANNEL:-$ch}"; write_registry >/dev/null )
+  fi
+  tmp="$f.tmp.$$"
+  { grep -v '^pool=' "$f" || true; } > "$tmp"
+  [ -z "$val" ] || echo "pool=$val" >> "$tmp"
+  chmod 0644 "$tmp"
+  mv -f "$tmp" "$f"
+}
+
+# One line for the console and, when the updater gave a findings file, one NOTE for
+# its quiet report.
+pool_note() {
+  echo "    pool: $1"
+  [ -z "${LAZYSITE_FINDINGS_FILE:-}" ] || printf '%s\t%s\n' "$DOMAIN" "NOTE: pool $1" >> "$LAZYSITE_FINDINGS_FILE"
+  return 0
+}
+
+# Does the socket speak FastCGI? One GET_VALUES management record (type 9) and the
+# answer's record type (10). A socket file alone proves nothing: the launcher binds
+# it before it execs the worker and leaves it behind when the worker dies.
+pool_answers() {
+  perl -MSocket -e '
+    socket(S, AF_UNIX, SOCK_STREAM, 0) or exit 1;
+    connect(S, sockaddr_un($ARGV[0])) or exit 1;
+    my $c = chr(15) . chr(0) . "FCGI_MPXS_CONNS";
+    syswrite(S, pack("CCnnCC", 1, 9, 0, length $c, 0, 0) . $c) or exit 1;
+    alarm 3;
+    my $r = "";
+    sysread(S, $r, 8) == 8 or exit 1;
+    exit( ( unpack("CC", $r) )[1] == 10 ? 0 : 1 );
+  ' "$1" 2>/dev/null
+}
+
+pool_wait_serving() {
+  local sock="$1" i=0 max="${LAZYSITE_POOL_WAIT:-15}"
+  while :; do
+    if systemctl is-active --quiet "lazysite@$DOMAIN.service" && pool_answers "$sock"; then return 0; fi
+    [ "$i" -lt "$max" ] || return 1
+    sleep 1
+    i=$(( i + 1 ))
+  done
+}
+
+# The template revision a file carries (`# lazysite-template-rev: X`), or empty.
+pool_tpl_rev() {
+  [ -f "$1" ] || return 0
+  sed -n 's/^[[:space:]]*#[[:space:]]*lazysite-template-rev:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$1" | head -1
+}
+
+# lazysite-fcgi.tpl/.stpl and its rebuild hook into Hestia's apache2/php-fpm
+# templates: missing, or older than the release's (no revision counts as older). The
+# old copy is kept as NAME.EXT.bak-STAMP, as the updater keeps it (SM1196).
+pool_install_templates() {
+  local dir="$HESTIA/data/templates/web/apache2/php-fpm" ext s t sr tr mode stamp
+  stamp="$(date +%Y%m%d%H%M%S)"
+  [ -d "$dir" ] || { POOL_WHY="Hestia has no $dir to put the lazysite-fcgi template in"; return 1; }
+  for ext in tpl stpl sh; do
+    s="$STAGE/installers/hestia/lazysite-fcgi.$ext"; t="$dir/lazysite-fcgi.$ext"
+    [ -f "$s" ] || { POOL_WHY="the release has no $s"; return 1; }
+    if [ -f "$t" ]; then
+      cmp -s "$s" "$t" && continue
+      sr="$(pool_tpl_rev "$s")"; tr="$(pool_tpl_rev "$t")"
+      if [ -n "$tr" ] && [ -n "$sr" ] && ! [[ "$tr" < "$sr" ]]; then continue; fi
+      cp -p "$t" "$t.bak-$stamp" || { POOL_WHY="could not back up $t"; return 1; }
+    fi
+    mode=644; [ "$ext" = sh ] && mode=755
+    install -m "$mode" "$s" "$t" || { POOL_WHY="could not write $t"; return 1; }
+    echo "    installed: $t"
+  done
+  return 0
+}
+
+# Apache must have mod_proxy and mod_proxy_fcgi BEFORE the template is applied: a
+# vhost that names proxy:unix: on an Apache without them fails its configuration
+# test and the whole host's Apache stays down.
+pool_apache_ready() {
+  local dir="${LAZYSITE_APACHE_DIR:-/etc/apache2}" m
+  for m in proxy proxy_fcgi; do
+    [ -e "$dir/mods-enabled/$m.load" ] && continue
+    a2enmod -q "$m" >/dev/null 2>&1 \
+      || { POOL_WHY="Apache module $m is not enabled and a2enmod could not enable it (run: a2enmod proxy proxy_fcgi)"; return 1; }
+  done
+  return 0
+}
+
+# Everything the pool needs on the host, from the release: the launcher (root-owned,
+# outside any site's tree - it runs as root until the socket is bound), the unit,
+# the pool conf (written once; a conf already there keeps what an operator tuned),
+# the Hestia template. Sets POOL_UNIT_CHANGED.
+pool_prepare() {
+  local ldir="${LAZYSITE_POOL_LAUNCHER_DIR:-/usr/local/lib/lazysite/tools}"
+  local udir="${LAZYSITE_UNIT_DIR:-/etc/systemd/system}" conf
+  POOL_UNIT_CHANGED=0
+  perl -MFCGI -e1 2>/dev/null \
+    || { POOL_WHY="the perl FCGI module is not installed (apt install libfcgi-perl libfcgi-procmanager-perl)"; return 1; }
+  pool_apache_ready || return 1
+  [ -f "$STAGE/tools/lazysite-pool.pl" ] || { POOL_WHY="the release has no tools/lazysite-pool.pl"; return 1; }
+  [ -f "$STAGE/installers/systemd/lazysite@.service" ] || { POOL_WHY="the release has no installers/systemd/lazysite@.service"; return 1; }
+  install -d -m 0755 "$ldir" || { POOL_WHY="could not create $ldir"; return 1; }
+  if ! cmp -s "$STAGE/tools/lazysite-pool.pl" "$ldir/lazysite-pool.pl"; then
+    install -m 0755 "$STAGE/tools/lazysite-pool.pl" "$ldir/lazysite-pool.pl" \
+      || { POOL_WHY="could not install the launcher at $ldir"; return 1; }
+  fi
+  if ! cmp -s "$STAGE/installers/systemd/lazysite@.service" "$udir/lazysite@.service"; then
+    install -m 0644 "$STAGE/installers/systemd/lazysite@.service" "$udir/lazysite@.service" \
+      || { POOL_WHY="could not install the unit at $udir"; return 1; }
+    POOL_UNIT_CHANGED=1
+  fi
+  conf="$(pool_conf)"
+  if [ ! -f "$conf" ]; then
+    mkdir -p "$(dirname "$conf")"
+    {
+      echo "# lazysite FastCGI pool for $DOMAIN - written by lazysite-hestia-deploy.sh"
+      echo "# (tarball flow); consumed by lazysite@.service. WORKERS= is not set: the launcher's default."
+      echo "DOCROOT=$DOC"
+      echo "USER=${LAZYSITE_CGI_USER:-www-data}"
+      echo "GROUP=www-data"
+      echo "CGIBIN=$CGI"
+    } > "$conf.tmp.$$"
+    mv -f "$conf.tmp.$$" "$conf"
+  fi
+  pool_install_templates || return 1
+  return 0
+}
+
+# A pool that cannot serve: the site is put (back) on lazysite-app, the pool stopped
+# so it does not restart-loop, and ONE line says why. Never a switch to a pool that
+# is not serving.
+pool_fail() {
+  local tpl
+  tpl="$(domain_web_tpl)"
+  if [ "$tpl" = lazysite-fcgi ]; then
+    "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-app yes \
+      || echo "  (could not put lazysite-app back - run: $HESTIA/bin/v-change-web-domain-tpl $U $DOMAIN lazysite-app yes)"
+  fi
+  registry_pool_set ''
+  systemctl disable --now "lazysite@$DOMAIN.service" >/dev/null 2>&1 || true
+  echo "WARN: pool: $DOMAIN: ${POOL_WHY:-the pool could not be started}; the site stays on lazysite-app (plain CGI). Fix that and run this deploy again."
+  return 1
+}
+
+pool_on() {
+  local tpl sock
+  tpl="$(domain_web_tpl)"
+  sock="$(pool_sock)"
+  pool_prepare || { pool_fail; return 1; }
+  if [ "$POOL_UNIT_CHANGED" = 1 ]; then systemctl daemon-reload; fi
+  # An upgrade replaces files under a worker that holds the engine it started with
+  # (N141-05): a running pool is restarted, a stopped one is started.
+  if systemctl is-active --quiet "lazysite@$DOMAIN.service"; then
+    systemctl enable "lazysite@$DOMAIN.service" >/dev/null 2>&1 || true
+    systemctl restart "lazysite@$DOMAIN.service" \
+      || { POOL_WHY="could not restart lazysite@$DOMAIN"; pool_fail; return 1; }
+  else
+    systemctl enable --now "lazysite@$DOMAIN.service" >/dev/null 2>&1 \
+      || { POOL_WHY="could not start lazysite@$DOMAIN"; pool_fail; return 1; }
+  fi
+  pool_wait_serving "$sock" \
+    || { POOL_WHY="the pool did not answer on $sock (journalctl -u lazysite@$DOMAIN shows why)"; pool_fail; return 1; }
+  if [ "$tpl" = lazysite-fcgi ]; then
+    registry_pool_set on
+    echo "    FastCGI pool restarted on the new release"
+    return 0
+  fi
+  "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-fcgi yes \
+    || { POOL_WHY="Hestia refused the change to lazysite-fcgi"; pool_fail; return 1; }
+  registry_pool_set on
+  pool_note "switched on: lazysite-fcgi, socket $sock"
+  return 0
+}
+
+pool_off() {
+  local tpl was=0
+  tpl="$(domain_web_tpl)"
+  registry_pool_set off
+  if [ "$tpl" = lazysite-fcgi ]; then
+    "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-app yes \
+      || { echo "WARN: pool: $DOMAIN: could not put lazysite-app back; the pool is left running (run: $HESTIA/bin/v-change-web-domain-tpl $U $DOMAIN lazysite-app yes)"; return 1; }
+    was=1
+  fi
+  if systemctl is-active --quiet "lazysite@$DOMAIN.service" || systemctl is-enabled --quiet "lazysite@$DOMAIN.service" 2>/dev/null; then
+    systemctl disable --now "lazysite@$DOMAIN.service" >/dev/null 2>&1 || true
+    was=1
+  fi
+  rm -f "$(pool_conf)" "$(pool_sock)"
+  if [ "$was" = 1 ]; then pool_note "switched off: lazysite-app restored (opt-out kept in the registry; --pool on clears it)"; fi
+  return 0
+}
+
+# What a deploy does about the pool. In scope: a site on lazysite-app, or on
+# lazysite-fcgi with pool= in its registry entry (the deploy put it there). Any
+# other template is not this deploy's to change.
+pool_sync() {
+  local tpl reg want
+  POOL_HANDLED=0
+  tpl="$(domain_web_tpl)"; reg="$(registry_pool_get)"
+  case "$tpl" in
+    lazysite-app) ;;
+    lazysite-fcgi) [ -n "$reg" ] || tpl=other ;;
+    *) tpl=other ;;
+  esac
+  if [ "$tpl" = other ]; then
+    [ -z "$POOL_REQ" ] || echo "==> --pool $POOL_REQ ignored: $DOMAIN is not on the lazysite-app template, and the pool is only managed there"
+    return 0
+  fi
+  want=on
+  [ "$reg" = off ] && want=off
+  [ -z "$POOL_REQ" ] || want="$POOL_REQ"
+  POOL_HANDLED=1
+  echo "==> FastCGI pool ($want)"
+  if [ "$want" = on ]; then pool_on; else pool_off; fi
 }
 # n807: functions end
 
@@ -522,6 +795,10 @@ fi
 # well under a second and the timer tries again in five minutes. Nothing here
 # writes into the site tree.
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+  # n881: THE POOL FIRST, so the runtime conf below reads the pool conf's USER= as it
+  # now stands. A pool that cannot serve is a WARN line and the site stays on
+  # lazysite-app; it is never a failed deploy.
+  pool_sync || true
   echo "==> persistent runtime (SM757): conf, unit, timer"
   DAEMON_ETC=/etc/lazysite/daemon
   mkdir -p "$DAEMON_ETC"
@@ -593,7 +870,9 @@ if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   #
   # Guarded the same way as the runtime above - restarted only if it is actually
   # running, so a site that does not use the pool is untouched and silent.
-  if systemctl list-unit-files "lazysite@*.service" >/dev/null 2>&1 \
+  # n881: a pool this deploy manages (pool_sync above) was restarted there.
+  if [ "$POOL_HANDLED" != 1 ] \
+     && systemctl list-unit-files "lazysite@*.service" >/dev/null 2>&1 \
      && systemctl is-active --quiet "lazysite@$DOMAIN.service"; then
     systemctl restart "lazysite@$DOMAIN.service" \
       && echo "    FastCGI pool restarted on the new release" \

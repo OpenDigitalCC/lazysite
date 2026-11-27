@@ -233,6 +233,21 @@ pool socket. The pool is anonymous by design.
   `--force` overrides both, `--force-security` overrides both
   fleet-wide but only for a payload whose manifest declares
   `"security_critical": true`. `lazysite sites` lists the fleet.
+- **The pool on a tarball host (n881)**: on by default. The deploy and the updater
+  put every site on the `lazysite-app` template on the FastCGI pool: launcher and
+  unit installed from the release, pool conf written, `lazysite-fcgi` template
+  installed into Hestia, the pool started and checked, and only then the template
+  changed. No step to run. A pool that does not answer leaves the site on
+  `lazysite-app` with one `WARN: pool:` line. To opt one site out, and back in:
+
+  ```bash
+  lazysite-hestia-deploy.sh <user> <domain> --pool off
+  lazysite-hestia-deploy.sh <user> <domain> --pool on
+  ```
+
+  The choice is the `pool=` key in `/etc/lazysite/sites.d/<domain>`, so every
+  later upgrade keeps it. A vhost rebuild (`v-rebuild-web-domain`) keeps the
+  template; `lazysite check` shows `pool: yes`.
 - **Pools**: a pool picks up upgraded site code on restart, and the Hestia
   deploy **now does that for you** (N141-05) - `lazysite@<domain>` is restarted
   whenever it is running, beside the runtime restart. Until 0.14.1 this line was
