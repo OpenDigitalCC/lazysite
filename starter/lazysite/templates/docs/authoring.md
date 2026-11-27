@@ -61,6 +61,18 @@ This becomes a styled box.
 
   That renders as `<div class="callout">...</div>` for your theme to style.
 
+## Coming from GitHub
+
+lazysite renders original-style Markdown, not GitHub's flavour, so a few things are written differently:
+
+- **Leave a blank line before a list.** Without it the bullets become part of the paragraph above.
+- **Indent sub-items four spaces.** Two spaces does not nest them.
+- **Separate two lists with a line of text** (or `<!-- -->`). Two lists in a row otherwise merge, even with a blank line between them.
+- **Task boxes and `~~strikethrough~~` are not supported.** Use `<del>text</del>` for struck-out text.
+- **Write links in full.** A bare URL is not linked; use `<https://example.com>` or `[text](https://example.com)`.
+
+Tables and fenced code blocks work as on GitHub.
+
 ## Where to next
 
 - **[Front matter](/docs/frontmatter)** - the metadata keys you can set on a page.
