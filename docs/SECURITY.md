@@ -7515,7 +7515,7 @@ verdict
 
 ### 2026-11-27 - SM1497 (PENDING): a door reads an account's settings in its own process, behind a heal stamp
 
-Assessment drafted by the developer agent (n879), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door and widens no grant; it changes where one read of the account store is made, and writes one new file into the auth store directory.
+Assessment drafted by the developer agent (n879), confirmed by the release manager on 27 Nov 2026 (ruling 296). It fires no ADR 0007 trigger: it opens no door and widens no grant; it changes where one read of the account store is made, and writes one new file into the auth store directory.
 
 what changed
 : The manager API, the control API and MCP answered an account's capabilities by starting
@@ -7550,6 +7550,6 @@ residual risk
   backend are encoded by JSON::PP (lib/Lazysite/Json.pm), so the bytes of an answer do not change.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: the read is the same derivation of the same
+: confirmed by the release manager on 27 Nov 2026 (ruling 296). Drafted as: the read is the same derivation of the same
   stores, taken in this process only while the tool's last heal is still the store's state; the
   permissions and refusals are unchanged by the wire test.
