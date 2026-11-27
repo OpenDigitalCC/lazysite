@@ -205,6 +205,29 @@ one-worker pool. Its default N is small enough to be a test; quote a figure from
 N=20 or more on a quiet host. `lazysite check` reports `pool: yes, N workers` or
 `pool: no (plain CGI)` for the site it is run against.
 
+### The gate holds counters (SM1496)
+
+Wall time cannot hold a gate on a shared host (a 9.5 ms pooled request had a 61 ms p90 under
+load); what a request starts and loads does not move with the load average. `tools/bench-surfaces.sh
+--counters` takes four counters for each of seven surfaces (the anonymous page by CGI and by pool
+worker, the signed-in page, the manager page, the manager API's `whoami`, a control API call and the
+Odoo endpoint's `?csrf=1`):
+
+| Counter | Taken from | Gate |
+|---|---|---|
+| `execs` | strace: processes started | exact |
+| `failed_stats` | strace: `stat` calls that failed (the module search along `@INC`) | exact |
+| `modules` | strace: distinct `.pm` files opened (a pool: those loaded after the worker's first request) | exact |
+| `cpu_ms` | user plus system CPU, the median of N requests (a pool: `/proc/PID/schedstat`) | baseline plus 40 per cent and 5 ms |
+
+`dist/config/bench-counters-baseline.json` is the baseline. `tools/bench.pl --check` (the release
+gate and `handoff --release`) runs `--counters --check`, which exits 1 naming the surface, the counter
+and both figures when one is above it. A change that lowers a counter re-baselines in its own commit
+with `tools/bench-surfaces.sh --counters --baseline`; a baseline over a rise needs `--accept-regression`.
+Without strace (or where the kernel refuses it) the three counts are SKIPPED by name and CPU is still
+checked, so a host that cannot count never reads as a pass. One CPU, nice 19, single requests, about a
+minute.
+
 ## Remaining opportunities
 
 - Replace `Text::MultiMarkdown` with a lighter Markdown parser. MMD
