@@ -1,0 +1,67 @@
+---
+id: SM1480
+title: "SM1480: a site sells from Odoo - the basket is a quotation"
+subtitle: "A visitor fills a basket that is an Odoo 18 quotation, pays on the site through Stripe, and the quotation becomes a sale order; a customer who phones can be sent a link to pay for the same basket."
+brand: plain
+standard-margins: true
+status: candidate
+raised: 2026-11-27
+raised-by: "the release manager (rulings 286 and 287)"
+area: integrations
+status-note: "CANDIDATE, filed 2026-11-27 (rulings 286, 287). Design settled; nothing built. Its payment side is SM1158 S5-S7 (A1, A2), which this filing shapes."
+---
+
+# What is asked
+
+A lazysite site sells the products of a private Odoo 18. Odoo is never reachable from the internet;
+lazysite is the only door, for the visitor and for Stripe. Odoo stays the record of products, prices,
+stock, customers, orders, payments and refunds.
+
+# Decisions (rulings 286 and 287)
+
+1. **Stripe is lazysite's.** The visitor pays on the site; Stripe's callbacks reach lazysite's signed
+   webhook (SM1158, lazysite-pay.pl). Lazysite holds its own restricted Stripe key and webhook secret,
+   apart from the keys in Odoo's Stripe provider.
+2. **Odoo's Stripe webhook is removed** from the Stripe account, so Stripe sends events to lazysite only.
+3. **The payment is a Stripe transaction under Odoo's Stripe provider**: lazysite's hand-off (SM1158 S6,
+   operation A2) records a `payment.transaction` on the Stripe provider with the Stripe payment id as
+   its provider reference, so that Odoo's own refund can work from the back office. That Odoo 18
+   refunds such a transaction with no webhook of its own is to be proved on a test database first.
+4. **The basket is the Odoo quotation.** Lazysite holds the lines until the visitor gives an email or a
+   phone number; the quotation is then created and the basket is its lines from then on. A paid
+   quotation is advanced to a sale order.
+5. **A customer who phones**: staff open the quotation in Odoo and send a lazysite pay link for it; the
+   customer pays on the site while on the phone. Staff never take card details (no MOTO).
+6. **Odoo wins.** The site reads the quotation before every view and before payment. A payment started
+   on one version of the quotation is refused if the quotation changed after the start, so a customer
+   is never charged an old total.
+7. **Abandoned baskets**: a quotation with no payment and no change for 30 days is cancelled by a job in
+   Odoo's own scheduler, never deleted.
+8. **Stock** is checked when a payment starts and again when Stripe says it is paid. An order oversold
+   in between is still confirmed and is flagged for staff; it is never refunded automatically.
+9. **Customers**: guest checkout with an email, and optional sign-in through the Odoo sign-in (SM1369),
+   whose basket lasts between visits. A guest is matched to an existing Odoo customer only after the
+   email is confirmed.
+10. **Odoo computes** prices, tax and delivery, from the pricelist, fiscal position and delivery methods
+    of one Odoo website (or company) per lazysite site; the site shows Odoo's answers and never trusts
+    an amount from the browser. A fixed set of delivery methods first.
+11. **Refunds** are started in Odoo, through its Stripe provider (an outbound call, which a private Odoo
+    can make); the site shows the refund's state.
+12. **Capture** is immediate: no authorise-now, capture-later.
+
+# How it fits what is built
+
+- SM1158 S0-S4 (0.17.3): the secrets, the Stripe client, the record, the signed webhook, the start
+  route, the unverified-call ceiling and the one-payer start lock.
+- SM1158 S5 (start from an Odoo quotation, A1), S6 (the hand-off, A2) and S7 (the Payments page) are the
+  payment side of this filing; A1 answers the quotation's amount and version, A2 records the
+  transaction under the Stripe provider.
+- New here: the basket (product read, lines held before a contact, quotation create and edit through
+  OOM), the pay link for a quotation, the version check, the stock checks and flag, the 30-day job in
+  Odoo, guest email confirmation.
+
+# Constraints
+
+- Odoo 18 only. Development and tests write to a test Odoo database only, never a live one.
+- Odoo-side work (A1, A2, the scheduler job) lands in OOM; lazysite calls it through the Odoo binding.
+- Off by default, in the payments extension's family, as SM1158 is.
