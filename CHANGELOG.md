@@ -69,6 +69,19 @@ Archive
   line. A site on another template is left alone. `lazysite-hestia-deploy.sh USER DOMAIN --pool
   off` is the per-site opt-out (`pool=off` in the registry entry; `--pool on` clears it), and the
   updater keeps a pooled site in its rollouts. t/tools/790 and 791.
+- SM1497 (PENDING) **performance: the manager, control API and MCP do less per call**. A cookie
+  request's account settings (`settings-get`) and the group map are read in the door's own process,
+  through `Lazysite::Auth::Verify`, instead of by starting `tools/lazysite-users.pl`: the tool still
+  heals the group store (SM645) and now stamps the heal in `lazysite/auth/groups-healed`, and the door
+  reads in-process only while that stamp is current (an upgrade, a group edit or a changed capability
+  list sends the call back to the tool once). JSON for the doors goes through `Lazysite::Json`:
+  `Cpanel::JSON::XS` for encoding when installed, with the bytes JSON::PP writes (a whole-number
+  float, infinity or an unwritable code point is encoded by JSON::PP); decoding stays JSON::PP.
+  The manager API and MCP compile a Manager module when an action that needs it runs
+  (`Lazysite::Manager::Lazy`). A cookie `whoami` fell from 1,100 to 470 ms of CPU and from two
+  programs started to one, with the same answers. t/unit/lib/323, t/unit/manager/978,
+  t/unit/users/549, t/integration/818.
+
 - SM1449 (R2) (PENDING) **tools: a coverage group that runs over an hour is run as parts**. The
   processor group, one instrumented `prove` of some 280 tests that ran for hours, is now six
   parts, `processor-1` to `processor-6`: `tools/coverage-groups.pl` deals the group's tests among

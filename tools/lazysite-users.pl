@@ -403,6 +403,10 @@ our $AUDIT_SUPPRESS = 0;
 # notice belongs to `add` and `group-add` run on their own.
 our $NO_OPERATOR_NOTE = 0;
 
+# n879 (SM1497): 1 while this process answers an --api READ verb, the only case in which
+# a finished heal is written down as a stamp (Auth::Verify::heal_state says why).
+our $HEAL_STAMP_OK = 0;
+
 sub cli_audit {
     my ( $act, $target, $detail ) = @_;
     return if $API_MODE || $AUDIT_SUPPRESS;
@@ -440,6 +444,7 @@ if ($API_MODE) {
 
     my $action = $req->{action} // '';
     my $result;
+    $HEAL_STAMP_OK = 1 if $STORE_READONLY{$action};
 
     # SEC-2026-07 (C1 defence-in-depth, 0.8.1): the capability/group-mutating
     # verbs are confined at the manager-API CGI by omission from %DELEGABLE, so a
@@ -5022,7 +5027,14 @@ sub _conf_manager_groups {
 # First run: seed the default role groups + flag the existing manager_groups
 # (e.g. lazysite-admins) as manager groups with full capabilities, so the
 # sysop keeps manager + partner access and configures everyone else there.
+# n879 (SM1497): the heal, then - after a read verb - the stamp that says it is done.
 sub _ensure_groups_seeded {
+    _ensure_groups_seeded_run();
+    Lazysite::Auth::Verify::write_heal_stamp( $LAZYSITE_DIR, $0 ) if $HEAL_STAMP_OK;
+    return;
+}
+
+sub _ensure_groups_seeded_run {
     if ( -f $GROUP_SETTINGS_FILE ) {
         _migrate_conf_manager_groups();
 

@@ -30,8 +30,8 @@ our @EXPORT_OK = qw(action_sessions_list action_session_revoke action_user_revok
 # SM944 S33: dispatch_sessions_keys reads the request's door, action and body.
 use Lazysite::Manager::Common qw($token_auth $action _user_caps _json_body _operator);
 
-our $LAZYSITE_DIR = '';
-our $auth_user    = '';
+our $LAZYSITE_DIR //= ''; ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM614: was a DUPLICATE of the auth wrapper's 24 hours, with a comment asking
 # that the two be kept in step - which is a request, not a mechanism, and the

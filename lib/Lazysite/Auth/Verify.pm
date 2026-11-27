@@ -29,7 +29,8 @@ use strict;
 use warnings;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(read_users read_groups effective_settings verify_credential store_readable);
+our @EXPORT_OK = qw(read_users read_groups effective_settings verify_credential store_readable
+    heal_state heal_stamp_current write_heal_stamp);
 
 use JSON::PP                   ();
 use Lazysite::Util             qw(cannot_read);
@@ -75,6 +76,75 @@ sub read_users {
 sub read_groups {
     my %raw = _read_colon_file( Lazysite::Auth::Settings::groups_file(), 'groups', qr/:\s*/ );
     return map { $_ => [ map { s/^\s+|\s+$//gr } split /,/, $raw{$_} ] } keys %raw;
+}
+
+# n879 (SM1497): THE HEAL STAMP - what lets a door read an account's settings
+# in-process without dropping the healing SM645 put on the read.
+#
+# The users tool heals the group store (_ensure_groups_seeded: a release's new
+# roles, the manager group's top-up, the legacy conf key) every time it answers
+# settings-get, and the manager API used to start the tool for that on every
+# cookie request. A read in this module heals nothing (see effective_settings
+# above), so a door that stopped asking the tool would stop healing on the read
+# - the narrowing SM685 recorded and left to the release manager.
+#
+# This keeps the healing exactly where it was and drops only the repeat. After
+# a READ verb has healed, the tool writes auth/groups-healed holding the state
+# the heal looked at: the capability list (the extensions' declared keys are in
+# it), the identity of the tool itself and of .install-state.json (both change
+# at an upgrade), and the identity of the files the heal reads and writes
+# (groups-settings.json, groups, bundles-adopted.json, lazysite.conf). A door
+# reads in-process only while that state is unchanged; any change - an upgrade,
+# a group edit, a new extension capability - makes it ask the tool once more,
+# which heals and writes the stamp again. A missing or unreadable stamp is
+# "not current", never "current".
+sub heal_state {
+    my ( $lazysite_dir, $tool ) = @_;
+    return undef unless defined $lazysite_dir && length $lazysite_dir && defined $tool && length $tool;
+    require Time::HiRes;
+    require Digest::SHA;
+    my @sig;
+    for my $f ( $tool, "$lazysite_dir/.install-state.json", "$lazysite_dir/lazysite.conf",
+        map { "$lazysite_dir/auth/$_" } qw(groups-settings.json groups bundles-adopted.json) )
+    {
+        my @st = Time::HiRes::stat($f);
+        push @sig, @st ? join( ':', @st[ 1, 7, 9 ] ) : '-';
+    }
+    return join( '|', 1, Digest::SHA::sha1_hex( join ',', @CAP_KEYS ), @sig );
+}
+
+sub heal_stamp_current {
+    my ( $lazysite_dir, $tool ) = @_;
+    my $want = heal_state( $lazysite_dir, $tool );
+    return 0 unless defined $want;
+    my $file = "$lazysite_dir/auth/groups-healed";
+    open my $fh, '<', $file or do { cannot_read( 'groups-healed', $file ); return 0 };
+    my $have = <$fh>;
+    close $fh;
+    return 0 unless defined $have;
+    chomp $have;
+    return $have eq $want ? 1 : 0;
+}
+
+# Best effort: a stamp that cannot be written leaves the door asking the tool,
+# as it always did.
+sub write_heal_stamp {
+    my ( $lazysite_dir, $tool ) = @_;
+    my $state = heal_state( $lazysite_dir, $tool );
+    return 0 unless defined $state;
+    my $file = "$lazysite_dir/auth/groups-healed";
+    if ( open my $in, '<', $file or do { cannot_read( 'groups-healed', $file ); 0 } ) {
+        my $have = <$in>;
+        close $in;
+        if ( defined $have ) { chomp $have; return 1 if $have eq $state }
+    }
+    my $tmp = "$file.tmp.$$";
+    open my $out, '>', $tmp or return 0;
+    print {$out} "$state\n";
+    close $out or do { unlink $tmp; return 0 };
+    chmod 0660, $tmp;
+    rename $tmp, $file or do { unlink $tmp; return 0 };
+    return 1;
 }
 
 # The account's resolved settings: what it is, what it may do, where it is

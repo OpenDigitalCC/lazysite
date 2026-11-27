@@ -32,7 +32,7 @@ our $LAZYSITE_DIR;           # set by the script (SM944 S27)
 # inside it before. Asked, never computed, so both layouts work on one
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
-our $auth_user = '';    # for log attribution
+our $auth_user //= ''; ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration) # for log attribution
 
 # Per-host presentation/routing keys that may be overridden for an alias. Same
 # set the read-only view (action_domains_list) surfaces and domain_set accepts.

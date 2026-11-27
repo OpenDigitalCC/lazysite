@@ -16,7 +16,7 @@
 # not the manager-only operations (user admin, secrets).
 use strict;
 use warnings;
-use JSON::PP       qw(encode_json decode_json);
+use JSON::PP       ();
 use File::Basename qw(dirname);
 use IPC::Open2;
 
@@ -32,36 +32,47 @@ BEGIN {
     }
 }
 use Lazysite::Timing (); # SM1144: first of ours, so its load phase covers the modules below
+use Lazysite::Json qw(encode_json decode_json); # n879 (SM1497): the doors' one JSON helper
 use Lazysite::Util           qw(log_event);
 use Lazysite::Paths          ();
 use Lazysite::Audit          qw(audit_log);
 use Lazysite::Capabilities   qw(describe);
 use Lazysite::Auth::OAuth    ();
 use Lazysite::Auth::Verify   ();              # SM685: verify in-process, no subprocess
-use Lazysite::Manager::Files qw(action_list action_read action_save action_delete
-    action_save_binary copy_target_refusal
-    action_move action_acl_get action_acl_set action_acl_remove
-    action_git_history action_git_history_summary action_git_show action_git_restore);
+# n879: Lazysite::Manager::Files is loaded lazily (below)
 use Lazysite::Auth::Acl qw(_acl_denied);    # SM1308: read_file's question, per search hit
-use Lazysite::Manager::Themes qw(action_theme_activate action_layout_activate
-    action_cache_invalidate _read_active_layout_and_theme action_themes_list_all
-    action_theme_tokens action_create_theme action_theme_copy action_theme_upload _record_theme_creator theme_config_issues
-    _layout_declared_tokens _theme_config_tokens _token_mismatch
-    _token_warning_list);
-use Lazysite::Manager::Nav     qw(action_nav_read action_nav_save);
-use Lazysite::Manager::Layouts qw(action_layouts_manifest action_layout_install
-    action_layout_delete action_layouts_available);
-use Lazysite::Manager::Domains     ();
-use Lazysite::Manager::Groups  ();  # SM1050: list_groups, set_group; SM1387: delete_group
-use Lazysite::Manager::AddressProfiles ();    # SM1138: list_address_profiles
-use Lazysite::Manager::Data        ();
-use Lazysite::Manager::PageCopy        (); # SM1354: copy_page, publish_copy, discard_copy
-use Lazysite::Manager::SitePackage qw(package_create apply_and_configure);
-use Lazysite::Manager::Extensions qw(action_form_submissions action_form_submission action_form_list);
+# n879: Lazysite::Manager::Themes is loaded lazily (below)
+# n879: Lazysite::Manager::Nav is loaded lazily (below)
+# n879: Lazysite::Manager::Layouts is loaded lazily (below)
+# n879: Lazysite::Manager::Domains is loaded lazily (below)
+# n879: Lazysite::Manager::Groups is loaded lazily (below)  # SM1050: list_groups, set_group; SM1387: delete_group
+# n879: Lazysite::Manager::AddressProfiles is loaded lazily (below)    # SM1138: list_address_profiles
+# n879: Lazysite::Manager::Data is loaded lazily (below)
+# n879: Lazysite::Manager::PageCopy is loaded lazily (below) # SM1354: copy_page, publish_copy, discard_copy
+# n879: Lazysite::Manager::SitePackage is loaded lazily (below)
+# n879: Lazysite::Manager::Extensions is loaded lazily (below)
 # SM918: the one notice reader, shared with the control API
-use Lazysite::Manager::Notices ();
-use Lazysite::Manager::BadUrl (); # SM1445: the blocker's list read and pattern add, one implementation with the control API
-use Lazysite::Handlers         ();               # SM842: handlers, bindings, the schedule
+# n879: Lazysite::Manager::Notices is loaded lazily (below)
+# n879: Lazysite::Manager::BadUrl is loaded lazily (below) # SM1445: the blocker's list read and pattern add, one implementation with the control API
+# n879: Lazysite::Handlers is loaded lazily (below)               # SM842: handlers, bindings, the schedule
+# n879 (SM1497): a Manager module is compiled when an action that needs it runs, not on every call.
+# The names are the ones each `use` imported; t/unit/manager checks every one is still in its module.
+use Lazysite::Manager::Lazy
+    'Lazysite::Handlers'                 => [qw()],
+    'Lazysite::Manager::AddressProfiles' => [qw()],
+    'Lazysite::Manager::BadUrl'          => [qw()],
+    'Lazysite::Manager::Data'            => [qw()],
+    'Lazysite::Manager::Domains'         => [qw()],
+    'Lazysite::Manager::Extensions' => [qw(action_form_submissions action_form_submission action_form_list)],
+    'Lazysite::Manager::Files' => [qw(action_list action_read action_save action_delete action_save_binary copy_target_refusal action_move action_acl_get action_acl_set action_acl_remove action_git_history action_git_history_summary action_git_show action_git_restore)],
+    'Lazysite::Manager::Groups' => [qw()],
+    'Lazysite::Manager::Layouts' => [qw(action_layouts_manifest action_layout_install action_layout_delete action_layouts_available)],
+    'Lazysite::Manager::Nav'         => [qw(action_nav_read action_nav_save)],
+    'Lazysite::Manager::Notices'     => [qw()],
+    'Lazysite::Manager::PageCopy'    => [qw()],
+    'Lazysite::Manager::SitePackage' => [qw(package_create apply_and_configure)],
+    'Lazysite::Manager::Themes' => [qw(action_theme_activate action_layout_activate action_cache_invalidate _read_active_layout_and_theme action_themes_list_all action_theme_tokens action_create_theme action_theme_copy action_theme_upload _record_theme_creator theme_config_issues _layout_declared_tokens _theme_config_tokens _token_mismatch _token_warning_list)];
+no warnings 'once'; # n879: the script sets variables of modules that load later; they are not declared yet
 use Lazysite::Lang             qw(set_members);
 use Lazysite::Validate         ();               # SM887 F2: the engine owns validation
 use Lazysite::ControlApi::Actions ();            # SM943: the twins' annotations

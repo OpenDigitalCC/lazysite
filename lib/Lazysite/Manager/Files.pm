@@ -53,9 +53,9 @@ our $DOCROOT;
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
 our $LOCK_DIR;
-our $LOCK_TIMEOUT = 300;
-our $auth_user    = '';
-our $action       = '';
+our $LOCK_TIMEOUT //= 300; ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
+our $auth_user //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
+our $action    //= '';  ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM976 F1: WHOSE REACH the served-artifact rule asks. Undef is the manager
 # request (Manager::Common's request context, set by lazysite-manager-api.pl);

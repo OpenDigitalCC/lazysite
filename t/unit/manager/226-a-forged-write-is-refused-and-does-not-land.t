@@ -486,7 +486,9 @@ for my $action (@actions) {
     # SQLite's -shm and -wal change when the store is merely opened (a refusal
     # inside a data handler moves them), so they are no evidence that a control
     # landed; the forged POST above is held to them like any other file.
-    my @cdiff = grep { !/-(?:shm|wal)\z/ } changed( $mid, snapshot($doc) );
+    # n879: nor is the heal stamp (auth/groups-healed) a read leaves behind - a derived value the users
+    # tool writes after the first settings read since the store last changed (Auth::Verify::heal_state).
+    my @cdiff = grep { !/-(?:shm|wal)\z|\/auth\/groups-healed\z/ } changed( $mid, snapshot($doc) );
     my @a2    = audit_rows($doc);
     $class{$action}
         = ( @cdiff || $c->{cookie} ) ? 'landed'

@@ -14,7 +14,8 @@ use Errno          ();                  # %! (errno names) for the permission-fa
 use File::Basename qw(dirname basename);
 use Fcntl          qw(:flock);
 use IPC::Open2     qw(open2);           # SM944 S22b: the users-tool client
-use JSON::PP          qw(encode_json decode_json);
+use JSON::PP       ();
+use Lazysite::Json    qw(encode_json decode_json);    # n879 (SM1497)
 use Lazysite::Util    qw(log_event);
 use Lazysite::Private ();
 use Exporter 'import';
@@ -22,6 +23,7 @@ use Lazysite::Paths          ();
 use Lazysite::PageCopy       ();        # SM1354: where a page's copy lives
 use Lazysite::Auth::Settings ();        # SM944 S31: _display_names
 use Lazysite::Auth::Identity ();        # SM1135: _user_caps asks the request's groups
+use Lazysite::Auth::Verify   ();    # n879: the in-process reads of users_api
 use Lazysite::Auth::Acl      qw(_is_operator);    # SM944 S32: _operator
 use Lazysite::Timing ();    # SM1144: the Server-Timing header on the two JSON emitters
 
@@ -232,8 +234,60 @@ sub _users_tool_run {
 # decoded response (used by the token front-path's verify-credential).
 sub users_api {
     my ($payload) = @_;
+    my $mine = _users_api_in_process($payload);
+    return $mine if $mine;
     return _users_tool_run( $payload, 'user management unavailable',
         'cannot run user management', 'invalid response' );
+}
+
+# n879 (SM1497): THE TWO READS A DOOR MAKES MOST, ANSWERED IN THIS PROCESS.
+#
+# `settings-get` (an account's resolved settings: _user_caps, whoami, the caps
+# of a named user) and `groups` (the membership map) started a second perl and
+# compiled the whole users tool to read two stores this process can read. Here
+# they are read by Lazysite::Auth::Verify, the library the tool itself answers
+# them with, and the answer has the tool's own shape - the same keys, the same
+# `store_readable`, the same "User 'x' not found" refusal.
+#
+# THE TOOL IS STILL ASKED, and that is the whole of the safety, whenever this
+# process cannot say it would answer the same:
+#   - LAZYSITE_USERS_TOOL names a tool (a test or an operator pointed us at one);
+#   - there is no tool, no auth directory, or this is root;
+#   - settings-get, and the group store has changed since the tool last healed it
+#     (a release, a group edit, a new extension capability): the tool heals the
+#     store on that read (SM645) and a read here would not. See
+#     Auth::Verify::heal_state - the tool asks again, heals, and stamps.
+# Every other verb goes to the tool, as before. An answer this returns is a
+# hash; undef means "ask the tool".
+sub _users_api_in_process {
+    my ($payload) = @_;
+    return undef unless ref $payload eq 'HASH';
+    my $act = $payload->{action} // '';
+    return undef unless $act eq 'settings-get' || $act eq 'groups';
+    return undef if length( $ENV{LAZYSITE_USERS_TOOL} // '' );
+    return undef if $> == 0;
+    my $tool = _users_tool_path() or return undef;
+    my $lz   = $LAZYSITE_DIR // _lz();
+    return undef unless defined $lz && -d "$lz/auth";
+    return undef if $act eq 'settings-get' && !Lazysite::Auth::Verify::heal_stamp_current( $lz, $tool );
+
+    local $Lazysite::Auth::Settings::AUTH_DIR        = "$lz/auth";
+    local $Lazysite::Auth::AddressProfiles::AUTH_DIR = "$lz/auth";
+    local $Lazysite::Auth::Settings::ADDRESS_RULES = 0; # as the tool sets it: not for one request
+    my $r;
+    if ( $act eq 'groups' ) {
+        my %groups = Lazysite::Auth::Verify::read_groups();
+        $r = { ok => 1, groups => \%groups };
+    }
+    else {
+        my $user  = $payload->{username};
+        my %users = Lazysite::Auth::Verify::read_users();
+        return { ok => 0, error => "User '" . ( $user // '' ) . "' not found" }
+            unless $user && exists $users{$user};
+        $r = { ok => 1, settings => Lazysite::Auth::Verify::effective_settings( $DOCROOT, $user ) };
+    }
+    $r->{store_readable} = Lazysite::Auth::Verify::store_readable() ? JSON::PP::true() : JSON::PP::false();
+    return $r;
 }
 
 # SEC-2026-07 (H1): the acting cookie user's full effective capability hash, for
