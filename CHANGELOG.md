@@ -53,6 +53,14 @@ Archive
 
 ## Unreleased
 
+- SM1449 (R2) (PENDING) **tools: a coverage group that runs over an hour is run as parts**. The
+  processor group, one instrumented `prove` of some 280 tests that ran for hours, is now six
+  parts, `processor-1` to `processor-6`: `tools/coverage-groups.pl` deals the group's tests among
+  them by a hash of each test's path (a new test moves one part's digest), and each part keeps its
+  own digest, cover DB, floors and pass record. Each part gates the group's whole file set, so no
+  floor moves. `coverage-parts.sh` says when a group or part took over an hour. A tree with too
+  few tests to give each part 20 is not split. t/tools/775 and 776.
+
 ## 0.17.3 - EDGE: a payments extension, forms with sections and a confirmed opt-in, a site per instance, and a refused sign-in that names its cause (2026-11-27)
 
 - SM1478 (990c3f89) **tools: the quiet report lists what the upgrade found**. Findings that differ

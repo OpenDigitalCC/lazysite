@@ -8,7 +8,8 @@
 #   perl tools/coverage-groups.pl --digest GROUP    "DIGEST GROUP" (or `all`: one digest over every group's)
 #   perl tools/coverage-groups.pl --state [STORE]   GROUP<TAB>DIGEST<TAB>pass|stale|nothing-gated<TAB>note
 #                                                   cheapest first (SM1449 R3: by the recorded time of the
-#                                                   group's last pass; groups never timed after, in map order)
+#                                                   group's last pass; groups never timed after, in map order);
+#                                                   a split group is its parts GROUP-1..N (SM1449 R2)
 #   perl tools/coverage-groups.pl --stamp FILE SECS add "seconds" to a pass record (coverage-parts.sh does)
 #
 # THE RULING (release manager, 2026-10-15): "maybe it can be broken down into
@@ -29,9 +30,19 @@
 #
 # THE GROUPS ARE THE AREA MAP'S ROWS, gathered: a prefix belongs to the group
 # that names it; `lib` and `tools` take the files no longer prefix claims.
+#
+# SM1449 R2, A GROUP THAT RUNS OVER AN HOUR IS SPLIT. A group named in %SPLIT is run
+# as parts, GROUP-1 .. GROUP-N; every command here takes a part's name like a
+# group's, and each part has its own digest, cover DB, floor lines and pass record.
+# What is split is the group's TESTS: a test belongs to the part its path hashes to,
+# so a new test moves one part's digest and not all of them. Every part gates the
+# group's whole file set, so the parts together gate the files the group did, and no
+# floor moves (a part reads the group's floor section, and its own if it has one).
+# A group is never cut into parts of fewer than $MINPART tests, so a small tree (or a
+# group whose tests have thinned out) is simply not split. --list stays the map's rows.
 use strict;
 use warnings;
-use Digest::SHA qw(sha256_hex);
+use Digest::SHA qw(sha256 sha256_hex);
 use File::Find  qw(find);
 
 my $ROOT = $0 =~ m{^(.*)/tools/[^/]+$} ? $1 : '.';
@@ -50,6 +61,12 @@ our @GROUPS = (
     [ tools => qw(tools/ tools/lazysite-bundle-apply.pl) ],
 );
 
+# SM1449 R2: group => the most parts it is run as. Set by hand, from a recorded time:
+# coverage-parts.sh says when a group or part took over an hour. The processor group
+# ran for hours as one `prove` of some 280 tests.
+our %SPLIT   = ( processor => 6 );
+our $MINPART = 20;
+
 # The files coverage.sh gates (its list, and the parts P19 added), as patterns.
 my @GATED = (
     qr{^lazysite-(?:dav|processor|manager-api|auth|mcp|oauth)\.pl$},
@@ -61,11 +78,40 @@ my @GATED = (
 my $FLOOR_GROUPS = "$ROOT/dist/config/coverage-floor-groups";
 my $FLOOR        = "$ROOT/dist/config/coverage-floor";
 
-sub group_row {
+my %TESTS;    # a group's whole test list, read from the tree once a process
+
+# The map row a name belongs to and, for a part (processor-3), its number.
+sub resolve {
     my ($name) = @_;
-    my ($g)    = grep { $_->[0] eq $name } @GROUPS;
+    my ( $base, $part ) = $name =~ /^(.+)-([0-9]+)$/ && $SPLIT{$1} ? ( $1, $2 + 0 ) : ($name);
+    my ($g) = grep { $_->[0] eq $base } @GROUPS;
     die "coverage-groups: no group '$name' (see --list)\n" unless $g;
-    return $g;
+    die "coverage-groups: no part '$name' (it runs as " . parts_of($base) . " part(s))\n"
+        if defined $part && ( $part < 1 || $part > parts_of($base) );
+    return ( $g, $part );
+}
+
+sub group_row { return ( resolve( $_[0] ) )[0] }
+
+# How many parts a group runs as: the most %SPLIT allows with $MINPART tests to a
+# part; 1 (not split) when that comes to fewer than two.
+sub parts_of {
+    my ($base) = @_;
+    my $max = $SPLIT{$base} or return 1;
+    my $n = int( scalar( @{ $TESTS{$base} //= [ tests_for($base) ] } ) / $MINPART );
+    $n = $max if $n > $max;
+    return $n < 2 ? 1 : $n;
+}
+
+# The groups as they are RUN: a split group as its parts, the others as themselves.
+sub group_names {
+    return map { my $b = $_->[0]; my $n = parts_of($b); $n > 1 ? ( map {"$b-$_"} 1 .. $n ) : $b } @GROUPS;
+}
+
+# Which of $n parts a test belongs to: its path's hash.
+sub part_of_test {
+    my ( $path, $n ) = @_;
+    return 1 + unpack( 'N', sha256($path) ) % $n;
 }
 
 # Every prefix of every OTHER group that is longer than $prefix and starts with
@@ -79,6 +125,7 @@ sub claimed_elsewhere {
 sub code_files {
     my ($name) = @_;
     my $g = group_row($name);
+    $name = $g->[0];
     my %f;
     for my $p ( @{$g}[ 1 .. $#$g ] ) {
         my @other = claimed_elsewhere( $name, $p );
@@ -110,7 +157,11 @@ sub gated_files {
 
 sub tests_for {
     my ($name) = @_;
-    my $g = group_row($name);
+    my ( $g, $part ) = resolve($name);
+    if ( defined $part ) {
+        my $n = parts_of( $g->[0] );
+        return grep { part_of_test( $_, $n ) == $part } @{ $TESTS{ $g->[0] } //= [ tests_for( $g->[0] ) ] };
+    }
     require "$ROOT/tools/precheck-areas.pl";    ## no critic (RequireBarewordIncludes)
     my %t;
     for my $row ( main::rows() ) {
@@ -125,15 +176,16 @@ sub slurp { open my $fh, '<:raw', $_[0] or return ''; local $/; my $t = <$fh>; c
 
 # The group's floor lines, flat. General `floor=`/`branch_floor=` come from
 # coverage-floor unless the group's section sets its own; `status=` and the
-# per-file lines come from the section.
+# per-file lines come from the section. A part reads its group's section too.
 sub floor_lines {
     my ($name) = @_;
     my ( %gen, @sect, $in );
+    my $base = group_row($name)->[0];
     for ( split /\n/, slurp($FLOOR) ) {
         $gen{$1} = $_ if /^(floor|branch_floor)=\d+/;
     }
     for ( split /\n/, slurp($FLOOR_GROUPS) ) {
-        if (/^\[(\S+)\]\s*$/) { $in = $1 eq $name; next }
+        if (/^\[(\S+)\]\s*$/) { $in = $1 eq $name || $1 eq $base; next }
         next unless $in && /^\S/ && !/^#/;
         if (/^(floor|branch_floor)=\d+/) { $gen{$1} = $_; next }
         push @sect, $_;
@@ -144,7 +196,7 @@ sub floor_lines {
 sub digest {
     my ($name) = @_;
     if ( $name eq 'all' ) {
-        return sha256_hex( join "\n", map { digest( $_->[0] ) . " $_->[0]" } @GROUPS );
+        return sha256_hex( join "\n", map { digest($_) . " $_" } group_names() );
     }
     my @parts;
     for my $f ( code_files($name), tests_for($name) ) {
@@ -207,7 +259,7 @@ sub by_cost {
 sub group_state {
     my ($store) = @_;
     my @out;
-    for my $g ( by_cost( $store, @GROUPS ) ) {
+    for my $g ( by_cost( $store, map { [$_] } group_names() ) ) {
         my $name = $g->[0];
         my $d    = digest($name);
         my @gf   = gated_files($name);

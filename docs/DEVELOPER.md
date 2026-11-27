@@ -314,7 +314,7 @@ A gate must not start where it cannot finish, and a failure must be cheap to rea
   its inputs digest matches a recorded pass (the gate reuses one), uses 4 jobs
   when MemAvailable is at least 8 GB and else 2, and a killed `cover` is
   reported as `KILLED (memory/signal)`: not a test failure, not a shortfall.
-- **A stopped gate resumes where it stopped** (SM1449 R1, R3). The suite stage keeps a
+- **A stopped gate resumes where it stopped** (SM1449 R1, R2, R3). The suite stage keeps a
   pass by tree id (see "A tree is never run twice", below), so a gate rerun on a tree that
   passed prints `suite: passed on this tree (TREE) at WHEN, reused`, skips the suite, and puts
   `suite_from=` and `suite_passed_at=` in the receipt: the release evidence says what was reused
@@ -322,7 +322,12 @@ A gate must not start where it cannot finish, and a failure must be cheap to rea
   `coverage-parts.sh` stamps each measured group's wall time into its pass record (`seconds`),
   and the next run orders the groups by the time of each one's last pass, shortest first; groups
   never timed come after, in map order (`tools/coverage.sh --groups` lists them in that order).
-  Splitting a group that takes over an hour (R2) is not built.
+  A group that takes over an hour is run as parts (R2): `%SPLIT` in `tools/coverage-groups.pl`
+  names it and the most parts (the processor group: six), and its tests are dealt among
+  `GROUP-1` to `GROUP-N` by a hash of each test's path, at least 20 tests a part. Every part has
+  its own digest, cover DB (`cover_db-GROUP-N`), floors and pass record, and gates the group's
+  whole file set, so no floor moves. `coverage-parts.sh` says when a group or part took over an
+  hour: raise its count in `%SPLIT`, or add the group.
 - **The overnight run** does nothing when main is the commit the last green
   night tested and the queue is empty.
 - **The digest.** `perl tools/failure-digest.pl LOG` prints at most 20 lines:

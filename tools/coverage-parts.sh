@@ -176,6 +176,11 @@ while IFS="$(printf '\t')" read -r name digest state note; do
     perl "$GROUPS_PL" --stamp "$STORE/$name/$digest.json" "$GSECS" \
         || echo "coverage: group $name: WARNING - its time was not recorded; it runs in map order next time" >&2
     echo "coverage: group $name: PASSED and recorded (${GSECS}s)"
+    # SM1449 R2: a group that takes over an hour is split. Say so; the split is one number
+    # in %SPLIT of tools/coverage-groups.pl (more parts for a group already split).
+    if [ "$GSECS" -gt "${LAZYSITE_COVER_LONG:-3600}" ]; then
+        echo "coverage: group $name: took ${GSECS}s, over an hour - split it (or give it more parts) in %SPLIT of tools/coverage-groups.pl (SM1449 R2)" >&2
+    fi
     MEASURED=$((MEASURED + 1))
     TIMES="${TIMES:+$TIMES, }$name ${GSECS}s"
 done < <(perl "$GROUPS_PL" --state "$STORE")

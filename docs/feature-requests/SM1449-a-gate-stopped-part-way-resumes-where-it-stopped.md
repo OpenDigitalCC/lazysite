@@ -4,11 +4,11 @@ title: "SM1449: a gate stopped part way resumes where it stopped"
 subtitle: "The suite stage records a pass for its tree, the large coverage groups are split, and the cheap groups run first, so a killed gate loses minutes, not hours."
 brand: plain
 standard-margins: true
-status: partial
+status: shipped
 raised: 2026-11-13
 raised-by: "the release manager, after the 0.17.0 stable gate was stopped part way"
 area: release
-status-note: "PARTIALLY SHIPPED (0.17.3): PARTIAL. R1 and R3 built on n846 (the suite pass record is SM1454 R2, now named with its time; coverage groups run cheapest first). R2, splitting a group over an hour, is OPEN. Tools only; no engine code."
+status-note: "SHIPPED (PENDING): R1 and R3 shipped in 0.17.3; R2 built on n874: the processor group runs as six parts, processor-1 to -6, tests dealt by path hash, each part with its own digest, cover DB, floors and record. Tools only; no engine code."
 ---
 
 # What happened
@@ -54,6 +54,13 @@ R3
 - That a damaged or unreadable record is a refusal, not a pass (ruling 206), and that no record
   means measure.
 
-# Not decided
+# As built (R2)
 
-No design, no code. This filing records the request so it is not lost.
+`%SPLIT` in `tools/coverage-groups.pl` names a group and the most parts it runs as; the
+processor group is six. "By area" is taken as by test: the group's tests are dealt among
+`processor-1` to `processor-6` by a hash of each test's path, so a new test moves one part's
+digest, and a group is never cut into parts of fewer than 20 tests. Each part has its own digest,
+cover DB, floors (the group's section, plus its own if it names one) and record, and gates the
+group's whole file set, so the files gated are the unsplit set and no floor moves. The count is set
+by hand: `coverage-parts.sh` says when a group or part took over an hour. No part has been timed
+yet; the first run records each part's seconds.
