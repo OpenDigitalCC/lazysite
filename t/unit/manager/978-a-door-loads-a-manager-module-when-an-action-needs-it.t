@@ -5,10 +5,11 @@
 #   2. EVERY name a script declares is in its module, and every fully-qualified
 #      call the scripts make (Lazysite::Manager::X::fn) finds fn in X - so no
 #      action can reach a stub that dies;
-#   3. the loader's own contract: the first call loads and runs, the package
-#      variables the script set before the load survive a module that declares
-#      the same variable with its own default, and an unknown function is an
-#      "Undefined subroutine", as before.
+#   3. the loader's own contract: the first call loads and runs, a fully-qualified call
+#      loads too, and an unknown function is an "Undefined subroutine", as before;
+#   4. every package variable either script sets on a lazy module before it loads is
+#      declared there as `our $x;` or `our $x //= default;`, never `our $x = default;`,
+#      which would reset what the script set (the loader cannot see who loaded a module).
 use strict;
 use warnings;
 use Test::More;
@@ -90,7 +91,7 @@ for my $script (qw(lazysite-manager-api.pl lazysite-mcp.pl)) {
     require File::Path;
     File::Path::make_path($lib);
     open my $mf, '>', "$lib/Mod.pm" or die $!;
-    print {$mf} "package Fake::Lazy::Mod;\nuse strict; use warnings;\nour \$DOCROOT = '';\nour \$KEEP = 'module-default';\nour \@LIST = ('module');\nsub hello { return 'hello ' . \$DOCROOT . ' ' . \$KEEP . ' ' . scalar(\@LIST) }\nsub other { 'other' }\n1;\n";
+    print {$mf} "package Fake::Lazy::Mod;\nuse strict; use warnings;\nour \$DOCROOT //= '';\nour \$KEEP //= 'module-default';\nour \@LIST;\nsub hello { return 'hello ' . \$DOCROOT . ' ' . \$KEEP . ' ' . scalar(\@LIST) }\nsub other { 'other' }\n1;\n";
     close $mf;
     unshift @INC, "$dr/lib";
     require Lazysite::Manager::Lazy;
@@ -119,7 +120,7 @@ for my $script (qw(lazysite-manager-api.pl lazysite-mcp.pl)) {
     print {$mf} "package Fake::Lazy::Outer;\nuse strict; use warnings;\nuse Fake::Lazy::Inner ();\nsub ask { Fake::Lazy::Inner::root() }\n1;\n";
     close $mf;
     open $mf, '>', "$lib/Inner.pm" or die $!;
-    print {$mf} "package Fake::Lazy::Inner;\nuse strict; use warnings;\nour \$DOCROOT = '';\nsub root { \$DOCROOT }\n1;\n";
+    print {$mf} "package Fake::Lazy::Inner;\nuse strict; use warnings;\nour \$DOCROOT //= '';\nsub root { \$DOCROOT }\n1;\n";
     close $mf;
     {
         package Fake::Caller2;
@@ -128,6 +129,32 @@ for my $script (qw(lazysite-manager-api.pl lazysite-mcp.pl)) {
         $Fake::Lazy::Inner::DOCROOT = '/inner/site';
     }
     is( Fake::Caller2::ask(), '/inner/site', 'a declared module loaded by another keeps what the script set on it' );
+}
+
+# --- 4. no module resets what a script set on it before it loaded --------------
+for my $script (qw(lazysite-manager-api.pl lazysite-mcp.pl)) {
+    open my $sf, '<', "$root/$script" or die $!;
+    my $src = do { local $/; <$sf> };
+    close $sf;
+    my %set;
+    $set{"$2 $1$3"} = 1 while $src =~ /([\$])(Lazysite::(?:Manager::\w+|Handlers))::(\w+)\s*=[^=~]/g;
+    ok( scalar keys %set, "$script sets package variables of lazy modules ("
+            . scalar( keys %set ) . ')' );
+    my @resets;
+    for my $k ( sort keys %set ) {
+        my ( $mod, $v ) = split ' ', $k;
+        next if $mod eq 'Lazysite::Manager::Common';    # loaded at start-up, before the assignments
+        ( my $mf = "$root/lib/$mod.pm" ) =~ s{::}{/}g;
+        $mf =~ s{/lib/Lazysite/Manager/Lazysite}{/lib/Lazysite} if 0;
+        ( my $rel = "lib/$mod.pm" ) =~ s{::}{/}g;
+        open my $fh, '<', "$root/$rel" or next;
+        my $text = do { local $/; <$fh> };
+        close $fh;
+        ( my $bare = $v ) =~ s/\A.//;
+        push @resets, "$rel: our \$$bare = ... resets what $script set"
+            if $text =~ /^our\s+\$\Q$bare\E\s*=(?!=)/m;
+    }
+    is_deeply( \@resets, [], "$script: no lazy module resets a variable the script sets" );
 }
 
 done_testing;

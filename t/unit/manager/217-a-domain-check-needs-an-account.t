@@ -45,6 +45,9 @@ my $api = repo_root() . '/lazysite-manager-api.pl';
     do $api or die "load failed: $@";
 }
 
+# n879: the script loads Domains when an action first needs it; the stubs below replace its
+# functions, so it is loaded first.
+require Lazysite::Manager::Domains;
 # The outbound probe, wherever the check is compiled: the script imports
 # Domains' domain_check, and a check moved into Domains calls its own.
 my $probed = 0;

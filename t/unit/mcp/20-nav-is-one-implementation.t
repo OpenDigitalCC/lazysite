@@ -70,8 +70,8 @@ subtest 'there is exactly ONE implementation, in a module' => sub {
     unlike( $api, qr/\nsub action_nav_read\b/,
         'the control API does not define its own either - it imports' );
 
-    like( $mcp, qr/use Lazysite::Manager::Nav/, 'MCP imports the module' );
-    like( $api, qr/use Lazysite::Manager::Nav/, 'the control API imports it' );
+    like( $mcp, qr/(?:use Lazysite::Manager::Nav|'Lazysite::Manager::Nav'\s*=>)/, 'MCP imports the module' );
+    like( $api, qr/(?:use Lazysite::Manager::Nav|'Lazysite::Manager::Nav'\s*=>)/, 'the control API imports it' );
 };
 
 subtest 'both MCP tools accept a host' => sub {

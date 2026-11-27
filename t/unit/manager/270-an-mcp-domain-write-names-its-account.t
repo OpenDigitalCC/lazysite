@@ -72,6 +72,7 @@ spit( $wrapper, <<"PERL" );
 use strict;
 use warnings;
 END {
+    require Lazysite::Manager::Domains;    # n879: the door loads it when an action needs it; this END reads it whether or not one did
     no warnings qw(once redefine);
     my \%r = ( ran => 1 );
     \$r{common}  = \$Lazysite::Manager::Common::auth_user;

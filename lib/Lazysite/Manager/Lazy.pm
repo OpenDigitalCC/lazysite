@@ -16,12 +16,12 @@ package Lazysite::Manager::Lazy;
 # AUTOLOAD, so a fully-qualified call (Lazysite::Manager::Data::action_data_table(...))
 # loads it the same way. Call sites do not change.
 #
-# ONE THING NEEDS CARE, and it is what the load does around the require: the
-# script sets package variables of these modules before dispatch
-# ($Lazysite::Manager::Files::LOCK_DIR, ::DOCROOT, ::auth_user ...), and a module
-# that declares `our $DOCROOT = '';` would reset one set before it was loaded. The
-# values the script set are read off the package before the require and put back
-# after it, so a module sees the same context whether it loaded early or late.
+# ONE THING NEEDS CARE: the script sets package variables of these modules before dispatch
+# ($Lazysite::Manager::Files::LOCK_DIR, ::DOCROOT, ::auth_user ...), so a module that declares
+# `our $DOCROOT = '';` would reset one set before it was loaded - and a module can be loaded by
+# anything that `use`s or requires it, not only by a stub here. So every variable a script sets is
+# declared in its module as `our $x //= default;` (the default when nothing has set it), and
+# t/unit/manager/978 holds that for every variable the two scripts assign.
 #
 # `loaded()` and `declared()` are for the test that holds the table: every
 # declared function must be found in its module (t/unit/manager).
@@ -81,27 +81,14 @@ sub _install_autoload {
     };
 }
 
-# Require $mod once, keeping what the script set on its package - and on the package of every
-# other declared module this require pulls in: a module that `use`s another one loads it
-# straight away, not through here, and its own `our $DOCROOT = '';` would otherwise reset
-# what the script set on that one before it was loaded.
 sub load {
     my ($mod) = @_;
     return 1 if $LOADED{$mod};
     no strict 'refs';
-    my %not_yet = map { $_ => 1 } grep { !$INC{ _file($_) } } keys %DECLARED;
-    $not_yet{$mod} = 1;
-    my %keep = map { $_ => { _snapshot($_) } } keys %not_yet;
     delete ${"${mod}::"}{AUTOLOAD}; # the stub goes: the module's own subs answer from here
     $LOADED{$mod} = 1;
     my $file = _file($mod);
     require $file;
-    for my $m ( keys %not_yet ) {
-        next unless $INC{ _file($m) };
-        delete ${"${m}::"}{AUTOLOAD} if $m ne $mod;
-        $LOADED{$m} = 1;
-        _restore( $m, %{ $keep{$m} } );
-    }
     return 1;
 }
 
@@ -109,32 +96,6 @@ sub _file {
     my ($mod) = @_;
     ( my $file = "$mod.pm" ) =~ s{::}{/}g;
     return $file;
-}
-
-sub _snapshot {
-    my ($mod) = @_;
-    no strict 'refs';
-    my %keep;
-    for my $sym ( keys %{"${mod}::"} ) {
-        next if $sym eq 'AUTOLOAD' || $sym =~ /\A(?:BEGIN|ISA|EXPORT|EXPORT_OK|VERSION)\z/ || $sym =~ /::\z/;
-        my $glob = \*{"${mod}::$sym"};
-        $keep{$sym}{scalar} = ${ *$glob{SCALAR} }   if defined ${ *$glob{SCALAR} };
-        $keep{$sym}{array} = [ @{ *$glob{ARRAY} } ] if *$glob{ARRAY} && @{ *$glob{ARRAY} };
-        $keep{$sym}{hash}  = { %{ *$glob{HASH} } }  if *$glob{HASH}  && %{ *$glob{HASH} };
-        delete $keep{$sym} unless %{ $keep{$sym} || {} };
-    }
-    return %keep;
-}
-
-sub _restore {
-    my ( $mod, %keep ) = @_;
-    no strict 'refs';
-    for my $sym ( keys %keep ) {
-        my $k = $keep{$sym};
-        ${"${mod}::$sym"} = $k->{scalar}     if exists $k->{scalar};
-        @{"${mod}::$sym"} = @{ $k->{array} } if exists $k->{array};
-        %{"${mod}::$sym"} = %{ $k->{hash} }  if exists $k->{hash};
-    }
 }
 
 sub declared { return map { $_ => [ @{ $DECLARED{$_} } ] } keys %DECLARED }
