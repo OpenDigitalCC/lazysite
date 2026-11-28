@@ -19,11 +19,13 @@ BEGIN {
     # rule puts the lib on @INC for good, and this script carries no global @INC
     # bootstrap (see _lazy_lib). SM1508: it stops, so a tree with its own lib makes
     # one stat, not four, and the failed stats no longer depend on how deep the
-    # tree sits in a directory that has a lib of its own.
+    # tree sits in a directory that has a lib of its own. The loop variable is
+    # $try, not $cand: t/unit/lib/97 lifts the SM1078 rule by its `for my $cand`
+    # line, and this search must not be mistaken for it.
     my $lib;
-    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib", ( length $doc ? "$doc/../lib" : () ) ) {
-        next unless -f "$cand/Lazysite/Timing.pm";
-        $lib = $cand;
+    for my $try ( "$bin/lib", "$bin/../lib", "$bin/../../lib", ( length $doc ? "$doc/../lib" : () ) ) {
+        next unless -f "$try/Lazysite/Timing.pm";
+        $lib = $try;
         last;
     }
     if ( defined $lib ) {

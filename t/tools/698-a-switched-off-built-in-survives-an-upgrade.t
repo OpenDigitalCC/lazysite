@@ -49,9 +49,12 @@ print {$fh} "bad_url_builtin_off: console/\nbad_url_extra: /console/login\nbad_u
 close $fh;
 
 sub conf_lines { open my $in, '<', $conf or die $!; my @l = <$in>; close $in; return \@l }
+# Each probe from its own address: with bad_url_threshold 1 an address that blocked once
+# stays blocked, so a reused one would answer 'blocked' for a path that blocks nobody.
+my $next_ip = 0;
 sub blocked_by {
     my ($path) = @_;
-    my $ip = '203.0.113.' . ( 1 + int rand 200 );
+    my $ip = '203.0.113.' . ( 1 + $next_ip++ );
     return Lazysite::BadUrl::guard( docroot => $docroot, ip => $ip, path => $path, conf_lines => conf_lines() ) ? 1 : 0;
 }
 
