@@ -25,7 +25,7 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.6
+reviewed_at_version: 0.17.7
 content_sha:         c8547d3d824105d1
 reviewed_on:         2026-11-28
 next_review:         at the next release, whichever channel
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.7: what a person must confirm
+
+Patch-walked on 2026-11-28 by tools/release-material.pl for 0.17.7, an **edge patch** of 0.17.6, against the
+diff alone (`git diff v0.17.6 HEAD`, 58 files). Runtime files it changes: `installers/hestia/INSTALL-RUNBOOK.md`, `installers/hestia/lazysite-hestia-deploy.sh`, `installers/hestia/lazysite-hestia-update-all.sh`, `installers/hestia/lazysite-hestia-vhost.sh`, `lazysite-mcp.pl`, `lazysite-processor.pl`, `lazysite-processor/components.pm`, `lazysite-processor/ct-cache.pm`, `lazysite-processor/forms.pm`, `lazysite-processor/front-door.pm`, `lazysite-processor/include.pm`, `lazysite-processor/layout.pm`, `lazysite-processor/oembed.pm`, `lazysite-processor/output.pm`, `lazysite-processor/pipeline.pm`, `lazysite-processor/registries.pm`, `lazysite-processor/render.pm`, `lazysite-processor/request.pm`, `lazysite-processor/sources.pm`, `lib/Lazysite/Fetch.pm`, `lib/Lazysite/Manager/Backups.pm`, `lib/Lazysite/Manager/Extensions.pm`, `lib/Lazysite/Util.pm`, `starter/lazysite/templates/docs/forms.md`, `tools/lazysite-check.pl`.
+Register entries it carries: 2026-11-28 - SM1511 (PENDING): a log line names the page from REQUEST_URI when the web server sets no REDIRECT_URL; 2026-11-28 - SM1510 (PENDING): a pooled site's vhost rebuild renders the nginx files too, and the stale check has one definition; 2026-11-28 - SM1509 (PENDING): a form delete removes the form's rules file and an empty submissions file, and names what it keeps; 2026-11-28 - SM1508 (PENDING): the processor's Timing lookup stops at the first lib that has the module; 2026-11-28 - SM1517 (PENDING): a full backup that finished before its request looked is started, not refused. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.6.
 
 # Walked for 0.17.6: what a person must confirm
 

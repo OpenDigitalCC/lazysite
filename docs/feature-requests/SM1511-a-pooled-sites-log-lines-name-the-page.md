@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent, walking the 0.17.6 test plan on edge.explore (F3)"
 area: logging
-status-note: "SHIPPED (PENDING): built on n887. R1 one helper, 84 log calls moved to it; R2 t/integration/820 and t/lint/672."
+status-note: "SHIPPED (0.17.7): built on n887. R1 one helper, 84 log calls moved to it; R2 t/integration/820 and t/lint/672."
 ---
 
 # What was seen

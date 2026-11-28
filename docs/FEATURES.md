@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.6"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.7"
 brand: plain
 ---
 
@@ -2140,6 +2140,17 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.7** (2026-11-28, edge) - **A pooled site's rebuild renders every vhost
+  file, its log lines name the page, a form delete takes its files with it, and
+  a quick backup is no longer refused.** A pooled Hestia site's vhost rebuild
+  renders the nginx files as well as Apache's, and the deploy and the updater
+  share one definition of a stale vhost (SM1510). Engine log lines on a pooled
+  site name the page instead of "-" (SM1511). Deleting a form removes its rules
+  file and an empty submissions file and names what it keeps; lazysite check
+  names orphans (SM1509). A full backup that finished before its request looked
+  is reported started, not refused and deleted (SM1517). The counters baseline
+  is measured in a clean clone, and the processor's Timing lookup stops at its
+  first match (SM1508).
 - **0.17.6** (2026-11-28, edge) - **The pool template routes pages to the pool,
   the deploy proves it through Apache, and the doors say no-store.** The
   lazysite-fcgi vhost sends every page that maps to no file to the pool with a

@@ -4,11 +4,11 @@ title: "SM1510: a pooled site's vhost rebuild renders the nginx files too"
 subtitle: "The deploy's rebuild of an already-pooled site leaves the nginx proxy files on the old template, and a revision-only template bump calls every site stale."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-28
 raised-by: "the lazysite developer agent, from the 0.17.6 rollout report on edge.explore"
 area: hestia
-status-note: "BUILT (PENDING, n888, 0.17.7): R1 v-rebuild-web-domain when the vhost is stale, also after the first switch; R3 one definition in lazysite-hestia-vhost.sh; R2 t/lint/135 per template, both directions, from 0.17.6; revisions not restored. t/tools/790, 793."
+status-note: "SHIPPED (0.17.7): BUILT (PENDING, n888, 0.17.7): R1 v-rebuild-web-domain when the vhost is stale, also after the first switch; R3 one definition in lazysite-hestia-vhost.sh; R2 t/lint/135 per template, both directions, from 0.17.6; revisions not restored. t/tools/790, 793."
 ---
 
 # What was seen

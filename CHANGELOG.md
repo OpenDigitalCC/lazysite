@@ -53,7 +53,9 @@ Archive
 
 ## Unreleased
 
-- SM1517 (PENDING) **a full backup that finished before its request looked is started, not refused**
+## 0.17.7 - EDGE: a pooled site's rebuild renders every vhost file, its log lines name the page, a form delete takes its files with it, and a quick backup is no longer refused (2026-11-28)
+
+- SM1517 (c9c2a2bb) **a full backup that finished before its request looked is started, not refused**
   (found by two gate failures in 0.17.6). `action_backup_start` checked for the worker's pid marker
   after the detach; a worker done first had removed it, so the request refused and deleted the finished
   archive (t/integration/114 tests 4 and 75 under load). The check accepts the finished archive too
@@ -61,12 +63,12 @@ Archive
   killed before its signal handlers existed to an END line it cannot write; it now holds the real
   invariant (an engine that made a temp ended by its guard; none leaves one), waits on the engines
   ending rather than a fixed 1.5 s, and has a held-start case (`t/lib/DavTrace.pm`).
-- SM1511 (PENDING) **logging: a pooled site's log lines name the page**. Apache's pool rewrite
+- SM1511 (9d7e3644) **logging: a pooled site's log lines name the page**. Apache's pool rewrite
   (`RewriteRule ^ /lazysite-pool [PT,L]`) sets no `REDIRECT_URL`, and 84 engine log calls read that
   alone, so each named its page `-`. One helper (`_request_page` in the processor, `request_page` in
   `Lazysite::Util` for `Lazysite::Fetch`) now picks the page as the routing does, `REDIRECT_URL` else
   `REQUEST_URI`, less the query string, which never reaches the log. t/integration/820 and t/lint/672.
-- SM1510 (PENDING) **hestia: a pooled site's vhost rebuild renders the nginx files too, and the stale
+- SM1510 (04718d0a) **hestia: a pooled site's vhost rebuild renders the nginx files too, and the stale
   check is one definition**. The deploy rebuilt an already-pooled site with
   `v-change-web-domain-tpl ... lazysite-fcgi yes`, which renders the Apache files only, so the updater
   still said "rebuild" for it (edge, 0.17.6; and 32 other sites, because 0.17.6 moved every template's
@@ -80,13 +82,13 @@ Archive
   against the last release tag, per template. The revisions 0.17.6 moved are left where they are (a
   revision that moves back would make every vhost rendered since look newer than its template); the
   lint starts from 0.17.6.
-- SM1509 (PENDING) **deleting a form removes its rules file**. The manager, the control API's
+- SM1509 (8e95bdce) **deleting a form removes its rules file**. The manager, the control API's
   `form-delete` and MCP's `delete_form` (one routine) now remove `lazysite/forms/NAME.rules` with the
   registration, and `lazysite/forms/submissions/NAME.jsonl` when it is 0 bytes. A non-empty one is kept.
   The answer lists `removed_files` and `kept`, each kept file with its reason (a rules file that could not
   be unlinked, a template, verify holds). `lazysite check` names a `.rules` file or an empty submissions
   file no registered form owns, with the `rm` command. R1, R2 and R3 built.
-- SM1508 (PENDING) **tools: the counters baseline is taken where the gate measures** (R1, R2 and R3).
+- SM1508 (d626c858) **tools: the counters baseline is taken where the gate measures** (R1, R2 and R3).
   `tools/bench-surfaces.sh --counters --baseline` measures a clone of the tree's commit in a fresh
   directory outside any checkout (`/var/tmp`, or `BENCH_COUNTERS_CLONE_DIR`), as the gate stages it,
   and `--check` does the same when its place is not clean; a place that would count differently (a

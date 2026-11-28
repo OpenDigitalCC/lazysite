@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the lazysite developer agent (n892), from the first 0.17.6 gate run (t/integration/114 tests 4 and 75)"
 area: backups
-status-note: "SHIPPED (PENDING) on claude/n892-gate-load-failures: the start check accepts a finished archive; t/unit/manager/982 makes the order deterministic; t/integration/262 asserts the real invariant and waits on the engines' exit."
+status-note: "SHIPPED (0.17.7) on claude/n892-gate-load-failures: the start check accepts a finished archive; t/unit/manager/982 makes the order deterministic; t/integration/262 asserts the real invariant and waits on the engines' exit."
 ---
 
 # What was seen

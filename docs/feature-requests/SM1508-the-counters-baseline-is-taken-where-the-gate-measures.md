@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the developer agent, after the first 0.17.4 gate failed its counters check; filed at the release manager's request"
 area: tools
-status-note: "SHIPPED (PENDING) on claude/n890-counters-baseline: R1 (clone outside any checkout), R2 (refusal naming the path), R3 (Timing lookup stops at first match); baseline re-taken by the R1 path. t/tools/795."
+status-note: "SHIPPED (0.17.7) on claude/n890-counters-baseline: R1 (clone outside any checkout), R2 (refusal naming the path), R3 (Timing lookup stops at first match); baseline re-taken by the R1 path. t/tools/795."
 ---
 
 # What happened
