@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.4"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.5"
 brand: plain
 ---
 
@@ -2140,6 +2140,12 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.5** (2026-11-28, edge) - **The Hestia deploy's pool probe asks a real
+  request, so a site goes on the pool.** The tarball Hestia deploy's pool check
+  sends a real HEAD / request through the pool instead of a FastCGI management
+  record the pool never answers, so a site on lazysite-app is switched to the
+  pool as 0.17.4 intended (SM1499 follow-up). An edge fix can be gated on its
+  diff, as a stable patch is (ruling 297).
 - **0.17.4** (2026-11-28, edge) - **The pool by default on Hestia, a page that
   answers 304 and is sent compressed, and a lighter manager API.** A tarball
   Hestia deploy puts every site on the lazysite-app template on the FastCGI

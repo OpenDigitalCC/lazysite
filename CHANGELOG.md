@@ -53,12 +53,14 @@ Archive
 
 ## Unreleased
 
-- SM1454 (edge patch) (PENDING) **release: an edge fix is gated on its diff**. `tools/gate-main.sh
+## 0.17.5 - EDGE: the Hestia deploy's pool probe asks a real request, so a site goes on the pool (2026-11-28)
+
+- SM1454 (edge patch) (fdde6ec3) **release: an edge fix is gated on its diff**. `tools/gate-main.sh
   --patch` and `tools/release.sh gate --patch` take an edge gate as they take a stable one (ruling
   297): every lint, bench --check and the tests the precheck selects for the diff from the line's
   last release, and build takes the edge patch receipt whose base is still that release. Beta and
   certified keep the whole suite. t/tools/681.
-- SM1499 (follow-up) (PENDING) **hestia: the deploy's pool probe asks a real request**. The probe
+- SM1499 (follow-up) (26646cbd) **hestia: the deploy's pool probe asks a real request**. The probe
   sent one FastCGI GET_VALUES record, which the pool's perl FCGI workers never answer, so on the first
   real host every site was left on lazysite-app with `WARN: pool: ... did not answer`. It now sends
   `HEAD /` with a front end's params and the User-Agent `lazysite-agent/deploy-probe` (bot traffic in
