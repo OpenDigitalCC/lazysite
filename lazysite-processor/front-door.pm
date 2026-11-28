@@ -450,7 +450,7 @@ sub _front_relay {
     my $rc = $?;
 
     if ($timedout) {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'relay timed out',
+        log_event( 'ERROR', _request_page(), 'relay timed out',
             surface => $decision->{target} // $decision->{surface},
             seconds => $RELAY_TIMEOUT );
         # Headers are already gone if anything was sent; truncating is all that
@@ -462,7 +462,7 @@ sub _front_relay {
     }
 
     unless ($sent) {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'relay produced nothing',
+        log_event( 'ERROR', _request_page(), 'relay produced nothing',
             surface => $decision->{target} // $decision->{surface}, rc => $rc );
         return _front_fail( '500 Internal Server Error',
             'lazysite: surface produced no response' );
@@ -498,12 +498,12 @@ sub _front_warm {
     return undef unless $r->{connected};
     my $out = $r->{out} // '';
     if ( $r->{timed_out} ) {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'warm-fork relay timed out',
+        log_event( 'ERROR', _request_page(), 'warm-fork relay timed out',
             surface => $target, seconds => $RELAY_TIMEOUT );
         return _front_fail( '504 Gateway Timeout', 'lazysite: surface timed out' ) unless length $out;
     }
     unless ( length $out ) {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'warm-fork relay produced nothing',
+        log_event( 'ERROR', _request_page(), 'warm-fork relay produced nothing',
             surface => $target, why => $r->{why} // '' );
         return _front_fail( '500 Internal Server Error', 'lazysite: surface produced no response' );
     }

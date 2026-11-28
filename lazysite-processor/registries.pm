@@ -162,7 +162,7 @@ sub _scan_parse_modifiers {
         my $v  = $1;
         my $ok = $k eq 'limit' ? qr/\A[1-9]\d{0,6}\z/ : qr/\A\d{1,7}\z/;
         if ( $v =~ $ok ) { $page{$k} = 0 + $v; next }
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             "scan: $k= is not a whole number - ignored", value => $v );
     }
 
@@ -550,7 +550,7 @@ sub _scan_limit {
     my $v = peek_conf_key('scan_limit');
     return 200 unless defined $v && length $v;
     return 0 + $v if $v =~ /\A[1-9]\d{0,6}\z/;
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+    log_event( 'WARN', _request_page(),
         'scan_limit is not a positive whole number - using 200', value => $v );
     return 200;
 }
@@ -956,7 +956,7 @@ sub resolve_scan {
             next if _scan_hidden($real);
             $total++;
         }
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             "scan: is capped - reading the first $limit of $total pages in file order; "
                 . 'raise scan_limit in lazysite.conf, or render <var>_total so the page can say so',
             pattern => $pattern );

@@ -204,7 +204,7 @@ sub resolve_json {
     my ($src) = @_;
     my $real = _resolve_content_path($src);
     if ( !defined $real ) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-",
+        log_event( "WARN", _request_page(),
             "tt json source not found or outside docroot", src => $src );
         return '';
     }
@@ -226,7 +226,7 @@ sub resolve_json {
     return '' unless defined $raw;
     my $data = eval { decode_json($raw) };
     if ( $@ || !defined $data ) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-",
+        log_event( "WARN", _request_page(),
             "tt json source parse failed", src => $src, error => "$@" );
         return '';
     }
@@ -338,7 +338,7 @@ sub write_deps {
     my @stamps = grep { !$seen{"=$_"}++ } @TT_DEP_STAMPS;
 
     open my $fh, '>:utf8', "$path.tmp.$$" or do {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'cannot write dependency record', path => $path, error => $! );
         return;
     };
@@ -497,7 +497,7 @@ sub resolve_db {
     # all. A refusal that names the switched-off unit is the whole difference
     # between a defect and a message.
     if ( !_unit_enabled('extensions/data.pl') ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable needs the data extension, which is switched off',
             key => $key );
         return _db_empty($spec);
@@ -520,7 +520,7 @@ sub resolve_db {
         1;
     };
     unless ($ok) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable needs the data modules', key => $key );
         return _db_empty($spec);
     }
@@ -589,7 +589,7 @@ sub resolve_db {
     # This is what replaced refusing an unindexed filter or order: the refusal
     # was based on a guess about cost, and this is based on the cost.
     if ( $r->{slow} ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable was slow', key => $key, why => $r->{slow} );
     }
 
@@ -601,7 +601,7 @@ sub resolve_db {
     # the hardest failure to notice on a live site, so the reason goes in the
     # log where somebody can find it.
     if ( $r->{ok} && $r->{pending_schema} ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable has no stored table yet - run the migration',
             key => $key, table => $table );
     }
@@ -616,7 +616,7 @@ sub resolve_db {
     # not see - is REFUSED rather than rendered, because the rows it read
     # would be cached for everyone.
     if ( $r->{mine} && !$RENDER_QUERY{_protected} ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: (mine) binding refused - it is not in a page\'s own '
                 . 'tt_page_var, so the render could be cached and served to '
                 . 'another viewer',
@@ -627,7 +627,7 @@ sub resolve_db {
     # An anonymous viewer owns no rows. Ordinary, not a fault - a page showing
     # "your applications" to somebody who has not signed in - so INFO.
     if ( $r->{mine_anonymous} ) {
-        log_event( 'INFO', $ENV{REDIRECT_URL} // '-',
+        log_event( 'INFO', _request_page(),
             'db: (mine) binding has no signed-in viewer - rendering no rows',
             key => $key, table => $table );
     }
@@ -637,7 +637,7 @@ sub resolve_db {
         # with the table and the reason. The page renders the binding empty -
         # the same shape every broken binding renders - and the line below
         # names why, so it is never silently empty and never every row.
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: (mine) binding refused - the table has no created_by, set '
                 . 'timestamps: true on it',
             key => $key, table => $table, why => ( $r->{error} // '' ) )
@@ -647,7 +647,7 @@ sub resolve_db {
         # on purpose - see Access.pm - so the log is the only place the
         # difference can be said, and an author who has just added `db:` and
         # seen nothing needs it said.
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable read nothing - if the table exists, it may not '
                 . 'be published (set public: true) or this visitor may not be '
                 . 'allowed to read it',
@@ -657,7 +657,7 @@ sub resolve_db {
         # SAID, NOT SWALLOWED. An empty list with no explanation is what SM460
         # was: a page that rendered fine and listed nothing, so the author
         # blamed their pattern.
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable could not be read',
             key => $key, table => $table, why => ( $r->{error} // '' ) );
         return _db_empty($spec);
@@ -672,7 +672,7 @@ sub resolve_db {
     # the binding - a clamped limit used to be a refusal that rendered ZERO
     # rows and said nothing anywhere.
     for my $w ( @{ $r->{warnings} || [] } ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable warning', key => $key, table => $table,
             why => $w );
     }
@@ -683,7 +683,7 @@ sub resolve_db {
     # `<var>_total` carries the true count (see resolve_tt_vars).
     my $rows = $r->{rows} || [];
     if ( defined $r->{total} && $r->{total} > @{$rows} ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'db: page variable is capped - rendering '
                 . scalar( @{$rows} )
                 . " of $r->{total} rows; add limit/offset paging, or render "
@@ -734,7 +734,7 @@ sub _escape_db_rows {
             # escaped upstream - which is exactly why this reports and does not
             # change what it does.
             if ( $v =~ /&(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/ ) {
-                log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+                log_event( 'WARN', _request_page(),
                     'db: value already looks HTML-escaped and is being escaped '
                         . 'again - if this column renders as &amp;#39; or '
                         . '&amp;lt;, remove the | html filter from the template: '
@@ -817,7 +817,7 @@ sub _per_viewer_prefixes {
 
 sub resolve_source {
     my ( $spec, $key, $src ) = @_;
-    my $page   = $ENV{REDIRECT_URL} // '-';
+    my $page   = _request_page();
     my $prefix = $src->{prefix};
     if ( $src->{per_viewer} && !$RENDER_QUERY{_protected} ) {
         log_event( 'WARN', $page,
@@ -884,7 +884,7 @@ sub resolve_schedule {
     my ( $table, $key ) = @_;
     return {} unless defined $table && $table =~ /\A[a-z][a-z0-9_]*\z/;
     if ( !_unit_enabled('extensions/data.pl') ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'schedule: page variable needs the data extension, which is switched off', key => $key );
         return {};
     }
@@ -894,12 +894,12 @@ sub resolve_schedule {
         1;
     };
     unless ($ok) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'schedule: page variable needs the data modules', key => $key );
+        log_event( 'WARN', _request_page(), 'schedule: page variable needs the data modules', key => $key );
         return {};
     }
     my $d = Lazysite::Data::Tables::load_table( $DOCROOT, $table );
     unless ( $d->{ok} && $d->{schedule} ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'schedule: page variable names a table that is not a schedule (schedule: true)',
             key => $key, table => $table );
         return {};
@@ -908,18 +908,18 @@ sub resolve_schedule {
     my $r = Lazysite::Data::Tables::resolve_binding( $DOCROOT, "$table(limit=500)",
         do { my $i = _request_identity(); +{ user => $i->{user}, groups => $i->{groups} } } );
     unless ( $r->{ok} ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'schedule: page variable read nothing - if the table exists, it may not be published '
                 . '(set public: true) or this visitor may not be allowed to read it',
             key => $key, table => $table );
         return {};
     }
     my ( $tz, $tz_why ) = Lazysite::Data::Schedule::site_zone($DOCROOT);
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-', $tz_why, key => $key ) if length $tz_why;
+    log_event( 'WARN', _request_page(), $tz_why, key => $key ) if length $tz_why;
     my $s = Lazysite::Data::Schedule::state_at( $r->{rows}, $tz );
     _tt_dep_expires( $s->{expires} );
     _tt_dep_expires( $r->{expires} );
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+    log_event( 'WARN', _request_page(),
         "schedule: $s->{unreadable_rows} row(s) of the schedule could not be read and were left out",
         key => $key, table => $table )
         if $s->{unreadable_rows};
@@ -998,7 +998,7 @@ sub resolve_tt_vars {
                 $vars{$key} = $fetched;
             }
             else {
-                log_event( "WARN", $ENV{REDIRECT_URL} // "-", "tt var fetch failed", key => $key, val => $val );
+                log_event( "WARN", _request_page(), "tt var fetch failed", key => $key, val => $val );
                 $vars{$key} = '';
             }
         }

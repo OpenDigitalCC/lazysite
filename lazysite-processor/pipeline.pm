@@ -1048,7 +1048,7 @@ sub process_md {
         write_html( $html_path, $page );
         _timing_to('render');
         eval { update_registries() };
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'registry update failed', error => $@ ) if $@;
+        log_event( 'WARN', _request_page(), 'registry update failed', error => $@ ) if $@;
     }
 
     return $page;
@@ -1072,7 +1072,7 @@ sub _strip_leaked_refs {
     my $n = 0;
     $page =~ s{((?:[A-Za-z_][\w:]*=)?(?:ARRAY|HASH|CODE|SCALAR|GLOB|REF|Regexp)\(0x[0-9a-f]+\))}
               { ( defined $source && index( $source, $1 ) >= 0 ) ? $1 : do { $n++; '' } }gex;
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+    log_event( 'WARN', _request_page(),
         'a Perl reference reached the page and was removed - a template interpolates a list or hash whole',
         count => $n, source => $where )
         if $n;
@@ -1112,7 +1112,7 @@ sub process_url {
         # to publish the content, never the address. The address goes to the log,
         # where an operator can reach it, and the status says the page is not
         # available rather than claiming success to every cache and monitor.
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'remote content unavailable',
+        log_event( 'WARN', _request_page(), 'remote content unavailable',
             url => $url );
         return (
             render_template(
@@ -1161,7 +1161,7 @@ sub process_url {
     write_html( $html_path, $page );
     _timing_to('render');
     eval { update_registries() };
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'registry update failed', error => $@ ) if $@;
+    log_event( 'WARN', _request_page(), 'registry update failed', error => $@ ) if $@;
 
     return $page;
 }

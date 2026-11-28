@@ -91,7 +91,7 @@ sub convert_fenced_components {
                 # GS11 (SM492): unbalanced - the fence stays in the page as text,
                 # which is the visible symptom; the CAUSE is named here so the
                 # build log says which component, on which body line.
-                log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+                log_event( 'WARN', _request_page(),
                     'component fence never closed', component => $name,
                     body_line => $i + 1, page => $md_path // '-' );
                 push @out, $l;
@@ -178,7 +178,7 @@ sub _render_component {
             # only by a component that says it, as the page's own are (SM1328).
             %{ _extension_template_vars() } }, \$rendered )
         or do {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'component render failed',
+        log_event( 'WARN', _request_page(), 'component render failed',
             component => $name, error => $tt->error() );
         return "<!-- component '$name' failed to render -->";
         };

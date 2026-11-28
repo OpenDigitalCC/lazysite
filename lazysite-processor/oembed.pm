@@ -71,14 +71,14 @@ sub fetch_oembed {
 
     my $endpoint = find_oembed_endpoint($url);
     unless ($endpoint) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "oembed no endpoint", url => $url );
+        log_event( "WARN", _request_page(), "oembed no endpoint", url => $url );
         return;
     }
 
     my $oembed_url = $endpoint . '?url=' . uri_encode($url) . '&format=json';
     my $raw        = fetch_url($oembed_url);
     unless ($raw) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "oembed fetch failed", url => $oembed_url );
+        log_event( "WARN", _request_page(), "oembed fetch failed", url => $oembed_url );
         return;
     }
 
@@ -89,7 +89,7 @@ sub fetch_oembed {
     # hosts if this is a concern in your deployment.
     my $data = eval { decode_json($raw) };
     if ( $@ || !defined $data || !defined $data->{html} ) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "oembed parse failed", url => $oembed_url, error => $@ );
+        log_event( "WARN", _request_page(), "oembed parse failed", url => $oembed_url, error => $@ );
         return;
     }
 

@@ -15,7 +15,7 @@ use POSIX           ();
 use Socket          qw(inet_pton inet_ntop AF_INET AF_INET6);
 use Exporter 'import';
 
-our @EXPORT_OK = qw(store_lock log_event const_eq unlink_host_copies unlink_host_page clear_host_cache forward_line service_enabled account_page_enabled secure_write_perms write_private_atomic drop_to_tree_owner target_identity cannot_read store_fault path_owner_name web_door unreadable_note unreadable_clause backup_retention interpolate_env env_allowlist request_host request_address trusted_proxy_spec parse_trusted_proxies front_end_is_every_visitor proxy_identity unsafe_link_scheme nav_unsafe_entries conf_text_value sanitise_next);
+our @EXPORT_OK = qw(store_lock log_event const_eq unlink_host_copies unlink_host_page clear_host_cache forward_line service_enabled account_page_enabled secure_write_perms write_private_atomic drop_to_tree_owner target_identity cannot_read store_fault path_owner_name web_door unreadable_note unreadable_clause backup_retention interpolate_env env_allowlist request_host request_page request_address trusted_proxy_spec parse_trusted_proxies front_end_is_every_visitor proxy_identity unsafe_link_scheme nav_unsafe_entries conf_text_value sanitise_next);
 
 our $COMPONENT = 'lazysite';
 
@@ -607,6 +607,22 @@ sub request_host {
         unless $host =~ /\A [a-z0-9] (?: [a-z0-9-]* [a-z0-9] )?
                          (?: \. [a-z0-9] (?: [a-z0-9-]* [a-z0-9] )? )* \z/x;
     return $host;
+}
+
+# SM1511: THE PAGE A LOG LINE NAMES. The page the request was for, picked as the
+# routing picks it: REDIRECT_URL when the web server set one, else REQUEST_URI
+# (Apache's pool rewrite sets no REDIRECT_URL), less the query string - which can
+# carry a token or an address and never reaches a log. `-` when no page is named.
+# The processor carries its own copy (ADR 0001); t/lint/672 pins the two.
+sub request_page {
+    my $page = $ENV{REDIRECT_URL};
+    unless ( defined $page ) {
+        $page = $ENV{REQUEST_URI};
+        return '-' unless defined $page;
+        $page =~ s/\?.*\z//s;
+    }
+    $page =~ tr/\x00-\x1f\x7f//d;
+    return length $page ? $page : '-';
 }
 
 # SM929, RULED 2026-10-01: ONE DEFINITION OF THE REQUEST ADDRESS, AND ITS TRUST

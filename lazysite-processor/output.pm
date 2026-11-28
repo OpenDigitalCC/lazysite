@@ -263,7 +263,7 @@ sub write_enc_sidecar {
     umask $old;
     if ( !$ok || !rename( $tmp, $path ) ) {
         unlink $tmp;
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot write the page cache sidecar', path => $path, error => "$!" );
+        log_event( 'WARN', _request_page(), 'cannot write the page cache sidecar', path => $path, error => "$!" );
         return 0;
     }
     return 1;
@@ -609,7 +609,7 @@ sub _csp_allow {
         my %seen;
         for my $o ( grep { length } split /[\s,]+/, $raw ) {
             if ( _csp_origin_ok($o) ) { push @{ $allow{$d} }, lc $o unless $seen{ lc $o }++; next }
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', _request_page(),
                 "csp_${d}_src entry is not an https origin - left out of the policy", entry => $o );
         }
     }
@@ -951,7 +951,7 @@ sub _rewrite_if_changed {
     umask $old_umask;
     unless ( close($fh) && $wrote ) {
         unlink $tmp;
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'error page write failed; keeping the previous cache',
             path => $path );
         return;

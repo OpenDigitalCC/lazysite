@@ -7658,3 +7658,22 @@ verdict
   nothing that an earlier rule claims or a `Require all denied` refuses; the new requests it sends to the pool are
   the anonymous, file-less ones the template was always meant to; the deploy's request is a visitor's, read for
   its status; no ADR 0007 trigger.
+
+### 2026-11-28 - SM1511 (PENDING): a log line names the page from REQUEST_URI when the web server sets no REDIRECT_URL
+
+Assessment drafted by the developer agent (n887); awaiting the release manager's confirmation. The engine's log lines now carry a visitor-supplied value in a field that used to read `-` on a pooled site, so what reaches the log, and what is kept out of it, is assessed.
+
+what changed
+: One helper picks the page a log line names the way the routing picks the URL: `REDIRECT_URL`, else `REQUEST_URI`, less the query string, else `-` (`_request_page` in `lazysite-processor/request.pm`, `request_page` in `Lazysite::Util` for `Lazysite::Fetch`; t/lint/672 holds the two the same). The 84 log calls that passed `$ENV{REDIRECT_URL} // '-'` as their page now call it.
+
+threat delta
+: On a pooled Apache site (0.17.6's `RewriteRule ^ /lazysite-pool [PT,L]`) the page field of every engine line was `-` and is now the requested path, taken from `REQUEST_URI`, which a visitor chooses. Three things are kept out of the log. The query string, which can carry a token or an address, is cut off before the value is used. Control characters (`\x00-\x1f`, `\x7f`) are removed, so a request cannot forge or split a log line. The path stays percent-encoded as sent, so nothing is decoded into a line. The path itself was already written to the log by the access and bad-URL records and by the other log calls that name `$uri`. No decision reads the value; it is only logged.
+
+controls
+: t/integration/820 delivers a request as the pool rewrite does (`REQUEST_URI` with a query string holding a token and an address, no `REDIRECT_URL`) and holds the WARN line to the page without either; it fails with a log call put back to `$ENV{REDIRECT_URL} // '-'`. t/lint/672 refuses a log call that passes `REDIRECT_URL` alone as its page and pins the two copies of the helper to one definition.
+
+residual risk
+: A long or odd path is logged as the visitor sent it, as the other lines that name `$uri` already do. Apache's `proxy_fcgi:error AH01071` prefix is Apache's tag for anything a FastCGI application writes to stderr and stays.
+
+verdict
+: accepted, awaiting the release manager's confirmation. No ADR 0007 trigger fires: nothing is added to what a visitor can read, grant, reach or change; only the engine's own log line names a page it used to name `-`, with the query string and control characters removed.

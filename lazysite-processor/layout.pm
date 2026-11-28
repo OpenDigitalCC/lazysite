@@ -68,7 +68,7 @@ sub get_layout_path {
         if ( $name =~ m{^https?://} ) {
             my ( $cached, $theme_key ) = fetch_remote_layout($name);
             return ( $cached, $theme_key ) if $cached;
-            log_event( "WARN", $ENV{REDIRECT_URL} // "-",
+            log_event( "WARN", _request_page(),
                 "remote layout fetch failed", name => $name );
             return ( undef, undef );
         }
@@ -81,7 +81,7 @@ sub get_layout_path {
             my $layout_path = "$LAYOUT_DIR/$name/layout.tt";
             return ( $layout_path, $name ) if -f $layout_path;
 
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', _request_page(),
                 'layout not found, using fallback', layout => $name );
         }
     }
@@ -107,7 +107,7 @@ sub resolve_theme {
     return {} unless -f $theme_json;
 
     open my $fh, '<:utf8', $theme_json or do {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'cannot open theme.json', path => $theme_json );
         return {};
     };
@@ -115,7 +115,7 @@ sub resolve_theme {
     close $fh;
     my $data = eval { decode_json($raw) };
     unless ( ref $data eq 'HASH' ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'invalid theme.json', path => $theme_json );
         return {};
     }
@@ -123,7 +123,7 @@ sub resolve_theme {
     # Strict: theme must declare compatibility with the active layout.
     my $layouts = $data->{layouts};
     unless ( ref $layouts eq 'ARRAY' && grep { $_ eq $layout_name } @$layouts ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'theme not declared for layout; rendering without theme styling',
             theme => $theme_name, layout => $layout_name );
         return {};
@@ -246,7 +246,7 @@ sub fetch_remote_layout {
     # Write to cache
     make_path($LAYOUT_CACHE_DIR) unless -d $LAYOUT_CACHE_DIR;
     open( my $fh, '>:utf8', $cache_path ) or do {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "cannot write layout cache", path => $cache_path, error => $! );
+        log_event( "WARN", _request_page(), "cannot write layout cache", path => $cache_path, error => $! );
         return ( undef, undef );
     };
     print $fh $content;
@@ -502,13 +502,13 @@ sub _render_fallback_layout {
         FILTERS   => { url_safe => \&_url_safe_filter },    # SM970
         )
         or do {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'cannot create fallback TT instance' );
+        log_event( 'ERROR', _request_page(), 'cannot create fallback TT instance' );
         return 0;
         };
 
     $tt_fallback->process( \$FALLBACK_LAYOUT, $vars, $out_ref )
         or do {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'fallback layout error', error => $tt_fallback->error() );
+        log_event( 'ERROR', _request_page(), 'fallback layout error', error => $tt_fallback->error() );
         return 0;
         };
 
@@ -545,7 +545,7 @@ sub render_template {
 
     if ( !defined $layout ) {
         # No layout found - use built-in fallback directly
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "layout not found, using fallback" );
+        log_event( "WARN", _request_page(), "layout not found, using fallback" );
         _render_fallback_layout( $vars, \$output )
             or return $processed_body;
 
@@ -609,7 +609,7 @@ sub render_template {
 
     $layout_ok
         or do {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'layout error, using fallback', layout => $layout, error => $layout_err );
+        log_event( 'ERROR', _request_page(), 'layout error, using fallback', layout => $layout, error => $layout_err );
         $output = '';
 
         # Try built-in fallback layout
@@ -1069,7 +1069,7 @@ sub _inject_structured_data {
             push @graph, @{ $r->{graph} };
         }
         else {
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', _request_page(),
                 'structured data could not be built for this page', error => ( $@ || 'unknown' ) );
         }
     }
@@ -1097,7 +1097,7 @@ sub _organisation_entry {
         Lazysite::Data::StructuredData::organisation( $DOCROOT, \%site );
     };
     unless ($org) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'the organisation entry could not be built',
+        log_event( 'WARN', _request_page(), 'the organisation entry could not be built',
             error => $@ )
             if $@;
         return undef;

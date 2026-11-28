@@ -88,7 +88,7 @@ sub _resolve_include {
         # Remote URL
         $content = fetch_url($source);
         unless ( defined $content ) {
-            log_event( "WARN", $ENV{REDIRECT_URL} // "-", "include fetch failed", source => $source );
+            log_event( "WARN", _request_page(), "include fetch failed", source => $source );
             return qq(<span class="include-error" data-src="$source_escaped"></span>\n);
         }
     }
@@ -135,12 +135,12 @@ sub _resolve_include {
         if ( !_path_under_content( $real, $base )
             || _path_under( $real, "$LAZYSITE_DIR" ) )
         {
-            log_event( "WARN", $ENV{REDIRECT_URL} // "-", "include path invalid", source => $source );
+            log_event( "WARN", _request_page(), "include path invalid", source => $source );
             return qq(<span class="include-error" data-src="$source_escaped"></span>\n);
         }
 
         if ( !-f $real ) {
-            log_event( "WARN", $ENV{REDIRECT_URL} // "-", "include file not found", source => $source );
+            log_event( "WARN", _request_page(), "include file not found", source => $source );
             return qq(<span class="include-error" data-src="$source_escaped"></span>\n);
         }
 
@@ -170,7 +170,7 @@ sub _resolve_include {
         if ( defined $gov ) {
             my $page_gov = _acl_governing_key($md_path);
             if ( !defined $page_gov || $page_gov ne $gov ) {
-                log_event( "WARN", $ENV{REDIRECT_URL} // "-",
+                log_event( "WARN", _request_page(),
                     "include refused: governed content outside its section",
                     source => $source, rule => $gov );
                 return qq(<span class="include-error" data-src="$source_escaped"></span>\n);
@@ -179,7 +179,7 @@ sub _resolve_include {
 
         $content = eval { read_file($real) };
         if ( $@ || !defined $content ) {
-            log_event( "WARN", $ENV{REDIRECT_URL} // "-", "include failed", source => $source, error => $@ );
+            log_event( "WARN", _request_page(), "include failed", source => $source, error => $@ );
             return qq(<span class="include-error" data-src="$source_escaped"></span>\n);
         }
 

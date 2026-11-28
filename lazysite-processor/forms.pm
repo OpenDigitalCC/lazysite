@@ -45,7 +45,7 @@ sub load_form_secret {
 
     if ( -f $secret_path ) {
         open( my $fh, '<', $secret_path ) or do {
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot read form secret', error => $! );
+            log_event( 'WARN', _request_page(), 'cannot read form secret', error => $! );
             return '';
         };
         chomp( my $s = <$fh> );
@@ -68,7 +68,7 @@ sub load_form_secret {
     return $s if _draft_requested();
 
     open( my $fh, '>', $secret_path ) or do {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot write form secret', error => $! );
+        log_event( 'WARN', _request_page(), 'cannot write form secret', error => $! );
         return $s;
     };
     # 0660: identity-shared secret (site-user CLI/dev-server + www-data CGI,
@@ -309,7 +309,7 @@ sub _form_rule_tokens {
         # diagnosis and nothing else. SM856 set the precedent for saying
         # what could not be read in this same function.
         elsif ( $rs =~ /^([A-Za-z]+:)"/ ) {
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', _request_page(),
                 'form rule has an unclosed quoted value',
                 field => $name, rule => $1,
                 hint  => 'close the quote; write \\" for a quote inside it' );
@@ -390,7 +390,7 @@ sub _form_field_value {
             }
         }
         else {
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', _request_page(),
                 'form prefill names an undeclared query parameter',
                 field => $name, param => $p,
                 hint  => "add it to the page's query_params: list" );
@@ -761,7 +761,7 @@ sub _render_form {
 
     my $form_name = $meta->{form} // '';
     unless ($form_name) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'form block found but no form key in front matter' );
+        log_event( 'WARN', _request_page(), 'form block found but no form key in front matter' );
         return "<!-- lazysite: form: key required in front matter -->\n";
     }
 
@@ -1083,7 +1083,7 @@ sub convert_fenced_divs {
             qq(<div class="$class">\n${inner}</div>\n);
         }
         else {
-            log_event('WARN', $ENV{REDIRECT_URL} // '-', 'fenced div rejected unsafe class', class => $class);
+            log_event('WARN', _request_page(), 'fenced div rejected unsafe class', class => $class);
             $body;
         }
     }gsmxe;

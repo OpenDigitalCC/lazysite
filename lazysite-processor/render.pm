@@ -115,7 +115,7 @@ sub _tt_render_impl {
         my $ok = eval { $tt->process( $template, $vars, $out_ref ) };
         $err = $@ ? "$@" : ( $ok ? '' : $tt->error() . '' );
         if ($ok) {
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', _request_page(),
                 'rendered without the TT compile cache', error => 'retry' )
                 if $attempt;
             return ( 1, '' );
@@ -571,14 +571,14 @@ sub _tt_process_protected {
     # is made a comment here, at the one point every body is parsed, and the
     # author is told. Nothing shipped uses it; a layout keeps the ability.
     if ( $protected_body =~ s/\[%([-=~+]?\s*)(?=TAGS\s)/[%#$1/g ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+        log_event( 'WARN', _request_page(),
             'a page body set TAGS - the directive is ignored: a page body uses [% %] tags' );
     }
 
     my $processed_body = '';
     $tt->process( \$protected_body, $vars, \$processed_body )
         or do {
-        log_event( "ERROR", $ENV{REDIRECT_URL} // "-", "template error, using raw content", error => $tt->error() );
+        log_event( "ERROR", _request_page(), "template error, using raw content", error => $tt->error() );
         $processed_body = $protected_body;
         };
 
@@ -624,7 +624,7 @@ sub _tt_process_protected {
             next if $count <= 1;
             log_event(
                 'WARN',
-                $ENV{REDIRECT_URL} // '-',
+                _request_page(),
                 'the render multiplied a protected code block, so its template '
                     . 'directives are published unrendered - a code span inside a '
                     . 'loop cannot be both protected from the template and expanded '

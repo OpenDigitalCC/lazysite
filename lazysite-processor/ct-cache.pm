@@ -46,7 +46,7 @@ sub write_ct {
 
     my $ct_path = ct_cache_path($base);
     open( my $fh, '>:utf8', $ct_path ) or do {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "cannot write content type cache", path => $ct_path, error => $! );
+        log_event( "WARN", _request_page(), "cannot write content type cache", path => $ct_path, error => $! );
         return;
     };
     print $fh $content_type;
@@ -74,7 +74,7 @@ sub write_html {
     # Refuse to write zero-byte content - protects against empty cache
     # files that would permanently block regeneration via DirectoryIndex
     unless ( length($page) ) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "refusing zero-byte cache write", path => $html_path );
+        log_event( "WARN", _request_page(), "refusing zero-byte cache write", path => $html_path );
         return;
     }
 
@@ -97,7 +97,7 @@ sub write_html {
     # that is outside the docroot - as an alias host's slot already was.
     my $cache_real = realpath($CACHE_BASE);
     if ( !_path_under( $real, $DOCROOT ) && !( defined $cache_real && _path_under( $real, $cache_real ) ) ) {
-        log_event( "WARN", $ENV{REDIRECT_URL} // "-", "cache path outside docroot", path => $html_path );
+        log_event( "WARN", _request_page(), "cache path outside docroot", path => $html_path );
         return;
     }
 
@@ -124,7 +124,7 @@ sub write_html {
     my $tmp       = "$html_path.tmp.$$";
     open( my $fh, '>:utf8', $tmp ) or do {
         umask $old_umask;
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot write cache tempfile', path => $tmp, error => $! );
+        log_event( 'WARN', _request_page(), 'cannot write cache tempfile', path => $tmp, error => $! );
         return;
     };
     # SM020 checked-write pattern (review D5): a failed print surfaces as a
@@ -136,7 +136,7 @@ sub write_html {
     unless ( close($fh) && $wrote ) {
         my $err = $!;
         unlink $tmp;
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cache write failed, tempfile dropped', path => $tmp, error => $err );
+        log_event( 'WARN', _request_page(), 'cache write failed, tempfile dropped', path => $tmp, error => $err );
         return;
     }
     # SM1498: the file's identity, taken from the tempfile - a rename keeps it -
@@ -146,7 +146,7 @@ sub write_html {
     unless ( rename $tmp, $html_path ) {
         my $err = $!;
         unlink $tmp;
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'cannot rename cache tempfile', path => $html_path, error => $err );
+        log_event( 'WARN', _request_page(), 'cannot rename cache tempfile', path => $html_path, error => $err );
         return;
     }
 
@@ -154,7 +154,7 @@ sub write_html {
     # engine's cache directory. Never allowed to fail the render: a page without
     # its sidecar is served exactly as it was before there was one.
     eval { write_enc_sidecar( $html_path, $page, \@written ); 1 }
-        or log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'page cache sidecar failed', path => $html_path, error => "$@" );
+        or log_event( 'WARN', _request_page(), 'page cache sidecar failed', path => $html_path, error => "$@" );
 }
 
 1;

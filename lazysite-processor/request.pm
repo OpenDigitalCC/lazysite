@@ -51,6 +51,26 @@ sub _instance_id {
     return substr( hmac_sha256_hex( $base, 'lazysite-instance' ), 0, 32 );
 }
 
+# SM1511: THE PAGE A LOG LINE NAMES - the render path's PINNED COPY of
+# Lazysite::Util::request_page (t/lint/672 holds the two the same).
+#
+# The page the request was for, picked as the routing picks it: REDIRECT_URL when
+# the web server set one (nginx; Apache's internal redirect), else REQUEST_URI.
+# Under 0.17.6's pool rewrite (`RewriteRule ^ /lazysite-pool [PT,L]`) Apache sets
+# no REDIRECT_URL, so a log call that read it alone named every page `-`. Never the
+# query string: it can carry a token or an address, and a log is read by people the
+# visitor never met. `-` only when the request names no page at all.
+sub _request_page {
+    my $page = $ENV{REDIRECT_URL};
+    unless ( defined $page ) {
+        $page = $ENV{REQUEST_URI};
+        return '-' unless defined $page;
+        $page =~ s/\?.*\z//s;
+    }
+    $page =~ tr/\x00-\x1f\x7f//d;
+    return length $page ? $page : '-';
+}
+
 sub _request_host {
     my $host = lc( $ENV{HTTP_HOST} // q{} );
     $host =~ s/:\d+\z//;    # strip port
@@ -334,7 +354,7 @@ sub _draft_real {
 # A draft the engine will not render: 422, plain text, marked for the caller.
 sub _draft_refuse {
     my ($why) = @_;
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'draft not rendered', reason => $why );
+    log_event( 'WARN', _request_page(), 'draft not rendered', reason => $why );
     $ACCESS_REC{s} = 422;
     print "Status: 422 Unprocessable Content\n";
     print "$_\n" for _security_headers();    # SM381
@@ -379,7 +399,7 @@ sub _theme_preview_read {
 
 sub _theme_preview_refuse {
     my ($why) = @_;
-    log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'theme preview not rendered', reason => $why );
+    log_event( 'WARN', _request_page(), 'theme preview not rendered', reason => $why );
     $ACCESS_REC{s} = 422;
     print "Status: 422 Unprocessable Content\n";
     print "$_\n" for _security_headers();

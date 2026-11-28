@@ -13,7 +13,7 @@ use strict;
 use warnings;
 use URI;
 use Socket         qw(inet_aton inet_ntoa);
-use Lazysite::Util qw(log_event);
+use Lazysite::Util qw(log_event request_page);
 use Exporter 'import';
 our @EXPORT_OK = qw(fetch_url is_safe_url);
 
@@ -26,7 +26,7 @@ sub fetch_url {
     # H-4: SSRF guard - reject private / loopback / link-local / multicast IP
     # ranges before touching the wire.
     unless ( is_safe_url($url) ) {
-        log_event( 'WARN', $ENV{REDIRECT_URL} // '-', 'SSRF blocked',
+        log_event( 'WARN', request_page(), 'SSRF blocked',
             url => substr( $url, 0, 100 ) );
         return;
     }
@@ -57,7 +57,7 @@ sub fetch_url {
         last unless defined $loc && length $loc;
         my $next = URI->new_abs( $loc, $current )->as_string;
         unless ( $next =~ m{\Ahttps?://} && is_safe_url($next) ) {
-            log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+            log_event( 'WARN', request_page(),
                 'SSRF blocked (redirect)', url => substr( $next, 0, 100 ) );
             return;
         }

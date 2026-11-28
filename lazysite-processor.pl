@@ -660,7 +660,7 @@ sub handle_one_request {
         }
     };
     if ( !$main_ok ) {
-        log_event( 'ERROR', $ENV{REDIRECT_URL} // '-', 'unhandled error',
+        log_event( 'ERROR', _request_page(), 'unhandled error',
             error => "$@" );
         if ( !defined $ACCESS_REC{s} ) {    # nothing emitted yet - answer 500
             $ACCESS_REC{s} = 500;
@@ -1077,7 +1077,7 @@ sub try_serve_cache {
         && $html_stat->[9] >= $conf_mtime )
     {
         $ACCESS_REC{c} = 1;    # SM140: served from the page cache
-        log_event( 'DEBUG', $ENV{REDIRECT_URL} // '-', 'cache hit' );
+        log_event( 'DEBUG', _request_page(), 'cache hit' );
         my $ttl = _ttl_until( peek_ttl($md_path), deps_expires($base) );    # SM1356
         _serve_cached_page( $base, $md_path, $html_path, $html_stat, $ttl );
         return 1;
@@ -2186,7 +2186,7 @@ sub _lazy_lib {
             # that matches none of them is worth one greppable line. A
             # single-site instance never reaches this branch.
             if ( length $req_host && !$declared{$req_host} ) {
-                log_event( 'INFO', $ENV{REDIRECT_URL} // '-',
+                log_event( 'INFO', _request_page(),
                     'host matched no configured domain - serving the default site',
                     host => $req_host );
             }
@@ -2205,7 +2205,7 @@ sub _lazy_lib {
                         $own_dg = 1 if $key eq 'design_guide';
                     }
                     else {
-                        log_event( 'WARN', $ENV{REDIRECT_URL} // '-',
+                        log_event( 'WARN', _request_page(),
                             'alias override ignored - key not whitelisted',
                             host => $host, key => $key );
                     }

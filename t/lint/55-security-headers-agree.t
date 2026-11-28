@@ -89,6 +89,8 @@ subtest 'the processor carries the copy, and it agrees' => sub {
             . "use MIME::Base64 qw(encode_base64); our \$LAZYSITE_DIR; $sub 1;"
             or do { fail("could not evaluate $name: $@"); return };
     }
+    # SM1511: the copy's log calls name the page through the processor's helper.
+    { no strict 'refs'; *{"${pkg}::_request_page"} = sub { return '-' }; }
 
     for my $https ( 0, 1 ) {
         for my $html ( undef, $FIXTURE ) {

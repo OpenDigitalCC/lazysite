@@ -53,6 +53,12 @@ Archive
 
 ## Unreleased
 
+- SM1511 (PENDING) **logging: a pooled site's log lines name the page**. Apache's pool rewrite
+  (`RewriteRule ^ /lazysite-pool [PT,L]`) sets no `REDIRECT_URL`, and 84 engine log calls read that
+  alone, so each named its page `-`. One helper (`_request_page` in the processor, `request_page` in
+  `Lazysite::Util` for `Lazysite::Fetch`) now picks the page as the routing does, `REDIRECT_URL` else
+  `REQUEST_URI`, less the query string, which never reaches the log. t/integration/820 and t/lint/672.
+
 ## 0.17.6 - EDGE: the pool template routes pages to the pool, the deploy proves it through Apache, and the doors say no-store (2026-11-28)
 
 - SM1499 (follow-up 2) (1ae33a6a) **hestia: the lazysite-fcgi vhost sends pages to the pool, and the
