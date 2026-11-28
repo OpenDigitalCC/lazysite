@@ -78,6 +78,15 @@ Archive
   The answer lists `removed_files` and `kept`, each kept file with its reason (a rules file that could not
   be unlinked, a template, verify holds). `lazysite check` names a `.rules` file or an empty submissions
   file no registered form owns, with the `rm` command. R1, R2 and R3 built.
+- SM1508 (PENDING) **tools: the counters baseline is taken where the gate measures** (R1, R2 and R3).
+  `tools/bench-surfaces.sh --counters --baseline` measures a clone of the tree's commit in a fresh
+  directory outside any checkout (`/var/tmp`, or `BENCH_COUNTERS_CLONE_DIR`), as the gate stages it,
+  and `--check` does the same when its place is not clean; a place that would count differently (a
+  `lib` one or two levels above, or another git work tree around it) is refused, naming the path.
+  The processor's `Lazysite/Timing.pm` search stops at the first candidate that has it, so a tree
+  with its own lib makes one stat, not up to four: two fewer failed stats on every CGI request, and
+  the count no longer depends on how deep the tree sits. The counters baseline is re-taken by the
+  new path. t/tools/795.
 
 ## 0.17.6 - EDGE: the pool template routes pages to the pool, the deploy proves it through Apache, and the doors say no-store (2026-11-28)
 

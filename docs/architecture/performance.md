@@ -257,6 +257,14 @@ Odoo endpoint's `?csrf=1`):
 gate and `handoff --release`) runs `--counters --check`, which exits 1 naming the surface, the counter
 and both figures when one is above it. A change that lowers a counter re-baselines in its own commit
 with `tools/bench-surfaces.sh --counters --baseline`; a baseline over a rise needs `--accept-regression`.
+The counters are taken where the gate takes them (SM1508). The processor stats every candidate lib for
+`Lazysite/Timing.pm` and stops at the first that has it, so a tree with its own lib makes one stat. A
+`lib` one or two directories above the tree (a worktree nested in a checkout has one) would still
+change the failed stats, so `--counters --baseline` measures a clone of the tree's commit in a fresh
+directory under `/var/tmp` (`BENCH_COUNTERS_CLONE_DIR`), removed afterwards, and writes the baseline in
+the tree it was run from; `--check` measures in place when the place is clean and in a clone when it is
+not. A place that would count differently (a lib above it, or another git work tree around it) is
+refused, naming the path. Uncommitted changes are not in a clone and are not measured.
 Without strace (or where the kernel refuses it) the three counts are SKIPPED by name and CPU is still
 checked, so a host that cannot count never reads as a pass. One CPU, nice 19, single requests, about a
 minute.

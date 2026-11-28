@@ -7763,3 +7763,32 @@ verdict
 : awaiting the release manager's confirmation. Drafted as: the same capability, the same confirmation
   and the same refusals as before; the added paths come from the registered name only; a non-empty store
   and everything else per-form is kept and named; no ADR 0007 trigger.
+### 2026-11-28 - SM1508 (PENDING): the processor's Timing lookup stops at the first lib that has the module
+
+Assessment drafted by the developer agent (n890), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops a search that already ran, one candidate earlier.
+
+what changed
+: `lazysite-processor.pl` looked for `Lazysite/Timing.pm` with a `grep` over four candidates
+  (`$bin/lib`, `$bin/../lib`, `$bin/../../lib`, `$DOCUMENT_ROOT/../lib`) and took the first match. It now
+  walks the same list in the same order and stops at the first match. The module that is loaded is the
+  same one in every layout; only the stats after the first match are not made. The rest of the change
+  is in `tools/bench-surfaces.pl` (a measuring tool, never run by a request).
+
+threat delta
+: None by design. The set of candidates, their order and the `-f` test are unchanged, so no layout
+  loads a different `Timing.pm`. A candidate that sits later in the list and would have been stat'ed is
+  now not touched, which removes a probe of a directory above the engine (`$bin/../..`,
+  `$DOCUMENT_ROOT/..`) on every request when the engine has its own `lib`.
+
+controls
+: t/tools/795 traces the processor's startup with strace in a tree that has its own `lib` and holds that no
+  other candidate for `Timing.pm` is stat'ed (it fails against the grep). The first match is what loads,
+  as before: the whole suite loads the engine through it.
+
+residual risk
+: A layout whose first candidate holds a stale or foreign `Timing.pm` loads it, as before (the first
+  match always won). The module is optional and has no dependency but `Time::HiRes`.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: the same first match loads, the probe
+  of directories above the engine is fewer, no ADR 0007 trigger.
