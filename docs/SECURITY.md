@@ -7586,7 +7586,7 @@ verdict
 
 ### 2026-11-28 - SM1499 (PENDING): the lazysite-fcgi vhost routes pages to the pool by a rewrite, and the deploy asks Apache before it says so (follow-up 2)
 
-Assessment drafted by the developer agent (n886), awaiting the release manager's confirmation. A routing rule in the Apache vhost every pooled Hestia site renders, and a root deploy that rebuilds that vhost and makes one local request; no ADR 0007 trigger fires (no new door, input, grant or privilege).
+Assessment drafted by the developer agent (n886), confirmed by the release manager on 28 Nov 2026 (ruling 299). A routing rule in the Apache vhost every pooled Hestia site renders, and a root deploy that rebuilds that vhost and makes one local request; no ADR 0007 trigger fires (no new door, input, grant or privilege).
 
 what changed
 : `lazysite-fcgi.tpl`, `.stpl` and `installers/apache/vhost-fcgi.conf.example` gain `RewriteRule ^ /lazysite-pool [PT,L]`
@@ -7654,7 +7654,7 @@ residual risk
   refuses (a 4xx or 5xx) is put back on lazysite-app and the WARN names the status.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: the rewrite is the last routing rule, so it admits
+: confirmed by the release manager on 28 Nov 2026 (ruling 299). Drafted as: the rewrite is the last routing rule, so it admits
   nothing that an earlier rule claims or a `Require all denied` refuses; the new requests it sends to the pool are
   the anonymous, file-less ones the template was always meant to; the deploy's request is a visitor's, read for
   its status; no ADR 0007 trigger.
