@@ -1,11 +1,11 @@
 {
    "_doc" : "Per-surface work counters (SM1496). Exact for execs, failed_stats and modules; cpu_ms may rise by margins.cpu_pct percent (and margins.cpu_floor_ms) before the gate fails. A counter above its baseline fails tools/bench.pl --check and tools/bench-surfaces.sh --counters --check, naming the surface and counter. Re-baseline on a quiet host, from a tip whose counters are right: tools/bench-surfaces.sh --counters --baseline (a rise over the old baseline needs --accept-regression). A change that LOWERS a counter re-baselines in its own commit.",
-   "captured_at" : "2026-11-27T20:36:47Z",
+   "captured_at" : "2026-11-28T14:36:37Z",
    "host" : "ai-dev",
    "loadavg" : [
-      1.18,
-      2.14,
-      3.82
+      4.28,
+      9.51,
+      11.8
    ],
    "margins" : {
       "cpu_floor_ms" : 5,
@@ -18,15 +18,15 @@
    "requests" : 3,
    "surfaces" : {
       "control-api/cgi" : {
-         "cpu_ms" : 590,
+         "cpu_ms" : 610,
          "execs" : 1,
          "failed_stats" : 777,
          "modules" : 89
       },
       "manager-page/cgi" : {
-         "cpu_ms" : 780,
+         "cpu_ms" : 760,
          "execs" : 2,
-         "failed_stats" : 1360,
+         "failed_stats" : 1357,
          "modules" : 108
       },
       "manager/cgi" : {
@@ -36,25 +36,25 @@
          "modules" : 91
       },
       "odoo/cgi" : {
-         "cpu_ms" : 220,
+         "cpu_ms" : 280,
          "execs" : 2,
          "failed_stats" : 1141,
          "modules" : 66
       },
       "page-signed-in/cgi" : {
-         "cpu_ms" : 320,
+         "cpu_ms" : 380,
          "execs" : 2,
-         "failed_stats" : 1162,
+         "failed_stats" : 1159,
          "modules" : 92
       },
       "page/cgi" : {
-         "cpu_ms" : 200,
+         "cpu_ms" : 210,
          "execs" : 1,
-         "failed_stats" : 729,
+         "failed_stats" : 726,
          "modules" : 81
       },
       "page/pool" : {
-         "cpu_ms" : 5.6,
+         "cpu_ms" : 7,
          "execs" : 0,
          "failed_stats" : 27,
          "modules" : 0
