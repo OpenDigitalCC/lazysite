@@ -53,7 +53,9 @@ Archive
 
 ## Unreleased
 
-- SM1499 (follow-up 2) (PENDING) **hestia: the lazysite-fcgi vhost sends pages to the pool, and the
+## 0.17.6 - EDGE: the pool template routes pages to the pool, the deploy proves it through Apache, and the doors say no-store (2026-11-28)
+
+- SM1499 (follow-up 2) (1ae33a6a) **hestia: the lazysite-fcgi vhost sends pages to the pool, and the
   deploy asks Apache before it says so**. On the first real host every page of a pooled site got
   Apache's stock 403 or 404 while the pool answered 200 over its socket: `FallbackResource` is not
   fired for a target that is a proxy `<Location>`. `lazysite-fcgi.tpl`/`.stpl` and

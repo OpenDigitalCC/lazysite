@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.5"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.6"
 brand: plain
 ---
 
@@ -2140,6 +2140,15 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.6** (2026-11-28, edge) - **The pool template routes pages to the pool,
+  the deploy proves it through Apache, and the doors say no-store.** The
+  lazysite-fcgi vhost sends every page that maps to no file to the pool with a
+  rewrite; FallbackResource alone never reached it, so a pooled site answered
+  Apache's stock 403 and 404. The deploy asks Apache for / before it reports a
+  site on the pool, and rebuilds an already-pooled site's vhost from the new
+  template. The pool no longer writes INFO lines into the site's error log. The
+  manager API, control API and MCP send Cache-Control: no-store, private on
+  every answer (SM1499 follow-up 2).
 - **0.17.5** (2026-11-28, edge) - **The Hestia deploy's pool probe asks a real
   request, so a site goes on the pool.** The tarball Hestia deploy's pool check
   sends a real HEAD / request through the pool instead of a FastCGI management
