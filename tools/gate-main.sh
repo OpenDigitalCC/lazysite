@@ -31,7 +31,7 @@
 #
 # SM1454 (a small patch is cheap to release):
 #
-#   --patch (stable only: --final) gates a patch on its diff from the line's last
+#   --patch (stable, --final, or edge - ruling 297) gates a patch on its diff from the line's last
 #   release - every lint, bench --check and the tests the precheck selects for the
 #   diff - instead of the whole suite, when that release's gate receipt passed and
 #   nothing in the diff judges the others (tools/release.sh, --patch). The receipt
@@ -115,8 +115,8 @@ while [ $# -gt 0 ]; do
     esac
 done
 
-[ "$PATCH" = 0 ] || [ "$CHANNEL" = stable ] \
-    || refuse "--patch is for a stable gate (--final); the $CHANNEL channel runs the whole suite."
+[ "$PATCH" = 0 ] || [ "$CHANNEL" = stable ] || [ "$CHANNEL" = edge ] \
+    || refuse "--patch is for a stable (--final) or an edge gate; the $CHANNEL channel runs the whole suite."
 
 SHA=$(git -C "$ROOT" rev-parse --verify --quiet "$REF^{commit}") \
     || refuse "'$REF' does not name a commit in $ROOT"

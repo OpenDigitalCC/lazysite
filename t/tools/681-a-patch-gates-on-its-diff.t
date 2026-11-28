@@ -141,15 +141,15 @@ subtest 'a changed document, the changelog and download/ are not a reason' => su
     ok( !( grep { $_ eq 'suite' } @{ ran() } ), 'no suite ran' );
 };
 
-subtest '--patch is refused unless the base passed, and off stable' => sub {
+subtest '--patch is refused unless the base passed, and off stable and edge' => sub {
     my $d    = patch_repo( { 'docs/a.md' => "more\n" } );
     my $main = git( $d, 'rev-parse', 'main' );
 
-    for my $ch ( ['edge'], [ 'beta', '--beta' ], [ 'certified', '--certified' ] ) {
+    for my $ch ( [ 'beta', '--beta' ], [ 'certified', '--certified' ] ) {
         my ( $name, @flag ) = @$ch;
         my ( $rc, $out ) = rig_release( $d, {}, 'gate', '0.1.1', @flag, '--patch', '--commit', $main );
         is( $rc, 2, "$name: refused" );
-        like( $out, qr/^release\.sh: --patch is for a stable gate \(--final\); the \Q$name\E channel runs the whole suite\.$/m, "$name: in one line" );
+        like( $out, qr/^release\.sh: --patch is for a stable \(--final\) or an edge gate; the \Q$name\E channel runs the whole suite\.$/m, "$name: in one line" );
     }
 
     unlink "$d/tmp/release-gate/0.1.0/receipt";
@@ -173,10 +173,27 @@ subtest '--patch is refused unless the base passed, and off stable' => sub {
     like( $out, qr/--patch is a gate option/, 'saying so' );
 };
 
-subtest 'tools/gate-main.sh --patch is refused off stable, before it does anything' => sub {
-    my $out = run_cmd( 'bash', "$root/tools/gate-main.sh", '--version', '9.9.9', '--patch' );
-    is( $? >> 8, 2, 'an edge gate-main --patch is refused' );
-    is( $out, "gate-main: --patch is for a stable gate (--final); the edge channel runs the whole suite.\n", 'in one line' );
+subtest 'tools/gate-main.sh --patch is refused off stable and edge, before it does anything' => sub {
+    my $out = run_cmd( 'bash', "$root/tools/gate-main.sh", '--version', '9.9.9', '--beta', '--patch' );
+    is( $? >> 8, 2, 'a beta gate-main --patch is refused' );
+    is( $out, "gate-main: --patch is for a stable (--final) or an edge gate; the beta channel runs the whole suite.\n", 'in one line' );
+};
+
+# Ruling 297: an edge fix is gated on its diff as a stable patch is, and built from it.
+subtest 'an edge patch gates on its diff and builds from its receipt' => sub {
+    my $d = patch_repo( { 'lib/Lazysite/Foo.pm' => "package Lazysite::Foo; 2;\n" } );
+    unlink $LOG;
+    my ( $rc, $out ) = rig_release( $d, { STUB_RUN_LOG => $LOG }, 'gate', '0.1.1', '--patch', '--commit', git( $d, 'rev-parse', 'main' ) );
+    is( $rc, 0, 'the edge patch gate passes' ) or return diag($out);
+    my %ran = map { $_ => 1 } @{ ran() };
+    ok( $ran{lint} && $ran{area}, 'the lints and the selected test ran' );
+    ok( !$ran{other} && !$ran{suite}, 'nothing else, and not the suite' );
+    my $r = receipt($d);
+    like( $r, qr/^channel=edge$/m, 'the receipt is an edge one' );
+    like( $r, qr/^suite=patch \(base v0\.1\.0, 1 files\)$/m, 'and a patch receipt against the line\'s last release' );
+    ( $rc, $out ) = rig_release( $d, {}, 'build', '0.1.1', '--notes', rig_notes() );
+    is( $rc, 0, 'the edge build accepts it' ) or return diag($out);
+    like( $out, qr/^==>   suite: patch \(base v0\.1\.0, 1 files\) \(this gate\)$/m, 'and says what the gate ran' );
 };
 
 subtest 'gate-main: a patch receipt serves a --patch gate, not a full one' => sub {

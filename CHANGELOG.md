@@ -53,6 +53,12 @@ Archive
 
 ## Unreleased
 
+- SM1454 (edge patch) (PENDING) **release: an edge fix is gated on its diff**. `tools/gate-main.sh
+  --patch` and `tools/release.sh gate --patch` take an edge gate as they take a stable one (ruling
+  297): every lint, bench --check and the tests the precheck selects for the diff from the line's
+  last release, and build takes the edge patch receipt whose base is still that release. Beta and
+  certified keep the whole suite. t/tools/681.
+
 ## 0.17.4 - EDGE: the pool by default on Hestia, a page that answers 304 and is sent compressed, and a lighter manager API (2026-11-28)
 
 - SM1496 (aa898555) **tools: the performance gate checks counters**. `tools/bench-surfaces.sh

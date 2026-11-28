@@ -102,7 +102,7 @@
 #   it is never taken as a pass (ruling 206). LAZYSITE_SUITE_FRESH=1 ignores the
 #   records, runs the suite and replaces the record.
 #
-#   --patch (SM1454 R1; gate, stable only) gates a patch on its diff. It takes the
+#   --patch (SM1454 R1; gate, stable or edge - ruling 297) gates a patch on its diff. It takes the
 #   newest release tag of the version's line below VERSION (v0.17.0 for 0.17.1),
 #   needs that release's gate receipt to say pass, and runs every lint (t/lint/),
 #   bench --check and the precheck's selection of tests for the diff from that tag
@@ -110,8 +110,8 @@
 #   says why in one line, when the plan says so: a change to the test harness, a
 #   lint's library, the release tools, the build's control files, or a file the
 #   precheck's area map does not cover. The receipt says `suite=patch (base vX.Y.Z,
-#   N files)` or why it is full; build takes a patch receipt only for a stable cut
-#   whose base tag, today, is the receipt's.
+#   N files)` or why it is full; build takes a patch receipt only for a stable or
+#   edge cut whose base tag, today, is the receipt's.
 #
 #   LAZYSITE_SUITE_RUNNER (SM1454, the lab runner): when set, the gate runs the
 #   FULL suite by `$LAZYSITE_SUITE_RUNNER STAGE_DIR JOBS OUTFILE` in place of its
@@ -409,11 +409,11 @@ fi
 PATCH_BASE=""
 PATCH_BASE_SHA=""
 if [ "$MODE" = gate ] && [ "$PATCH" = 1 ]; then
-    # SM1454 R1: a patch is gated on its diff from the line's last release, and only
-    # a stable patch is. Edge and beta cut from main's tip with the whole suite, and
-    # a certified cut keeps the suite and coverage (SM1454).
-    if [ "$CHANNEL" != stable ]; then
-        echo "release.sh: --patch is for a stable gate (--final); the $CHANNEL channel runs the whole suite." >&2
+    # SM1454 R1: a patch is gated on its diff from the line's last release - a stable
+    # patch, and since ruling 297 an edge one. Beta runs the whole suite, and a
+    # certified cut keeps the suite and coverage (SM1454).
+    if [ "$CHANNEL" != stable ] && [ "$CHANNEL" != edge ]; then
+        echo "release.sh: --patch is for a stable (--final) or an edge gate; the $CHANNEL channel runs the whole suite." >&2
         exit 2
     fi
     PATCH_BASE=$(patch_base_tag "$VERSION")
@@ -544,11 +544,11 @@ if [ "$MODE" = build ]; then
             ;;
     esac
     # SM1454: a patch receipt says which release it was gated against. It counts for
-    # a stable cut whose base is that release still - a newer one on the line means
-    # the diff the gate read is not the one this cut makes.
+    # a stable or edge cut whose base is that release still - a newer one on the line
+    # means the diff the gate read is not the one this cut makes.
     if [ -n "$(receipt_field suite_base)" ]; then
         NOW_BASE=$(patch_base_tag "$VERSION")
-        if [ "$CHANNEL" != stable ] || [ "$NOW_BASE" != "$(receipt_field suite_base)" ]; then
+        if { [ "$CHANNEL" != stable ] && [ "$CHANNEL" != edge ]; } || [ "$NOW_BASE" != "$(receipt_field suite_base)" ]; then
             echo "release.sh: the gate receipt is a patch gate against $(receipt_field suite_base) (channel $(receipt_field channel));" >&2
             echo "release.sh: this build's base is ${NOW_BASE:-none} on channel $CHANNEL. Gate again: tools/gate-main.sh --version $VERSION --final [--patch]" >&2
             exit 1
