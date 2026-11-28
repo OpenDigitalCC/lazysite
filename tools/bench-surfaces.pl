@@ -110,6 +110,63 @@ die "bench-surfaces: --check and --baseline are two different runs; give one\n" 
 die "bench-surfaces: --counters builds its own site, so it cannot be combined with --docroot\n"
     if $opt{counters} && length $opt{docroot};
 
+# --- where the counters are taken (SM1508) ------------------------------------------
+# The processor looks for Lazysite/Timing.pm in $bin/lib, $bin/../lib, $bin/../../lib and
+# DOCUMENT_ROOT/../lib, and every candidate is stat'ed, so the number of FAILED stats depends on
+# whether a lib sits one or two levels above the tree. A baseline taken in a worktree nested in
+# another checkout counted one failed stat fewer than the gate does in its stage. So the counters
+# are taken where the gate takes them: in a clone of the tree's commit in a fresh directory outside
+# any checkout, and a place that would count differently is refused, naming the path.
+#   --baseline          always measures a clone of HEAD (a baseline is a property of a commit)
+#   --check             measures in place when the place is clean (the gate's stage is), else a clone
+# BENCH_COUNTERS_CLONE_DIR is the directory the clone is made in (default /var/tmp).
+sub place_problem {    # why a tree at $tree would count differently from the gate's stage, or ''
+    my ($tree) = @_;
+    ( my $up = $tree ) =~ s{/[^/]*\z}{};
+    ( my $up2 = $up ) =~ s{/[^/]*\z}{};
+    for my $dir ( $up, $up2 ) {
+        my $lib = ( length $dir ? $dir : '' ) . '/lib';
+        return "$lib/Lazysite/Timing.pm exists, so the processor's lib search succeeds there" if -f "$lib/Lazysite/Timing.pm";
+    }
+    my $top = -d $up ? `git -C \Q$up\E rev-parse --show-toplevel 2>/dev/null` : '';
+    chomp $top;
+    return "the tree sits inside another git work tree ($top)" if length $top && $? == 0;
+    return '';
+}
+
+if ( $opt{counters} && !defined $ENV{BENCH_COUNTERS_STUB} ) {
+    my $real = Cwd::realpath($ROOT);
+    if ( !defined $ENV{BENCH_COUNTERS_CLONE_OF} ) {
+        my $in_git = -e "$real/.git";
+        die "bench-surfaces: --baseline measures a clone of the tree's commit, and $real is not a git checkout\n"
+            if $opt{baseline} && !$in_git;
+        if ( $in_git && ( $opt{baseline} || place_problem($real) ) ) {
+            my $base = Cwd::realpath( $ENV{BENCH_COUNTERS_CLONE_DIR} // '/var/tmp' ) // '';
+            die "bench-surfaces: " . ( $ENV{BENCH_COUNTERS_CLONE_DIR} // '/var/tmp' ) . " is not a directory to clone into\n" unless -d $base;
+            my $dir  = tempdir( 'bench-counters-XXXXXX', DIR => $base, CLEANUP => 1 );
+            my $tree = "$dir/tree";
+            if ( my $why = place_problem($tree) ) {
+                die "bench-surfaces: refusing to take the counters in $tree: $why.\n"
+                    . "bench-surfaces: a counter taken there would differ from the gate's. Set BENCH_COUNTERS_CLONE_DIR to a directory outside any checkout (default /var/tmp).\n";
+            }
+            print "bench-counters: measuring a clone of the tree's commit at $tree, as the gate stages it\n";
+            my $dirty = `git -C \Q$real\E status --porcelain --untracked-files=no 2>/dev/null`;
+            print "bench-counters: NOTE uncommitted changes in $real are not in the clone and are not measured\n" if length $dirty;
+            system( 'git', 'clone', '--quiet', $real, $tree ) == 0 or die "bench-surfaces: cannot clone $real into $tree\n";
+            local $ENV{BENCH_COUNTERS_CLONE_OF} = $real;
+            my @pass = @ARGV;
+            push @pass, '--counters-file', "$real/dist/config/bench-counters-baseline.json" unless length $opt{counters_file};
+            my $rc = system( $^X, "$tree/tools/bench-surfaces.pl", @pass ) >> 8;
+            exit $rc;
+        }
+    }
+    if ( my $why = place_problem($real) ) {
+        die "bench-surfaces: refusing to take the counters in $real: $why.\n"
+            . "bench-surfaces: a counter taken here would differ from the gate's. From a git checkout, run it from a clean clone: "
+            . "git clone $real /var/tmp/bench-clone; /var/tmp/bench-clone/tools/bench-surfaces.sh --counters --baseline --counters-file $real/dist/config/bench-counters-baseline.json\n";
+    }
+}
+
 # --- the surfaces ------------------------------------------------------------
 # name => the request that reaches it. `wrapped` runs the auth wrapper first, as
 # the web server's rewrite does. `needs` names what the surface needs of the site
