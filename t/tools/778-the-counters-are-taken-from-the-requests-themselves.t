@@ -78,7 +78,7 @@ like( $out, qr/none above the baseline/, '...and says what it checked' );
 {
     my $bin = "$d/bin";
     mkdir $bin;
-    for my $t (qw(taskset nice ionice perl bash sed dirname env)) {
+    for my $t (qw(taskset nice ionice perl bash sed dirname env git)) {
         my ($p) = grep { -x $_ } map { "$_/$t" } split /:/, $ENV{PATH};
         symlink $p, "$bin/$t" if $p;
     }

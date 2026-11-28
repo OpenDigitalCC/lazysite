@@ -142,6 +142,8 @@ if ( $opt{counters} && !defined $ENV{BENCH_COUNTERS_STUB} ) {
         die "bench-surfaces: --baseline measures a clone of the tree's commit, and $real is not a git checkout\n"
             if $opt{baseline} && !$in_git;
         if ( $in_git && ( $opt{baseline} || place_problem($real) ) ) {
+            die "bench-surfaces: git is not installed on this host, so a clone of the tree cannot be taken\n"
+                unless grep { -x "$_/git" } split /:/, $ENV{PATH} // q();
             my $base = Cwd::realpath( $ENV{BENCH_COUNTERS_CLONE_DIR} // '/var/tmp' ) // '';
             die "bench-surfaces: " . ( $ENV{BENCH_COUNTERS_CLONE_DIR} // '/var/tmp' ) . " is not a directory to clone into\n" unless -d $base;
             my $dir  = tempdir( 'bench-counters-XXXXXX', DIR => $base, CLEANUP => 1 );

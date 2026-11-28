@@ -71,6 +71,22 @@ sub json_file { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return dec
     ok( !-e $file, '...and no baseline is written' );
 }
 
+# --- R1: a host with no git cannot take a clone, and says so
+{
+    my $bin = "$d/nogit";
+    mkdir $bin;
+    for my $t (qw(taskset nice ionice perl bash sed dirname env)) {
+        my ($p) = grep { -x $_ } map { "$_/$t" } split /:/, $ENV{PATH};
+        symlink $p, "$bin/$t" if $p;
+    }
+    my $file = "$d/nogit.json";
+    local $ENV{PATH} = $bin;
+    my ( $rc, $out ) = run( "$d", '--baseline', '--counters-file', $file );
+    isnt( $rc, 0, 'a baseline is refused where git is not installed' );
+    like( $out, qr/git is not installed on this host/, '...saying so' );
+    ok( !-e $file, '...and no baseline is written' );
+}
+
 # --- R1: the baseline is a clone's, in a fresh directory that is gone afterwards
 SKIP: {
     skip 'strace is not installed on this host', 7 unless on_path('strace');
