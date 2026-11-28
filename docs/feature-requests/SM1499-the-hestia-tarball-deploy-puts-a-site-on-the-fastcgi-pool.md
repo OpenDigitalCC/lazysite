@@ -157,6 +157,14 @@ R10
   files and its syslog forwarding (WARN and above by default) are unchanged. A pooled site takes the new
   unit on its next deploy (the deploy installs a changed unit, reloads systemd and restarts the pool).
 
+R11
+: **The doors send no-store.** A signed-in manager-API `whoami` at 200 and an anonymous one at 401 both carried
+  no Cache-Control and no ETag. Every answer from the manager API and the control API (one script: `respond`
+  and `_emit_json` in `Lazysite::Manager::Common` both print `door_headers()`) and from MCP
+  (`_door_headers()` in `lazysite-mcp.pl`, which every response path prints) now carries `Cache-Control:
+  no-store, private`, the header the manager pages send (`lazysite-processor/output.pm`). t/integration/819
+  holds a signed-in answer, refusals and errors of each door to it.
+
 Tests (t/tools/790). The deploy against a stubbed curl and Hestia: a pass, a 3xx, a stock 403, a 404, a
 503, a 200 stock page, an unreachable Apache, no vhost, a plain-only vhost; a stale vhost rebuilt and a
 current one left alone. A real pool: INFO is not on its stderr at WARN and a WARN is; the site's

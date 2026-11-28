@@ -130,6 +130,14 @@ sub _timing_line {
     return length $l ? "$l\r\n" : '';
 }
 
+# SM1499 (follow-up 2): THE ONE PLACE the MCP door puts its cache header, and the line
+# every answer it prints ends its headers with. An answer is one connector's, whether
+# it is a result, a refusal or an error: never stored or shared. The header the manager
+# pages send (lazysite-processor/output.pm).
+sub _door_headers {
+    return "Cache-Control: no-store, private\r\n" . _timing_line();
+}
+
 sub send_json {
     my ($obj) = @_;
     my $body = encode_json($obj);
@@ -139,7 +147,7 @@ sub send_json {
     print "Status: 200 OK\r\n";
     print "Content-Type: application/json\r\n";
     print "MCP-Protocol-Version: $PROTOCOL\r\n";
-    print _timing_line();
+    print _door_headers();
     print "\r\n";
     print $body;
     exit 0;
@@ -148,7 +156,7 @@ sub send_json {
 sub send_status {    # for notifications (no id) and bad methods on GET
     my ( $code, $text ) = @_;
     print "Status: $code $text\r\n";
-    print _timing_line();
+    print _door_headers();
     print "\r\n";
     exit 0;
 }
@@ -245,7 +253,7 @@ sub send_cannot_tell {
     print "Status: 503 Service Unavailable\r\n";
     print "Content-Type: application/json\r\n";
     print "MCP-Protocol-Version: $PROTOCOL\r\n";
-    print _timing_line();
+    print _door_headers();
     print "\r\n";
     print encode_json( { jsonrpc => '2.0', id => $id,
             error => { code => -32003, message => $r->{error},
@@ -274,7 +282,7 @@ sub send_maintenance {
     print "Retry-After: $retry\r\n";
     print "Content-Type: application/json\r\n";
     print "MCP-Protocol-Version: $PROTOCOL\r\n";
-    print _timing_line();
+    print _door_headers();
     print "\r\n";
     print encode_json( { jsonrpc => '2.0', id => $id,
             error => { code => -32004, message => Lazysite::Maintenance::message($st),
@@ -325,7 +333,7 @@ sub send_401 {
     print "WWW-Authenticate: Bearer resource_metadata=\"$meta\"\r\n";
     print "Content-Type: application/json\r\n";
     print "MCP-Protocol-Version: $PROTOCOL\r\n";
-    print _timing_line();
+    print _door_headers();
     print "\r\n";
     print encode_json( { jsonrpc => '2.0', id => $id,
             error => { code => -32001, message => $msg, data => { reason => $reason } } } );

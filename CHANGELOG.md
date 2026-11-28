@@ -69,7 +69,10 @@ Archive
   at `LAZYSITE_LOG_LEVEL=WARN`, so Apache's `proxy_fcgi` no longer writes the engine's INFO line per
   request into the site's error log (AH01071); the worker keeps that level across requests, below the
   request's own level and the site's `log_level`. A pooled site takes the new unit on its next deploy.
-  t/tools/790.
+  And every answer from the manager API, the control API and MCP, refusals and errors included,
+  carries `Cache-Control: no-store, private` (the header the manager pages send), set in one place per
+  door (`door_headers` in Manager::Common; `_door_headers` in lazysite-mcp.pl). t/tools/790,
+  t/integration/819.
 
 ## 0.17.5 - EDGE: the Hestia deploy's pool probe asks a real request, so a site goes on the pool (2026-11-28)
 

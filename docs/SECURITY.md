@@ -7626,6 +7626,9 @@ threat delta
   status and `<title>` are read and at most a status and the URL go into the WARN line. The unit's
   `Environment=` line lowers the stderr level of one process; the engine's audit and visitor logs and its
   syslog forwarding (WARN and above by default) are unchanged.
+  The manager API, the control API and MCP now send `Cache-Control: no-store, private` on every answer,
+  refusals and errors included, from one helper per door (the header the manager pages send): a shared
+  cache can no longer keep one caller's answer. A response header only; nothing is read or granted.
 
 controls
 : t/tools/790 renders the real `lazysite-fcgi.tpl` as Hestia does and runs it under a real Apache with a real
@@ -7637,7 +7640,8 @@ controls
   503, a stock page with status 200, no answer, no vhost; a stale vhost rebuilt, a current one left; each failure
   puts lazysite-app back with the status in the WARN. A real pool at the unit's level has no INFO on stderr and
   still has a WARN. Sabotage: removing the rewrite, the routing check, the rebuild, the status test, the unit's
-  level and the processor's capture each turn t/tools/790 red.
+  level and the processor's capture each turn t/tools/790 red. t/integration/819 holds each door's signed-in
+  answer, refusals and errors to the cache header, and removing the header from either helper turns it red.
 
 residual risk
 : A rewrite is evaluated before the aliases, so a future `Alias` added to the template needs the same
