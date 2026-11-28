@@ -610,6 +610,9 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     my $cgi  = "$base/cgi-bin";
     make_path( $cgi, "$R/logs", "$base/stats", "$doc/legacy" );
     setup_test_site($doc);
+    make_path("$base/document_errors");
+    spit( "$base/stats/report.txt",         "STATS-FILE\n" );
+    spit( "$base/document_errors/404.html", "ERROR-DOC\n" );
     spit( "$doc/static.txt",         "STATIC-FILE\n" );
     spit( "$doc/legacy/index.shtml", "LEGACY-HOME\n" );
     spit( "$doc/about.md",           "---\ntitle: About\n---\nABOUT-BODY\n" );
@@ -700,6 +703,9 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
         is( $get->('/static.txt')->{body}, "STATIC-FILE\n", 'a file on disk is still served from disk' );
         is( $get->('/lazysite/lazysite.conf')->{status}, 403, '/lazysite/ is still denied, and never reaches the pool' );
         like( $get->('/legacy/')->{body}, qr/LEGACY-HOME/, 'a directory with a DirectoryIndex file is still answered by Apache' );
+        # The rewrite runs before mod_alias: Hestia's own Alias directories must not be taken by it.
+        is( $get->('/vstats/report.txt')->{body}, "STATS-FILE\n", '/vstats/ is still Hestia\'s statistics Alias' );
+        is( $get->('/error/404.html')->{body}, "ERROR-DOC\n", 'and /error/ its error documents Alias' );
 
         # What ran first still does.
         like( $get->('/about.md')->{body}, qr{WRAPPER-ANSWERED /about\.md}, 'SM797: a source-type URL goes to the auth wrapper, not the pool' );

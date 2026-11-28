@@ -7583,3 +7583,74 @@ residual risk
 verdict
 : accepted, confirmed by the release manager on 28 Nov 2026 (ruling 298). Drafted as: a local request any visitor can
   make, read for its status only; no ADR 0007 trigger.
+
+### 2026-11-28 - SM1499 (PENDING): the lazysite-fcgi vhost routes pages to the pool by a rewrite, and the deploy asks Apache before it says so (follow-up 2)
+
+Assessment drafted by the developer agent (n886), awaiting the release manager's confirmation. A routing rule in the Apache vhost every pooled Hestia site renders, and a root deploy that rebuilds that vhost and makes one local request; no ADR 0007 trigger fires (no new door, input, grant or privilege).
+
+what changed
+: `lazysite-fcgi.tpl`, `.stpl` and `installers/apache/vhost-fcgi.conf.example` gain `RewriteRule ^ /lazysite-pool [PT,L]`
+  with three conditions (the path is not under `/cgi-bin`, `/dav`, `/lazysite`, `/lazysite-pool`, `/vstats/` or
+  `/error/`; it maps to no file; no `index.htm` or `index.shtml` in the requested directory), before the
+  existing `FallbackResource /lazysite-pool`, which stays as a backstop. `FallbackResource` is not fired
+  for a proxy `<Location>`, so on the first Hestia host no page reached the pool. `lazysite-hestia-deploy.sh`
+  (root) rebuilds the vhost of a pooled site rendered from an older template revision and, before it says
+  the pool is on, asks Apache for `/` with `curl` at the rendered vhost's own address and port. The pool unit
+  starts at `LAZYSITE_LOG_LEVEL=WARN` (the processor keeps that level across requests) so INFO lines stop
+  reaching the site's error log.
+
+threat delta
+: Which requests reach the pool that the old rules kept on the CGI path or refused. None that the
+  old rules kept on the CGI path: the rewrite is the last routing rule, after every rule that ends in `[L]`,
+  so a request any of them claims never gets there. In the order Apache reads them: (1) SM797, the source-type
+  extensions (`.md`, `.conf`, `.pl`, `.php`, `.htaccess` and the rest) go to the auth wrapper whether or not
+  the file exists; (2) SM223, with an ACL store, an existing static file, an extension-less path with a static
+  sibling and a static home go to the auth wrapper; (3) the static-home rule and the SM133 migration rules serve
+  an existing `.html`/`.shtml` sibling or `index.html` directly; (4) a request bearing the `lazysite_auth` session
+  cookie, for a path that is not a file, goes to the auth wrapper; (5) this rule; (6) `FallbackResource`, which
+  does nothing for a proxy target. `/cgi-bin/` and `/dav` are excluded by name, as the cookie rule does, and
+  keep their `ScriptAlias`; `/lazysite/` is excluded and keeps `Require all denied` (403 on the host, and in
+  the real-Apache test); `/lazysite-pool` is excluded so `PT` cannot match its own target, and a direct request for
+  it still reaches the pool as an unknown page, as the template always said. `/vstats/` and `/error/` are
+  Hestia's own `Alias` directories (statistics, error documents), excluded so the rewrite, which runs before
+  `mod_alias`, does not take them. What is new is the set the intended design always had and no host ever ran:
+  an anonymous request, with no session cookie, for a URL that maps to no file, goes to the pool, which is
+  the whole point of the template; the pool is anonymous by design, never believes the trust sentinel (SM1181)
+  and applies the site's ACLs itself. The one difference from what `FallbackResource` would have done: a request
+  for a directory (there is no file at that path), such as `/` or `/manager/`, is also sent to the pool rather than
+  answered by `mod_dir`'s directory handling; before, Apache answered it with the stock 403 or its `DirectoryIndex`
+  file. The `DirectoryIndex` files (`index.htm`, `index.shtml`) are kept by the two conditions, so an overlaid
+  static site is unchanged. Nothing is sent to the pool that was refused by a rule: `Require all denied` and the
+  `ScriptAlias` surfaces are untouched. The deploy's request is the one any visitor can make, sent by root to
+  the site's own vhost address with `--resolve` and `-k`, for `/`, with no cookie and no body; its answer's
+  status and `<title>` are read and at most a status and the URL go into the WARN line. The unit's
+  `Environment=` line lowers the stderr level of one process; the engine's audit and visitor logs and its
+  syslog forwarding (WARN and above by default) are unchanged.
+
+controls
+: t/tools/790 renders the real `lazysite-fcgi.tpl` as Hestia does and runs it under a real Apache with a real
+  pool behind it: `/`, a page and a 404 page are the pool's; a static file is served from disk; `/lazysite/` is
+  403; `/about.md` and a request with the session cookie go to the auth wrapper (a stand-in script that says
+  it ran), not the pool; `/cgi-bin/` is its own alias; `/vstats/` and `/error/` are Apache's own; a directory
+  with `index.shtml` is answered by Apache; and the same file without the rewrite answers Apache's stock page
+  (the control). The deploy is tested against a stubbed curl and Hestia: a pass, a 3xx, a stock 403, a 404, a
+  503, a stock page with status 200, no answer, no vhost; a stale vhost rebuilt, a current one left; each failure
+  puts lazysite-app back with the status in the WARN. A real pool at the unit's level has no INFO on stderr and
+  still has a WARN. Sabotage: removing the rewrite, the routing check, the rebuild, the status test, the unit's
+  level and the processor's capture each turn t/tools/790 red.
+
+residual risk
+: A rewrite is evaluated before the aliases, so a future `Alias` added to the template needs the same
+  exclusion as `/vstats/` and `/error/`; t/tools/790's `/vstats/` and `/error/` requests would show the miss for
+  those two only. A vhost hand-edited after Hestia rendered it, to a revision the template does not carry, is
+  rebuilt on the next deploy (the edit is lost; the template says so at its top). The pool at WARN means a
+  site whose operator wants the engine's INFO lines sets `LAZYSITE_LOG_LEVEL=INFO` in its pool conf or
+  `log_level: INFO` in `lazysite.conf`. The routing check asks over `https` with `-k` from the same host, so it
+  proves the vhost's routing, not the certificate. A site whose home page answers with a status the check
+  refuses (a 4xx or 5xx) is put back on lazysite-app and the WARN names the status.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: the rewrite is the last routing rule, so it admits
+  nothing that an earlier rule claims or a `Require all denied` refuses; the new requests it sends to the pool are
+  the anonymous, file-less ones the template was always meant to; the deploy's request is a visitor's, read for
+  its status; no ADR 0007 trigger.

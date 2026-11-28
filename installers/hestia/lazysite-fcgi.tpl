@@ -155,6 +155,8 @@
     # they claim never reaches it. /cgi-bin, /dav and /lazysite stay out (their own
     # aliases and deny), and so does /lazysite-pool, so PT cannot match itself.
     RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav|lazysite|lazysite-pool)(?:/|$)
+    # /vstats/ and /error/ are Alias directories: mod_rewrite runs before mod_alias.
+    RewriteCond %{REQUEST_URI} !^/(?:vstats|error)/
     RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
     # A directory that holds one of the DirectoryIndex files above is still answered
     # by mod_dir, as before (an overlaid static site's index.shtml, SSI included).

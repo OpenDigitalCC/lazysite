@@ -53,6 +53,24 @@ Archive
 
 ## Unreleased
 
+- SM1499 (follow-up 2) (PENDING) **hestia: the lazysite-fcgi vhost sends pages to the pool, and the
+  deploy asks Apache before it says so**. On the first real host every page of a pooled site got
+  Apache's stock 403 or 404 while the pool answered 200 over its socket: `FallbackResource` is not
+  fired for a target that is a proxy `<Location>`. `lazysite-fcgi.tpl`/`.stpl` and
+  `installers/apache/vhost-fcgi.conf.example` now carry a `RewriteRule ^ /lazysite-pool [PT,L]` for a
+  URL that maps to no file (after the source-type, ACL and session-cookie rules; `/cgi-bin`, `/dav`,
+  `/lazysite` and `/lazysite-pool` stay out; a directory holding `index.htm` or `index.shtml` is still
+  mod_dir's), `FallbackResource` kept as a backstop, and every Hestia template carries the revision
+  2026-11-28. The deploy rebuilds the vhost of a site already on `lazysite-fcgi` that was rendered from
+  an older revision (edge's hand-patched copy included), and before it reports "pool switched on" asks
+  Apache for `/` (`curl --resolve` at the IP and SSL port of the rendered vhost, User-Agent
+  `lazysite-agent/deploy-probe`): a 403, a 404, any answer that is not 2xx or 3xx, an error page or no
+  answer puts lazysite-app back with a `WARN: pool:` line naming the status. The pool unit now starts
+  at `LAZYSITE_LOG_LEVEL=WARN`, so Apache's `proxy_fcgi` no longer writes the engine's INFO line per
+  request into the site's error log (AH01071); the worker keeps that level across requests, below the
+  request's own level and the site's `log_level`. A pooled site takes the new unit on its next deploy.
+  t/tools/790.
+
 ## 0.17.5 - EDGE: the Hestia deploy's pool probe asks a real request, so a site goes on the pool (2026-11-28)
 
 - SM1454 (edge patch) (fdde6ec3) **release: an edge fix is gated on its diff**. `tools/gate-main.sh
