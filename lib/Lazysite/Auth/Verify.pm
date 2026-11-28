@@ -142,7 +142,10 @@ sub write_heal_stamp {
     open my $out, '>', $tmp or return 0;
     print {$out} "$state\n";
     close $out or do { unlink $tmp; return 0 };
-    chmod 0660, $tmp;
+    # SM1518: the directory's group, as every store write takes it. A bare chmod left
+    # the stamp in the writer's own group - www-data's, when the pool writes it - so
+    # the site user could not read it and its doors never saw a current stamp.
+    Lazysite::Util::secure_write_perms( $tmp, 0660 );
     rename $tmp, $file or do { unlink $tmp; return 0 };
     return 1;
 }
