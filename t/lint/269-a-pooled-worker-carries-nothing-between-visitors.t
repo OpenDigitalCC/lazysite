@@ -226,6 +226,8 @@ my %T = (
         '$FORM_TS_PLACEHOLDER'   => [ exempt => $BEGIN_CONST ],
         '$FORM_TK_PLACEHOLDER'   => [ exempt => $BEGIN_CONST ],
         '$FRONT_DOOR'            => [ exempt => 'the pool\'s front-door setting, read once from its environment at start (t/lint/43: a request replaces %ENV)' ],
+        '$POOL_LOG_LEVEL'        => [ exempt => 'the pool\'s default log level, read once from its environment at start (SM1499; a request replaces %ENV)' ],
+        '$LOG_LEVEL_IS_POOL'     => [ reset  => 'handle_one_request' ],
         '$FRONT_CGIBIN'          => [ exempt => 'the pool\'s surfaces directory, read once from its environment at start' ],
         '$RELAY_TIMEOUT'         => [ exempt => 'the pool\'s relay timeout, read once from its environment at start' ],
         '$CONF_OVERRIDE'         => [ exempt => 'the --conf command-line argument, absent in a pool' ],

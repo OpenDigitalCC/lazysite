@@ -636,7 +636,7 @@ sub handle_one_request {
     $LOG_LEVEL_IS_POOL = 0;
     if ( length $POOL_LOG_LEVEL && !length( $ENV{LAZYSITE_LOG_LEVEL} // '' ) ) {
         $ENV{LAZYSITE_LOG_LEVEL} = $POOL_LOG_LEVEL;    # the pool's default (SM1499)
-        $LOG_LEVEL_IS_POOL       = 1;
+        $LOG_LEVEL_IS_POOL = 1;
     }
     _timing_begin();    # SM1144: a worker's later request starts its stopwatch afresh
     # SM222 L0: an FCGI worker must re-read the registry per request.
