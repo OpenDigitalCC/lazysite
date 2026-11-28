@@ -7661,7 +7661,7 @@ verdict
 
 ### 2026-11-28 - SM1511 (PENDING): a log line names the page from REQUEST_URI when the web server sets no REDIRECT_URL
 
-Assessment drafted by the developer agent (n887); awaiting the release manager's confirmation. The engine's log lines now carry a visitor-supplied value in a field that used to read `-` on a pooled site, so what reaches the log, and what is kept out of it, is assessed.
+Assessment drafted by the developer agent (n887); confirmed by the release manager on 28 Nov 2026 (ruling 302). The engine's log lines now carry a visitor-supplied value in a field that used to read `-` on a pooled site, so what reaches the log, and what is kept out of it, is assessed.
 
 what changed
 : One helper picks the page a log line names the way the routing picks the URL: `REDIRECT_URL`, else `REQUEST_URI`, less the query string, else `-` (`_request_page` in `lazysite-processor/request.pm`, `request_page` in `Lazysite::Util` for `Lazysite::Fetch`; t/lint/672 holds the two the same). The 84 log calls that passed `$ENV{REDIRECT_URL} // '-'` as their page now call it.
@@ -7676,7 +7676,7 @@ residual risk
 : A long or odd path is logged as the visitor sent it, as the other lines that name `$uri` already do. Apache's `proxy_fcgi:error AH01071` prefix is Apache's tag for anything a FastCGI application writes to stderr and stays.
 
 verdict
-: accepted, awaiting the release manager's confirmation. No ADR 0007 trigger fires: nothing is added to what a visitor can read, grant, reach or change; only the engine's own log line names a page it used to name `-`, with the query string and control characters removed.
+: accepted, confirmed by the release manager on 28 Nov 2026 (ruling 302). No ADR 0007 trigger fires: nothing is added to what a visitor can read, grant, reach or change; only the engine's own log line names a page it used to name `-`, with the query string and control characters removed.
 
 ### 2026-11-28 - SM1510 (PENDING): a pooled site's vhost rebuild renders the nginx files too, and the stale check has one definition
 
