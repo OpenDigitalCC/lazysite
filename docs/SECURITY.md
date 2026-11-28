@@ -7677,3 +7677,44 @@ residual risk
 
 verdict
 : accepted, awaiting the release manager's confirmation. No ADR 0007 trigger fires: nothing is added to what a visitor can read, grant, reach or change; only the engine's own log line names a page it used to name `-`, with the query string and control characters removed.
+### 2026-11-28 - SM1510 (PENDING): a pooled site's vhost rebuild renders the nginx files too, and the stale check has one definition
+
+Assessment drafted by the developer agent (n888); awaiting the release manager's confirmation. A root deploy script calls one more Hestia command and reads the same rendered files the updater reads; no ADR 0007 trigger fires (no new door, input, grant or privilege).
+
+what changed
+: `lazysite-hestia-deploy.sh` (root) rebuilds the vhost of a pooled site with Hestia's `v-rebuild-web-domain USER DOMAIN yes`
+  where it ran `v-change-web-domain-tpl USER DOMAIN lazysite-fcgi yes`, and also after the first switch to the pool, when
+  the files Hestia rendered are older than the release's templates. The rebuild renders the Apache files and the nginx files
+  (lazysite-proxy) from the templates Hestia holds, on the template the domain already has; the old call rendered the
+  Apache files only. The stale check moves into one sourced file, `installers/hestia/lazysite-hestia-vhost.sh`, which the
+  updater's VHOST column and summary line use too: the Apache files are read against the web template's revision, the
+  nginx files against lazysite-proxy's. Template revision lines are not changed by this entry.
+
+threat delta
+: What the rebuild touches that the old call did not: the nginx files of one domain, `nginx.conf` and `nginx.ssl.conf`, which
+  Hestia renders from the lazysite-proxy template on the same host. They are the files the proxy layer serves from; a site
+  whose nginx files were older than the template (the 0.15 and 0.16 sites that still pass the client's own
+  `X-Forwarded-For`) now takes the current ones on the deploy that rebuilds it, instead of waiting for an operator's
+  `v-rebuild-web-domain`. That is the direction of the security fix, not a widening. The command, its arguments (the Hestia
+  user and the domain the deploy already validated, the literal `yes`) and the privilege (root, as the deploy already is)
+  are the ones of the call it replaces; the deploy passes no visitor-supplied value. The second change is a read of the
+  rendered files by the same shell function, with no new file read.
+
+controls
+: t/tools/790 drives the deploy's function block against a stubbed Hestia: a pooled site with current Apache and old nginx
+  files is rebuilt in full and then reads current; a current vhost is not rebuilt; a refused rebuild is a WARN and puts the
+  site back on lazysite-app; the first switch ends with the nginx files current. t/tools/793 holds the deploy's stale check
+  and the updater's VHOST column to one verdict across a matrix of rendered directories, with the Apache and nginx files on
+  different revisions. t/lint/135 holds each template's revision to its content in both directions against the last tag.
+
+residual risk
+: `v-rebuild-web-domain` re-renders every file Hestia holds for the domain, not only the Apache files the old call did, and
+  Hestia re-applies its own docroot permissions on a rebuild; the `lazysite-fcgi.sh` rebuild hook puts them back, as the
+  lazysite-app hook does (docs/OPERATOR.md). The updater refreshes Hestia's copies of the templates before it runs any
+  deploy, so a rollout renders the nginx files from the release's lazysite-proxy template; a deploy run on its own, on a
+  host whose Hestia copy is older, renders the older nginx files and the next rollout says "rebuild" again, which is the
+  report being right.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: the same command family and privilege as the call it replaces,
+  with the same operands, rendering two more files from a template lazysite already ships; no ADR 0007 trigger.

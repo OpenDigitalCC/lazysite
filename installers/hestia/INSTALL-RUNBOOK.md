@@ -248,6 +248,10 @@ pool socket. The pool is anonymous by design.
   The choice is the `pool=` key in `/etc/lazysite/sites.d/<domain>`, so every
   later upgrade keeps it. A vhost rebuild (`v-rebuild-web-domain`) keeps the
   template; `lazysite check` shows `pool: yes`.
+  A site already on the pool whose rendered vhost is older than the release's templates (the
+  Apache files or the lazysite nginx files) is rebuilt by the deploy with
+  `v-rebuild-web-domain <user> <domain> yes` - `v-change-web-domain-tpl` renders the Apache files
+  only - and the next rollout's VHOST column says `current` for it.
 - **Pools**: a pool picks up upgraded site code on restart, and the Hestia
   deploy **now does that for you** (N141-05) - `lazysite@<domain>` is restarted
   whenever it is running, beside the runtime restart. Until 0.14.1 this line was

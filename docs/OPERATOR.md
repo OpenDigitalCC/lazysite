@@ -330,6 +330,13 @@ upgrade, with no option. The deploy, as root:
   FastCGI management request, not just a socket file), and only then runs
   `v-change-web-domain-tpl <user> <domain> lazysite-fcgi yes`.
 
+On every later deploy of a site already on the pool, the deploy compares the files Hestia rendered
+for the domain (`apache2.conf`, `apache2.ssl.conf`, and the lazysite `nginx.conf` and
+`nginx.ssl.conf`) with the release's templates, the same way the updater's VHOST column does. When
+any is older it runs `v-rebuild-web-domain <user> <domain> yes`, which renders the Apache **and** the
+nginx files from the templates Hestia holds (`v-change-web-domain-tpl` renders the Apache files only),
+and says so in one line. A site whose rendered files are current is not rebuilt.
+
 A pool that does not answer leaves the site on lazysite-app (plain CGI) and prints
 one `WARN: pool: <domain>: ...` line saying why; the next deploy tries again. A
 site on any other template is left alone. The switch is recorded as `pool=on` in

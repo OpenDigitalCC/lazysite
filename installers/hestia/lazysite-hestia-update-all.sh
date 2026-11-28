@@ -186,6 +186,10 @@ DEPLOY="$STAGE/installers/hestia/lazysite-hestia-deploy.sh"
 # (SM1236). Set here, above every caller.
 LZS="$STAGE/tools/lazysite-cli.pl"
 [ -f "$DEPLOY" ] || { echo "$0: no deploy script under STAGE '$STAGE'" >&2; exit 2; }
+# SM1510: the definition of a stale vhost, shared with the deploy.
+VHOSTLIB="$STAGE/installers/hestia/lazysite-hestia-vhost.sh"
+[ -f "$VHOSTLIB" ] || { echo "$0: no vhost library under STAGE '$STAGE'" >&2; exit 2; }
+. "$VHOSTLIB"
 
 HESTIA=/usr/local/hestia
 # Where Hestia keeps <user>/web/<domain>/ and <user>/conf/web/<domain>/ - the
@@ -260,28 +264,19 @@ template_rev() {
 # template revision this release ships? A template change reaches a site only
 # when its vhost is rebuilt, and nothing said which sites had been - SM797's
 # re-render was an instruction in UPGRADE.md an operator had to apply by memory.
-#   current  every lazysite-rendered file carries the staged revision
-#   rebuild  one carries an older revision, or none (rendered before the marker)
+#   current  every lazysite-rendered file carries the revision of its template
+#   rebuild  one carries another revision, or none (rendered before the marker)
 #   -        no rendered vhost found where Hestia keeps them
-# A rendered nginx file counts only when it is lazysite's (the lazysite-proxy
-# template carries the marker; a stock proxy template does not, and the SM283
-# flag is what reports that).
+# SM1510: WHICH files count and WHICH revision each is read against is one
+# definition, lzs_vhost_verdict in lazysite-hestia-vhost.sh, which the per-site
+# deploy's stale check uses too. A site on lazysite-fcgi (Hestia's registry, read each
+# time, so a site this rollout put on the pool is judged by what it now is) has Apache files from
+# lazysite-fcgi, another site's from lazysite-app; its nginx files are lazysite-proxy's.
+# The column and the summary line both ask this, so they cannot differ.
 vhost_state() {
-    local u="$1" d="$2" want="$3" dir f rev seen=0 stale=0
-    dir="$HOME_BASE/$u/conf/web/$d"
-    for f in "$dir/apache2.ssl.conf" "$dir/apache2.conf" "$dir/nginx.ssl.conf" "$dir/nginx.conf"; do
-        [ -f "$f" ] || continue
-        rev=$(template_rev "$f")
-        case "$f" in
-            */nginx*) [ -n "$rev" ] || continue ;;
-        esac
-        seen=1
-        [ -n "$want" ] && [ "$rev" = "$want" ] || stale=1
-    done
-    if [ "$seen" = 0 ]; then echo '-'
-    elif [ "$stale" = 1 ]; then echo rebuild
-    else echo current
-    fi
+    local u="$1" d="$2" web="$STAGED_REV"
+    if domain_uses_template "$u" "$d" lazysite-fcgi; then web="$STAGED_REV_FCGI"; fi
+    lzs_vhost_verdict "$HOME_BASE/$u/conf/web/$d" "$web" "$STAGED_REV_PROXY"
 }
 
 # SM1194: DOES THE RENDERED NGINX VHOST APPEND TO, OR PASS THROUGH, THE CLIENT'S
@@ -1356,15 +1351,12 @@ IN_USERS=(); IN_DOMAINS=(); IN_DOCS=(); IN_VERS=(); OUT_OF_SCOPE=(); FORCED=()
 CHANS=(); SCOPES=(); ENGINES=(); VHOSTS=()
 STAGED_REV="$(template_rev "$STAGE/installers/hestia/lazysite-app.stpl")"
 STAGED_REV_FCGI="$(template_rev "$STAGE/installers/hestia/lazysite-fcgi.stpl")"
+STAGED_REV_PROXY="$(template_rev "$STAGE/installers/hestia/lazysite-proxy.stpl")"
 for i in "${!DOMAINS[@]}"; do
     _d="${DOMAINS[$i]}"; _u="${USERS[$i]}"
     _dr="${DOCS[$i]}"
     ENGINES+=( "$(engine_state "$_dr")" )
-    if [ "${_POOLED[$_u/$_d]:-0}" = 1 ]; then
-        VHOSTS+=( "$(vhost_state "$_u" "$_d" "$STAGED_REV_FCGI")" )
-    else
-        VHOSTS+=( "$(vhost_state "$_u" "$_d" "$STAGED_REV")" )
-    fi
+    VHOSTS+=( "$(vhost_state "$_u" "$_d")" )
     if [ ! -d "$_dr" ]; then
         # No docroot: leave it to the deploy loop to report properly rather than
         # silently dropping it here. Its row still gets a channel and a scope -
@@ -1807,7 +1799,7 @@ for i in "${!DOMAINS[@]}"; do
         _chk=$(check_verdict "${DOMAINS[$i]}")
         if [ "$_chk" = clean ]; then _chk_clean=$(( _chk_clean + 1 )); else _chk_warn=$(( _chk_warn + 1 )); fi
     fi
-    _vh=$(vhost_state "${USERS[$i]}" "${DOMAINS[$i]}" "$STAGED_REV")
+    _vh=$(vhost_state "${USERS[$i]}" "${DOMAINS[$i]}")
     [ "$_vh" = rebuild ] && _vh_rebuild=$(( _vh_rebuild + 1 ))
     record_xff_exposure "${USERS[$i]}" "${DOMAINS[$i]}" "${DOCS[$i]:-}" && _xff_bad=$(( _xff_bad + 1 ))
     sum_row "${DOMAINS[$i]}" "${VERS[$i]:-?}" "$NEWVER" "$_chk" "$_vh" "${RESULTS[$i]:-?}"

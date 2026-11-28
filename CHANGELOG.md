@@ -58,6 +58,20 @@ Archive
   alone, so each named its page `-`. One helper (`_request_page` in the processor, `request_page` in
   `Lazysite::Util` for `Lazysite::Fetch`) now picks the page as the routing does, `REDIRECT_URL` else
   `REQUEST_URI`, less the query string, which never reaches the log. t/integration/820 and t/lint/672.
+- SM1510 (PENDING) **hestia: a pooled site's vhost rebuild renders the nginx files too, and the stale
+  check is one definition**. The deploy rebuilt an already-pooled site with
+  `v-change-web-domain-tpl ... lazysite-fcgi yes`, which renders the Apache files only, so the updater
+  still said "rebuild" for it (edge, 0.17.6; and 32 other sites, because 0.17.6 moved every template's
+  revision although only lazysite-fcgi's content changed). The deploy now runs
+  `v-rebuild-web-domain USER DOMAIN yes` when the rendered vhost is stale, after the first switch to the
+  pool as well, so every file the updater checks is rendered from the release's templates.
+  `installers/hestia/lazysite-hestia-vhost.sh` holds the one definition of a stale vhost, which the deploy's
+  check and the updater's VHOST column and summary line both use: the Apache files are read against the web
+  template's revision (lazysite-fcgi for a site on the pool, read from Hestia's registry), the nginx files
+  against lazysite-proxy's. `t/lint/135` holds each template's revision to its content in both directions
+  against the last release tag, per template. The revisions 0.17.6 moved are left where they are (a
+  revision that moves back would make every vhost rendered since look newer than its template); the
+  lint starts from 0.17.6.
 
 ## 0.17.6 - EDGE: the pool template routes pages to the pool, the deploy proves it through Apache, and the doors say no-store (2026-11-28)
 

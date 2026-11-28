@@ -438,20 +438,31 @@ pool_apache_ready() {
 # (apache2.conf and apache2.ssl.conf, the same files the updater's VHOST column reads).
 pool_vhost_dir() { printf '%s\n' "${LAZYSITE_VHOST_DIR:-/home/$U/conf/web/$DOMAIN}"; }
 
-# Was the vhost Hestia rendered for this site made from an older lazysite-fcgi template
-# than the release's? Hestia keeps a rendered vhost until a rebuild, so a template
-# installed over the old one reaches no site by itself (and edge's was patched by hand).
-# True when a rendered file carries another revision, or none. A site with no rendered
-# file to read is not judged stale here; the routing check below is what tells.
+# Is the vhost Hestia rendered for this site made from older templates than the release's?
+# Hestia keeps a rendered vhost until a rebuild, so a template installed over the old one
+# reaches no site by itself (and edge's was patched by hand). The definition of "older"
+# is the updater's VHOST column's (lzs_vhost_verdict, SM1510): the Apache files are read
+# against lazysite-fcgi's revision, the nginx files against lazysite-proxy's. A site with
+# no rendered file to read is not judged stale here; the routing check below is what tells.
 pool_vhost_stale() {
-  local want f seen=0 stale=0
-  want="$(pool_tpl_rev "$STAGE/installers/hestia/lazysite-fcgi.stpl")"
-  for f in "$(pool_vhost_dir)/apache2.ssl.conf" "$(pool_vhost_dir)/apache2.conf"; do
-    [ -f "$f" ] || continue
-    seen=1
-    [ -n "$want" ] && [ "$(pool_tpl_rev "$f")" = "$want" ] || stale=1
-  done
-  [ "$seen" = 1 ] && [ "$stale" = 1 ]
+  local web proxy
+  # The definition lives in one file the updater sources too; read when it is needed, so
+  # the release that is being deployed is the one asked.
+  . "$STAGE/installers/hestia/lazysite-hestia-vhost.sh"
+  web="$(pool_tpl_rev "$STAGE/installers/hestia/lazysite-fcgi.stpl")"
+  proxy="$(pool_tpl_rev "$STAGE/installers/hestia/lazysite-proxy.stpl")"
+  [ "$(lzs_vhost_verdict "$(pool_vhost_dir)" "$web" "$proxy")" = rebuild ]
+}
+
+# SM1510: bring every file the updater checks onto the release's templates. Hestia's
+# v-change-web-domain-tpl renders the Apache files only, so a site already on the pool
+# kept its nginx files (lazysite-proxy) and the rollout still said "rebuild" for it;
+# v-rebuild-web-domain renders the Apache and the nginx files from the templates Hestia
+# holds, on the template the domain already has.
+pool_rebuild_vhost() {
+  "$HESTIA/bin/v-rebuild-web-domain" "$U" "$DOMAIN" yes \
+    || { POOL_WHY="Hestia refused to rebuild the vhost from the release's templates"; return 1; }
+  pool_note "vhost rebuilt from the release's templates"
 }
 
 # Does Apache, asked for / the way nginx asks it, send the page to the pool? The pool
@@ -579,9 +590,7 @@ pool_on() {
     # until it is rebuilt, so a newer lazysite-fcgi template (installed by the step above
     # or by the updater before this ran) reaches it only if the deploy asks.
     if pool_vhost_stale; then
-      "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-fcgi yes \
-        || { POOL_WHY="Hestia refused to rebuild the vhost from the new lazysite-fcgi template"; pool_fail; return 1; }
-      pool_note "vhost rebuilt from the release's lazysite-fcgi template"
+      pool_rebuild_vhost || { pool_fail; return 1; }
     fi
     pool_routes || { POOL_WHY="$ROUTE_WHY"; pool_fail; return 1; }
     registry_pool_set on
@@ -590,6 +599,10 @@ pool_on() {
   fi
   "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-fcgi yes \
     || { POOL_WHY="Hestia refused the change to lazysite-fcgi"; pool_fail; return 1; }
+  # SM1510: the change rendered the Apache files; the nginx files are the ones it leaves.
+  if pool_vhost_stale; then
+    pool_rebuild_vhost || { pool_fail; return 1; }
+  fi
   # SM1499 (follow-up 2): and only now is the site said to be on the pool: Apache is
   # asked for / and must send it there.
   pool_routes || { POOL_WHY="$ROUTE_WHY"; pool_fail; return 1; }

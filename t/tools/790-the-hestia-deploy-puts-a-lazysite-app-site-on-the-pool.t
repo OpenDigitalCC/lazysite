@@ -55,6 +55,15 @@ spit( "$H/bin/v-change-web-domain-tpl",
   # again, from the revision of the template it holds.
   . "rev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/apache2/php-fpm/lazysite-fcgi.stpl' 2>/dev/null | head -1)\n"
   . "[ -e '$T/no-render' ] || printf '# lazysite-template-rev: %s\\n<VirtualHost 192.0.2.1:8443>\\n' \"\${rev:-none}\" > '$T/vhost/apache2.ssl.conf'\n", 0755 );
+# SM1510: v-rebuild-web-domain renders EVERY file of the domain, Apache and nginx, from the
+# templates Hestia holds, on the template the domain already has. It does not change TPL.
+spit( "$H/bin/v-rebuild-web-domain",
+    "#!/bin/bash\necho \"rebuild \$1 \$2 \$3\" >> '$T/calls.log'\n"
+  . "[ -e '$T/refuse-rebuild' ] && exit 1\n"
+  . "rev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/apache2/php-fpm/lazysite-fcgi.stpl' 2>/dev/null | head -1)\n"
+  . "prev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/nginx/lazysite-proxy.stpl' 2>/dev/null | head -1)\n"
+  . "[ -e '$T/no-render' ] || printf '# lazysite-template-rev: %s\\n<VirtualHost 192.0.2.1:8443>\\n' \"\${rev:-none}\" > '$T/vhost/apache2.ssl.conf'\n"
+  . "[ -e '$T/no-nginx' ] || for n in nginx.conf nginx.ssl.conf; do printf '# lazysite-template-rev: %s\\nserver {}\\n' \"\${prev:-none}\" > \"$T/vhost/\$n\"; done\n", 0755 );
 # curl is the deploy's one way to ask Apache for a page: it answers what the files say.
 spit( "$T/bin/curl",
     "#!/bin/bash\necho \"curl \$*\" >> '$T/calls.log'\n"
@@ -77,19 +86,27 @@ spit( "$T/bin/a2enmod", "#!/bin/bash\necho \"a2enmod \$*\" >> '$T/calls.log'\n[ 
 spit( "$T/bin/perl", "#!/bin/bash\n[ \"\$1\" = -MFCGI ] && exit \$([ -e '$T/no-fcgi' ] && echo 1 || echo 0)\nexec $^X \"\$@\"\n", 0755 );
 
 sub staged_rev { slurp("$root/installers/hestia/lazysite-fcgi.stpl") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' }
+sub staged_proxy_rev { slurp("$root/installers/hestia/lazysite-proxy.stpl") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' }
 
 sub reset_host {
     my ( $tpl, %o ) = @_;
     remove_tree( "$T/state", "$T/pools", "$T/units", "$T/launcher", "$T/run", "$T/registry", "$T/apache", "$T/vhost" );
     make_path( "$T/state/active", "$T/state/enabled", "$T/pools", "$T/units", "$T/run", "$T/registry",
         "$T/apache/mods-enabled", "$T/vhost" );
-    unlink glob("$T/{calls.log,findings,refuse-tpl,a2enmod-fails,no-fcgi,serving,curl-fail,curl-code,curl-body,no-render}");
+    unlink glob("$T/{calls.log,findings,refuse-tpl,refuse-rebuild,no-nginx,a2enmod-fails,no-fcgi,serving,curl-fail,curl-code,curl-body,no-render}");
     spit( "$T/no-render", "1\n" ) if $o{no_vhost};    # this host's Hestia renders no vhost file
     # The vhost Hestia rendered (SM1499 follow-up 2): from the release's template, from an
     # older one, or none; and what Apache answers for /.
     spit( "$T/vhost/apache2.ssl.conf",
         "# lazysite-template-rev: " . ( $o{stale_vhost} ? '2026-10-20' : staged_rev() ) . "\n<VirtualHost 192.0.2.1:8443>\n" )
         unless $o{no_vhost};
+    # The nginx files Hestia rendered (lazysite-proxy), from the release's template or an older one;
+    # Hestia holds the release's proxy template, as the updater's refresh leaves it.
+    make_path("$H/data/templates/web/nginx");
+    File::Copy::copy( "$root/installers/hestia/lazysite-proxy.stpl", "$H/data/templates/web/nginx/lazysite-proxy.stpl" );
+    if ( $o{stale_nginx} ) {
+        spit( "$T/vhost/$_", "# lazysite-template-rev: 2026-10-20\nserver {}\n" ) for qw(nginx.conf nginx.ssl.conf);
+    }
     spit( "$T/curl-body", "<html><head><title>Home - Example</title></head></html>\n" );
     spit( "$T/curl-code", "200\n" );
     remove_tree("$H/data/templates/web/apache2/php-fpm");
@@ -379,22 +396,23 @@ subtest 'a site already on the pool: a vhost of an older template is rebuilt, a 
     reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_vhost => 1 );
     my ( $rc, $out ) = run_fns('pool_sync');
     is( $rc, 0, 'runs' ) or diag $out;
-    is( count( qr/^tpl lazysite-fcgi$/m, calls() ), 1, 'Hestia is asked to render the site again from lazysite-fcgi' );
-    like( calls(), qr/^tpl lazysite-fcgi\n.*^curl /ms, 'before Apache is asked for /' );
+    is( count( qr/^rebuild siteuser example\.test yes$/m, calls() ), 1, 'Hestia is asked to rebuild the whole vhost (SM1510: nginx files too)' );
+    is( count( qr/^tpl /m, calls() ), 0, 'on the template the site already has: no template change' );
+    like( calls(), qr/^rebuild .*\n.*^curl /ms, 'before Apache is asked for /' );
     like( slurp("$T/vhost/apache2.ssl.conf"), qr/^# lazysite-template-rev: \Q@{[ staged_rev() ]}\E$/m, 'the vhost now carries the release\'s revision' );
     like( slurp("$T/findings"), qr/^example\.test\tNOTE: pool vhost rebuilt/m, 'and the quiet report gets one line' );
     like( reg(), qr/^pool=on$/m, 'the site stays on the pool' );
 
     unlink "$T/calls.log", "$T/findings";
     ( $rc, $out ) = run_fns('pool_sync');
-    is( count( qr/^tpl /m, calls() ), 0, 'the next deploy: the vhost is current, no rebuild' );
+    is( count( qr/^(?:tpl|rebuild) /m, calls() ), 0, 'the next deploy: the vhost is current, no rebuild' );
     ok( curl_calls() ne '', 'but Apache is still asked for /' );
     is( -f "$T/findings" ? slurp("$T/findings") : '', '', 'and the quiet report stays quiet' );
 
     reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_vhost => 1 );
-    spit( "$T/refuse-tpl", "1\n" );
+    spit( "$T/refuse-rebuild", "1\n" );
     ( $rc, $out ) = run_fns('pool_sync');
-    like( $out, qr/^WARN: pool: example\.test: Hestia refused to rebuild the vhost from the new lazysite-fcgi template/m, 'a refused rebuild is a WARN' ) or diag $out;
+    like( $out, qr/^WARN: pool: example\.test: Hestia refused to rebuild the vhost from the release's templates/m, 'a refused rebuild is a WARN' ) or diag $out;
 
     # The rebuild did not help: the site is put back, as for a first switch.
     reset_host( 'lazysite-fcgi', reg => 'pool=on' );
@@ -403,6 +421,33 @@ subtest 'a site already on the pool: a vhost of an older template is rebuilt, a 
     is( tpl_now(), 'lazysite-app', 'a pooled site whose vhost does not route is put back on lazysite-app' );
     like( $out, qr/^WARN: pool: example\.test: Apache answered 403 /m, 'with the status' ) or diag $out;
     unlike( reg(), qr/^pool=/m, 'and the key cleared, so the next run tries again' );
+};
+
+# SM1510 (0.17.6, edge.explore): the deploy said "pool vhost rebuilt from the release's
+# lazysite-fcgi template" and the updater still said "rebuild" for the site, because
+# v-change-web-domain-tpl renders the Apache files only and the nginx files (lazysite-proxy)
+# kept the older revision. Every file the updater checks must end on the release's templates.
+subtest 'SM1510: a pooled site whose nginx files are old is rebuilt in full, and then reads current' => sub {
+    reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_nginx => 1 );
+    my $lib = "$root/installers/hestia/lazysite-hestia-vhost.sh";
+    my $ask = sub { spit( "$T/ask.sh", ". '$lib'\nlzs_vhost_verdict '$T/vhost' '" . staged_rev() . "' '" . staged_proxy_rev() . "'\n" ); scalar qx(bash '$T/ask.sh') };
+    is( $ask->(), "rebuild\n", 'the fixture: current Apache file, old nginx files - what the updater reported for edge' );
+    my ( $rc, $out ) = run_fns('pool_sync');
+    is( $rc, 0, 'runs' ) or diag $out;
+    is( count( qr/^rebuild siteuser example\.test yes$/m, calls() ), 1, 'the vhost is rebuilt although the Apache file is current' );
+    like( slurp("$T/vhost/nginx.ssl.conf"), qr/^# lazysite-template-rev: \Q@{[ staged_proxy_rev() ]}\E$/m, 'the nginx files carry the proxy template\'s revision' );
+    is( $ask->(), "current\n", 'and the updater\'s own verdict on the files is "current"' );
+    like( slurp("$T/findings"), qr/^example\.test\tNOTE: pool vhost rebuilt/m, 'one line in the quiet report' );
+
+    unlink "$T/calls.log";
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( count( qr/^(?:tpl|rebuild) /m, calls() ), 0, 'the next deploy rebuilds nothing' );
+
+    # The first switch to the pool renders the Apache files; the nginx files must follow it.
+    reset_host( 'lazysite-app', stale_nginx => 1 );
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( tpl_now(), 'lazysite-fcgi', 'a lazysite-app site is switched' ) or diag $out;
+    is( $ask->(), "current\n", 'and its nginx files end on the release\'s template too' );
 };
 
 subtest 'the runtime conf follows the pool conf\'s USER=' => sub {

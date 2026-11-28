@@ -74,7 +74,7 @@ unlike( ( $list =~ /^(\s*inside\.example\b.*)$/m )[0] // '', qr/engine=/,
 
 # --- the updater's helpers, driven ------------------------------------------
 my $src   = slurp($UPDATER);
-my @names = qw(lazysite_dir engine_state template_rev vhost_state check_verdict);
+my @names = qw(lazysite_dir engine_state template_rev domain_uses_template vhost_state check_verdict);
 my %fn;
 for my $n (@names) {
     ( $fn{$n} ) = $src =~ /^(\Q$n\E\(\) \{\n.*?^\}\n)/ms;
@@ -84,7 +84,7 @@ for my $n (@names) {
 sub run_bash {
     my ($body) = @_;
     my $f = "$R/t.sh";
-    spit( $f, "set -u\nHOME_BASE='$R/home'\n" . join( '', map { $fn{$_} // '' } @names ) . $body );
+    spit( $f, "set -u\nHOME_BASE='$R/home'\nUSERS_DIR='$R/hestia-users'\nSTAGED_REV=2026-09-11 STAGED_REV_FCGI=2026-09-11 STAGED_REV_PROXY=2026-09-11\n. '$ROOT/installers/hestia/lazysite-hestia-vhost.sh'\n" . join( '', map { $fn{$_} // '' } @names ) . $body );
     return scalar qx(bash '$f' 2>&1);
 }
 
@@ -102,7 +102,7 @@ subtest 'VHOST: does the rendered vhost carry this release\'s template' => sub {
     spit( "$conf/old.example/apache2.ssl.conf",         "<VirtualHost>\n" );
     spit( "$conf/stock-proxy.example/apache2.ssl.conf", "# lazysite-template-rev: 2026-09-11\n" );
     spit( "$conf/stock-proxy.example/nginx.ssl.conf", "server { # hestia default }\n" );
-    my $out = run_bash( join '', map { "vhost_state agency $_ 2026-09-11\n" }
+    my $out = run_bash( join '', map { "vhost_state agency $_\n" }
             qw(current.example old.example stock-proxy.example unrendered.example) );
     is_deeply( [ split /\n/, $out ], [ 'current', 'rebuild', 'current', '-' ],
         'current, rebuild (rendered before the marker), a stock proxy not held against it, none rendered' );
