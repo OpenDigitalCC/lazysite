@@ -41,12 +41,12 @@ R1
   the pool when you measured.
 
 R2
-: **Edge refuses the developer host.** A plain request to https://edge.explore.lazysite.io/ from the
-  developer host gets 403 from nginx with x-lazysite-front: hestia-proxy/acl. The 403 page is dated
-  11 Nov. Find out whether it is the bad-URL blocker holding a shared address (list_bad_url_blocks
-  over MCP names the address and why) or an address rule on the site. Report which, with the
-  address and the rule. Do not unblock it; the developer agent passes the fix to the release
-  manager.
+: **Edge was down on the pool from 10:19 to 10:44 UTC, and is serving again.** Your report of 10:24
+  was right. The pool template's fallback never handed pages to the pool, so Apache answered with its
+  stock 403 or 404. At 10:44 edge's vhost was patched by hand with the fix that 0.17.6 will ship.
+  Edge rows can run now. The other sites must not be moved onto the pool until 0.17.6: their pool
+  rows wait for it, and their other rows can go ahead. Edge's error log may show INFO lines as
+  `AH01071` errors; this is known and fixed in 0.17.6.
 
 R3
 : **GitHub Markdown.** Pages copied from a GitHub site may show lists wrongly: bullets run into the
