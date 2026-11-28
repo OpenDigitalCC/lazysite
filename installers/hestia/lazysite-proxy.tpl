@@ -1,4 +1,4 @@
-# lazysite-template-rev: 2026-10-20
+# lazysite-template-rev: 2026-11-28
 #=========================================================================#
 # lazysite-proxy Web Proxy Template (nginx in front of Apache)            #
 # Shipped by the lazysite-hestia package; copy to                         #

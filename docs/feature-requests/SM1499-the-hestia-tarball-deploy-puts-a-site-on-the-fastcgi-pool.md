@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-27
 raised-by: "the release manager, walking 0.17.3 through a real Hestia host by hand (n881; rulings 291, 292)"
 area: installers
-status-note: "SHIPPED (0.17.4): on n881. Default on for a lazysite-app site (ruling 292), --pool on|off per domain in the registry entry, launcher and unit installed by the deploy, pool checked before the template changes."
+status-note: "SHIPPED (0.17.4): on n881. Default on for a lazysite-app site (ruling 292), --pool on|off per domain, pool checked before the template changes. Follow-up 2 (0.17.6, PENDING, n886): the vhost routes pages to the pool, the deploy asks Apache for / first, the pool starts at WARN."
 ---
 
 # What happened
@@ -85,3 +85,91 @@ a 15-second deadline. t/tools/790 starts a real pool as `tools/bench-surfaces.pl
 probe against it; a pool answering a real 503 (an engine root without SHARED-ENGINE), a dead path, a
 stale file and a non-FastCGI listener fail. No new security surface: the probe is a local request to
 the site's own socket, as any visitor's.
+
+# Follow-up 2: the vhost never sent pages to the pool (0.17.5, edge.explore on Hestia, Apache 2.4.71)
+
+With the probe fixed, the site went on `lazysite-fcgi`, and then no page was served. The evidence is the
+host's own diagnostic run (two outputs, kept in `tmp/hestia-pool-diag.out` and
+`tmp/hestia-pool-fix-test.out`):
+
+- The vhost Hestia rendered was the template's: `FallbackResource /lazysite-pool` and a `<Location
+  "/lazysite-pool">` whose handler is `proxy:unix:/run/lazysite/<domain>.sock|fcgi://localhost/`.
+  Apache loaded `dir`, `proxy`, `proxy_fcgi` and `rewrite`.
+- Through the vhost, `/` answered 403 (the error log: `AH01276: Cannot serve directory
+  .../public_html/: No matching DirectoryIndex (index.htm,index.shtml) found`) and `/docs/authoring` and
+  `/sitemap.xml` answered 404, all with Apache's stock pages (8447, 3515 and 8704 bytes in the access
+  log). A static asset answered 200 from disk.
+- Asked directly over its socket the pool answered 200 for all three, with the real pages (5926, 7435
+  and 1419 bytes). So the pool was healthy and Apache never asked it.
+- Three lines before the `FallbackResource` line made every path answer: `RewriteCond %{REQUEST_URI}
+  !^/(?:cgi-bin|dav|lazysite|lazysite-pool)(?:/|$)`, `RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f`,
+  `RewriteRule ^ /lazysite-pool [PT,L]`. After them `/`, `/docs/authoring` and `/sitemap.xml` answered
+  200 (and the same through nginx), `/manager/` 302, `/lazysite/lazysite.conf` 403 and the static
+  asset 200 from disk.
+
+**Cause.** `FallbackResource` is not fired for a target that is a proxy `<Location>`. The CGI templates'
+fallback target is a real script, which is why they work. Nothing in 0.17.5 could have seen it: the
+probe talked to the socket, and the deploy said "pool switched on" for a site Apache never routed to
+it. (Directory requests such as `/` meet mod_dir first and need the rewrite as well.)
+
+**Built.**
+
+R7
+: **The templates.** `lazysite-fcgi.tpl`, `.stpl` and `installers/apache/vhost-fcgi.conf.example` carry
+  the rewrite, after every rule that ends in `[L]` before it (the SM797 source-type rule, the SM223 ACL
+  rules, the registry rule where there is one, the session-cookie rule), with `FallbackResource` kept as
+  a backstop. One addition to the three lines: two `RewriteCond` for `index.htm` and `index.shtml` in the
+  requested directory, so an overlaid static site's `DirectoryIndex` file is still mod_dir's, as it was
+  before. `vhost-one-rule.conf.example` (FallbackResource to a ScriptAlias script) and
+  `vhost-one-rule-pool.conf.example` (a `ProxyPass`) do not rely on FallbackResource to reach a proxy
+  location and are unchanged. All ten Hestia templates carry `# lazysite-template-rev: 2026-11-28`
+  (lint 135 wants one value).
+
+R8
+: **A site already on the pool gets the new vhost.** Hestia keeps a rendered vhost until a rebuild, and
+  edge's was patched by hand. On every deploy of a site on `lazysite-fcgi` with `pool=` in its registry
+  entry, the deploy compares the revision in the rendered `apache2.ssl.conf` and `apache2.conf` with the
+  release's `lazysite-fcgi.stpl`; one that differs or has none is rebuilt with `v-change-web-domain-tpl
+  USER DOMAIN lazysite-fcgi yes`, and the quiet report gets one line. (The updater's VHOST column reads
+  the same revisions.)
+
+R9
+: **The deploy proves routing.** Before it says "pool switched on" (and on every later deploy of a pooled
+  site), the deploy asks Apache for `/` with `curl -sk --max-time 10 -A lazysite-agent/deploy-probe
+  --resolve DOMAIN:PORT:IP https://DOMAIN:PORT/`, the address and port read from the rendered vhost's
+  `<VirtualHost IP:PORT>` line (the SSL file, else the plain one; `*` is 127.0.0.1). It passes on a 2xx
+  or 3xx whose `<title>` is not a 4xx/5xx status, "Forbidden", "Not Found" or "Index of". A 403, a 404,
+  any other status, an error page, no answer, or no rendered vhost to ask, puts `lazysite-app` back as
+  `pool_fail` does, with `WARN: pool: DOMAIN: Apache answered 403 for https://DOMAIN:8443/, so its vhost
+  does not send pages to the pool; ...`.
+
+R10
+: **The log noise.** Under the pool every engine INFO line went to the worker's stderr, which
+  mod_proxy_fcgi writes into the site's error log as `[proxy_fcgi:error] AH01071: Got error '...
+  [INFO] ...'` (five of them in the second output, one per request). Under lazysite-app nothing
+  appears there. Measured with a real mod_cgid and a vhost with an `ErrorLog` of its own: a CGI
+  script's stderr goes to the server-wide error log, not the vhost's. So the same lines exist under
+  CGI, in another file. The pool now matches the vhost's log: `lazysite@.service` (the deb's and the
+  tarball's) sets `Environment=LAZYSITE_LOG_LEVEL=WARN` before `EnvironmentFile=`, so `LAZYSITE_LOG_LEVEL`
+  in a pool conf raises it; the processor captures the level at start (FCGI.pm replaces `%ENV` on every
+  request) and puts it back at the start of each request when the request has none, and the site's
+  `log_level` still beats it, as the request's own `LAZYSITE_LOG_LEVEL` does. The engine's own log
+  files and its syslog forwarding (WARN and above by default) are unchanged. A pooled site takes the new
+  unit on its next deploy (the deploy installs a changed unit, reloads systemd and restarts the pool).
+
+R11
+: **The doors send no-store.** A signed-in manager-API `whoami` at 200 and an anonymous one at 401 both carried
+  no Cache-Control and no ETag. Every answer from the manager API and the control API (one script: `respond`
+  and `_emit_json` in `Lazysite::Manager::Common` both print `door_headers()`) and from MCP
+  (`_door_headers()` in `lazysite-mcp.pl`, which every response path prints) now carries `Cache-Control:
+  no-store, private`, the header the manager pages send (`lazysite-processor/output.pm`). t/integration/819
+  holds a signed-in answer, refusals and errors of each door to it.
+
+Tests (t/tools/790). The deploy against a stubbed curl and Hestia: a pass, a 3xx, a stock 403, a 404, a
+503, a 200 stock page, an unreachable Apache, no vhost, a plain-only vhost; a stale vhost rebuilt and a
+current one left alone. A real pool: INFO is not on its stderr at WARN and a WARN is; the site's
+`log_level` and a request's own level beat the pool's. The real `lazysite-fcgi.tpl` rendered as Hestia
+renders it, under a real Apache with the real pool behind it: `/`, a page and a 404 page are
+the pool's; the same file without the rewrite answers Apache's stock page; a static file, `/lazysite/`,
+a source-type URL, a session-cookie request, `/cgi-bin/` and a directory with `index.shtml` are as
+before.

@@ -1,4 +1,4 @@
-# lazysite-template-rev: 2026-10-20
+# lazysite-template-rev: 2026-11-28
 #=========================================================================#
 # lazysite-fcgi Web Domain Template (FastCGI pool pattern)                #
 # Shipped by the lazysite-hestia package (SM139 increment 4); copy to     #
@@ -145,8 +145,27 @@
     # them out of this rewrite (also breaks the rewrite-again loop after PT).
     RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav)(?:/|$)
     RewriteRule ^ /cgi-bin/lazysite-auth.pl [PT,L]
-    # FastCGI pool (SM142/SM139): every remaining URL that maps to no file
-    # falls through to this virtual path, and the <Location> below hands it
+    # SM1499 (follow-up 2): FallbackResource is NOT fired for a target that is a
+    # proxy <Location> (SetHandler proxy:unix:...), which the first Hestia host
+    # showed: every page got Apache's stock 403 or 404 while the pool answered 200
+    # over its socket. The CGI templates' FallbackResource works because its target
+    # is a real script. So the pool is reached by a rewrite, which maps to no file
+    # exactly as FallbackResource does. It comes after the SM797 source-type rule, the
+    # SM223 ACL rules and the session-cookie rule above, each ending in [L], so what
+    # they claim never reaches it. /cgi-bin, /dav and /lazysite stay out (their own
+    # aliases and deny), and so does /lazysite-pool, so PT cannot match itself.
+    RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav|lazysite|lazysite-pool)(?:/|$)
+    # /vstats/ and /error/ are Alias directories: mod_rewrite runs before mod_alias.
+    RewriteCond %{REQUEST_URI} !^/(?:vstats|error)/
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
+    # A directory that holds one of the DirectoryIndex files above is still answered
+    # by mod_dir, as before (an overlaid static site's index.shtml, SSI included).
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}index.htm !-f
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}index.shtml !-f
+    RewriteRule ^ /lazysite-pool [PT,L]
+    # FastCGI pool (SM142/SM139): the rewrite above sends every URL that maps to no
+    # file to this virtual path (FallbackResource, kept as a backstop, does not fire
+    # for it), and the <Location> below hands it
     # to the persistent per-domain pool - lazysite@%domain%, identity in
     # /etc/lazysite/pools/%domain%.conf. The pooled processor recovers the
     # original URL from REDIRECT_URL/REQUEST_URI (both survive the internal

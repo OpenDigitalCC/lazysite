@@ -2150,6 +2150,15 @@ sub refusal_status {
     return Lazysite::Extensions::Hooks::declared_refusal_status($kind) || '400 Bad Request';
 }
 
+# SM1499 (follow-up 2): THE ONE PLACE the manager API and the control API (the same
+# script) put their cache header. Every answer - signed in, refused or failed - is
+# one visitor's, so none may be stored or shared: the same header the manager pages
+# send (lazysite-processor/output.pm). respond() and _emit_json() both print it.
+sub door_headers {
+    my $tm = Lazysite::Timing::header_line();    # SM1144
+    return "Cache-Control: no-store, private\r\n" . ( length $tm ? "$tm\r\n" : '' );
+}
+
 sub respond {
     my ($data) = @_;
 
@@ -2190,8 +2199,7 @@ sub respond {
     # double-encode non-ASCII content into mojibake).
     binmode(STDOUT);
     print "Status: $status\r\n";
-    my $tm = Lazysite::Timing::header_line();    # SM1144
-    print "$tm\r\n" if length $tm;
+    print door_headers();
     print "Content-Type: application/json; charset=utf-8\r\n\r\n";
     print encode_json($data);
 }
@@ -2210,8 +2218,7 @@ sub _emit_json {
     binmode(STDOUT);
     print "Status: $status\r\n";
     print "$_\r\n" for @{ $headers || [] };
-    my $tm = Lazysite::Timing::header_line();    # SM1144
-    print "$tm\r\n" if length $tm;
+    print door_headers();
     print "Content-Type: application/json; charset=utf-8\r\n\r\n";
     print encode_json($body);
     return;

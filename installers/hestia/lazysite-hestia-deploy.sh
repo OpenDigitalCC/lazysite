@@ -434,6 +434,72 @@ pool_apache_ready() {
   return 0
 }
 
+# SM1499 (follow-up 2): WHERE HESTIA KEEPS THE VHOSTS IT RENDERED FOR THIS DOMAIN
+# (apache2.conf and apache2.ssl.conf, the same files the updater's VHOST column reads).
+pool_vhost_dir() { printf '%s\n' "${LAZYSITE_VHOST_DIR:-/home/$U/conf/web/$DOMAIN}"; }
+
+# Was the vhost Hestia rendered for this site made from an older lazysite-fcgi template
+# than the release's? Hestia keeps a rendered vhost until a rebuild, so a template
+# installed over the old one reaches no site by itself (and edge's was patched by hand).
+# True when a rendered file carries another revision, or none. A site with no rendered
+# file to read is not judged stale here; the routing check below is what tells.
+pool_vhost_stale() {
+  local want f seen=0 stale=0
+  want="$(pool_tpl_rev "$STAGE/installers/hestia/lazysite-fcgi.stpl")"
+  for f in "$(pool_vhost_dir)/apache2.ssl.conf" "$(pool_vhost_dir)/apache2.conf"; do
+    [ -f "$f" ] || continue
+    seen=1
+    [ -n "$want" ] && [ "$(pool_tpl_rev "$f")" = "$want" ] || stale=1
+  done
+  [ "$seen" = 1 ] && [ "$stale" = 1 ]
+}
+
+# Does Apache, asked for / the way nginx asks it, send the page to the pool? The pool
+# answering on its socket (pool_answers) proves nothing about the vhost: on the first
+# real host every page got Apache's stock 403 or 404 while the pool answered 200 over
+# its socket. So the request is made of Apache itself, at the address and port its
+# rendered vhost listens on (the <VirtualHost IP:PORT> line, SSL first), with the house
+# probe User-Agent and a short timeout. It passes on a 2xx or 3xx whose body is not an
+# error page (a <title> that is a status or an 's and Hestia's stock
+# pages). Anything else - 403, 404, a 5xx, no answer, no vhost to read - fails, and
+# ROUTE_WHY says which. A probe that could not run is not a pass.
+ROUTE_WHY=""
+pool_routes() {
+  local dir file scheme ip port out code body rc=0 tried=0
+  dir="$(pool_vhost_dir)"
+  ROUTE_WHY=""
+  for file in "$dir/apache2.ssl.conf" "$dir/apache2.conf"; do
+    [ -f "$file" ] || continue
+    case "$file" in *.ssl.conf) scheme=https ;; *) scheme=http ;; esac
+    ip="$(sed -n 's/^[[:space:]]*<VirtualHost[[:space:]]\{1,\}\(.*\):\([0-9]\{1,\}\)>.*/\1/p' "$file" | head -1)"
+    port="$(sed -n 's/^[[:space:]]*<VirtualHost[[:space:]]\{1,\}\(.*\):\([0-9]\{1,\}\)>.*/\2/p' "$file" | head -1)"
+    [ -n "$ip" ] && [ -n "$port" ] || continue
+    [ "$ip" != '*' ] || ip=127.0.0.1
+    tried=1
+    rc=0
+    out="$(curl -sk --max-time 10 -A 'lazysite-agent/deploy-probe' --resolve "$DOMAIN:$port:$ip" \
+      -w '\n%{http_code}' "$scheme://$DOMAIN:$port/" 2>/dev/null)" || rc=$?
+    code="${out##*$'\n'}"
+    body="${out%$'\n'*}"
+    if [ "$rc" != 0 ] || ! [[ "$code" =~ ^[0-9]{3}$ ]] || [ "$code" = 000 ]; then
+      ROUTE_WHY="Apache did not answer at $scheme://$DOMAIN:$port/ (address $ip, curl exit $rc)"
+      return 1
+    fi
+    case "$code" in
+      2??|3??) ;;
+      *) ROUTE_WHY="Apache answered $code for $scheme://$DOMAIN:$port/, so its vhost does not send pages to the pool"
+         return 1 ;;
+    esac
+    if printf '%s' "$body" | grep -Eiq '<title>[[:space:]]*([45][0-9]{2}\b|forbidden|not found|index of)'; then
+      ROUTE_WHY="Apache answered $code for $scheme://$DOMAIN:$port/ with an error page, so its vhost does not send pages to the pool"
+      return 1
+    fi
+    break    # the SSL vhost when there is one, else the plain one: one question
+  done
+  [ "$tried" = 1 ] || { ROUTE_WHY="no rendered Apache vhost with a <VirtualHost IP:PORT> line under $dir to ask"; return 1; }
+  return 0
+}
+
 # Everything the pool needs on the host, from the release: the launcher (root-owned,
 # outside any site's tree - it runs as root until the socket is bound), the unit,
 # the pool conf (written once; a conf already there keeps what an operator tuned),
@@ -509,12 +575,24 @@ pool_on() {
   pool_wait_serving "$sock" \
     || { POOL_WHY="the pool did not answer on $sock${PROBE_WHY:+ ($PROBE_WHY)} (journalctl -u lazysite@$DOMAIN shows why)"; pool_fail; return 1; }
   if [ "$tpl" = lazysite-fcgi ]; then
+    # SM1499 (follow-up 2): a site already on the pool keeps the vhost Hestia rendered
+    # until it is rebuilt, so a newer lazysite-fcgi template (installed by the step above
+    # or by the updater before this ran) reaches it only if the deploy asks.
+    if pool_vhost_stale; then
+      "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-fcgi yes \
+        || { POOL_WHY="Hestia refused to rebuild the vhost from the new lazysite-fcgi template"; pool_fail; return 1; }
+      pool_note "vhost rebuilt from the release's lazysite-fcgi template"
+    fi
+    pool_routes || { POOL_WHY="$ROUTE_WHY"; pool_fail; return 1; }
     registry_pool_set on
     echo "    FastCGI pool restarted on the new release"
     return 0
   fi
   "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-fcgi yes \
     || { POOL_WHY="Hestia refused the change to lazysite-fcgi"; pool_fail; return 1; }
+  # SM1499 (follow-up 2): and only now is the site said to be on the pool: Apache is
+  # asked for / and must send it there.
+  pool_routes || { POOL_WHY="$ROUTE_WHY"; pool_fail; return 1; }
   registry_pool_set on
   pool_note "switched on: lazysite-fcgi, socket $sock"
   return 0

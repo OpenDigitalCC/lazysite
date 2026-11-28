@@ -36,6 +36,11 @@ ConditionPathExists=/etc/lazysite/pools/%i.conf
 
 [Service]
 Type=simple
+# SM1499 (follow-up 2): Apache's mod_proxy_fcgi writes every line a worker prints to
+# stderr into the SITE's error log (AH01071), so the engine's INFO line per request
+# would fill it. The pool starts at WARN; LAZYSITE_LOG_LEVEL=INFO in the pool conf (read
+# after this line, so it wins) or log_level: in the site's lazysite.conf turns it up.
+Environment=LAZYSITE_LOG_LEVEL=WARN
 EnvironmentFile=/etc/lazysite/pools/%i.conf
 # /run/lazysite is shared by every instance; Preserve stops the first
 # pool to stop from deleting the other pools' sockets.

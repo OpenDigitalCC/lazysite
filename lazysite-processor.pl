@@ -170,6 +170,19 @@ my $LAZYSITE_URI = "/lazysite";
 # for the same reason. t/lint/43 pins it.
 my $FRONT_DOOR     = $ENV{LAZYSITE_FRONT_DOOR} ? 1 : 0;
 our $FRONT_CGIBIN   = $ENV{LAZYSITE_CGIBIN} // '';
+
+# SM1499 (follow-up 2): the pool's log level, captured here for the same reason as
+# the settings above. The pool unit sets LAZYSITE_LOG_LEVEL=WARN so a visitor's
+# request does not leave an INFO line in the site's Apache error log (mod_proxy_fcgi
+# logs every line a worker writes to stderr there, as AH01071; plain CGI's stderr
+# goes to the server-wide log instead). A worker's %ENV is the request's, so the
+# level the pool started with is read once, here, and put back at the start of each
+# request - below the request's own LAZYSITE_LOG_LEVEL (a SetEnv) and below the
+# site's log_level, which main() reads ($LOG_LEVEL_IS_POOL says the level in force is
+# the pool's). Under plain CGI this is the request's own value, so
+# handle_one_request puts nothing back.
+my $POOL_LOG_LEVEL    = $ENV{LAZYSITE_LOG_LEVEL} // '';
+my $LOG_LEVEL_IS_POOL = 0;
 our $RELAY_TIMEOUT  = ( $ENV{LAZYSITE_RELAY_TIMEOUT} || 120 ) + 0;
 our $PREVIEW_COOKIE = 'lzs_preview';    # SM071: theme/layout preview cookie
 
@@ -620,6 +633,11 @@ our %PREVIEW_CONTEXT;    # SM071: preview layout/theme override, set by main()
 # not at file scope, so a persistent worker cannot leak between requests.
 sub handle_one_request {
     reset_request_state();
+    $LOG_LEVEL_IS_POOL = 0;
+    if ( length $POOL_LOG_LEVEL && !length( $ENV{LAZYSITE_LOG_LEVEL} // '' ) ) {
+        $ENV{LAZYSITE_LOG_LEVEL} = $POOL_LOG_LEVEL;    # the pool's default (SM1499)
+        $LOG_LEVEL_IS_POOL = 1;
+    }
     _timing_begin();    # SM1144: a worker's later request starts its stopwatch afresh
     # SM222 L0: an FCGI worker must re-read the registry per request.
     _reset_units();
@@ -1293,7 +1311,7 @@ sub main {
     {
         my %sv = resolve_site_vars();
         $ENV{LAZYSITE_LOG_LEVEL} = $sv{log_level}
-            if $sv{log_level} && !$ENV{LAZYSITE_LOG_LEVEL};
+            if $sv{log_level} && ( !$ENV{LAZYSITE_LOG_LEVEL} || $LOG_LEVEL_IS_POOL );
         $ENV{LAZYSITE_LOG_FORMAT} = $sv{log_format}
             if $sv{log_format} && !$ENV{LAZYSITE_LOG_FORMAT};
 
