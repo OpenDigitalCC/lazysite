@@ -7553,3 +7553,33 @@ verdict
 : confirmed by the release manager on 27 Nov 2026 (ruling 296). Drafted as: the read is the same derivation of the same
   stores, taken in this process only while the tool's last heal is still the store's state; the
   permissions and refusals are unchanged by the wire test.
+
+### 2026-11-28 - SM1499 (PENDING): the Hestia deploy's pool probe sends a real request (follow-up after the first host)
+
+Assessment drafted by the developer agent (n884), awaiting the release manager's confirmation. A fix to the probe SM1499's entry assessed; no ADR 0007 trigger fires.
+
+what changed
+: `pool_answers` in `lazysite-hestia-deploy.sh` (run as root by the deploy) sent one FastCGI
+  GET_VALUES record, which the pool's workers never answer, so every site was left on lazysite-app.
+  It now opens the site's own pool socket and sends one `HEAD /` request with a front end's params
+  and the User-Agent `lazysite-agent/deploy-probe`, and reads the answer's first record headers.
+
+threat delta
+: The probe is a request any visitor can already make through the front end, sent by root to the
+  socket the deploy itself created, for the site's home page. It carries no cookie, no credential and
+  no body. The engine answers it as the pool's user, as every request. The probe reads only the
+  status line it gets back, and puts at most the first bytes in the deploy's WARN line, on the root
+  console. The access log records it as bot traffic. No new door, input or grant.
+
+controls
+: t/tools/790 runs the probe against a real pool (the launcher and the processor under FCGI): it
+  passes on a real answer and fails on a 5xx, a dead path, a stale socket and a non-FastCGI
+  listener. Sabotage: the old probe, a probe accepting any bytes and one ignoring a 5xx each go red.
+
+residual risk
+: None beyond SM1499's entry. The probe asks for `/`, so a site whose home page is gated is
+  answered with its refusal (a 3xx or 4xx), which passes; only a 5xx fails.
+
+verdict
+: accepted, awaiting the release manager's confirmation. Drafted as: a local request any visitor can
+  make, read for its status only; no ADR 0007 trigger.
