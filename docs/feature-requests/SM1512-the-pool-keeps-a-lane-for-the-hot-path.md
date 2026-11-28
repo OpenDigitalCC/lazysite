@@ -1,0 +1,91 @@
+---
+id: SM1512
+title: "SM1512: the pool keeps a lane for the hot path"
+subtitle: "A manager request or a signed-in relay must not take the worker that serves the shop's cached pages: a relay cap that answers 503 with Retry-After, CPU, memory and nice limits in the unit, and an always-on flag."
+brand: plain
+standard-margins: true
+status: candidate
+raised: 2026-11-28
+raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
+area: performance
+status-note: "CANDIDATE, filed 2026-11-28. Nothing built. Depends on SM1499 (shipped) and SM1477; amends SM1477 with an always-on flag if ruled. The order in which things degrade is a proposal to prove in the lab (SM1516)."
+---
+
+# What was seen
+
+Ruling 288: an ecommerce site on a contended remote server must feel rapid. The n876 survey
+(`tmp/n876-performance.md`, 27 November 2026, the shared dev host at load average 14-33 on 8 cores)
+measured two things that bear on a pool under contention.
+
+- A request that compiles degrades with the host's load; one that does not hardly does. Measured: 150-180
+  ms of CPU for a compile became 260-290 ms of wall at a load average of about 22 on 8 cores, and the
+  manager API's 1.2 s of CPU became 1.1-2.6 s of wall. The pooled anonymous page took 9.5 ms (median, one
+  worker, loaded host; its p90 was 61 ms, host noise on one render).
+- A request relayed through the pool forks and execs a child that compiles, so it degrades like CGI.
+  Measured on the pool: a signed-in page 86 ms (454 ms on CGI), the manager 1,202 ms (1,561 ms on CGI).
+  So under contention the signed-in shopper is the first to slow, not the anonymous visitor.
+
+A pool has two workers by default. The relayed path (signed-in pages, the manager, the control API, MCP,
+DAV, the data endpoint, forms, `/account`, the Odoo endpoint apart from its warm-fork parent) runs in
+the same workers as the cached pages. A manager request that holds one of two workers leaves one for the
+shop. Nothing caps how many relays run at once (`RELAY_TIMEOUT` is 120 s), and nothing in the unit
+limits the CPU or memory of a site's pool or lowers the priority of the relayed children.
+
+Memory (SM1477's lab measurement, not repeated by n876): 43 MB per idle site worker, 160 sites. A site with
+two workers holds about two such, and a relayed child adds its own compile footprint while it lives.
+A cold site (SM1477): the first request after a container restart waits for the reinstall (5.2 s each,
+measured by SM1361; later sites answered 503 until their turn). An ecommerce site must never be in that
+state.
+
+Not measured: resident memory per worker before and after the first manager request (the shared host
+cannot afford a pool of several workers); the order in which surfaces degrade as the stress rises; the
+worker count at which the hot path holds its budget. These belong to the lab test (SM1516).
+
+# What is asked
+
+R1
+: A pool never gives its last free worker to a relay. With the default two workers, one is for the hot
+  path only (anonymous pages, cache hits, content statics, denials). The cap on concurrent relays is a
+  setting with a default; beyond the cap the pool answers 503 with `Retry-After`, and does not queue.
+  `RELAY_TIMEOUT` stays as it is.
+
+R2
+: The pool's unit carries per-site limits: `CPUQuota` and `MemoryMax` for the site's pool, and `Nice=` for
+  the relayed children and the manager, so the shop's hot path outranks an operator's page. Worker
+  recycling (`MAX_REQUESTS` 500) stays. The limits are in `lazysite-pool.pl` and the units, not in the web
+  server's configuration (nothing is added to nginx).
+
+R3
+: A worker holds the parsed `lazysite.conf` keyed by its mtime, so `config` leaves the per-request path.
+  The pool spent 7-8 ms of its 9.5 ms in `config` under load (measured); the saving is 1-3 ms of 9.5 ms
+  on a loaded host (estimate, not measured), so this is the smallest part of the filing and may be dropped
+  first.
+
+R4
+: SM1477 gains an always-on flag (its question 1): a site may be held running, never started on its first
+  request. The ecommerce site is the first user. This is a ruling on SM1477, not a second filing.
+
+# To find out first
+
+- Question 4 of n876 for the release manager: whether a pool lane and per-site `CPUQuota` belong in the
+  engine's own pool launcher (`lazysite-pool.pl` and the units). R1 and R2 assume they do.
+- The default relay cap, and whether the lane is one worker of two or a share of a larger pool.
+- What a 503 with `Retry-After` shows a shopper who is signed in; the page that answers it is part of R1.
+
+# What it depends on
+
+- SM1499 (the pool on Hestia, shipped in 0.17.5-0.17.6): the pool must be the serving path before a lane
+  in it changes anything. A site still on CGI has no lane to keep.
+- SM1082 R5 (the fleet audit: which sites run the pool): an operator row per host.
+- SM1477: the always-on flag (R4) and the start-on-first-request model the limits sit in.
+- SM297 (identity as a value) would remove the relay for signed-in pages; if it ships, R1's cap protects
+  only the manager and the APIs. It does not wait for SM297.
+
+# What it is checked by
+
+Counters first (`tools/bench-surfaces.sh --counters`, SM1496): processes started per pooled request (0).
+Wall figures are re-taken on the lab VM, not the shared dev host, as the lab test (SM1516) sets out. The
+order in which operator pages, signed-in pages, Odoo-backed pages and the anonymous hot path degrade is a
+proposal and is to be proved there, not assumed.
+
+Filed by the lazysite developer agent.
