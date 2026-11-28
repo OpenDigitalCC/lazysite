@@ -7798,7 +7798,7 @@ verdict
 
 ### 2026-11-28 - SM1517 (PENDING): a full backup that finished before its request looked is started, not refused
 
-Assessment drafted by the developer agent (n892), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops the engine deleting a backup it has just taken.
+Assessment drafted by the developer agent (n892), confirmed by the release manager on 28 Nov 2026 (ruling 302). It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops the engine deleting a backup it has just taken.
 
 what changed
 : `action_backup_start` (`lib/Lazysite/Manager/Backups.pm`) detaches the worker and then checked that the worker's pid marker existed before answering. The marker is removed when the backup ends, so a worker that finished first (a small site, a request descheduled for a moment) left no marker, and the request answered "could not start the backup process" and unlinked the finished archive. The check now accepts a marker or a non-empty archive in the claimed name (the archive is placed before the marker is removed). A claim with neither is refused as before.
@@ -7813,4 +7813,4 @@ residual risk
 : A worker that failed quickly (tar refused) removes its claim and marker, and the request still answers "could not start", as before; the audit trail carries the worker's own outcome.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: a finished backup is kept and reported, no change to who may take one, no ADR 0007 trigger.
+: confirmed by the release manager on 28 Nov 2026 (ruling 302). Drafted as: a finished backup is kept and reported, no change to who may take one, no ADR 0007 trigger.
