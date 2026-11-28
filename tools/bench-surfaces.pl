@@ -74,6 +74,7 @@ use Lazysite::Extensions ();
 my %opt = ( n => 3, surface => '', json => 0, docroot => '', socket => '', with_pool => 0, cold_workers => 0, with_warm_fork => 0,
     odoo_margin => 0, margin_ms => 20, margin_docroot => '', margin_binding => '', margin_query => '',
     counters => 0, check => 0, baseline => 0, accept_regression => 0, counters_file => '' );
+my @ORIG_ARGV = @ARGV;    # SM1508: the clone is run with the same arguments
 Getopt::Long::GetOptions(
     'n=i'               => \$opt{n},
     'surface=s'         => \$opt{surface},
@@ -154,7 +155,7 @@ if ( $opt{counters} && !defined $ENV{BENCH_COUNTERS_STUB} ) {
             print "bench-counters: NOTE uncommitted changes in $real are not in the clone and are not measured\n" if length $dirty;
             system( 'git', 'clone', '--quiet', $real, $tree ) == 0 or die "bench-surfaces: cannot clone $real into $tree\n";
             local $ENV{BENCH_COUNTERS_CLONE_OF} = $real;
-            my @pass = @ARGV;
+            my @pass = @ORIG_ARGV;
             push @pass, '--counters-file', "$real/dist/config/bench-counters-baseline.json" unless length $opt{counters_file};
             my $rc = system( $^X, "$tree/tools/bench-surfaces.pl", @pass ) >> 8;
             exit $rc;

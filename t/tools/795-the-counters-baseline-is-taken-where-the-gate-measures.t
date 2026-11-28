@@ -109,7 +109,7 @@ SKIP: {
     local $ENV{DOCUMENT_ROOT} = $d;
     run_child( [ 'strace', '-f', '-qq', '-o', $out, '-e', 'trace=file', $^X, "$root/lazysite-processor.pl" ], stderr => 'merge', timeout => 60 );
     open my $fh, '<', $out or die "$out: $!";
-    my @probes = grep { m{Lazysite/Timing\.pm} && m{(?:stat|access)\w*\(} } <$fh>;
+    my @probes = grep { m{Lazysite/Timing\.pm"} && m{(?:stat|access)\w*\(} } <$fh>;
     close $fh;
     my @failed = grep { /= -1 ENOENT/ } @probes;
     cmp_ok( scalar @probes, '>=', 1, 'the processor looks for Lazysite/Timing.pm' );
