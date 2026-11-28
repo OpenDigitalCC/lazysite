@@ -2234,7 +2234,9 @@ my %TOOLS = (
             . 'submissions: those are personal data, and removing the registration '
             . 'would leave them on disk and out of every listing. Deleting '
             . 'submissions is a manager-UI operation on purpose. Confirm by passing '
-            . 'confirm equal to the form name. Does NOT edit the page: remove the '
+            . 'confirm equal to the form name. Also removes the form\'s rules file and an '
+            . 'empty submissions file; the answer lists the files removed and the files kept '
+            . '(with why). Does NOT edit the page: remove the '
             . ':::form block and the "form:" front matter separately if the page '
             . 'still exists.',
         cap         => 'manage_forms',

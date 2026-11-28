@@ -4,11 +4,11 @@ title: "SM1509: deleting a form removes its rules file"
 subtitle: "Removing a form's registration leaves lazysite/forms/NAME.rules behind; the delete takes the rules file with it, or says it kept it."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent, walking the 0.17.5 test plan on edge.explore; filed at the release manager's request"
 area: forms
-status-note: "CANDIDATE, filed 2026-11-28 at the release manager's request. Nothing built."
+status-note: "SHIPPED (PENDING): built on n889. R1-R3: one delete routine removes the rules file and an empty submissions file, answers removed_files and kept; the check names orphans. t/unit/manager/981, t/integration/822, t/tools/793."
 ---
 
 # What was seen

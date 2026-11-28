@@ -2325,7 +2325,12 @@ sub action_form_submissions_delete_bulk {
 # bound form with no store as a real form. That is the same create-without-delete
 # asymmetry SM578 closed for site packages, on a different object.
 #
-# WHAT IT DELETES AND WHAT IT WILL NOT. The registration only. A form with
+# SM1509: it also removes the form's derived rules file and an EMPTY submissions
+# file, and the answer lists every file removed and every file kept, with the
+# reason (_remove_form_leftovers).
+#
+# WHAT IT DELETES AND WHAT IT WILL NOT. The registration (and, SM1509, the files
+# above). A form with
 # STORED SUBMISSIONS is refused, because those are personal data and deleting
 # their registration would orphan them - present on disk, absent from every
 # listing, which is worse than leaving the form. Removing submissions is
@@ -2373,10 +2378,81 @@ sub action_form_delete {
                 . "\"confirm\":\"$name\"}" };
     }
 
+    # SM1509: the store's own path is read BEFORE the registration goes - it is
+    # found through the registration's handler.
+    _handlers_module();
+    my $store = Lazysite::Handlers::form_store_file($name);
+
     unlink $conf
         or return { ok => 0, error => "cannot remove the form config: $!" };
     log_event( 'INFO', $name, 'form registration deleted' );
-    return { ok => 1, form => $name, removed => "lazysite/forms/$name.conf" };
+
+    my ( @removed, @kept );
+    push @removed, "lazysite/forms/$name.conf";
+    _remove_form_leftovers( $name, $store, \@removed, \@kept );
+    return { ok => 1, form => $name, removed => "lazysite/forms/$name.conf",
+        removed_files => \@removed, kept => \@kept };
+}
+
+# SM1509: what a form delete takes with the registration, and what it keeps and
+# says so.
+#
+# EVERY PATH HERE IS BUILT FROM THE REGISTERED NAME, which the caller has already
+# held to /\A[A-Za-z0-9_-]+\z/ and found registered; nothing comes from the
+# request. The rules file is DERIVED at render (SM934), so it goes with the form.
+# The submissions file goes only when it is 0 bytes - a non-empty one is personal
+# data and is kept and named, with where it is. The registration is already
+# gone: a file that cannot be removed is reported, never a reason to undo that.
+sub _remove_form_leftovers {
+    my ( $name, $store, $removed, $kept ) = @_;
+    my $lz = _lz();
+
+    my $rules = "$lz/forms/$name.rules";
+    if ( -e $rules || -l $rules ) {
+        if ( unlink $rules ) { push @$removed, "lazysite/forms/$name.rules" }
+        else {
+            push @$kept, { file => "lazysite/forms/$name.rules",
+                reason => "could not be removed: $!" };
+        }
+    }
+
+    my $default = "$lz/forms/submissions/$name.jsonl";
+    my $drel    = "lazysite/forms/submissions/$name.jsonl";
+    if ( -e $default || -l $default ) {
+        if ( -f $default && !-l $default && -z _ ) {
+            if ( unlink $default ) { push @$removed, $drel }
+            else {
+                push @$kept, { file => $drel,
+                    reason => "empty, but could not be removed: $!" };
+            }
+        }
+        else {
+            push @$kept, { file => $drel,
+                reason => 'holds submissions (personal data); remove them in the manager, then the file' };
+        }
+    }
+    if ( defined $store && $store ne $default && ( -e $store || -l $store ) ) {
+        ( my $rel = $store ) =~ s{\A\Q$lz\E/}{lazysite/};
+        push @$kept, { file => $rel,
+            reason => 'the form\'s store is configured elsewhere; a delete removes only the default one' };
+    }
+
+    push @$kept, { file => "lazysite/forms/templates/$name.md",
+        reason => 'a template is shared by name, not owned by a form; left in place' }
+        if -e "$lz/forms/templates/$name.md";
+
+    my $holds = 0;
+    if ( open my $vh, '<:utf8', "$lz/forms/verify.jsonl" ) {
+        while ( my $l = <$vh> ) {
+            my $e = eval { decode_json($l) };
+            $holds++ if ref $e eq 'HASH' && defined $e->{form} && $e->{form} eq $name;
+        }
+        close $vh;
+    }
+    push @$kept, { file => 'lazysite/forms/verify.jsonl',
+        reason => "$holds held submission(s) for this form; holds expire on their own" }
+        if $holds;
+    return;
 }
 
 1;

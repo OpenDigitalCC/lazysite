@@ -929,6 +929,21 @@ removes a set. The manager's Submissions page deletes without this capability, a
 it always has: it is for a person who signed in, and this grant is for a client
 that did not.
 
+### Deleting a form
+
+`form-delete` (control API), `delete_form` (MCP) and the manager remove a form's
+registration, `lazysite/forms/NAME.conf`, and with it the rules file the engine
+derived for it (`NAME.rules`) and its submissions file when that is empty. A form
+that holds submissions is refused. The answer lists `removed_files` and `kept`:
+a file left in place is named with the reason (a submissions file that is not
+empty, a template, held submissions in `verify.jsonl`, a rules file that could not
+be unlinked). The delete does not edit the page: a page that still carries the
+form writes its rules file again when it is next rendered.
+
+`lazysite check` names a `.rules` file, or an empty submissions file, that no
+registered form owns - what an earlier delete left behind - with the `rm` command
+that removes it.
+
 ### Approving an account from a submission
 
 A form that collects requests for an account says which of its fields holds the

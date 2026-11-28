@@ -1562,6 +1562,7 @@ sub run_checks {
     report_double_escaped_db_templates();
     report_uncompilable_form_patterns();
     report_unconverted_delivery();
+    report_orphan_form_files();         # SM1509
     report_schedule_floor();            # SM1391
     report_time_zone();                 # SM1356
     report_cryptx();                    # SM1352, SM1363 (ruling 187)
@@ -3226,6 +3227,50 @@ sub report_unconverted_delivery {
     }
     else {
         report( 'OK', 'every form and schedule names a handler the engine reads' );
+    }
+    return;
+}
+
+# SM1509 R3: FILES A FORM DELETE LEFT BEHIND. A form is registered by
+# lazysite/forms/NAME.conf. A NAME.rules (the render-derived validation sidecar,
+# SM934) or a 0-byte submissions/NAME.jsonl with no NAME.conf belongs to no form:
+# an earlier delete (before SM1509) left it, and a new form registered under the
+# same name would pick the rules up. A NON-EMPTY submissions file is not named
+# here - it is personal data and the delete keeps it on purpose. The remedy is the
+# plain rm of the one file; this tool does not remove it.
+sub report_orphan_form_files {
+    my $forms = "$LZ/forms";
+    my @orphans;
+    if ( opendir my $dh, $forms ) {
+        for my $f ( sort readdir $dh ) {
+            next unless $f =~ /\A(.+)\.rules\z/;
+            next if -e "$forms/$1.conf";
+            push @orphans, "$forms/$f";
+        }
+        closedir $dh;
+    }
+    if ( opendir my $dh, "$forms/submissions" ) {
+        for my $f ( sort readdir $dh ) {
+            next unless $f =~ /\A(.+)\.jsonl\z/;
+            next if -e "$forms/$1.conf";
+            next unless -f "$forms/submissions/$f" && !-l "$forms/submissions/$f" && -z _;
+            push @orphans, "$forms/submissions/$f";
+        }
+        closedir $dh;
+    }
+    if (@orphans) {
+        my @show = @orphans;
+        my $more = @show > 8 ? ' (and ' . ( @show - 8 ) . ' more)' : '';
+        splice @show, 8 if @show > 8;
+        my @cmd = map { my $p = $_; $p =~ s/'/'\\''/g; "rm -- '$p'" } @orphans;
+        report( 'WARN',
+            scalar(@orphans) . ' form file(s) belong to no registered form: '
+                . join( ', ', @show ) . $more
+                . ' - left by a form delete; a new form of the same name would pick up a rules file',
+            'remove each, as the site user: ' . join( '; ', @cmd ) );
+    }
+    else {
+        report( 'OK', 'every form rules file and empty submissions file has a registered form' );
     }
     return;
 }

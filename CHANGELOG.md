@@ -72,6 +72,12 @@ Archive
   against the last release tag, per template. The revisions 0.17.6 moved are left where they are (a
   revision that moves back would make every vhost rendered since look newer than its template); the
   lint starts from 0.17.6.
+- SM1509 (PENDING) **deleting a form removes its rules file**. The manager, the control API's
+  `form-delete` and MCP's `delete_form` (one routine) now remove `lazysite/forms/NAME.rules` with the
+  registration, and `lazysite/forms/submissions/NAME.jsonl` when it is 0 bytes. A non-empty one is kept.
+  The answer lists `removed_files` and `kept`, each kept file with its reason (a rules file that could not
+  be unlinked, a template, verify holds). `lazysite check` names a `.rules` file or an empty submissions
+  file no registered form owns, with the `rm` command. R1, R2 and R3 built.
 
 ## 0.17.6 - EDGE: the pool template routes pages to the pool, the deploy proves it through Apache, and the doors say no-store (2026-11-28)
 

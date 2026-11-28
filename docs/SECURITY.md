@@ -7718,3 +7718,48 @@ residual risk
 verdict
 : awaiting the release manager's confirmation. Drafted as: the same command family and privilege as the call it replaces,
   with the same operands, rendering two more files from a template lazysite already ships; no ADR 0007 trigger.
+### 2026-11-28 - SM1509 (PENDING): a form delete removes the form's rules file and an empty submissions file, and names what it keeps
+
+Assessment drafted by the developer agent (n889), awaiting the release manager's confirmation. A form delete, reachable by a token, an MCP grant and a signed-in manager, now unlinks up to two more files under the reserved `lazysite/` tree; no ADR 0007 trigger fires: it opens no door, widens no grant and takes no new input.
+
+what changed
+: `Manager::Extensions::action_form_delete`, the one routine behind the manager, the control API's
+  `form-delete` and MCP's `delete_form`, removes `lazysite/forms/NAME.rules` (the sidecar the engine
+  derives at render, SM934) and `lazysite/forms/submissions/NAME.jsonl` when that file is 0 bytes. A
+  non-empty submissions file is kept. The answer lists `removed_files` and `kept` (each kept file with the
+  reason): a rules file that cannot be unlinked, a non-empty submissions file, a store configured
+  elsewhere, a template, and verify holds for the form (counted, not touched). `lazysite check` names a
+  `.rules` file and an empty submissions file that no registered form owns, with the `rm` command; it
+  removes nothing.
+
+threat delta
+: A visitor-reachable door now deletes files under the reserved `lazysite/` tree, which `delete_file`
+  refuses on purpose. The risks are a path built from input, a delete of personal data, and a delete of
+  a file that is not the form's.
+
+controls
+: **Which capability gates each door**: the same `manage_forms` as before and nothing new. The cookie
+  door and the token door through `%COOKIE_CAP` and the `form-delete` row of `ControlApi::Actions`
+  (`manage_forms`), MCP's `delete_form` (`cap => manage_forms`); a domain-confined caller is refused a
+  form no page of its own binds (SM976 F2) before the routine runs. The confirmation naming the form
+  stays. **The path is built from the registered name only**: the routine has already held the name to
+  `/\A[A-Za-z0-9_-]+\z/`, refused the reserved configs and found `NAME.conf` on disk, so each path is
+  `lazysite/forms/` or `lazysite/forms/submissions/` plus that name and a fixed suffix; no request value
+  reaches a path. **A name that fails the form-name rule removes nothing**: it is refused at the top, before
+  any file is looked at (t/unit/manager/981 tries `../forms/NAME`, a dotted suffix, a slash, a NUL and an
+  empty name against a rules file that stands). **Personal data is never removed**: the delete already
+  refuses a form that has stored rows; a file that is not 0 bytes, a symlink and a store a handler
+  configures elsewhere are kept and named. The submissions file is unlinked only when `-f`, not a symlink
+  and `-z`. Tests: t/unit/manager/981, t/integration/822 (all three doors), t/tools/793 (the check).
+
+residual risk
+: **A form page that still exists writes the rules file again at its next render** (SM934); the delete
+  does not edit pages, as before. **A store configured elsewhere**, and a template, are left in place and
+  named, so a sysop removes them by hand. **The empty-file test and the unlink are two steps**: a row
+  written between them is lost with the file; the form is already unregistered, so nothing delivers to
+  it. The check's orphan finding is advice, and names only files whose form is gone.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: the same capability, the same confirmation
+  and the same refusals as before; the added paths come from the registered name only; a non-empty store
+  and everything else per-form is kept and named; no ADR 0007 trigger.
