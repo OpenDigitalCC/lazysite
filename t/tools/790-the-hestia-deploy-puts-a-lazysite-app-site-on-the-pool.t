@@ -25,7 +25,9 @@ use POSIX ();
 use Cwd ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root site_tempdir);
+use TestHelper qw(repo_root site_tempdir setup_test_site);
+use MiniFcgi qw(fcgi_request);
+use ApacheHarness qw(apache_bin start_apache_conf stop_apache_conf);
 
 plan skip_all => 'running as root - the stubs would write to the real host' if $> == 0;
 
@@ -48,7 +50,17 @@ my $WEBCONF = "$H/data/users/siteuser/web.conf";
 spit( "$H/bin/v-change-web-domain-tpl",
     "#!/bin/bash\necho \"tpl \$3\" >> '$T/calls.log'\n"
   . "[ -e '$T/refuse-tpl' ] && exit 1\n"
-  . "sed -i \"s/ TPL='[^']*'/ TPL='\$3'/\" '$WEBCONF'\n", 0755 );
+  . "sed -i \"s/ TPL='[^']*'/ TPL='\$3'/\" '$WEBCONF'\n"
+  # SM1499 (follow-up 2): what Hestia does with a template change - it renders the vhost
+  # again, from the revision of the template it holds.
+  . "rev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/apache2/php-fpm/lazysite-fcgi.stpl' 2>/dev/null | head -1)\n"
+  . "[ -e '$T/no-render' ] || printf '# lazysite-template-rev: %s\\n<VirtualHost 192.0.2.1:8443>\\n' \"\${rev:-none}\" > '$T/vhost/apache2.ssl.conf'\n", 0755 );
+# curl is the deploy's one way to ask Apache for a page: it answers what the files say.
+spit( "$T/bin/curl",
+    "#!/bin/bash\necho \"curl \$*\" >> '$T/calls.log'\n"
+  . "[ -e '$T/curl-fail' ] && { printf '\\n000'; exit 7; }\n"
+  . "cat '$T/curl-body' 2>/dev/null\n"
+  . "printf '\\n%s' \"\$(cat '$T/curl-code' 2>/dev/null || echo 200)\"\n", 0755 );
 spit( "$T/bin/systemctl",
     "#!/bin/bash\necho \"systemctl \$*\" >> '$T/calls.log'\nS='$T/state'\n"
   . "case \"\$1\" in\n"
@@ -64,12 +76,22 @@ spit( "$T/bin/a2enmod", "#!/bin/bash\necho \"a2enmod \$*\" >> '$T/calls.log'\n[ 
 # modules; the rest pass through.
 spit( "$T/bin/perl", "#!/bin/bash\n[ \"\$1\" = -MFCGI ] && exit \$([ -e '$T/no-fcgi' ] && echo 1 || echo 0)\nexec $^X \"\$@\"\n", 0755 );
 
+sub staged_rev { slurp("$root/installers/hestia/lazysite-fcgi.stpl") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' }
+
 sub reset_host {
     my ( $tpl, %o ) = @_;
-    remove_tree( "$T/state", "$T/pools", "$T/units", "$T/launcher", "$T/run", "$T/registry", "$T/apache" );
+    remove_tree( "$T/state", "$T/pools", "$T/units", "$T/launcher", "$T/run", "$T/registry", "$T/apache", "$T/vhost" );
     make_path( "$T/state/active", "$T/state/enabled", "$T/pools", "$T/units", "$T/run", "$T/registry",
-        "$T/apache/mods-enabled" );
-    unlink glob("$T/{calls.log,findings,refuse-tpl,a2enmod-fails,no-fcgi,serving}");
+        "$T/apache/mods-enabled", "$T/vhost" );
+    unlink glob("$T/{calls.log,findings,refuse-tpl,a2enmod-fails,no-fcgi,serving,curl-fail,curl-code,curl-body,no-render}");
+    spit( "$T/no-render", "1\n" ) if $o{no_vhost};    # this host's Hestia renders no vhost file
+    # The vhost Hestia rendered (SM1499 follow-up 2): from the release's template, from an
+    # older one, or none; and what Apache answers for /.
+    spit( "$T/vhost/apache2.ssl.conf",
+        "# lazysite-template-rev: " . ( $o{stale_vhost} ? '2026-10-20' : staged_rev() ) . "\n<VirtualHost 192.0.2.1:8443>\n" )
+        unless $o{no_vhost};
+    spit( "$T/curl-body", "<html><head><title>Home - Example</title></head></html>\n" );
+    spit( "$T/curl-code", "200\n" );
     remove_tree("$H/data/templates/web/apache2/php-fpm");
     make_path("$H/data/templates/web/apache2/php-fpm");
     spit( "$T/apache/mods-enabled/$_.load", "x\n" ) for $o{no_apache} ? () : qw(proxy proxy_fcgi);
@@ -104,6 +126,7 @@ sub run_fns {
     local $ENV{LAZYSITE_POOL_LAUNCHER_DIR}  = "$T/launcher";
     local $ENV{LAZYSITE_RUN_DIR}            = "$T/run";
     local $ENV{LAZYSITE_APACHE_DIR}         = "$T/apache";
+    local $ENV{LAZYSITE_VHOST_DIR}          = "$T/vhost";
     local $ENV{LAZYSITE_POOL_WAIT}          = 0;
     local $ENV{LAZYSITE_FINDINGS_FILE}      = "$T/findings";
     local $ENV{LAZYSITE_CGI_USER};
@@ -285,6 +308,103 @@ subtest 'a registry entry that an older deploy never wrote is made when the key 
     like( reg(), qr/^pool=off$/m, '--pool off on a site with no entry records the opt-out too' );
 };
 
+# SM1499 (follow-up 2). The pool answering on its socket (pool_answers) cannot see that the
+# vhost never routes to it: on the first real Hestia host every page got Apache's stock 403
+# or 404 while the pool answered 200 over its socket, and the deploy said "switched on". So
+# the deploy asks APACHE for / (curl --resolve, the way nginx does) before it says so.
+sub curl_calls { join "\n", grep { /^curl / } split /\n/, calls() }
+
+subtest 'the deploy asks Apache for / before it says the pool is on' => sub {
+    reset_host('lazysite-app');
+    my ( $rc, $out ) = run_fns('pool_sync');
+    is( tpl_now(), 'lazysite-fcgi', 'a vhost that sends pages to the pool: the site is on the pool' ) or diag $out;
+    my $curl = curl_calls();
+    like( $curl, qr{--resolve example\.test:8443:192\.0\.2\.1 }, 'asked at the address and SSL port the rendered vhost listens on' );
+    like( $curl, qr{https://example\.test:8443/$}m, 'for / over https' );
+    like( $curl, qr{-A lazysite-agent/deploy-probe}, 'with the house probe User-Agent' );
+    like( $curl, qr{--max-time \d+}, 'and a timeout' );
+    like( calls(), qr/^tpl lazysite-fcgi\n.*^curl /ms, 'after the template is applied, so the new vhost is what is asked' );
+    like( $out, qr/pool: switched on: lazysite-fcgi/, 'and it says so' );
+
+    # A redirect is an answer.
+    reset_host('lazysite-app');
+    spit( "$T/curl-code", "302\n" );
+    spit( "$T/curl-body", '' );
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( tpl_now(), 'lazysite-fcgi', 'a 3xx passes' );
+
+    # Only a plain vhost (no SSL one): asked over http at its own port.
+    reset_host( 'lazysite-app', no_vhost => 1 );
+    spit( "$T/vhost/apache2.conf", "# lazysite-template-rev: " . staged_rev() . "\n<VirtualHost 192.0.2.1:8080>\n" );
+    ( $rc, $out ) = run_fns('pool_sync');
+    like( curl_calls(), qr{--resolve example\.test:8080:192\.0\.2\.1 .*http://example\.test:8080/$}m, 'with only a plain vhost it is asked over http at that port' );
+};
+
+subtest 'a vhost that does not send pages to the pool puts the site back, with the status in the WARN' => sub {
+    my @bad = (
+        [ 'a stock 403',                403, "<html><head><title>403 Forbidden</title></head></html>\n", qr/Apache answered 403 for https:\/\/example\.test:8443\// ],
+        [ 'a 404',                      404, "<html><head><title>404 Not Found</title></head></html>\n", qr/Apache answered 404 /                         ],
+        [ 'a 503',                      503, "unavailable\n",                                              qr/Apache answered 503 /                         ],
+        [ 'a 200 that is a stock page', 200, "<html><head><title>403 Forbidden</title></head></html>\n", qr/Apache answered 200 for \S+ with an error page/ ],
+    );
+    for my $b (@bad) {
+        my ( $label, $code, $body, $why ) = @$b;
+        reset_host('lazysite-app');
+        spit( "$T/curl-code", "$code\n" );
+        spit( "$T/curl-body", $body );
+        my ( $rc, $out ) = run_fns('pool_sync');
+        is( tpl_now(), 'lazysite-app', "$label: the site is put back on lazysite-app" ) or diag $out;
+        like( $out, qr/^WARN: pool: example\.test: Apache answered \d{3} .*so its vhost does not send pages to the pool; the site stays on lazysite-app/m, "$label: a WARN line" ) or diag $out;
+        like( $out, $why, "$label: naming the status" );
+        unlike( $out, qr/switched on/, "$label: and the pool is not said to be on" );
+        unlike( reg(), qr/^pool=/m, "$label: nothing is recorded" );
+        like( calls(), qr/^tpl lazysite-app\n/m, "$label: Hestia is asked for lazysite-app, as pool_fail does" );
+        like( calls(), qr/systemctl disable --now lazysite\@example\.test\.service/, "$label: and the pool is stopped" );
+    }
+
+    reset_host('lazysite-app');
+    spit( "$T/curl-fail", "1\n" );
+    my ( $rc, $out ) = run_fns('pool_sync');
+    is( tpl_now(), 'lazysite-app', 'an Apache that does not answer: put back' );
+    like( $out, qr/^WARN: pool: example\.test: Apache did not answer at https:\/\/example\.test:8443\/ \(address 192\.0\.2\.1, curl exit 7\)/m, 'and says so' ) or diag $out;
+
+    reset_host( 'lazysite-app', no_vhost => 1 );
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( tpl_now(), 'lazysite-app', 'no rendered vhost to ask: a probe that could not run is not a pass, put back' );
+    like( $out, qr/^WARN: pool: example\.test: no rendered Apache vhost with a <VirtualHost IP:PORT> line/m, 'and says that' ) or diag $out;
+};
+
+subtest 'a site already on the pool: a vhost of an older template is rebuilt, a current one left alone' => sub {
+    # edge's vhost carries the revision the hand-patched copy had; the release's template is newer.
+    reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_vhost => 1 );
+    my ( $rc, $out ) = run_fns('pool_sync');
+    is( $rc, 0, 'runs' ) or diag $out;
+    is( count( qr/^tpl lazysite-fcgi$/m, calls() ), 1, 'Hestia is asked to render the site again from lazysite-fcgi' );
+    like( calls(), qr/^tpl lazysite-fcgi\n.*^curl /ms, 'before Apache is asked for /' );
+    like( slurp("$T/vhost/apache2.ssl.conf"), qr/^# lazysite-template-rev: \Q@{[ staged_rev() ]}\E$/m, 'the vhost now carries the release\'s revision' );
+    like( slurp("$T/findings"), qr/^example\.test\tNOTE: pool vhost rebuilt/m, 'and the quiet report gets one line' );
+    like( reg(), qr/^pool=on$/m, 'the site stays on the pool' );
+
+    unlink "$T/calls.log", "$T/findings";
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( count( qr/^tpl /m, calls() ), 0, 'the next deploy: the vhost is current, no rebuild' );
+    ok( curl_calls() ne '', 'but Apache is still asked for /' );
+    is( -f "$T/findings" ? slurp("$T/findings") : '', '', 'and the quiet report stays quiet' );
+
+    reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_vhost => 1 );
+    spit( "$T/refuse-tpl", "1\n" );
+    ( $rc, $out ) = run_fns('pool_sync');
+    like( $out, qr/^WARN: pool: example\.test: Hestia refused to rebuild the vhost from the new lazysite-fcgi template/m, 'a refused rebuild is a WARN' ) or diag $out;
+
+    # The rebuild did not help: the site is put back, as for a first switch.
+    reset_host( 'lazysite-fcgi', reg => 'pool=on' );
+    spit( "$T/curl-code", "403\n" );
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( tpl_now(), 'lazysite-app', 'a pooled site whose vhost does not route is put back on lazysite-app' );
+    like( $out, qr/^WARN: pool: example\.test: Apache answered 403 /m, 'with the status' ) or diag $out;
+    unlike( reg(), qr/^pool=/m, 'and the key cleared, so the next run tries again' );
+};
+
 subtest 'the runtime conf follows the pool conf\'s USER=' => sub {
     my $d = slurp($deploy);
     my $sync = index( $d, "  pool_sync || true\n" );
@@ -313,7 +433,7 @@ subtest 'the arguments' => sub {
 sub start_real_pool {
     my ( $name, %o ) = @_;
     my $dir    = "$T/$name";
-    my $doc    = "$T/dom/public_html";
+    my $doc    = $o{doc} // "$T/dom/public_html";
     my $engine = "$dir/engine";
     my $sock   = "$dir/p.sock";
     make_path( "$engine/tools", "$doc/lazysite" );
@@ -321,11 +441,12 @@ sub start_real_pool {
     chmod 0755, "$engine/tools/lazysite-pool.pl";
     symlink( "$root/lib",                   "$engine/lib" );
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
+    symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );
     spit( "$engine/SHARED-ENGINE", '' ) unless $o{no_mark};
     my $pid = fork() // BAIL_OUT("fork: $!");
     if ( !$pid ) {
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $doc, USER => scalar( getpwuid($<) ), WORKERS => 2,
-            MAX_REQUESTS => 500, CGIBIN => $root, SOCKET => $sock );
+            MAX_REQUESTS => 500, CGIBIN => $root, SOCKET => $sock, %{ $o{env} // {} } );
         open STDOUT, '>', "$dir/pool.out" or exit 127;
         open STDERR, '>&', \*STDOUT or exit 127;
         setpgrp( 0, 0 );
@@ -391,6 +512,203 @@ subtest 'the probe is a real request: pool_answers against a REAL pool' => sub {
     like( $out, qr/HTTP\/1\.1 400/, 'and the reason carries the first bytes' );
     kill 'TERM', $wpid;
     waitpid $wpid, 0;
+};
+
+# SM1499 (follow-up 2): THE LOG NOISE. Apache's mod_proxy_fcgi logs every line a worker
+# writes to stderr in the SITE's error log, as `[proxy_fcgi:error] AH01071: Got error '...
+# [INFO] ...'` - one per request for the engine's INFO lines. Plain CGI leaves nothing
+# there: mod_cgid hands a script's stderr to the SERVER-WIDE error log (measured with a
+# real mod_cgid and a vhost with an ErrorLog of its own), not the vhost's. So the pool
+# starts at WARN, from its unit, and the worker keeps that level across requests: FCGI.pm
+# replaces %ENV on every Accept, so the engine captures the level at start and puts it
+# back (lazysite-processor.pl, $POOL_LOG_LEVEL). It is the level of last resort: the
+# request's own LAZYSITE_LOG_LEVEL and the site's log_level win over it.
+subtest 'the pool leaves no INFO line on stderr, and WARN and ERROR still arrive' => sub {
+    eval { require FCGI; 1 } or plan skip_all => 'the perl FCGI module is not installed, so no real pool can run';
+    my $unit = slurp("$root/installers/systemd/lazysite\@.service");
+    my ($level) = $unit =~ /^Environment=LAZYSITE_LOG_LEVEL=(\S+)$/m;
+    is( $level, 'WARN', 'the tarball unit starts the pool at WARN' );
+    like( slurp("$root/debian/lazysite\@.service"), qr/^Environment=LAZYSITE_LOG_LEVEL=WARN$/m, 'and so does the deb\'s' );
+    like( $unit, qr/^Environment=LAZYSITE_LOG_LEVEL=WARN\n(?:#[^\n]*\n)*EnvironmentFile=/m, 'before EnvironmentFile=, so the pool conf can raise it' );
+
+    my $n = 0;
+    my $site = sub {
+        my ($conf) = @_;
+        my $doc = "$T/logsite" . ++$n . "/public_html";
+        setup_test_site($doc);
+        spit( "$doc/lazysite/lazysite.conf", slurp("$doc/lazysite/lazysite.conf") . $conf ) if length $conf;
+        spit( "$doc/page$_.md", "---\ntitle: Page $_\n---\nPAGE-$_-BODY\n" ) for 1 .. 6;
+        return $doc;
+    };
+    my $ask = sub {
+        my ( $sock, $doc, $path, %extra ) = @_;
+        my $r;
+        for ( 1 .. 20 ) {
+            $r = eval {
+                fcgi_request( $sock, { REQUEST_METHOD => 'GET', REDIRECT_URL => $path, REQUEST_URI => $path, DOCUMENT_ROOT => $doc,
+                    HTTP_HOST => 'site.test', REMOTE_ADDR => '198.51.100.1', HTTP_USER_AGENT => 'Mozilla/5.0 LogTest', QUERY_STRING => '', %extra } );
+            };
+            last if $r && length( $r->{stdout} // '' );
+            select( undef, undef, undef, 0.3 );
+        }
+        return $r // { stdout => '', stderr => '' };
+    };
+
+    # Before the change: a pool started with no level logs INFO on every rendered page.
+    my $d0 = $site->('');
+    my ( $p0, $s0 ) = start_real_pool( 'noisy', doc => $d0 );
+    my $r0 = $ask->( $s0, $d0, '/page1' );
+    like( $r0->{stdout}, qr/PAGE-1-BODY/, 'control: the pool serves a page' ) or diag $r0->{stdout}, $r0->{stderr};
+    like( $r0->{stderr}, qr/\[INFO\]/, 'control: a pool with no level writes its INFO line to the stderr Apache logs' );
+    stop_real_pool($p0);
+
+    # As the unit starts it.
+    my $d1 = $site->('');
+    my ( $p1, $s1 ) = start_real_pool( 'quiet', doc => $d1, env => { LAZYSITE_LOG_LEVEL => $level } );
+    my $r1 = $ask->( $s1, $d1, '/page2' );
+    like( $r1->{stdout}, qr/PAGE-2-BODY/, 'the pool at WARN serves the page' ) or diag $r1->{stdout}, $r1->{stderr};
+    unlike( $r1->{stderr}, qr/\[INFO\]/, 'and its INFO line is not on stderr' );
+    my $r1b = $ask->( $s1, $d1, '/page3' );
+    unlike( $r1b->{stderr}, qr/\[INFO\]/, 'nor on the next request in the same worker (%ENV was replaced, the level is not lost)' );
+    my $w = $ask->( $s1, $d1, '/page4', HTTP_X_REMOTE_USER => 'operator' );
+    like( $w->{stderr}, qr/\[WARN\].*untrusted auth header ignored/, 'a WARN still reaches stderr' ) or diag $w->{stderr};
+
+    # The request's own level (an Apache SetEnv) is above the pool's.
+    my $r2 = $ask->( $s1, $d1, '/page6', LAZYSITE_LOG_LEVEL => 'INFO' );
+    like( $r2->{stderr}, qr/\[INFO\]/, 'a request that carries LAZYSITE_LOG_LEVEL=INFO gets its INFO line' );
+    stop_real_pool($p1);
+
+    # The site's log_level is above the pool's too: a sysop who asks for INFO gets it.
+    my $d3 = $site->("log_level: INFO\n");
+    my ( $p3, $s3 ) = start_real_pool( 'conf', doc => $d3, env => { LAZYSITE_LOG_LEVEL => $level } );
+    my $r3 = $ask->( $s3, $d3, '/page1' );
+    like( $r3->{stdout}, qr/PAGE-1-BODY/, 'a site that says log_level: INFO, pool at WARN: serves' );
+    like( $r3->{stderr}, qr/\[INFO\]/, 'and its INFO line is there: the pool\'s level is the default, not a gag' );
+    stop_real_pool($p3);
+
+    # The engine's own log files are not touched by any of this: the access record is still written.
+    my $log = join '', map { slurp($_) } glob("$d1/lazysite/logs/access-*.jsonl");
+    like( $log, qr/"p":"\/page2"/, 'the engine\'s own visitor log still records the request at WARN' );
+};
+
+# SM1499 (follow-up 2): THE TEMPLATE, IN REAL APACHE, WITH THE REAL POOL BEHIND IT. The
+# defect could not be seen from anything but a real Apache: FallbackResource does not fire
+# for a target that is a proxy <Location>. lazysite-fcgi.tpl is rendered the way Hestia
+# renders it (its %variables%), run under a real Apache with mod_proxy_fcgi, and asked for
+# pages. The control is the same file with the rewrite taken out: Apache's stock answer.
+subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the rules above it still run first' => sub {
+    eval { require FCGI; 1 } or plan skip_all => 'the perl FCGI module is not installed, so no real pool can run';
+    my $apache = apache_bin() or plan skip_all => 'apache2 is not installed';
+    my $mods = '/usr/lib/apache2/modules';
+    for my $m (qw(proxy proxy_fcgi rewrite headers setenvif cgid include dir alias mime mpm_event authz_core)) {
+        -f "$mods/mod_$m.so" || -f "$mods/mod_${m}.so" or plan skip_all => "apache module $m not found";
+    }
+
+    my $R    = "$T/realapache";
+    my $base = "$R/h/u/web/site.test";
+    my $doc  = "$base/public_html";
+    my $cgi  = "$base/cgi-bin";
+    make_path( $cgi, "$R/logs", "$base/stats", "$doc/legacy" );
+    setup_test_site($doc);
+    spit( "$doc/static.txt",         "STATIC-FILE\n" );
+    spit( "$doc/legacy/index.shtml", "LEGACY-HOME\n" );
+    spit( "$doc/about.md",           "---\ntitle: About\n---\nABOUT-BODY\n" );
+    # The auth wrapper and every CGI stand in as one script that says it ran.
+    spit( "$cgi/lazysite-auth.pl", "#!/bin/sh\nprintf 'Status: 200 OK\\r\\nContent-type: text/plain\\r\\n\\r\\nWRAPPER-ANSWERED %s\\n' \"\$REQUEST_URI\"\n", 0755 );
+
+    my ( $ppid, $psock ) = start_real_pool( 'realapache-pool', doc => $doc );
+    ok( -S $psock, 'the pool is up' ) or BAIL_OUT('no pool');
+
+    my $PORT = do {
+        require IO::Socket::INET;
+        my $s = IO::Socket::INET->new( LocalAddr => '127.0.0.1', Proto => 'tcp' ) or die 'no port';
+        my $p = $s->sockport;
+        close $s;
+        $p;
+    };
+
+    # The template as Hestia renders it, with this test's paths for its log files and socket.
+    my $tpl = slurp("$root/installers/hestia/lazysite-fcgi.tpl");
+    my %v = ( ip => '127.0.0.1', web_port => $PORT, domain_idn => 'site.test', domain => 'site.test', alias_string => '',
+        email => 'webmaster@site.test', docroot => $doc, home => "$R/h", user => 'u', group => 'u', web_system => 'apache2' );
+    $tpl =~ s/%(\w+)%/exists $v{$1} ? $v{$1} : "%$1%"/ge;
+    $tpl =~ s{/var/log/apache2/domains/}{$R/logs/}g;
+    $tpl =~ s{/run/lazysite/site\.test\.sock}{$psock}g;
+    unlike( $tpl, qr/%\w+%/, 'every Hestia variable in the template was filled in' ) or diag join ' ', $tpl =~ /(%\w+%)/g;
+    my ($rule) = $tpl =~ m{^(\s*RewriteCond %\{REQUEST_URI\} !\^/\(\?:cgi-bin\|dav\|lazysite\|lazysite-pool\)\(\?:/\|\$\)\n(?:\s*#[^\n]*\n|\s*RewriteCond [^\n]*\n)*\s*RewriteRule \^ /lazysite-pool \[PT,L\]\n)}m;
+    ok( $rule, 'the template carries the pool rewrite' ) or BAIL_OUT('no rewrite in the template');
+    ( my $without = $tpl ) =~ s/\Q$rule\E//;
+    my ($fallback) = $tpl =~ m{^\s*(FallbackResource /lazysite-pool)$}m;
+    ok( $fallback, 'and keeps FallbackResource after it, as a backstop' );
+    ok( index( $tpl, $rule ) < index( $tpl, $fallback ), 'the rewrite is before FallbackResource' );
+
+    my $conf = sub {
+        my ( $name, $vhost ) = @_;
+        my @load = map { "LoadModule ${_}_module $mods/mod_$_.so\n" } qw(mpm_event authz_core authz_host alias mime dir rewrite headers setenvif proxy proxy_fcgi cgid include);
+        spit( "$R/$name.conf",
+              "ServerRoot /etc/apache2\nServerName 127.0.0.1\nListen 127.0.0.1:$PORT\nPidFile $R/$name.pid\n"
+            . "ErrorLog $R/logs/$name-global-error.log\nScriptSock $R/$name.cgisock\n"
+            . join( '', @load )
+            . "TypesConfig /etc/mime.types\n"
+            . "LogFormat \"%h %l %u %t \\\"%r\\\" %>s %b\" combined\nLogFormat \"%O %I\" bytes\n"
+            . "<Directory \"$R\">\n    Require all granted\n</Directory>\n"
+            . $vhost );
+        return "$R/$name.conf";
+    };
+    my $get = sub {
+        my ( $path, @h ) = @_;
+        my $out = qx{curl -s --max-time 20 --path-as-is -o - -w '\\nSTATUS=%{http_code}' @{[ map { "-H '$_'" } @h ]} http://127.0.0.1:$PORT$path 2>&1};
+        my ($st) = $out =~ /STATUS=(\d+)\s*\z/;
+        $out =~ s/\nSTATUS=\d+\s*\z//;
+        return { status => $st // 0, body => $out };
+    };
+    my $run = sub {
+        my ( $name, $vhost, $code ) = @_;
+        my $c = $conf->( $name, $vhost );
+        my ( $rc, $msg ) = start_apache_conf($c);
+        if ($rc) { diag $msg; fail("apache would not start ($name)"); return }
+        for ( 1 .. 50 ) { last if $get->('/static.txt')->{status}; select( undef, undef, undef, 0.1 ) }
+        eval { $code->() };
+        my $err = $@;
+        stop_apache_conf($c);
+        for ( 1 .. 50 ) { last unless -f "$R/$name.pid"; select( undef, undef, undef, 0.1 ) }
+        die $err if $err;
+    };
+
+    # Control: the template without the rewrite - what 0.17.5 shipped.
+    $run->( 'old', $without, sub {
+        my $r = $get->('/');
+        isnt( $r->{status}, 200, 'control: without the rewrite, / is not answered by the pool' );
+        unlike( $r->{body}, qr/Home page\./, 'control: the home page is not served' );
+        my $p = $get->('/about');
+        isnt( $p->{status}, 200, 'control: nor /about' );
+        is( $get->('/static.txt')->{body}, "STATIC-FILE\n", 'control: a static file is served from disk' );
+    } );
+
+    $run->( 'new', $tpl, sub {
+        my $r = $get->('/');
+        is( $r->{status}, 200, '/ is answered 200' ) or diag $r->{body};
+        like( $r->{body}, qr/Home page\./, 'by the pool: the real page' );
+        $r = $get->('/about');
+        is( $r->{status}, 200, '/about is answered 200' );
+        like( $r->{body}, qr/ABOUT-BODY/, 'by the pool' );
+        $r = $get->('/nothing-here');
+        is( $r->{status}, 404, 'a path with no page is 404' );
+        like( $r->{body}, qr/Not found\./, 'by the engine\'s own 404 page, not Apache\'s stock one' );
+        unlike( $r->{body}, qr/<h1>Not Found<\/h1>/, 'not the stock page' );
+
+        is( $get->('/static.txt')->{body}, "STATIC-FILE\n", 'a file on disk is still served from disk' );
+        is( $get->('/lazysite/lazysite.conf')->{status}, 403, '/lazysite/ is still denied, and never reaches the pool' );
+        like( $get->('/legacy/')->{body}, qr/LEGACY-HOME/, 'a directory with a DirectoryIndex file is still answered by Apache' );
+
+        # What ran first still does.
+        like( $get->('/about.md')->{body}, qr{WRAPPER-ANSWERED /about\.md}, 'SM797: a source-type URL goes to the auth wrapper, not the pool' );
+        like( $get->( '/about', 'Cookie: lazysite_auth=abc' )->{body}, qr{WRAPPER-ANSWERED /about}, 'a request with a session cookie goes to the auth wrapper, not the pool' );
+        like( $get->('/cgi-bin/lazysite-auth.pl')->{body}, qr/WRAPPER-ANSWERED/, '/cgi-bin/ is its own alias' );
+        unlike( $get->('/lazysite-pool')->{body} // '', qr/WRAPPER-ANSWERED/, 'a direct request for /lazysite-pool is not the wrapper' );
+    } );
+
+    stop_real_pool($ppid);
 };
 
 done_testing();
