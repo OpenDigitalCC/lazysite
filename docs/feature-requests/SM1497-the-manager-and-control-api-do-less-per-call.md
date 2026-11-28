@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-27
 raised-by: "the n876 performance survey (SM1480), row 2, ruling 290"
 area: performance
-status-note: "SHIPPED (PENDING): settings-get and groups in-process behind a heal stamp, one JSON helper for the doors (Cpanel::JSON::XS, falling back to JSON::PP), Manager modules loaded lazily by the manager API and MCP. Wire held by t/integration/818."
+status-note: "SHIPPED (0.17.4): settings-get and groups in-process behind a heal stamp, one JSON helper for the doors (Cpanel::JSON::XS, falling back to JSON::PP), Manager modules loaded lazily by the manager API and MCP. Wire held by t/integration/818."
 ---
 
 # What was measured

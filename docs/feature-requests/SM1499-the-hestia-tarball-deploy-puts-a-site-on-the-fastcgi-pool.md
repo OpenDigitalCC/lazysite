@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-27
 raised-by: "the release manager, walking 0.17.3 through a real Hestia host by hand (n881; rulings 291, 292)"
 area: installers
-status-note: "SHIPPED (PENDING): on n881. Default on for a lazysite-app site (ruling 292), --pool on|off per domain in the registry entry, launcher and unit installed by the deploy, pool checked before the template changes."
+status-note: "SHIPPED (0.17.4): on n881. Default on for a lazysite-app site (ruling 292), --pool on|off per domain in the registry entry, launcher and unit installed by the deploy, pool checked before the template changes."
 ---
 
 # What happened

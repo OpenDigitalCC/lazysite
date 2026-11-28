@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-27
 raised-by: "the release manager (ruling 290), from the n876 performance survey, plan row 2"
 area: performance
-status-note: "SHIPPED (PENDING): built on n880. Public Cache-Control, ETag, Last-Modified, 304 from a sidecar, gzip copy, versioned statics immutable, dev server alike. t/unit/processor/259-262, t/tools/779, t/integration/810."
+status-note: "SHIPPED (0.17.4): built on n880. Public Cache-Control, ETag, Last-Modified, 304 from a sidecar, gzip copy, versioned statics immutable, dev server alike. t/unit/processor/259-262, t/tools/779, t/integration/810."
 ---
 
 # What was asked

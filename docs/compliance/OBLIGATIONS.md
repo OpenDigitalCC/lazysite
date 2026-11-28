@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.3
+reviewed_at_version: 0.17.4
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-11-27
+reviewed_on:         2026-11-28
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.4: what a person must confirm
+
+Patch-walked on 2026-11-28 by tools/release-material.pl for 0.17.4, an **edge patch** of 0.17.3, against the
+diff alone (`git diff v0.17.3 HEAD`, 107 files). Runtime files it changes: `installers/hestia/INSTALL-RUNBOOK.md`, `installers/hestia/lazysite-fcgi.sh`, `installers/hestia/lazysite-hestia-deploy.sh`, `installers/hestia/lazysite-hestia-update-all.sh`, `installers/systemd/lazysite@.service`, `lazysite-manager-api.pl`, `lazysite-mcp.pl`, `lazysite-processor.pl`, `lazysite-processor/ct-cache.pm`, `lazysite-processor/output.pm`, `lazysite-processor/pipeline.pm`, `lib/Lazysite/Auth/Verify.pm`, `lib/Lazysite/Handlers.pm`, `lib/Lazysite/Json.pm`, `lib/Lazysite/Manager/Backups.pm`, `lib/Lazysite/Manager/Briefs.pm`, `lib/Lazysite/Manager/Common.pm`, `lib/Lazysite/Manager/Connectors.pm`, `lib/Lazysite/Manager/Data.pm`, `lib/Lazysite/Manager/Domains.pm`, `lib/Lazysite/Manager/Extensions.pm`, `lib/Lazysite/Manager/Files.pm`, `lib/Lazysite/Manager/Layouts.pm`, `lib/Lazysite/Manager/Lazy.pm`, `lib/Lazysite/Manager/Sessions.pm`, `lib/Lazysite/Manager/SitePackage.pm`, `lib/Lazysite/Manager/StartPage.pm`, `lib/Lazysite/Manager/Themes.pm`, `lib/Lazysite/Manager/Upload.pm`, `lib/Lazysite/Util.pm`, `starter/lazysite/templates/docs/ai-briefing-authoring.md`, `starter/lazysite/templates/docs/authoring.md`, `tools/lazysite-server.pl`, `tools/lazysite-users.pl`.
+Register entries it carries: 2026-11-27 - SM1498 (PENDING): an anonymous page carries a validator, answers 304 and is sent compressed; a versioned static is kept for a year; 2026-11-27 - SM1499 (PENDING): the Hestia deploy puts a lazysite-app site on the FastCGI pool, as a root launcher dropping to the site's user; 2026-11-27 - SM1497 (PENDING): a door reads an account's settings in its own process, behind a heal stamp. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.3.
 
 # Walked for 0.17.3: what a person must confirm
 

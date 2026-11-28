@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-13
 raised-by: "the release manager, after the 0.17.0 stable gate was stopped part way"
 area: release
-status-note: "SHIPPED (PENDING): R1 and R3 shipped in 0.17.3; R2 built on n874: the processor group runs as six parts, processor-1 to -6, tests dealt by path hash, each part with its own digest, cover DB, floors and record. Tools only; no engine code."
+status-note: "SHIPPED (0.17.4): R1 and R3 shipped in 0.17.3; R2 built on n874: the processor group runs as six parts, processor-1 to -6, tests dealt by path hash, each part with its own digest, cover DB, floors and record. Tools only; no engine code."
 ---
 
 # What happened

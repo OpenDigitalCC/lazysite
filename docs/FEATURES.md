@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.3"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.4"
 brand: plain
 ---
 
@@ -2140,6 +2140,16 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.4** (2026-11-28, edge) - **The pool by default on Hestia, a page that
+  answers 304 and is sent compressed, and a lighter manager API.** A tarball
+  Hestia deploy puts every site on the lazysite-app template on the FastCGI
+  pool, with a per-site opt-out (SM1499). An anonymous page carries an ETag and
+  Last-Modified, answers 304 without being read or rendered, and is sent gzip
+  to a client that takes it; a versioned static is kept for a year (SM1498).
+  The manager, control API and MCP read account settings in their own process
+  and compile only what an action needs, about halving a call's CPU (SM1497).
+  The performance gate checks counters (SM1496) and a long coverage group runs
+  as parts (SM1449 R2).
 - **0.17.3** (2026-11-27, edge) - **A payments extension, forms with sections
   and a confirmed opt-in, a site per instance, and a refused sign-in that names
   its cause.** A payments extension ships in lazysite-common, off by default

@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-27
 raised-by: "the n876 report (ruling 288), filed as row 1 of ruling 290"
 area: performance
-status-note: "SHIPPED (PENDING) on n878: tools/bench-surfaces.sh --counters [--check|--baseline], run by tools/bench.pl --check; dist/config/bench-counters-baseline.json, taken on main 7be369403. Tools and tests only; no engine code. t/tools/777, 778."
+status-note: "SHIPPED (0.17.4) on n878: tools/bench-surfaces.sh --counters [--check|--baseline], run by tools/bench.pl --check; dist/config/bench-counters-baseline.json, taken on main 7be369403. Tools and tests only; no engine code. t/tools/777, 778."
 ---
 
 # What happened

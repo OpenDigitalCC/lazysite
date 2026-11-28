@@ -53,7 +53,9 @@ Archive
 
 ## Unreleased
 
-- SM1496 (PENDING) **tools: the performance gate checks counters**. `tools/bench-surfaces.sh
+## 0.17.4 - EDGE: the pool by default on Hestia, a page that answers 304 and is sent compressed, and a lighter manager API (2026-11-28)
+
+- SM1496 (aa898555) **tools: the performance gate checks counters**. `tools/bench-surfaces.sh
   --counters` takes, for the anonymous page (CGI and pool), the signed-in page, the manager page,
   the manager API, a control API call and the Odoo csrf call, the processes started, the failed
   stat calls, the modules loaded and the CPU; `dist/config/bench-counters-baseline.json` holds them
@@ -61,7 +63,7 @@ Archive
   surface and the counter and how to re-baseline: exact for the three counts, 40 per cent and 5 ms
   for CPU. Without strace the counts are skipped by name, never passed. Tools and tests only.
   t/tools/777 and 778.
-- SM1499 (PENDING) **hestia: the tarball deploy puts a site on the FastCGI pool**. On a tarball
+- SM1499 (6ae1c953) **hestia: the tarball deploy puts a site on the FastCGI pool**. On a tarball
   Hestia host, every deploy and upgrade of a site on the lazysite-app template now installs the pool
   (a root-owned launcher under `/usr/local/lib/lazysite/tools`, `lazysite@.service`, the pool conf,
   the `lazysite-fcgi` templates and its rebuild hook), starts it, and changes the template only once
@@ -69,7 +71,7 @@ Archive
   line. A site on another template is left alone. `lazysite-hestia-deploy.sh USER DOMAIN --pool
   off` is the per-site opt-out (`pool=off` in the registry entry; `--pool on` clears it), and the
   updater keeps a pooled site in its rollouts. t/tools/790 and 791.
-- SM1497 (PENDING) **performance: the manager, control API and MCP do less per call**. A cookie
+- SM1497 (22c29f85) **performance: the manager, control API and MCP do less per call**. A cookie
   request's account settings (`settings-get`) and the group map are read in the door's own process,
   through `Lazysite::Auth::Verify`, instead of by starting `tools/lazysite-users.pl`: the tool still
   heals the group store (SM645) and now stamps the heal in `lazysite/auth/groups-healed`, and the door
@@ -82,14 +84,14 @@ Archive
   programs started to one, with the same answers. t/unit/lib/323, t/unit/manager/978,
   t/unit/users/549, t/integration/818.
 
-- SM1449 (R2) (PENDING) **tools: a coverage group that runs over an hour is run as parts**. The
+- SM1449 (R2) (f209668f) **tools: a coverage group that runs over an hour is run as parts**. The
   processor group, one instrumented `prove` of some 280 tests that ran for hours, is now six
   parts, `processor-1` to `processor-6`: `tools/coverage-groups.pl` deals the group's tests among
   them by a hash of each test's path (a new test moves one part's digest), and each part keeps its
   own digest, cover DB, floors and pass record. Each part gates the group's whole file set, so no
   floor moves. `coverage-parts.sh` says when a group or part took over an hour. A tree with too
   few tests to give each part 20 is not split. t/tools/775 and 776.
-- SM1498 (PENDING) **performance: an anonymous page carries a validator, answers 304 and is sent
+- SM1498 (b1b50a7e) **performance: an anonymous page carries a validator, answers 304 and is sent
   compressed**. A page the shared cache holds, sent as cached to a request with no identity, is now
   `Cache-Control: public, max-age=0, must-revalidate` with a strong `ETag` of the bytes sent and
   `Last-Modified`; a request that holds that version is answered `304` from a sidecar written beside
