@@ -20,6 +20,19 @@ sub _note {
     return;
 }
 
-BEGIN { _note('begin') }
+# A slow start, made on demand: while the file named by LAZYSITE_TEST_TRACE with
+# ".hold" added holds a number of seconds, the script waits that long after its
+# start line, as a loaded host's perl does before the engine's own signal handlers
+# are in place.
+BEGIN {
+    _note('begin');
+    my $f = ($ENV{LAZYSITE_TEST_TRACE} // '') . '.hold';
+    if ( -f $f && open my $h, '<', $f ) {
+        my $s = <$h>;
+        chomp $s if defined $s;
+        close $h;
+        select undef, undef, undef, $s if defined $s && $s =~ /\A[0-9.]+\z/;    ## no critic (ProhibitSleepViaSelect)
+    }
+}
 END   { local $?; _note('end') }
 1;

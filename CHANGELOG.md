@@ -53,6 +53,14 @@ Archive
 
 ## Unreleased
 
+- N892 (PENDING) **a full backup that finished before its request looked is started, not refused**
+  (found by two gate failures in 0.17.6). `action_backup_start` checked for the worker's pid marker
+  after the detach; a worker done first had removed it, so the request refused and deleted the finished
+  archive (t/integration/114 tests 4 and 75 under load). The check accepts the finished archive too
+  (t/unit/manager/982). t/integration/262's "every engine start ended" assertion held an engine
+  killed before its signal handlers existed to an END line it cannot write; it now holds the real
+  invariant (an engine that made a temp ended by its guard; none leaves one), waits on the engines
+  ending rather than a fixed 1.5 s, and has a held-start case (`t/lib/DavTrace.pm`).
 - SM1511 (PENDING) **logging: a pooled site's log lines name the page**. Apache's pool rewrite
   (`RewriteRule ^ /lazysite-pool [PT,L]`) sets no `REDIRECT_URL`, and 84 engine log calls read that
   alone, so each named its page `-`. One helper (`_request_page` in the processor, `request_page` in

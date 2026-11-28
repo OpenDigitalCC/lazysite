@@ -7792,3 +7792,22 @@ residual risk
 verdict
 : awaiting the release manager's confirmation. Drafted as: the same first match loads, the probe
   of directories above the engine is fewer, no ADR 0007 trigger.
+
+### 2026-11-28 - N892 (PENDING): a full backup that finished before its request looked is started, not refused
+
+Assessment drafted by the developer agent (n892), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops the engine deleting a backup it has just taken.
+
+what changed
+: `action_backup_start` (`lib/Lazysite/Manager/Backups.pm`) detaches the worker and then checked that the worker's pid marker existed before answering. The marker is removed when the backup ends, so a worker that finished first (a small site, a request descheduled for a moment) left no marker, and the request answered "could not start the backup process" and unlinked the finished archive. The check now accepts a marker or a non-empty archive in the claimed name (the archive is placed before the marker is removed). A claim with neither is refused as before.
+
+threat delta
+: None by design. The same caller reaches the same action; the only change is that a successful backup is no longer discarded. The refusal for a worker that never started is unchanged.
+
+controls
+: t/unit/manager/982 runs the worker to its end before the request looks and holds that the backup is answered started, its archive stays and it is listed (it fails against the old check).
+
+residual risk
+: A worker that failed quickly (tar refused) removes its claim and marker, and the request still answers "could not start", as before; the audit trail carries the worker's own outcome.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: a finished backup is kept and reported, no change to who may take one, no ADR 0007 trigger.
