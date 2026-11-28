@@ -122,7 +122,6 @@ SKIP: {
     skip 'strace cannot trace here', 2 unless on_path('strace') && system( 'strace', '-qq', '-o', "$d/probe", '-e', 'trace=execve', $^X, '-e', '1' ) == 0 && -s "$d/probe";
     my $out = "$d/trace";
 # The BEGIN block runs first; there is no request, so the script ends later. Only its lookup is read.
-    local $ENV{DOCUMENT_ROOT} = $d;
     run_child( [ 'strace', '-f', '-qq', '-o', $out, '-e', 'trace=file', $^X, "$root/lazysite-processor.pl" ], stderr => 'merge', timeout => 60 );
     open my $fh, '<', $out or die "$out: $!";
     my @probes = grep { m{Lazysite/Timing\.pm"} && m{(?:stat|access)\w*\(} } <$fh>;
