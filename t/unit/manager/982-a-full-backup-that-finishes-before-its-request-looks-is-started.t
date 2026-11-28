@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# N892: a full backup whose worker has FINISHED before the request that started
+# SM1517: a full backup whose worker has FINISHED before the request that started
 # it looks is a started backup, not a refusal.
 #
 # action_backup_start (SM1446) detaches the worker, then checks that the pid

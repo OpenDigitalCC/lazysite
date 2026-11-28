@@ -986,7 +986,7 @@ sub action_backup_start {
         eval { $opt{on_end}->($r) if ref $opt{on_end} eq 'CODE'; 1 };
         POSIX::_exit(0);
     }
-    # N892: the marker is gone once the worker has finished, and a small site is
+    # SM1517: the marker is gone once the worker has finished, and a small site is
     # finished before this line runs on a busy host. A worker that has FINISHED
     # left the archive whole in the claim (the rename comes before the marker's
     # removal); only one that has neither a marker nor an archive did not start.

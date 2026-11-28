@@ -53,7 +53,7 @@ Archive
 
 ## Unreleased
 
-- N892 (PENDING) **a full backup that finished before its request looked is started, not refused**
+- SM1517 (PENDING) **a full backup that finished before its request looked is started, not refused**
   (found by two gate failures in 0.17.6). `action_backup_start` checked for the worker's pid marker
   after the detach; a worker done first had removed it, so the request refused and deleted the finished
   archive (t/integration/114 tests 4 and 75 under load). The check accepts the finished archive too

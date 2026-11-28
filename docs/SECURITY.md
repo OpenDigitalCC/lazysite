@@ -7793,7 +7793,7 @@ verdict
 : awaiting the release manager's confirmation. Drafted as: the same first match loads, the probe
   of directories above the engine is fewer, no ADR 0007 trigger.
 
-### 2026-11-28 - N892 (PENDING): a full backup that finished before its request looked is started, not refused
+### 2026-11-28 - SM1517 (PENDING): a full backup that finished before its request looked is started, not refused
 
 Assessment drafted by the developer agent (n892), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops the engine deleting a backup it has just taken.
 
