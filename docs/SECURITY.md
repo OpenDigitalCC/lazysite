@@ -7556,7 +7556,7 @@ verdict
 
 ### 2026-11-28 - SM1499 (PENDING): the Hestia deploy's pool probe sends a real request (follow-up after the first host)
 
-Assessment drafted by the developer agent (n884), awaiting the release manager's confirmation. A fix to the probe SM1499's entry assessed; no ADR 0007 trigger fires.
+Assessment drafted by the developer agent (n884), confirmed by the release manager on 28 Nov 2026 (ruling 298). A fix to the probe SM1499's entry assessed; no ADR 0007 trigger fires.
 
 what changed
 : `pool_answers` in `lazysite-hestia-deploy.sh` (run as root by the deploy) sent one FastCGI
@@ -7581,5 +7581,5 @@ residual risk
   answered with its refusal (a 3xx or 4xx), which passes; only a 5xx fails.
 
 verdict
-: accepted, awaiting the release manager's confirmation. Drafted as: a local request any visitor can
+: accepted, confirmed by the release manager on 28 Nov 2026 (ruling 298). Drafted as: a local request any visitor can
   make, read for its status only; no ADR 0007 trigger.
