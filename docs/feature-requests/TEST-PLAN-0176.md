@@ -46,7 +46,10 @@ R1
 R2
 : **The rollout's VHOST line.** Edge's report said both "pool vhost rebuilt" and "1 site(s) render
   an older template". If the updater's VHOST column still says "rebuild" for edge after a second
-  run, say so in your reply. The developer agent is checking the rendered files.
+  run, say so in your reply. The cause is known and harmless (SM1510): the deploy rebuilt edge's
+  Apache files only, and its nginx files keep the old revision line, whose content did not change.
+  The operator may clear it with v-rebuild-web-domain; sites newly switched on should say
+  "current".
 
 R3
 : **Leftovers from 0.17.5.** If zz77-form.jsonl or the "New form submission: zz77-form" notice is
