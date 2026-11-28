@@ -7680,7 +7680,7 @@ verdict
 
 ### 2026-11-28 - SM1510 (PENDING): a pooled site's vhost rebuild renders the nginx files too, and the stale check has one definition
 
-Assessment drafted by the developer agent (n888); awaiting the release manager's confirmation. A root deploy script calls one more Hestia command and reads the same rendered files the updater reads; no ADR 0007 trigger fires (no new door, input, grant or privilege).
+Assessment drafted by the developer agent (n888); confirmed by the release manager on 28 Nov 2026 (ruling 301). A root deploy script calls one more Hestia command and reads the same rendered files the updater reads; no ADR 0007 trigger fires (no new door, input, grant or privilege).
 
 what changed
 : `lazysite-hestia-deploy.sh` (root) rebuilds the vhost of a pooled site with Hestia's `v-rebuild-web-domain USER DOMAIN yes`
@@ -7717,7 +7717,7 @@ residual risk
   report being right.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: the same command family and privilege as the call it replaces,
+: confirmed by the release manager on 28 Nov 2026 (ruling 301). Drafted as: the same command family and privilege as the call it replaces,
   with the same operands, rendering two more files from a template lazysite already ships; no ADR 0007 trigger.
 
 ### 2026-11-28 - SM1509 (PENDING): a form delete removes the form's rules file and an empty submissions file, and names what it keeps
