@@ -121,10 +121,10 @@ die "bench-surfaces: --counters builds its own site, so it cannot be combined wi
 #   --baseline          always measures a clone of HEAD (a baseline is a property of a commit)
 #   --check             measures in place when the place is clean (the gate's stage is), else a clone
 # BENCH_COUNTERS_CLONE_DIR is the directory the clone is made in (default /var/tmp).
-sub place_problem {    # why a tree at $tree would count differently from the gate's stage, or ''
+sub place_problem { # why a tree at $tree would count differently from the gate's stage, or ''
     my ($tree) = @_;
-    ( my $up = $tree ) =~ s{/[^/]*\z}{};
-    ( my $up2 = $up ) =~ s{/[^/]*\z}{};
+    ( my $up  = $tree ) =~ s{/[^/]*\z}{};
+    ( my $up2 = $up )   =~ s{/[^/]*\z}{};
     for my $dir ( $up, $up2 ) {
         my $lib = ( length $dir ? $dir : '' ) . '/lib';
         return "$lib/Lazysite/Timing.pm exists, so the processor's lib search succeeds there" if -f "$lib/Lazysite/Timing.pm";

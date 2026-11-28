@@ -28,9 +28,9 @@ my $d    = tempdir( CLEANUP => 1 );
 
 sub on_path { my $n = shift; return scalar grep { -x "$_/$n" } split /:/, $ENV{PATH} }
 
-plan skip_all => 'git is not installed on this host'      unless on_path('git');
-plan skip_all => 'this tree is not a git checkout'        unless -e "$root/.git";
-plan skip_all => 'taskset is not installed on this host'  unless on_path('taskset');
+plan skip_all => 'git is not installed on this host'     unless on_path('git');
+plan skip_all => 'this tree is not a git checkout'       unless -e "$root/.git";
+plan skip_all => 'taskset is not installed on this host' unless on_path('taskset');
 
 sub run {
     my ( $base_dir, @args ) = @_;
@@ -55,7 +55,7 @@ sub json_file { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return dec
     my ( $rc, $out ) = run( $base, '--baseline', '--counters-file', $file );
     isnt( $rc, 0, 'a baseline in a place whose lib search would succeed above the tree is refused' );
     like( $out, qr{\Q$base\E/lib/Lazysite/Timing\.pm exists}, '...naming the path that would be found' );
-    like( $out, qr/BENCH_COUNTERS_CLONE_DIR/,                  '...and the setting that moves the clone' );
+    like( $out, qr/BENCH_COUNTERS_CLONE_DIR/, '...and the setting that moves the clone' );
     ok( !-e $file, '...and no baseline is written' );
 }
 
@@ -102,7 +102,7 @@ SKIP: {
     is( scalar @left, 0, '...and the clone is removed afterwards' ) or diag("@left");
     ok( -f $file, '...and the baseline is written where it was asked to be' );
 
-    # a place with no lib above it is the gate's: the baseline and a check of the same tree agree
+# a place with no lib above it is the gate's: the baseline and a check of the same tree agree
     my ( $rc2, $out2 ) = run( $base, '--check', '--counters-file', $file );
     is( $rc2, 0, 'a check against that baseline passes, whichever directory the tree sits in' ) or diag($out2);
 
@@ -121,7 +121,7 @@ SKIP: {
 SKIP: {
     skip 'strace cannot trace here', 2 unless on_path('strace') && system( 'strace', '-qq', '-o', "$d/probe", '-e', 'trace=execve', $^X, '-e', '1' ) == 0 && -s "$d/probe";
     my $out = "$d/trace";
-    # The BEGIN block runs first; there is no request, so the script ends later. Only its lookup is read.
+# The BEGIN block runs first; there is no request, so the script ends later. Only its lookup is read.
     local $ENV{DOCUMENT_ROOT} = $d;
     run_child( [ 'strace', '-f', '-qq', '-o', $out, '-e', 'trace=file', $^X, "$root/lazysite-processor.pl" ], stderr => 'merge', timeout => 60 );
     open my $fh, '<', $out or die "$out: $!";
