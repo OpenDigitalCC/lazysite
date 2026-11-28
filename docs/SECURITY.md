@@ -7677,6 +7677,7 @@ residual risk
 
 verdict
 : accepted, awaiting the release manager's confirmation. No ADR 0007 trigger fires: nothing is added to what a visitor can read, grant, reach or change; only the engine's own log line names a page it used to name `-`, with the query string and control characters removed.
+
 ### 2026-11-28 - SM1510 (PENDING): a pooled site's vhost rebuild renders the nginx files too, and the stale check has one definition
 
 Assessment drafted by the developer agent (n888); awaiting the release manager's confirmation. A root deploy script calls one more Hestia command and reads the same rendered files the updater reads; no ADR 0007 trigger fires (no new door, input, grant or privilege).
@@ -7718,6 +7719,7 @@ residual risk
 verdict
 : awaiting the release manager's confirmation. Drafted as: the same command family and privilege as the call it replaces,
   with the same operands, rendering two more files from a template lazysite already ships; no ADR 0007 trigger.
+
 ### 2026-11-28 - SM1509 (PENDING): a form delete removes the form's rules file and an empty submissions file, and names what it keeps
 
 Assessment drafted by the developer agent (n889), awaiting the release manager's confirmation. A form delete, reachable by a token, an MCP grant and a signed-in manager, now unlinks up to two more files under the reserved `lazysite/` tree; no ADR 0007 trigger fires: it opens no door, widens no grant and takes no new input.
@@ -7763,6 +7765,7 @@ verdict
 : awaiting the release manager's confirmation. Drafted as: the same capability, the same confirmation
   and the same refusals as before; the added paths come from the registered name only; a non-empty store
   and everything else per-form is kept and named; no ADR 0007 trigger.
+
 ### 2026-11-28 - SM1508 (PENDING): the processor's Timing lookup stops at the first lib that has the module
 
 Assessment drafted by the developer agent (n890), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops a search that already ran, one candidate earlier.
