@@ -7722,7 +7722,7 @@ verdict
 
 ### 2026-11-28 - SM1509 (PENDING): a form delete removes the form's rules file and an empty submissions file, and names what it keeps
 
-Assessment drafted by the developer agent (n889), awaiting the release manager's confirmation. A form delete, reachable by a token, an MCP grant and a signed-in manager, now unlinks up to two more files under the reserved `lazysite/` tree; no ADR 0007 trigger fires: it opens no door, widens no grant and takes no new input.
+Assessment drafted by the developer agent (n889), confirmed by the release manager on 28 Nov 2026 (ruling 302). A form delete, reachable by a token, an MCP grant and a signed-in manager, now unlinks up to two more files under the reserved `lazysite/` tree; no ADR 0007 trigger fires: it opens no door, widens no grant and takes no new input.
 
 what changed
 : `Manager::Extensions::action_form_delete`, the one routine behind the manager, the control API's
@@ -7762,7 +7762,7 @@ residual risk
   it. The check's orphan finding is advice, and names only files whose form is gone.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: the same capability, the same confirmation
+: confirmed by the release manager on 28 Nov 2026 (ruling 302). Drafted as: the same capability, the same confirmation
   and the same refusals as before; the added paths come from the registered name only; a non-empty store
   and everything else per-form is kept and named; no ADR 0007 trigger.
 
