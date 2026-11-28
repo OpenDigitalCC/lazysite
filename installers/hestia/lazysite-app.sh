@@ -43,5 +43,11 @@ find "$docroot" -type d -exec chown "$user":www-data {} \; -exec chmod 2775 {} \
 lz="$(lazysite_dir "$docroot")"
 [ -d "$lz/auth" ]  && chmod 2770 "$lz/auth"
 [ -d "$lz/forms" ] && chmod 2770 "$lz/forms"
+# SM1518: the blanket 2775 above reached every directory below the two stores, the form
+# submissions directory among them, which then admitted any local user. Below auth/ and forms/
+# a directory is the site's and the pool's, and no one else's.
+for sd in "$lz/auth" "$lz/forms"; do
+  if [ -d "$sd" ]; then find "$sd" -type d -exec chmod 2770 {} +; fi
+done
 
 exit 0

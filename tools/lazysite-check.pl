@@ -858,6 +858,41 @@ sub run_checks {
                 sprintf( "chmod %04o '%s'", $want, $path ) );
             push @chmod_fixes, [ $want, $path ];
         }
+
+        # SM1518: the list above names the files the installer lays. A file the pool or the
+        # CGI creates later (a form submission, a heal stamp, a rate-limit db, the .lock of
+        # a submissions file) is not on it, and the directory it sits in may admit others
+        # (the Hestia deploy's blanket 2775 reached lazysite/forms/submissions). Walk both
+        # stores: each file or directory below them that others can read or enter is named,
+        # and --fix makes a file 0660 and a directory 2770.
+        my %named = map { model_path( $_->[0] ) => 1 } @files;
+        for my $dir (qw(lazysite/auth lazysite/forms)) {
+            my $d = model_path($dir);
+            next unless -d $d && !-l $d;
+            $named{$d} = 1;
+            my @found;
+            find_noting( 'the store world-access check',
+                { no_chdir => 1, wanted => sub {
+                        my $p = $File::Find::name;
+                        return if $named{$p};
+                        my @fs = lstat $p or return;
+                        return if -l _;
+                        my $m = $fs[2] & 07777;
+                        return unless $m & 0007;
+                        push @found, [ $p, $m, -d _ ? 1 : 0 ] if -f _ || -d _;
+                } }, $d );
+            for my $x ( sort { $a->[0] cmp $b->[0] } @found ) {
+                my ( $p, $m, $isdir ) = @$x;
+                ( my $rel = $p ) =~ s{^\Q$DOC/\E}{};
+                my $want = $isdir ? 02770 : 0660;
+                $bad++;
+                report( 'WARN',
+                    sprintf( "%s is %s (%04o) - nothing in the account or form store may be",
+                        $rel, $isdir ? 'open to other users' : 'world-readable', $m ),
+                    sprintf( "chmod %04o '%s' (or %s --fix)", $want, $p, 'lazysite check' ) );
+                push @chmod_fixes, [ $want, $p ];
+            }
+        }
         report( 'OK', 'nothing in lazysite/auth/ or lazysite/forms/ is world-readable' ) unless $bad;
     }
 

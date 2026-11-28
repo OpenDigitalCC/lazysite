@@ -45,6 +45,10 @@ ExecStart=/usr/bin/perl /usr/share/lazysite/tools/lazysite-pool.pl --instance %i
 # FCGI::ProcManager recycles children itself.
 Restart=always
 RestartSec=2
+# SM1518: a store file a worker creates is 0660 or narrower, never 0644 (systemd's
+# default umask is 0022). The launcher sets umask 007 itself too, for a pool not
+# started by this unit.
+UMask=0007
 
 # SEC-2026-07 (L-SYSTEMD): sandbox the request-path process. The launcher starts
 # as root only to bind + chown the socket, then drops to USER - a privilege DROP,

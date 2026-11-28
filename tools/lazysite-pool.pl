@@ -248,6 +248,13 @@ else {
 }
 
 # --- fd 0 = listen socket (spawn-fcgi convention), exec the processor ---
+#
+# SM1518: the workers create files under 007, so a store file one makes with a bare
+# open is 0660 or narrower, never 0644. The unit says UMask=0007 too; this covers a
+# pool started any other way (the container entrypoint, a hand start). The socket's
+# mode was set above, explicitly, and the engine's own writers that must be readable
+# by the web server (the page cache) set their own umask around the write.
+umask 007;
 open STDIN, '<&', $sock
     or bail("dup listen socket to fd 0: $!");
 exec( $^X, $processor ) or bail("exec $processor: $!");

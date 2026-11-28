@@ -53,6 +53,15 @@ Archive
 
 ## Unreleased
 
+- SM1518 (PENDING) **a store file the pool writes is the site's to read, and no one else's** (R1-R3).
+  R1: the heal stamp takes its directory's group like every store write (t/unit/auth/77); it does NOT fix the Hestia
+  case, where the directory's group is already www-data. R2: the pool creates files under umask 007 (the launcher sets
+  it before it execs the engine, and both `lazysite@.service` units carry `UMask=0007`; t/integration/823). R3:
+  `lazysite check` WARNs each file under lazysite/auth and lazysite/forms that others can read and each store
+  directory others can enter, submissions included, and `--fix` makes them 0660 and 2770 (t/tools/796); the Hestia
+  deploy, lazysite-fcgi.sh and lazysite-app.sh take every directory below the two stores back to 2770 after their
+  blanket 2775 (t/tools/799), and a submissions directory the file handler makes is 0770.
+
 ## 0.17.7 - EDGE: a pooled site's rebuild renders every vhost file, its log lines name the page, a form delete takes its files with it, and a quick backup is no longer refused (2026-11-28)
 
 - SM1517 (c9c2a2bb) **a full backup that finished before its request looked is started, not refused**

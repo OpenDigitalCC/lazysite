@@ -7814,3 +7814,41 @@ residual risk
 
 verdict
 : confirmed by the release manager on 28 Nov 2026 (ruling 302). Drafted as: a finished backup is kept and reported, no change to who may take one, no ADR 0007 trigger.
+
+### 2026-11-28 - SM1518 (PENDING): the pool creates store files 0660 or narrower, and the check holds the stores' files and directories off other users
+
+Assessment drafted by the developer agent (n894), awaiting the release manager's confirmation.
+
+what changed
+: R1: `write_heal_stamp` gives the stamp its directory's group (`Util::secure_write_perms`), as every store write does; on
+  a Hestia host, where the stores' group is already www-data, this changes nothing. R2: the pool launcher sets umask 007 before it execs the engine, and the
+  `lazysite@.service` units (the deb's and the tarball flow's) carry `UMask=0007`, so a file a worker creates with a
+  bare open is 0660 at most (it was 0644 under systemd's 0022: a form submission on edge). R3: `lazysite check` walks
+  lazysite/auth and lazysite/forms and WARNs each file others can read and each directory others can enter, and
+  `--fix` makes them 0660 and 2770; the three Hestia scripts that blanket-chmod every directory 2775 then take the
+  directories below the two stores back to 2770; the file handler makes a missing submissions directory 0770.
+
+threat delta
+: Closes a local-user read of form submissions (personal data) on a shared host: the submissions directory was 2775 and
+  its files 0644 or 0664. The narrower umask also applies to files the pool writes outside the stores; the engine's
+  own writers that the web server must read (the page cache) set their umask around the write, and the socket's mode is set
+  explicitly. No door, input or grant is added. R2 changes no user: which account the pool runs as (www-data via
+  lazysite-hestia-deploy.sh, the panel user via lazysite-hestia-domain.pl --fcgi) is the release manager's open decision.
+
+controls
+: t/integration/823 starts the real launcher under umask 022 and proves a file a worker creates is 0660; t/tools/796
+  proves the check names and `--fix` repairs a 0644 submissions file, a 0664 lock, a 0644 stamp and a 2775 submissions
+  directory; t/tools/799 holds the three scripts' narrowing pass; t/unit/auth/77 holds R1. Each fails on the old code.
+
+residual risk
+: A pool run as www-data cannot be read by the site user through the directory's group alone when the site user is not in
+  www-data's group (the edge host): R2 narrows 0644 files to 0660 www-data, which the site user cannot read either.
+  That is the user decision above, not this change. The form delete leaves a submission's `.lock` file (a separate
+  finding). A pool started by hand under a different umask is covered by the launcher, not the unit.
+
+ADR 0007 trigger
+: None fires on the narrowing. It may fire on R2 if the release manager reads "the umask of the account that runs the
+  request path" as a grant; the verdict is theirs.
+
+verdict
+: awaiting the release manager's confirmation.

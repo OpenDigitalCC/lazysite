@@ -2007,7 +2007,9 @@ sub _store_name {
 sub _to_file {
     my ( $h, $fields, $ctx, $extra ) = @_;
     my $dir = store_path( $h->{path} );
-    eval { make_path($dir) unless -d $dir; 1 }
+    # SM1518: a submissions directory made here is the site's and the pool's, and no one
+    # else's (make_path's default 0777 under the CGI's 0002 umask comes out 0775).
+    eval { make_path( $dir, { mode => 0770 } ) unless -d $dir; 1 }
         or return { ok => 0, why => "cannot create the store directory: $@" };
     my $name = _store_name($ctx);
     my %rec  = _visible($fields);
@@ -2139,7 +2141,7 @@ sub _to_table {
     my $up;
     if ( length( $h->{files_column} // '' ) && $keep ) {
         my $dir = store_path($copy);
-        if ( eval { make_path($dir) unless -d $dir; 1 } ) {
+        if ( eval { make_path( $dir, { mode => 0770 } ) unless -d $dir; 1 } ) {
             $up = _stage_uploads( $ctx->{files}, $dir, _store_name($ctx) );
         }
     }

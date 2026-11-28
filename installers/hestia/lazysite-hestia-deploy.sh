@@ -828,6 +828,12 @@ fi
 echo "    permissions set"
 [ -d "$LZ/auth" ]  && chmod 2770 "$LZ/auth"
 [ -d "$LZ/forms" ] && chmod 2770 "$LZ/forms"
+# SM1518: the blanket 2775 above reached every directory below the two stores, the form
+# submissions directory among them, which then admitted any local user. Below auth/ and forms/
+# a directory is the site's and the pool's, and no one else's.
+for sd in "$LZ/auth" "$LZ/forms"; do
+  if [ -d "$sd" ]; then find "$sd" -type d -exec chmod 2770 {} +; fi
+done
 # Secrets must not be world-readable (the blanket 664 above would expose them);
 # 660 keeps them readable by the www-data group only.
 for sec in auth/.secret forms/.secret manager/.csrf-secret \
