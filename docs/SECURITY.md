@@ -7768,7 +7768,7 @@ verdict
 
 ### 2026-11-28 - SM1508 (PENDING): the processor's Timing lookup stops at the first lib that has the module
 
-Assessment drafted by the developer agent (n890), awaiting the release manager's confirmation. It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops a search that already ran, one candidate earlier.
+Assessment drafted by the developer agent (n890), confirmed by the release manager on 28 Nov 2026 (ruling 302). It fires no ADR 0007 trigger: it opens no door, widens no grant and reads no new path; it stops a search that already ran, one candidate earlier.
 
 what changed
 : `lazysite-processor.pl` looked for `Lazysite/Timing.pm` with a `grep` over four candidates
@@ -7793,7 +7793,7 @@ residual risk
   match always won). The module is optional and has no dependency but `Time::HiRes`.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: the same first match loads, the probe
+: confirmed by the release manager on 28 Nov 2026 (ruling 302). Drafted as: the same first match loads, the probe
   of directories above the engine is fewer, no ADR 0007 trigger.
 
 ### 2026-11-28 - SM1517 (PENDING): a full backup that finished before its request looked is started, not refused
