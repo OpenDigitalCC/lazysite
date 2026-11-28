@@ -65,3 +65,23 @@ R6
   has, and switches a default-on site on as it deploys it).
 - A pool that stops answering on a later deploy puts the site back on `lazysite-app` and clears
   `pool=on`, rather than leaving a site in front of a dead socket.
+
+# Follow-up after the first host
+
+The first real host (0.17.4 edge) left every site on lazysite-app: `pool_answers` sent one FastCGI
+`GET_VALUES` management record and waited for `GET_VALUES_RESULT`, and the pool (the launcher
+execing the site's processor under perl FCGI) never answers that record, so each probe timed out on
+its 3-second alarm. The pool itself served. t/tools/790 had passed because its probe subtest ran
+against a stand-in server that does answer `GET_VALUES`.
+
+The probe now sends a real request: `HEAD /` with the params a front end sends (`REQUEST_METHOD`,
+`REQUEST_URI`, `SCRIPT_NAME`, `SCRIPT_FILENAME`, `DOCUMENT_ROOT`, `SERVER_NAME`, `HTTP_HOST`,
+`SERVER_PORT`, `SERVER_PROTOCOL`, `REMOTE_ADDR` 127.0.0.1) and the User-Agent
+`lazysite-agent/deploy-probe`. It passes on STDOUT that starts with `Status:` or `Content-type:`
+(not a 5xx) followed by END_REQUEST, within the 3-second alarm; anything else fails and the WARN line
+names the status or the first bytes. The engine's visitor log records the request as path `/` with
+that User-Agent, which the stats unit classes as bot traffic (SM1098). The wait loop keeps its meaning,
+a 15-second deadline. t/tools/790 starts a real pool as `tools/bench-surfaces.pl` does and runs the
+probe against it; a pool answering a real 503 (an engine root without SHARED-ENGINE), a dead path, a
+stale file and a non-FastCGI listener fail. No new security surface: the probe is a local request to
+the site's own socket, as any visitor's.

@@ -58,6 +58,13 @@ Archive
   297): every lint, bench --check and the tests the precheck selects for the diff from the line's
   last release, and build takes the edge patch receipt whose base is still that release. Beta and
   certified keep the whole suite. t/tools/681.
+- SM1499 (follow-up) (PENDING) **hestia: the deploy's pool probe asks a real request**. The probe
+  sent one FastCGI GET_VALUES record, which the pool's perl FCGI workers never answer, so on the first
+  real host every site was left on lazysite-app with `WARN: pool: ... did not answer`. It now sends
+  `HEAD /` with a front end's params and the User-Agent `lazysite-agent/deploy-probe` (bot traffic in
+  the visitor log) and passes on a `Status:` or `Content-type:` header followed by END_REQUEST; a 5xx
+  or anything else fails and the WARN line carries the status or the first bytes. The wait is a 15 s
+  deadline. t/tools/790 now runs the probe against a real pool.
 
 ## 0.17.4 - EDGE: the pool by default on Hestia, a page that answers 304 and is sent compressed, and a lighter manager API (2026-11-28)
 

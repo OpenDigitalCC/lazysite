@@ -335,29 +335,60 @@ pool_note() {
   return 0
 }
 
-# Does the socket speak FastCGI? One GET_VALUES management record (type 9) and the
-# answer's record type (10). A socket file alone proves nothing: the launcher binds
-# it before it execs the worker and leaves it behind when the worker dies.
+# Does the socket serve? A real request, as a front end sends one: HEAD / with the
+# params Apache's mod_proxy_fcgi passes, and the house agent User-Agent so the
+# engine's own visitor log records it as bot traffic, not a visit. It passes on an
+# answer that starts with a Status: or Content-type: header, is not a 5xx, and ends
+# in END_REQUEST. A management record is not a test: the launcher's FCGI workers never
+# answer GET_VALUES (found on the first real host), and a socket file alone proves
+# nothing (the launcher binds it before it execs the worker and leaves it behind).
+# On failure PROBE_WHY says what came back (a Status line, or the first bytes).
+PROBE_WHY=""
 pool_answers() {
-  perl -MSocket -e '
-    socket(S, AF_UNIX, SOCK_STREAM, 0) or exit 1;
-    connect(S, sockaddr_un($ARGV[0])) or exit 1;
-    my $c = chr(15) . chr(0) . "FCGI_MPXS_CONNS";
-    syswrite(S, pack("CCnnCC", 1, 9, 0, length $c, 0, 0) . $c) or exit 1;
+  PROBE_WHY="$(perl -MSocket -e '
+    my ($sock, $doc, $dom) = @ARGV;
+    sub why { my $m = shift; $m =~ s/[^\x20-\x7e]/?/g; print substr($m, 0, 80); exit 1 }
+    sub rec { my ($t, $c) = @_; pack("CCnnCC", 1, $t, 1, length $c, 0, 0) . $c }
+    sub nv  { my ($n, $v) = @_; my $l = sub { length($_[0]) < 128 ? chr(length $_[0]) : pack("N", length($_[0]) | 0x80000000) };
+              $l->($n) . $l->($v) . $n . $v }
+    my %p = (REQUEST_METHOD => "HEAD", REQUEST_URI => "/", SCRIPT_NAME => "/lazysite-pool",
+      SCRIPT_FILENAME => "$doc/lazysite-pool", DOCUMENT_ROOT => $doc, SERVER_NAME => $dom,
+      HTTP_HOST => $dom, SERVER_PORT => 80, SERVER_PROTOCOL => "HTTP/1.1", REMOTE_ADDR => "127.0.0.1",
+      GATEWAY_INTERFACE => "CGI/1.1", HTTP_USER_AGENT => "lazysite-agent/deploy-probe");
+    socket(S, AF_UNIX, SOCK_STREAM, 0) or why("no socket: $!");
+    connect(S, sockaddr_un($sock)) or why("cannot connect: $!");
+    $SIG{ALRM} = sub { why("no answer within 3 seconds") };
     alarm 3;
-    my $r = "";
-    sysread(S, $r, 8) == 8 or exit 1;
-    exit( ( unpack("CC", $r) )[1] == 10 ? 0 : 1 );
-  ' "$1" 2>/dev/null
+    my $req = rec(1, pack("nCx5", 1, 0)) . rec(4, join "", map { nv($_, $p{$_}) } sort keys %p) . rec(4, "") . rec(5, "");
+    syswrite(S, $req) or why("cannot write: $!");
+    my ($buf, $out, $end) = ("", "", 0);
+    while (!$end) {
+      my $n = sysread(S, $buf, 65536, length $buf);
+      defined $n && $n > 0 or last;
+      while (length $buf >= 8) {
+        my (undef, $t, undef, $len, $pad) = unpack("CCnnC", $buf);
+        last if length $buf < 8 + $len + $pad;
+        my $c = substr($buf, 8, $len);
+        $buf = substr($buf, 8 + $len + $pad);
+        $out .= $c if $t == 6;
+        if ($t == 3) { $end = 1; last }
+      }
+    }
+    $out =~ /\A(?:Status:\s*(\d+)[^\r\n]*|Content-type:)/i or why("answered " . (length $out ? $out : length $buf ? $buf : "nothing"));
+    my $st = $1;
+    why("answered " . ($out =~ /\A([^\r\n]*)/)[0]) if defined $st && $st >= 500;
+    $end or why("no END_REQUEST");
+    exit 0;
+  ' "$1" "$DOC" "$DOMAIN" 2>/dev/null)"
 }
 
 pool_wait_serving() {
-  local sock="$1" i=0 max="${LAZYSITE_POOL_WAIT:-15}"
+  local sock="$1" max="${LAZYSITE_POOL_WAIT:-15}" deadline
+  deadline=$(( SECONDS + max ))
   while :; do
     if systemctl is-active --quiet "lazysite@$DOMAIN.service" && pool_answers "$sock"; then return 0; fi
-    [ "$i" -lt "$max" ] || return 1
+    [ "$SECONDS" -lt "$deadline" ] || return 1
     sleep 1
-    i=$(( i + 1 ))
   done
 }
 
@@ -476,7 +507,7 @@ pool_on() {
       || { POOL_WHY="could not start lazysite@$DOMAIN"; pool_fail; return 1; }
   fi
   pool_wait_serving "$sock" \
-    || { POOL_WHY="the pool did not answer on $sock (journalctl -u lazysite@$DOMAIN shows why)"; pool_fail; return 1; }
+    || { POOL_WHY="the pool did not answer on $sock${PROBE_WHY:+ ($PROBE_WHY)} (journalctl -u lazysite@$DOMAIN shows why)"; pool_fail; return 1; }
   if [ "$tpl" = lazysite-fcgi ]; then
     registry_pool_set on
     echo "    FastCGI pool restarted on the new release"

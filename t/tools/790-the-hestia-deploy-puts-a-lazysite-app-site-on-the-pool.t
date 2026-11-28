@@ -20,6 +20,8 @@ use warnings;
 use Test::More;
 use File::Path qw(make_path remove_tree);
 use IO::Socket::UNIX;
+use File::Copy ();
+use POSIX ();
 use Cwd ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
@@ -305,33 +307,74 @@ subtest 'the arguments' => sub {
     like( $o, qr/\[--pool on\|off\]/, 'the usage line shows it' );
 };
 
-subtest 'the probe speaks FastCGI: pool_answers, for real' => sub {
-    my $sock = "$T/probe.sock";
-    unlink $sock;
-    my $srv = IO::Socket::UNIX->new( Local => $sock, Listen => 5 ) or BAIL_OUT("socket: $!");
-    my $pid = fork();
+# A real pool, started as tools/bench-surfaces.pl start_pool does: a throwaway engine root
+# (a copy of the launcher, lib and the processor linked, SHARED-ENGINE unless $no_mark), its
+# own process group, descriptors 3-255 closed, the whole group killed after.
+sub start_real_pool {
+    my ( $name, %o ) = @_;
+    my $dir    = "$T/$name";
+    my $doc    = "$T/dom/public_html";
+    my $engine = "$dir/engine";
+    my $sock   = "$dir/p.sock";
+    make_path( "$engine/tools", "$doc/lazysite" );
+    File::Copy::copy( "$root/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
+    chmod 0755, "$engine/tools/lazysite-pool.pl";
+    symlink( "$root/lib",                   "$engine/lib" );
+    symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
+    spit( "$engine/SHARED-ENGINE", '' ) unless $o{no_mark};
+    my $pid = fork() // BAIL_OUT("fork: $!");
     if ( !$pid ) {
-        # Answers a GET_VALUES (type 9) with GET_VALUES_RESULT (type 10), as FCGI.pm does.
-        while ( my $c = $srv->accept ) {
-            my $in = '';
-            sysread( $c, $in, 64 );
-            my ( $v, $type ) = unpack( 'CC', $in );
-            my $body = "\x0f\x01FCGI_MPXS_CONNS0";
-            syswrite( $c, pack( 'CCnnCC', 1, $type == 9 ? 10 : 6, 0, length $body, 0, 0 ) . $body );
-            close $c;
-        }
-        exit 0;
+        local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $doc, USER => scalar( getpwuid($<) ), WORKERS => 2,
+            MAX_REQUESTS => 500, CGIBIN => $root, SOCKET => $sock );
+        open STDOUT, '>', "$dir/pool.out" or exit 127;
+        open STDERR, '>&', \*STDOUT or exit 127;
+        setpgrp( 0, 0 );
+        POSIX::close($_) for 3 .. 255;
+        exec( $^X, "$engine/tools/lazysite-pool.pl", '--instance', 'probe', '--socket', $sock, '--run-dir', $dir ) or exit 127;
     }
-    close $srv;
-    my ( $rc, $out ) = run_fns( "pool_answers '$sock'", real => 1 );
-    is( $rc, 0, 'a FastCGI socket answers' ) or diag $out;
+    for ( 1 .. 100 ) { last if -S $sock; select( undef, undef, undef, 0.05 ) }
+    return ( $pid, $sock );
+}
+sub stop_real_pool { my $pid = shift; kill 'TERM', -$pid; waitpid $pid, 0 }
+
+subtest 'the probe is a real request: pool_answers against a REAL pool' => sub {
+    eval { require FCGI; 1 } or plan skip_all => 'the perl FCGI module is not installed, so no real pool can run';
+    make_path("$T/dom/public_html/lazysite");
+
+    my ( $pid, $sock ) = start_real_pool('good');
+    ok( -S $sock, 'the pool started and bound its socket' ) or BAIL_OUT('no pool');
+    my ( $rc, $out );
+    # The workers need a moment to reach accept(); the deploy's wait loop covers that, so does this.
+    for ( 1 .. 10 ) {
+        ( $rc, $out ) = run_fns( "pool_answers '$sock'", real => 1 );
+        last if $rc == 0;
+        select( undef, undef, undef, 0.5 );
+    }
+    is( $rc, 0, 'a real pool passes (HEAD / answered with a header and END_REQUEST)' ) or diag $out;
+
+    # What the engine's own visitor log recorded for it.
+    my @logs = glob("$T/dom/public_html/lazysite/logs/access-*.jsonl");
+    my $log  = join '', map { slurp($_) } @logs;
+    like( $log, qr/"ua":"lazysite-agent\/deploy-probe"/, 'the visitor log records the probe under the house agent User-Agent' );
+    like( $log, qr/"p":"\/"/, 'for the path /' );
+    stop_real_pool($pid);
+
+    # The pool answering a real 5xx: a launcher whose engine root has no SHARED-ENGINE mark
+    # refuses to serve the site and answers 503.
+    my ( $bpid, $bsock ) = start_real_pool( 'bad', no_mark => 1 );
+    ok( -S $bsock, 'a pool that answers 5xx is up' );
+    select( undef, undef, undef, 1.5 );
+    ( $rc, $out ) = run_fns( "pool_answers '$bsock' || echo \"why=[\$PROBE_WHY]\"", real => 1 );
+    like( $out, qr/why=\[answered Status: 5\d\d/, 'a 5xx is a failure and the reason says the status' ) or diag $out;
+    ( $rc, $out ) = run_fns( "pool_answers '$bsock'", real => 1 );
+    isnt( $rc, 0, 'with a non-zero exit' );
+    stop_real_pool($bpid);
+
     ( $rc, $out ) = run_fns( "pool_answers '$T/nobody.sock'", real => 1 );
-    isnt( $rc, 0, 'a socket path with nothing behind it does not' );
+    isnt( $rc, 0, 'a socket path with nothing behind it does not pass' );
     spit( "$T/stale.sock", "not a socket\n" );
     ( $rc, $out ) = run_fns( "pool_answers '$T/stale.sock'", real => 1 );
     isnt( $rc, 0, 'a stale file does not' );
-    kill 'TERM', $pid;
-    waitpid $pid, 0;
 
     # Something that listens and is not FastCGI (a web server on the wrong socket).
     my $web = "$T/web.sock";
@@ -343,8 +386,9 @@ subtest 'the probe speaks FastCGI: pool_answers, for real' => sub {
         exit 0;
     }
     close $ws;
-    ( $rc, $out ) = run_fns( "pool_answers '$web'", real => 1 );
-    isnt( $rc, 0, 'a socket that answers something other than FastCGI does not' );
+    ( $rc, $out ) = run_fns( "pool_answers '$web' || echo \"why=[\$PROBE_WHY]\"", real => 1 );
+    like( $out, qr/why=\[/, 'a socket that answers something other than FastCGI does not pass' );
+    like( $out, qr/HTTP\/1\.1 400/, 'and the reason carries the first bytes' );
     kill 'TERM', $wpid;
     waitpid $wpid, 0;
 };
