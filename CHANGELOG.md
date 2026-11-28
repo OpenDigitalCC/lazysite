@@ -61,6 +61,14 @@ Archive
   directory others can enter, submissions included, and `--fix` makes them 0660 and 2770 (t/tools/796); the Hestia
   deploy, lazysite-fcgi.sh and lazysite-app.sh take every directory below the two stores back to 2770 after their
   blanket 2775 (t/tools/799), and a submissions directory the file handler makes is 0770.
+- SM1520 (PENDING) **the extension list is kept while its scripts are unchanged, not rebuilt on a
+  timer** (option A, R1-R3). The list was rebuilt (a `perl X.pl --describe` for each of 20 extensions,
+  one after another, inside whoami's render) whenever its cache file was over 60 seconds old. It is now
+  kept while its fingerprint holds, with no age limit; `_enabled` is read from `lazysite.conf` on every
+  call, a build that dropped an overrunning extension is not kept, the stats trails directory joins the
+  fingerprint (the one descriptor that reads another path), and `whoami` reads the list once
+  (t/unit/lib/327). `extensions=0` still reads the list for `site_capabilities`, which needs the
+  descriptors' `provides`; that read is now the cache.
 
 ## 0.17.7 - EDGE: a pooled site's rebuild renders every vhost file, its log lines name the page, a form delete takes its files with it, and a quick backup is no longer refused (2026-11-28)
 

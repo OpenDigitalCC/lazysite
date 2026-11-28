@@ -4,11 +4,11 @@ title: "SM1520: the first whoami after the extension cache expires starts twenty
 subtitle: "A cache miss in the extension list runs `perl extension.pl --describe` once per extension, one after another, inside whoami's render phase; the 60-second life of that cache makes the miss recur."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent's re-measure of whoami on edge.explore at 0.17.7; investigated on n896"
 area: performance
-status-note: "CANDIDATE: cause proven locally on n896 (counts below); no code changed. The fix has a choice the release manager makes (see Options)."
+status-note: "SHIPPED (PENDING): option A built on n897 (the developer's decision; the release manager may refuse it). R1 no timer, R2 t/unit/lib/327, R3 whoami reads the list once and site_capabilities needs it (see Built)."
 ---
 
 # What was seen
@@ -114,3 +114,39 @@ R3
   release manager decides whether `site_capabilities()` also reads from the cache only.
 
 Filed by the lazysite developer agent (n896).
+
+# Built (n897, option A)
+
+The precondition, proved first. Every `--describe` the registry runs (the 20 `extensions/*.pl` and
+the two core scripts `lazysite-processor.pl` and `lazysite-auth.pl`) was read along its `--describe`
+path (`tmp/n897-audit.pl` and `tmp/n897-audit2.pl` on the branch print every line in those paths
+that evaluates something). A run of every `--describe` in two environments
+(`tmp/n897-describe-diff.sh`) was written and NOT run: the shared lock was held by an orphaned test.
+
+- Nineteen descriptors are a literal: no read of the conf, the environment, the docroot, the time
+  or another file. `odoo.pl` and `payments.pl` call a `hooks()` that returns literals.
+- One is not: `extensions/stats.pl` fills the choices of its hidden `trails` action from
+  `_trail_days()`, the days that have a file in `<lazysite>/stats/trails`, under the docroot it
+  inherits (`$DOCUMENT_ROOT`, as it is run with no `--docroot`). That is a directory, not a file,
+  so it is added to the fingerprint (`_extension_list_state`: `trails:<mtime>`, derived the way
+  stats.pl derives it). A new day's file moves the directory's mtime and the list is rebuilt then.
+
+R1
+: `action_extension_list` trusts the cache while the fingerprint holds, with no age limit.
+  `_enabled` is not stored: `_with_enabled` reads it from `lazysite.conf` on every call and
+  orders the list by it. The overrun handling (two-second budget, the dropped-extension log line)
+  is unchanged; one addition: a build that dropped an extension is answered and not kept, so a
+  transient overrun does not stay.
+
+R2
+: t/unit/lib/327 counts the `--describe` runs: none across calls with the cache file aged ten
+  minutes; none for an enable or disable in the conf (seen at once); one for a changed script;
+  one each for the trails directory appearing and a new day in it; a dropped extension is not kept.
+
+R3
+: `extensions=0` already skipped the `extensions` array. It cannot skip the list: `site_capabilities`
+  is the `provides` of the enabled extensions, and those are in the descriptors. What changed is
+  that `action_whoami` reads the list once and hands it to `site_capabilities` (an optional
+  argument; no argument reads it as before), and that the one read is the kept list, not twenty
+  starts. Whether `site_capabilities` should read from the cache only is moot: with no timer it
+  does, except on the first call after the cache file is absent.

@@ -44,9 +44,12 @@ my %CHANGES_ACCESS = Lazysite::ControlApi::Actions::changes_access();
 # field of ENABLED extensions (e.g. form-smtp provides 'email-send'). Lets
 # other code detect whether the site can, say, send email.
 sub site_capabilities {
+    # SM1520: a caller that already holds the list passes it, so one request
+    # reads it once.
+    my ($list) = @_;
     my %caps;
-    my $pl = action_extension_list() || {};
-    for my $p ( @{ $pl->{extensions} || [] } ) {
+    $list = ( action_extension_list() || {} )->{extensions} unless ref $list eq 'ARRAY';
+    for my $p ( @{ $list || [] } ) {
         next unless $p->{_enabled} && ref $p->{provides} eq 'ARRAY';
         $caps{$_} = 1 for @{ $p->{provides} };
     }

@@ -77,6 +77,13 @@ sub action_whoami {
     my $skip_extensions = ( defined $want_extensions && $want_extensions =~ /\A(?:0|no|false|off)\z/i ) ? 1 : 0;
     my $s = ( users_api( { action => 'settings-get', username => $user } ) || {} )->{settings} || {};
 
+    # SM1520: the extension list is read ONCE for the whole answer - it feeds the
+    # `extensions` array and, through site_capabilities, the `provides` of the
+    # enabled ones. The array is built from it only when it was asked for; the
+    # capabilities need the descriptors either way, and with the list kept until
+    # a script changes (no timer) that read is the cache and no --describe run.
+    my $ext_list = ( action_extension_list() || {} )->{extensions} || [];
+
     my ( $active_layout, $active_theme ) = _read_active_layout_and_theme();
 
     return {
@@ -170,10 +177,10 @@ sub action_whoami {
                         delete $out{_enabled}                      unless $may_see_state;
                         delete @out{qw(config_schema config_keys)} unless $s->{manage_config};
                         \%out;
-                    } @{ ( action_extension_list() || {} )->{extensions} || [] }
+                    } @{$ext_list}
         ] ) ),
         # SM072: site-level capabilities from enabled extensions (e.g. email-send).
-        site_capabilities => site_capabilities(),
+        site_capabilities => site_capabilities($ext_list),
         # SM179 P7: when the bound site is a language-set member, tell the agent
         # its language, the group, and where every sibling's files live - so it
         # knows immediately a translation counterpart exists without probing.

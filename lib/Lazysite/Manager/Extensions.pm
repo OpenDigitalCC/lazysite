@@ -278,6 +278,18 @@ sub _extension_list_state {
         my @st = stat( $reg->{$rel} );
         push @bits, join( ':', $rel, $st[7] // '-', $st[9] // '-' );
     }
+
+    # SM1520: THE ONE DESCRIPTOR THAT READS SOMETHING BESIDES ITS OWN FILE.
+    # stats.pl --describe lists the days that have a visitor-trails file as the
+    # choices of its `trails` action, found under the docroot the process
+    # inherits (--describe is run with no --docroot). With the cache no longer
+    # expiring on a timer, that directory is part of what the list was built
+    # from: a new day's file moves its mtime, so the list is rebuilt then and not
+    # otherwise. The docroot is derived exactly as stats.pl derives it.
+    my $sdoc = $ENV{DOCUMENT_ROOT} || $ENV{REDIRECT_DOCUMENT_ROOT} || '.';
+    my $tdir = Lazysite::Paths::lazysite_dir($sdoc) . '/stats/trails';
+    my @ts   = stat($tdir);
+    push @bits, 'trails:' . ( @ts ? $ts[9] : 'none' );
     return join '|', @bits;
 }
 
@@ -285,17 +297,25 @@ sub action_extension_list {
     my $cache_file = _lz() . "/cache/extension-list.cache";
     my $reg        = extension_registry();
     my $state      = _extension_list_state($reg);
-    if ( -f $cache_file && ( time() - ( stat($cache_file) )[9] ) < 60 ) {
+
+    # SM1520: THE CACHE IS TRUSTED WHILE ITS FINGERPRINT HOLDS, WITH NO AGE LIMIT.
+    # The 60-second life existed to bound what the fingerprint does not see, which
+    # is `_enabled`; that comes from lazysite.conf and is applied below on every
+    # call, so a timer adds nothing but a recurring rebuild - twenty `perl X.pl
+    # --describe` starts inside whichever call came first after a minute's quiet.
+    # What a descriptor says depends only on its own file (and, for stats.pl, the
+    # trails directory the state above names): the audit of every --describe is
+    # in the filing.
+    if ( -f $cache_file ) {
         open my $fh, '<', $cache_file or return { ok => 0, error => "cache read failed" };
         my $data   = do { local $/; <$fh> }; close $fh;
         my $parsed = eval { decode_json($data) };
         if ( $parsed && $parsed->{ok} && ( $parsed->{state} // '' ) eq $state ) {
-            delete $parsed->{state};
-            return $parsed;
+            return { ok => 1, extensions => _with_enabled( $parsed->{extensions} || [] ) };
         }
     }
 
-    my %enabled = %{ _enabled_map() };
+    my $dropped = 0;
 
     # D022: extensions moved to extensions/ with the lazysite- prefix
     # dropped. lazysite-processor.pl and lazysite-auth.pl stay at
@@ -343,6 +363,7 @@ sub action_extension_list {
                 'an extension did not describe itself in time and is not listed',
                 extension => $rel,
                 why       => ( $@ ? "no answer within ${budget}s" : 'empty answer' ) );
+            $dropped++;
             next;
         }
 
@@ -352,16 +373,10 @@ sub action_extension_list {
         # ships and works, but is not a user-facing toggle in the Extension Manager.
         next if $desc->{unlisted};
 
-        $desc->{_script}  = $rel;
-        $desc->{_enabled} = $enabled{$rel} ? JSON::PP::true : JSON::PP::false;
+        $desc->{_script} = $rel;
 
         push @extensions, $desc;
     }
-
-    @extensions = sort {
-        ( $b->{_enabled} ? 1 : 0 ) <=> ( $a->{_enabled} ? 1 : 0 )
-            || ( $a->{name} // '' ) cmp( $b->{name} // '' )
-    } @extensions;
 
     # SM1153: NOTHING IS KEPT FOR A DIRECTORY THAT IS NOT THERE. An empty list
     # built because extensions/ does not exist yet is the list the lab was handed
@@ -372,17 +387,40 @@ sub action_extension_list {
         || Lazysite::Paths::dev_extension_dirs()
         || defined Lazysite::Extensions::shared_engine() )
     {
-        make_path($cache_dir) unless -d $cache_dir;
-        if ( open my $fh, '>', $cache_file ) {
-            print $fh encode_json( { ok => 1, state => $state, extensions => \@extensions } );
-            close $fh;
+        # An overrun is not a fact about the scripts: an extension dropped for
+        # want of an answer would stay dropped until a file changed, so a build
+        # that dropped one is answered and not kept (the next call asks again).
+        if ($dropped) { unlink $cache_file }
+        else {
+            make_path($cache_dir) unless -d $cache_dir;
+            if ( open my $fh, '>', $cache_file ) {
+                print $fh encode_json( { ok => 1, state => $state, extensions => \@extensions } );
+                close $fh;
+            }
         }
     }
     else {
         unlink $cache_file;
     }
 
-    return { ok => 1, extensions => \@extensions };
+    return { ok => 1, extensions => _with_enabled( \@extensions ) };
+}
+
+# SM1520: `_enabled` is the one part of a listed extension that is not in its
+# descriptor. It is read from lazysite.conf on every call and never from the
+# cache; the order (enabled first, then by name) follows from it.
+sub _with_enabled {
+    my ($list)  = @_;
+    my %enabled = %{ _enabled_map() };
+    my @out     = map {
+        +{ %{$_}, _enabled => ( $enabled{ $_->{_script} // '' } ? JSON::PP::true : JSON::PP::false ) }
+    } @{$list};
+    return [
+        sort {
+            ( $b->{_enabled} ? 1 : 0 ) <=> ( $a->{_enabled} ? 1 : 0 )
+                || ( $a->{name} // '' ) cmp( $b->{name} // '' )
+        } @out
+    ];
 }
 
 # SM152/ADR 0009: the ONE way this module asks an extension to describe itself.
