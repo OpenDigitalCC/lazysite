@@ -53,7 +53,6 @@ use warnings;
 our ( $DOCROOT, $LAZYSITE_DIR, $REGISTRY_DIR, $REGISTRY_CACHE_DIR, $REGISTRY_TTL, $REQUEST_CROOT, $TT_COMPILE_DIR, %ACCESS_REC,
     $ENGINE_DOCS_DIR, $ENGINE_DOC_RENDER );
 our $REGISTRY_REBUILDING;    # SM1152: true in the detached rebuild itself
-
 # --- Scan and registries ---
 #
 # The reserved front-matter keys, the scan: source, the registry regenerator and
@@ -1391,15 +1390,28 @@ sub _serve_registry {
     # stale one is rebuilt by a detached child; only one that does not exist is
     # built inside this request, because there is nothing else to send. If no
     # child can be started it is rebuilt here, as it always was.
+    #
+    # SM1522: the stale file is OPENED before the rebuild is scheduled and the
+    # body is read from that handle. The detached rebuild renames its result into
+    # place, which replaces the directory entry and not the open inode, so the
+    # request sends the copy it judged stale however fast the rebuild is. (It
+    # used to open after scheduling and could read the rebuild it had started.)
+    my $fh;
     if ( !-f $path ) {
         _regenerate_registries_once( $path, $uri );
     }
     elsif ( ( time() - ( stat($path) )[9] ) >= $REGISTRY_TTL ) {
-        _schedule_registry_rebuild($path)
-            or _regenerate_registries_once( $path, $uri );
+        open $fh, '<:utf8', $path or return 0;
+        if ( !_schedule_registry_rebuild($path) ) {
+            close $fh;
+            undef $fh;
+            _regenerate_registries_once( $path, $uri );
+        }
     }
 
-    open my $fh, '<:utf8', $path or return 0;
+    if ( !$fh ) {
+        open $fh, '<:utf8', $path or return 0;
+    }
     my $body = do { local $/; <$fh> };
     close $fh;
 

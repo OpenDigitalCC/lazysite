@@ -4,11 +4,11 @@ title: "SM1524: stats.pl --describe answers nothing when there is no lib beside 
 subtitle: "The describe path lists the trail days, which loads Lazysite::Paths; with no lib on the path the script dies before it prints, so the bench's extension list is always short of stats."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent, from the SM1520 follow-up (n901) and the 0.17.8 bench"
 area: extensions
-status-note: "CANDIDATE: cause read and run: the script dies at require Lazysite::Paths with no output. Fix proposed below, not built."
+status-note: "SHIPPED (PENDING), n906: R1 and R2 built. _trail_days guards the directory lookup, so --describe prints with no lib and offers no days; a site with the lib lists its days as before. t/unit/lib/328 fails on the old code."
 ---
 
 # What was seen

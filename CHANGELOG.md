@@ -53,6 +53,12 @@ Archive
 
 ## Unreleased
 
+- SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
+  `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
+  renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).
+- SM1524 (PENDING) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
+  which loaded `Lazysite::Paths` and died before printing, so the extension list was always one short in the bench. An unloadable resolver
+  now offers no days (t/unit/lib/328); the descriptor with the lib is unchanged.
 - SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
   follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its

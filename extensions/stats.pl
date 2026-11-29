@@ -2041,8 +2041,12 @@ sub _read_stats_index {
 }
 
 sub _trail_days {
-    my $dir = _trails_dir();
-    return [] unless -d $dir;
+    # SM1524: --describe lists these days and must answer where no lib sits
+    # beside the script (the BEGIN comment's promise), so a resolver that cannot
+    # be loaded means no days are offered - the answer a site with no trails
+    # directory gives. Only the lookup of the directory is guarded.
+    my $dir = eval { _trails_dir() };
+    return [] unless defined $dir && -d $dir;
     my @d;
     if ( opendir my $dh, $dir ) {
         @d = sort map { /\A(\d{4}-\d{2}-\d{2})\.json\z/ ? $1 : () } readdir $dh;

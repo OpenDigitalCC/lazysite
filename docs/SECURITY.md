@@ -7932,3 +7932,47 @@ residual risk
 
 verdict
 : awaiting the release manager's confirmation. An ADR 0007 trigger is unlikely and the release manager decides it: a confined account is now told one site-level bit it was refused (whether history is on, part 2), which names no path and grants no reach.
+
+### 2026-11-29 - SM1522 (PENDING): a stale registry request sends the copy it judged stale
+
+Assessment drafted by the developer agent (n906), awaiting the release manager's confirmation. A change in the registry serving path (`lazysite-processor/registries.pm`), so assessed, though what is served does not change.
+
+what changed
+: `_serve_registry` opened the registry after it had scheduled the detached rebuild of a stale one, so a fast rebuild could rename its result into place first and the request sent the new file. It now opens the stale file first and reads the body from that handle; a rename replaces the directory entry, not the open file. A missing registry is still built inside the request, and a failed schedule still rebuilds in the request and then opens the result.
+
+threat delta
+: None. The file sent is the same file, at the same path, that the request already chose to serve; the order of two steps changes. No new path is read, no header changes and no visitor input reaches the open.
+
+controls
+: t/unit/processor/264 replaces the scheduler with one that renames a fresh file into place before it returns, and holds that the request still sends the stale copy; it fails against the old code. t/unit/processor/141 keeps the end-to-end case.
+
+residual risk
+: None found. A visitor can be sent a registry up to one rebuild older than the newest, as SM1152 already allows.
+
+ADR 0007 trigger
+: None expected: no identity, grant, reach or stored data changes. The verdict is the release manager's.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-11-29 - SM1524 (PENDING): `stats.pl --describe` answers where no lib sits beside the script
+
+Assessment drafted by the developer agent (n906), awaiting the release manager's confirmation. A change in an extension script the manager runs, so assessed, though it only completes an answer.
+
+what changed
+: `_trail_days` (`extensions/stats.pl`) asks the resolver for the trails directory inside an `eval`; where `Lazysite::Paths` cannot be loaded it returns no days, the answer a site with no trails directory gives, and `--describe` prints. Only the directory lookup is guarded; every other `_lz` caller still dies as before.
+
+threat delta
+: None. The descriptor is metadata the manager already shows; with the lib it is byte-identical. Without a lib the extension list now includes stats, which is installed code the site already has, enabled or not by the conf as before (`extension_enabled` is read at the moment of use and is untouched).
+
+controls
+: t/unit/lib/328 runs a copy of the script with no lib beside it and holds a valid descriptor with an empty `choices` list; it fails against the old script (exit 2, no output).
+
+residual risk
+: None found. The days offered still come from the fingerprinted trails directory (SM1520).
+
+ADR 0007 trigger
+: None expected: nothing a visitor can read, grant, reach or change moves. The verdict is the release manager's.
+
+verdict
+: awaiting the release manager's confirmation.

@@ -4,11 +4,11 @@ title: "SM1522: a stale registry request can serve the rebuild it started"
 subtitle: "The request starts the detached rebuild and only then opens the file, so on a small site the rebuild can rename its result into place first; t/unit/processor/141 fails about one run in ten."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent, from the 0.17.8 gate on main 82d03a30f"
 area: tests
-status-note: "CANDIDATE: cause read and the failure rate measured (1 in 10 alone). Fix proposed below, not built."
+status-note: "SHIPPED (PENDING), n906: R1 built. _serve_registry opens the stale file before it schedules the rebuild and reads the body from that handle. t/unit/processor/264 makes the rebuild win every time and fails on the old code."
 ---
 
 # What was seen
