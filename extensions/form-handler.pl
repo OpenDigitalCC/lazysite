@@ -757,6 +757,8 @@ sub load_form_conf {
         notify_mode        => _conf_notify_mode( $text, $name ),    # SM231/SM928
         quarantine         => ( defined $q  ? $q      : 'on' ),
         spam_keywords      => ( defined $kw ? $kw     : '' ),
+        # SM1527: whether the site's list applies; the one reader the manager uses.
+        site_spam_keywords => Lazysite::Handlers::form_site_keywords_on($text) ? 'on' : 'off',
         spam_url_threshold => ( defined $ut ? $ut + 0 : 2 ),
         spam_own_domain    => ( defined $od ? $od     : 'off' ),    # SM930
         rate_limit         => $rate_limit,    # SM401; undef = default
@@ -795,11 +797,18 @@ sub _spam_assessment {
     # would leave the store holding two spellings of one fact for no gain.
     push @reasons, "$urls urls" if $threshold > 0 && $urls >= $threshold;
 
-    if ( defined $conf->{spam_keywords} && length $conf->{spam_keywords} ) {
-        for my $kw ( split /\s*,\s*/, $conf->{spam_keywords} ) {
-            next unless length $kw;
-            if ( $text =~ /\Q$kw\E/i ) { push @reasons, "keyword '$kw'"; last }
-        }
+    # SM1527: THE UNION OF THE FORM'S OWN WORDS AND THE SITE'S LIST, matched exactly
+    # as the form's own always were (same split, same case-blind substring, same
+    # reason, first word wins). The form's words go first, so a form that matched
+    # on its own list gives the reason it always gave. `site_spam_keywords: off`
+    # leaves the form's own words alone.
+    my @words;
+    @words = split /\s*,\s*/, $conf->{spam_keywords}
+        if defined $conf->{spam_keywords} && length $conf->{spam_keywords};
+    push @words, _site_spam_keywords() unless lc( $conf->{site_spam_keywords} // 'on' ) eq 'off';
+    for my $kw (@words) {
+        next unless length $kw;
+        if ( $text =~ /\Q$kw\E/i ) { push @reasons, "keyword '$kw'"; last }
     }
 
     if ( my $host = _disguised_link($text) ) { push @reasons, "a link written as '$host'" }
@@ -809,6 +818,18 @@ sub _spam_assessment {
     if ( my $why  = _own_domain_sender( $form, $conf ) ) { push @reasons, $why }
 
     return @reasons ? ( 1, join( ' + ', @reasons ) ) : ( 0, '' );
+}
+
+# SM1527: the site's spam keywords - lazysite/forms/spam-keywords.json, read through
+# Lazysite::Handlers::site_spam_keywords (the manager's reader too). A missing file
+# is an empty list. A file that is not a JSON array of strings is logged ONCE and
+# read as empty: the owner's typo must never cost a visitor their message.
+sub _site_spam_keywords {
+    my ( $words, $problem ) = Lazysite::Handlers::site_spam_keywords($FORMS_DIR);
+    log_event( 'WARN', 'form', "lazysite/forms/spam-keywords.json $problem - read as an empty list; "
+            . 'fix or remove the file (the site keyword list is not applied)' )
+        if length $problem;
+    return @$words;
 }
 
 # SM930, RULED 2026-10-01: A SENDER ON THE SITE'S OWN DOMAIN IS A FORGERY SIGNAL,

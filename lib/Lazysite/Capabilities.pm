@@ -200,12 +200,14 @@ my %ACTION_INFO = (
             # capabilities (then the handler's type decides), so all three
             # name them - SM457's rule for cross-gated actions.
             api => [ qw(form-delete form-targets-read form-targets-save form-uploads-save form-notify-save
+                    spam-keywords-read spam-keywords-site-save form-spam-save
                     handler-list handler-save handler-delete
                     schedule-list schedule-save schedule-delete) ],
             # SM1392 (ruling 152): read_file and write_file on a form's own
             # configuration only - the tools declare it (cap_path), the
             # listing says it, and t/lint/90 reads the declaration.
             mcp => [ qw(bind_form delete_form set_form_uploads set_form_notify
+                    get_spam_keywords set_site_spam_keywords set_form_spam_keywords
                     list_handlers save_handler delete_handler
                     list_schedule save_schedule delete_schedule
                     read_file write_file) ],

@@ -215,6 +215,11 @@ my %EXEMPT = (
     'Handlers::action_form_uploads_save'  => 'as action_handler_save',
     # SM938 D4: writes the notify: line into the same per-form conf.
     'Handlers::action_form_notify_save'   => 'as action_handler_save',
+    # SM1527: the site's spam keyword list (lazysite/forms/spam-keywords.json), a form's own
+    # spam_keywords: and site_spam_keywords: lines in its conf - all under lazysite/forms/.
+    'Handlers::action_spam_keywords_read'      => 'read-only',
+    'Handlers::action_spam_keywords_site_save' => 'as action_handler_save',
+    'Handlers::action_form_spam_save'          => 'as action_handler_save',
     'Handlers::action_schedule_save'      => 'as action_handler_save',
     'Handlers::action_schedule_delete'    => 'as action_handler_save',
     # SM632: removes a form REGISTRATION, which lives under lazysite/forms/ and

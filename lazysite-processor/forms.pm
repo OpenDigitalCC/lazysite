@@ -715,7 +715,7 @@ sub _form_outcome_banner {
             'field-max'        => 'The \'{field}\' field must be {n} or less.',
             'field-min'        => 'The \'{field}\' field must be {n} or more.',
             'field-pattern'    => 'The \'{field}\' field is not in the expected format.',
-            'field-option'     => 'The \'{field}\' field must be one of the choices offered.',
+            'field-option' => 'The \'{field}\' field must be one of the choices offered.',
             'error'            => 'An error occurred - please try again.',
         );
         my %SHAPE = (

@@ -8020,3 +8020,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-11-29 - SM1527 (PENDING): a site-wide spam keyword list, and the manager and MCP write surface that edits it
+
+Assessment drafted by the developer agent (n907), awaiting the release manager's confirmation. Possible ADR 0007 trigger: a new write door (three control-API actions and three MCP tools) to a site-wide setting that every public form reads; no new grant and no new capability, and the release manager decides.
+
+what changed
+: `lazysite/forms/spam-keywords.json`, a JSON array of words, is matched by every form's quarantine scoring in addition to the form's own `spam_keywords:`, unless the form's conf says `site_spam_keywords: off`. A match quarantines (stores, flags, keeps off the bell) as a per-form match always did; nothing is refused. New writers: `spam-keywords-site-save` (MCP `set_site_spam_keywords`), `form-spam-save` (`set_form_spam_keywords`), and the read `spam-keywords-read` (`get_spam_keywords`), all gated `manage_forms`, the capability that saves a form's settings today.
+
+threat delta
+: A holder of `manage_forms` can now set a word that quarantines every form's submissions on a site (the site list), where before it could only do so form by form through the form's conf. Quarantine is not refusal: a submission is stored and shown under the Quarantine filter, so a wrong word costs a message its announcement, not its delivery to the store. The site save is instance-wide (`instance_wide`), so a domain-confined grant is refused it before dispatch on both doors; a form's words and opt-out go through the form-reach rule, so a confined caller edits only its own forms. Words are plain text matched as a literal case-blind substring (`\Q..\E`), never as a pattern; each is limited to 200 characters without control characters, the list to 500, and a form's own words may not hold the comma that separates them in its conf. The file is written by `_write_text` under `Util::store_umask`, 0660 at most. The handler reads it as bytes through the one shared reader; a file that is not an array of strings is logged and read as empty, so the owner's typo cannot refuse a visitor.
+
+controls
+: t/unit/forms/151 posts through the real handler: the site list holds (any case, a phrase), the union with a form's own words, the opt-out, the per-form and site matches giving the same record, a missing file, six malformed files (each stored, none held by the list, the file named once in the log); it fails on the handler before this change. t/unit/manager/984 drives the three actions as a signed-in account: refused naming `manage_forms` without it, the list's whole-list replace, trimming, de-duplication and 0660, the refusals leaving the file as it was, and the form conf keeping every other line. t/lint/23 holds each action paired with its MCP twin.
+
+residual risk
+: A site-wide word that is common in genuine messages quarantines them across every form; the opt-out and the Quarantine filter (confirm a row) are the remedy, and the Handlers page shows the count in each form's card. The list is a flat substring match with no word boundary, as a form's own list always was.
+
+ADR 0007 trigger
+: May fire: a new write door to a setting every public form reads. The developer agent reads it as no new capability or grant and leaves the verdict to the release manager.
+
+verdict
+: awaiting the release manager's confirmation.

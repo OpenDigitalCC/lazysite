@@ -2325,6 +2325,48 @@ my %TOOLS = (
             return Lazysite::Handlers::action_form_notify_save( $a->{form}, $a->{notify} );
         },
     },
+    # SM1527: the spam keywords. get_spam_keywords reads; the two setters write
+    # lazysite/forms/spam-keywords.json (the site list, every form's default) and a
+    # form's own conf lines. A match quarantines the submission as a form's own
+    # spam_keywords always did - stored, flagged, kept off the bell.
+    get_spam_keywords => {
+        description => 'Read the site\'s spam keyword list (lazysite/forms/spam-keywords.json: one list every form uses by default, empty unless the owner adds words) and, with form, that form\'s own spam_keywords and whether it opts out of the site list. A submission containing any word (any case, anywhere in a field) is quarantined: stored, flagged, kept off the notification bell.',
+        cap         => 'manage_forms',
+        inputSchema => { type => 'object',
+            properties => { form => { type => 'string', description => 'optional: a form name, to add its own words and opt-out' } },
+            additionalProperties => JSON::PP::false },
+        run => sub {
+            my ($a) = @_;
+            if ( defined $a->{form} && length $a->{form} ) {
+                if ( my $no = _form_refusal( $_[2], $a->{form} ) ) { return $no }
+            }
+            return Lazysite::Handlers::action_spam_keywords_read( $a->{form} );
+        },
+    },
+    set_site_spam_keywords => {
+        description => 'Replace the site\'s spam keyword list - the words every form checks by default (a form can opt out with set_form_spam_keywords). words is the whole list, one word per entry; [] empties it. A submission containing a word (any case, anywhere in a field) is quarantined, not refused: stored, flagged, kept off the bell. Writes lazysite/forms/spam-keywords.json.',
+        cap         => 'manage_forms',
+        inputSchema => { type => 'object',
+            properties => { words => { type => 'array', items => { type => 'string' }, description => 'the whole list; [] empties it' } },
+            required => ['words'], additionalProperties => JSON::PP::false },
+        run => sub { return Lazysite::Handlers::action_spam_keywords_site_save( $_[0]{words} ) },
+    },
+    set_form_spam_keywords => {
+        description => 'Set one form\'s own spam keywords and whether it uses the site list. site_spam_keywords off opts the form out of the site list (its own words still apply); on is the default. spam_keywords is the form\'s own list, added to the site list; [] removes it; a word cannot hold a comma. Either may be given alone. Writes the form\'s conf and keeps its bindings.',
+        cap         => 'manage_forms',
+        inputSchema => { type => 'object',
+            properties => {
+                form => { type => 'string', description => 'the form name (its front-matter form key)' },
+                site_spam_keywords => { type => 'string', enum => [qw(on off)], description => 'on (default) or off' },
+                spam_keywords => { type => 'array', items => { type => 'string' }, description => 'this form\'s own words; [] removes them' },
+            },
+            required => ['form'], additionalProperties => JSON::PP::false },
+        run => sub {
+            my ($a) = @_;
+            if ( my $no = _form_refusal( $_[2], $a->{form} ) ) { return $no }
+            return Lazysite::Handlers::action_form_spam_save( $a->{form}, $a->{site_spam_keywords}, $a->{spam_keywords} );
+        },
+    },
     audit_site => {
         description => 'Audit the whole site: broken internal links, orphan pages (nothing links to them), pages missing a title, stale generated HTML (no source), duplicate content blocks (the same paragraph on multiple pages), broken forms (hand-authored form HTML with no handler, or a :::form never bound to a handler), raw HTML pages (a raw:/api: page declaring an HTML content type, which is served as plain text), and STARTER pages - the shipped demo content, still published and possibly still advertised in the sitemap, which is worth checking before a site goes public. Returns lists per category, plus starter_in_sitemap as a count. On a site whose auth_default is required or optional it also returns unprotected_static_files: files with no page source, which the web server hands to anyone who knows the path REGARDLESS of the site-wide auth setting - so a site that looks closed can still be publishing private assets. It also returns acl_keys_matching_nothing: per-path ACL entries whose key matches no file or folder, which is what a URL-shaped key looks like on a content-rooted domain - ACL keys are relative to the docroot, not to a domain\'s URLs, and an inert rule looks exactly like a protecting one until somebody tries the URL. The page checks walk at most 1,000 pages: "truncated" says whether they stopped there, and when they did "page_cap" is that limit and "pages" and every per-page list cover only the pages walked. A grant confined to a scope is audited within it ("scope_roots"): a link whose target is outside the scope is listed in "outside_scope_links", never as broken.',
         cap => 'manage_content',

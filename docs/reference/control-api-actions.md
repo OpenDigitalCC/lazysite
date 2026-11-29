@@ -139,6 +139,7 @@ tone: medium
 `form-delete` | manage_forms | form (query_or_body), confirm (body)
 `form-list` | read_submissions |  
 `form-notify-save` | manage_forms | form (query_or_body), notify (body)
+`form-spam-save` | manage_forms | form (query_or_body), site_spam_keywords (body), spam_keywords (body)
 `form-submission` | read_submissions | file (query), id (query)
 `form-submission-approve` | cookie only | file (query_or_body), id (body)
 `form-submission-confirm` | cookie only | file (query_or_body), id (body)
@@ -248,6 +249,8 @@ tone: medium
 `site-backup-inspect` | manage_domains | name (query), host (query)
 `site-backup-upload` | manage_domains |  
 `site-export-primary` | manage_content | data_tables (body)
+`spam-keywords-read` | manage_forms | form (query)
+`spam-keywords-site-save` | manage_forms | words (body)
 `start-page` | cookie only | username (query)
 `start-page-set` | cookie only | username (body), value (body)
 `theme-activate` | manage_themes | theme (query), host (query)

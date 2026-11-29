@@ -1287,6 +1287,8 @@ sub form_quarantine_state {
         on            => $on ? JSON::PP::true : JSON::PP::false,
         url_threshold => ( defined $ut ? $ut + 0 : 2 ),
         keywords      => scalar @kw,
+        site_list => ( form_site_keywords_on($text) ? JSON::PP::true : JSON::PP::false ), # SM1527
+        own_words => [@kw],
         own_domain => ( lc( $od // 'off' ) =~ /^(?:1|on|yes|true)$/ ? JSON::PP::true : JSON::PP::false ),
     };
 }
@@ -1694,6 +1696,191 @@ sub action_form_notify_save {
         $r{announces} = Lazysite::Notify::route_report( $DOCROOT, 'submission', $read );
     }
     return \%r;
+}
+
+# SM1527: THE SITE'S SPAM KEYWORDS - one JSON list every form uses by default.
+#
+# `spam_keywords:` in a form's conf was the only list, per form and empty by
+# default, and nothing in the manager edited it. lazysite/forms/spam-keywords.json
+# is a JSON array of strings, ONE list for the site; a form's own `spam_keywords:`
+# adds words on top of it, and `site_spam_keywords: off` in a form's conf opts that
+# form out of the site list (its own words still apply). SHIPPED EMPTY: no default
+# words, and a missing file is an empty list.
+#
+# ONE READER. The form handler (a CGI) and the manager both read the list through
+# site_spam_keywords, and the opt-out through form_site_keywords_on, so what the
+# manager shows is what the handler matches.
+#
+# A FILE THAT IS NOT A JSON ARRAY OF STRINGS IS TREATED AS EMPTY, NEVER AS A
+# REFUSED SUBMISSION: a visitor's message must not be lost to the owner's typo. The
+# second return value says why, for the caller to log and `lazysite check` to name.
+sub site_spam_keywords_file {
+    my ($dir) = @_;
+    $dir = forms_dir() unless defined $dir;
+    return defined $dir ? "$dir/spam-keywords.json" : undef;
+}
+
+# ( \@words, $problem ) - $problem is '' for a list that was read or is absent.
+sub site_spam_keywords {
+    my ($dir) = @_;
+    my $path = site_spam_keywords_file($dir);
+    return ( [], '' ) unless defined $path;
+    # No -e guard in front of the open (lint 121): an absent file is an empty list
+    # and says nothing; one that exists and will not open is named in the log by
+    # cannot_read and read as empty, because a visitor's message is not refused
+    # for the owner's file.
+    open my $fh, '<:raw', $path or do {
+        return ( [], '' ) if $!{ENOENT};
+        my $err = "$!";
+        Lazysite::Util::cannot_read( 'the site spam keywords', $path );
+        return ( [], "cannot be read: $err" );
+    };
+    my $raw = do { local $/; <$fh> };
+    close $fh;
+    my $d = eval { JSON::PP::decode_json( $raw // '' ) };
+    return ( [], 'is not valid JSON' ) unless defined $d;
+    return ( [], 'is not a JSON array of strings' )
+        unless ref $d eq 'ARRAY' && !grep { !defined $_ || ref $_ } @$d;
+    my @w;
+    for my $w (@$d) {
+        ( my $t = $w ) =~ s/\A\s+|\s+\z//g;
+        push @w, $t if length $t;
+    }
+    return ( \@w, '' );
+}
+
+# Whether a form uses the site list: on unless its conf says `site_spam_keywords:`
+# off (the spellings `quarantine:` already takes).
+sub form_site_keywords_on {
+    my ($text) = @_;
+    $text = '' unless defined $text;
+    my ($v) = $text =~ /^\s*site_spam_keywords\h*:\h*(\S+)/m;
+    return ( defined $v && lc($v) =~ /\A(?:0|off|no|false|disabled)\z/ ) ? 0 : 1;
+}
+
+# A form's own words, as `spam_keywords:` carries them (comma separated).
+sub form_own_keywords {
+    my ($text) = @_;
+    $text = '' unless defined $text;
+    my ($kw) = $text =~ /^\s*spam_keywords\h*:\h*(.+?)\h*$/m;
+    return [ grep { length } split /\s*,\s*/, ( $kw // '' ) ];
+}
+
+# A list of words from a caller: an array, or text with one word per line (or
+# comma separated). Each trimmed, empty ones dropped, duplicates (any case) kept
+# once. ( \@words, $error ).
+sub _spam_word_list {
+    my ( $in, $field, $commas ) = @_;
+    my @raw = ref $in eq 'ARRAY' ? @$in : defined $in && !ref $in ? split( /[\r\n,]+/, $in ) : ();
+    return ( undef, "$field must be a list of words" ) if defined $in && ref $in && ref $in ne 'ARRAY';
+    my ( @out, %seen );
+    for my $w (@raw) {
+        return ( undef, "$field holds something that is not a word" ) if !defined $w || ref $w;
+        ( my $t = $w ) =~ s/\A\s+|\s+\z//g;
+        next unless length $t;
+        return ( undef, "'$t' is longer than 200 characters" ) if length $t > 200;
+        return ( undef, "a word may not hold a line break or control character" ) if $t =~ /[\x00-\x1f\x7f]/;
+        return ( undef, "'$t' holds a comma, which a form's own list cannot carry" ) if $commas && $t =~ /,/;
+        push @out, $t unless $seen{ lc $t }++;
+    }
+    return ( undef, "$field holds more than 500 words" ) if @out > 500;
+    return ( \@out, '' );
+}
+
+# SM1527 R4: the site list, written. Whole-list replace; [] empties it.
+sub action_spam_keywords_site_save {
+    my ($words) = @_;
+    return { ok => 0, kind => 'invalid', field => 'words', error => 'words is required (a list; [] empties it)' }
+        unless defined $words;
+    my ( $list, $err ) = _spam_word_list( $words, 'words', 0 );
+    return { ok => 0, kind => 'invalid', field => 'words', error => $err } unless $list;
+    my $path = site_spam_keywords_file();
+    return { ok => 0, error => 'no docroot: nowhere to write' } unless defined $path;
+    my $json = JSON::PP->new->canonical->pretty->encode($list);
+    my ( $ok, $werr ) = _write_text( $path, $json );
+    return { ok => 0, error => $werr } unless $ok;
+    log_event( 'INFO', 'handlers', 'site spam keywords saved', count => scalar @$list );
+    return { ok => 1, words => $list, path => '/lazysite/forms/spam-keywords.json' };
+}
+
+# SM1527 R4: what the manager shows - the site list, and a form's setting.
+sub action_spam_keywords_read {
+    my ($form) = @_;
+    my ( $words, $problem ) = site_spam_keywords();
+    my %r = ( ok => 1, site => { words => $words, path => '/lazysite/forms/spam-keywords.json',
+            ( length $problem ? ( problem => "the site list $problem; the handler treats it as empty" ) : () ) } );
+    return \%r unless defined $form && length $form;
+    return { ok => 0, kind => 'invalid', field => 'form', error => "invalid form name '$form'" }
+        unless valid_form_name($form);
+    my $t = _slurp( form_file($form), "forms/$form.conf" );
+    return { ok => 0, kind => 'not-found', field => 'form', error => "no form '$form' is registered" }
+        unless defined $t;
+    $r{form} = { name => $form,
+        site_spam_keywords => ( form_site_keywords_on($t) ? 'on' : 'off' ),
+        spam_keywords      => form_own_keywords($t) };
+    return \%r;
+}
+
+# SM1527 R2, R3, R4: a form's own words and its opt-out, written into its conf
+# beside every other line. A key omitted is left as it is. site_spam_keywords on
+# removes the line (on is the default); off writes it. An empty own list removes
+# the spam_keywords line.
+sub action_form_spam_save {
+    my ( $form, $site, $own ) = @_;
+    return { ok => 0, kind => 'invalid', field => 'form', error => 'form is required' }
+        unless defined $form && length $form;
+    return { ok => 0, kind => 'invalid', field => 'form',
+        error => "invalid form name '$form'"
+            . ( $RESERVED_FORM{$form} ? " - $form.conf is not a form" : '' ) }
+        unless valid_form_name($form);
+    return { ok => 0, kind => 'invalid', field => 'site_spam_keywords',
+        error => 'give site_spam_keywords (on or off), spam_keywords (a list), or both' }
+        unless defined $site || defined $own;
+
+    my $mode;
+    if ( defined $site ) {
+        $mode = lc( ref $site ? '' : "$site" );
+        $mode = 'on'  if $mode =~ /\A(?:1|true|yes)\z/;
+        $mode = 'off' if $mode =~ /\A(?:0|false|no)\z/;
+        return { ok => 0, kind => 'invalid', field => 'site_spam_keywords',
+            error => "site_spam_keywords must be on or off, not '" . ( ref $site ? '' : $site ) . "'" }
+            unless $mode =~ /\A(?:on|off)\z/;
+    }
+    my $words;
+    if ( defined $own ) {
+        my $err;
+        ( $words, $err ) = _spam_word_list( $own, 'spam_keywords', 1 );
+        return { ok => 0, kind => 'invalid', field => 'spam_keywords', error => $err } unless $words;
+    }
+
+    my $path = form_file($form);
+    my $text = _slurp( $path, "forms/$form.conf" );
+    return { ok => 0, error => _unreadable("$form.conf") . '; nothing was written' }
+        unless defined $text;
+    if ( !-e $path && !_form_is_bound($form) ) {
+        return { ok => 0, kind => 'not-found', field => 'form',
+            error => "no form '$form': forms/$form.conf is not registered and no page binds it, "
+                . 'so there is no form to set keywords for - create it with create_form first' };
+    }
+    my ( $ids, undef, $other ) = parse_form_conf($text);
+    my @rest = @{ $other || [] };
+    if ( defined $mode ) {
+        @rest = grep { !/\A\s*site_spam_keywords\s*:/ } @rest;
+        push @rest, 'site_spam_keywords: off' if $mode eq 'off';
+    }
+    if ( defined $words ) {
+        @rest = grep { !/\A\s*spam_keywords\s*:/ } @rest;
+        push @rest, 'spam_keywords: ' . join( ', ', @$words ) if @$words;
+    }
+    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, \@rest ) );
+    return { ok => 0, error => $err } unless $ok;
+    log_event( 'INFO', 'handlers', 'form spam keywords set', form => $form,
+        ( defined $mode  ? ( site_spam_keywords => $mode )          : () ),
+        ( defined $words ? ( own                => scalar @$words ) : () ) );
+    my $again = _slurp( $path, "forms/$form.conf" ) // '';
+    return { ok => 1, form => $form, path => "/lazysite/forms/$form.conf",
+        site_spam_keywords => ( form_site_keywords_on($again) ? 'on' : 'off' ),
+        spam_keywords      => form_own_keywords($again) };
 }
 
 # SM1402: whether any page binds the form (`form: NAME` in its front matter), by

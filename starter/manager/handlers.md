@@ -57,6 +57,24 @@ a handler that exists needs Forms alone.</div>
   </div>
 </div>
 
+<!-- SM1527: THE SITE'S SPAM KEYWORDS. One list (lazysite/forms/spam-keywords.json)
+     every form uses by default; a form adds its own words, or opts out, in its
+     own card below. Shown once the list has been read, so an account without
+     Forms never sees a card it cannot use. -->
+<div class="mg-card" id="spam-card" hidden>
+  <div class="mg-card-header">
+    <span class="mg-card-title">Spam keywords</span>
+    <span class="mg-card-subtitle">words that hold a submission in quarantine, on every form unless it opts out</span>
+  </div>
+  <div class="mg-card-body">
+    <div class="mg-field"><label for="spam-words">One word or phrase per line</label>
+      <textarea class="mg-inp" id="spam-words" rows="6"></textarea></div>
+    <div id="spam-problem" class="mg-muted"></div>
+    <div class="mg-toolbar"><button class="mg-btn mg-btn-primary" data-impact="commit" onclick="saveSpamSite()">Save the list</button></div>
+    <div id="st-spam-site" class="mg-status"></div>
+  </div>
+</div>
+
 <div class="mg-card">
   <div class="mg-card-header">
     <span class="mg-card-title">Forms</span>
@@ -93,6 +111,7 @@ var FORMS = {};
 // SM938 D2: per form, where its submission notice is announced and what says no.
 var NOTIFY = {};
 var QUARANTINE = {};    // SM913 S4
+var SPAM_SITE = null;   // SM1527: the site list as read, or null when it could not be
 var SCHEDULE = [];
 var FLOOR = 300;
 
@@ -211,6 +230,7 @@ function load() {
     })
     .catch(function(e) { showStatus('Failed to load the schedule: ' + e.message, true); });
   loadOutbox();
+  loadSpam();
 }
 
 function typeDef(type) {
@@ -575,7 +595,8 @@ function quarantineDetail(n) {
     var why = [];
     if (q.url_threshold > 0) why.push(q.url_threshold + ' or more links');
     why.push('a link shortener', 'a disguised link', 'one value repeated in every field', 'quotes or SQL in an email field');
-    if (q.keywords) why.push(q.keywords + (q.keywords === 1 ? ' keyword' : ' keywords'));
+    var kws = (q.keywords || 0) + (q.site_list !== false && typeof SPAM_SITE !== 'undefined' && SPAM_SITE ? (SPAM_SITE.words || []).length : 0);   // SM1527
+    if (kws) why.push(kws + (kws === 1 ? ' keyword' : ' keywords'));
     if (q.own_domain) why.push("a sender on the site's own domain");
     text = 'On - a submission is held, unannounced, under the Submissions quarantine filter when it has '
       + why.join(', ') + '.';
@@ -595,6 +616,52 @@ function notifyControl(n) {
         return '<option value="' + o[0] + '"' + (o[0] === cur ? ' selected' : '') + '>' + escHtml(o[1]) + '</option>';
       }).join('')
     + '</select></div>';
+}
+
+// SM1527: THIS FORM'S SPAM KEYWORDS - whether it uses the site list, and its own
+// words (one per line), written to its conf by form-spam-save.
+function spamControl(n) {
+  var q = QUARANTINE[n];
+  if (!q) return '';
+  var own = (q.own_words || []).join('\n');
+  var useSite = q.site_list !== false;
+  return '<div class="mg-section-label">Spam keywords</div>'
+    + '<label class="mg-chk"><input type="checkbox" id="sp-site-f-' + escHtml(n) + '" data-was="' + (useSite ? '1' : '0') + '"'
+    + (useSite ? ' checked' : '') + '> Use the site list</label>'
+    + '<div class="mg-field"><label for="sp-own-f-' + escHtml(n) + '">This form\'s own words, one per line</label>'
+    + '<textarea class="mg-inp" id="sp-own-f-' + escHtml(n) + '" rows="3" data-was="' + escHtml(own) + '">' + escHtml(own) + '</textarea></div>';
+}
+
+function wordsOf(text) {
+  return String(text || '').split(/\r?\n/).map(function(w) { return w.replace(/^\s+|\s+$/g, ''); })
+    .filter(function(w) { return w.length; });
+}
+
+function loadSpam() {
+  fetch(API + '?action=spam-keywords-read')
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d || !d.ok || !d.site) return;    // not Forms, or unreadable: the card stays hidden
+      SPAM_SITE = d.site;
+      var card = document.getElementById('spam-card');
+      if (card) card.hidden = false;
+      var box = document.getElementById('spam-words');
+      if (box) box.value = (SPAM_SITE.words || []).join('\n');
+      var pr = document.getElementById('spam-problem');
+      if (pr) pr.textContent = SPAM_SITE.problem || '';
+    })
+    .catch(function() { /* the card stays hidden */ });
+}
+
+function saveSpamSite() {
+  post('spam-keywords-site-save', { words: wordsOf(val('spam-words')) })
+    .then(function(d) {
+      if (!d.ok) { editorStatus('spam-site', d.error, true); return; }
+      SPAM_SITE = { words: d.words || [] };
+      editorStatus('spam-site', 'Saved the site list (' + SPAM_SITE.words.length + ')');
+      renderForms();
+    })
+    .catch(function(e) { editorStatus('spam-site', 'Save failed: ' + e.message, true); });
 }
 
 function renderForms() {
@@ -633,6 +700,7 @@ BUILD['form-list'] = function(key) {
     + notifyDetail(form)
     + notifyControl(form)
     + quarantineDetail(form)
+    + spamControl(form)
     + '<div class="mg-toolbar"><button class="mg-btn mg-btn-primary" data-impact="commit" onclick="saveForm(\'' + escHtml(form) + '\')">Save</button> '
     + dirtyNote(key) + '</div><div id="st-' + key + '" class="mg-status"></div></div>';
 };
@@ -671,6 +739,17 @@ function saveForm(form) {
       // notify: line nobody touched.
       if (!sel || sel.value === sel.getAttribute('data-was')) return d;
       return post('form-notify-save', { form: form, notify: sel.value });
+    })
+    .then(function(d) {
+      // SM1527: written only when it changed, like the notice above.
+      if (!d.ok) return d;
+      var site = document.getElementById('sp-site-' + key);
+      var own = document.getElementById('sp-own-' + key);
+      var body = { form: form };
+      var changed = false;
+      if (site && (site.checked ? '1' : '0') !== site.getAttribute('data-was')) { body.site_spam_keywords = site.checked ? 'on' : 'off'; changed = true; }
+      if (own && own.value !== own.getAttribute('data-was')) { body.spam_keywords = wordsOf(own.value); changed = true; }
+      return changed ? post('form-spam-save', body) : d;
     })
     .then(function(d) {
       if (!d.ok) { editorStatus(key, d.error, true); return; }

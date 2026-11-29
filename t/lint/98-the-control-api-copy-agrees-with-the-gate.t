@@ -124,7 +124,9 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
     #   142, SM1158 S1: payments-status, payments-secret-set, payments-secret-clear, gated
     #        manage_payments (the payments extension's own capability) - the status a read, the
     #        other two the operator's credential writes, with no MCP twin.
-    is( scalar keys %caps, 142, '142 actions are reachable with a token' )
+    #   145, SM1527: spam-keywords-read, spam-keywords-site-save and form-spam-save, gated manage_forms
+    #        as form-notify-save is - the capability that saves a form's settings today; no new grant.
+    is( scalar keys %caps, 145, '145 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

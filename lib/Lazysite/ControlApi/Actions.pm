@@ -248,6 +248,9 @@ our %GATE = (
     'form-targets-save' => [qw(manage_forms)],
     'form-uploads-save' => [qw(manage_forms)],
     'form-notify-save'  => [qw(manage_forms)],     # SM938 D4: the form's own notify: line
+    'spam-keywords-read' => [qw(manage_forms)], # SM1527: the site list and a form's own words
+    'spam-keywords-site-save' => [qw(manage_forms)], # SM1527: the site's spam keyword list
+    'form-spam-save' => [qw(manage_forms)],   # SM1527: a form's own words and its opt-out
     'bad-url-blocks'    => [qw(manage_config)],    # SM128: blocked-IP list
     'bad-url-pattern-add' => [qw(manage_config)], # SM1445 R1: one pattern onto bad_url_extra
     'bad-url-block'     => [qw(manage_config)],    # SM704: block by hand
@@ -717,6 +720,12 @@ our %ACTION = (
     'form-uploads-save' => { mcp => 'set_form_uploads', mcp_open_world => 1, mutates => 1, params => [ { name => 'form', in => 'query_or_body', required => 1 }, { name => 'uploads', in => 'body', note => 'on turns file uploads on for this form; off removes every upload_* key. A JSON boolean, 1/0, or "true"/"on"/"yes"' }, { name => 'max_kb', in => 'body', note => 'per FILE, default 5120' }, { name => 'max_files', in => 'body', note => 'per submission, default 5' }, { name => 'accept', in => 'body', note => 'file EXTENSIONS, comma-separated - `png, jpg, pdf`. Not a media type: the page grammar\'s accept: rule is the media-type one' } ] },
     # [mcp] set_form_notify: SM938 D4: a save; another call puts it back
     'form-notify-save' => { mcp => 'set_form_notify', mcp_open_world => 1, mutates => 1, params => [ { name => 'form', in => 'query_or_body', required => 1 }, { name => 'notify', in => 'body', required => 1, note => 'off (no notice), on (one line) or full (the notice carries the submission). The reply carries `announces`: where a submission notice now goes, and what stops it where it does not' } ] },
+# [mcp] SM1527: the site's spam keywords (lazysite/forms/spam-keywords.json) and a form's own words and
+# opt-out. The site list is read by every form, so saving it is instance_wide; a form's own is the
+# form's, reached through the form rule. Each is a save another call puts back.
+    'spam-keywords-read' => { mcp => 'get_spam_keywords', params => [ { name => 'form', in => 'query', note => 'optional; adds that form\'s own words and its opt-out to the site list' } ] },
+    'spam-keywords-site-save' => { mcp => 'set_site_spam_keywords', mcp_open_world => 1, instance_wide => 1, mutates => 1, params => [ { name => 'words', in => 'body', required => 1, note => 'the whole list, one word each; [] empties it. Matched anywhere in a submission, any case, as a form\'s own spam_keywords are' } ] },
+    'form-spam-save' => { mcp => 'set_form_spam_keywords', mcp_open_world => 1, mutates => 1, params => [ { name => 'form', in => 'query_or_body', required => 1 }, { name => 'site_spam_keywords', in => 'body', note => 'on (the default) or off: whether this form uses the site list' }, { name => 'spam_keywords', in => 'body', note => 'this form\'s own words, added to the site list; [] removes them. A word cannot hold a comma' } ] },
     'git-history' => { mcp => 'list_versions', scoped => 1, file_surface => 'read', cookie_cap => 'manage_content', params => [ { name => 'path', in => 'query', required => 1 }, { name => 'limit', in => 'query' } ] },
     # SM664: reachable with either - the overview sits on the Extension Config
     # page, whose audience holds manage_config, and is a reporting read.

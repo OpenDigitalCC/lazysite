@@ -760,8 +760,15 @@ visitor, no tracker, nothing sent anywhere. It holds a submission back when:
   and the like) or one holding only an address. The reason names the field and
   never repeats what was typed. An address with one apostrophe in its name part,
   such as `o'brien@example.org`, is an ordinary address and is not held back.
-- it matches one of your own `spam_keywords` (a comma-separated list, empty by
-  default).
+- it matches one of the site's spam keywords or one of your own `spam_keywords` (a
+  comma-separated list in the form's config, empty by default). The site list is
+  `lazysite/forms/spam-keywords.json`, a JSON array of words that every form uses
+  unless its config says `site_spam_keywords: off`; a form's own words are added to
+  it. Both are edited on the Handlers page (the `spam-keywords-read`,
+  `spam-keywords-site-save` and `form-spam-save` actions; `get_spam_keywords`,
+  `set_site_spam_keywords` and `set_form_spam_keywords` over MCP). A word matches
+  anywhere in any field, in any case. Nothing ships in the list, and a missing or
+  unreadable file is an empty list - a visitor's message is never refused for it.
 
 The reason is stored with the submission and shown on the quarantine filter, so
 you can see which control held it and tune the threshold rather than guess.

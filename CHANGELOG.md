@@ -59,6 +59,13 @@ Archive
 - SM1524 (PENDING) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
   which loaded `Lazysite::Paths` and died before printing, so the extension list was always one short in the bench. An unloadable resolver
   now offers no days (t/unit/lib/328); the descriptor with the lib is unchanged.
+- SM1527 (PENDING) **one site-wide spam keyword list, with a per-form opt-out and a manager editor** (R1-R5). `lazysite/forms/spam-keywords.json` is a JSON
+  array of words every form checks by default (nothing ships in it; a missing file is an empty list; a file that is not an array of strings is logged
+  once and read as empty, never a refused submission). A form's own `spam_keywords:` adds to it and `site_spam_keywords: off` in the form's conf
+  opts that form out of the site list; the match is the per-form match exactly (same split, case-blind substring, `keyword 'x'` reason, stored and
+  quarantined). The Handlers page edits the site list and, per form, the opt-out and its own words. New actions, gated `manage_forms` (no new grant):
+  `spam-keywords-read` (MCP `get_spam_keywords`), `spam-keywords-site-save` (`set_site_spam_keywords`, instance-wide) and `form-spam-save`
+  (`set_form_spam_keywords`). t/unit/forms/151, t/unit/manager/984.
 - SM1523 (PENDING) **a form delete takes the submissions lock too, and `lazysite check` names a leftover one** (R1-R3). `action_form_delete`
   (the manager, `form-delete`, MCP `delete_form`) removes `.NAME.jsonl.lock` beside the submissions file it removes and lists it in
   `removed_files`; a lock beside a store the delete keeps stays. The check names a lock with no registered form and no store beside it, with

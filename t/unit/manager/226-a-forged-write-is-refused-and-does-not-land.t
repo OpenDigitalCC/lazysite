@@ -325,12 +325,14 @@ my %REQ = (
     'file-upload' => { query => 'path=/', multipart( 'file', 'up.txt', 'text/plain', "hello\n" ) },
     'form-delete'      => { body => { form => 'empty',   confirm => 'empty' } },
     'form-notify-save' => { body => { form => 'contact', notify  => 'on' } },
+    'form-spam-save'   => { body => { form => 'contact', site_spam_keywords => 'off' } },    # SM1527
     'form-submission-approve' => { body => { file => 'lazysite/forms/submissions/contact.jsonl', id => $row_id[2] } },
     'form-submission-confirm' => { body => { file => 'lazysite/forms/submissions/contact.jsonl', id => $row_id[1] } },
     'form-submission-delete' => { body => { file => 'lazysite/forms/submissions/contact.jsonl', id => $row_id[0] } },
     'form-submissions-delete-bulk' => { body => { file => 'lazysite/forms/submissions/contact.jsonl', ids => [ $row_id[0] ] } },
     'form-targets-save' => { body => { form => 'contact', handlers => ['spare'] } },
     'form-uploads-save' => { body => { form => 'contact', uploads => JSON::PP::true, max_kb => 100 } },
+    'spam-keywords-site-save' => { body => { words => ['casino'] } },    # SM1527
     'git-restore'    => { query => "path=other.md&sha=$S{sha}" },
     'handler-delete' => { body  => { id => 'unused' } },
     'notify-outbox-retry' => { body => { rule => 'unused' } },    # SM1107

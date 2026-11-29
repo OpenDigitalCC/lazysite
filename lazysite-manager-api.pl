@@ -2945,6 +2945,20 @@ elsif ( $action eq 'form-notify-save' ) {
     $result = Lazysite::Handlers::action_form_notify_save( $req->{form} // $params{form},
         $req->{notify} );
 }
+elsif ( $action eq 'spam-keywords-read' ) {    # SM1527
+    _refuse_unreachable_form( $params{form} ) if defined $params{form} && length $params{form};
+    $result = Lazysite::Handlers::action_spam_keywords_read( $params{form} );
+}
+elsif ( $action eq 'spam-keywords-site-save' ) { # SM1527: instance_wide, refused to a confined caller before here
+    my $req = _json_body();
+    $result = Lazysite::Handlers::action_spam_keywords_site_save( $req->{words} );
+}
+elsif ( $action eq 'form-spam-save' ) {    # SM1527
+    my $req = _json_body();
+    _refuse_unreachable_form( $req->{form} // $params{form} );
+    $result = Lazysite::Handlers::action_form_spam_save( $req->{form} // $params{form},
+        $req->{site_spam_keywords}, $req->{spam_keywords} );
+}
 elsif ( $action eq 'file-upload' ) {
     # upload-budget (SM944 S34 finding F-1, built for review 2026-10-11): THE
     # HOURLY UPLOAD BUDGET IS SPENT HERE, after every gate. check_upload_rate

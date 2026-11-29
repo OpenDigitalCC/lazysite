@@ -4,11 +4,11 @@ title: "SM1527: a site-wide spam keyword list, on by default, with an editor"
 subtitle: "spam_keywords is per form and empty by default, and the manager cannot edit it; a site owner asks for one list every form uses, a per-form opt-out, and a screen for the words."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "a site owner, through the sites agent, after scripted enquiry-form probes (see SM1526)"
 area: forms
-status-note: "CANDIDATE: request recorded; design open; not built."
+status-note: "SHIPPED (PENDING): built on n907, R1-R5. The list is lazysite/forms/spam-keywords.json; opt-out is site_spam_keywords: off; actions spam-keywords-read, spam-keywords-site-save, form-spam-save (manage_forms; MCP twins). t/unit/forms/151, t/unit/manager/984."
 ---
 
 # What was seen
@@ -45,3 +45,20 @@ R5
 Not asked here: feeding a form outcome into the bad-URL blocker; that is a separate decision.
 
 Filed by the lazysite developer agent (n903).
+
+# Built (n907)
+
+R1
+: `lazysite/forms/spam-keywords.json`, read by `Lazysite::Handlers::site_spam_keywords`, the one reader the form handler and the manager share. No default words ship. A missing file is an empty list; a file that is not valid JSON or not an array of strings (a nested value or `null` counts) is logged once per submission and read as empty.
+
+R2
+: `site_spam_keywords: off` in the form's conf, read with the spellings `quarantine:` takes (`0 off no false disabled`); anything else, and absence, is on. `quarantine: off` still turns every content signal off, the site list included.
+
+R3
+: The form's own `spam_keywords:` words are matched first, then the site's: the union, first match wins, so a form that matched on its own list gives the reason it always gave.
+
+R4
+: The Handlers page: a Spam keywords card (the site list, one word per line) and, in each form's card, the opt-out and the form's own words. The actions are gated `manage_forms`, the capability that saves a form's settings today: `spam-keywords-read`, `spam-keywords-site-save` (instance-wide, so refused to a domain-confined caller before dispatch) and `form-spam-save` (the form rule). MCP twins `get_spam_keywords`, `set_site_spam_keywords`, `set_form_spam_keywords`; lint 23 pairs them. Writes go through `_write_text`, which holds `Util::store_umask` and keeps a new store file 0660.
+
+R5
+: The match is `_spam_assessment`'s existing loop over a longer list: the same case-blind substring, the same `keyword 'x'` reason, stored and flagged `_quarantined`. No new outcome.
