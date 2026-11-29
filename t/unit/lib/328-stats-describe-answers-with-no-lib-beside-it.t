@@ -13,7 +13,7 @@ use File::Path qw(make_path);
 use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use TestHelper qw(repo_root site_tempdir);
+use TestHelper qw(repo_root site_tempdir run_child);
 
 my $root = repo_root();
 my $d    = site_tempdir();
@@ -22,9 +22,8 @@ copy( "$root/extensions/stats.pl", "$d/bare/stats.pl" ) or die $!;
 
 # -I is not given and PERL5LIB is cleared: nothing may supply the tree.
 delete local $ENV{PERL5LIB};
-open my $p, '-|', $^X, "$d/bare/stats.pl", '--describe' or die $!;
-my $out = do { local $/; <$p> };
-close $p;
+my $r = run_child( [ $^X, "$d/bare/stats.pl", '--describe' ], stderr => 'discard' );
+my $out    = $r->{out};
 my $status = $?;
 
 is( $status, 0, 'describe exits 0 with no lib beside the script' );
