@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent's re-measure of whoami on edge.explore at 0.17.7; investigated on n896"
 area: performance
-status-note: "SHIPPED (0.17.8): option A built on n897 (the developer's decision; the release manager may refuse it). R1 no timer, R2 t/unit/lib/327, R3 whoami reads the list once and site_capabilities needs it (see Built). Follow-up n901: a list built with a dropped extension is kept as partial for 60 s (not unlinked), because the bench's stats.pl answers nothing in its site layout and every call rebuilt."
+status-note: "SHIPPED (0.17.8): option A built on n897 and kept by the release manager (ruling 309). R1 no timer, R2 t/unit/lib/327, R3 whoami reads the list once and site_capabilities needs it (see Built). Follow-up n901: a list built with a dropped extension is kept as partial for 60 s (not unlinked), because the bench's stats.pl answers nothing in its site layout and every call rebuilt."
 ---
 
 # What was seen

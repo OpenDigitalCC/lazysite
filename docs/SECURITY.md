@@ -7817,7 +7817,7 @@ verdict
 
 ### 2026-11-28 - SM1518 (PENDING): the pool creates store files 0660 or narrower, and the check holds the stores' files and directories off other users
 
-Assessment drafted by the developer agent (n894), awaiting the release manager's confirmation.
+Assessment drafted by the developer agent (n894), confirmed by the release manager on 29 Nov 2026 (ruling 308).
 
 what changed
 : R1: `write_heal_stamp` gives the stamp its directory's group (`Util::secure_write_perms`), as every store write does; on
@@ -7851,11 +7851,11 @@ ADR 0007 trigger
   request path" as a grant; the verdict is theirs.
 
 verdict
-: awaiting the release manager's confirmation.
+: confirmed by the release manager on 29 Nov 2026 (ruling 308). Drafted as: the narrowing is contained and no ADR 0007 trigger fires on it; the umask of the account that runs the request path is not read as a grant.
 
 ### 2026-11-28 - SM1520 (PENDING): the extension list is kept while the scripts it was built from are unchanged, with no age limit
 
-Assessment drafted by the developer agent (n897); awaiting the release manager's confirmation. This is option A of SM1520, which is the developer's decision and not a release-manager ruling: the release manager sees it at landing and may refuse it (options B, C and D are in the filing). It changes how long a cached answer about the installed extensions is trusted, so what that answer decides is assessed.
+Assessment drafted by the developer agent (n897), confirmed by the release manager on 29 Nov 2026 (ruling 308). This is option A of SM1520, which the release manager keeps (ruling 309; options B, C and D are in the filing). It changes how long a cached answer about the installed extensions is trusted, so what that answer decides is assessed.
 
 what changed
 : `action_extension_list` (`lib/Lazysite/Manager/Extensions.pm`) trusted `lazysite/cache/extension-list.cache` for 60 seconds, then ran `perl <script> --describe` for every extension (20 on the shipped tree). The cache is now trusted while its recorded fingerprint holds (the extensions directory, every script's size and mtime, and the stats visitor-trails directory), with no age limit. `_enabled`, the one part of a listed extension that comes from `lazysite.conf`, is no longer stored: it is read from the conf on every call and the list is ordered from it. A build that dropped an extension (an overrun of its two-second budget, or an empty answer) is kept too, marked `partial` with the time it was built, and is trusted while its fingerprint holds AND it is younger than 60 seconds (the old limit); after that the next call rebuilds, so a transient overrun does not become permanent. A complete build has no age limit. `whoami` reads the list once (`site_capabilities` takes it as an argument).
@@ -7870,11 +7870,11 @@ residual risk
 : A script replaced in place with its size and mtime restored shows its old descriptor until something else changes; the descriptor is not an authority, and `extension-enable` and `-disable` still delete the cache. The first call after the cache file is absent (a new site, a purge) still runs every `--describe` once. An extension dropped by an overrun stays out of the Extension Manager for up to 60 seconds, as it did before the SM1520 change, and a drop that recurs is rebuilt at most once a minute; the dropped-extension log line is written at each build.
 
 verdict
-: accepted, awaiting the release manager's confirmation. An ADR 0007 trigger may fire and the release manager decides it: a decision's input is now trusted for longer (the age limit on a cached fact about the installed code is removed), although no decision reads the cached descriptors for access and nothing is added to what a visitor can read, grant, reach or change.
+: confirmed by the release manager on 29 Nov 2026 (ruling 308); option A kept (ruling 309). Drafted as: a cached fact about the installed code is trusted for longer (the age limit is removed), no decision reads the cached descriptors for access and nothing is added to what a visitor can read, grant, reach or change; contained.
 
 ### 2026-11-29 - SM1519 (PENDING): a cookie-less static request on a site with access rules is decided by the pool
 
-Assessment drafted by the developer agent (n895), awaiting the release manager's confirmation. This may be an ADR 0007 trigger: it moves where an access decision is made for anonymous static requests, from the auth wrapper's per-request process to the persistent pool worker. The verdict is the release manager's.
+Assessment drafted by the developer agent (n895), confirmed by the release manager on 29 Nov 2026 (ruling 308). This may be an ADR 0007 trigger: it moves where an access decision is made for anonymous static requests, from the auth wrapper's per-request process to the persistent pool worker. The release manager confirmed it contained.
 
 what changed
 : In `installers/hestia/lazysite-fcgi.tpl`, `lazysite-fcgi.stpl` and `installers/apache/vhost-fcgi.conf.example`, three rewrite rules now sit in front of the three SM223 wrapper rules. They carry the same conditions (the ACL store beside or inside the docroot, the file or clean-URL or static-home test) plus no `lazysite_auth` cookie, and keep `/cgi-bin`, `/dav`, `/lazysite` and `/lazysite-pool` out. A match goes to `/lazysite-pool` instead of `/cgi-bin/lazysite-auth.pl`. A request with the cookie, and every request the SM797 source-type rule claims, keeps the wrapper. The two Hestia templates' revision line moves to 2026-11-28b so the updater asks for a rebuild. No engine code changed.
@@ -7889,4 +7889,4 @@ residual risk
 : A site on a rendered vhost keeps the old rules until its vhost is rebuilt (the revision line makes the updater say so). The protected-file decision now rests on the pooled processor's copy of the ACL store matching the store on disk; the worker re-reads it on a change. The sign-in carve-out (a request with the cookie) is unchanged.
 
 verdict
-: awaiting the release manager's confirmation. Drafted as: possible ADR 0007 trigger (the place an anonymous static access decision is made moves), no new door, grant or privilege, behaviour equal on every request tested.
+: confirmed by the release manager on 29 Nov 2026 (ruling 308). Drafted as: possible ADR 0007 trigger (the place an anonymous static access decision is made moves), no new door, grant or privilege, behaviour equal on every request tested.
