@@ -59,6 +59,11 @@ Archive
 - SM1524 (PENDING) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
   which loaded `Lazysite::Paths` and died before printing, so the extension list was always one short in the bench. An unloadable resolver
   now offers no days (t/unit/lib/328); the descriptor with the lib is unchanged.
+- SM1523 (PENDING) **a form delete takes the submissions lock too, and `lazysite check` names a leftover one** (R1-R3). `action_form_delete`
+  (the manager, `form-delete`, MCP `delete_form`) removes `.NAME.jsonl.lock` beside the submissions file it removes and lists it in
+  `removed_files`; a lock beside a store the delete keeps stays. The check names a lock with no registered form and no store beside it, with
+  the `rm` that removes it, and (R3, built pending the release manager's ruling) names a NON-EMPTY submissions file with no registered form on
+  its own line as holding submissions, with a `mv` and never an `rm`; `--fix` does not touch it. t/unit/manager/983, t/tools/801.
 - SM1526 (PENDING) **a select, radio or checklist field accepts only a value its form offered**. The render writes each chooser's options
   (the ones `_form_options` parsed, so a space, a quoted comma or punctuation in an option is the same string in both) into the form's
   rules sidecar, and `validate_fields` refuses any other value as `field-option` naming the field; an empty value is still accepted unless

@@ -7998,3 +7998,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-11-29 - SM1523 (PENDING): a form delete removes the submissions lock beside the store it removed
+
+Assessment drafted by the developer agent (n907), awaiting the release manager's confirmation. No ADR 0007 trigger fires on the developer agent's reading: no new door, input, grant or privilege; the release manager decides.
+
+what changed
+: `_remove_form_leftovers` in `lib/Lazysite/Manager/Extensions.pm` also unlinks `lazysite/forms/submissions/.NAME.jsonl.lock` when the form's default submissions file is gone. The path is built from the registered form name the caller already held to `[A-Za-z0-9_-]+` and found registered; nothing comes from the request. A lock beside a file the delete keeps is left. `lazysite check` (a read-only tool) names a leftover lock, and a non-empty submissions file with no registered form, which it never removes.
+
+threat delta
+: One more file is removed by an action a holder of `manage_forms` could already call (`form-delete`, `delete_form`): a zero-content lock the engine recreates on the next submission. No submission data is removed, and the delete still refuses a form with stored submissions and still keeps a non-empty store.
+
+controls
+: t/unit/manager/983 holds the lock removed with an emptied store, with no store beside it, and kept beside a kept store; it fails on the code before this change. t/tools/801 holds the check's findings and that a non-empty store is named with a `mv` and never an `rm`.
+
+residual risk
+: A lock a running submission holds at the instant of a delete is unlinked from the directory; that submission completes against the unlinked inode and the next one makes a new lock. The delete refuses a form with rows, so this needs a submission racing the delete of an empty form.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading.
+
+verdict
+: awaiting the release manager's confirmation.

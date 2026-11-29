@@ -4,11 +4,11 @@ title: "SM1523: a form delete leaves its files"
 subtitle: "The 0.17.8 rollout's check found rules and submissions files that belong to no registered form; a delete still leaves the submissions lock, and the check does not name it."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent, from the 0.17.8 rollout's check on an edge site, filed at the release manager's request"
 area: forms
-status-note: "CANDIDATE: the delete path read; what it removes and what it leaves are listed below. Nothing built."
+status-note: "SHIPPED (PENDING): built on n907, R1-R2. R3 built as a WARN naming a non-empty orphan store (mv, never rm; --fix leaves it) PENDING the release manager's ruling. t/unit/manager/983, t/tools/801."
 ---
 
 # What was seen
@@ -66,3 +66,14 @@ R3
 A delete in `t/unit/manager` that submits once (so the lock exists), deletes the empty form and
 holds that no `NAME.rules`, `NAME.jsonl` or `.NAME.jsonl.lock` remains. It fails against the code at
 0.17.8, which leaves the lock.
+
+# Built (n907)
+
+R1
+: `_remove_form_leftovers` removes `.NAME.jsonl.lock` when the form's default submissions file is gone (removed, or never there) and lists it in `removed_files`. A lock beside a file the delete keeps stays. t/unit/manager/983 makes the lock with `Util::store_lock`, so the name the delete looks for is the name the engine creates.
+
+R2
+: `report_orphan_form_files` names a `.NAME.jsonl.lock` with no `NAME.conf` and no `NAME.jsonl` beside it, in the same warning and with the same `rm`, and the clean line is unchanged. t/tools/801.
+
+R3
+: BUILT AS A WARN, PENDING THE RELEASE MANAGER'S RULING. A non-empty `submissions/NAME.jsonl` with no `NAME.conf` is named on its own line ("hold submissions but have no registered form"), with `mv -- FILE DESTINATION` and never an `rm`; it is not in the `rm` list, `--fix` does not touch it, and the check removes no data. A store a handler registration names by path in `handlers.conf` is a shared store and is not named. The question stays open: whether the check should name a non-empty orphan at all, or leave it to the operator.

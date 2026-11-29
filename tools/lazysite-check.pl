@@ -3261,13 +3261,14 @@ sub report_unconverted_delivery {
     return;
 }
 
-# SM1509 R3: FILES A FORM DELETE LEFT BEHIND. A form is registered by
+# SM1509 R3, SM1523 R2-R3: FILES A FORM DELETE LEFT BEHIND. A form is registered by
 # lazysite/forms/NAME.conf. A NAME.rules (the render-derived validation sidecar,
 # SM934) or a 0-byte submissions/NAME.jsonl with no NAME.conf belongs to no form:
 # an earlier delete (before SM1509) left it, and a new form registered under the
-# same name would pick the rules up. A NON-EMPTY submissions file is not named
-# here - it is personal data and the delete keeps it on purpose. The remedy is the
-# plain rm of the one file; this tool does not remove it.
+# same name would pick the rules up; so does a leftover submissions lock
+# (SM1523). The remedy is the plain rm of the one file; this tool does not remove
+# it. A NON-EMPTY submissions file with no form is named on its own line (SM1523
+# R3), with a move rather than an rm: it is personal data.
 sub report_orphan_form_files {
     my $forms = "$LZ/forms";
     my @orphans;
@@ -3288,6 +3289,52 @@ sub report_orphan_form_files {
         }
         closedir $dh;
     }
+
+    # SM1523 R2: the submissions lock a delete used to leave. `.NAME.jsonl.lock`
+    # is named when no NAME.conf registers the form AND no NAME.jsonl is beside it
+    # (a lock beside a kept store belongs with that store).
+    if ( opendir my $dh, "$forms/submissions" ) {
+        for my $f ( sort readdir $dh ) {
+            next unless $f =~ /\A\.(.+)\.jsonl\.lock\z/;
+            next if -e "$forms/$1.conf" || -e "$forms/submissions/$1.jsonl" || -l "$forms/submissions/$1.jsonl";
+            next unless -f "$forms/submissions/$f" || -l "$forms/submissions/$f";
+            push @orphans, "$forms/submissions/$f";
+        }
+        closedir $dh;
+    }
+
+    # SM1523 R3 (built pending the release manager's ruling): a NON-EMPTY
+    # submissions file with no registered form holds personal data. It is named
+    # on its own line, never in the rm list above, and the remedy keeps the rows
+    # (mv). The check never removes data and --fix does not touch it. A store a
+    # handler registration names by path (handlers.conf) is a shared store, not
+    # an orphan.
+    my @held;
+    if ( opendir my $dh, "$forms/submissions" ) {
+        my $handlers = '';
+        if ( open my $hh, '<', "$forms/handlers.conf" ) { local $/; $handlers = <$hh> // ''; close $hh }
+        for my $f ( sort readdir $dh ) {
+            next unless $f =~ /\A(.+)\.jsonl\z/;
+            next if -e "$forms/$1.conf";
+            next unless -f "$forms/submissions/$f" && !-l "$forms/submissions/$f" && !-z _;
+            next if index( $handlers, "/$f" ) >= 0;
+            push @held, "$forms/submissions/$f";
+        }
+        closedir $dh;
+    }
+    if (@held) {
+        my @show = @held;
+        my $more = @show > 8 ? ' (and ' . ( @show - 8 ) . ' more)' : '';
+        splice @show, 8 if @show > 8;
+        my $mv = $held[0];
+        $mv =~ s/'/'\\''/g;
+        report( 'WARN',
+            scalar(@held) . ' submissions file(s) hold submissions but have no registered form: '
+                . join( ', ', @show ) . $more
+                . ' - personal data, kept on purpose; the check never removes it and --fix does not touch it',
+            "re-register the form of that name, or move the file out of the site (mv -- '$mv' DESTINATION) once its rows are dealt with" );
+    }
+
     if (@orphans) {
         my @show = @orphans;
         my $more = @show > 8 ? ' (and ' . ( @show - 8 ) . ' more)' : '';

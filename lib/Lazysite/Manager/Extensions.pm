@@ -2488,6 +2488,18 @@ sub _remove_form_leftovers {
                 reason => 'holds submissions (personal data); remove them in the manager, then the file' };
         }
     }
+    # SM1523 R1: THE SUBMISSIONS LOCK GOES WITH THE FILE IT GUARDED. Util::store_lock
+    # makes `.NAME.jsonl.lock` beside the store on the first submission and nothing
+    # removed it. It is removed only when the submissions file is gone (removed
+    # above, or never there); a lock beside a file this keeps stays with it.
+    my $lock = "$lz/forms/submissions/.$name.jsonl.lock";
+    if ( ( -e $lock || -l $lock ) && !( -e $default || -l $default ) ) {
+        if ( unlink $lock ) { push @$removed, "lazysite/forms/submissions/.$name.jsonl.lock" }
+        else {
+            push @$kept, { file => "lazysite/forms/submissions/.$name.jsonl.lock",
+                reason => "could not be removed: $!" };
+        }
+    }
     if ( defined $store && $store ne $default && ( -e $store || -l $store ) ) {
         ( my $rel = $store ) =~ s{\A\Q$lz\E/}{lazysite/};
         push @$kept, { file => $rel,
