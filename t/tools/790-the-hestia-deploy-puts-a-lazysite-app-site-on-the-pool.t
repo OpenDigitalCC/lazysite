@@ -166,7 +166,8 @@ subtest 'a lazysite-app site is put on the pool by default, with no option' => s
 
     my $conf = slurp("$T/pools/example.test.conf");
     like( $conf, qr/^DOCROOT=\Q$T\E\/dom\/public_html$/m, 'the pool conf names the docroot' );
-    like( $conf, qr/^USER=www-data$/m,  'USER= is the user the CGI runs as today (www-data)' );
+    like( $conf, qr/^USER=siteuser$/m,  'USER= is the site\'s own user (ruling 310), as lazysite-hestia-domain.pl writes it' );
+    unlike( $conf, qr/^USER=www-data$/m, 'not www-data' );
     like( $conf, qr/^GROUP=www-data$/m, 'GROUP=www-data' );
     like( $conf, qr/^CGIBIN=\Q$T\E\/dom\/cgi-bin$/m, 'CGIBIN= is the site\'s cgi-bin' );
     unlike( $conf, qr/^WORKERS=/m, 'WORKERS= is left to the launcher default' );
@@ -760,6 +761,38 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     } );
 
     stop_real_pool($ppid);
+};
+
+# Ruling 310: a site already on the pool as www-data (what the deploy wrote until 0.17.8) is
+# moved to the site's own user, once; a USER= an operator chose is theirs; the second run
+# changes nothing.
+subtest 'an existing www-data pool conf is migrated to the site user, idempotently' => sub {
+    reset_host( 'lazysite-fcgi', reg => 'pool=on' );
+    my $conf = "$T/pools/example.test.conf";
+    spit( $conf, "# a conf an older deploy wrote\nDOCROOT=$T/dom/public_html\nUSER=www-data\nGROUP=www-data\nCGIBIN=$T/dom/cgi-bin\nWORKERS=5\n", 0640 );
+    spit( "$T/state/active/lazysite\@example.test.service", "1\n" );    # the old pool is running
+    my ( $rc, $out ) = run_fns('pool_sync');
+    is( $rc, 0, 'the deploy runs' ) or diag $out;
+    my $c = slurp($conf);
+    like( $c, qr/^USER=siteuser$/m, 'USER= is now the site user' );
+    unlike( $c, qr/^USER=www-data$/m, 'no longer www-data' );
+    like( $c, qr/^GROUP=www-data$/m, 'GROUP=www-data stays (the socket\'s group, and the pool\'s one supplementary group)' );
+    like( $c, qr/^WORKERS=5$/m, 'a tuned WORKERS= survives' );
+    like( $c, qr/^# a conf an older deploy wrote$/m, 'and the comment' );
+    is( sprintf( '%04o', ( stat $conf )[2] & 07777 ), '0640', 'with the file\'s mode' );
+    like( $out, qr/pool: now runs as siteuser, the site's own user/, 'the console says so' );
+    like( calls(), qr/systemctl restart lazysite\@example\.test\.service/, 'and the pool is restarted' ) or diag calls();
+
+    unlink "$T/calls.log", "$T/findings";
+    my $before = slurp($conf);
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( slurp($conf), $before, 'the second run leaves the conf byte for byte' );
+    unlike( $out, qr/now runs as/, 'and says nothing of a migration' );
+
+    # A USER= that is neither the old default nor the site user was chosen by someone.
+    spit( $conf, "DOCROOT=$T/dom/public_html\nUSER=tuned-user\nGROUP=www-data\nCGIBIN=$T/dom/cgi-bin\n" );
+    ( $rc, $out ) = run_fns('pool_sync');
+    like( slurp($conf), qr/^USER=tuned-user$/m, 'a tuned USER= is left alone' );
 };
 
 done_testing();

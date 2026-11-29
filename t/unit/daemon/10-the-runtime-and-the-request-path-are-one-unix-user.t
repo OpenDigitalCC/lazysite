@@ -94,13 +94,17 @@ subtest 'Status compares the runtime user in the host conf with its own' => sub 
     like( $c{runtime_user}{message}, qr/same unix user as the request path/, 'said as the rule' );
 };
 
-subtest 'the deploy and the domain tool write USER= from the request path, not the panel user' => sub {
+subtest 'the deploy and the domain tool give the pool the site user and the daemon the pool user' => sub {
     my $root   = "$FindBin::Bin/../../..";
     my $deploy = do { local ( @ARGV, $/ ) = "$root/installers/hestia/lazysite-hestia-deploy.sh"; <> };
     like( $deploy, qr/RUNTIME_USER="\$\{LAZYSITE_CGI_USER:-www-data\}"/, 'deploy: the CGI user by default' );
     like( $deploy, qr/POOL_CONF="\/etc\/lazysite\/pools\/\$DOMAIN\.conf"/, 'deploy: a pooled site takes the pool user' );
     like( $deploy, qr/echo "USER=\$RUNTIME_USER"/,                          'deploy: and that is what the conf gets' );
-    unlike( $deploy, qr/echo "USER=\$U"/, 'deploy: the panel user is no longer written' );
+    # Ruling 310 (the pool runs as the site's own user) reverses SM881 for the pool: the pool conf IS
+    # given the site user, and the daemon conf is never given it on its own, only by reading the pool conf.
+    like( $deploy, qr/DOCROOT=\$DOC"\n\s*echo "USER=\$U"\n\s*echo "GROUP=www-data"/, 'deploy: a new pool conf gets USER=<site user> (ruling 310)' );
+    unlike( $deploy, qr/DOCROOT=\$DOC"\n\s*echo "USER=\$U"\n\s*echo "ENGINE=/, 'deploy: the daemon conf is not given the site user directly, only what the pool conf says' );
+    like( $deploy, qr/POOL_USER=\$\(sed -n 's\/\^USER=\/\/p' "\$POOL_CONF"/, 'deploy: the daemon conf USER= is read from the pool conf, so the two are one user' );
     my $tool = do { local ( @ARGV, $/ ) = "$root/tools/lazysite-hestia-domain.pl"; <> };
     like( $tool, qr/my \$runtime_user = \$o\{fcgi\} \? \$user : \$WEB_USER;/, 'tool: pool user with --fcgi, web user otherwise' );
 };

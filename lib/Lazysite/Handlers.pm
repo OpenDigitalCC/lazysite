@@ -598,7 +598,7 @@ sub _write_text {
     my $ok = print {$fh} $text;
     unless ( close($fh) && $ok ) { unlink $tmp; return ( 0, _cannot_write($path) ) }
     my @st = stat $path;
-    chmod( ( @st ? $st[2] & 07777 : 0664 ), $tmp );
+    chmod( ( @st ? $st[2] & 07777 : 0660 ), $tmp );
     unless ( rename $tmp, $path ) { unlink $tmp; return ( 0, _cannot_write($path) ) }
     return ( 1, '' );
 }

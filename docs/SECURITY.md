@@ -7832,8 +7832,9 @@ threat delta
 : Closes a local-user read of form submissions (personal data) on a shared host: the submissions directory was 2775 and
   its files 0644 or 0664. The narrower umask also applies to files the pool writes outside the stores; the engine's
   own writers that the web server must read (the page cache) set their umask around the write, and the socket's mode is set
-  explicitly. No door, input or grant is added. R2 changes no user: which account the pool runs as (www-data via
-  lazysite-hestia-deploy.sh, the panel user via lazysite-hestia-domain.pl --fcgi) is the release manager's open decision.
+  explicitly. No door, input or grant is added. R2 changes no user: which account the pool runs as was open when this was drafted (www-data via
+  lazysite-hestia-deploy.sh, the panel user via lazysite-hestia-domain.pl --fcgi); the release manager decided it
+  (ruling 310, the site user) and the launcher's group set (ruling 311); see the 2026-11-29 entry for n902 below.
 
 controls
 : t/integration/823 starts the real launcher under umask 022 and proves a file a worker creates is 0660; t/tools/796
@@ -7843,7 +7844,7 @@ controls
 residual risk
 : A pool run as www-data cannot be read by the site user through the directory's group alone when the site user is not in
   www-data's group (the edge host): R2 narrows 0644 files to 0660 www-data, which the site user cannot read either.
-  That is the user decision above, not this change. The form delete leaves a submission's `.lock` file (a separate
+  That was the user decision, taken in rulings 310 and 311 (the n902 entry below). The form delete leaves a submission's `.lock` file (a separate
   finding). A pool started by hand under a different umask is covered by the launcher, not the unit.
 
 ADR 0007 trigger
@@ -7890,3 +7891,25 @@ residual risk
 
 verdict
 : confirmed by the release manager on 29 Nov 2026 (ruling 308). Drafted as: possible ADR 0007 trigger (the place an anonymous static access decision is made moves), no new door, grant or privilege, behaviour equal on every request tested.
+
+### 2026-11-29 - SM1518 (PENDING): the Hestia pool runs as the site's own user and keeps the web group, and a CGI sets the umask the pool does (rulings 310, 311)
+
+Assessment drafted by the developer agent (n902), awaiting the release manager's confirmation. Possible ADR 0007 trigger: it changes which unix account the request path runs as on a tarball Hestia host, and the groups that account holds. Both are the release manager's own rulings (310 and 311); the verdict is theirs.
+
+what changed
+: R1, the account (ruling 310): `lazysite-hestia-deploy.sh` writes a new pool conf with `USER=<site user>` (it wrote `www-data`), as `lazysite-hestia-domain.pl add --fcgi` already does. A conf with exactly `USER=www-data` (the old default) is rewritten to the site user by the next deploy or rollout, and the pool is restarted; the permission pass that runs first on every deploy already hands the stores to `<site user>:www-data`. Any other `USER=` is left alone; a second run changes nothing. The daemon conf takes its `USER=` from the pool conf, so it follows. R2, the groups (ruling 311): `tools/lazysite-pool.pl` drops to the site user, keeps its primary group and adds the conf's `GROUP` (`www-data`, the socket's group) as ONE supplementary group, `$) = "gid gid sock_gid"`, no initgroups, and verifies after the drop that the group set is exactly that. It used to collapse to the primary group alone. The stores stay `<site user>:www-data`, directories 2770 setgid, files 0660. R3: `lazysite check`, on a site with a pool conf, names a store path under `lazysite/auth` or `lazysite/forms` owned by someone other than the site user, the pool's user or the web server's user, or not in the conf's group; `--fix` gives it to the site user and the conf's group. The same conf's group is no longer called a "shared web group". R4, SM1518 follow-up: the 0.17.8 umask 007 is in the pool launcher only, but a form POST (`/cgi-bin/form-handler.pl`) and the manager API (through the auth wrapper) are CGIs the web server runs as www-data under its umask 0022, so on edge a submission file was 0644. Every CGI entry point (`lazysite-auth`, `-data`, `-dav`, `-front`, `-manager-api`, `-mcp`, `-oauth`, `-oidc`, `-pay`, `-odoo`, `-processor`, `extensions/form-handler`, `extensions/payment-demo`) now sets `umask 007` when the web server runs it (GATEWAY_INTERFACE set and not loaded by another script); a new form registration is created 0660 (it was an explicit 0664, which no umask narrows). The derived `NAME.rules` is an explicit 0640 chmod and is unchanged.
+
+threat delta
+: The pool no longer runs as www-data: a flaw in the engine that gives code execution in the pool now runs as the site's own user, which owns that site's content, code and stores, instead of www-data, which the web server's CGI wrapper and every other site's CGI on the host also are. It also now holds group www-data, so it can read and write any file on the host that is group-writable by www-data (other sites' stores are `<their user>:www-data` too, 2770). That is the same reach the pool had as www-data and the wrapper still has; the narrowing is that the pool no longer owns files as www-data. A site user is never put in www-data's group by this; only the pool process holds it, and only the one group. Nothing is added to what a visitor can read, grant, reach or change. R4 narrows: files a CGI creates are no longer readable by every account on the host.
+
+controls
+: t/integration/825 holds the launcher's group list and its check (the drop needs root, so the two decisions are tested as the launcher states them, and the source is held to use them and to call no initgroups). t/tools/790 holds the new conf's `USER=` and the migration (moved, comment and tuned keys and mode kept, restarted, second run byte-identical, a tuned `USER=` untouched). t/tools/800 holds the check's findings and `--fix`. t/unit/forms/79 runs form-handler.pl as a CGI under umask 022 and holds the submission 0660, a new registration 0660, and the umask line in each entry point. Each fails against main.
+
+residual risk
+: The drop's group set is verified in the launcher only after it has been made, so a failure is a refused start, never a pool running with the wrong groups. A file the wrapper (www-data) creates is `www-data:www-data` 0660, readable by the pool because the pool holds group www-data; a store directory that is not setgid www-data, or a file outside the stores that is group-only readable by another group, is not reached by this, and the check names only the two stores. A site whose pool conf was edited by hand to another `USER=` keeps it. A host where the web server's user is not named `www-data` sets `GROUP=` and `LAZYSITE_WEB_USER` as before. The check accepts the web server's user as an owner, because the wrapper creates store files as it. The CGI umask applies to a CGI only; a CLI run keeps its own. The Hestia hook scripts' blanket 2775 pass is unchanged and is undone for the stores by SM1518's second pass.
+
+ADR 0007 trigger
+: May fire: the identity the request path runs as, and its group set, change. The release manager decided both (rulings 310, 311); the verdict on the assessment is theirs.
+
+verdict
+: awaiting the release manager's confirmation.

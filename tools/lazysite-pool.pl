@@ -65,6 +65,27 @@ USAGE
     exit( $rc // 0 );
 }
 
+# Ruling 311: the value assigned to $) at the drop - the effective gid, then the
+# groups to keep: the primary group and the socket's group, once each.
+sub drop_group_list {
+    my ( $primary, $extra ) = @_;
+    return $primary == $extra ? "$primary $primary" : "$primary $primary $extra";
+}
+
+# Is what $) now reads exactly that set? $) is the effective gid, then the
+# supplementary groups; the effective gid is the primary group, and the groups are
+# the primary and the socket's group and nothing else.
+sub group_set_ok {
+    my ( $primary, $extra, $got ) = @_;
+    my ( $egid, @sup ) = split ' ', $got // '';
+    return 0 unless defined $egid && $egid == $primary;
+    my %want = map { $_ => 1 } ( $primary, $extra );
+    my %have = map { $_ => 1 } @sup;
+    return 0 unless join( ',', sort { $a <=> $b } keys %want ) eq join( ',', sort { $a <=> $b } keys %have );
+    return 1;
+}
+
+
 sub bail {
     my ($msg) = @_;
     print {*STDERR} "lazysite-pool: $msg\n";
@@ -163,12 +184,19 @@ chmod 0660, $sock_path
 
 # --- drop privileges ---
 if ( $> == 0 ) {
-    # Real+effective gid first (supplementary groups collapse to the
-    # site user's primary group), then uid; verify the drop stuck.
-    $) = "$gid $gid";
+    # Ruling 311: the site user's primary group plus ONE supplementary group, the
+    # pool conf's GROUP (www-data on Hestia, the socket's group). The stores are
+    # setgid www-data, so every store file is group www-data and the pool (this
+    # user + www-data) and the web server's CGI wrapper (www-data) both read and
+    # write it. No initgroups: the site user's other groups are not carried over.
+    # Real+effective gid first, then uid; verify the drop stuck and the group set
+    # is exactly that.
+    $) = drop_group_list( $gid, $sock_gid );
     $( = $gid;
     POSIX::setuid($uid) or bail("setuid $uid: $!");
     bail('privilege drop failed (still root after setuid)') if $> == 0 || $< == 0;
+    bail("group drop failed: groups are '$)', not the primary group $gid and group $sock_gid only")
+        unless group_set_ok( $gid, $sock_gid, "$)" );
 }
 else {
     my $me = getpwuid($>);

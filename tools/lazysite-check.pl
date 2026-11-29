@@ -892,6 +892,7 @@ sub run_checks {
 
     # --- 5d. SM1461 (D): a site's stores belong to its own group -----------------
     report_store_groups();
+    report_pool_store_owners();    # ruling 311
 
     # --- 6. config present + readable BY THE CGI; cgi-bin scripts executable -----
     # (-r/-x here would answer for the invoking user - run as root they pass on
@@ -1980,15 +1981,15 @@ sub apply_fixes {
     }
     # SM1461 (D): the group before the modes, so the setgid bit survives the chmod.
     for my $f (@store_group_fixes) {
-        my ( $path, $gid ) = @{$f};
+        my ( $path, $gid, $uid ) = @{$f};
         my @s = lstat $path or next;
-        next if $s[5] == $gid;
+        next if $s[5] == $gid && ( !defined $uid || $s[4] == $uid );
         next if $attempted{"$path\0g$gid"}++;
         my $gname = ( getgrgid $gid )[0] // $gid;
-        chown -1, $gid, $path;
+        chown( $uid // -1, $gid, $path );
         my $err = "$!";
         my @n   = lstat $path;
-        if ( @n && $n[5] == $gid ) {
+        if ( @n && $n[5] == $gid && ( !defined $uid || $n[4] == $uid ) ) {
             print "fixed: chgrp $gname $path (was " . group_name_of_gid( $s[5] ) . ")\n";
             $fixed++;
         }
@@ -4950,7 +4951,107 @@ sub site_user_can_read {    # ( $site_uid, $site_user, @stat )
     return ( $mode & 0004 ) ? 1 : 0;
 }
 
-# SM1461 (D): A SITE'S STORES BELONG TO ITS OWN GROUP.
+# Ruling 310/311: THE POOL RUNS AS THE SITE'S OWN USER and keeps the pool conf's GROUP
+# (www-data on Hestia) as its one supplementary group. The conf is
+# /etc/lazysite/pools/DOMAIN.conf (LAZYSITE_POOLS_DIR names another directory); the
+# one that names this docroot is the site's. Returns { user, uid, group, gid } or undef
+# when no pool conf names this docroot (no pool: nothing here applies).
+sub pool_conf_for_site {
+    my $dir = length( $ENV{LAZYSITE_POOLS_DIR} // '' ) ? $ENV{LAZYSITE_POOLS_DIR} : '/etc/lazysite/pools';
+    opendir my $dh, $dir or return undef;
+    my @confs = sort grep { /\.conf\z/ } readdir $dh;
+    closedir $dh;
+    my $want = abs_path($DOC) // $DOC;
+    for my $c (@confs) {
+        open my $fh, '<', "$dir/$c" or next;
+        my %kv;
+        while ( my $l = <$fh> ) {
+            chomp $l;
+            $kv{$1} = $2 if $l =~ /\A([A-Z_]+)=(.*)\z/;
+        }
+        close $fh;
+        next unless defined $kv{DOCROOT} && length $kv{DOCROOT};
+        next unless ( abs_path( $kv{DOCROOT} ) // $kv{DOCROOT} ) eq $want;
+        my $user  = $kv{USER};
+        my $group = length( $kv{GROUP} // '' ) ? $kv{GROUP} : 'www-data';
+        return {
+            conf  => "$dir/$c",
+            user  => $user,
+            uid   => ( defined $user ? ( getpwnam $user )[2] : undef ),
+            group => $group,
+            gid   => ( getgrnam $group )[2],
+        };
+    }
+    return undef;
+}
+
+# Ruling 311: a store path the pool and the web server's wrapper both write belongs
+# to the site user, the pool's user or the web server's user, and to the pool conf's
+# group, so each of them reads and writes it. A path owned by anyone else, or in
+# another group, is named; --fix gives it to the site user and the conf's group.
+sub report_pool_store_owners {
+    my $pool = pool_conf_for_site() or return;
+    unless ( defined $pool->{uid} && defined $pool->{gid} ) {
+        report( 'WARN',
+            "the pool conf $pool->{conf} names "
+                . ( defined $pool->{uid} ? '' : "USER=" . ( $pool->{user} // '' ) . " (no such user)" )
+                . ( defined $pool->{uid} || defined $pool->{gid} ? '' : ' and ' )
+                . ( defined $pool->{gid} ? '' : "GROUP=$pool->{group} (no such group)" )
+                . ', so the stores cannot be checked against it',
+            "correct $pool->{conf}, then restart the pool" );
+        return;
+    }
+    my %ok_uid = map { $_ => 1 } grep { defined } ( $exp_uid, $pool->{uid}, $cgi_uid );
+    my ( @bad_owner, @bad_group );
+    for my $rel (qw(lazysite/auth lazysite/forms)) {
+        my $d = model_path($rel);
+        next unless -d $d && !-l $d;
+        find_noting( 'the pool store owner check',
+            { no_chdir => 1, wanted => sub {
+                    my $p  = $File::Find::name;
+                    my @fs = lstat $p or return;
+                    return if -l _;
+                    return unless -f _ || -d _;
+                    push @bad_owner, $p unless $ok_uid{ $fs[4] };
+                    push @bad_group, $p if $fs[5] != $pool->{gid};
+            } }, $d );
+    }
+    unless ( @bad_owner || @bad_group ) {
+        report( 'OK', "the stores are owned by $exp_user or $pool->{user} (or the web server's user) "
+                . "and belong to group $pool->{group}, as the pool conf says" );
+        return;
+    }
+    my $lz     = sub { my $p = shift; $p =~ s{\A\Q$DOC/\E}{}; $p };
+    my $sample = sub {
+        my @l    = @_;
+        my $more = @l > 6 ? ', and ' . ( @l - 6 ) . ' more' : '';
+        splice @l, 6 if @l > 6;
+        return join( ', ', map { $lz->($_) } @l ) . $more;
+    };
+    my $fixcmd = "chown -R $exp_user:$pool->{group} " . join( ' ', map { "'" . model_path($_) . "'" } qw(lazysite/auth lazysite/forms) );
+    if (@bad_owner) {
+        report( 'WARN',
+            scalar(@bad_owner) . " store path(s) are owned by a user that is neither $exp_user, the pool's "
+                . "$pool->{user} nor the web server's user: " . $sample->(@bad_owner),
+            "as root: $fixcmd (or lazysite check --fix)" );
+        push @store_group_fixes, [ $_, $pool->{gid}, $exp_uid ] for @bad_owner;
+    }
+    if (@bad_group) {
+        report( 'WARN',
+            scalar(@bad_group) . " store path(s) are not in group $pool->{group}, which the pool conf names "
+                . "and the web server's wrapper and the pool both use: " . $sample->(@bad_group),
+            "as root: $fixcmd (or lazysite check --fix)" );
+        for my $p (@bad_group) {
+            push @store_group_fixes, [ $p, $pool->{gid} ];
+            my @fs = lstat $p or next;
+            push @chmod_fixes, -d _ ? [ 02770, $p, 'add' ] : [ 0660, $p, 'add' ];
+        }
+    }
+    return;
+}
+
+# SM1461 (D): A SITE'S STORES BELONG TO ITS OWN GROUP (on a host with no pool conf; with one,
+# the group is the pool conf's GROUP: ruling 311, report_pool_store_owners).
 #
 # The stores the engine writes (lazysite/auth and lazysite/forms) are owned by a
 # per-site group - the site user's own group - setgid, files 0660, directories 2770.
@@ -4980,9 +5081,13 @@ sub report_store_groups {
     for my $rel (qw(lazysite/auth lazysite/forms)) {
         my $path = model_path($rel);
         next unless -d $path && !-l $path;
-        my @s       = stat $path;
-        my $shared  = $s[5] == $exp_gid && $exp_gid != $site_gid;
-        my $foreign = !$shared          && !user_in_group( $site_user, $s[5] );
+        my @s = stat $path;
+        # Ruling 311: on a site with a pool conf the stores' group IS the conf's GROUP
+        # (www-data on Hestia), setgid, and that is the model, not a shared group.
+        my $pool   = pool_conf_for_site();
+        my $shared = $s[5] == $exp_gid && $exp_gid != $site_gid
+            && !( $pool && defined $pool->{gid} && $pool->{gid} == $s[5] );
+        my $foreign = !$shared && !user_in_group( $site_user, $s[5] );
         next unless $shared || $foreign;
         $bad_dirs++;
         my $now = group_name_of_gid( $s[5] );

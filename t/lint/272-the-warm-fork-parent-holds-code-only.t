@@ -240,7 +240,7 @@ sub top_statements {
 
 my $DECL = qr/\A(?:package\s|use\s|no\s|our\s|my\s|1\s*;|__PACKAGE__\s*;)/;
 my %RUNS = (
-    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/],
+    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\Aumask 007 if defined \$ENV\{\} && !caller;\z/],
     'lib/Lazysite/WarmFork.pm' => [qr/\Aexit main\(\@ARGV\) unless caller;\z/],
     # sets the module's request variables to "no request" (nobody, no capability,
     # no reach) when it compiles, so nothing reads them unset: constants, no person

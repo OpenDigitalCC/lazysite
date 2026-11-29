@@ -248,6 +248,18 @@ pool socket. The pool is anonymous by design.
   The choice is the `pool=` key in `/etc/lazysite/sites.d/<domain>`, so every
   later upgrade keeps it. A vhost rebuild (`v-rebuild-web-domain`) keeps the
   template; `lazysite check` shows `pool: yes`.
+  **The pool runs as the site's own user** (rulings 310 and 311), as `lazysite-hestia-domain add
+  --fcgi` writes it: a new pool conf says `USER=<site user>` and `GROUP=www-data`. The launcher
+  drops to that user, keeps the user's primary group and adds the conf's `GROUP` (`www-data`)
+  as its one supplementary group, no more. The stores (`lazysite/auth`, `lazysite/forms`) stay
+  `<site user>:www-data`, directories `2770` setgid, files `0660`, so every store file is in
+  group `www-data` and both the pool (the user and `www-data`) and the web server's CGI
+  wrapper (`www-data`) read and write it. A pool conf an earlier deploy wrote with
+  `USER=www-data` is moved to the site user by the next deploy or rollout (the permission pass
+  already hands the stores to `<site user>:www-data`; the pool is restarted); a conf with any
+  other `USER=` is an operator's choice and is left alone. A second run changes nothing.
+  `lazysite check` names a store path owned by someone other than the site user, the pool's
+  user or the web server's user, or not in the conf's group, and `--fix` repairs it.
   A site already on the pool whose rendered vhost is older than the release's templates (the
   Apache files or the lazysite nginx files) is rebuilt by the deploy with
   `v-rebuild-web-domain <user> <domain> yes` - `v-change-web-domain-tpl` renders the Apache files

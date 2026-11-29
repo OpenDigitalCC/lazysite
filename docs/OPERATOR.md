@@ -198,6 +198,14 @@ re-checks, which is what you want after an upgrade. They are one implementation
 behind four entrances, so none of them disagree - but use `repair`.
 :::
 
+**On a Hestia host with a pool the stores belong to the pool conf's group (rulings 310, 311).**
+The pool runs as the site's own user and keeps one supplementary group, the conf's `GROUP=`
+(`www-data`). The stores are `<site user>:www-data`, directories `2770` setgid, files `0660`:
+the pool (the user and `www-data`) and the web server's wrapper (`www-data`) both read and write
+them, and `lazysite check` takes that group as the model, not as a shared group to move away
+from. The paragraph below is the model for a host with no pool conf, and stays as the history
+of why the web user has to be in the site's group there.
+
 **A site's stores belong to its own group (SM1461).** The stores the engine writes,
 `lazysite/auth/` and `lazysite/forms/`, are owned by a group of the site's own: the site
 user's own group, setgid, directories `2770`, files `0660`. The web server's user is a
@@ -318,8 +326,9 @@ upgrade, with no option. The deploy, as root:
   deb's unit points at `/usr/share/lazysite`, which a tarball host does not
   have);
 - writes `/etc/lazysite/pools/<domain>.conf` if there is none: `DOCROOT=`,
-  `USER=` (the user the CGI runs as today, `www-data` unless
-  `LAZYSITE_CGI_USER` says otherwise, so no store changes owner), `GROUP=www-data`,
+  `USER=` (the site's own user, as `lazysite-hestia-domain add --fcgi` writes it - ruling 310; a conf
+  an earlier deploy wrote with `USER=www-data` is moved to the site user by the next deploy, any other
+  `USER=` is left alone), `GROUP=www-data` (the socket's group, and the pool's one supplementary group - ruling 311),
   `CGIBIN=`. `WORKERS=` is left to the launcher's default (2); a conf that is
   already there is never rewritten, so a tuned `WORKERS=` survives;
 - installs `lazysite-fcgi.tpl`, `.stpl` and the rebuild hook `lazysite-fcgi.sh`

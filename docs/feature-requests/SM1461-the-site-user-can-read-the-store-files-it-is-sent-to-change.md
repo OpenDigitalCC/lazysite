@@ -65,6 +65,11 @@ C
 Recommendation: B for the engine, with the check naming it. A is simpler for the operator but
 trades a stored-secret posture for convenience, which is the release manager's to rule.
 
+Where this stands now (rulings 310, 311, n902): on a Hestia host with a pool conf the stores' group is the pool
+conf's `GROUP=` (`www-data`), setgid, the pool runs as the site user and keeps that group as its one supplementary
+group, and `lazysite check` takes that as the model. Option D below is what was built for a host with no pool conf
+and is kept as the record of the decision.
+
 D
 : A site's stores belong to its own group. The stores directory the engine writes (lazysite/auth,
   lazysite/forms) is owned by a per-site group, the site user's own group, setgid: directories

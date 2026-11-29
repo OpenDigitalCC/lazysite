@@ -511,6 +511,24 @@ pool_routes() {
   return 0
 }
 
+# Ruling 310: THE POOL RUNS AS THE SITE'S OWN USER, as lazysite-hestia-domain.pl --fcgi
+# writes it. Until 0.17.8 this script wrote USER=www-data, so a conf already on the host
+# says www-data: that exact value is the old default and moves to the site user (the
+# stores are chowned to the site user by the permission pass of every deploy, and the
+# running pool is restarted by pool_on). Any other USER= is an operator's choice and is
+# never touched. A second run finds the site user there and changes nothing.
+pool_conf_migrate_user() {
+  local conf="$1" cur
+  cur="$(sed -n 's/^USER=//p' "$conf" | head -1)"
+  [ "$cur" = www-data ] || return 0
+  [ "$U" != www-data ] || return 0
+  sed "s/^USER=www-data\$/USER=$U/" "$conf" > "$conf.tmp.$$"
+  chmod --reference="$conf" "$conf.tmp.$$" 2>/dev/null || chmod 0644 "$conf.tmp.$$"
+  mv -f "$conf.tmp.$$" "$conf"
+  pool_note "now runs as $U, the site's own user (was www-data; ruling 310)"
+  return 0
+}
+
 # Everything the pool needs on the host, from the release: the launcher (root-owned,
 # outside any site's tree - it runs as root until the socket is bound), the unit,
 # the pool conf (written once; a conf already there keeps what an operator tuned),
@@ -541,11 +559,13 @@ pool_prepare() {
       echo "# lazysite FastCGI pool for $DOMAIN - written by lazysite-hestia-deploy.sh"
       echo "# (tarball flow); consumed by lazysite@.service. WORKERS= is not set: the launcher's default."
       echo "DOCROOT=$DOC"
-      echo "USER=${LAZYSITE_CGI_USER:-www-data}"
+      echo "USER=$U"
       echo "GROUP=www-data"
       echo "CGIBIN=$CGI"
     } > "$conf.tmp.$$"
     mv -f "$conf.tmp.$$" "$conf"
+  else
+    pool_conf_migrate_user "$conf"
   fi
   pool_install_templates || return 1
   return 0

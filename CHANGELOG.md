@@ -53,6 +53,14 @@ Archive
 
 ## Unreleased
 
+- SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
+  The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
+  follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its
+  primary group plus the conf's `GROUP` as its one supplementary group and checks the set (t/integration/825). `lazysite check` names a
+  store path owned by someone else or outside the conf's group, and `--fix` repairs it (t/tools/800). The form POST and the manager API are
+  CGIs under the web server's umask 0022, so a submission was 0644: each CGI entry point sets umask 007, and a new form registration is
+  0660 (t/unit/forms/79). UPGRADE: the next deploy or rollout moves an existing site and restarts its pool.
+
 ## 0.17.8 - EDGE: store files the pool writes are private to the site, statics on a site with rules are served at pool speed, and whoami no longer spikes after a quiet minute (2026-11-29)
 
 - SM1518 (89db7d76) **a store file the pool writes is the site's to read, and no one else's** (R1-R3).
