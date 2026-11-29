@@ -476,6 +476,8 @@ subtest 'the arguments' => sub {
 # A real pool, started as tools/bench-surfaces.pl start_pool does: a throwaway engine root
 # (a copy of the launcher, lib and the processor linked, SHARED-ENGINE unless $no_mark), its
 # own process group, descriptors 3-255 closed, the whole group killed after.
+my %live_pool;
+my $OWNER_PID = $$;
 sub start_real_pool {
     my ( $name, %o ) = @_;
     my $dir    = "$T/$name";
@@ -499,10 +501,42 @@ sub start_real_pool {
         POSIX::close($_) for 3 .. 255;
         exec( $^X, "$engine/tools/lazysite-pool.pl", '--instance', 'probe', '--socket', $sock, '--run-dir', $dir ) or exit 127;
     }
+    $live_pool{$pid} = $OWNER_PID;
     for ( 1 .. 100 ) { last if -S $sock; select( undef, undef, undef, 0.05 ) }
     return ( $pid, $sock );
 }
-sub stop_real_pool { my $pid = shift; kill 'TERM', -$pid; waitpid $pid, 0 }
+
+# N909: STOPPING A POOL CAN NEVER BLOCK. The pool's manager (FCGI::ProcManager) can be left
+# spinning forever in its TERM handler: a TERM sent to the whole group also kills the workers,
+# the manager reaps the last one before its handler has dropped it from its table, and
+# pm_die then calls wait() with no children for ever (pm_wait returns on -1 and the loop
+# `while (%PIDS)` never ends). A plain waitpid on it waits as long as the manager does - it
+# held the full suite for hours. So: TERM to the group, a bounded WNOHANG poll (about 10 s),
+# then KILL to the group and a bounded reap. Whatever is left in the group is swept either way.
+sub stop_real_pool {
+    my $pid = shift;
+    delete $live_pool{$pid};
+    kill 'TERM', -$pid;
+    my $gone = 0;
+    for ( 1 .. 100 ) {
+        my $k = waitpid( $pid, POSIX::WNOHANG() );
+        if ( $k == $pid || $k < 0 ) { $gone = 1; last }
+        select( undef, undef, undef, 0.1 );
+    }
+    kill 'KILL', -$pid;
+    if ( !$gone ) {
+        for ( 1 .. 50 ) {
+            my $k = waitpid( $pid, POSIX::WNOHANG() );
+            last if $k == $pid || $k < 0;
+            select( undef, undef, undef, 0.1 );
+        }
+    }
+    return;
+}
+
+# Any pool still up when the file ends (a BAIL_OUT, a die) is stopped here; a forked child
+# of this test running the END block does nothing.
+END { stop_real_pool($_) for grep { $OWNER_PID == $$ } keys %live_pool }
 
 subtest 'the probe is a real request: pool_answers against a REAL pool' => sub {
     eval { require FCGI; 1 } or plan skip_all => 'the perl FCGI module is not installed, so no real pool can run';
@@ -668,17 +702,23 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     my ( $ppid, $psock ) = start_real_pool( 'realapache-pool', doc => $doc );
     ok( -S $psock, 'the pool is up' ) or BAIL_OUT('no pool');
 
-    my $PORT = do {
+    # N909: every Apache run takes its own free port, so a predecessor that has not let go of
+    # its port yet cannot make the next one fail to bind.
+    my $PORT;
+    my $free_port = sub {
         require IO::Socket::INET;
         my $s = IO::Socket::INET->new( LocalAddr => '127.0.0.1', Proto => 'tcp' ) or die 'no port';
         my $p = $s->sockport;
         close $s;
-        $p;
+        return $p;
     };
+    my @started;    # every conf an Apache was started from, stopped on every path
+    my $apache_down;
+    my $ok = eval {
 
     # The template as Hestia renders it, with this test's paths for its log files and socket.
     my $tpl = slurp("$root/installers/hestia/lazysite-fcgi.tpl");
-    my %v = ( ip => '127.0.0.1', web_port => $PORT, domain_idn => 'site.test', domain => 'site.test', alias_string => '',
+    my %v = ( ip => '127.0.0.1', web_port => '@@PORT@@', domain_idn => 'site.test', domain => 'site.test', alias_string => '',
         email => 'webmaster@site.test', docroot => $doc, home => "$R/h", user => 'u', group => 'u', web_system => 'apache2' );
     $tpl =~ s/%(\w+)%/exists $v{$1} ? $v{$1} : "%$1%"/ge;
     $tpl =~ s{/var/log/apache2/domains/}{$R/logs/}g;
@@ -693,6 +733,7 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
 
     my $conf = sub {
         my ( $name, $vhost ) = @_;
+        ( my $v = $vhost ) =~ s/\@\@PORT\@\@/$PORT/g;
         my @load = map { "LoadModule ${_}_module $mods/mod_$_.so\n" } qw(mpm_event authz_core authz_host alias mime dir rewrite headers setenvif proxy proxy_fcgi cgid include);
         spit( "$R/$name.conf",
               "ServerRoot /etc/apache2\nServerName 127.0.0.1\nListen 127.0.0.1:$PORT\nPidFile $R/$name.pid\n"
@@ -701,7 +742,7 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
             . "TypesConfig /etc/mime.types\n"
             . "LogFormat \"%h %l %u %t \\\"%r\\\" %>s %b\" combined\nLogFormat \"%O %I\" bytes\n"
             . "<Directory \"$R\">\n    Require all granted\n</Directory>\n"
-            . $vhost );
+            . $v );
         return "$R/$name.conf";
     };
     my $get = sub {
@@ -711,16 +752,34 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
         $out =~ s/\nSTATUS=\d+\s*\z//;
         return { status => $st // 0, body => $out };
     };
+    # Stop one Apache and wait, bounded, until it has really gone; then KILL what is left.
+    $apache_down = sub {
+        my ( $name, $c ) = @_;
+        my $pidfile = "$R/$name.pid";
+        my ($apid) = ( -f $pidfile ? slurp($pidfile) : '' ) =~ /^(\d+)/;
+        stop_apache_conf($c);
+        for ( 1 .. 100 ) {
+            last unless -f $pidfile || ( $apid && kill( 0, $apid ) );
+            select( undef, undef, undef, 0.1 );
+        }
+        if ( $apid && kill( 0, $apid ) ) {
+            diag "apache ($name) did not stop in 10 s: killed";
+            kill 'KILL', $apid;
+            select( undef, undef, undef, 0.3 );
+            unlink $pidfile;
+        }
+    };
     my $run = sub {
         my ( $name, $vhost, $code ) = @_;
+        $PORT = $free_port->();
         my $c = $conf->( $name, $vhost );
+        push @started, [ $name, $c ];
         my ( $rc, $msg ) = start_apache_conf($c);
-        if ($rc) { diag $msg; fail("apache would not start ($name)"); return }
+        if ($rc) { diag $msg; fail("apache would not start ($name)"); $apache_down->( $name, $c ); return }
         for ( 1 .. 50 ) { last if $get->('/static.txt')->{status}; select( undef, undef, undef, 0.1 ) }
         eval { $code->() };
         my $err = $@;
-        stop_apache_conf($c);
-        for ( 1 .. 50 ) { last unless -f "$R/$name.pid"; select( undef, undef, undef, 0.1 ) }
+        $apache_down->( $name, $c );
         die $err if $err;
     };
 
@@ -759,8 +818,13 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
         like( $get->('/cgi-bin/lazysite-auth.pl')->{body}, qr/WRAPPER-ANSWERED/, '/cgi-bin/ is its own alias' );
         unlike( $get->('/lazysite-pool')->{body} // '', qr/WRAPPER-ANSWERED/, 'a direct request for /lazysite-pool is not the wrapper' );
     } );
-
+        1;
+    };
+    my $err = $@;
+    # Whatever happened above, nothing this subtest started is left running.
+    for my $a (@started) { $apache_down->(@$a) }
     stop_real_pool($ppid);
+    die $err unless $ok;
 };
 
 # Ruling 310: a site already on the pool as www-data (what the deploy wrote until 0.17.8) is
