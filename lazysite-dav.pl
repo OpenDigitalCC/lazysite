@@ -18,14 +18,6 @@
 # path restriction). See docs/feature-requests/archive/SM070-webdav-publishing.md.
 use strict;
 use warnings;
-
-# SM1518 (follow-up): THE CGI PATH SETS THE SAME UMASK THE POOL DOES. Run by the web
-# server (Apache, fcgiwrap) this entry point inherits umask 0022, so a store file it
-# creates with a bare open (a form submission) was 0644, readable by every account on
-# the host. 007 makes it 0660 at most; the engine's own writers that the web server must
-# read (the page cache) set their umask around the write. Only when run as the CGI: a
-# script loaded by a test or the CLI keeps its caller's umask.
-umask 007 if defined $ENV{GATEWAY_INTERFACE} && !caller;
 use MIME::Base64   qw(decode_base64);
 use Digest::SHA    ();
 use Cwd            qw(realpath);

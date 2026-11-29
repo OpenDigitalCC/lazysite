@@ -388,6 +388,7 @@ sub write_profiles ($ref) {
         if $FAULT;
     my $json = JSON::PP->new->canonical->pretty->encode($ref);
     my $tmp  = "$path.tmp.$$";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>:utf8', $tmp or die "cannot write $tmp: $!\n";
     flock( $fh, LOCK_EX );
     print {$fh} $json;

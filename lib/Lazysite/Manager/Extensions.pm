@@ -982,7 +982,7 @@ sub rebuild_hook_index_main {
     return 2 unless defined $docroot && -d $docroot;
     local $DOCROOT = $docroot;
     my $r = rebuild_hook_index();
-    print "hooks indexed: $_\n" for @{ $r->{indexed} };
+    print "hooks indexed: $_\n"        for @{ $r->{indexed} };
     print "declarations indexed: $_\n" for @{ $r->{declared} || [] };
     print "hooks refused: $_->{extension} (" . join( '; ', @{ $_->{problems} } ) . ")\n"
         for @{ $r->{refused} };
@@ -1968,7 +1968,8 @@ sub action_form_submissions {
 # as it was. Returns undef on success, or the caller's own error hash.
 sub _rewrite_store {
     my ( $abs, $keep ) = @_;
-    my $tmp = "$abs.tmp.$$";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
+    my $tmp          = "$abs.tmp.$$";
     open my $out, '>:utf8', $tmp
         or return { ok => 0, error => 'Cannot write submissions' };
     print {$out} @$keep;

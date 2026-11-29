@@ -13,7 +13,7 @@ use File::Basename           qw(dirname);
 use Lazysite::Auth::Identity ();    # SM1131: the one reader of the request's groups
 use Lazysite::Util ();    # SM289: secure_write_perms - root must not own this store
 use Exporter 'import';
-use Lazysite::Paths ();
+use Lazysite::Paths    ();
 use Lazysite::PageCopy ();    # SM1354: a page's copy answers to the page's write rule
 
 # DA-19: loaded once at the top rather than `require`d in four subs.
@@ -227,7 +227,7 @@ sub acls_write_refusal {
 
 sub save_acls {
     my ($map) = @_;
-    my $path  = _acls_path();
+    my $path = _acls_path();
     if ( acls_write_refusal() ) {
         Lazysite::Util::log_event( 'WARN', 'acl',
             'refused to write acls.json over a store that cannot be read or does not decode - '
@@ -235,9 +235,10 @@ sub save_acls {
             file => 'lazysite/auth/acls.json' );
         return 0;
     }
-    my $dir   = dirname($path);
+    my $dir = dirname($path);
     make_path($dir) unless -d $dir;
     my $tmp = "$path.tmp.$$";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>', $tmp or return 0;
     print {$fh} JSON::PP->new->canonical->pretty->encode($map);
     close $fh;

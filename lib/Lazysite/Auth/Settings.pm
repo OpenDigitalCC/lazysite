@@ -336,10 +336,10 @@ sub resolve_user_scopes {
     my $domains = Lazysite::Auth::DomainAccess::read_domains( Lazysite::Paths::lazysite_dir($docroot) . "/lazysite.conf" );
     my ( undef, $req ) = _scopes_whole_and_request( $domains, $user );
     my @scopes = @$req;
-    my $all  = read_settings();
-    my %seen = ( defined $user ? ( $user => 1 ) : () );
-    my $self = $all->{ $user // '' } || {};
-    my $anc  = $self->{scope_independent} ? undef : $self->{created_by};
+    my $all    = read_settings();
+    my %seen   = ( defined $user ? ( $user => 1 ) : () );
+    my $self   = $all->{ $user // '' } || {};
+    my $anc    = $self->{scope_independent} ? undef : $self->{created_by};
     # The ceiling is the creator's reach as GRANTED (SM1134 stack): an ancestor is not
     # the one making this request, so its groups are not judged by this address, and
     # an ancestor losing a group here could only lift the ceiling.
@@ -858,6 +858,7 @@ sub _write_json_atomic {
     my ( $file, $ref ) = @_;
     my $json = JSON::PP->new->canonical->pretty->encode($ref);
     my $tmp  = "$file.tmp.$$";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>:utf8', $tmp or return ( 0, 'open' );
     flock( $fh, LOCK_EX );
     print {$fh} $json;
@@ -884,7 +885,7 @@ sub write_group_settings {
             . "write would replace every group's capabilities with the one being changed. "
             . "Repair the file (`lazysite check` names the fault) and retry.\n";
     }
-    my ($ok)  = _write_json_atomic( _group_settings_file(), $ref );
+    my ($ok) = _write_json_atomic( _group_settings_file(), $ref );
     return $ok;
 }
 
@@ -1112,7 +1113,7 @@ sub caps_for {
     my ($user) = @_;
     _mirror_declared();
     my $gc = _group_caps($user);
-    my %c      = map { $_ => ( $gc->{$_} ? 1 : 0 ) } @CAP_KEYS;
+    my %c  = map { $_ => ( $gc->{$_} ? 1 : 0 ) } @CAP_KEYS;
     return \%c;
 }
 
@@ -1291,6 +1292,7 @@ sub write_settings {
 # that cannot be opened for writing, or locked, is.
 sub _consume_lock {
     my $path = "$AUTH_DIR/.consume.lock";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $lk, '>', $path or do {
         log_event( 'WARN', 'auth',
             "cannot open the auth store lock ($!) - every account change and single-use "

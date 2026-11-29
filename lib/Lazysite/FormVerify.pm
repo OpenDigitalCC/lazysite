@@ -208,6 +208,7 @@ sub consent {
     my ( $docroot, %a ) = @_;
     my $f = consent_file($docroot);
     eval { make_path( dirname($f) ) unless -d dirname($f); 1 } or return ( 0, 'cannot create the forms directory' );
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>>:utf8', $f or return ( 0, "the consent record could not be opened: $!" );
     flock $fh, LOCK_EX;
     my $ok = print {$fh} JSON::PP->new->canonical->encode( {

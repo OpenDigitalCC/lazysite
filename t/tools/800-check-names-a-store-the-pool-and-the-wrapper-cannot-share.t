@@ -60,13 +60,25 @@ is( gid_of("$d/lazysite/forms/submissions"), $grp, 'fix: and the directory' );
 is( sprintf( '%04o', ( stat "$d/lazysite/forms/submissions" )[2] & 07777 ), '2770', 'which stays 2770' );
 
 $out = run_check();
-like( $out, qr/the stores are owned by \S+ or \S+ \(or the web server's user\) and belong to group \Q$gname\E, as the pool conf says/, 'the next check is clear' ) or diag $out;
+like( $out, qr/the stores are owned by \S+ or \S+ and belong to group \Q$gname\E, as the pool conf says/, 'the next check is clear' ) or diag $out;
 unlike( $out, qr/do not belong to the site's own group|does not belong to the site's own group/, 'and the group is not called a shared group' );
 
 # An owner nobody expects.
 spit( "$pools/example.test.conf", "DOCROOT=$d\nUSER=nobody\nGROUP=$gname\n" );
 $out = run_check( '--owner', 'daemon' );
-like( $out, qr/store path\(s\) are owned by a user that is neither daemon, the pool's nobody nor the web server's user/, 'a store owned by another user is named' ) or diag $out;
+like( $out, qr/store path\(s\) are owned by a user that is neither daemon nor the pool's nobody/, 'a store owned by another user is named' ) or diag $out;
+
+# Ruling 313: the web server's own user is NOT exempt. A file the wrapper (www-data) created is named
+# until --fix gives it to the site user; here the web user is made the owner of the files (this test
+# user stands in for www-data) and the site user and the pool user are others.
+{
+    local $ENV{LAZYSITE_WEB_USER} = $me;
+    $out = run_check( '--owner', 'daemon' );
+    like( $out, qr/store path\(s\) are owned by a user that is neither daemon nor the pool's nobody \(a file the web server's wrapper created is named until --fix runs\)/,
+        'a store owned by the web server\'s user is named too' ) or diag $out;
+    $out = run_check( '--owner', 'daemon', '--fix' );
+    like( $out, qr/(?:fixed|not fixed): chgrp \Q$gname\E \S*lazysite\/(?:auth|forms)/, '--fix tries to give it to the site user and the conf\'s group (an unprivileged run cannot chown)' ) or diag $out;
+}
 
 # No pool conf: this check says nothing.
 unlink "$pools/example.test.conf";

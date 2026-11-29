@@ -113,6 +113,8 @@ sub issue_challenge {
         if $pending >= $MAX_PENDING;
     my $raw  = pack 'H*', generate_random_hex(32);
     my $file = "$dir/" . sha256_hex($raw);
+    require Lazysite::Util;
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>', $file or return ( undef, "the challenge could not be written ($!)" );
     print {$fh} JSON::PP::encode_json( { purpose => $purpose, user => ( $o{user} // '' ), t => $now } );
     close $fh;

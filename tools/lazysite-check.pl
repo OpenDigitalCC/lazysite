@@ -4985,10 +4985,11 @@ sub pool_conf_for_site {
     return undef;
 }
 
-# Ruling 311: a store path the pool and the web server's wrapper both write belongs
-# to the site user, the pool's user or the web server's user, and to the pool conf's
-# group, so each of them reads and writes it. A path owned by anyone else, or in
-# another group, is named; --fix gives it to the site user and the conf's group.
+# Rulings 311 and 313: a store path belongs to the site user or the pool conf's USER, and
+# to the pool conf's group, so the pool and the web server's wrapper (www-data, in that
+# group) both read and write it. A path owned by anyone else, www-data included, or in
+# another group, is named; --fix gives it to the site user and the conf's group. The
+# wrapper creates store files as www-data, so they are named again until --fix runs.
 sub report_pool_store_owners {
     my $pool = pool_conf_for_site() or return;
     unless ( defined $pool->{uid} && defined $pool->{gid} ) {
@@ -5001,7 +5002,7 @@ sub report_pool_store_owners {
             "correct $pool->{conf}, then restart the pool" );
         return;
     }
-    my %ok_uid = map { $_ => 1 } grep { defined } ( $exp_uid, $pool->{uid}, $cgi_uid );
+    my %ok_uid = map { $_ => 1 } grep { defined } ( $exp_uid, $pool->{uid} );
     my ( @bad_owner, @bad_group );
     for my $rel (qw(lazysite/auth lazysite/forms)) {
         my $d = model_path($rel);
@@ -5017,7 +5018,7 @@ sub report_pool_store_owners {
             } }, $d );
     }
     unless ( @bad_owner || @bad_group ) {
-        report( 'OK', "the stores are owned by $exp_user or $pool->{user} (or the web server's user) "
+        report( 'OK', "the stores are owned by $exp_user or $pool->{user} "
                 . "and belong to group $pool->{group}, as the pool conf says" );
         return;
     }
@@ -5031,8 +5032,8 @@ sub report_pool_store_owners {
     my $fixcmd = "chown -R $exp_user:$pool->{group} " . join( ' ', map { "'" . model_path($_) . "'" } qw(lazysite/auth lazysite/forms) );
     if (@bad_owner) {
         report( 'WARN',
-            scalar(@bad_owner) . " store path(s) are owned by a user that is neither $exp_user, the pool's "
-                . "$pool->{user} nor the web server's user: " . $sample->(@bad_owner),
+            scalar(@bad_owner) . " store path(s) are owned by a user that is neither $exp_user nor the pool's "
+                . "$pool->{user} (a file the web server's wrapper created is named until --fix runs): " . $sample->(@bad_owner),
             "as root: $fixcmd (or lazysite check --fix)" );
         push @store_group_fixes, [ $_, $pool->{gid}, $exp_uid ] for @bad_owner;
     }

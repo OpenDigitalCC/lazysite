@@ -139,6 +139,7 @@ sub write_heal_stamp {
         if ( defined $have ) { chomp $have; return 1 if $have eq $state }
     }
     my $tmp = "$file.tmp.$$";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $out, '>', $tmp or return 0;
     print {$out} "$state\n";
     close $out or do { unlink $tmp; return 0 };
@@ -251,7 +252,7 @@ sub effective_settings {
         mfa_required => $s->{mfa_required} ? JSON::PP::true() : JSON::PP::false(),
      # SM1352: how many passkeys the account holds - a count; the keys stay in the record.
         passkeys => ( ref $s->{passkeys} eq 'ARRAY' ? scalar @{ $s->{passkeys} } : 0 ),
-        email        => $s->{email},
+        email    => $s->{email},
         phone    => $s->{phone},    # SM1363 (ruling 196): for the webhook route only
     };
 }

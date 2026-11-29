@@ -3,14 +3,6 @@
 # Sets X-Remote-* headers from signed cookie, then execs the processor
 use strict;
 use warnings;
-
-# SM1518 (follow-up): THE CGI PATH SETS THE SAME UMASK THE POOL DOES. Run by the web
-# server (Apache, fcgiwrap) this entry point inherits umask 0022, so a store file it
-# creates with a bare open (a form submission) was 0644, readable by every account on
-# the host. 007 makes it 0660 at most; the engine's own writers that the web server must
-# read (the page cache) set their umask around the write. Only when run as the CGI: a
-# script loaded by a test or the CLI keeps its caller's umask.
-umask 007 if defined $ENV{GATEWAY_INTERFACE} && !caller;
 use Digest::SHA    qw(hmac_sha256_hex);
 use Fcntl          qw(:flock O_RDWR O_WRONLY O_APPEND O_CREAT);
 use File::Path     qw(make_path);
@@ -40,10 +32,10 @@ use Lazysite::Paths            ();
 use Lazysite::Audit            qw(audit_log);
 use Lazysite::Auth::Credential qw(generate_random_hex hash_password verify_password);
 use Lazysite::Auth::Settings   qw(read_settings groups_grant_cap);
-use Lazysite::Auth::Verify ();                   # SM685: verify in-process, no subprocess
+use Lazysite::Auth::Verify     ();    # SM685: verify in-process, no subprocess
 use Lazysite::Auth::Identity   ();    # SM1131: the proxy's user, read the readers' way
 use Lazysite::Auth::LoginRate  ();    # SM1043: the sign-in rate limiter, shared
-use Lazysite::I18n         qw(chrome_string);    # SM179 P8: engine-chrome i18n
+use Lazysite::I18n             qw(chrome_string);    # SM179 P8: engine-chrome i18n
 $Lazysite::Util::COMPONENT = 'auth';
 
 if ( grep { $_ eq '--describe' } @ARGV ) {
@@ -85,7 +77,7 @@ my $AUTH_DIR     = "$LAZYSITE_DIR/auth";
 Lazysite::Timing::begin(); # SM1144: the wrapper's own time, handed over at the exec below
 $Lazysite::Audit::LAZYSITE_DIR         = $LAZYSITE_DIR;
 $Lazysite::Auth::Settings::AUTH_DIR    = $AUTH_DIR;
-$Lazysite::Auth::Session::LAZYSITE_DIR = $LAZYSITE_DIR;        # SM411
+$Lazysite::Auth::Session::LAZYSITE_DIR = $LAZYSITE_DIR;    # SM411
 
 # FDO-2: lazysite.conf's lines, read once per process. Declared here, above
 # the dispatch and above the first sub that reads them, so nothing is
@@ -258,7 +250,7 @@ my $method = $ENV{REQUEST_METHOD} // 'GET';
 # rewrite [PT] or FallbackResource routes into this wrapper; REQUEST_URI is the
 # path there, less its query. Same precedence as the front door's.
 my $uri    = $ENV{REDIRECT_URL} // ( ( $ENV{REQUEST_URI} // '' ) =~ s/\?.*//sr ) || '/';
-my $query  = $ENV{QUERY_STRING}   // '';
+my $query  = $ENV{QUERY_STRING} // '';
 my $action = '';
 # Capture the FULL action token (including hyphens) so a short action like
 # `rotate` does not shadow a longer one such as `rotate-auth-secret`.
@@ -1647,6 +1639,7 @@ sub _session_register {
 
     if ($stale) {
         my $tmp = "$path.tmp.$$";
+        my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
         open my $wfh, '>:raw', $tmp or die "cannot write $tmp: $!\n";
         chmod 0o660, $tmp;
         print {$wfh} @keep, $line;
@@ -1679,6 +1672,7 @@ sub load_auth_secret {
     # M-6: fail closed if CSPRNG unavailable rather than falling back to rand()
     my $s = generate_random_hex(32);
 
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open( my $fh, '>', $path ) or die "Cannot write auth secret\n";
     # 0660, not 0600: the secret is shared between the two identities that
     # legitimately run this code on a group-shared docroot (the site user's
@@ -1704,6 +1698,7 @@ sub update_user_hash {
     # mutually exclusive with lazysite-users.pl's mutations. Write atomically
     # (temp + rename) so a login reading the store never sees it truncated; mode
     # 0660 in the setgid auth dir keeps CLI + www-data both able to write.
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $lk, '>', "$AUTH_DIR/.consume.lock" or return 0;
     # T-115 (ruling 215): the store's mode, set rather than left to the umask.
     chmod 0660, "$AUTH_DIR/.consume.lock" if ( ( stat $lk )[2] & 07777 ) != 0660;

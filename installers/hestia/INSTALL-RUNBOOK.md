@@ -258,8 +258,8 @@ pool socket. The pool is anonymous by design.
   `USER=www-data` is moved to the site user by the next deploy or rollout (the permission pass
   already hands the stores to `<site user>:www-data`; the pool is restarted); a conf with any
   other `USER=` is an operator's choice and is left alone. A second run changes nothing.
-  `lazysite check` names a store path owned by someone other than the site user, the pool's
-  user or the web server's user, or not in the conf's group, and `--fix` repairs it.
+  `lazysite check` names a store path owned by anyone other than the site user or the pool's
+  user (www-data included: the wrapper creates store files as www-data, and they are named until `--fix` hands them to the site user), or not in the conf's group, and `--fix` repairs it.
   A site already on the pool whose rendered vhost is older than the release's templates (the
   Apache files or the lazysite nginx files) is rebuilt by the deploy with
   `v-rebuild-web-domain <user> <domain> yes` - `v-change-web-domain-tpl` renders the Apache files

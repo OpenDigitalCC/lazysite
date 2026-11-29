@@ -201,7 +201,7 @@ sub _effective_hosts {
         my $d  = $dom->{$host};
         my @ag = @{ $d->{allowed_groups} || [] };
         $granted{$host} = 1 if @ag && grep { $g{$_} } @ag;
-        $locked{$host} = 1
+        $locked{$host}  = 1
             if ( defined $user && grep { $_ eq $user } @{ $d->{locked_users} || [] } )
             || grep { $g{$_} } @{ $d->{locked_groups} || [] };
     }
@@ -221,7 +221,7 @@ sub _effective_hosts {
 }
 
 sub effective_scopes {
-    my ( $dom, $user, $groups ) = @_;
+    my ( $dom, $user,      $groups )  = @_;
     my ( $eff, $is_locked, $granted ) = _effective_hosts( $dom, $user, $groups );
 
     if ( !@{$eff} ) {
@@ -247,7 +247,7 @@ sub effective_scopes {
 # rooting), or '' when they have zero or several. Unconfined and deny-all both
 # yield '' (no single home).
 sub effective_home_domain {
-    my ( $dom, $user, $groups ) = @_;
+    my ( $dom, $user, $groups )  = @_;
     my ( $eff, undef, $granted ) = _effective_hosts( $dom, $user, $groups );
     # SM1332: a granted (or pinned, SM1334) primary is one of the domains, so
     # primary + one other is two, and no single home.

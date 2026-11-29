@@ -1050,7 +1050,7 @@ sub _verify_provider_session {
     return ( undef, "$id-failed", %who, error => $state ) unless $vok && defined $state && !ref $state && $state =~ /\A(?:ok|stale)\z/;
     my $stale = $state eq 'stale' ? 1 : 0;
     $stale = 1 if $rec->{reauth};    # ruling 214: marked to sign in again
-    # SM1381: the stale verdict says where the session is renewed (the provider's path)
+       # SM1381: the stale verdict says where the session is renewed (the provider's path)
     return ( undef, "$id-stale", %who, sid => $sid, renew => $p->{renew} // '' ) if $stale && !$opt{stale_ok};
 
     my @groups;

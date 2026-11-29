@@ -15,7 +15,7 @@ use POSIX           ();
 use Socket          qw(inet_pton inet_ntop AF_INET AF_INET6);
 use Exporter 'import';
 
-our @EXPORT_OK = qw(store_lock log_event const_eq unlink_host_copies unlink_host_page clear_host_cache forward_line service_enabled account_page_enabled secure_write_perms write_private_atomic drop_to_tree_owner target_identity cannot_read store_fault path_owner_name web_door unreadable_note unreadable_clause backup_retention interpolate_env env_allowlist request_host request_page request_address trusted_proxy_spec parse_trusted_proxies front_end_is_every_visitor proxy_identity unsafe_link_scheme nav_unsafe_entries conf_text_value sanitise_next);
+our @EXPORT_OK = qw(store_lock store_umask log_event const_eq unlink_host_copies unlink_host_page clear_host_cache forward_line service_enabled account_page_enabled secure_write_perms write_private_atomic drop_to_tree_owner target_identity cannot_read store_fault path_owner_name web_door unreadable_note unreadable_clause backup_retention interpolate_env env_allowlist request_host request_page request_address trusted_proxy_spec parse_trusted_proxies front_end_is_every_visitor proxy_identity unsafe_link_scheme nav_unsafe_entries conf_text_value sanitise_next);
 
 our $COMPONENT = 'lazysite';
 
@@ -1264,9 +1264,26 @@ sub forward_line {
 # store. Returns the held handle (the lock is released when it goes out of
 # scope, or on close) or undef with $! set. A reader-then-rewriter must take it
 # BEFORE its read, so the rows it rewrites are all the rows there are.
+# Ruling 313: A STORE WRITE NARROWS THE UMASK AROUND ITSELF, and only itself. The web
+# server runs a CGI under umask 0022, so a bare open under lazysite/auth or
+# lazysite/forms made a 0644 file readable by every account on the host. The guard sets
+# umask 007 and puts the caller's back when it goes out of scope, so what the same
+# process writes elsewhere (a page, an upload to the content tree, a DAV put) keeps the
+# web server's default. Hold it in a lexical for the length of the store write:
+#   my $umask = Lazysite::Util::store_umask();
+sub store_umask {
+    return bless { old => umask(007) }, 'Lazysite::Util::UmaskGuard';
+}
+
+sub Lazysite::Util::UmaskGuard::DESTROY {
+    umask $_[0]{old} if defined $_[0]{old};
+    return;
+}
+
 sub store_lock {
     my ($path) = @_;
     my ( $dir, $base ) = $path =~ m{\A(.*)/([^/]+)\z} ? ( $1, $2 ) : ( '.', $path );
+    my $_store_umask = store_umask();
     open my $lk, '>>', "$dir/.$base.lock" or return undef;
     # T-115 (ruling 215): a lock beside a store in forms/ or auth/ takes the
     # store's mode, set rather than left to the umask (best effort).

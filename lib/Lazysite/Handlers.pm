@@ -45,13 +45,13 @@ package Lazysite::Handlers;
 # handler with one.
 use strict;
 use warnings;
-use JSON::PP        ();
-use File::Path      qw(make_path);
-use File::Basename  qw(dirname);
-use POSIX           qw(strftime);
-use Fcntl           qw(:flock);
-use Lazysite::Util  qw(log_event cannot_read);
-use Lazysite::Paths ();
+use JSON::PP             ();
+use File::Path           qw(make_path);
+use File::Basename       qw(dirname);
+use POSIX                qw(strftime);
+use Fcntl                qw(:flock);
+use Lazysite::Util       qw(log_event cannot_read);
+use Lazysite::Paths      ();
 use Lazysite::Extensions ();
 
 our $VERSION = '1.0';
@@ -594,6 +594,7 @@ sub _write_text {
     my $dir = dirname($path);
     make_path($dir) unless -d $dir;
     my $tmp = "$path.tmp.$$";
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>:utf8', $tmp or return ( 0, _cannot_write($path) );
     my $ok = print {$fh} $text;
     unless ( close($fh) && $ok ) { unlink $tmp; return ( 0, _cannot_write($path) ) }
@@ -2037,6 +2038,7 @@ sub _to_file {
     # their read-and-rewrite - a lock on the store file itself is lost to their rename.
     my $store_lock = Lazysite::Util::store_lock($path)
         or return { ok => 0, why => "cannot lock the store: $!" };
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>>:utf8', $path or return { ok => 0, why => "cannot open the store: $!" };
     flock $fh, LOCK_EX;
     my $line  = JSON::PP->new->canonical->encode( \%rec );
@@ -2096,7 +2098,8 @@ sub _save_uploads {
     # an uploads directory that could not be created took the whole POST down
     # with it, losing the fields as well as the files. It is a reason the files
     # are missing, reported with them.
-    my $nodir = '';
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
+    my $nodir        = '';
     if ( !eval { make_path($fdir) unless -d $fdir; 1 } ) {
         $nodir = $@ || 'unknown';
         $nodir =~ s/\s+at\s+\S+\s+line\s+\d+\.?\s*\z//;
@@ -2374,6 +2377,7 @@ sub _record_submitter_send {
     return unless defined $path;
     my $dir = dirname($path);
     eval { make_path($dir) unless -d $dir; 1 } or return;
+    my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
     open my $fh, '>>:utf8', $path or do {
         log_event( 'WARN', 'handlers',
             'cannot record an acknowledgement, so its cap cannot count it',
@@ -2514,7 +2518,7 @@ sub acknowledge_form {
     return 'the submission is held in quarantine, so no acknowledgement was sent - '
         . 'answering a suspect submission writes to an address somebody else chose'
         if $ctx{quarantined};
-    my $words = $ack->{acknowledge_message} // '';
+    my $words = $ack->{acknowledge_message}  // '';
     my $tname = $ack->{acknowledge_template} // '';
     return "the form names acknowledge_field but no acknowledge_message (or acknowledge_template), so there is "
         . 'nothing of its own to say - nothing was sent to the submitter'

@@ -57,9 +57,11 @@ Archive
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
   follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its
   primary group plus the conf's `GROUP` as its one supplementary group and checks the set (t/integration/825). `lazysite check` names a
-  store path owned by someone else or outside the conf's group, and `--fix` repairs it (t/tools/800). The form POST and the manager API are
-  CGIs under the web server's umask 0022, so a submission was 0644: each CGI entry point sets umask 007, and a new form registration is
-  0660 (t/unit/forms/79). UPGRADE: the next deploy or rollout moves an existing site and restarts its pool.
+  store path owned by anyone but the site user or the pool user (www-data included) or outside the conf's group, and `--fix` repairs it
+  (t/tools/800). The form POST and the manager API are CGIs under the web server's umask 0022, so a submission was 0644: the store
+  writers (the form submission, the store lock, registrations, the auth stores) narrow the umask around themselves with
+  `Util::store_umask` and put it back, so a page or upload keeps the web server's default, and a new form registration is 0660
+  (t/unit/forms/79). The wrapper still creates store files as www-data; the check names them until `--fix` runs. UPGRADE: the next deploy or rollout moves an existing site and restarts its pool.
 
 ## 0.17.8 - EDGE: store files the pool writes are private to the site, statics on a site with rules are served at pool speed, and whoami no longer spikes after a quiet minute (2026-11-29)
 

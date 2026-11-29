@@ -8,8 +8,10 @@
 # the web server runs as www-data under its own umask (0022), never the pool.
 #
 #   - the submission: extensions/form-handler.pl opens the store with a bare `open '>>'`,
-#     so its mode is the process umask's. Every CGI entry point now sets umask 007 when
-#     the web server runs it (GATEWAY_INTERFACE set, not loaded by another script).
+#     so its mode is the process umask's. Ruling 313: the store writers (Util::store_umask,
+#     around the submission append, the store lock, the registration, the auth stores) narrow
+#     the umask for the write and put it back; the CGI entry points set nothing, so a page,
+#     an upload or a DAV put the same process writes keeps the web server's 022.
 #   - the form's registration: Handlers::_write_text chmods a NEW file explicitly, and
 #     the mode it chose was 0664, which a umask does not narrow. It is 0660.
 #
@@ -76,14 +78,44 @@ ok( $ok, 'a new form registration is written' ) or diag $why;
 is( mode($conf), '0660', 'a new registration is 0660, not 0664' );
 umask $old;
 
-# Every CGI entry point sets the umask.
+# Ruling 313: the narrowing is around the STORE WRITE, not the process. The same process,
+# the same umask 022, writing a content file afterwards (a page, an upload, a DAV put)
+# gets the web server's default, and the guard puts the caller's umask back.
+require Lazysite::Util;
+$old = umask 022;
+{
+    my $guard = Lazysite::Util::store_umask();
+    is( sprintf( '%04o', umask ), '0007', 'inside a store write the umask is 007' );
+}
+is( sprintf( '%04o', umask ), '0022', 'and the caller\'s umask is back after it' );
+{
+    my $died = eval { my $g = Lazysite::Util::store_umask(); die "boom\n"; 1 };
+    is( sprintf( '%04o', umask ), '0022', 'also when the write dies' );
+}
+my $lock = Lazysite::Util::store_lock("$d/lazysite/forms/submissions/other.jsonl");
+ok( $lock, 'a store lock is taken' );
+close $lock;
+is( mode("$d/lazysite/forms/submissions/.other.jsonl.lock"), '0660', 'and made 0660 under 022' );
+is( sprintf( '%04o', umask ), '0022', 'the lock left the umask as it found it' );
+my $page = "$d/page.md";
+spit( $page, "# content\n" );
+is( mode($page), '0644', 'a content file written by the same process afterwards keeps the web server\'s 022 result' );
+my ( $w, $why2 ) = Lazysite::Handlers::_write_text( "$d/lazysite/forms/second.conf", "targets: []\n" );
+is( mode("$d/lazysite/forms/second.conf"), '0660', 'a second registration is 0660' );
+my $page2 = "$d/page2.md";
+spit( $page2, "# more\n" );
+is( mode($page2), '0644', 'and content after it is still 0644' );
+umask $old;
+
+# No CGI entry point narrows the process any more: only the store writers do.
 for my $f (qw(lazysite-auth.pl lazysite-data.pl lazysite-dav.pl lazysite-front.pl lazysite-manager-api.pl lazysite-mcp.pl
     lazysite-oauth.pl lazysite-oidc.pl lazysite-pay.pl lazysite-odoo.pl lazysite-processor.pl
     extensions/form-handler.pl extensions/payment-demo.pl))
 {
     open my $fh, '<', "$root/$f" or do { fail("cannot read $f"); next };
     my $src = do { local $/; <$fh> };
-    like( $src, qr/^umask 007 if defined \$ENV\{GATEWAY_INTERFACE\} && !caller;$/m, "$f sets umask 007 when the web server runs it" );
+    unlike( $src, qr/^umask 007\b/m, "$f does not set a process-wide umask" );
 }
 
 done_testing();
+
