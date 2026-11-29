@@ -7916,7 +7916,7 @@ verdict
 
 ### 2026-11-29 - SM1528 (PENDING): the files API takes a path as sent or refuses it, and a confined account is answered git-status
 
-Assessment drafted by the developer agent (n904), awaiting the release manager's confirmation. Two parts touch what a confined account can reach, so both are assessed; neither adds a door or a capability.
+Assessment drafted by the developer agent (n904), confirmed by the release manager on 29 Nov 2026 (ruling 316). Two parts touch what a confined account can reach, so both are assessed; neither adds a door or a capability.
 
 what changed
 : (1) `action_list` (`lib/Lazysite/Manager/Files.pm`) no longer strips every character outside `[a-zA-Z0-9/_.-]` from the path it is given. It takes the path as sent, and the one character rule is now `Common::path_char_fault`, asked by `validate_path` (every other files action) and by `list`: NUL and the other control characters and DEL are refused, naming the character; everything else is a name. (2) `_confine_scope` (`lazysite-manager-api.pl`) no longer asks the scope check about `git-status`, which names no path: the `/` it defaults to was refused for every account whose scope does not cover `/`. (3) The words of the list refusal and of the scope refusal change; the kinds and codes do not.
@@ -7931,11 +7931,11 @@ residual risk
 : A confined account learns one bit about the site, whether content history is on; the per-file History control it was already offered on pages it may read reveals the same. A MCP or WebDAV scope refusal keeps its own wording (the manager API's files actions carry the new one).
 
 verdict
-: awaiting the release manager's confirmation. An ADR 0007 trigger is unlikely and the release manager decides it: a confined account is now told one site-level bit it was refused (whether history is on, part 2), which names no path and grants no reach.
+: confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger. Drafted as: a confined account is now told one site-level bit it was refused (whether history is on, part 2), which names no path and grants no reach.
 
 ### 2026-11-29 - SM1522 (PENDING): a stale registry request sends the copy it judged stale
 
-Assessment drafted by the developer agent (n906), awaiting the release manager's confirmation. A change in the registry serving path (`lazysite-processor/registries.pm`), so assessed, though what is served does not change.
+Assessment drafted by the developer agent (n906), confirmed by the release manager on 29 Nov 2026 (ruling 316). A change in the registry serving path (`lazysite-processor/registries.pm`), so assessed, though what is served does not change.
 
 what changed
 : `_serve_registry` opened the registry after it had scheduled the detached rebuild of a stale one, so a fast rebuild could rename its result into place first and the request sent the new file. It now opens the stale file first and reads the body from that handle; a rename replaces the directory entry, not the open file. A missing registry is still built inside the request, and a failed schedule still rebuilds in the request and then opens the result.
@@ -7953,11 +7953,11 @@ ADR 0007 trigger
 : None expected: no identity, grant, reach or stored data changes. The verdict is the release manager's.
 
 verdict
-: awaiting the release manager's confirmation.
+: confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger.
 
 ### 2026-11-29 - SM1524 (PENDING): `stats.pl --describe` answers where no lib sits beside the script
 
-Assessment drafted by the developer agent (n906), awaiting the release manager's confirmation. A change in an extension script the manager runs, so assessed, though it only completes an answer.
+Assessment drafted by the developer agent (n906), confirmed by the release manager on 29 Nov 2026 (ruling 316). A change in an extension script the manager runs, so assessed, though it only completes an answer.
 
 what changed
 : `_trail_days` (`extensions/stats.pl`) asks the resolver for the trails directory inside an `eval`; where `Lazysite::Paths` cannot be loaded it returns no days, the answer a site with no trails directory gives, and `--describe` prints. Only the directory lookup is guarded; every other `_lz` caller still dies as before.
@@ -7975,11 +7975,11 @@ ADR 0007 trigger
 : None expected: nothing a visitor can read, grant, reach or change moves. The verdict is the release manager's.
 
 verdict
-: awaiting the release manager's confirmation.
+: confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger.
 
 ### 2026-11-29 - SM1526 (PENDING): a select, radio or checklist field accepts only a value its form offered
 
-Assessment drafted by the developer agent (n907), awaiting the release manager's confirmation. No ADR 0007 trigger fires on the developer agent's reading: no new door, input, grant or privilege; the form handler refuses more of what a visitor posts, and the release manager decides.
+Assessment drafted by the developer agent (n907), confirmed by the release manager on 29 Nov 2026 (ruling 316). No ADR 0007 trigger fires on the developer agent's reading: no new door, input, grant or privilege; the form handler refuses more of what a visitor posts, and the release manager decides.
 
 what changed
 : The render writes each chooser's options into the form's derived rules sidecar (`options`, plus `choice` one or many and `qty` for checklist-qty), parsed by the one `_form_options` the renderer uses for the page. `validate_fields` in `extensions/form-handler.pl` refuses a select or radio value that is not one of them, and a checklist value of which any ticked part is not (`field-option`, naming the field, with its message in both reason tables). An empty value is accepted unless the field is `required`. The handler also reads the sidecar as bytes (`<:raw`): through a `:utf8` layer a rules file holding one non-ASCII character failed `decode_json` and the whole form enforced nothing.
@@ -7997,11 +7997,11 @@ ADR 0007 trigger
 : Not fired on the developer agent's reading.
 
 verdict
-: awaiting the release manager's confirmation.
+: confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger.
 
 ### 2026-11-29 - SM1523 (PENDING): a form delete removes the submissions lock beside the store it removed
 
-Assessment drafted by the developer agent (n907), awaiting the release manager's confirmation. No ADR 0007 trigger fires on the developer agent's reading: no new door, input, grant or privilege; the release manager decides.
+Assessment drafted by the developer agent (n907), confirmed by the release manager on 29 Nov 2026 (ruling 316). No ADR 0007 trigger fires on the developer agent's reading: no new door, input, grant or privilege; the release manager decides.
 
 what changed
 : `_remove_form_leftovers` in `lib/Lazysite/Manager/Extensions.pm` also unlinks `lazysite/forms/submissions/.NAME.jsonl.lock` when the form's default submissions file is gone. The path is built from the registered form name the caller already held to `[A-Za-z0-9_-]+` and found registered; nothing comes from the request. A lock beside a file the delete keeps is left. `lazysite check` (a read-only tool) names a leftover lock, and a non-empty submissions file with no registered form, which it never removes.
@@ -8019,11 +8019,11 @@ ADR 0007 trigger
 : Not fired on the developer agent's reading.
 
 verdict
-: awaiting the release manager's confirmation.
+: confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger.
 
 ### 2026-11-29 - SM1527 (PENDING): a site-wide spam keyword list, and the manager and MCP write surface that edits it
 
-Assessment drafted by the developer agent (n907), awaiting the release manager's confirmation. Possible ADR 0007 trigger: a new write door (three control-API actions and three MCP tools) to a site-wide setting that every public form reads; no new grant and no new capability, and the release manager decides.
+Assessment drafted by the developer agent (n907), confirmed by the release manager on 29 Nov 2026 (ruling 316). Possible ADR 0007 trigger: a new write door (three control-API actions and three MCP tools) to a site-wide setting that every public form reads; no new grant and no new capability, and the release manager decides.
 
 what changed
 : `lazysite/forms/spam-keywords.json`, a JSON array of words, is matched by every form's quarantine scoring in addition to the form's own `spam_keywords:`, unless the form's conf says `site_spam_keywords: off`. A match quarantines (stores, flags, keeps off the bell) as a per-form match always did; nothing is refused. New writers: `spam-keywords-site-save` (MCP `set_site_spam_keywords`), `form-spam-save` (`set_form_spam_keywords`), and the read `spam-keywords-read` (`get_spam_keywords`), all gated `manage_forms`, the capability that saves a form's settings today.
@@ -8041,4 +8041,4 @@ ADR 0007 trigger
 : May fire: a new write door to a setting every public form reads. The developer agent reads it as no new capability or grant and leaves the verdict to the release manager.
 
 verdict
-: awaiting the release manager's confirmation.
+: confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger.
