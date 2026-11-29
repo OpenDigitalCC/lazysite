@@ -56,12 +56,17 @@ my $git = $s->call( 'cks', 'git-status', query => 'action=git-status' );
 ok( $git->{ok}, 'a confined account\'s git-status is answered, not refused for its scope' )
     or diag( 'It answered: ' . ( $git->{error} // '' ) );
 unlike( $git->{error} // '', qr/outside your assigned scope/, '...and says nothing of a scope' );
-ok( exists $git->{enabled}, '...and carries the answer the History control reads' );
+ok( exists $git->{enabled}, '...and carries `enabled`, the one fact the History control reads' );
+is_deeply( [ sort keys %$git ], [qw(enabled ok)], '...and nothing else: no commit count, health or lock about the whole site' );
+for my $k (qw(commits verdict healthy initialised git_available recording_failed lock_present)) {
+    ok( !exists $git->{$k}, "...no '$k' for a confined caller" );
+}
 
-# The unconfined operator is as it was.
+# The unconfined operator is as it was: every field.
 my $opg = $s->call( 'op', 'git-status', query => 'action=git-status' );
 ok( $opg->{ok}, 'the unconfined account\'s git-status is answered' );
-is_deeply( [ sort keys %$opg ], [ sort keys %$git ], '...with the same fields as the confined one' );
+is_deeply( [ sort keys %$opg ], [qw(commits enabled git_available healthy initialised lock_present ok recording_failed verdict)],
+    '...with every field it always had' );
 
 # The scope still confines what it confined: a path outside it is refused, in the
 # new words (R3: the account's scope, named, and whom to ask).

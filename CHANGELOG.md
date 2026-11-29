@@ -66,7 +66,8 @@ Archive
   R1: `list` no longer strips the characters outside `[a-zA-Z0-9/_.-]` from its path; one rule
   (`Common::path_char_fault`, asked by `validate_path` and `list`) takes a name as sent and refuses only control
   characters, naming the character (t/unit/manager/985). R2: `git-status` names no path, so a confined account's
-  manager pages are answered it instead of "denied: outside dav_scope" on every load (t/integration/826).
+  manager pages are answered it (`enabled` only for a confined caller) instead of "denied: outside dav_scope" on
+  every load (t/integration/826).
   R3: the "not a listable folder" refusal names the path as given and the cause (does not exist and how to make it,
   outside the account's scope, resolves outside the site, is a file); a scope refusal on a files action names the
   account's scope and says to ask the site owner, and that a whole new site is an operator action. Codes unchanged.

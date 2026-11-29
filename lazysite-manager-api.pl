@@ -671,9 +671,10 @@ sub _confine_scope {
     # is on for the site - so the '/' it defaults to is not one it named either. It
     # was asked at '/' and refused ("denied: outside dav_scope") for every confined
     # account, on every manager page load, with a row in the audit trail the
-    # account never caused. Nothing is asked of its path; the answer is the same
-    # site-level fact the per-file History control needs, and an unconfined
-    # account never reaches this sub, so its behaviour is untouched.
+    # account never caused. Nothing is asked of its path; a confined caller is
+    # answered `enabled` alone, the one fact the per-file History control needs
+    # (Files::action_git_status), and an unconfined account never reaches this
+    # sub, so its behaviour is untouched.
     my $named
         = ( $action eq 'list' && !_list_names_a_folder() ) ? undef
         : $action eq 'git-status'                          ? undef

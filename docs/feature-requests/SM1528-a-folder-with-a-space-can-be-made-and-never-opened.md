@@ -57,8 +57,9 @@ R2, which of the two options. The pages do not skip the call: `GIT.enabled` also
 control, and a confined account that can read a page's versions should keep it. `git-status` instead answers
 within the account's reach, by no longer being asked about `/`: `_confine_scope` treats it as it treats a `list`
 that names no folder (nothing named, nothing to check). An unconfined account never reaches that sub, so its
-answer is byte for byte what it was. A confined account now reads the site-level history facts (enabled,
-health, commit count), which names no file; see the SECURITY entry.
+answer is byte for byte what it was. A confined caller (a scope that does not reach the docroot) is answered
+`enabled` alone, the one field the History control reads: no health, commit count or lock about the whole
+site (`Files::action_git_status`). The operator and an account whose scope reaches the docroot are unchanged.
 
 R3, the words. The not-listable refusal names the path as given and the cause that applies, in this order:
 outside the folders this account may use (the scope is named), does not exist (and how to create it),

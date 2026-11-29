@@ -3883,6 +3883,16 @@ sub action_git_status {
     # the config says enabled but the repo is missing/unusable (an interrupted
     # enable), so a caller can tell "actually in good shape" from "looks enabled".
     my $h = Lazysite::Git::health($DOCROOT);
+    # SM1528 (R2): a caller confined to a scope that does not reach the docroot is
+    # told only what the page's History control reads, `enabled`: nothing else
+    # about the whole site's history (its health, its commit count, its lock).
+    # Every other caller, the operator and an account whose scope reaches the
+    # docroot, gets the answer it always had.
+    if ( $Lazysite::Manager::Common::REQUEST_CONFINED
+        && !Lazysite::Manager::Common::scopes_reach_docroot( \@Lazysite::Manager::Common::REQUEST_SCOPES ) )
+    {
+        return { ok => 1, enabled => _git_bool( $h->{verdict} eq 'ok' || $h->{verdict} eq 'degraded' ) };
+    }
     return {
         ok          => 1,
         verdict     => $h->{verdict},
