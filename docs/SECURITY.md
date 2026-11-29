@@ -7892,7 +7892,7 @@ residual risk
 verdict
 : confirmed by the release manager on 29 Nov 2026 (ruling 308). Drafted as: possible ADR 0007 trigger (the place an anonymous static access decision is made moves), no new door, grant or privilege, behaviour equal on every request tested.
 
-### 2026-11-29 - SM1518 (PENDING): the Hestia pool runs as the site's own user and keeps the web group, and a CGI sets the umask the pool does (rulings 310, 311)
+### 2026-11-29 - SM1518 (PENDING): the Hestia pool runs as the site's own user and keeps the web group, and a store write narrows the umask (rulings 310, 311, 313)
 
 Assessment drafted by the developer agent (n902), confirmed by the release manager on 29 Nov 2026 (ruling 314). Possible ADR 0007 trigger: it changes which unix account the request path runs as on a tarball Hestia host, and the groups that account holds. Both are the release manager's own rulings (310 and 311); the verdict is theirs.
 
