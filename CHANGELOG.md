@@ -65,7 +65,8 @@ Archive
   timer** (option A, R1-R3). The list was rebuilt (a `perl X.pl --describe` for each of 20 extensions,
   one after another, inside whoami's render) whenever its cache file was over 60 seconds old. It is now
   kept while its fingerprint holds, with no age limit; `_enabled` is read from `lazysite.conf` on every
-  call, a build that dropped an overrunning extension is not kept, the stats trails directory joins the
+  call, a build that dropped an extension is kept as partial and trusted for 60 seconds (n901: not rebuilt
+  on every call; the 0.17.8 gate's bench had `whoami` at 42 execs), the stats trails directory joins the
   fingerprint (the one descriptor that reads another path), and `whoami` reads the list once
   (t/unit/lib/327). `extensions=0` still reads the list for `site_capabilities`, which needs the
   descriptors' `provides`; that read is now the cache.

@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent's re-measure of whoami on edge.explore at 0.17.7; investigated on n896"
 area: performance
-status-note: "SHIPPED (PENDING): option A built on n897 (the developer's decision; the release manager may refuse it). R1 no timer, R2 t/unit/lib/327, R3 whoami reads the list once and site_capabilities needs it (see Built)."
+status-note: "SHIPPED (PENDING): option A built on n897 (the developer's decision; the release manager may refuse it). R1 no timer, R2 t/unit/lib/327, R3 whoami reads the list once and site_capabilities needs it (see Built). Follow-up n901: a list built with a dropped extension is kept as partial for 60 s (not unlinked), because the bench's stats.pl answers nothing in its site layout and every call rebuilt."
 ---
 
 # What was seen
@@ -135,13 +135,13 @@ R1
 : `action_extension_list` trusts the cache while the fingerprint holds, with no age limit.
   `_enabled` is not stored: `_with_enabled` reads it from `lazysite.conf` on every call and
   orders the list by it. The overrun handling (two-second budget, the dropped-extension log line)
-  is unchanged; one addition: a build that dropped an extension is answered and not kept, so a
+  is unchanged; one addition: a build that dropped an extension is kept marked partial and trusted for 60 s, so a
   transient overrun does not stay.
 
 R2
 : t/unit/lib/327 counts the `--describe` runs: none across calls with the cache file aged ten
   minutes; none for an enable or disable in the conf (seen at once); one for a changed script;
-  one each for the trails directory appearing and a new day in it; a dropped extension is not kept.
+  one each for the trails directory appearing and a new day in it; a partial list is kept 60 s, rebuilt after.
 
 R3
 : `extensions=0` already skipped the `extensions` array. It cannot skip the list: `site_capabilities`

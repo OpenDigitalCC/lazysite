@@ -32,6 +32,9 @@ our @EXPORT_OK = qw(
 
 our $DOCROOT;
 
+# SM1520: how long a list built with a dropped extension is trusted (the old limit).
+our $PARTIAL_LIST_SECONDS = 60;
+
 # SM293: this site's engine tree - beside the docroot once migrated,
 # inside it before. Asked, never computed, so both layouts work on one
 # code path and a site migrates by moving the directory.
@@ -306,12 +309,22 @@ sub action_extension_list {
     # What a descriptor says depends only on its own file (and, for stats.pl, the
     # trails directory the state above names): the audit of every --describe is
     # in the filing.
+    #
+    # A PARTIAL LIST (a build that dropped an extension) IS KEPT FOR 60 SECONDS.
+    # It is marked `partial` with the time it was built, and is trusted while its
+    # fingerprint holds AND it is younger than that. A drop that recurs - an
+    # overrun on a loaded host, or a script that answers nothing in its layout -
+    # would otherwise rebuild on every call, twenty --describe starts each time
+    # (the 0.17.8 gate's bench: whoami 42 execs against 2).
     if ( -f $cache_file ) {
         open my $fh, '<', $cache_file or return { ok => 0, error => "cache read failed" };
         my $data   = do { local $/; <$fh> }; close $fh;
         my $parsed = eval { decode_json($data) };
         if ( $parsed && $parsed->{ok} && ( $parsed->{state} // '' ) eq $state ) {
-            return { ok => 1, extensions => _with_enabled( $parsed->{extensions} || [] ) };
+            my $age = time() - ( $parsed->{built} // 0 );
+            if ( !$parsed->{partial} || ( $age >= 0 && $age < $PARTIAL_LIST_SECONDS ) ) {
+                return { ok => 1, extensions => _with_enabled( $parsed->{extensions} || [] ) };
+            }
         }
     }
 
@@ -388,15 +401,20 @@ sub action_extension_list {
         || defined Lazysite::Extensions::shared_engine() )
     {
         # An overrun is not a fact about the scripts: an extension dropped for
-        # want of an answer would stay dropped until a file changed, so a build
-        # that dropped one is answered and not kept (the next call asks again).
-        if ($dropped) { unlink $cache_file }
-        else {
-            make_path($cache_dir) unless -d $cache_dir;
-            if ( open my $fh, '>', $cache_file ) {
-                print $fh encode_json( { ok => 1, state => $state, extensions => \@extensions } );
-                close $fh;
-            }
+        # want of an answer would stay dropped until a file changed. So a build
+        # that dropped one is kept marked partial, with the time it was built, and
+        # is trusted for $PARTIAL_LIST_SECONDS only (the read above); a complete
+        # build is kept while its fingerprint holds.
+        make_path($cache_dir) unless -d $cache_dir;
+        if ( open my $fh, '>', $cache_file ) {
+            print $fh encode_json(
+                { ok => 1,
+                    state      => $state,
+                    extensions => \@extensions,
+                    ( $dropped ? ( partial => 1, built => time() ) : () ),
+                }
+            );
+            close $fh;
         }
     }
     else {

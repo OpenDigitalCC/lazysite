@@ -10,6 +10,7 @@ use strict;
 use warnings;
 use Test::More;
 use File::Path qw(make_path);
+use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
@@ -110,11 +111,53 @@ is( runs(), 2, 'and a new day in it rebuilds the list' );
 action_extension_list();
 is( runs(), 2, 'which is then kept' );
 
-# An extension that gave no answer is dropped for this call, and the list is not kept.
-put( "$d/../extensions/widget.pl", "#!/usr/bin/perl\nexit 0;\n" );
+# An extension that gave no answer is dropped, and the list built without it is
+# kept as PARTIAL for 60 seconds (n901): a drop that recurs must not rebuild the
+# list - twenty --describe starts - on every call.
+sleep 1;
+put( "$d/../extensions/widget.pl", <<"EXTENSION" );
+#!/usr/bin/perl
+open my \$c, '>>', '$count' or die; print {\$c} "x\\n"; close \$c;
+exit 0;
+EXTENSION
+reset_runs();
 $r = action_extension_list();
 is( ids($r), '', 'an extension with no answer is not listed' );
-ok( !-e $cache, 'and a list built without it is not kept' );
+is( runs(), 1, 'it was asked once' );
+ok( -e $cache, 'and a list built without it is kept' );
+reset_runs();
+$r = action_extension_list();
+is( ids($r), '', 'a second call within 60 seconds answers the same list' );
+is( runs(), 0, 'and runs no --describe' );
+
+# The same partial list, aged past 60 seconds, is rebuilt.
+sub age_partial {
+    my ($secs) = @_;
+    open my $fh, '<', $cache or die; my $j = do { local $/; <$fh> }; close $fh;
+    my $p = JSON::PP::decode_json($j);
+    ok( $p->{partial}, 'the kept list is marked partial' );
+    $p->{built} = time() - $secs;
+    put( $cache, JSON::PP::encode_json($p) );
+    return;
+}
+age_partial(30);
+reset_runs();
+action_extension_list();
+is( runs(), 0, 'a partial list 30 seconds old is still trusted' );
+age_partial(61);
+reset_runs();
+action_extension_list();
+is( runs(), 1, 'a partial list older than 60 seconds is rebuilt' );
+reset_runs();
+action_extension_list();
+is( runs(), 0, 'and the rebuilt one is kept again' );
+
+# A drop that is later answered gives a complete list, kept with no age limit.
+widget( 'mail-send' );
+$r = action_extension_list();
+is( ids($r), 'widget', 'once the extension answers it is listed' );
+open my $cf, '<', $cache or die; my $cj = do { local $/; <$cf> }; close $cf;
+ok( !JSON::PP::decode_json($cj)->{partial}, 'and the list is complete, not partial' );
 
 unlink $count, "$d/../extensions/widget.pl";
 done_testing;
