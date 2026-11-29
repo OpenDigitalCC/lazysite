@@ -859,12 +859,6 @@ sub run_checks {
             push @chmod_fixes, [ $want, $path ];
         }
 
-        # SM1518: the list above names the files the installer lays. A file the pool or the
-        # CGI creates later (a form submission, a heal stamp, a rate-limit db, the .lock of
-        # a submissions file) is not on it, and the directory it sits in may admit others
-        # (the Hestia deploy's blanket 2775 reached lazysite/forms/submissions). Walk both
-        # stores: each file or directory below them that others can read or enter is named,
-        # and --fix makes a file 0660 and a directory 2770.
         my %named = map { model_path( $_->[0] ) => 1 } @files;
         for my $dir (qw(lazysite/auth lazysite/forms)) {
             my $d = model_path($dir);
