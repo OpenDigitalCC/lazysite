@@ -154,6 +154,7 @@ our %REFUSAL_SAID = (
     'field-max'        => 'The \'{field}\' field must be {n} or less.',
     'field-min'        => 'The \'{field}\' field must be {n} or more.',
     'field-pattern'    => 'The \'{field}\' field is not in the expected format.',
+    'field-option'     => 'The \'{field}\' field must be one of the choices offered.',
     'error'            => 'An error occurred - please try again.',
 );
 # What the redirect may carry besides the code, and the shape each must have; the
@@ -1374,13 +1375,47 @@ sub reject_invalid {
     return;
 }
 
+# SM1526: is $v what the chooser $f offered? A select or radio posts exactly one
+# option. A checklist posts each ticked option joined by "; " (_field_add), each
+# followed by "=N" under checklist-qty (_fold_quantities). An option may itself
+# contain "; ", so the list is walked position by position rather than split.
+sub value_is_offered {
+    my ( $v, $f ) = @_;
+    my @opts = grep { defined $_ && !ref $_ && length $_ } @{ $f->{options} };
+    return 0 unless @opts;
+    if ( ( $f->{choice} // 'one' ) ne 'many' ) {
+        return scalar grep { $_ eq $v } @opts;
+    }
+    my $n     = length $v;
+    my %seen  = ( 0 => 1 );
+    my @queue = (0);
+    while ( defined( my $pos = shift @queue ) ) {
+        for my $o (@opts) {
+            next unless substr( $v, $pos, length $o ) eq $o;
+            my $end = $pos + length $o;
+            if ( $f->{qty} && substr( $v, $end ) =~ /\A(=\d+)/ ) {
+                $end += length $1;
+            }
+            return 1 if $end == $n;
+            next unless substr( $v, $end, 2 ) eq '; ';
+            my $next = $end + 2;
+            next if $seen{$next}++;
+            push @queue, $next;
+        }
+    }
+    return 0;
+}
+
 sub validate_fields {
     my ( $form_name, $form ) = @_;
     return unless defined $FORMS_DIR;
     my $path = "$FORMS_DIR/$form_name.rules";
     return unless -f $path;
 
-    open my $fh, '<:utf8', $path or return;
+    # SM1526: READ AS BYTES. decode_json wants the UTF-8 bytes encode_json wrote;
+    # a :utf8 layer handed it characters, and a rules file holding one non-ASCII
+    # option ("Café") died in the decode and enforced NOTHING for the whole form.
+    open my $fh, '<:raw', $path or return;
     my $raw = do { local $/; <$fh> };
     close $fh;
     my $spec = eval { JSON::PP::decode_json($raw) };
@@ -1409,6 +1444,15 @@ sub validate_fields {
         # passes - which is also what the browser does: it applies `pattern`,
         # `type` and `maxlength` to a value and leaves emptiness to `required`.
         next unless length $v;
+
+        # SM1526: A CHOOSER'S VALUE IS ONE THE FORM OFFERED. A browser posts an
+        # option's value, so anything else is a script posting the placeholder
+        # label or a made-up string. An empty value is not reached here: it is
+        # `required`'s to refuse above, and an optional chooser accepts it.
+        if ( ref $f->{options} eq 'ARRAY' && @{ $f->{options} } ) {
+            reject_invalid( 'field_option', 'field-option', $name )
+                unless value_is_offered( $v, $f );
+        }
 
         if ( ( $f->{type} // '' ) eq 'email' ) {
             # Deliberately the shape a browser checks, not RFC 5322. `type=email`

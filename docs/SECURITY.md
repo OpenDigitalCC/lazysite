@@ -7976,3 +7976,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-11-29 - SM1526 (PENDING): a select, radio or checklist field accepts only a value its form offered
+
+Assessment drafted by the developer agent (n907), awaiting the release manager's confirmation. No ADR 0007 trigger fires on the developer agent's reading: no new door, input, grant or privilege; the form handler refuses more of what a visitor posts, and the release manager decides.
+
+what changed
+: The render writes each chooser's options into the form's derived rules sidecar (`options`, plus `choice` one or many and `qty` for checklist-qty), parsed by the one `_form_options` the renderer uses for the page. `validate_fields` in `extensions/form-handler.pl` refuses a select or radio value that is not one of them, and a checklist value of which any ticked part is not (`field-option`, naming the field, with its message in both reason tables). An empty value is accepted unless the field is `required`. The handler also reads the sidecar as bytes (`<:raw`): through a `:utf8` layer a rules file holding one non-ASCII character failed `decode_json` and the whole form enforced nothing.
+
+threat delta
+: Before, a direct POST stored any string for a chooser, so a scripted probe posting a placeholder label passed. Now it is refused before the spam assessment, storage and delivery, like the other declared-rule breaches. The refusal message names the field only, never the options. The non-ASCII read fix closes a place where a form silently enforced none of its rules; it cannot make a form accept more than before.
+
+controls
+: t/unit/forms/150 renders a form with options holding a space, a quoted comma, an ampersand, a slash, a semicolon and a non-ASCII letter, posts every option the page offers (accepted), the placeholder label and made-up values (refused), an empty value for an optional chooser (accepted) and a required one (refused), for select, radio, checklist and checklist-qty, and a long value with no pathological time; it fails on the code before this change. A form whose page has not rendered since the upgrade has no options in its sidecar and enforces none of this, as for every other declared rule.
+
+residual risk
+: A form rendered before the upgrade keeps its old sidecar until its page next renders; until then its choosers are as open as before. A checklist-qty option whose text ends in `=` and digits is read as an option followed by a quantity.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading.
+
+verdict
+: awaiting the release manager's confirmation.

@@ -59,6 +59,11 @@ Archive
 - SM1524 (PENDING) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
   which loaded `Lazysite::Paths` and died before printing, so the extension list was always one short in the bench. An unloadable resolver
   now offers no days (t/unit/lib/328); the descriptor with the lib is unchanged.
+- SM1526 (PENDING) **a select, radio or checklist field accepts only a value its form offered**. The render writes each chooser's options
+  (the ones `_form_options` parsed, so a space, a quoted comma or punctuation in an option is the same string in both) into the form's
+  rules sidecar, and `validate_fields` refuses any other value as `field-option` naming the field; an empty value is still accepted unless
+  `required`; a checklist's `; `-joined values (and checklist-qty's `=N`) are each checked. The handler also reads the sidecar as bytes: a
+  rules file holding one non-ASCII character used to fail the JSON decode and enforce nothing for the whole form. t/unit/forms/150.
 - SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
   follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its

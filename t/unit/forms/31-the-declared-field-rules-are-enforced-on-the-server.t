@@ -141,6 +141,9 @@ my ($sub) = $src =~ /^(sub validate_fields \{.*?^\})/ms
 # reject_user; when reject_invalid was introduced the lifted validate_fields
 # called an undefined sub, died inside the eval, and recorded no refusals - so
 # every assertion would have passed vacuously. The guard below is what caught it.
+# SM1526: validate_fields calls value_is_offered for a chooser's options.
+my ($offered) = $src =~ /^(sub value_is_offered \{.*?^\})/ms
+    or BAIL_OUT('could not lift value_is_offered out of extensions/form-handler.pl');
 my ($rej) = $src =~ /^(sub reject_invalid \{.*?^\})/ms
     or BAIL_OUT('could not lift reject_invalid out of extensions/form-handler.pl');
 
@@ -167,6 +170,7 @@ our @REJECTED;
         $table
         $rtext
         $refuse
+        $offered
         $rej
         $sub
         1;

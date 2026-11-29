@@ -1353,7 +1353,14 @@
             "rules" : {
                "fields" : [
                   {
+                     "choice" : "one",
                      "name" : "s",
+                     "options" : [
+                        "Smith, John",
+                        "Jones",
+                        "A & B",
+                        "<x>"
+                     ],
                      "required" : 1
                   }
                ],
@@ -1378,7 +1385,16 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"s\">Pick</label>\n    <select name=\"s\" id=\"s\">\n      <option value=\"\">-- Select --</option>\n      <option value=\"One\">One</option>\n      <option value=\"Two\">Two</option>\n    </select>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "s",
+                     "options" : [
+                        "One",
+                        "Two"
+                     ]
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1402,7 +1418,13 @@
             "rules" : {
                "fields" : [
                   {
+                     "choice" : "one",
                      "name" : "r",
+                     "options" : [
+                        "Yes",
+                        "No",
+                        "Not sure"
+                     ],
                      "required" : 1
                   }
                ],
@@ -1427,7 +1449,15 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"r\">Pick</label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"r-0\"><input type=\"radio\" name=\"r\" id=\"r-0\" value=\"A\"> A</label>\n    </div>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "r",
+                     "options" : [
+                        "A"
+                     ]
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1449,7 +1479,17 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"c\">Pick <span class=\"required\">*</span></label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"c-0\"><input type=\"checkbox\" name=\"c\" id=\"c-0\" value=\"Red\"> Red</label>\n      <label class=\"form-option\" for=\"c-1\"><input type=\"checkbox\" name=\"c\" id=\"c-1\" value=\"Green\"> Green</label>\n      <label class=\"form-option\" for=\"c-2\"><input type=\"checkbox\" name=\"c\" id=\"c-2\" value=\"Blue\"> Blue</label>\n    </div>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "many",
+                     "name" : "c",
+                     "options" : [
+                        "Red",
+                        "Green",
+                        "Blue"
+                     ]
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1473,7 +1513,11 @@
             "rules" : {
                "fields" : [
                   {
+                     "choice" : "many",
                      "name" : "c",
+                     "options" : [
+                        "Yes"
+                     ],
                      "required" : 1
                   }
                ],
@@ -1498,7 +1542,15 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"c\">I agree</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"c-0\"><input type=\"checkbox\" name=\"c\" id=\"c-0\" value=\"Yes\"> Yes</label>\n    </div>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "many",
+                     "name" : "c",
+                     "options" : [
+                        "Yes"
+                     ]
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1520,7 +1572,17 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"c\">Order</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"c-0\"><input type=\"checkbox\" name=\"c\" id=\"c-0\" value=\"Tea\"> Tea <input type=\"number\" class=\"form-option-qty\" name=\"c~qty~Tea\" min=\"0\" step=\"1\" aria-label=\"Tea quantity\"></label>\n      <label class=\"form-option\" for=\"c-1\"><input type=\"checkbox\" name=\"c\" id=\"c-1\" value=\"Coffee &amp; cake\"> Coffee &amp; cake <input type=\"number\" class=\"form-option-qty\" name=\"c~qty~Coffee &amp; cake\" min=\"0\" step=\"1\" aria-label=\"Coffee &amp; cake quantity\"></label>\n    </div>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "many",
+                     "name" : "c",
+                     "options" : [
+                        "Tea",
+                        "Coffee & cake"
+                     ],
+                     "qty" : 1
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1544,7 +1606,12 @@
             "rules" : {
                "fields" : [
                   {
+                     "choice" : "many",
                      "name" : "c",
+                     "options" : [
+                        "Tea"
+                     ],
+                     "qty" : 1,
                      "required" : 1
                   }
                ],
@@ -1569,7 +1636,17 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"s\">Pick</label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"s-0\"><input type=\"radio\" name=\"s\" id=\"s-0\" value=\"A\"> A</label>\n      <label class=\"form-option\" for=\"s-1\"><input type=\"radio\" name=\"s\" id=\"s-1\" value=\"B select:C\"> B select:C</label>\n      <label class=\"form-option\" for=\"s-2\"><input type=\"radio\" name=\"s\" id=\"s-2\" value=\"D\"> D</label>\n    </div>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "s",
+                     "options" : [
+                        "A",
+                        "B select:C",
+                        "D"
+                     ]
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1591,7 +1668,16 @@
             "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"w\">\n  <input type=\"hidden\" name=\"_form\" value=\"w\">\n  <input type=\"hidden\" name=\"_page\" value=\"/contact\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"s\">Pick</label>\n    <textarea name=\"s\" id=\"s\" maxlength=\"1000\"></textarea>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
             "log" : [],
             "rules" : {
-               "fields" : [],
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "s",
+                     "options" : [
+                        "C",
+                        "D"
+                     ]
+                  }
+               ],
                "form" : "w",
                "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
                "version" : 1
@@ -1643,6 +1729,30 @@
                      "bound" : "length",
                      "max" : 1000,
                      "name" : "m"
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "s",
+                     "options" : [
+                        "A",
+                        "B"
+                     ]
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "r",
+                     "options" : [
+                        "A",
+                        "B"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "c",
+                     "options" : [
+                        "A",
+                        "B"
+                     ]
                   }
                ],
                "form" : "w",
@@ -2386,6 +2496,170 @@
          }
       },
       {
+         "body" : "--- section: About you | Who we are replying to. ---\nname  | Your name     | required max:200\nemail | Email address | required email\n--- section: Your enquiry ---\nmessage | Your message | required textarea max:5000\nsubmit | Send message\n",
+         "env" : {
+            "QUERY_STRING" : "",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"contact\">\n  <input type=\"hidden\" name=\"_form\" value=\"contact\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <fieldset class=\"lsf-section\" aria-describedby=\"lsf-contact-sec1-intro\">\n    <legend>About you</legend>\n    <p class=\"lsf-section-intro\" id=\"lsf-contact-sec1-intro\">Who we are replying to.</p>\n  <div class=\"form-field\">\n    <label for=\"name\">Your name <span class=\"required\">*</span></label>\n    <input type=\"text\" name=\"name\" id=\"name\" maxlength=\"200\" required>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"email\">Email address <span class=\"required\">*</span></label>\n    <input type=\"email\" name=\"email\" id=\"email\" maxlength=\"1000\" required>\n  </div>\n  </fieldset>\n  <fieldset class=\"lsf-section\">\n    <legend>Your enquiry</legend>\n  <div class=\"form-field\">\n    <label for=\"message\">Your message <span class=\"required\">*</span></label>\n    <textarea name=\"message\" id=\"message\" maxlength=\"5000\" required></textarea>\n  </div>\n  </fieldset>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send message</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "bound" : "length",
+                     "max" : "200",
+                     "name" : "name",
+                     "required" : 1
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : 1000,
+                     "name" : "email",
+                     "required" : 1,
+                     "type" : "email"
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : "5000",
+                     "name" : "message",
+                     "required" : 1
+                  }
+               ],
+               "form" : "contact",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "starter/lazysite/templates/docs/forms.md#2 plain",
+         "meta" : {
+            "form" : "contact"
+         }
+      },
+      {
+         "body" : "--- section: About you | Who we are replying to. ---\nname  | Your name     | required max:200\nemail | Email address | required email\n--- section: Your enquiry ---\nmessage | Your message | required textarea max:5000\nsubmit | Send message\n",
+         "env" : {
+            "QUERY_STRING" : "form=contact&outcome=ok",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<p class=\"form-status form-status-ok\" role=\"status\">Thank you - your message has been sent.</p>\n<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"contact\">\n  <input type=\"hidden\" name=\"_form\" value=\"contact\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <fieldset class=\"lsf-section\" aria-describedby=\"lsf-contact-sec1-intro\">\n    <legend>About you</legend>\n    <p class=\"lsf-section-intro\" id=\"lsf-contact-sec1-intro\">Who we are replying to.</p>\n  <div class=\"form-field\">\n    <label for=\"name\">Your name <span class=\"required\">*</span></label>\n    <input type=\"text\" name=\"name\" id=\"name\" maxlength=\"200\" required>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"email\">Email address <span class=\"required\">*</span></label>\n    <input type=\"email\" name=\"email\" id=\"email\" maxlength=\"1000\" required>\n  </div>\n  </fieldset>\n  <fieldset class=\"lsf-section\">\n    <legend>Your enquiry</legend>\n  <div class=\"form-field\">\n    <label for=\"message\">Your message <span class=\"required\">*</span></label>\n    <textarea name=\"message\" id=\"message\" maxlength=\"5000\" required></textarea>\n  </div>\n  </fieldset>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send message</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "bound" : "length",
+                     "max" : "200",
+                     "name" : "name",
+                     "required" : 1
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : 1000,
+                     "name" : "email",
+                     "required" : 1,
+                     "type" : "email"
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : "5000",
+                     "name" : "message",
+                     "required" : 1
+                  }
+               ],
+               "form" : "contact",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "starter/lazysite/templates/docs/forms.md#2 outcome=ok",
+         "meta" : {
+            "form" : "contact"
+         }
+      },
+      {
+         "body" : "--- section: About you | Who we are replying to. ---\nname  | Your name     | required max:200\nemail | Email address | required email\n--- section: Your enquiry ---\nmessage | Your message | required textarea max:5000\nsubmit | Send message\n",
+         "env" : {
+            "QUERY_STRING" : "form=contact&outcome=ok-processing",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<p class=\"form-status form-status-ok\" role=\"status\">Thank you - your submission has been received and sent for processing.</p>\n<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"contact\">\n  <input type=\"hidden\" name=\"_form\" value=\"contact\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <fieldset class=\"lsf-section\" aria-describedby=\"lsf-contact-sec1-intro\">\n    <legend>About you</legend>\n    <p class=\"lsf-section-intro\" id=\"lsf-contact-sec1-intro\">Who we are replying to.</p>\n  <div class=\"form-field\">\n    <label for=\"name\">Your name <span class=\"required\">*</span></label>\n    <input type=\"text\" name=\"name\" id=\"name\" maxlength=\"200\" required>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"email\">Email address <span class=\"required\">*</span></label>\n    <input type=\"email\" name=\"email\" id=\"email\" maxlength=\"1000\" required>\n  </div>\n  </fieldset>\n  <fieldset class=\"lsf-section\">\n    <legend>Your enquiry</legend>\n  <div class=\"form-field\">\n    <label for=\"message\">Your message <span class=\"required\">*</span></label>\n    <textarea name=\"message\" id=\"message\" maxlength=\"5000\" required></textarea>\n  </div>\n  </fieldset>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send message</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "bound" : "length",
+                     "max" : "200",
+                     "name" : "name",
+                     "required" : 1
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : 1000,
+                     "name" : "email",
+                     "required" : 1,
+                     "type" : "email"
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : "5000",
+                     "name" : "message",
+                     "required" : 1
+                  }
+               ],
+               "form" : "contact",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "starter/lazysite/templates/docs/forms.md#2 outcome=ok-processing",
+         "meta" : {
+            "form" : "contact"
+         }
+      },
+      {
+         "body" : "--- section: About you | Who we are replying to. ---\nname  | Your name     | required max:200\nemail | Email address | required email\n--- section: Your enquiry ---\nmessage | Your message | required textarea max:5000\nsubmit | Send message\n",
+         "env" : {
+            "QUERY_STRING" : "form=contact&outcome=Sorry%2C+%3Cb%3Eno%3C%2Fb%3E+%C3%A9+%5B%25+x+%25%5D",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<p class=\"form-status form-status-error\" role=\"alert\">Your submission could not be accepted. Please try again.</p>\n<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"contact\">\n  <input type=\"hidden\" name=\"_form\" value=\"contact\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <fieldset class=\"lsf-section\" aria-describedby=\"lsf-contact-sec1-intro\">\n    <legend>About you</legend>\n    <p class=\"lsf-section-intro\" id=\"lsf-contact-sec1-intro\">Who we are replying to.</p>\n  <div class=\"form-field\">\n    <label for=\"name\">Your name <span class=\"required\">*</span></label>\n    <input type=\"text\" name=\"name\" id=\"name\" maxlength=\"200\" required>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"email\">Email address <span class=\"required\">*</span></label>\n    <input type=\"email\" name=\"email\" id=\"email\" maxlength=\"1000\" required>\n  </div>\n  </fieldset>\n  <fieldset class=\"lsf-section\">\n    <legend>Your enquiry</legend>\n  <div class=\"form-field\">\n    <label for=\"message\">Your message <span class=\"required\">*</span></label>\n    <textarea name=\"message\" id=\"message\" maxlength=\"5000\" required></textarea>\n  </div>\n  </fieldset>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send message</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "bound" : "length",
+                     "max" : "200",
+                     "name" : "name",
+                     "required" : 1
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : 1000,
+                     "name" : "email",
+                     "required" : 1,
+                     "type" : "email"
+                  },
+                  {
+                     "bound" : "length",
+                     "max" : "5000",
+                     "name" : "message",
+                     "required" : 1
+                  }
+               ],
+               "form" : "contact",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "starter/lazysite/templates/docs/forms.md#2 outcome=Sorry%2C+%3Cb%3Eno%3C%2Fb%3E+%C3%A9+%5B%25+x+%25%5D",
+         "meta" : {
+            "form" : "contact"
+         }
+      },
+      {
          "body" : "name    | Your name       | required max:200\nemail   | Email address   | required email max:254\nphone   | Phone number    | optional max:30\nsubject | Topic           | required select:General,Support,Sales\nmessage | Your message    | required textarea max:5000\nsubmit  | Send message\n",
          "env" : {
             "QUERY_STRING" : "",
@@ -2415,7 +2689,13 @@
                      "name" : "phone"
                   },
                   {
+                     "choice" : "one",
                      "name" : "subject",
+                     "options" : [
+                        "General",
+                        "Support",
+                        "Sales"
+                     ],
                      "required" : 1
                   },
                   {
@@ -2430,7 +2710,7 @@
                "version" : 1
             }
          },
-         "id" : "starter/lazysite/templates/docs/forms.md#2 plain",
+         "id" : "starter/lazysite/templates/docs/forms.md#3 plain",
          "meta" : {
             "form" : "contact"
          }
@@ -2465,7 +2745,13 @@
                      "name" : "phone"
                   },
                   {
+                     "choice" : "one",
                      "name" : "subject",
+                     "options" : [
+                        "General",
+                        "Support",
+                        "Sales"
+                     ],
                      "required" : 1
                   },
                   {
@@ -2480,7 +2766,7 @@
                "version" : 1
             }
          },
-         "id" : "starter/lazysite/templates/docs/forms.md#2 outcome=ok",
+         "id" : "starter/lazysite/templates/docs/forms.md#3 outcome=ok",
          "meta" : {
             "form" : "contact"
          }
@@ -2515,7 +2801,13 @@
                      "name" : "phone"
                   },
                   {
+                     "choice" : "one",
                      "name" : "subject",
+                     "options" : [
+                        "General",
+                        "Support",
+                        "Sales"
+                     ],
                      "required" : 1
                   },
                   {
@@ -2530,7 +2822,7 @@
                "version" : 1
             }
          },
-         "id" : "starter/lazysite/templates/docs/forms.md#2 outcome=ok-processing",
+         "id" : "starter/lazysite/templates/docs/forms.md#3 outcome=ok-processing",
          "meta" : {
             "form" : "contact"
          }
@@ -2565,7 +2857,13 @@
                      "name" : "phone"
                   },
                   {
+                     "choice" : "one",
                      "name" : "subject",
+                     "options" : [
+                        "General",
+                        "Support",
+                        "Sales"
+                     ],
                      "required" : 1
                   },
                   {
@@ -2580,7 +2878,7 @@
                "version" : 1
             }
          },
-         "id" : "starter/lazysite/templates/docs/forms.md#2 outcome=Sorry%2C+%3Cb%3Eno%3C%2Fb%3E+%C3%A9+%5B%25+x+%25%5D",
+         "id" : "starter/lazysite/templates/docs/forms.md#3 outcome=Sorry%2C+%3Cb%3Eno%3C%2Fb%3E+%C3%A9+%5B%25+x+%25%5D",
          "meta" : {
             "form" : "contact"
          }
@@ -2886,6 +3184,346 @@
          }
       },
       {
+         "body" : "topic    | Topic    | required select:Sales enquiry, \"Smith, John\", R&D / Labs, Caf\\x{e9} au lait\nsize     | Size     | radio:Small, Large (L), 10-20 units\nextras   | Extras   | checklist:Gift wrap, Rush; same day, Plain\nparts    | Parts    | checklist-qty:Bolt, Nut (M4)\nloose    | Loose    | select:Red, Green\nneed     | Need     | required radio:Yes, No\npick     | Pick     | required checklist:Only\nsubmit   | Send     |\n",
+         "env" : {
+            "QUERY_STRING" : "",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"poll\">\n  <input type=\"hidden\" name=\"_form\" value=\"poll\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"topic\">Topic <span class=\"required\">*</span></label>\n    <select name=\"topic\" id=\"topic\" required>\n      <option value=\"\">-- Select --</option>\n      <option value=\"Sales enquiry\">Sales enquiry</option>\n      <option value=\"Smith, John\">Smith, John</option>\n      <option value=\"R&amp;D / Labs\">R&amp;D / Labs</option>\n      <option value=\"Caf\\x{e9} au lait\">Caf\\x{e9} au lait</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"size\">Size</label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"size-0\"><input type=\"radio\" name=\"size\" id=\"size-0\" value=\"Small\"> Small</label>\n      <label class=\"form-option\" for=\"size-1\"><input type=\"radio\" name=\"size\" id=\"size-1\" value=\"Large (L)\"> Large (L)</label>\n      <label class=\"form-option\" for=\"size-2\"><input type=\"radio\" name=\"size\" id=\"size-2\" value=\"10-20 units\"> 10-20 units</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"extras\">Extras</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"extras-0\"><input type=\"checkbox\" name=\"extras\" id=\"extras-0\" value=\"Gift wrap\"> Gift wrap</label>\n      <label class=\"form-option\" for=\"extras-1\"><input type=\"checkbox\" name=\"extras\" id=\"extras-1\" value=\"Rush; same day\"> Rush; same day</label>\n      <label class=\"form-option\" for=\"extras-2\"><input type=\"checkbox\" name=\"extras\" id=\"extras-2\" value=\"Plain\"> Plain</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"parts\">Parts</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"parts-0\"><input type=\"checkbox\" name=\"parts\" id=\"parts-0\" value=\"Bolt\"> Bolt <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Bolt\" min=\"0\" step=\"1\" aria-label=\"Bolt quantity\"></label>\n      <label class=\"form-option\" for=\"parts-1\"><input type=\"checkbox\" name=\"parts\" id=\"parts-1\" value=\"Nut (M4)\"> Nut (M4) <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Nut (M4)\" min=\"0\" step=\"1\" aria-label=\"Nut (M4) quantity\"></label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"loose\">Loose</label>\n    <select name=\"loose\" id=\"loose\">\n      <option value=\"\">-- Select --</option>\n      <option value=\"Red\">Red</option>\n      <option value=\"Green\">Green</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"need\">Need <span class=\"required\">*</span></label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"need-0\"><input type=\"radio\" name=\"need\" id=\"need-0\" value=\"Yes\" required> Yes</label>\n      <label class=\"form-option\" for=\"need-1\"><input type=\"radio\" name=\"need\" id=\"need-1\" value=\"No\" required> No</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"pick\">Pick <span class=\"required\">*</span></label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"pick-0\"><input type=\"checkbox\" name=\"pick\" id=\"pick-0\" value=\"Only\" required> Only</label>\n    </div>\n  </div>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "topic",
+                     "options" : [
+                        "Sales enquiry",
+                        "Smith, John",
+                        "R&D / Labs",
+                        "Caf\\x{e9} au lait"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "size",
+                     "options" : [
+                        "Small",
+                        "Large (L)",
+                        "10-20 units"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "extras",
+                     "options" : [
+                        "Gift wrap",
+                        "Rush; same day",
+                        "Plain"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "parts",
+                     "options" : [
+                        "Bolt",
+                        "Nut (M4)"
+                     ],
+                     "qty" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "loose",
+                     "options" : [
+                        "Red",
+                        "Green"
+                     ]
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "need",
+                     "options" : [
+                        "Yes",
+                        "No"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "pick",
+                     "options" : [
+                        "Only"
+                     ],
+                     "required" : 1
+                  }
+               ],
+               "form" : "poll",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "t/unit/forms/150-a-chooser-accepts-only-the-options-it-offered.t#1 plain",
+         "meta" : {
+            "form" : "poll"
+         }
+      },
+      {
+         "body" : "topic    | Topic    | required select:Sales enquiry, \"Smith, John\", R&D / Labs, Caf\\x{e9} au lait\nsize     | Size     | radio:Small, Large (L), 10-20 units\nextras   | Extras   | checklist:Gift wrap, Rush; same day, Plain\nparts    | Parts    | checklist-qty:Bolt, Nut (M4)\nloose    | Loose    | select:Red, Green\nneed     | Need     | required radio:Yes, No\npick     | Pick     | required checklist:Only\nsubmit   | Send     |\n",
+         "env" : {
+            "QUERY_STRING" : "form=poll&outcome=ok",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<p class=\"form-status form-status-ok\" role=\"status\">Thank you - your message has been sent.</p>\n<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"poll\">\n  <input type=\"hidden\" name=\"_form\" value=\"poll\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"topic\">Topic <span class=\"required\">*</span></label>\n    <select name=\"topic\" id=\"topic\" required>\n      <option value=\"\">-- Select --</option>\n      <option value=\"Sales enquiry\">Sales enquiry</option>\n      <option value=\"Smith, John\">Smith, John</option>\n      <option value=\"R&amp;D / Labs\">R&amp;D / Labs</option>\n      <option value=\"Caf\\x{e9} au lait\">Caf\\x{e9} au lait</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"size\">Size</label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"size-0\"><input type=\"radio\" name=\"size\" id=\"size-0\" value=\"Small\"> Small</label>\n      <label class=\"form-option\" for=\"size-1\"><input type=\"radio\" name=\"size\" id=\"size-1\" value=\"Large (L)\"> Large (L)</label>\n      <label class=\"form-option\" for=\"size-2\"><input type=\"radio\" name=\"size\" id=\"size-2\" value=\"10-20 units\"> 10-20 units</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"extras\">Extras</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"extras-0\"><input type=\"checkbox\" name=\"extras\" id=\"extras-0\" value=\"Gift wrap\"> Gift wrap</label>\n      <label class=\"form-option\" for=\"extras-1\"><input type=\"checkbox\" name=\"extras\" id=\"extras-1\" value=\"Rush; same day\"> Rush; same day</label>\n      <label class=\"form-option\" for=\"extras-2\"><input type=\"checkbox\" name=\"extras\" id=\"extras-2\" value=\"Plain\"> Plain</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"parts\">Parts</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"parts-0\"><input type=\"checkbox\" name=\"parts\" id=\"parts-0\" value=\"Bolt\"> Bolt <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Bolt\" min=\"0\" step=\"1\" aria-label=\"Bolt quantity\"></label>\n      <label class=\"form-option\" for=\"parts-1\"><input type=\"checkbox\" name=\"parts\" id=\"parts-1\" value=\"Nut (M4)\"> Nut (M4) <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Nut (M4)\" min=\"0\" step=\"1\" aria-label=\"Nut (M4) quantity\"></label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"loose\">Loose</label>\n    <select name=\"loose\" id=\"loose\">\n      <option value=\"\">-- Select --</option>\n      <option value=\"Red\">Red</option>\n      <option value=\"Green\">Green</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"need\">Need <span class=\"required\">*</span></label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"need-0\"><input type=\"radio\" name=\"need\" id=\"need-0\" value=\"Yes\" required> Yes</label>\n      <label class=\"form-option\" for=\"need-1\"><input type=\"radio\" name=\"need\" id=\"need-1\" value=\"No\" required> No</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"pick\">Pick <span class=\"required\">*</span></label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"pick-0\"><input type=\"checkbox\" name=\"pick\" id=\"pick-0\" value=\"Only\" required> Only</label>\n    </div>\n  </div>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "topic",
+                     "options" : [
+                        "Sales enquiry",
+                        "Smith, John",
+                        "R&D / Labs",
+                        "Caf\\x{e9} au lait"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "size",
+                     "options" : [
+                        "Small",
+                        "Large (L)",
+                        "10-20 units"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "extras",
+                     "options" : [
+                        "Gift wrap",
+                        "Rush; same day",
+                        "Plain"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "parts",
+                     "options" : [
+                        "Bolt",
+                        "Nut (M4)"
+                     ],
+                     "qty" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "loose",
+                     "options" : [
+                        "Red",
+                        "Green"
+                     ]
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "need",
+                     "options" : [
+                        "Yes",
+                        "No"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "pick",
+                     "options" : [
+                        "Only"
+                     ],
+                     "required" : 1
+                  }
+               ],
+               "form" : "poll",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "t/unit/forms/150-a-chooser-accepts-only-the-options-it-offered.t#1 outcome=ok",
+         "meta" : {
+            "form" : "poll"
+         }
+      },
+      {
+         "body" : "topic    | Topic    | required select:Sales enquiry, \"Smith, John\", R&D / Labs, Caf\\x{e9} au lait\nsize     | Size     | radio:Small, Large (L), 10-20 units\nextras   | Extras   | checklist:Gift wrap, Rush; same day, Plain\nparts    | Parts    | checklist-qty:Bolt, Nut (M4)\nloose    | Loose    | select:Red, Green\nneed     | Need     | required radio:Yes, No\npick     | Pick     | required checklist:Only\nsubmit   | Send     |\n",
+         "env" : {
+            "QUERY_STRING" : "form=poll&outcome=ok-processing",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<p class=\"form-status form-status-ok\" role=\"status\">Thank you - your submission has been received and sent for processing.</p>\n<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"poll\">\n  <input type=\"hidden\" name=\"_form\" value=\"poll\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"topic\">Topic <span class=\"required\">*</span></label>\n    <select name=\"topic\" id=\"topic\" required>\n      <option value=\"\">-- Select --</option>\n      <option value=\"Sales enquiry\">Sales enquiry</option>\n      <option value=\"Smith, John\">Smith, John</option>\n      <option value=\"R&amp;D / Labs\">R&amp;D / Labs</option>\n      <option value=\"Caf\\x{e9} au lait\">Caf\\x{e9} au lait</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"size\">Size</label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"size-0\"><input type=\"radio\" name=\"size\" id=\"size-0\" value=\"Small\"> Small</label>\n      <label class=\"form-option\" for=\"size-1\"><input type=\"radio\" name=\"size\" id=\"size-1\" value=\"Large (L)\"> Large (L)</label>\n      <label class=\"form-option\" for=\"size-2\"><input type=\"radio\" name=\"size\" id=\"size-2\" value=\"10-20 units\"> 10-20 units</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"extras\">Extras</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"extras-0\"><input type=\"checkbox\" name=\"extras\" id=\"extras-0\" value=\"Gift wrap\"> Gift wrap</label>\n      <label class=\"form-option\" for=\"extras-1\"><input type=\"checkbox\" name=\"extras\" id=\"extras-1\" value=\"Rush; same day\"> Rush; same day</label>\n      <label class=\"form-option\" for=\"extras-2\"><input type=\"checkbox\" name=\"extras\" id=\"extras-2\" value=\"Plain\"> Plain</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"parts\">Parts</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"parts-0\"><input type=\"checkbox\" name=\"parts\" id=\"parts-0\" value=\"Bolt\"> Bolt <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Bolt\" min=\"0\" step=\"1\" aria-label=\"Bolt quantity\"></label>\n      <label class=\"form-option\" for=\"parts-1\"><input type=\"checkbox\" name=\"parts\" id=\"parts-1\" value=\"Nut (M4)\"> Nut (M4) <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Nut (M4)\" min=\"0\" step=\"1\" aria-label=\"Nut (M4) quantity\"></label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"loose\">Loose</label>\n    <select name=\"loose\" id=\"loose\">\n      <option value=\"\">-- Select --</option>\n      <option value=\"Red\">Red</option>\n      <option value=\"Green\">Green</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"need\">Need <span class=\"required\">*</span></label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"need-0\"><input type=\"radio\" name=\"need\" id=\"need-0\" value=\"Yes\" required> Yes</label>\n      <label class=\"form-option\" for=\"need-1\"><input type=\"radio\" name=\"need\" id=\"need-1\" value=\"No\" required> No</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"pick\">Pick <span class=\"required\">*</span></label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"pick-0\"><input type=\"checkbox\" name=\"pick\" id=\"pick-0\" value=\"Only\" required> Only</label>\n    </div>\n  </div>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "topic",
+                     "options" : [
+                        "Sales enquiry",
+                        "Smith, John",
+                        "R&D / Labs",
+                        "Caf\\x{e9} au lait"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "size",
+                     "options" : [
+                        "Small",
+                        "Large (L)",
+                        "10-20 units"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "extras",
+                     "options" : [
+                        "Gift wrap",
+                        "Rush; same day",
+                        "Plain"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "parts",
+                     "options" : [
+                        "Bolt",
+                        "Nut (M4)"
+                     ],
+                     "qty" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "loose",
+                     "options" : [
+                        "Red",
+                        "Green"
+                     ]
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "need",
+                     "options" : [
+                        "Yes",
+                        "No"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "pick",
+                     "options" : [
+                        "Only"
+                     ],
+                     "required" : 1
+                  }
+               ],
+               "form" : "poll",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "t/unit/forms/150-a-chooser-accepts-only-the-options-it-offered.t#1 outcome=ok-processing",
+         "meta" : {
+            "form" : "poll"
+         }
+      },
+      {
+         "body" : "topic    | Topic    | required select:Sales enquiry, \"Smith, John\", R&D / Labs, Caf\\x{e9} au lait\nsize     | Size     | radio:Small, Large (L), 10-20 units\nextras   | Extras   | checklist:Gift wrap, Rush; same day, Plain\nparts    | Parts    | checklist-qty:Bolt, Nut (M4)\nloose    | Loose    | select:Red, Green\nneed     | Need     | required radio:Yes, No\npick     | Pick     | required checklist:Only\nsubmit   | Send     |\n",
+         "env" : {
+            "QUERY_STRING" : "form=poll&outcome=Sorry%2C+%3Cb%3Eno%3C%2Fb%3E+%C3%A9+%5B%25+x+%25%5D",
+            "REDIRECT_URL" : "/page"
+         },
+         "got" : {
+            "html" : "<p class=\"form-status form-status-error\" role=\"alert\">Your submission could not be accepted. Please try again.</p>\n<form method=\"POST\"\n      action=\"/cgi-bin/form-handler.pl\"\n      class=\"lazysite-form\"\n      data-form=\"poll\">\n  <input type=\"hidden\" name=\"_form\" value=\"poll\">\n  <input type=\"hidden\" name=\"_page\" value=\"/page\">\n  <input type=\"hidden\" name=\"_ts\" value=\"__LAZYSITE_FORM_TS__\">\n  <input type=\"hidden\" name=\"_tk\" value=\"__LAZYSITE_FORM_TK__\">\n  <div style=\"position:absolute;left:-9999px;top:-9999px;\"\n       aria-hidden=\"true\">\n    <label for=\"_hp\">Leave this empty</label>\n    <input type=\"text\" name=\"_hp\" id=\"_hp\" value=\"\"\n           tabindex=\"-1\" autocomplete=\"off\">\n  </div>\n  <div class=\"form-field\">\n    <label for=\"topic\">Topic <span class=\"required\">*</span></label>\n    <select name=\"topic\" id=\"topic\" required>\n      <option value=\"\">-- Select --</option>\n      <option value=\"Sales enquiry\">Sales enquiry</option>\n      <option value=\"Smith, John\">Smith, John</option>\n      <option value=\"R&amp;D / Labs\">R&amp;D / Labs</option>\n      <option value=\"Caf\\x{e9} au lait\">Caf\\x{e9} au lait</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"size\">Size</label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"size-0\"><input type=\"radio\" name=\"size\" id=\"size-0\" value=\"Small\"> Small</label>\n      <label class=\"form-option\" for=\"size-1\"><input type=\"radio\" name=\"size\" id=\"size-1\" value=\"Large (L)\"> Large (L)</label>\n      <label class=\"form-option\" for=\"size-2\"><input type=\"radio\" name=\"size\" id=\"size-2\" value=\"10-20 units\"> 10-20 units</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"extras\">Extras</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"extras-0\"><input type=\"checkbox\" name=\"extras\" id=\"extras-0\" value=\"Gift wrap\"> Gift wrap</label>\n      <label class=\"form-option\" for=\"extras-1\"><input type=\"checkbox\" name=\"extras\" id=\"extras-1\" value=\"Rush; same day\"> Rush; same day</label>\n      <label class=\"form-option\" for=\"extras-2\"><input type=\"checkbox\" name=\"extras\" id=\"extras-2\" value=\"Plain\"> Plain</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"parts\">Parts</label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"parts-0\"><input type=\"checkbox\" name=\"parts\" id=\"parts-0\" value=\"Bolt\"> Bolt <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Bolt\" min=\"0\" step=\"1\" aria-label=\"Bolt quantity\"></label>\n      <label class=\"form-option\" for=\"parts-1\"><input type=\"checkbox\" name=\"parts\" id=\"parts-1\" value=\"Nut (M4)\"> Nut (M4) <input type=\"number\" class=\"form-option-qty\" name=\"parts~qty~Nut (M4)\" min=\"0\" step=\"1\" aria-label=\"Nut (M4) quantity\"></label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"loose\">Loose</label>\n    <select name=\"loose\" id=\"loose\">\n      <option value=\"\">-- Select --</option>\n      <option value=\"Red\">Red</option>\n      <option value=\"Green\">Green</option>\n    </select>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"need\">Need <span class=\"required\">*</span></label>\n    <div class=\"form-options\" role=\"radiogroup\">\n      <label class=\"form-option\" for=\"need-0\"><input type=\"radio\" name=\"need\" id=\"need-0\" value=\"Yes\" required> Yes</label>\n      <label class=\"form-option\" for=\"need-1\"><input type=\"radio\" name=\"need\" id=\"need-1\" value=\"No\" required> No</label>\n    </div>\n  </div>\n  <div class=\"form-field\">\n    <label for=\"pick\">Pick <span class=\"required\">*</span></label>\n    <div class=\"form-options\">\n      <label class=\"form-option\" for=\"pick-0\"><input type=\"checkbox\" name=\"pick\" id=\"pick-0\" value=\"Only\" required> Only</label>\n    </div>\n  </div>\n  <div class=\"form-field form-submit\">\n    <button type=\"submit\">Send</button>\n  </div>\n  <div class=\"form-status\" aria-live=\"polite\"></div>\n</form>\n\n",
+            "log" : [],
+            "rules" : {
+               "fields" : [
+                  {
+                     "choice" : "one",
+                     "name" : "topic",
+                     "options" : [
+                        "Sales enquiry",
+                        "Smith, John",
+                        "R&D / Labs",
+                        "Caf\\x{e9} au lait"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "size",
+                     "options" : [
+                        "Small",
+                        "Large (L)",
+                        "10-20 units"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "extras",
+                     "options" : [
+                        "Gift wrap",
+                        "Rush; same day",
+                        "Plain"
+                     ]
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "parts",
+                     "options" : [
+                        "Bolt",
+                        "Nut (M4)"
+                     ],
+                     "qty" : 1
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "loose",
+                     "options" : [
+                        "Red",
+                        "Green"
+                     ]
+                  },
+                  {
+                     "choice" : "one",
+                     "name" : "need",
+                     "options" : [
+                        "Yes",
+                        "No"
+                     ],
+                     "required" : 1
+                  },
+                  {
+                     "choice" : "many",
+                     "name" : "pick",
+                     "options" : [
+                        "Only"
+                     ],
+                     "required" : 1
+                  }
+               ],
+               "form" : "poll",
+               "note" : "DERIVED at render by lazysite-processor.pl (SM934) - rewritten on every render, do not edit",
+               "version" : 1
+            }
+         },
+         "id" : "t/unit/forms/150-a-chooser-accepts-only-the-options-it-offered.t#1 outcome=Sorry%2C+%3Cb%3Eno%3C%2Fb%3E+%C3%A9+%5B%25+x+%25%5D",
+         "meta" : {
+            "form" : "poll"
+         }
+      },
+      {
          "body" : "name     | Your name      | required max:20\nemail    | Your email     | required email\nwebsite  | Your site      | url\nquantity | How many       | number min:2 max:5\nref      | Reference      | pattern:[A-Z]{3}-[0-9]{4}\nphone    | Phone          | tel\nloose    | Loose          | pattern:[0-9 ()+.-]{4,10}\ncolour   | Colour         | required select:Red, Green, Blue\nnotes    | Notes          |\nsubmit   | Send           |\n",
          "env" : {
             "QUERY_STRING" : "",
@@ -2942,7 +3580,13 @@
                      "pattern" : "[0-9 ()+.-]{4,10}"
                   },
                   {
+                     "choice" : "one",
                      "name" : "colour",
+                     "options" : [
+                        "Red",
+                        "Green",
+                        "Blue"
+                     ],
                      "required" : 1
                   },
                   {
@@ -3018,7 +3662,13 @@
                      "pattern" : "[0-9 ()+.-]{4,10}"
                   },
                   {
+                     "choice" : "one",
                      "name" : "colour",
+                     "options" : [
+                        "Red",
+                        "Green",
+                        "Blue"
+                     ],
                      "required" : 1
                   },
                   {
@@ -3094,7 +3744,13 @@
                      "pattern" : "[0-9 ()+.-]{4,10}"
                   },
                   {
+                     "choice" : "one",
                      "name" : "colour",
+                     "options" : [
+                        "Red",
+                        "Green",
+                        "Blue"
+                     ],
                      "required" : 1
                   },
                   {
@@ -3170,7 +3826,13 @@
                      "pattern" : "[0-9 ()+.-]{4,10}"
                   },
                   {
+                     "choice" : "one",
                      "name" : "colour",
+                     "options" : [
+                        "Red",
+                        "Green",
+                        "Blue"
+                     ],
                      "required" : 1
                   },
                   {
@@ -4414,7 +5076,16 @@
                      "name" : "website"
                   },
                   {
+                     "choice" : "one",
                      "name" : "services",
+                     "options" : [
+                        "Design",
+                        "Consultancy",
+                        "Hosting",
+                        "Extensions and development",
+                        "Support",
+                        "Other"
+                     ],
                      "required" : 1
                   },
                   {
@@ -4469,7 +5140,16 @@
                      "name" : "website"
                   },
                   {
+                     "choice" : "one",
                      "name" : "services",
+                     "options" : [
+                        "Design",
+                        "Consultancy",
+                        "Hosting",
+                        "Extensions and development",
+                        "Support",
+                        "Other"
+                     ],
                      "required" : 1
                   },
                   {
@@ -4524,7 +5204,16 @@
                      "name" : "website"
                   },
                   {
+                     "choice" : "one",
                      "name" : "services",
+                     "options" : [
+                        "Design",
+                        "Consultancy",
+                        "Hosting",
+                        "Extensions and development",
+                        "Support",
+                        "Other"
+                     ],
                      "required" : 1
                   },
                   {
@@ -4579,7 +5268,16 @@
                      "name" : "website"
                   },
                   {
+                     "choice" : "one",
                      "name" : "services",
+                     "options" : [
+                        "Design",
+                        "Consultancy",
+                        "Hosting",
+                        "Extensions and development",
+                        "Support",
+                        "Other"
+                     ],
                      "required" : 1
                   },
                   {

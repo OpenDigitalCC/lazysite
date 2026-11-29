@@ -431,7 +431,24 @@ sub _form_server_rule {
             $rules{checklist}
             ? ( $rules{required} && @{ $rules{checklist} } == 1 )
             : $rules{required};
-        push @server_rules, { name => $name, required => 1 } if $marked;
+
+        # SM1526: THE OPTIONS THE FORM OFFERED travel with the rule, parsed by
+        # the one _form_options the renderer used, so the server accepts exactly
+        # the values the page put in front of the visitor - a space, a comma
+        # inside quotes or a punctuation mark in an option is the same string in
+        # both. `choice` says whether one value (select, radio) or a ';'-joined
+        # list (a checklist group) is expected; `qty` that a checklist-qty
+        # `=N` may follow an option. A chooser with no options declares none.
+        my $kind    = $rules{select} ? 'select' : $rules{radio} ? 'radio' : 'checklist';
+        my @options = @{ $rules{$kind} };
+        my %rule    = ( name => $name );
+        $rule{required} = 1 if $marked;
+        if (@options) {
+            $rule{options} = [@options];
+            $rule{choice}  = $kind eq 'checklist' ? 'many' : 'one';
+            $rule{qty}     = 1 if $kind eq 'checklist' && $rules{qty};
+        }
+        push @server_rules, \%rule if $marked || @options;
     }
     else {
         push @server_rules, {
@@ -698,6 +715,7 @@ sub _form_outcome_banner {
             'field-max'        => 'The \'{field}\' field must be {n} or less.',
             'field-min'        => 'The \'{field}\' field must be {n} or more.',
             'field-pattern'    => 'The \'{field}\' field is not in the expected format.',
+            'field-option'     => 'The \'{field}\' field must be one of the choices offered.',
             'error'            => 'An error occurred - please try again.',
         );
         my %SHAPE = (

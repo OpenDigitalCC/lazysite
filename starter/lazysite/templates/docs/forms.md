@@ -116,6 +116,10 @@ Two consequences worth knowing as an author:
 
 - the server holds a submission to **what was rendered**, so a rule you change
   takes effect when the page next renders, exactly as the visible form does;
+- a `select:`, `radio:` or `checklist:` field accepts only a value its form offered - the
+  options written in the rule, exactly. A submission that posts anything else (the
+  placeholder text of a select, or a made-up value) is refused naming the field; an empty
+  value is still accepted unless the field is `required`;
 - a `pattern:` a browser cannot compile is ignored at submission too, because
   that is what the browser does with it. `validate_page` refuses such a pattern
   and `lazysite check` reports ones already published, so you find out at
