@@ -168,6 +168,8 @@ my %CALL = (
     # SM1138: the address profiles are the instance's, and written by the operator (cookie-only).
     'address-profile-set'    => [ { name => 'probe', entries => ['192.0.2.7'] } ],
     'address-profile-delete' => [ { name => 'probe' } ],
+    # SM1527: the site's spam keyword list is the instance's (a confined caller sets its form's own).
+    'spam-keywords-site-save' => [ { words => ['probe'] } ],
 );
 TestHelper::mirror_engine();    # SM1369 X2: the declared rows are in the tables too
 my %IW = Lazysite::ControlApi::Actions::instance_wide();
@@ -199,6 +201,7 @@ my %MCP = (
     save_schedule   => { id => 'probe', handler => 'probe', every => 300 },
     delete_schedule => { id => 'probe' },
     add_bad_url_pattern => { pattern => '/probe-scan' },
+    set_site_spam_keywords => { words => ['probe'] },    # SM1527
 );
 my %twin = Lazysite::ControlApi::Actions::mcp_twins();
 is_deeply( [ sort keys %MCP ], [ sort map { $twin{$_} } grep { $twin{$_} } keys %IW ],
@@ -206,6 +209,8 @@ is_deeply( [ sort keys %MCP ], [ sort map { $twin{$_} } grep { $twin{$_} } keys 
 for my $t ( sort keys %MCP ) {
     ok( refused_iw( mcp( 'mcs', $t, $MCP{$t} ) ), "mcs: $t refused as instance-wide" );
 }
+my $spam = "$d/lazysite/forms/spam-keywords.json";
+unlike( -f $spam ? do { open my $fh, "<", $spam or die $!; local $/; <$fh> } : "", qr/probe/, "SM1527: the site spam keyword list is unchanged by the refused calls" );
 my $made = mcp( 'mcs', 'create_theme', { layout => 'base', name => 'made', activate => JSON::PP::true } );
 ok( refused_iw($made), 'mcs: create_theme with activate refused' );
 ok( !-d "$d/lazysite/layouts/base/themes/made", '...before anything was written' );
