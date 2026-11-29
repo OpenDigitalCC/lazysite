@@ -69,6 +69,15 @@ Archive
   fingerprint (the one descriptor that reads another path), and `whoami` reads the list once
   (t/unit/lib/327). `extensions=0` still reads the list for `site_capabilities`, which needs the
   descriptors' `provides`; that read is now the cache.
+- SM1519 (PENDING) **performance: a cookie-less static request on a site with access rules is decided
+  and served by the pool**. The SM223 rules sent every existing static file on a site with an ACL store
+  to the auth wrapper, a CGI that starts perl and the processor for each request (460 ms for a 184-byte
+  file on edge at 0.17.7, where a page took 145 ms). In the `lazysite-fcgi` Hestia templates and
+  `installers/apache/vhost-fcgi.conf.example`, a request with no `lazysite_auth` cookie now goes to the
+  pool; one with the cookie keeps the wrapper. The pooled processor decides as the wrapper's anonymous
+  path does (t/integration/824 holds the two answers equal, whole). Built R1 and R3; R2's bench row is
+  not added (it needs the counters baseline re-taken). The template revision moves, so a rollout asks
+  for a vhost rebuild.
 
 ## 0.17.7 - EDGE: a pooled site's rebuild renders every vhost file, its log lines name the page, a form delete takes its files with it, and a quick backup is no longer refused (2026-11-28)
 

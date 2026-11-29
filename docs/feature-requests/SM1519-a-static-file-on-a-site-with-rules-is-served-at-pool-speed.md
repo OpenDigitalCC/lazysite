@@ -4,10 +4,11 @@ title: "SM1519: a static file on a site with access rules is served at pool spee
 subtitle: "On a site with an ACL store, every static request goes through the auth CGI, started per request. On edge at 0.17.7 a 184-byte file takes 460 ms and a rendered page 145 ms."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent's re-measure on edge.explore at 0.17.7 (Q2, Q3)"
 area: performance
+status-note: "SHIPPED (PENDING), n895: R1 and R3 built in the lazysite-fcgi Hestia templates and vhost-fcgi.conf.example (a cookie-less static goes to the pool, a cookie keeps the wrapper); t/integration/824 holds the pool's answer equal to the wrapper's anonymous one. R2's bench row not added: it needs the counters baseline re-taken."
 ---
 
 # What was seen

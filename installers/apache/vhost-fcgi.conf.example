@@ -131,6 +131,37 @@
     # SM850: and beside the docroot, where a site whose engine tree was moved out
     # (migrate-engine-tree, SM293) keeps its ACL store - tested there too, or the
     # guard never fires on a migrated site and every static is served off disk.
+    # SM1519: a request with NO session cookie is decided by the pool, not the
+    # wrapper. The pooled processor runs the same static handler and the same ACL
+    # check as the wrapper's anonymous path does (it is anonymous by design, and
+    # so is a request without the lazysite_auth cookie), and answers with the same
+    # status and headers; t/integration/824 holds the two answers equal. The
+    # wrapper is a CGI that starts perl and the processor for each request, which
+    # is what made a 184-byte file cost 460 ms on a site with rules. A request
+    # that carries the cookie keeps the wrapper below, as pages do. These are the
+    # same three conditions as the three wrapper rules, each with the cookie test
+    # and /cgi-bin, /dav, /lazysite and /lazysite-pool kept out; they must stay
+    # in front of them, since every rule ends in [L].
+    RewriteCond %{DOCUMENT_ROOT}/lazysite/auth/acls.json -f [OR]
+    RewriteCond %{DOCUMENT_ROOT}-lazysite/auth/acls.json -f
+    RewriteCond %{HTTP_COOKIE} !lazysite_auth=
+    RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav|lazysite|lazysite-pool)(?:/|$)
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} -f
+    RewriteRule ^/(.*)$ /lazysite-pool [PT,L]
+    RewriteCond %{DOCUMENT_ROOT}/lazysite/auth/acls.json -f [OR]
+    RewriteCond %{DOCUMENT_ROOT}-lazysite/auth/acls.json -f
+    RewriteCond %{HTTP_COOKIE} !lazysite_auth=
+    RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav|lazysite|lazysite-pool)(?:/|$)
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}.md !-f
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}.html -f [OR]
+    RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}.shtml -f
+    RewriteRule ^/([^.]+)$ /lazysite-pool [PT,L]
+    RewriteCond %{DOCUMENT_ROOT}/lazysite/auth/acls.json -f [OR]
+    RewriteCond %{DOCUMENT_ROOT}-lazysite/auth/acls.json -f
+    RewriteCond %{HTTP_COOKIE} !lazysite_auth=
+    RewriteCond %{DOCUMENT_ROOT}/index.md !-f
+    RewriteCond %{DOCUMENT_ROOT}/index.html -f
+    RewriteRule ^/$ /lazysite-pool [PT,L]
     RewriteCond %{DOCUMENT_ROOT}/lazysite/auth/acls.json -f [OR]
     RewriteCond %{DOCUMENT_ROOT}-lazysite/auth/acls.json -f
     RewriteCond %{REQUEST_URI} !^/cgi-bin/

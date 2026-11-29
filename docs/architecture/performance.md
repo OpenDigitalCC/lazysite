@@ -373,5 +373,8 @@ on a site that has an ACL store, so such a site pays the relayed figure for
 its assets rather than the in-process one. That is the same cost those
 requests already pay under CGI, not a regression - but it is the reason to
 resolve identity in-process rather than across an `exec`, which is SM297.
+SM1519 narrows it on the pooled Apache and Hestia templates: a request with
+no session cookie goes to the pool, which decides the static as the wrapper's
+anonymous path does; only a request carrying the cookie still pays the wrapper.
 
 `tmp/sm294-bench.pl` reproduces the table.

@@ -125,6 +125,12 @@ Whatever the server, a correct front end does exactly this:
    The shipped templates are pinned to both by `t/lint/31` and driven
    through real Apache and nginx by `t/integration/96`.
 
+   On a pooled front end (the Apache and Hestia `fcgi` templates), a
+   request with no `lazysite_auth` cookie is handed to the pool instead
+   (SM1519): the pooled processor takes the same decision a request with no
+   session gets from the wrapper, and `t/integration/824` holds the two answers
+   equal. A request that carries the cookie still goes to the wrapper.
+
 Two additions apply only when the instance serves **more than one domain**, and
 both come from the same generator - see *Multi-domain statics* below.
 

@@ -7871,3 +7871,22 @@ residual risk
 
 verdict
 : accepted, awaiting the release manager's confirmation. An ADR 0007 trigger may fire and the release manager decides it: a decision's input is now trusted for longer (the age limit on a cached fact about the installed code is removed), although no decision reads the cached descriptors for access and nothing is added to what a visitor can read, grant, reach or change.
+
+### 2026-11-29 - SM1519 (PENDING): a cookie-less static request on a site with access rules is decided by the pool
+
+Assessment drafted by the developer agent (n895), awaiting the release manager's confirmation. This may be an ADR 0007 trigger: it moves where an access decision is made for anonymous static requests, from the auth wrapper's per-request process to the persistent pool worker. The verdict is the release manager's.
+
+what changed
+: In `installers/hestia/lazysite-fcgi.tpl`, `lazysite-fcgi.stpl` and `installers/apache/vhost-fcgi.conf.example`, three rewrite rules now sit in front of the three SM223 wrapper rules. They carry the same conditions (the ACL store beside or inside the docroot, the file or clean-URL or static-home test) plus no `lazysite_auth` cookie, and keep `/cgi-bin`, `/dav`, `/lazysite` and `/lazysite-pool` out. A match goes to `/lazysite-pool` instead of `/cgi-bin/lazysite-auth.pl`. A request with the cookie, and every request the SM797 source-type rule claims, keeps the wrapper. The two Hestia templates' revision line moves to 2026-11-28b so the updater asks for a rebuild. No engine code changed.
+
+threat delta
+: The decision on an anonymous static request is taken by the pooled processor, not by the processor exec'd behind the wrapper. Both run the same `_serve_content_static` and `_acl_refused`, and a request without the session cookie carries no identity in either: the wrapper sets none for it, and the pool is anonymous by design and never believes `LAZYSITE_AUTH_TRUSTED` from its parameters (t/integration/291). A client-sent `X-Remote-User` is unset by the template on the new route as on the old, and the worker would ignore it besides. The pool process is long-lived, so the ACL store is read through the worker's own cache, which re-reads on a change (t/integration/110). If the pool is down, a static on such a site now fails (503) where the wrapper would have answered; it fails closed, as pages already do.
+
+controls
+: t/integration/824, part 1, runs the same requests through the real wrapper with no cookie and through a real pool worker with no `X-Remote-*` headers and compares the whole answer (status, Location, Content-Type, Cache-Control, ETag, Last-Modified, Content-Length, Content-Range, body) for a protected file, a protected clean URL, a public file, a public clean URL, a static home, a conditional GET, a range, a forged identity header and a forged sentinel. Part 2 drives both pooled templates through a real Apache in front of a real worker, with a marker in the wrapper that shows the route: the pool decides a cookie-less request, the wrapper keeps one with the cookie, a forged `X-Remote-User` opens nothing, `/lazysite/` and `/cgi-bin/` stay on their old route. It fails against the old templates. t/integration/96 and t/lint/31, 131 and 135 pin the templates.
+
+residual risk
+: A site on a rendered vhost keeps the old rules until its vhost is rebuilt (the revision line makes the updater say so). The protected-file decision now rests on the pooled processor's copy of the ACL store matching the store on disk; the worker re-reads it on a change. The sign-in carve-out (a request with the cookie) is unchanged.
+
+verdict
+: awaiting the release manager's confirmation. Drafted as: possible ADR 0007 trigger (the place an anonymous static access decision is made moves), no new door, grant or privilege, behaviour equal on every request tested.

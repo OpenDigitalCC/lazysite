@@ -114,7 +114,10 @@ CONF
             diag("error log: $log");
             next;
         }
-        my $get = sub { return scalar qx{curl -s --max-time 10 http://127.0.0.1:$PORT/private/brief.pdf 2>&1} };
+        # SM1519: with a session cookie, so the pooled templates keep the request on
+        # the wrapper this fixture stands in for (a cookie-less one goes to the pool,
+        # which t/integration/824 drives).
+        my $get = sub { return scalar qx{curl -s --max-time 10 -H 'Cookie: lazysite_auth=x' http://127.0.0.1:$PORT/private/brief.pdf 2>&1} };
         my $out = '';
         for ( 1 .. 50 ) { $out = $get->(); last if $out =~ /\S/; sleep 0.1 }
 
