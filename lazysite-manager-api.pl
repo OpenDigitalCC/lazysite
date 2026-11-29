@@ -666,7 +666,18 @@ sub _confine_scope {
     local $Lazysite::Manager::Common::REQUEST_CONFINED = 1;
     # SM1308 (ruling 47): `list` naming no folder is answered its scope roots at
     # dispatch, so the '/' an absent path defaults to is not a path it named.
-    my $named = ( $action eq 'list' && !_list_names_a_folder() ) ? undef : $path;
+    #
+    # SM1528 (R2): `git-status` names no path at all - it reports whether history
+    # is on for the site - so the '/' it defaults to is not one it named either. It
+    # was asked at '/' and refused ("denied: outside dav_scope") for every confined
+    # account, on every manager page load, with a row in the audit trail the
+    # account never caused. Nothing is asked of its path; the answer is the same
+    # site-level fact the per-file History control needs, and an unconfined
+    # account never reaches this sub, so its behaviour is untouched.
+    my $named
+        = ( $action eq 'list' && !_list_names_a_folder() ) ? undef
+        : $action eq 'git-status'                          ? undef
+        :                                                    $path;
     for my $given ( grep { defined && length } ( $named, $params{to}, $params{from}, @ACL_PATHS ) ) {
         # SM1354: a page's copy is in its page's scope, and asked as the page
         # (a copy of the loop's alias - the request's own parameters stay as sent).
@@ -681,7 +692,8 @@ sub _confine_scope {
             { ok => 0, kind => 'forbidden',
                 error => defined $foreign
                 ? Lazysite::Manager::Common::foreign_root_sentence( $p, $foreign )
-                : "Path '$p' is outside your assigned scope ($names)." },
+                : "Path '$p' is outside your assigned scope ($names). "
+                    . Lazysite::Manager::Common::scope_refusal_advice() },
             $origin, 'denied: outside dav_scope', $p );
     }
 }

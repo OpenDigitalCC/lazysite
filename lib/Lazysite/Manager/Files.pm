@@ -203,13 +203,59 @@ sub action_list_scope_roots {
     return { ok => 1, path => '/', scope_roots => JSON::PP::true, entries => \@entries };
 }
 
+# SM1528 (R3): THE REFUSAL OF A FOLDER THE LISTING CANNOT SHOW NAMES THE PATH AS
+# GIVEN AND THE CAUSE THAT APPLIES. It said "does not exist, or it resolves
+# outside the site tree" for every case, and named a path after the strip had
+# rewritten it. Four causes, asked in this order: the account's own scope (the
+# names are the account's, so it discloses nothing), then absence (and how to
+# make the folder), then a path that resolves outside the site (a symlink or a
+# mount), then a file where a folder was asked. The kind (invalid-path) is
+# unchanged; only the words differ.
+sub _not_listable {
+    my ( $given, $real, $lroot, $scopes ) = @_;
+    my ( $why, $remedy );
+    # A scope holding a NUL is the "no request" stand-in (NO_REQUEST_CONTEXT),
+    # not a folder an account was given: it names nothing to tell anyone.
+    my @own = grep { defined && length && !/\0/ } ( ref $scopes eq 'ARRAY' ? @$scopes : () );
+    if ( @own && Lazysite::Manager::Common::outside_all_scopes( \@own, $given ) ) {
+        my $names = join ', ', map { ( my $s = $_ ) =~ s{^/+|/+$}{}g; "$s/" } @own;
+        $why = "is outside the folders this account may use ($names)";
+        $remedy = 'list a folder inside your scope. ' . Lazysite::Manager::Common::scope_refusal_advice();
+    }
+    elsif ( !defined $real || !-e $real ) {
+        $why = 'does not exist';
+        $remedy = "create it first (the Files page's New folder, or action=mkdir with path=$given), then list it";
+    }
+    elsif ( $real ne $lroot && index( $real, "$lroot/" ) != 0 ) {
+        $why    = 'resolves outside the site (through a symlink or a mount)';
+        $remedy = 'list a folder whose real location is inside the site';
+    }
+    else {
+        $why    = 'is a file, not a folder';
+        $remedy = 'read it with the read action, or list the folder that holds it';
+    }
+    return {
+        ok   => 0,
+        kind => 'invalid-path',
+        error => "'$given' is not a listable folder: it $why. " . ucfirst($remedy) . ( $remedy =~ /\.\z/ ? '' : '.' ),
+        audit_detail => refusal_detail( 'invalid-path', "'$given' is not a listable folder: it $why", $remedy ),
+    };
+}
+
 sub action_list {
     my ( $dir_path, %opt ) = @_;
     # SM1372 (ruling 137): the caller's scopes, for leaving out the other
     # domains' content roots below; the request's own unless a door names them.
     my $list_scopes = exists $opt{scopes} ? $opt{scopes} : \@Lazysite::Manager::Common::REQUEST_SCOPES;
     $dir_path //= '/';
-    $dir_path =~ s{[^a-zA-Z0-9/_.-]}{}g;
+    # SM1528: THE PATH IS TAKEN AS SENT OR REFUSED - NEVER REWRITTEN. This line
+    # stripped every character outside [a-zA-Z0-9/_.-], so a folder made as
+    # "Alone Together" (mkdir keeps the space) was listed as "AloneTogether",
+    # refused as not a listable folder, and the refusal named a path the user
+    # never typed. The character rule is validate_path's, one rule for every
+    # files action (Common::path_char_fault); $given is what the refusal names.
+    if ( my $bad = Lazysite::Manager::Common::path_char_fault($dir_path) ) { return $bad }
+    my $given = $dir_path;
     # SM019c: collapse a trailing slash so child paths are assembled
     # as "/dir/name" not "/dir//name". The next line keeps "/" itself
     # intact because s{/+$}{}  on "/" yields "", which we re-inflate.
@@ -254,19 +300,12 @@ sub action_list {
 
     my $fs_path = "$lroot$dir_path";
     my $real    = realpath($fs_path);
-    return {
-        ok    => 0,
-        kind  => 'invalid-path',
-        error => "'$dir_path' is not a folder this site can list: it does not exist, "
-            . 'or it resolves outside the site tree.',
-        audit_detail => refusal_detail(
-            'invalid-path', "'$dir_path' is not a listable folder",
-            'list an existing folder inside the site'
-        ),
-        }
-        unless $real
+    unless ( $real
         && ( $real eq $lroot || index( $real, "$lroot/" ) == 0 )    # SEC-2026-07 (H3)
-        && -d $real;
+        && -d $real )
+    {
+        return _not_listable( $given, $real, $lroot, $list_scopes );
+    }
 
     # SM268 04-F5: this was the one file handler with no blocklist, and the
     # character strip above PRESERVES `..`. Two consequences, both disclosure.

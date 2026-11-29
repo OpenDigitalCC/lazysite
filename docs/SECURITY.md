@@ -7913,3 +7913,22 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-11-29 - SM1528 (PENDING): the files API takes a path as sent or refuses it, and a confined account is answered git-status
+
+Assessment drafted by the developer agent (n904), awaiting the release manager's confirmation. Two parts touch what a confined account can reach, so both are assessed; neither adds a door or a capability.
+
+what changed
+: (1) `action_list` (`lib/Lazysite/Manager/Files.pm`) no longer strips every character outside `[a-zA-Z0-9/_.-]` from the path it is given. It takes the path as sent, and the one character rule is now `Common::path_char_fault`, asked by `validate_path` (every other files action) and by `list`: NUL and the other control characters and DEL are refused, naming the character; everything else is a name. (2) `_confine_scope` (`lazysite-manager-api.pl`) no longer asks the scope check about `git-status`, which names no path: the `/` it defaults to was refused for every account whose scope does not cover `/`. (3) The words of the list refusal and of the scope refusal change; the kinds and codes do not.
+
+threat delta
+: (1) `list` could be asked only for folders spelled in the old set, and now for any spelling `validate_path` already accepted for mkdir, read, save, move, copy and delete. What bounds a listing is unchanged and ran after the strip: `realpath` against the tree's root (SEC-2026-07 H3), `is_blocked_path` and `is_blocked_config` on the canonical path (SM268 04-F5), the scope checks at the doors, and the `..` spelling still resolving before it is judged. A character the strip removed cannot reach anything the others could not: the path is a literal name, never a pattern or a command. The control-character refusal is new on every files action: a name with a newline or NUL, which no manager creates, is refused where it was passed to the file system. (2) A confined account (a token or a cookie manager with a `dav_scope`) now receives the answer `git-status` gives every manage_content holder: whether content history is on, its health verdict and its commit count. That is a fact about the site, not a path, and the History control that files.md and edit.md offer needs it; it names no file, folder or author. The scope check still refuses every action that names a path outside the scope.
+
+controls
+: t/unit/manager/985 makes, lists, reads, saves into, renames, copies in and deletes folders named with a space, a parenthesis, an apostrophe, a comma, an ampersand and an accented letter, refuses a newline, NUL and tab by name on list, validate_path, mkdir, read and delete, and holds the four refusal causes. t/integration/826 runs a confined cookie account through the real manager API: git-status answered, the scope still refusing `/sites/other` in the new words, and a space folder made and opened. Both fail against the old code (the proof is in the hand-back). t/lint/16 (scope enforcement) and t/unit/manager/63 (listing confinement) still pass.
+
+residual risk
+: The commit count of the whole site is readable by a confined account that holds manage_content; if that is too much for a scope meant to be one folder, the answer can be cut to `enabled` for a confined caller without touching the control. A MCP or WebDAV scope refusal keeps its own wording (the manager API's files actions carry the new one).
+
+verdict
+: awaiting the release manager's confirmation. An ADR 0007 trigger may fire and the release manager decides it: a confined account is now told a site-level fact it was refused (part 2), though it names no path and grants no reach.

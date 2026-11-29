@@ -416,6 +416,30 @@ our @DANGEROUS_EXT
     = qw(pl pm cgi fcgi shtml shtm phtml php php3 php4 php5 phps phar htaccess htpasswd);
 our $DANGEROUS_RE = do { my $alt = join '|', @DANGEROUS_EXT; qr/\.(?:$alt)\z/i };
 
+# SM1528: THE ONE RULE FOR WHICH CHARACTERS A MANAGER PATH MAY HOLD, asked by
+# validate_path (every file action) and by `list`, which builds its own path.
+# `list` used to strip every character outside [a-zA-Z0-9/_.-] before it looked,
+# so a folder made as "Alone Together" was listed as "AloneTogether" and refused:
+# mkdir took the space and list rewrote it. A name is now taken as sent or
+# refused, and the refusal names the character. Only the characters no file name
+# can sensibly hold are refused (NUL and the other control characters, DEL); a
+# space, a parenthesis, an apostrophe or an accented letter is a name.
+# Returns undef when the path is fine, else the refusal hash.
+sub path_char_fault {
+    my ($path) = @_;
+    return unless defined $path && $path =~ /([\x00-\x1f\x7f])/;
+    my $c = ord $1;
+    my $name = $c == 0 ? 'NUL' : $c == 10 ? 'newline' : $c == 13 ? 'carriage return' : $c == 9 ? 'tab'
+        : $c == 127 ? 'DEL' : 'control character';
+    my $code = sprintf 'U+%04X', $c;
+    ( my $shown = $path ) =~ s/([\x00-\x1f\x7f])/sprintf '\\x%02X', ord $1/ge;
+    return { ok => 0, kind => 'invalid-path',
+        error => "'$shown' is not a valid path: it contains the $name character ($code). "
+            . 'Names may hold letters, digits, spaces and punctuation, but not control characters.',
+        audit_detail => refusal_detail( 'invalid-path', "'$shown' contains the $name character ($code)",
+            'send a name without control characters' ) };
+}
+
 # Resolve a relative path under DOCROOT, rejecting traversal (realpath must stay
 # within DOCROOT). Returns { ok, full, rel } or { ok=>0, error }.
 sub validate_path {
@@ -423,6 +447,9 @@ sub validate_path {
     return { ok => 0, kind => 'invalid-path', error => 'No path was given. Every file action needs a docroot-relative path such as pages/about.md.',
         audit_detail => 'invalid-path: no path given - send a docroot-relative path' }
         unless $rel_path;
+
+    # SM1528: the shared character rule, before the path is read any further.
+    if ( my $bad = path_char_fault($rel_path) ) { return $bad }
 
     $rel_path =~ s{^/+}{};
 
@@ -683,6 +710,16 @@ sub foreign_root_of {
     require Lazysite::Auth::DomainAccess;
     my $dom = Lazysite::Auth::DomainAccess::read_domains( _lz() . '/lazysite.conf' );
     return Lazysite::Auth::DomainAccess::foreign_root_of( $dom, $scopes, $path );
+}
+
+# SM1528 (R3): what a scope refusal on a files action adds to its first sentence.
+# The scope is the account's (set by the site owner on its group), and a whole
+# new site is not the account's to make: Domains -> Add domain is an operator
+# action, so the account is told to ask the owner rather than left to look for it.
+sub scope_refusal_advice {
+    return 'That scope is set on your account by the site owner: ask them to widen it'
+        . ' for another folder, or, if you want a whole new site, to add one'
+        . ' (Domains -> Add domain is an operator action).';
 }
 
 # The sentence a refusal of a path in another domain's content says.

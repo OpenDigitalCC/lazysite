@@ -62,6 +62,14 @@ Archive
   writers (the form submission, the store lock, registrations, the auth stores) narrow the umask around themselves with
   `Util::store_umask` and put it back, so a page or upload keeps the web server's default, and a new form registration is 0660
   (t/unit/forms/79). The wrapper still creates store files as www-data; the check names them until `--fix` runs. UPGRADE: the next deploy or rollout moves an existing site and restarts its pool.
+- SM1528 (PENDING) **a folder with a space can be made and opened, a confined account's page load is no longer refused, and a refusal says why** (R1-R3).
+  R1: `list` no longer strips the characters outside `[a-zA-Z0-9/_.-]` from its path; one rule
+  (`Common::path_char_fault`, asked by `validate_path` and `list`) takes a name as sent and refuses only control
+  characters, naming the character (t/unit/manager/985). R2: `git-status` names no path, so a confined account's
+  manager pages are answered it instead of "denied: outside dav_scope" on every load (t/integration/826).
+  R3: the "not a listable folder" refusal names the path as given and the cause (does not exist and how to make it,
+  outside the account's scope, resolves outside the site, is a file); a scope refusal on a files action names the
+  account's scope and says to ask the site owner, and that a whole new site is an operator action. Codes unchanged.
 
 ## 0.17.8 - EDGE: store files the pool writes are private to the site, statics on a site with rules are served at pool speed, and whoami no longer spikes after a quiet minute (2026-11-29)
 
