@@ -4,11 +4,11 @@ title: "SM1518: a store file the pool writes is the site's to read, and no one e
 subtitle: "On edge at 0.17.7 the pool left the heal stamp in www-data's group, where the site user cannot read it, and a form submission file world-readable."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-28
 raised-by: "the 0.17.7 rollout's check on edge.explore, and the sites agent walking the 0.17.7 test plan (G4)"
 area: permissions
-status-note: "CANDIDATE: R1 built on n894 (heal stamp takes the directory's group); R2 and R3 wait on the host facts (tmp/hestia-sm1518-diag.sh)."
+status-note: "SHIPPED (0.17.8): CANDIDATE: R1 built on n894 (heal stamp takes the directory's group); R2 and R3 wait on the host facts (tmp/hestia-sm1518-diag.sh)."
 ---
 
 # What was seen

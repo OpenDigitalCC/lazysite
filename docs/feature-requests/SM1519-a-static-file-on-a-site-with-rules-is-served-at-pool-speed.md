@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the sites agent's re-measure on edge.explore at 0.17.7 (Q2, Q3)"
 area: performance
-status-note: "SHIPPED (PENDING), n895: R1 and R3 built in the lazysite-fcgi Hestia templates and vhost-fcgi.conf.example (a cookie-less static goes to the pool, a cookie keeps the wrapper); t/integration/824 holds the pool's answer equal to the wrapper's anonymous one. R2's bench row not added: it needs the counters baseline re-taken."
+status-note: "SHIPPED (0.17.8), n895: R1 and R3 built in the lazysite-fcgi Hestia templates and vhost-fcgi.conf.example (a cookie-less static goes to the pool, a cookie keeps the wrapper); t/integration/824 holds the pool's answer equal to the wrapper's anonymous one. R2's bench row not added: it needs the counters baseline re-taken."
 ---
 
 # What was seen

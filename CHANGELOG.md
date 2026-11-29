@@ -53,7 +53,9 @@ Archive
 
 ## Unreleased
 
-- SM1518 (PENDING) **a store file the pool writes is the site's to read, and no one else's** (R1-R3).
+## 0.17.8 - EDGE: store files the pool writes are private to the site, statics on a site with rules are served at pool speed, and whoami no longer spikes after a quiet minute (2026-11-29)
+
+- SM1518 (89db7d76) **a store file the pool writes is the site's to read, and no one else's** (R1-R3).
   R1: the heal stamp takes its directory's group like every store write (t/unit/auth/77); it does NOT fix the Hestia
   case, where the directory's group is already www-data. R2: the pool creates files under umask 007 (the launcher sets
   it before it execs the engine, and both `lazysite@.service` units carry `UMask=0007`; t/integration/823). R3:
@@ -61,7 +63,7 @@ Archive
   directory others can enter, submissions included, and `--fix` makes them 0660 and 2770 (t/tools/796); the Hestia
   deploy, lazysite-fcgi.sh and lazysite-app.sh take every directory below the two stores back to 2770 after their
   blanket 2775 (t/tools/799), and a submissions directory the file handler makes is 0770.
-- SM1520 (PENDING) **the extension list is kept while its scripts are unchanged, not rebuilt on a
+- SM1520 (52a55563) **the extension list is kept while its scripts are unchanged, not rebuilt on a
   timer** (option A, R1-R3). The list was rebuilt (a `perl X.pl --describe` for each of 20 extensions,
   one after another, inside whoami's render) whenever its cache file was over 60 seconds old. It is now
   kept while its fingerprint holds, with no age limit; `_enabled` is read from `lazysite.conf` on every
@@ -70,7 +72,7 @@ Archive
   fingerprint (the one descriptor that reads another path), and `whoami` reads the list once
   (t/unit/lib/327). `extensions=0` still reads the list for `site_capabilities`, which needs the
   descriptors' `provides`; that read is now the cache.
-- SM1519 (PENDING) **performance: a cookie-less static request on a site with access rules is decided
+- SM1519 (c30106c1) **performance: a cookie-less static request on a site with access rules is decided
   and served by the pool**. The SM223 rules sent every existing static file on a site with an ACL store
   to the auth wrapper, a CGI that starts perl and the processor for each request (460 ms for a 184-byte
   file on edge at 0.17.7, where a page took 145 ms). In the `lazysite-fcgi` Hestia templates and

@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.7"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.8"
 brand: plain
 ---
 
@@ -2140,6 +2140,15 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.8** (2026-11-29, edge) - **Store files the pool writes are private to
+  the site, statics on a site with rules are served at pool speed, and whoami
+  no longer spikes after a quiet minute.** Files the pool writes into the auth
+  and forms stores are 0660 or narrower, the submissions directory is 2770, and
+  lazysite check names and repairs a store file or directory others can reach
+  (SM1518). On a site with access rules, a static file asked for without a
+  session cookie is decided and served by the pool instead of a per-request CGI
+  (SM1519). The extension list is kept until an extension changes, not rebuilt
+  every 60 seconds, and whoami reads it once (SM1520).
 - **0.17.7** (2026-11-28, edge) - **A pooled site's rebuild renders every vhost
   file, its log lines name the page, a form delete takes its files with it, and
   a quick backup is no longer refused.** A pooled Hestia site's vhost rebuild
