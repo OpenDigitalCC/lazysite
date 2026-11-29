@@ -137,9 +137,14 @@ my $seed         = 1;     # seed scaffolding into a lazysite docroot (off for br
 my $ERR_FILE     = "/tmp/lazysite-server-$$.err";
 my $LOG_FILE     = '';
 my $BROWSE_CACHE = '';    # SM091: off-docroot cache base, set in --auto-index mode
-my @EXTENSION_DIRS;       # SM1222: --extensions DIR, repeatable, in the order given
+my @EXTENSION_DIRS;    # SM1222: --extensions DIR, repeatable, in the order given
+my $USE_POOL = 0;      # SM1529: --pool, local development only
+my %POOL;              # SM1529: the pool this server started: pid, dir, sock, out, parent
 
 END {
+    # SM1529 R4: the PARENT stops the pool it started. A connection's child leaves
+    # with POSIX::_exit and never reaches here; the pid test is the second guard.
+    stop_pool()      if $POOL{pid} && $POOL{parent} == $$;
     unlink $ERR_FILE if -f $ERR_FILE;
     if ( $BROWSE_CACHE && -d $BROWSE_CACHE ) {
         require File::Path;
@@ -158,9 +163,10 @@ while (@ARGV) {
     elsif ( $arg eq '--docroot' )    { $DOCROOT    = abs_path( shift @ARGV ); }
     elsif ( $arg eq '--processor' )  { $PROCESSOR  = abs_path( shift @ARGV ); }
     elsif ( $arg eq '--extensions' ) { push @EXTENSION_DIRS, shift(@ARGV) // ''; }
-    elsif ( $arg eq '--cache' )      { $nocache    = 0; }
-    elsif ( $arg eq '--auto-index' ) { $auto_index = 1; }
-    elsif ( $arg eq '--no-seed' )    { $seed       = 0; }
+    elsif ( $arg eq '--cache' )      { $nocache                 = 0; }
+    elsif ( $arg eq '--auto-index' ) { $auto_index              = 1; }
+    elsif ( $arg eq '--no-seed' )    { $seed                    = 0; }
+    elsif ( $arg eq '--pool' )       { $USE_POOL                = 1; }
     elsif ( $arg eq '--debug' )      { $ENV{LAZYSITE_LOG_LEVEL} = 'DEBUG'; }
     elsif ( $arg eq '--log' )        { $LOG_FILE                = shift @ARGV; }
     elsif ( $arg eq '--help' )       { $show_help               = 1; }
@@ -191,6 +197,12 @@ Options:
   --auto-index        Generate a directory index + breadcrumb nav for any tree
                       that has no index.md (writes nothing to the docroot)
   --no-seed           Never seed lazysite scaffolding into the docroot
+  --pool              Run the site on a FastCGI pool the server starts itself,
+                      instead of a new perl per request. LOCAL DEVELOPMENT ONLY
+                      (a lab timing the pool), not a way to serve a site on a
+                      host. Needs the perl FCGI module. A pool that is down is a
+                      503 that says so; the server never falls back to a new
+                      perl. The pool stops with the server.
   --debug             Enable DEBUG level logging
   --log       FILE    Write log lines to file in addition to terminal
   --help              Show this help
@@ -442,7 +454,8 @@ print "  seeding:   " .  ( $do_seed ? "on" : "off (docroot left untouched)" ) . 
 print "  manager:   " .  ( $manager_enabled ? "enabled" : "disabled" ) . "\n";
 print "  log level: " .  ( $ENV{LAZYSITE_LOG_LEVEL}  // 'INFO' ) . "\n";
 print "  log format: " . ( $ENV{LAZYSITE_LOG_FORMAT} // 'text' ) . "\n";
-print "  log file:  " .  ( $LOG_FILE || 'terminal only' ) . "\n" if $LOG_FILE;
+start_pool()                                                    if $USE_POOL;
+print "  log file:  " . ( $LOG_FILE || 'terminal only' ) . "\n" if $LOG_FILE;
 print "\nPress Ctrl+C to stop.\n\n";
 
 my $server = IO::Socket::INET->new(
@@ -507,6 +520,151 @@ while ( my $client = $server->accept() ) {
     }
     $kids{$pid} = 1;
     close $client;
+}
+
+# --- SM1529: the pool (--pool, local development only) ---
+
+# The pool is lazysite-pool.pl, run as the user running this server (it skips its
+# privilege drop then), with FRONT_DOOR=1 so its worker routes every request. The
+# launcher serves the engine tree beside it unless its root carries SHARED-ENGINE,
+# and a source tree has no installed layout, so - as tools/bench-surfaces.pl does -
+# it runs from a throwaway engine root: a copy of the launcher, the library and the
+# processor linked, the mark. The root, the socket and the pool's output file sit
+# in one private (0700) run directory under the temp dir: the docroot's own
+# lazysite/run/ is not used, because a --auto-index or --no-seed docroot is never
+# written to and a deep docroot path would overrun a Unix socket's 103 bytes.
+sub start_pool {
+    require File::Temp;
+    require Time::HiRes;
+    require File::Path;
+    require File::Copy;
+    unless ( eval { require FCGI; 1 } ) {
+        print STDERR "lazysite-server: --pool needs the perl FCGI module (Debian: libfcgi-perl)\n";
+        exit 1;
+    }
+    require Lazysite::WarmFork::Wire;
+
+    my $tmp = ( length( $ENV{TMPDIR} // '' ) && length( $ENV{TMPDIR} ) < 60 && -d $ENV{TMPDIR} ) ? $ENV{TMPDIR} : '/tmp';
+    my $dir = File::Temp::tempdir( 'lazysite-pool-XXXXXX', DIR => $tmp, CLEANUP => 0 );
+    chmod 0700, $dir;
+    %POOL = ( dir => $dir, sock => "$dir/pool.sock", out => "$dir/pool.out", parent => $$ );
+
+    my $engine = "$dir/engine";
+    my $root   = abs_path("$SCRIPT_DIR/..");
+    File::Path::make_path("$engine/tools");
+    File::Copy::copy( "$SCRIPT_DIR/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" )
+        or die "lazysite-server: cannot copy the pool launcher: $!\n";
+    chmod 0755, "$engine/tools/lazysite-pool.pl";
+    symlink( "$root/lib", "$engine/lib" );
+    symlink( $PROCESSOR,  "$engine/lazysite-processor.pl" );
+    my $parts = dirname($PROCESSOR) . '/lazysite-processor';
+    symlink( $parts, "$engine/lazysite-processor" ) if -d $parts;
+    open my $mark, '>', "$engine/SHARED-ENGINE" or die "lazysite-server: $engine/SHARED-ENGINE: $!\n";
+    close $mark;
+
+    my %penv = (
+        PATH       => $ENV{PATH} // '/usr/bin:/bin',
+        DOCROOT    => $DOCROOT,
+        USER       => scalar( getpwuid($<) ),
+        WORKERS    => 2,
+        FRONT_DOOR => 1,
+        CGIBIN     => $root,
+        SOCKET     => $POOL{sock},
+        ( map { defined $ENV{$_} ? ( $_ => $ENV{$_} ) : () }
+                qw(HOME TMPDIR LANG PERL5LIB LAZYSITE_LOG_LEVEL LAZYSITE_LOG_FORMAT LAZYSITE_DEV_SERVER LAZYSITE_EXTENSION_DIRS) ),
+    );
+
+    STDOUT->flush;
+    STDERR->flush;
+    my $pid = fork();
+    die "lazysite-server: cannot fork the pool: $!\n" unless defined $pid;
+    if ( !$pid ) {
+        # Its own process group (the whole pool is stopped by group), and no
+        # inherited descriptor beyond stdio: a caller's lock must not outlive us.
+        setpgrp( 0, 0 );
+        local %ENV = %penv;
+        open STDIN,  '<',  '/dev/null' or POSIX::_exit(127);
+        open STDOUT, '>',  $POOL{out}  or POSIX::_exit(127);
+        open STDERR, '>&', \*STDOUT    or POSIX::_exit(127);
+        POSIX::close($_) for 3 .. 255;
+        { no warnings 'exec';
+            exec( $^X, "$engine/tools/lazysite-pool.pl", '--instance', 'devserver', '--socket', $POOL{sock}, '--run-dir', $dir ); }
+        POSIX::_exit(127);
+    }
+    $POOL{pid} = $pid;
+    setpgrp( $pid, $pid );   # as the child does, so the group exists whichever runs first
+
+    # Bounded wait for the pool to answer (the workers need a moment to load the engine).
+    my $why = 'it did not answer within 30 seconds';
+    for ( 1 .. 150 ) {
+        if ( waitpid( $pid, POSIX::WNOHANG() ) == $pid ) {
+            $POOL{reaped} = 1;
+            $why = 'it exited (status ' . ( $? >> 8 ) . ')';
+            last;
+        }
+        if ( -S $POOL{sock} ) {
+            my $r = Lazysite::WarmFork::Wire::request(
+                $POOL{sock},
+                { REQUEST_METHOD => 'HEAD',
+                    REDIRECT_URL     => '/',
+                    REQUEST_URI      => '/',
+                    QUERY_STRING     => '',
+                    DOCUMENT_ROOT    => $DOCROOT,
+                    HTTP_HOST        => 'localhost',
+                    REMOTE_ADDR      => '127.0.0.1',
+                    HTTP_USER_AGENT  => 'lazysite-agent/dev-server-pool',
+                    LAZYSITE_NOCACHE => $nocache,
+                    ( $BROWSE_CACHE ? ( LAZYSITE_CACHE_DIR => "$BROWSE_CACHE/cache" ) : () ),
+                },
+                '',
+                timeout => 5
+            );
+            if ( $r->{connected} && $r->{complete} ) {
+                print "  pool:      pid $pid, socket $POOL{sock}, output $POOL{out}\n";
+                print "  pool:      the site runs on the pool; no perl per request (local development only)\n";
+                return;
+            }
+        }
+        Time::HiRes::sleep(0.2);
+    }
+    print STDERR "lazysite-server: --pool: the pool did not come up ($why). Its output: $POOL{out}\n";
+    if ( open my $o, '<', $POOL{out} ) {
+        my @l = <$o>;
+        close $o;
+        splice @l, 0, @l - 10 if @l > 10;
+        print STDERR "  | $_" for @l;
+    }
+    # The run directory holds the evidence; the process is stopped, the files stay.
+    stop_pool( keep => 1 );
+    exit 1;
+}
+
+# R4: TERM the pool's process group, wait a bounded ~10 s (WNOHANG), then KILL the
+# group, reap, and remove the socket and the run directory.
+sub stop_pool {
+    my (%o) = @_;
+    require Time::HiRes;
+    local $?;    # END calls this; a wait here must not change the exit status
+    my $pid = $POOL{pid} or return;
+    kill 'TERM', -$pid;
+    for ( 1 .. 100 ) {
+        $POOL{reaped} = 1 if !$POOL{reaped} && waitpid( $pid, POSIX::WNOHANG() ) == $pid;
+        last if $POOL{reaped} && !kill( 0, -$pid ); # the master reaped and no worker left in the group
+        Time::HiRes::sleep(0.1);
+    }
+    kill 'KILL', -$pid;
+    if ( !$POOL{reaped} ) {
+        kill 'KILL', $pid;
+        waitpid( $pid, 0 );
+        $POOL{reaped} = 1;
+    }
+    unlink $POOL{sock} if defined $POOL{sock} && -S $POOL{sock};
+    if ( !$o{keep} && defined $POOL{dir} && -d $POOL{dir} ) {
+        require File::Path;
+        File::Path::remove_tree( $POOL{dir} );
+    }
+    delete $POOL{pid};
+    return;
 }
 
 # --- Request handler ---
@@ -860,7 +1018,28 @@ sub handle_request {
     }
 
     my $output;
-    if ( length $post_body ) {
+    if ($USE_POOL) {
+        # SM1529 R2/R3: the pool answers, with the CGI environment built above; no
+        # perl is run here, and a pool that does not answer is never covered by one.
+        my %params = %env;
+        $params{LAZYSITE_DEV_SERVER} = $ENV{LAZYSITE_DEV_SERVER} if $ENV{LAZYSITE_DEV_SERVER};
+        $params{LAZYSITE_EXTENSION_DIRS} = $ENV{LAZYSITE_EXTENSION_DIRS} if length( $ENV{LAZYSITE_EXTENSION_DIRS} // '' );
+        my $r = Lazysite::WarmFork::Wire::request( $POOL{sock}, \%params, $post_body, timeout => 120 );
+        unless ( $r->{connected} && $r->{complete} ) {
+            my $why  = $r->{why} // ( $r->{timed_out} ? 'timed out' : 'no answer' );
+            my $body = "503 Service Unavailable: the pool is down ($why).\n"
+                . "lazysite-server --pool never runs the site any other way. Pool output: $POOL{out}\n";
+            print $client "HTTP/1.0 503 Service Unavailable\r\n"
+                . "Content-Type: text/plain; charset=utf-8\r\n"
+                . "Content-Length: " . length($body) . "\r\n"
+                . "Connection: close\r\n\r\n"
+                . $body;
+            log_event( 'ERROR', $uri, 'pool down', method => $method, status => '503 Service Unavailable', error => $why );
+            return;
+        }
+        $output = $r->{out};
+    }
+    elsif ( length $post_body ) {
         my $post_file = "/tmp/lazysite-post-$$.dat";
         # L-7: previously this open() was unchecked - silent data loss if
         # /tmp was full. Now 500s back to the client on failure.

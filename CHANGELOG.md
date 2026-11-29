@@ -102,6 +102,15 @@ Archive
   `required`; a checklist's `; `-joined values (and checklist-qty's `=N`) are each checked. The handler also reads the sidecar as bytes: a
   rules file holding one non-ASCII character used to fail the JSON decode and enforce nothing for the whole form. t/unit/forms/150.
 - SM1518 (94f18215) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
+- SM1529 (PENDING) **the dev server can run the site on a pool: `lazysite-server.pl --pool`** (R1-R5; local development and labs only).
+  The server starts `lazysite-pool.pl` as the user running it (`FRONT_DOOR=1`, the served docroot, its own cgi-bin tree, a socket in a
+  private 0700 directory under the temp dir) and waits a bounded time for it to answer. Static files and the bad-URL guard are as before; every
+  other request goes to the pool with `Wire::request` and the CGI environment the server builds, with no perl per request. A pool that is down
+  is a 503 that says so, never a fall-back to running the processor. The pool's process group stops with the server (INT, TERM or a normal
+  end), and its socket and run directory are removed. Without `--pool` nothing changes. The warm-fork parent is still not started for a
+  dev-server site (ruling 273), so Odoo endpoint calls still run their CGI (t/tools/801).
+
+- SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
   follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its
   primary group plus the conf's `GROUP` as its one supplementary group and checks the set (t/integration/825). `lazysite check` names a

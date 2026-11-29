@@ -1918,6 +1918,24 @@ the processor cache to `/tmp`, and suppresses scaffolding seeding (also forced o
 `--no-seed`, and never done in a non-lazysite tree). It cleans up on `Ctrl-C`/kill.
 Crucially, auto-index is **dev-only and off by default** - the production path never
 
+**`--pool`** (SM1529) runs the site on a pool, for **local development and labs only**
+(it is not a way to serve a site on a host; the server still binds loopback unless
+`--host` says otherwise). The server starts `tools/lazysite-pool.pl` as the user running
+it, with `FRONT_DOOR=1` and the served docroot, in a private (0700) run directory under
+the temp dir, and waits a bounded time for it to answer (it refuses to start, naming
+the pool's output file, if it does not). Static files and the bad-URL guard are
+unchanged; every other request is handed to the pool over its socket, with the CGI
+environment the server builds, and no perl is run per request. A pool that is down or
+does not answer is a **503 whose body says the pool is down**; the server never falls
+back to running the processor itself, because a lab on `--pool` is there to time the
+pool. The pool is stopped with the server (INT, TERM or a normal end: its process
+group is told to stop, then killed after a bounded wait) and its socket and run
+directory are removed. The pool's log lines go to its output file, not the terminal.
+Without `--pool` nothing changes. The warm-fork parent (SM1226) is **not** started for
+a dev-server site (its gate is ruled, ruling 273: it runs only where the host has a pool
+conf for the docroot), so on `--pool` the Odoo endpoint's calls still run their CGI, as
+described next.
+
 **Odoo timings on the dev server are not a pooled site's** (SM1471). The server answers
 the Odoo extension's endpoint (`/cgi-bin/lazysite-odoo.pl`) as plain CGI: a fresh perl
 for every call, compiling the engine and the extension each time. It starts neither the
