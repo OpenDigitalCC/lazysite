@@ -438,12 +438,15 @@ sub commit_move {
 # file's past. Plain `git log -- path` (and even `git log --follow`) leak that
 # past because they list every commit that ever touched the pathname.
 sub file_log {
-    my ( $docroot, $path, $limit ) = @_;
+    my ( $docroot, $path, $limit, $cap ) = @_;
     return [] unless enabled($docroot);
     my $rel = _norm_rel($path);
     return [] unless defined $rel;
     $limit = ( defined $limit && $limit =~ /\A\d+\z/ && $limit > 0 ) ? $limit : 50;
-    $limit = 200 if $limit > 200;
+    # n919: 200 is the cap of the unpaged view; a paged read (limit + offset + 1)
+    # names its own.
+    $cap = 200 unless defined $cap && $cap =~ /\A\d+\z/ && $cap > 200;
+    $limit = $cap if $limit > $cap;
 
     my @entries;
     my $cur   = $rel;

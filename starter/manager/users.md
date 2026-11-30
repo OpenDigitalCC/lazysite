@@ -27,6 +27,7 @@ identity in both domains; only <em>where</em> it is granted differs.
 <div id="user-list" class="mg-acc-list">
 <div class="mg-empty" style="padding:0.75rem;">Loading...</div>
 </div>
+<div id="users-more" class="mg-toolbar" style="display:none;"></div>
 </div>
 
 <div class="mg-card">
@@ -157,7 +158,35 @@ function recentDot(key) {
        + 'border-radius:50%;background:var(--mg-accent,#3a7bd5);vertical-align:middle;"></span>';
 }
 
-function loadUsers() {
+// n919 (SM1361): the accounts come a page at a time (users-page takes `limit`
+// and `cursor`; the reply carries `next_cursor` and `total`). usersLoaded holds
+// the accounts shown so far; "Show more accounts" adds the next page. A reload
+// after a change asks for as many as are already shown, so an account being
+// edited does not fall off the list.
+var USERS_PAGE = 50;
+var usersLoaded = [];
+var usersNext = '';
+var usersTotal = 0;
+
+function renderUsersMore() {
+  var box = document.getElementById('users-more');
+  if (!box) return;
+  box.textContent = '';
+  if (!usersNext) { box.style.display = 'none'; return; }
+  var note = document.createElement('span');
+  note.className = 'mg-muted';
+  note.textContent = 'Showing ' + usersLoaded.length + ' of ' + usersTotal + ' accounts. ';
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'mg-btn';
+  btn.textContent = 'Show more accounts';
+  btn.addEventListener('click', function() { loadUsers(usersNext); });
+  box.appendChild(note);
+  box.appendChild(btn);
+  box.style.display = '';
+}
+
+function loadUsers(cursor) {
   // SM180: load which channel services are enabled site-wide, so the per-user
   // capability grid can flag a granted channel whose service is OFF as dormant.
   // Fires in parallel; resolves well before a grid is opened on demand.
@@ -174,7 +203,9 @@ function loadUsers() {
     function(rc) { recentChanges = (rc && rc.ok && rc.changes) || {}; },
     function()   { recentChanges = {}; }
   ).then(function() {
-  apiCall({ action: 'users-page' }).then(function(d) {
+  var ask = { action: 'users-page', limit: cursor ? USERS_PAGE : Math.min(500, Math.max(USERS_PAGE, usersLoaded.length)) };
+  if (cursor) ask.cursor = cursor;
+  apiCall(ask).then(function(d) {
     if (!d.ok) { showStatus(d.error || 'Failed to load users.', true); return; }
     // SM906 remainder: the group store could not be READ, which is not the same
     // as a site with no group settings - and the page cannot tell the difference
@@ -216,6 +247,10 @@ function loadUsers() {
       };
     });
     var rows = (d.users || []).filter(function(r) { return r && r.user != null; });
+    if (cursor) rows = usersLoaded.concat(rows);
+    usersLoaded = rows;
+    usersNext = d.next_cursor || '';
+    usersTotal = d.total || rows.length;
     allGroups = g;
     allUsers = rows.map(function(r) { return r.user; });
     parentOf = {};
@@ -225,6 +260,8 @@ function loadUsers() {
     // SM800: the fourth state travels with the answer.
     if (typeof d.store_readable !== 'undefined') { STORE_READABLE = d.store_readable; }
     renderUsers(rows);
+    renderUsersMore();
+    if (cursor) showStatus('More accounts loaded: ' + rows.length + ' of ' + usersTotal + ' shown.');
     parentList = rows.filter(function(r) { return r.settings && r.settings.create_sub_users; })
                      .map(function(r) { return r.user; }).sort();
     populateAddUserGroups();
@@ -424,7 +461,8 @@ function focusUserFromUrl() {
   var u = decodeURIComponent(m[1].replace(/\+/g, ' '));
   var sel = (window.CSS && CSS.escape) ? CSS.escape(u) : u.replace(/"/g, '\\"');
   var el = document.querySelector('#user-list [data-user="' + sel + '"]');
-  if (!el) return;
+  // n919: the account may be on a page not yet loaded - bring in the next.
+  if (!el) { if (usersNext) loadUsers(usersNext); return; }
   // open every ancestor <details>, so a nested sub-user's row is visible
   for (var p = el.parentElement; p; p = p.parentElement) { if (p.tagName === 'DETAILS') p.open = true; }
   el.scrollIntoView({ block: 'center', behavior: 'smooth' });

@@ -68,6 +68,9 @@ $NOT_A_PATH{$_} = 1 for qw(words site_spam_keywords spam_keywords);
 # SM1291: install_theme's filename - the uploaded archive's name, for the record;
 # nothing is read or written at it.
 $NOT_A_PATH{filename} = 1;
+# n919 (SM1361): a list tool's paging token - the position in one list, opaque,
+# read as `<list>:<number>` and nothing else; no file is opened at it.
+$NOT_A_PATH{cursor} = 1;
 # SM747 E: the Odoo tools' arguments - a binding id, a lazysite account name, an
 # Odoo login, the fields a binding maps, a plan id and an API key. None names
 # a file or a page on the site.

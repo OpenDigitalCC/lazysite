@@ -1695,12 +1695,12 @@ elsif ( $action eq 'aliases-list' ) {
     $result = action_aliases_list( $params{host}, $params{path} );
 }
 elsif ( $action eq 'git-status' ) { $result = action_git_status() }
-elsif ( $action eq 'git-history' ) { $result = action_git_history( $path, $auth_user, $params{limit} ) }
+elsif ( $action eq 'git-history' ) { $result = action_git_history( $path, $auth_user, $params{limit}, $params{cursor} ) }
 elsif ( $action eq 'git-history-summary' ) {
     # SM419: the summary is scope-confined like every per-file history op.
     # It carries no path, so _confine_scope never sees it - the scopes have to
     # be handed over explicitly, as action_protected_sections already does.
-    $result = action_git_history_summary( \@REQUEST_SCOPES, $auth_user );
+    $result = action_git_history_summary( \@REQUEST_SCOPES, $auth_user, $params{limit}, $params{cursor} );
 }
 elsif ( $action eq 'git-show' ) { $result = action_git_show( $path, $auth_user, $params{sha} ) }
 elsif ( $action eq 'git-restore' ) { $result = action_git_restore( $path, $auth_user, $params{sha} ) }
@@ -2132,6 +2132,7 @@ elsif ( $action eq 'data-rows' ) {
         order    => $params{order},
         limit    => $params{limit},
         offset   => $params{offset},
+        cursor   => $params{cursor},    # n919
     );
 }
 elsif ( $action eq 'data-table-acl-get' ) {
@@ -2312,7 +2313,7 @@ elsif ( $action eq 'data-wizard-run' ) {
 }
 elsif ( $action eq 'data-row-changes' ) {
     $result = Lazysite::Manager::Data::action_data_row_changes( $params{table},
-        key => $params{key}, limit => $params{limit} );
+        key => $params{key}, limit => $params{limit}, cursor => $params{cursor} );
 }
 elsif ( $action eq 'data-wizards' ) {
     $result = Lazysite::Manager::Data::action_data_wizards();
@@ -2514,7 +2515,7 @@ elsif ( $action eq 'layouts-repo-set' ) {
     my $req = _json_body();
     $result = action_layouts_repo_set( $req->{value} );
 }
-elsif ( $action eq 'users' )      { $result = action_users( $body, \%params ) }
+elsif ( $action eq 'users' )      { $result = action_users( $body, \%params, $params{limit}, $params{cursor} ) }    # n919: paging on a GET
 elsif ( $action eq 'principals' ) { $result = action_principals() }
 elsif ( $action eq 'accounts-import-stage' ) {
     # SM1053 (P-5): a partner prepares an import - accounts, emails, groups, no
@@ -2549,7 +2550,7 @@ elsif ( $action eq 'accounts-import-apply' ) {
 elsif ( $action eq 'groups-list' ) {
     # SM1050 (P-2): the groups, for any manage_users holder; a domain-confined
     # caller is shown the ones relevant to its domains (Manager::Groups).
-    $result = Lazysite::Manager::Groups::groups_list( _groups_who() );
+    $result = Lazysite::Manager::Groups::groups_list( _groups_who(), limit => $params{limit}, cursor => $params{cursor} );
 }
 elsif ( $action eq 'group-set' ) {
     # SM1050 (P-1, P-3): create a group and set what it may do, within the
@@ -2848,7 +2849,7 @@ elsif ( $action eq 'form-submissions' ) {
     my $sf_file = $params{file} // '';
     _refuse_unreachable_form( length $sf_file ? _form_of_store($sf_file) : $params{form} ); # SM976 F2
     _refuse_beyond_account_requests( $params{file}, $params{form} );                        # SM979
-    $result = action_form_submissions( $params{file}, $params{form} );
+    $result = action_form_submissions( $params{file}, $params{form}, $params{limit}, $params{cursor} );    # n919
 }
 elsif ( $action eq 'form-submission' ) {
     # SM938 D5: one submission, by store and id - what a submission notice links to.

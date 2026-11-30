@@ -530,14 +530,14 @@ our %ACTION = (
 # SM1355 (ruling 156): a row's availability switch, the row history and undo, the wizards.
     'data-row-switch' => { mcp => 'switch_row', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_data|write_data', params => [ { name => 'table', in => 'query_or_body', required => 1 }, { name => 'key', in => 'query_or_body', required => 1 }, { name => 'available', in => 'query_or_body', required => 1 } ] },
     'data-row-undo' => { mcp => 'undo_row_change', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_data|write_data', params => [ { name => 'table', in => 'query_or_body', required => 1 }, { name => 'change', in => 'query_or_body', required => 1 } ] },
-    'data-row-changes' => { mcp => 'list_row_changes', cookie_cap => 'manage_data', params => [ { name => 'table', in => 'query', required => 1 }, { name => 'key', in => 'query' }, { name => 'limit', in => 'query' } ] },
+    'data-row-changes' => { mcp => 'list_row_changes', cookie_cap => 'manage_data', params => [ { name => 'table', in => 'query', required => 1 }, { name => 'key', in => 'query' }, { name => 'limit', in => 'query', note => 'n919: the paging contract - 1 to 500; absent, the newest 50 (at most 200) as before' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given' } ] },
     'data-wizards' => { mcp => 'list_wizards', cookie_cap => 'manage_data|write_data', params => [] },
     'data-wizard' => { cookie_cap => 'manage_data|write_data', params => [ { name => 'wizard', in => 'query', required => 1 } ] },
     'data-wizard-run' => { mcp => 'run_wizard', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_data|write_data', params => [ { name => 'wizard', in => 'query_or_body', required => 1 }, { name => 'key', in => 'query_or_body' }, { name => 'answers', in => 'body' }, { name => 'save', in => 'body' } ] },
     'data-wizard-save' => { mcp => 'save_wizard', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_data', params => [ { name => 'wizard', in => 'query_or_body', required => 1 }, { name => 'definition', in => 'body', required => 1 } ] },
     # SM1364: refresh a sourced table from its connector now.
     'data-table-refresh' => { mcp => 'refresh_data_table', mcp_open_world => 1, mutates => 1, cookie_cap => 'manage_data', params => [ { name => 'table', in => 'query_or_body', required => 1 } ] },
-    'data-rows' => { mcp => 'read_data_rows', cookie_cap => 'manage_data', params => [ { name => 'table', in => 'query', required => 1 }, { name => 'order_by', in => 'query' }, { name => 'order', in => 'query' }, { name => 'limit', in => 'query' }, { name => 'offset', in => 'query' } ] },
+    'data-rows' => { mcp => 'read_data_rows', cookie_cap => 'manage_data', params => [ { name => 'table', in => 'query', required => 1 }, { name => 'order_by', in => 'query' }, { name => 'order', in => 'query' }, { name => 'limit', in => 'query', note => 'n919: 1 to 500 (the paging contract); absent, the 200 rows it always answered' }, { name => 'offset', in => 'query', note => 'n919: rows to skip, as before; the cursor is the same position as an opaque token (send one or the other)' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given' } ] },
     'data-table' => { mcp => 'describe_data_table', cookie_cap => 'manage_data', params => [ { name => 'table', in => 'query', required => 1 } ] },
     # [mcp] SM566: the safety step and the descriptor as text. Both were API-only
     # with reasons written when the extension was new; an agent could migrate a
@@ -688,6 +688,7 @@ our %ACTION = (
                 note => 'the form\'s name; its store is resolved from the handler it binds to' },
             { name => 'file', in => 'query',
                 note => 'the path to a .jsonl store, when naming one directly; `form` is preferred' },
+            { name => 'limit', in => 'query', note => 'n919: the paging contract - 1 to 500, default 50 once a cursor is sent; absent, the list is answered as before' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given; a cursor that is not this list\'s is refused' },
         ],
     },
     # SM858: approve an account from a stored submission. It reads the row and
@@ -726,7 +727,7 @@ our %ACTION = (
     'spam-keywords-read' => { mcp => 'get_spam_keywords', params => [ { name => 'form', in => 'query', note => 'optional; adds that form\'s own words and its opt-out to the site list' } ] },
     'spam-keywords-site-save' => { mcp => 'set_site_spam_keywords', mcp_open_world => 1, instance_wide => 1, mutates => 1, params => [ { name => 'words', in => 'body', required => 1, note => 'the whole list, one word each; [] empties it. Matched anywhere in a submission, any case, as a form\'s own spam_keywords are' } ] },
     'form-spam-save' => { mcp => 'set_form_spam_keywords', mcp_open_world => 1, mutates => 1, params => [ { name => 'form', in => 'query_or_body', required => 1 }, { name => 'site_spam_keywords', in => 'body', note => 'on (the default) or off: whether this form uses the site list' }, { name => 'spam_keywords', in => 'body', note => 'this form\'s own words, added to the site list; [] removes them. A word cannot hold a comma' } ] },
-    'git-history' => { mcp => 'list_versions', scoped => 1, file_surface => 'read', cookie_cap => 'manage_content', params => [ { name => 'path', in => 'query', required => 1 }, { name => 'limit', in => 'query' } ] },
+    'git-history' => { mcp => 'list_versions', scoped => 1, file_surface => 'read', cookie_cap => 'manage_content', params => [ { name => 'path', in => 'query', required => 1 }, { name => 'limit', in => 'query', note => 'n919: the paging contract - 1 to 500; absent, the newest 50 (at most 200) as before' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given' } ] },
     # SM664: reachable with either - the overview sits on the Extension Config
     # page, whose audience holds manage_config, and is a reporting read.
     # [cookie_cap] SM664: the overview moved to the content-history extension's row on the
@@ -734,7 +735,7 @@ our %ACTION = (
     # capability reads it - a reporting read reachable from either the app
     # that writes the content or the page that configures the extension.
     # [cookie_cap] SM199, SM664
-    'git-history-summary' => { mcp => 'list_content_history', cookie_cap => 'manage_content|manage_config', params => [] },
+    'git-history-summary' => { mcp => 'list_content_history', cookie_cap => 'manage_content|manage_config', params => [ { name => 'limit', in => 'query', note => 'n919: the paging contract - 1 to 500, default 50 once a cursor is sent; absent, the list is answered as before' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given; a cursor that is not this list\'s is refused' } ] },
     'git-init' => { instance_wide => 1, mutates => 1, cookie_cap => 'manage_config', params => [] },
     'git-restore' => { mcp => 'restore_version', mcp_open_world => 1, mutates => 1, scoped => 1, file_surface => 'write', cookie_cap => 'manage_content', params => [ { name => 'path', in => 'query', required => 1 }, { name => 'sha', in => 'query', required => 1 } ] },
     'git-show' => { mcp => 'view_version', scoped => 1, file_surface => 'read', cookie_cap => 'manage_content', params => [ { name => 'path', in => 'query', required => 1 }, { name => 'sha', in => 'query', required => 1 } ] },
@@ -744,7 +745,7 @@ our %ACTION = (
     'group-set' => { mcp => 'set_group', mutates => 1, cookie_cap => 'manage_users', params => [ { name => 'group', in => 'body', required => 1 }, { name => 'caps', in => 'body' } ] },
     # [mcp] SM1387: delete_group, on the same module.
     'group-delete' => { mcp => 'delete_group', mutates => 1, destructive => 1, changes_access => 1, cookie_cap => 'manage_users', params => [ { name => 'group', in => 'body', required => 1 } ] },
-    'groups-list' => { mcp => 'list_groups', cookie_cap => 'manage_users', params => [] },
+    'groups-list' => { mcp => 'list_groups', cookie_cap => 'manage_users', params => [ { name => 'limit', in => 'query', note => 'n919: the paging contract - 1 to 500, default 50 once a cursor is sent; absent, the list is answered as before' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given; a cursor that is not this list\'s is refused' } ] },
     # SM632: the inverse of bind_form. Gated on manage_forms for a token, and
     # confirmation names the form - a destructive verb taking only an id is one
     # an agent fires by having the wrong id.
@@ -916,7 +917,7 @@ our %ACTION = (
     # previously reset any password (incl. the admin's). A delegated
     # sub-manager (create_sub_users) is then confined to its own sub-tree by
     # the actor logic in the users tool.
-    'users' => { audited => 1, cookie_cap => 'manage_users|create_sub_users|delegate_sub_user_creation', params => [] },
+    'users' => { audited => 1, cookie_cap => 'manage_users|create_sub_users|delegate_sub_user_creation', params => [ { name => 'limit', in => 'query', note => 'n919: the paging contract for the sub-actions list, users-detail and users-page (on a POST the same limit and cursor are keys of the JSON body) - 1 to 500, default 50 once a cursor is sent; absent, every account as before' }, { name => 'cursor', in => 'query', note => 'n919: the previous reply\'s next_cursor, exactly as given; a cursor that is not the accounts\' is refused' } ] },
     'version'           => { params => [] },
     # SM671: `extensions=0` omits the extension catalogue, which is 82% of the answer
     # on a bare site. Opt-out rather than opt-in, so an existing client reading

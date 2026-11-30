@@ -70,6 +70,14 @@ Archive
   blocked at start. The processor now runs the manager as `Lazysite::PoolManager`, which empties the manager's table of
   workers when `wait()` fails with ECHILD (the module is not changed); 200 stops, with SIGALRM blocked, took 0.36 s at most.
   Both `lazysite@.service` units gain `TimeoutStopSec=5` and keep `Restart=always`. t/integration/830 times 25 stops of a real pool.
+- SM1361 (PENDING) **paging: every list that grows pages, in the manager, the control API and the connector tools** (0.17.10, n919). One contract,
+  `Lazysite::Paging`: a request's `limit` (1 to 500, default 50 once a cursor is sent) and an opaque `cursor`; a reply's `next_cursor` (absent at the end)
+  and, where counting is cheap, `total`. A call with neither is answered as it was. Built for the accounts (`users` `list`, `users-detail`, `users-page`,
+  and `lazysite users list --limit N --cursor TOKEN`), `groups-list` / `list_groups`, `form-submissions` / `read_form_submissions` (pages run newest first
+  through the whole store, past the old 500), `data-rows` / `read_data_rows` (`offset` stays, the same position as a cursor), `data-row-changes` /
+  `list_row_changes`, `git-history` / `list_versions` (past the old 200) and `git-history-summary` / `list_content_history`; the Users, Submissions, Files
+  history and content-history pages each take a "show more" button. A bad cursor or limit is refused naming `cursor` or `limit`. Room messages and the photo
+  queue do not exist yet, so nothing was built for them. t/unit/lib/329, t/unit/manager/986, t/unit/users/117, t/integration/827.
 - SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
   `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
   renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).

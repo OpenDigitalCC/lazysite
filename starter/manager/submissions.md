@@ -148,20 +148,37 @@ function loadStore(dirPath) {
 var subsFilter  = 'all';   // 'all' | 'quarantined'
 var subsCurrent = null;
 var subsLoaded  = null;    // SM187: last-loaded {file,form,cols,rows} for CSV/bulk
-function setSubsFilter(f) { subsFilter = f; if (subsCurrent) showSubmissionTable(subsCurrent.file, subsCurrent.form); }
+// n919 (SM1361): a store is read a page at a time, newest first (`limit`, and the
+// reply's `next_cursor` for the older ones). subsAcc holds what has been loaded
+// so far; "Show older submissions" adds the next page to it.
+var SUBS_PAGE = 50;
+var subsAcc = null;        // { rows: newest first, cols, total, malformed, account_email, next }
+// A filter changes what is DRAWN, so it redraws what is loaded and reads nothing.
+function setSubsFilter(f) { subsFilter = f; if (subsCurrent) showSubmissionTable(subsCurrent.file, subsCurrent.form, '', true); }
 
-function showSubmissionTable(filePath, formName) {
+function showSubmissionTable(filePath, formName, cursor, redraw) {
   subsCurrent = { file: filePath, form: formName };
-  setSubsBody(subsMessage('Loading ' + formName + '\u2026'), 'Submissions: ' + formName);
+  if (!cursor && !redraw) setSubsBody(subsMessage('Loading ' + formName + '\u2026'), 'Submissions: ' + formName);
   // SM957: by store path when the caller has one, else by form name. The server
   // resolves a form's store as MCP does and answers with the file it read, and
   // that is what every row action below then names.
   var q = filePath ? 'file=' + encodeURIComponent(filePath) : 'form=' + encodeURIComponent(formName);
-  fetch(API + '?action=form-submissions&' + q)
-    .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (!d.ok) { setSubsBody(subsMessage(d.error || 'Could not read submissions'), 'Submissions'); return; }
-      if (!filePath && d.file) { filePath = d.file; subsCurrent.file = filePath; }
+  q += '&limit=' + SUBS_PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
+  var got = (redraw && subsAcc) ? Promise.resolve(null)
+    : fetch(API + '?action=form-submissions&' + q).then(function(r) { return r.json(); });
+  got.then(function(d) {
+      if (d) {
+        if (!d.ok) { setSubsBody(subsMessage(d.error || 'Could not read submissions'), 'Submissions'); return; }
+        if (!filePath && d.file) { filePath = d.file; subsCurrent.file = filePath; }
+        if (!cursor || !subsAcc) subsAcc = { rows: [], cols: [] };
+        // The server answers a page in file order; the reader wants newest first.
+        subsAcc.rows = subsAcc.rows.concat((d.rows || []).slice().reverse());
+        (d.columns || []).forEach(function(c) { if (subsAcc.cols.indexOf(c) < 0) subsAcc.cols.push(c); });
+        subsAcc.total = d.total; subsAcc.malformed = d.malformed;
+        subsAcc.account_email = d.account_email || subsAcc.account_email || '';
+        subsAcc.next = d.next_cursor || '';
+      }
+      d = subsAcc;
       // SM216: _quarantined / _spam_reason are status meta, not form fields - drive
       // the row marking, not a data column.
       // SM858: _approved_* record the account a row became - status, not data.
@@ -169,10 +186,10 @@ function showSubmissionTable(filePath, formName) {
       // SM858: the field the form names as an account's address; set only when
       // the form declares account_email:, and only then is Approve offered.
       var acctField = d.account_email || '';
-      var cols = (d.columns || []).filter(function(c) { return !META[c]; });
+      var cols = (d.cols || []).filter(function(c) { return !META[c]; });
       // SM957: NEWEST FIRST. The store is append-only, so its last line is the
-      // newest; the server returns file order and the reader wants the reverse.
-      var rows = (d.rows || []).slice().reverse();
+      // newest; each page was reversed as it was loaded (n919).
+      var rows = d.rows;
       if (!rows.length || !cols.length) {
         setSubsBody(subsMessage('No submissions in ' + formName + ' yet.'), 'Submissions: ' + formName);
         return;
@@ -275,11 +292,20 @@ function showSubmissionTable(filePath, formName) {
       wrap.appendChild(table);
       frag.appendChild(wrap);
 
-      var note = 'Showing ' + d.shown + ' of ' + d.total + ' submission' + (d.total === 1 ? '' : 's');
-      if (d.truncated) note += ' (most recent ' + d.shown + ')';
+      var note = 'Showing ' + rows.length + ' of ' + d.total + ' submission' + (d.total === 1 ? '' : 's');
+      if (d.next) note += ' (the most recent ' + rows.length + ')';
       if (d.malformed) note += '; ' + d.malformed + ' unreadable line' + (d.malformed === 1 ? '' : 's') + ' skipped';
       frag.appendChild(subsMessage(note));
+      // n919: the rest of the store, a page at a time, appended below.
+      if (d.next) {
+        var more = subsNode('button', 'mg-btn', 'Show older submissions');
+        more.type = 'button';
+        more.addEventListener('click', function() { showSubmissionTable(filePath, formName, d.next); });
+        frag.appendChild(more);
+      }
       setSubsBody(frag, 'Submissions: ' + formName);
+      // n919: said aloud, since the button that was pressed is redrawn.
+      if (cursor) showStatus('Older submissions loaded: ' + rows.length + ' of ' + d.total + ' shown.');
     })
     .catch(function() { setSubsBody(subsMessage('Could not read submissions.'), 'Submissions'); });
 }

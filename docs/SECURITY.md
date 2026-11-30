@@ -8064,3 +8064,24 @@ ADR 0007 trigger
 
 verdict
 : PENDING the release manager's confirmation.
+### 2026-11-30 - SM1361 (0.17.10, PENDING): one paging contract for the lists that grow, and the older submissions it reaches
+
+Assessment drafted by the developer agent (n919); awaiting the release manager's confirmation.
+
+what changed
+: `Lazysite::Paging` is the one contract: a request's `limit` (default 50 once a cursor is sent, at most 500) and an opaque `cursor`; a reply's `next_cursor` (absent at the end) and, where counting is cheap, `total`. A call with neither is answered as it was. It is read by the accounts (the users tool's `list`, `users-detail`, `users-page`), `groups-list` / `list_groups`, `form-submissions` / `read_form_submissions`, `data-rows` / `read_data_rows`, `data-row-changes` / `list_row_changes`, `git-history` / `list_versions` and `git-history-summary` / `list_content_history`, and by the manager pages for accounts, submissions, a file's history and the content-history file list (a "show more" button each). A cursor is a list's name and a position, nothing else: it is read for one list only, an unknown or altered one is refused as `invalid` naming `cursor`, and every page is read, filtered and gated as the first page is, for the caller who asks.
+
+threat delta
+: One reach widens. `form-submissions` answered the newest 500 rows of a store and no more, so on a store of more than 500 the older rows could not be read through the manager, the control API or MCP. A caller who sends `limit` or `cursor` now reaches every row of a store it was already allowed to read (`read_submissions` or `approve_accounts`, unchanged, the same form and domain reach checks first); a call with neither still answers the newest 500. No other list reaches a row it did not: the accounts, groups, rows, row changes and versions were all returned whole or to a cap the same caller could already lift (`data-rows` to 1000, versions to 200), and the history file list is filtered by scope, blocklist and read rule before it is cut into pages. A paged `users-page` derives account settings for the accounts of its page only, which is less work than before.
+
+controls
+: t/unit/lib/329 holds the contract (limit bounds, a cursor of another list refused, a walk to the end); t/unit/manager/986 holds each control-API list's first page, next page, end, a bad cursor refused by name and an unpaged call unchanged, and fails on the code before this change; t/unit/users/117 holds the accounts and the command line; t/integration/827 holds the control API and the connector tools as called, including that `data-rows` still refuses a parameter it does not declare and that the connector input schema takes `limit` and `cursor`.
+
+residual risk
+: A cursor is a position, so a list that changes between two pages can repeat or skip an entry at the seam (a submission arriving during a walk shifts the older pages by one). The cursor is not signed: it names no data, so forging one reads nothing the caller could not read by sending a smaller `limit` and walking. A holder of `read_submissions` can now read the whole store of a large form, where before it was the newest 500: the capability already meant the store.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading: no new capability, grant or door, and the one wider reach is within a capability that already names the store.
+
+verdict
+: awaiting the release manager's confirmation.

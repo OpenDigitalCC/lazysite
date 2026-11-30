@@ -35,6 +35,7 @@ use Lazysite::Data::Value      ();                    # SM1355: a switch's value
 use Lazysite::Auth::Acl qw(load_acls save_acls acls_write_refusal _acl_norm _to_list
     _acl_allows _is_operator);
 use Lazysite::Paths ();
+use Lazysite::Paging ();
 use File::Path ();
 use JSON::PP   ();
 
@@ -1024,7 +1025,35 @@ sub action_data_rows {
     # `as => 'operator'`: the manage_data gate (_gate) and the table's own
     # rule have both answered, so the SM476 read check would be asking a
     # question that is already answered.
-    return read_rows( $DOCROOT, $table, as => 'operator', %opt );
+    # n919 (SM1361): the paging contract. `limit` was always here (200 by
+    # default, 1000 at most) with `offset` and the table's `total`; a call with
+    # neither limit nor cursor is answered exactly as before. Sending `limit` or
+    # `cursor` is a paged call: limit 1 to 500, and next_cursor when rows remain.
+    # `offset` is kept (the manager's pager sends it) and is the same position
+    # the cursor carries, so the two are not combined.
+    my ( $cursor, $limit, $offset ) = delete @opt{qw(cursor limit offset)};
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'rows', $limit, $cursor );
+    return $refused if $refused;
+    unless ($pg) {
+        return read_rows( $DOCROOT, $table, as => 'operator', %opt,
+            ( defined $limit ? ( limit => $limit ) : () ),
+            ( defined $offset ? ( offset => $offset ) : () ) );
+    }
+    my $has_offset = defined $offset && length $offset;
+    return { ok => 0, kind => 'invalid', field => 'cursor',
+        error => 'send a cursor or an offset, not both: the cursor is the position the last reply reached.' }
+        if $has_offset && defined $cursor && length $cursor;
+    if ($has_offset) {
+        return { ok => 0, kind => 'invalid', field => 'offset',
+            error => "offset must be a whole number of rows to skip, not '$offset'." }
+            unless $offset =~ /\A[0-9]{1,9}\z/;
+        $pg->{offset} = 0 + $offset;
+    }
+    my $r = read_rows( $DOCROOT, $table, as => 'operator', %opt,
+        limit => $pg->{limit}, offset => $pg->{offset} );
+    return $r unless $r->{ok} && ref $r->{rows} eq 'ARRAY';
+    my $x = Lazysite::Paging::extra( $pg, scalar @{ $r->{rows} }, $r->{total} );
+    return { %$r, %$x };
 }
 
 # DM-5: what a migration WOULD do, with nothing done. The same plan_migration
@@ -1271,6 +1300,20 @@ sub action_data_row_changes {
     require Lazysite::Data::RowHistory;
     my $dbh = Lazysite::Data::Connect::read_handle($DOCROOT)
         or return { ok => 1, table => $table, changes => [] };
+    # n919 (SM1361): a call with a limit or a cursor is a paged call (limit 1 to
+    # 500, next_cursor while changes remain); without either, the newest 50
+    # (at most 200), as before.
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'row-changes', $opt{limit}, $opt{cursor} );
+    return $refused if $refused;
+    if ($pg) {
+        my $got = Lazysite::Data::RowHistory::list_changes( $dbh, $table, key => $opt{key},
+            limit => $pg->{limit} + 1, max => $pg->{limit} + 1, offset => $pg->{offset},
+            days => _history_days($d) );
+        my $more = @$got > $pg->{limit} ? 1 : 0;
+        pop @$got if $more;
+        return { ok => 1, table => $table, row_history_days => _history_days($d),
+            changes => $got, %{ Lazysite::Paging::extra( $pg, scalar @$got, undef, $more ) } };
+    }
     return { ok => 1, table => $table,
         row_history_days => _history_days($d),
         changes => Lazysite::Data::RowHistory::list_changes( $dbh, $table, key => $opt{key},

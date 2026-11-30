@@ -693,6 +693,11 @@ sub _names_a_scope {
 # Each tool: description, inputSchema (JSON Schema), cap (required capability
 # or undef = any authenticated), run (coderef: \%args, $user -> result hash).
 
+# n919 (SM1361): the one paging contract (Lazysite::Paging), worded once for
+# every list tool that takes it.
+use constant LIMIT_DOC  => 'How many to return in one page: 1 to 500, default 50 when a cursor is sent. Leave `limit` and `cursor` out and the list is answered as it always was. When a page is not the end of the list, the reply carries next_cursor.';
+use constant CURSOR_DOC => 'The next_cursor of the previous reply, exactly as given (opaque - do not build one). Absent next_cursor means the end of the list. A cursor from another list, or one altered, is refused as invalid.';
+
 my %TOOLS = (
     whoami => {
         description => 'Report the calling partner identity, capabilities, and the active layout/theme.',
@@ -1079,8 +1084,9 @@ my %TOOLS = (
                 table => { type => 'string', description => 'The table name' },
                 order_by => { type => 'string', description => 'A declared field name to sort by' },
                 order => { type => 'string', description => 'asc (default) or desc' },
-                limit => { type => 'integer', description => 'Rows to return; defaults to 200 and is capped at 1000' },
-                offset => { type => 'integer', description => 'Rows to skip, for paging through a large table' },
+                limit => { type => 'integer', description => 'Rows to return, 1 to 500. Leave it and `cursor` out for the first 200 rows, as before. When rows remain past the page the reply carries next_cursor, and `total` is the rows the table holds.' },
+                offset => { type => 'integer', description => 'Rows to skip. `cursor` carries the same position as a token: send one or the other.' },
+                cursor => { type => 'string', description => CURSOR_DOC },
             },
             required => ['table'], additionalProperties => JSON::PP::false },
         run => sub {
@@ -1091,6 +1097,7 @@ my %TOOLS = (
                 order    => $a->{order},
                 limit    => $a->{limit},
                 offset   => $a->{offset},
+                cursor   => $a->{cursor},
             );
         },
     },
@@ -1343,13 +1350,14 @@ my %TOOLS = (
             properties => {
                 table => { type => 'string', description => 'The table name' },
                 key   => { type => 'string', description => 'Optional: one row\'s key' },
-                limit => { type => 'integer', description => 'How many, newest first (default 50, at most 200)' },
+                limit => { type => 'integer', description => LIMIT_DOC . ' Without limit or cursor: the newest 50, at most 200.' },
+                cursor => { type => 'string', description => CURSOR_DOC },
             },
             required => ['table'], additionalProperties => JSON::PP::false },
         run => sub {
             my $a = $_[0];
             return Lazysite::Manager::Data::action_data_row_changes( $a->{table}, key => $a->{key},
-                limit => $a->{limit} );
+                limit => $a->{limit}, cursor => $a->{cursor} );
         },
     },
     undo_row_change => {
@@ -1421,8 +1429,11 @@ my %TOOLS = (
     list_groups => {
         description => 'List the groups a principal can be granted to: each with its name, the capabilities it turns on, how many accounts are directly in it, whether it is the operator group, and whether it shipped with the engine (seeded). A grant confined to some domains sees the groups those domains name in their allowed_groups, the groups it is in, and the groups it created with set_group - no others. Call this before naming a group in a permission rule or a table\'s writable_by, so a typo is not mistaken for a group that does not exist yet. Read-only.',
         cap => 'manage_users',
-        inputSchema => { type => 'object', properties => {}, additionalProperties => JSON::PP::false },
-        run => sub { Lazysite::Manager::Groups::groups_list( _groups_who( $_[1], $_[2] ) ) },
+        inputSchema => { type => 'object', properties => {
+                limit  => { type => q(integer), description => LIMIT_DOC },
+                cursor => { type => q(string),  description => CURSOR_DOC },
+            }, additionalProperties => JSON::PP::false },
+        run => sub { Lazysite::Manager::Groups::groups_list( _groups_who( $_[1], $_[2] ), limit => $_[0]->{limit}, cursor => $_[0]->{cursor} ) },
     },
     set_group => {
         description => 'Create a group, or change one you created, and set what it may do: caps is an object of capability => true|false, e.g. {"webdav": true, "write_data": true}. A capability is turned on only if your grant holds it (the delegation limit); turning one off needs nothing. Never sets the operator flag. The whole request is checked before anything is written. It does not put anyone in the group: membership is managed by a person in the manager.',
@@ -2165,6 +2176,8 @@ my %TOOLS = (
             type       => 'object',
             properties => {
                 form => { type => 'string', description => 'The form name (submissions file basename, e.g. "contact")' },
+                limit  => { type => 'integer', description => LIMIT_DOC . ' Pages run newest first: the first is the newest rows, next_cursor reaches the older ones. Without limit or cursor: the most recent 500.' },
+                cursor => { type => 'string',  description => CURSOR_DOC },
             },
             required             => ['form'],
             additionalProperties => JSON::PP::false,
@@ -2183,7 +2196,7 @@ my %TOOLS = (
             # One resolver now, shared with the control API's form-list.
             require Lazysite::Handlers;
             my $dir = Lazysite::Handlers::form_store_dir($form);
-            return action_form_submissions("$dir/$form.jsonl");
+            return action_form_submissions( "$dir/$form.jsonl", undef, $a->{limit}, $a->{cursor} );
         },
     },
     # SM938 D5: the twin of form-submission. A submission notice read through
@@ -2619,10 +2632,11 @@ my %TOOLS = (
         inputSchema => { type => 'object',
             properties => {
                 path => { type => 'string' },
-                limit => { type => 'integer', description => 'maximum entries to return (default 50)' },
+                limit => { type => 'integer', description => LIMIT_DOC . ' Without limit or cursor: the newest 50 (at most 200).' },
+                cursor => { type => 'string', description => CURSOR_DOC },
             },
             required => ['path'], additionalProperties => JSON::PP::false },
-        run => sub { action_git_history( $_[0]->{path}, $_[1], $_[0]->{limit} ) },
+        run => sub { action_git_history( $_[0]->{path}, $_[1], $_[0]->{limit}, $_[0]->{cursor} ) },
     },
     # SM199: the file-list / table-of-contents over the whole history - every
     # path under version control with per-file statistics (revision count, first
@@ -2638,14 +2652,17 @@ my %TOOLS = (
             . 'use it to see where change is happening across the site. Works when the site\'s '
             . 'Content history extension is enabled - if enabled:false, nothing is being recorded.',
         cap         => 'manage_content',
-        inputSchema => { type => 'object', properties => {},
+        inputSchema => { type => 'object', properties => {
+                limit  => { type => 'integer', description => LIMIT_DOC . ' The summary always describes every file you may see, not the page.' },
+                cursor => { type => 'string',  description => CURSOR_DOC },
+            },
             additionalProperties => JSON::PP::false },
         # SM419: the partner's resolved scope union, as the path_aware tools
         # get via the dispatcher - this tool carries no path for that block to
         # filter, so it takes the scopes directly.
         # SM1324: and the caller, so a protected folder's history is listed to
         # its readers - the summary applies the read rule to whoever it is given.
-        run => sub { action_git_history_summary( ( $_[2] ? $_[2]->{dav_scopes} : undef ), $_[1] ) },
+        run => sub { action_git_history_summary( ( $_[2] ? $_[2]->{dav_scopes} : undef ), $_[1], $_[0]->{limit}, $_[0]->{cursor} ) },
     },
     view_version => {
         path_args => [qw(path)],

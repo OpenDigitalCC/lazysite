@@ -170,12 +170,16 @@ sub _row {
 sub list_changes {
     my ( $dbh, $table, %opt ) = @_;
     my $limit = ( ( $opt{limit} // '' ) =~ /\A[1-9][0-9]{0,2}\z/ ) ? 0 + $opt{limit} : 50;
-    $limit = 200 if $limit > 200;
+    # n919: the unpaged call is capped at 200 as it always was; a paged call
+    # (max, offset) reads one entry past its page to know whether more remain.
+    my $max = $opt{max} // 200;
+    $limit = $max if $limit > $max;
+    my $skip = ( ( $opt{offset} // '' ) =~ /\A[0-9]{1,9}\z/ ) ? 0 + $opt{offset} : 0;
     my $rows = eval {
         return [] unless Lazysite::Data::SQLite::row_changes_exist($dbh);
         my ( $sql, @b ) = ( qq{SELECT * FROM "$TABLE" WHERE "tbl" = ?}, $table );
         if ( defined $opt{key} && length $opt{key} ) { $sql .= ' AND "row_key" = ?'; push @b, "$opt{key}" }
-        $sql .= ' ORDER BY "id" DESC LIMIT ' . $limit;
+        $sql .= ' ORDER BY "id" DESC LIMIT ' . $limit . ( $skip ? ' OFFSET ' . $skip : '' );
         $dbh->selectall_arrayref( $sql, { Slice => {} }, @b );
     };
     # Ruling 170: Undo is offered only inside the period (and only once).

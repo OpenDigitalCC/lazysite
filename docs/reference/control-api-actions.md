@@ -35,6 +35,24 @@ cookie only
 
 A blank cell means the dispatcher reads no parameter of its own for that action. Where a branch hands the request to a helper that reads one internally, neither the table nor the lint can see it - so this page is accurate about what it lists rather than exhaustive per action.
 
+## Paging
+
+Every list that grows pages on one contract (`Lazysite::Paging`), in the manager, the control API and the connector tools. An action that takes `limit` and `cursor` in its table below is paged: accounts (`users`, sub-actions `list`, `users-detail`, `users-page`), `groups-list`, `form-submissions`, `data-rows`, `data-row-changes`, `git-history` and `git-history-summary`. The connector tools take the same two parameters (`list_groups`, `read_form_submissions`, `read_data_rows`, `list_row_changes`, `list_versions`, `list_content_history`).
+
+`limit`
+: how many entries one reply holds: a whole number from 1 to 500. Sent without a `cursor`, it starts the list; a `cursor` sent without a `limit` gets 50. A number over 500 is clamped to 500, and the reply's `limit` says what was used. Not a whole number, or 0: refused as `invalid`, `field` `limit`.
+
+`cursor`
+: the `next_cursor` of the previous reply, exactly as given. It is opaque: it names the list and a position and nothing else, carries no authority (every page is read and gated as the first was) and is not to be built or altered. A cursor that is not the list's own (another list's, a changed one, one that is no cursor) is refused as `invalid`, `field` `cursor`, and the list is not read.
+
+`next_cursor`
+: in the reply, when entries remain past this page. Absent at the end of the list, which is how a caller knows it has reached it.
+
+`total`
+: in the reply where counting is cheap: the whole list, not the page (accounts, groups, rows, the content-history file list). Not given for a file's versions or a table's row changes, where it would mean reading the whole history.
+
+A call with neither `limit` nor `cursor` is answered as it always was: every account, every group, the first 200 rows, the newest 500 submissions, the newest 50 (at most 200) versions and row changes, and no paging keys in the reply. Two lists keep a parameter they had: `data-rows` still takes `offset` (the same position as a cursor; send one or the other) and its reply keeps `total`. A list that changes between two pages can repeat or skip an entry at the seam. `form-submissions` pages run newest first through the whole store: the first page is the newest rows, each `next_cursor` reaches the older ones, and rows keep file order within a page. The audit trail keeps its own `page` and `per_page`.
+
 ## The actions
 
 ```datatable
@@ -94,12 +112,12 @@ tone: medium
 `data-migrate` | manage_data | table (query)
 `data-migrate-plan` | manage_data | table (query)
 `data-rebuild` | manage_data | table (query_or_body), confirm_lost (body)
-`data-row-changes` | manage_data | table (query), key (query), limit (query)
+`data-row-changes` | manage_data | table (query), key (query), limit (query), cursor (query)
 `data-row-delete` | manage_data / write_data | table (query_or_body), key (query_or_body)
 `data-row-save` | manage_data / write_data | table (query_or_body), key (query_or_body), row (body)
 `data-row-switch` | manage_data / write_data | table (query_or_body), key (query_or_body), available (query_or_body)
 `data-row-undo` | manage_data / write_data | table (query_or_body), change (query_or_body)
-`data-rows` | manage_data | table (query), order_by (query), order (query), limit (query), offset (query)
+`data-rows` | manage_data | table (query), order_by (query), order (query), limit (query), offset (query), cursor (query)
 `data-safety-export-delete` | purge | file (query_or_body)
 `data-safety-export-read` | manage_data | file (query)
 `data-safety-export-restore` | manage_data | file (query_or_body), apply (query_or_body)
@@ -144,20 +162,20 @@ tone: medium
 `form-submission-approve` | cookie only | file (query_or_body), id (body)
 `form-submission-confirm` | cookie only | file (query_or_body), id (body)
 `form-submission-delete` | delete_submissions | file (query_or_body), id (body)
-`form-submissions` | read_submissions | form (query), file (query)
+`form-submissions` | read_submissions | form (query), file (query), limit (query), cursor (query)
 `form-submissions-delete-bulk` | delete_submissions | file (query_or_body), ids (body)
 `form-targets-read` | manage_forms / manage_data / manage_connectors | form (query)
 `form-targets-save` | manage_forms | form (query_or_body), handlers (body), targets (body)
 `form-uploads-save` | manage_forms | form (query_or_body), uploads (body), max_kb (body), max_files (body), accept (body)
-`git-history` | manage_content | path (query), limit (query)
-`git-history-summary` | manage_content / manage_config |  
+`git-history` | manage_content | path (query), limit (query), cursor (query)
+`git-history-summary` | manage_content / manage_config | limit (query), cursor (query)
 `git-init` | manage_config |  
 `git-restore` | manage_content | path (query), sha (query)
 `git-show` | manage_content | path (query), sha (query)
 `git-status` | manage_content |  
 `group-delete` | manage_users | group (body)
 `group-set` | manage_users | group (body), caps (body)
-`groups-list` | manage_users |  
+`groups-list` | manage_users | limit (query), cursor (query)
 `handler-delete` | manage_forms / manage_data / manage_connectors / manage_notifications / manage_odoo | id (body)
 `handler-list` | manage_forms / manage_data / manage_connectors / manage_notifications / manage_odoo |  
 `handler-save` | manage_forms / manage_data / manage_connectors / manage_notifications / manage_odoo | id (body), type (body), name (body), enabled (body), domain (body)
@@ -262,7 +280,7 @@ tone: medium
 `themes-list-all` | manage_themes / manage_layouts |  
 `unlock` | cookie only | path (query)
 `user-revoke` | cookie only |  
-`users` | cookie only |  
+`users` | cookie only | limit (query), cursor (query)
 `version` | cookie only |  
 `whoami` | any authenticated | extensions (query)
 ---

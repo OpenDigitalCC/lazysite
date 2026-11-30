@@ -175,6 +175,47 @@ sub render_actions {
         . "this page is accurate about what it lists rather than exhaustive per "
         . "action.\n\n";
 
+    # n919 (SM1361): the one paging contract, in the reference a caller reads.
+    push @o, "## Paging\n\n";
+    push @o, "Every list that grows pages on one contract (`Lazysite::Paging`), "
+        . "in the manager, the control API and the connector tools. An action "
+        . "that takes `limit` and `cursor` in its table below is paged: "
+        . "accounts (`users`, sub-actions `list`, `users-detail`, `users-page`), "
+        . "`groups-list`, `form-submissions`, `data-rows`, `data-row-changes`, "
+        . "`git-history` and `git-history-summary`. The connector tools take "
+        . "the same two parameters (`list_groups`, `read_form_submissions`, "
+        . "`read_data_rows`, `list_row_changes`, `list_versions`, "
+        . "`list_content_history`).\n\n";
+    push @o, "`limit`\n: how many entries one reply holds: a whole number from 1 "
+        . "to 500. Sent without a `cursor`, it starts the list; a `cursor` sent "
+        . "without a `limit` gets 50. A number over 500 is clamped to 500, and "
+        . "the reply's `limit` says what was used. Not a whole number, or 0: "
+        . "refused as `invalid`, `field` `limit`.\n\n";
+    push @o, "`cursor`\n: the `next_cursor` of the previous reply, exactly as "
+        . "given. It is opaque: it names the list and a position and nothing else, "
+        . "carries no authority (every page is read and gated as the first was) "
+        . "and is not to be built or altered. A cursor that is not the list's own "
+        . "(another list's, a changed one, one that is no cursor) is refused as "
+        . "`invalid`, `field` `cursor`, and the list is not read.\n\n";
+    push @o, "`next_cursor`\n: in the reply, when entries remain past this page. "
+        . "Absent at the end of the list, which is how a caller knows it has "
+        . "reached it.\n\n";
+    push @o, "`total`\n: in the reply where counting is cheap: the whole list, "
+        . "not the page (accounts, groups, rows, the content-history file list). "
+        . "Not given for a file's versions or a table's row changes, where it "
+        . "would mean reading the whole history.\n\n";
+    push @o, "A call with neither `limit` nor `cursor` is answered as it always "
+        . "was: every account, every group, the first 200 rows, the newest 500 "
+        . "submissions, the newest 50 (at most 200) versions and row changes, "
+        . "and no paging keys in the reply. Two lists keep a parameter they had: "
+        . "`data-rows` still takes `offset` (the same position as a cursor; send "
+        . "one or the other) and its reply keeps `total`. A list that changes "
+        . "between two pages can repeat or skip an entry at the seam. "
+        . "`form-submissions` pages run newest first through the whole store: "
+        . "the first page is the newest rows, each `next_cursor` reaches the older "
+        . "ones, and rows keep file order within a page. The audit trail keeps its "
+        . "own `page` and `per_page`.\n\n";
+
     push @o, "## The actions\n\n";
     push @o, "```datatable\n";
     push @o, "columns: Action | Requires | Parameters\n";

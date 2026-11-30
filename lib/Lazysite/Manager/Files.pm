@@ -18,6 +18,7 @@ use File::Basename  qw(dirname);
 use Cwd             qw(realpath);
 use POSIX           ();
 use Lazysite::Util  qw(log_event unlink_host_copies clear_host_cache);
+use Lazysite::Paging ();
 use Lazysite::Paths ();
 use Lazysite::PageCopy ();    # SM1354: the copies folder's rules
 use Lazysite::Manager::Common
@@ -3908,9 +3909,14 @@ sub action_git_status {
 
 # Per-file timeline. Disabled / no repo = an empty list, never an error.
 sub action_git_history {
-    my ( $rel_path, $username, $limit ) = @_;
+    my ( $rel_path, $username, $limit, $cursor ) = @_;
     my $r = _git_target( $rel_path, $username );
     return $r unless $r->{ok};
+    # n919 (SM1361): the paging contract. A call with neither limit nor cursor
+    # is the newest 50 (at most 200), as before. A paged call reads one version
+    # past its page, so next_cursor is only ever given when another exists.
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'versions', $limit, $cursor );
+    return $refused if $refused;
     require Lazysite::Git;
     require Lazysite::ProtectedHistory;
     my $enabled = Lazysite::Git::enabled($DOCROOT);
@@ -3951,10 +3957,27 @@ sub action_git_history {
     my $kept = $in_store ? Lazysite::ProtectedHistory::recording( $DOCROOT, $r->{rel} ) : 0;
     my $repo = _history_root($r);
 
+    my @page_extra;
+    my $listed;
+    if ( $pg && $enabled && !$excluded && defined $repo ) {
+        my $want = $pg->{offset} + $pg->{limit} + 1;
+        my $all  = Lazysite::Git::file_log( $repo, $r->{rel}, $want, $want );
+        my @page = @$all > $pg->{offset} ? @{$all}[ $pg->{offset} .. $#$all ] : ();
+        my $more = @page > $pg->{limit} ? 1 : 0;
+        splice @page, $pg->{limit} if $more;
+        $listed     = \@page;
+        @page_extra = %{ Lazysite::Paging::extra( $pg, scalar @page, undef, $more ) };
+    }
+    elsif ($pg) {
+        $listed     = [];
+        @page_extra = %{ Lazysite::Paging::extra( $pg, 0, 0 ) };
+    }
+
     return {
         ok      => 1,
         path    => $r->{rel},
         enabled => _git_bool($enabled),
+        @page_extra,
 
         # SM261: `versions`, not `entries`. A list response names its CONTENTS,
         # so a caller can predict the key from the tool. A reporting agent read
@@ -3962,7 +3985,8 @@ sub action_git_history {
         # it was returning two `entries` perfectly well. A wrong key and an
         # empty result are indistinguishable, so the failure mode is not an
         # error but a confident wrong conclusion.
-        versions => ( $enabled && !$excluded && defined $repo
+        versions => ( $listed ? $listed
+            : $enabled && !$excluded && defined $repo
             ? Lazysite::Git::file_log( $repo, $r->{rel}, $limit )
             : [] ),
 
@@ -4013,7 +4037,11 @@ sub action_git_history {
 # because a blocked path is blocked for its own reasons rather than the
 # caller's.
 sub action_git_history_summary {
-    my ( $scopes, $username ) = @_;
+    my ( $scopes, $username, $limit, $cursor ) = @_;
+    # n919 (SM1361): the paging contract, over the file list. `summary` keeps
+    # describing every file the caller may see, not the page.
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'content-history', $limit, $cursor );
+    return $refused if $refused;
     require Lazysite::Git;
     my $enabled = Lazysite::Git::enabled($DOCROOT);
     my $s =
@@ -4064,11 +4092,19 @@ sub action_git_history_summary {
     my $revisions = 0;
     $revisions += ( $_->{revisions} // 0 ) for @files;
 
+    my %page;
+    my $listed = \@files;
+    if ($pg) {
+        my $x;
+        ( $listed, $x ) = Lazysite::Paging::slice( $pg, \@files );
+        %page = %$x;
+    }
     return {
         ok      => 1,
         enabled => _git_bool($enabled),
-        files   => \@files,
+        files   => $listed,
         summary => { files => scalar @files, revisions => $revisions },
+        %page,
     };
 }
 

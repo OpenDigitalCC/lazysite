@@ -39,6 +39,7 @@ use Lazysite::Util            qw(log_event);
 use Lazysite::Auth::Settings  ();
 use Lazysite::Auth::Acl       ();
 use Lazysite::Manager::Common ();
+use Lazysite::Paging          ();
 
 our @EXPORT_OK = qw(groups_list group_set group_delete relevant_groups existing_groups);
 
@@ -131,9 +132,14 @@ sub relevant_groups {
 # groups-list / list_groups.
 sub groups_list {
     my (%who) = @_;
+    # n919: limit and cursor are the paging contract (Lazysite::Paging), not part
+    # of who is asking.
+    my ( $limit, $cursor ) = delete @who{qw(limit cursor)};
     return { ok => 0, kind => 'forbidden',
         error => 'Groups are listed for a signed-in account, and no account is asking.' }
         unless length( $who{actor} // '' );
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'groups', $limit, $cursor );
+    return $refused if $refused;
     my ( $gs, $m, $accounts ) = _store();
     my $show = relevant_groups(%who);
     my @caps = @Lazysite::Auth::Settings::CAP_KEYS;
@@ -154,7 +160,13 @@ sub groups_list {
             ( ( $rec->{created_by} // '' ) eq $who{actor} ? ( yours => JSON::PP::true() ) : () ),
         };
     }
-    return { ok => 1, groups => \@rows,
+    my %page;
+    if ($pg) {
+        my ( $slice, $extra ) = Lazysite::Paging::slice( $pg, \@rows );
+        @rows = @$slice;
+        %page = %$extra;
+    }
+    return { ok => 1, groups => \@rows, %page,
         ( $who{confined} ? ( confined => JSON::PP::true() ) : () ),
         note => 'caps are the capabilities the group itself turns on; a group nested '
             . 'inside another also passes on that group\'s. members counts the accounts '

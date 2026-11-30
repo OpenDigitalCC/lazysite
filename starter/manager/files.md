@@ -1614,13 +1614,38 @@ function toggleHistory(btn) {
   var path = panel.getAttribute('data-path');
   panel.style.display = '';
   panel.innerHTML = '<p class="mg-muted">Loading history&hellip;</p>';
-  fetch(API + '?action=git-history&path=' + encodeURIComponent(path))
+  // n919 (SM1361): a file's versions come a page at a time (`limit`, and the
+  // reply's `next_cursor` for the older ones); the panel keeps what it has loaded.
+  panel._versions = [];
+  fetch(API + '?action=git-history&limit=' + HISTORY_PAGE + '&path=' + encodeURIComponent(path))
     .then(function(r) { return r.json(); })
     .then(function(d) {
       if (!d.ok) { panel.innerHTML = '<p class="mg-muted">' + escHtml(d.error || 'No history available') + '</p>'; return; }
-      renderHistory(panel, d.versions || [], isProtectedPath(path));
+      panel._versions = d.versions || [];
+      panel._next = d.next_cursor || '';
+      renderHistory(panel, panel._versions, isProtectedPath(path), panel._next);
     })
     .catch(function(e) { panel.innerHTML = '<p class="mg-muted">Error: ' + escHtml(e.message) + '</p>'; });
+}
+
+var HISTORY_PAGE = 50;
+
+// Older versions of the file, appended to the list already shown.
+function moreHistory(btn) {
+  var panel = btn.closest('.mg-git-panel');
+  var path = panel.getAttribute('data-path');
+  btn.disabled = true;
+  fetch(API + '?action=git-history&limit=' + HISTORY_PAGE + '&cursor=' + encodeURIComponent(panel._next || '')
+        + '&path=' + encodeURIComponent(path))
+    .then(function(r) { return r.json(); })
+    .then(function(d) {
+      if (!d.ok) { btn.disabled = false; showStatus(d.error || 'Could not load older versions', true); return; }
+      panel._versions = (panel._versions || []).concat(d.versions || []);
+      panel._next = d.next_cursor || '';
+      renderHistory(panel, panel._versions, isProtectedPath(path), panel._next);
+      showStatus('Older versions loaded: ' + panel._versions.length + ' shown.');
+    })
+    .catch(function(e) { btn.disabled = false; showStatus('Error: ' + e.message, true); });
 }
 
 // SM683: is this path held back? The history panel has a path, not the row
@@ -1639,7 +1664,7 @@ function isProtectedPath(path) {
   return false;
 }
 
-function renderHistory(panel, entries, protectedRow) {
+function renderHistory(panel, entries, protectedRow, next) {
   if (!entries.length) {
     // SM683: PROTECTED CONTENT CANNOT HAVE HISTORY, and saying "recording may
     // be failing" sends the operator to diagnose a fault that does not exist.
@@ -1697,6 +1722,7 @@ function renderHistory(panel, entries, protectedRow) {
           + '</td></tr>';
   }
   html += '</tbody></table>'
+        + ( next ? '<p><button type="button" class="mg-btn" onclick="moreHistory(this)">Show older versions</button></p>' : '' )
         + '<pre class="mg-git-view" style="display:none;font-family:var(--mg-mono,monospace);'
         + 'font-size:0.8rem;max-height:320px;overflow:auto;white-space:pre-wrap;'
         + 'margin-top:8px;padding:8px;border:1px solid var(--mg-border,#ddd);"></pre>';

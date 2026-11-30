@@ -308,7 +308,7 @@ sub _operator_target_refusal {
 }
 
 sub action_users {
-    my ( $request_body, $params_ref ) = @_;
+    my ( $request_body, $params_ref, $limit, $cursor ) = @_;
     # SM944 S32 (4), ruled 2026-10-10 ("Yes, all four"): THE ACCOUNT STORE IS
     # READ AND CHANGED FOR AN ACCOUNT. Inside a request the dispatcher has refused
     # an empty $auth_user (and asked for a user-management capability) before
@@ -335,7 +335,12 @@ sub action_users {
         my $sub = ( $params_ref && $params_ref->{sub} ) || 'list';
         return { ok => 0, error => "Read-only sub-action on GET; allowed: list, groups" }
             unless $sub eq 'list' || $sub eq 'groups';
-        $request_body = encode_json( { action => $sub } );
+        # n919 (SM1361): the paging contract rides the query on a read.
+        $request_body = encode_json( {
+                action => $sub,
+                ( defined $limit  && length $limit  ? ( limit  => $limit )  : () ),
+                ( defined $cursor && length $cursor ? ( cursor => $cursor ) : () ),
+            } );
     }
 
     # SM071/SM072: scope sub-user management to the actor's own sub-tree.

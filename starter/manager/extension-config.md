@@ -60,22 +60,27 @@ function histTime(mtime) {
        + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
 
-function openHistoryOverview() {
-  var body = mgExtensionModal('Content history - all files');
-  body.innerHTML = '<p class="mg-muted">Loading&hellip;</p>';
+// n919 (SM1361): the file list comes a page at a time (`limit`, and the reply's
+// `next_cursor`); the table sorts the files loaded so far.
+var HIST_PAGE = 200;
+
+function openHistoryOverview(cursor) {
+  var body = cursor ? document.getElementById('extension-modal-body') : mgExtensionModal('Content history - all files');
+  if (!cursor) body.innerHTML = '<p class="mg-muted">Loading&hellip;</p>';
   // SM461: mgJson, not r.json(). Any non-JSON body - a 500, a die, a proxy
   // timeout page - used to become "JSON.parse: unexpected character at line 1
   // column 1", which reads as the HISTORY being corrupt while the data was
   // always fine. Carried across with the code, because the fault it guards
   // against is a property of the fetch, not of the page it sat on.
-  fetch(API + '?action=git-history-summary')
+  fetch(API + '?action=git-history-summary&limit=' + HIST_PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
     .then(function(r) { return (window.mgJson ? window.mgJson(r) : r.json()); })
     .then(function(d) {
       var b = document.getElementById('extension-modal-body');
       if (!b) return;
       if (!d.ok) { b.innerHTML = '<p class="mg-muted">' + histEsc(d.error || 'No history available') + '</p>'; return; }
       if (!d.enabled) { b.innerHTML = '<p class="mg-muted">Content history is not enabled.</p>'; return; }
-      HIST_OVERVIEW.rows = d.files || [];
+      HIST_OVERVIEW.rows = (cursor ? HIST_OVERVIEW.rows : []).concat(d.files || []);
+      HIST_OVERVIEW.next = d.next_cursor || '';
       HIST_OVERVIEW.summary = d.summary || { files: 0, revisions: 0 };
       renderHistoryOverview();
     })
@@ -129,6 +134,11 @@ function renderHistoryOverview() {
           + '</tr>';
   }
   html += '</tbody></table>';
+  if (HIST_OVERVIEW.next) {
+    html += '<p class="mg-muted">Showing ' + HIST_OVERVIEW.rows.length + ' of ' + s.files
+          + ' files; the table sorts the files shown. '
+          + '<button type="button" class="mg-btn" onclick="openHistoryOverview(HIST_OVERVIEW.next)">Show more files</button></p>';
+  }
   body.innerHTML = html;
 }
 

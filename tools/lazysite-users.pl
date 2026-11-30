@@ -570,7 +570,8 @@ if ($API_MODE) {
         }
         elsif ( $action eq 'list' ) {
             my %users = read_users();
-            $result = { ok => 1, users => [ sort keys %users ] };
+            my ( $names, $page, $refused ) = _accounts_page( $req, sort keys %users );
+            $result = $refused || { ok => 1, users => $names, %$page };
         }
         elsif ( $action eq 'users-detail' && defined $req->{fields} ) {
             # P4: THE STORED FIELDS A CALLER NAMES, AND NOTHING DERIVED. The
@@ -599,12 +600,15 @@ if ($API_MODE) {
             # per-user settings-get subprocess (N Perl startups) the manager UI did.
             my %users = read_users();
             _ensure_groups_seeded();
+            # n919: the accounts of one page, when the call is paged; the
+            # settings are derived for those alone.
+            my ( $names, $page, $refused ) = _accounts_page( $req, grep { defined && length } sort keys %users );
             # Capture the username in $u FIRST: effective_settings reads files with
             # while(<$fh>), which clobbers the map's $_ - so building the hash inline
             # from $_ could yield a null user. +{...} forces a hashref.
-            $result = { ok => 1, users => [
+            $result = $refused || { ok => 1, %$page, users => [
                     map { my $u = $_; +{ user => $u, settings => effective_settings($u) } }
-                    grep { defined && length } sort keys %users ] };
+                    @$names ] };
         }
         elsif ( $action eq 'group-add' ) {
             cmd_group_add( $req->{username}, $req->{group}, $req->{actor} );
@@ -639,6 +643,11 @@ if ($API_MODE) {
             # users-detail + group-settings-get + whoami, each a CGI cold start).
             my %users = read_users();
             _ensure_groups_seeded();
+            # n919: one page of the accounts when the call is paged (limit, cursor);
+            # the groups below stay whole - they are what the page's pickers and
+            # role names are built from.
+            my ( $names, $page, $refused ) = _accounts_page( $req, grep { defined && length } sort keys %users );
+            if ($refused) { print encode_json($refused); exit 0 }
             # SM346: `me` is the CALLER'S identity, and the page cannot work
             # without it. This call replaced three - users-detail +
             # group-settings-get + whoami - and carried forward the data of the
@@ -670,8 +679,9 @@ if ($API_MODE) {
                         my $eff = effective_settings($u);
                         +{ user => $u, settings => $eff, roles => _roles_of( $u, $eff ) }
                     }
-                    grep { defined && length } sort keys %users
+                    @$names
                 ],
+                %$page,
                 groups => _group_settings_view(),
             };
             # SM906 remainder: AFTER the view, for the reason above - and on this
@@ -950,7 +960,7 @@ if    ( $cmd eq 'add' )          { cmd_add(@args) }
 elsif ( $cmd eq 'passwd' )       { cmd_passwd(@args) }
 elsif ( $cmd eq 'remove' )       { cmd_remove(@args) }
 elsif ( $cmd eq 'rename' )       { cmd_rename(@args) }
-elsif ( $cmd eq 'list' )         { cmd_list() }
+elsif ( $cmd eq 'list' )         { cmd_list(@args) }
 elsif ( $cmd eq 'group-add' )    { cmd_group_add(@args) }
 elsif ( $cmd eq 'group-nest' )   { cmd_group_nest(@args) }
 elsif ( $cmd eq 'group-remove' ) { cmd_group_remove(@args) }
@@ -1321,6 +1331,19 @@ sub _orphaned_rules_text {
         scalar @$owned, ( @$owned == 1 ? '' : 's' ), join( ', ', @$owned ) );
 }
 
+# n919 (SM1361): the paging contract over the account list. ( \@names, \%extra,
+# $refusal ): without limit or cursor every name and no extra; with either, one
+# page, and next_cursor / total / limit in %extra.
+sub _accounts_page {
+    my ( $req, @names ) = @_;
+    require Lazysite::Paging;
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'accounts', $req->{limit}, $req->{cursor} );
+    return ( [], {}, $refused ) if $refused;
+    return ( \@names, {}, undef ) unless $pg;
+    my ( $page, $extra ) = Lazysite::Paging::slice( $pg, \@names );
+    return ( $page, $extra, undef );
+}
+
 # SM778: the login and, where there is one, the name that goes with it. An
 # operator reading a roster of `sjm`, `sm2`, `smorris` cannot tell three
 # accounts apart, and the store already holds what would.
@@ -1330,7 +1353,31 @@ sub _orphaned_rules_text {
 # rest of this tool prints a qualifier. An account with no name set prints
 # exactly as it did before.
 sub cmd_list {
+    my (@opts) = @_;
+    # n919 (SM1361): `list --limit N --cursor TOKEN` is the paging contract
+    # (Lazysite::Paging): one page of the accounts, and the cursor for the next
+    # on a last line. Without either, every account, as before.
+    my %want;
+    while (@opts) {
+        my $o = shift @opts;
+        if ( $o =~ /\A--(limit|cursor)=(.*)\z/s ) { $want{$1} = $2 }
+        elsif ( $o =~ /\A--(limit|cursor)\z/ && @opts ) { $want{$1} = shift @opts }
+        else { die "list takes --limit N and --cursor TOKEN, not '$o'\n" }
+    }
     my %users = read_users();
+    if ( defined $want{limit} || defined $want{cursor} ) {
+        my ( $names, $page, $refused ) = _accounts_page( \%want, sort keys %users );
+        die "$refused->{error}\n" if $refused;
+        if (@$names) {
+            my $r = Lazysite::Auth::Settings::display_names_for(@$names);
+            for my $u (@$names) {
+                my $n = $r->{names}{$u};
+                print defined $n && length $n ? "$u ($n)\n" : "$u\n";
+            }
+        }
+        print "(next page: --cursor $page->{next_cursor})\n" if defined $page->{next_cursor};
+        return;
+    }
 
     # SM800: "No users." is a FACT ABOUT THE SITE, and it must not be printed
     # for a store this process could not open. An operator reading it goes

@@ -13,6 +13,7 @@ use Cwd                       qw(realpath);
 use Digest::SHA               qw(sha256_hex);
 use Encode                    ();
 use Lazysite::Util            qw(log_event);
+use Lazysite::Paging          ();
 use Lazysite::Manager::Common qw(write_file_checked);
 use Exporter 'import';
 use Lazysite::Paths      ();
@@ -1857,7 +1858,15 @@ my $ROW_JSON = JSON::PP->new;
 sub _decode_row { return eval { $ROW_JSON->decode( $_[0] ) } }
 
 sub action_form_submissions {
-    my ( $file, $form ) = @_;
+    my ( $file, $form, $limit, $cursor ) = @_;
+
+    # n919 (SM1361): the paging contract. Without limit or cursor the reply is
+    # the newest 500 rows, as it was. With either, the pages run NEWEST FIRST
+    # through the whole store: the first page is the newest `limit` rows, each
+    # next_cursor reaches the rows before them, and a page keeps file order
+    # inside it (oldest of its rows first), as the unpaged reply does.
+    my ( $pg, $refused ) = Lazysite::Paging::request( 'form-submissions', $limit, $cursor );
+    return $refused if $refused;
 
     # SM862: THE FORM NAME IS AN ACCEPTED WAY TO ASK, and an absent parameter is
     # named rather than called invalid.
@@ -1926,7 +1935,18 @@ sub action_form_submissions {
     }
     close $fh;
 
-    if ( @rows > $CAP ) { @rows = @rows[ -$CAP .. -1 ]; @raw = @raw[ -$CAP .. -1 ] }
+    my ( $more, $nrows ) = ( 0, scalar @rows );
+    if ($pg) {
+        # offset counts rows already given, from the newest end
+        my $hi = $nrows - $pg->{offset};    # one past the page's newest row
+        $hi = 0 if $hi < 0;
+        my $lo = $hi - $pg->{limit};
+        $lo = 0 if $lo < 0;
+        if ( $hi > $lo ) { @rows = @rows[ $lo .. $hi - 1 ]; @raw = @raw[ $lo .. $hi - 1 ] }
+        else             { ( @rows, @raw ) = () }
+        $more = $lo > 0 ? 1 : 0;
+    }
+    elsif ( @rows > $CAP ) { @rows = @rows[ -$CAP .. -1 ]; @raw = @raw[ -$CAP .. -1 ] }
     # Stringify every value (a nested ref is JSON-encoded); the client escapes.
     # Each row carries a stable _id (raw-line hash) so it can be deleted.
     my @out = map {
@@ -1951,8 +1971,9 @@ sub action_form_submissions {
         rows      => \@out,
         total     => ( $total || 0 ),
         shown     => scalar(@out),
-        truncated => ( $total > $CAP ? 1 : 0 ),
+        truncated => ( $pg ? $more : ( $total > $CAP ? 1 : 0 ) ),
         malformed => ( $malformed || 0 ),
+        ( $pg ? %{ Lazysite::Paging::extra( $pg, scalar @out, undef, $more ) } : () ),
         ( length $account_email ? ( account_email => $account_email ) : () ),
     };
 }
