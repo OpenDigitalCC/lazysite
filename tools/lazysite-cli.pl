@@ -203,7 +203,9 @@ Verbs:
         "security_critical": true.
   sites
         List registered sites: owner, channel, policy, installed
-        version, docroot.
+        version, docroot. `sites --registered` prints only the names of
+        the registry's entries, one per line (the Hestia updater asks it
+        which domains have a registered site).
   check [args...]        Health/permissions doctor (lazysite-check.pl).
                          Takes --domain NAME or --all instead of --docroot:
                          the registry holds each site's docroot and cgibin, so
@@ -1977,6 +1979,18 @@ sub version_lt {
 }
 
 sub cmd_sites {
+    # SM1537: `sites --registered` prints the NAME of every registered site, one
+    # per line, and nothing else - the registry read (read_registry) and not the
+    # merged fleet list. The Hestia updater asks it which domains on the lazysite
+    # template have a registered site. A registry that cannot be read is an error
+    # (exit 1, the cause on stderr), so a caller never mistakes it for an empty one.
+    if ( @ARGV && $ARGV[0] eq '--registered' ) {
+        my $dir = registry_dir();
+        fail("cannot read the site registry $dir: not a directory") unless -d $dir;
+        fail("cannot read the site registry $dir: permission denied") unless -r $dir && -x $dir;
+        print "$_->{name}\n" for @{ read_registry() };
+        return 0;
+    }
     my $sites = read_registry();
     return _no_sites_registered() if !@$sites;
     $sites = _all_sites();

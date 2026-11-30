@@ -154,7 +154,7 @@ sub harness {
     } @sites;
     return join "\n", 'set -u', "VERBOSE=$verbose", "export LAZYSITE_FINDINGS_DIR='$fix/out'",
         "LZS='$fix/lzs.pl'", "DEPLOY='$fix/deploy.sh'", "STAGE=/stage", "NEWVER=0.17.2", "STAGED_REV=''",
-        "USERS=(); DOMAINS=(); DOCS=(); VERS=(); OUT_OF_SCOPE=(); EXC_D=(); EXC_V=(); FORCED=(); PROXY_FAILED=(); DRY_FOUND=(); DRY_FAILED=(); TPL_FAILURES=0",
+        "USERS=(); DOMAINS=(); DOCS=(); VERS=(); OUT_OF_SCOPE=(); EXC_D=(); EXC_V=(); ORPH_D=(); ORPH_V=(); FORCED=(); PROXY_FAILED=(); DRY_FOUND=(); DRY_FAILED=(); TPL_FAILURES=0",
         $fleet,
         $part{lazysite_dir}, $part{helpers}, $part{probe_site}, $part{check_verdict},
         'vhost_state() { echo current; }', 'xff_exposure() { :; }',

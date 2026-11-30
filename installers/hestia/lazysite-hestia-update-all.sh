@@ -15,7 +15,11 @@
 # v-change-web-domain-tpl). A domain that carries an install marker but is NO
 # longer on the lazysite-app template (template deliberately changed away, or an
 # anomaly) is NOT updated - it is reported as excluded so the operator can
-# reconcile it, never silently deployed to.
+# reconcile it, never silently deployed to. The reverse case (SM1537): a domain on
+# the template with NO REGISTERED SITE (its site was deleted, its web domain was
+# not) is listed as orphaned, counted, named in one finding with the Hestia remedy,
+# and left alone; it does not fail the rollout. The registry decides, by the CLI's
+# own read of it; one that cannot be read stops the run before any install.
 #
 #   --list        discover and report only; make no changes.
 #   --verbose     stream every phase's full output, as this script did before
@@ -1313,6 +1317,54 @@ while IFS=$'\t' read -r u d doc; do
     fi
 done < <(bash "$LISTER" --plain)
 
+# SM1537: A DOMAIN ON THE TEMPLATE WITH NO REGISTERED SITE IS NOT A SITE TO UPDATE.
+# A site that was deleted while its Hestia domain stayed on the lazysite template
+# was installed, probed and failed ("no registered site named ..."), and its
+# failure failed the whole rollout. Each candidate is checked against the site
+# registry - the CLI's own read of it (`sites --registered`), not a second one
+# here - before anything is installed. An orphan is listed apart, counted, named
+# in one finding with the Hestia remedy, and left alone: no template is changed
+# and nothing is deleted. Decided by the registry ONLY (R4): a registered site
+# whose install fails still fails the rollout.
+#
+# A registry that cannot be read is no answer, and "every domain is an orphan"
+# is the wrong one: the run stops here, before any install. A registry that is
+# readable and holds no entry (a host whose sites were never registered) decides
+# nothing either, so no domain is called an orphan then.
+ORPH_D=(); ORPH_U=(); ORPH_DOC=(); ORPH_V=()
+ORPH_NOTE='orphaned (on the lazysite template, no registered site)'
+split_orphans() {
+    local reg err i out rc
+    declare -A _registered=()
+    err=$(mktemp -t lzs-registry.XXXXXX) || err=/dev/null
+    out=$(perl "$LZS" sites --registered 2>"$err"); rc=$?
+    if [ "$rc" != 0 ]; then
+        echo "$0: the site registry cannot be read, so no domain can be told from an orphan - nothing was installed:" >&2
+        sed 's/^/    /' "$err" >&2
+        [ "$err" = /dev/null ] || rm -f "$err"
+        exit 1
+    fi
+    [ "$err" = /dev/null ] || rm -f "$err"
+    [ -n "$out" ] || return 0
+    while IFS= read -r i; do [ -n "$i" ] && _registered["$i"]=1; done <<< "$out"
+    local K_U=() K_D=() K_DOC=() K_V=()
+    for i in "${!DOMAINS[@]}"; do
+        if [ "${_registered[${DOMAINS[$i]}]:-0}" = 1 ]; then
+            K_U+=( "${USERS[$i]}" ); K_D+=( "${DOMAINS[$i]}" ); K_DOC+=( "${DOCS[$i]}" ); K_V+=( "${VERS[$i]}" )
+        else
+            ORPH_U+=( "${USERS[$i]}" ); ORPH_D+=( "${DOMAINS[$i]}" ); ORPH_DOC+=( "${DOCS[$i]}" ); ORPH_V+=( "${VERS[$i]}" )
+        fi
+    done
+    USERS=( "${K_U[@]}" ); DOMAINS=( "${K_D[@]}" ); DOCS=( "${K_DOC[@]}" ); VERS=( "${K_V[@]}" )
+    if [ "${#ORPH_D[@]}" -gt 0 ] && [ -n "${FINDINGS_FILE:-}" ]; then
+        for i in "${!ORPH_D[@]}"; do
+            printf '%s\t%s\n' "${ORPH_D[$i]}" "$ORPH_NOTE - its site was deleted and its web domain was not; change the domain's web template in Hestia (v-change-web-domain-tpl USER DOMAIN default) or delete the domain (v-delete-web-domain USER DOMAIN). This rollout changes neither" >> "$FINDINGS_FILE"
+        done
+    fi
+    return 0
+}
+split_orphans
+
 n=${#DOMAINS[@]}
 NEWVER="$(ver_of "$STAGE/release-manifest.json")"
 [ "$NEWVER" = '?' ] && NEWVER="$( [ -f "$STAGE/VERSION" ] && cat "$STAGE/VERSION" || echo unknown )"
@@ -1323,7 +1375,7 @@ NEWVER="$(ver_of "$STAGE/release-manifest.json")"
 # out-of-scope block. --list still exits before anything is changed; it now
 # reaches the table first, because --channel-check reads lazysite.conf and the
 # manifest and writes nothing, which is what makes it safe to run for a report.
-if [ "$n" = 0 ] && [ "${#EXCLUDED[@]}" = 0 ]; then
+if [ "$n" = 0 ] && [ "${#EXCLUDED[@]}" = 0 ] && [ "${#ORPH_D[@]}" = 0 ]; then
     echo "No lazysite site found on this host."
     exit 0
 fi
@@ -1417,9 +1469,14 @@ for i in "${!EXC_D[@]}"; do
     table_row "${EXC_D[$i]}" "${EXC_U[$i]}" "${EXC_V[$i]}" '-' \
               "$(engine_state "${EXC_DOC[$i]}")" '-' 'excluded (not on lazysite-app)'
 done
+for i in "${!ORPH_D[@]}"; do
+    # SM1537: on the template, no registered site. Listed, never installed.
+    table_row "${ORPH_D[$i]}" "${ORPH_U[$i]}" "${ORPH_V[$i]}" '-' \
+              "$(engine_state "${ORPH_DOC[$i]}")" '-' "$ORPH_NOTE"
+done
 echo
-printf '  %d candidate(s): %d in scope, %d out of scope, %d excluded\n' \
-    "$(( n + ${#EXC_D[@]} ))" "${#IN_DOMAINS[@]}" "${#OUT_OF_SCOPE[@]}" "${#EXC_D[@]}"
+printf '  %d candidate(s): %d in scope, %d out of scope, %d excluded, %d orphaned\n' \
+    "$(( n + ${#EXC_D[@]} + ${#ORPH_D[@]} ))" "${#IN_DOMAINS[@]}" "${#OUT_OF_SCOPE[@]}" "${#EXC_D[@]}" "${#ORPH_D[@]}"
 [ "${#FORCED[@]}" -gt 0 ] && \
     printf '  Forced in (--force-security; the release declares security_critical): %s\n' "${FORCED[*]}"
 [ "${#OUT_OF_SCOPE[@]}" -gt 0 ] && \
@@ -1440,6 +1497,7 @@ n=${#DOMAINS[@]}
 if [ "$n" = 0 ]; then
     echo
     echo "==> no site on this host accepts this release. Nothing to do."
+    [ "${#ORPH_D[@]}" -gt 0 ] && report_findings
     exit 0
 fi
 echo
@@ -1810,9 +1868,12 @@ done
 for i in "${!EXC_D[@]}"; do
     sum_row "${EXC_D[$i]}" "${EXC_V[$i]}" '-' '-' '-' 'excluded (untouched)'
 done
+for i in "${!ORPH_D[@]}"; do
+    sum_row "${ORPH_D[$i]}" "${ORPH_V[$i]}" '-' '-' '-' "$ORPH_NOTE"
+done
 echo
-printf '  %d updated, %d failed, %d not serviceable, %d skipped, %d out of scope, %d excluded\n' \
-    "$ok" "${#FAILED[@]}" "${#UNSERVICEABLE[@]}" "${#SKIPPED[@]}" "${#OUT_OF_SCOPE[@]}" "${#EXC_D[@]}"
+printf '  %d updated, %d failed, %d not serviceable, %d skipped, %d out of scope, %d excluded, %d orphaned\n' \
+    "$ok" "${#FAILED[@]}" "${#UNSERVICEABLE[@]}" "${#SKIPPED[@]}" "${#OUT_OF_SCOPE[@]}" "${#EXC_D[@]}" "${#ORPH_D[@]}"
 [ -n "${_rep_clean:-}" ] && \
     printf '  repair: %d clean, %d need a human\n' "${_rep_clean:-0}" "${_rep_human:-0}"
 [ -n "${_probe_ok:-}" ] && \

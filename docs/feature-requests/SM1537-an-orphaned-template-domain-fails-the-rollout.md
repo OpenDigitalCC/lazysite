@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-30
 raised-by: "the developer agent, from the release manager's 0.17.10 edge rollout (2026-11-30); filed for 0.17.11 at the release manager's direction"
 area: hestia
-status-note: "CANDIDATE, filed 2026-11-30 for 0.17.11 at the release manager's direction."
+status-note: "BUILT on claude/n941-sm1537-build (0.17.11, pending). The updater asks `lazysite sites --registered` before any install; a template domain with no registered site is listed as orphaned, counted, one finding names the Hestia remedy, exit 0. An unreadable registry stops the run. t/tools/850."
 ---
 
 # What was seen

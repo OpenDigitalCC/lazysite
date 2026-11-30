@@ -156,7 +156,13 @@ It refuses the flag the same way for a payload that does not declare
 `security_critical`. With it, each site whose `update_channel` refuses the build
 is deployed anyway (`install.pl --force-security` through the per-site deploy),
 named as forced in the table, the findings and the summary, and audited as
-`upgrade-forced`; excluded sites stay excluded. The updater reads no
+`upgrade-forced`; excluded sites stay excluded. A domain on the lazysite template
+with no registered site (its site was deleted and its web domain was not) is listed
+as `orphaned (on the lazysite template, no registered site)`, counted on the summary
+line and named in one finding with the Hestia remedy (`v-change-web-domain-tpl` to
+another template, or `v-delete-web-domain`); it is not installed, it does not fail
+the rollout, and the updater changes nothing of it (SM1537). A registry the updater
+cannot read stops the run before any install. The updater reads no
 `update_policy`, so there is none to override. The release watcher
 (`tools/lazysite-deploy.sh`) runs the updater with `--force-security` itself when
 the manifest of the release it deploys declares `security_critical` (SM1315), so

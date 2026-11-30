@@ -106,7 +106,9 @@ sub fleet {
             . "printf 'u\\ta.example\\t%s\\n' '$doc{'a.example'}'\n"
             . "printf 'u\\ts.example\\t%s\\n' '$doc{'s.example'}'\n"
             . "[ -n \"\${T:-}\" ] || printf 'u\\tx.example\\t%s\\n' '$doc{'x.example'}'\n" );
-    my $body = "set -u\nSTAGE='$s'\nFORCE_SECURITY=" . ( $o{flag} ? 1 : 0 ) . "\nLIST=0\nFINDINGS_FILE='$t/findings'\n: > \"\$FINDINGS_FILE\"\n"
+    # SM1537: the registry read the updater asks the CLI for - every site here is registered.
+    spit( "$t/cli.pl", "print qq(a.example\\ns.example\\n);\n" );
+    my $body = "set -u\nSTAGE='$s'\nLZS='$t/cli.pl'\nFORCE_SECURITY=" . ( $o{flag} ? 1 : 0 ) . "\nLIST=0\nFINDINGS_FILE='$t/findings'\n: > \"\$FINDINGS_FILE\"\n"
         . "lazysite_dir() { printf '%s\\n' \"\$1/lazysite\"; }\n"
         . "ver_of() { case \"\$1\" in *release-manifest.json) echo 9.9.9 ;; *) echo 0.0.1 ;; esac; }\nengine_state() { echo inside; }\nvhost_state() { echo current; }\n"
         . "template_rev() { echo r; }\ntable_head() { :; }\n"

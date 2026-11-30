@@ -104,7 +104,7 @@ sub rollout {
             . join( '', map { "  $_) exec $site{$_} \"\$\@\" ;;\n" } @doms )
             . "esac\nexit 99\n" );
     my $body = "set -u\nVERBOSE=0\nSTAGE=/nowhere\nDEPLOY='$t/route.sh'\nLZS='$t/cli.pl'\nNEWVER=9.9.9\nSTAGED_REV=x\n"
-        . "OUT_OF_SCOPE=(); EXC_D=(); EXC_V=(); PROXY_FAILED=(); VERS=()\n"
+        . "OUT_OF_SCOPE=(); EXC_D=(); EXC_V=(); ORPH_D=(); ORPH_V=(); PROXY_FAILED=(); VERS=()\n"
         . "DOMAINS=(@doms)\nUSERS=(" . join( ' ', ('u') x @doms ) . ")\n"
         . "$in_list\n$helpers\n"
         . "sum_row() { printf 'ROW %s %s\\n' \"\$1\" \"\$6\"; }\n"
