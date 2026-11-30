@@ -743,7 +743,7 @@ sub handoff_due {
             $_->{state} eq 'paid' && defined $_->{order_version} && ref $_->{handoff} eq 'HASH' && (
                 ( ( $_->{handoff}{state} // '' ) =~ /\A(?:pending|failed)\z/ && ( $_->{handoff}{next} // 0 ) <= $now )
 
-                # recorded in Odoo, not yet posted by Odoo's cron: asked again when `post_next` falls due
+ # recorded in Odoo, not yet posted by Odoo's cron: asked again when `post_next` falls due
                 || ( ( $_->{handoff}{state} // '' ) eq 'done' && defined $_->{handoff}{post_next} && !$_->{handoff}{posted} && $_->{handoff}{post_next} <= $now )
             )
         } @$all ];

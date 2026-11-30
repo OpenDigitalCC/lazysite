@@ -451,9 +451,9 @@ sub fault {
             # with hyphens, never text from Odoo.
             $extra{code} = $err->code if defined $err->code && $err->code =~ /\A[a-z][a-z0-9-]{0,31}\z/;
 
-            # n944: OOM's `postings-mismatch` names both values ("journal_id: given 7, the provider's
-            # journal is 6"): the numbers are the site's own settings and the provider's ids, so that one
-            # sentence travels, through the same filter as a usage text. No other refusal's text does.
+# n944: OOM's `postings-mismatch` names both values ("journal_id: given 7, the provider's
+# journal is 6"): the numbers are the site's own settings and the provider's ids, so that one
+# sentence travels, through the same filter as a usage text. No other refusal's text does.
             if ( ( $err->code // '' ) eq 'postings-mismatch' ) {
                 my $m = _usage_text( $err->message );
                 $extra{message} = $m if defined $m;

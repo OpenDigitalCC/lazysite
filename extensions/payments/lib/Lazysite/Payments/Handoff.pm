@@ -57,11 +57,11 @@ use Lazysite::Payments::Record   ();
 our $RETRY_WINDOW = 3 * 86400;   # how long a failed hand-off is retried
 our $NOTICE_AFTER = 86400;       # after this long a hand-off not done is named in the log
 our @BACKOFF      = ( 300, 900, 3600 );    # then hourly
-our $POST_WINDOW  = 86400;                 # how long a recorded payment is asked again whether Odoo has posted it
-our @POST_POLL    = ( 900, 3600 );         # then hourly
-our $PER_RUN      = 25;                    # attempts handed off in one run
+our $POST_WINDOW = 86400; # how long a recorded payment is asked again whether Odoo has posted it
+our @POST_POLL = ( 900, 3600 );    # then hourly
+our $PER_RUN   = 25;               # attempts handed off in one run
 
-sub backoff { my ($n) = @_; return $BACKOFF[ $n - 1 ] // 3600 }
+sub backoff   { my ($n) = @_; return $BACKOFF[ $n - 1 ]   // 3600 }
 sub post_poll { my ($n) = @_; return $POST_POLL[ $n - 1 ] // 3600 }
 
 # run( docroot => D [, now => N] ) -> { ok, detail => { swept, due, done, retried, flagged } }
@@ -118,9 +118,9 @@ sub hand_off {
     my $now = $o{now} // time;
     my $id  = $att->{id};
 
-    # A hand-off that is `done` and not yet posted is asked again, to read post_processed. Whatever
-    # stops that try changes nothing but the time of the next one: the hand-off stays done.
-    my $poll = ( $att->{handoff}{state} // '' ) eq 'done';
+# A hand-off that is `done` and not yet posted is asked again, to read post_processed. Whatever
+# stops that try changes nothing but the time of the next one: the hand-off stays done.
+    my $poll  = ( $att->{handoff}{state} // '' ) eq 'done';
     my $later = sub {
         my ($reason) = @_;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
@@ -168,7 +168,7 @@ sub hand_off {
         return { result => 'flagged', reason => $reason };
     };
 
-    my $config = sub {    # the set-up is wrong for every payment: never retried, the setting named
+    my $config = sub { # the set-up is wrong for every payment: never retried, the setting named
         my ($r) = @_;
         return $later->( $r->{reason} ) if $poll;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
@@ -222,11 +222,11 @@ sub hand_off {
                 my %h = %$h;
                 delete @h{qw(post_next post_last)};
                 if ($poll) { $h{post_tries} = ( $h{post_tries} // 0 ) + 1 }
-                else       { %h = ( %h, state => 'done', attempts => ( $h{attempts} // 0 ) + 1, at => $now, answered => $r->{outcome}, ( $r->{repeat} ? ( repeat => 1 ) : () ) ) }
+                else { %h = ( %h, state => 'done', attempts => ( $h{attempts} // 0 ) + 1, at => $now, answered => $r->{outcome}, ( $r->{repeat} ? ( repeat => 1 ) : () ) ) }
                 if ( defined $pp ) {
                     $h{posted} = $pp ? 1 : 0;
                     $h{post_since} //= $now;
-                    if ($pp) { delete @h{qw(post_tries)} }
+                    if    ($pp) { delete @h{qw(post_tries)} }
                     elsif ( $now - $h{post_since} > $POST_WINDOW ) {
                         $h{post_gave_up} = 1;
                         log_event( 'WARN', 'payments', "a payment is recorded in Odoo and a day later Odoo has not posted it: check that Odoo's post-processing cron is active",
