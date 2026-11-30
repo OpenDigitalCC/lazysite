@@ -64,8 +64,7 @@ function histTime(mtime) {
 // `next_cursor`); the table sorts the files loaded so far.
 var HIST_PAGE = 200;
 
-function openHistoryOverview() {
-  var cursor = arguments[0]; // the next page's cursor, from "Show more files"; none opens the first page
+function openHistoryOverview(cursor) { // cursor: the next page's, from "Show more files"; none opens the first page
   var body = cursor ? document.getElementById('extension-modal-body') : mgExtensionModal('Content history - all files');
   if (!cursor) body.innerHTML = '<p class="mg-muted">Loading&hellip;</p>';
   // SM461: mgJson, not r.json(). Any non-JSON body - a 500, a die, a proxy

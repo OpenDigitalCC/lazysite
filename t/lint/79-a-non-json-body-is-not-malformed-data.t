@@ -65,7 +65,7 @@ subtest 'the shared parser exists and checks before it parses' => sub {
 };
 
 subtest 'the overview uses it, and no longer blames the data' => sub {
-    my ($fn) = $pc =~ /function openHistoryOverview\(\) \{(.*?)\n\}/s;
+    my ($fn) = $pc =~ /function openHistoryOverview\(\s*(?:\w+(?:\s*,\s*\w+)*)?\s*\) \{(.*?)\n\}/s;
     ok( defined $fn, 'openHistoryOverview is present' ) or return;
 
     like( $fn, qr/mgJson/, 'the overview parses through mgJson' )
