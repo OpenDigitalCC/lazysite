@@ -18,7 +18,6 @@ use File::Basename     qw(dirname);
 use Cwd                qw(realpath);
 use POSIX              ();
 use Lazysite::Util     qw(log_event unlink_host_copies clear_host_cache);
-use Lazysite::Paging   ();
 use Lazysite::Paths    ();
 use Lazysite::PageCopy ();    # SM1354: the copies folder's rules
 use Lazysite::Manager::Common
@@ -3915,6 +3914,7 @@ sub action_git_history {
     # n919 (SM1361): the paging contract. A call with neither limit nor cursor
     # is the newest 50 (at most 200), as before. A paged call reads one version
     # past its page, so next_cursor is only ever given when another exists.
+    require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'versions', $limit, $cursor );
     return $refused if $refused;
     require Lazysite::Git;
@@ -4040,6 +4040,7 @@ sub action_git_history_summary {
     my ( $scopes, $username, $limit, $cursor ) = @_;
     # n919 (SM1361): the paging contract, over the file list. `summary` keeps
     # describing every file the caller may see, not the page.
+    require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'content-history', $limit, $cursor );
     return $refused if $refused;
     require Lazysite::Git;
