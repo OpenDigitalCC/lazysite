@@ -88,3 +88,8 @@ Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). 
 - SM1513 and SM1514 change accordingly.
 - Ruling 336 (2026-11-30): a session holds a basket's lines and contact for at most 7 days before a
   quotation is created. This is a requirement; it is not built yet.
+
+# Rulings 337 and 338 (2026-11-30)
+
+- The Odoo is 18.0 Community, run on the cluster (ruling 337). OOM's shop pack is `series: [16]` today and is to be made for 18.0, where `website_sale_delivery` does not exist (its parts are in `website_sale` and `delivery`).
+- The Odoo service login may READ `payment.provider`, `account.journal` and `account.payment.method.line`, so the payments settings screen can offer the postings to choose from through an OOM read (ruling 338, with ruling 328). It has no write access to them.
