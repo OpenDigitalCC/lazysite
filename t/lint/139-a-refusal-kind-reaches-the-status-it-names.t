@@ -77,7 +77,17 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
     odoo-binding-is-a-download
     unknown-parameter
     no_availability wizard required answer not-a-page
+    empty-result no-binding nothing person provider-read retry
 );
+
+# n939 (SM1532, SM1158 S5-S7): six words the scan finds that never reach `refusal_status`.
+# `empty-result` is GROUP 2: lazysite-odoo.pl answers it with its own `502 Bad Gateway`
+# (an apply that says nothing is a fault, not a bad request). `nothing` is oomd's answer
+# to a plan with nothing to apply, read inside Lazysite::Odoo and turned into the held
+# changes before any reply is made. `no-binding`, `person` and `retry` are the verdict of
+# one hand-off call in Lazysite::Payments::Oom, read by the hand-off job (a person to
+# flag, or a retry) and by Actions.pm, which words its own `unavailable`; `provider-read`
+# is the kind of a recorded event, not a refusal.
 
 # SM1377: `unknown-parameter` is GROUP 2 like `anonymous` and `csrf` - passed to
 # `reply(400, ...)` in lazysite-data.pl, which sets its own status: a query
