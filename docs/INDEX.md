@@ -73,10 +73,11 @@ Architecture decision records. What was decided, and what it rules out.
 | [`0004-install-classification-and-provenance.md`](0004-install-classification-and-provenance.md) - 0004 - Two-bucket install classification + content provenance stamp | Status: Accepted Date: 2026-07-02 (retrospective; D021 classification, 0.5.33 preservation fix, 0.5.35 provenance stamp) Tags: install, upgrade, class... |
 | [`0005-release-channels.md`](0005-release-channels.md) - 0005 - Edge and stable release channels | Status: Accepted Date: 2026-07-02 (retrospective; shipped 0.5.x "update channel" work) Tags: release, channels, deployment |
 | [`0006-raw-mode-for-artifacts-only.md`](0006-raw-mode-for-artifacts-only.md) - 0006 - Raw mode is for self-contained artifacts, never content pages | Status: Accepted Date: 2026-07-02 (retrospective; doctrine since the building-sites briefing, 0.5.23) Tags: rendering, content-model, raw-mode, ai-par... |
-| [`0007-pentest-deferral.md`](0007-pentest-deferral.md) - 0007 - Pentest gate declared; first engagement deferred with expiry | Status: Accepted Date: 2026-07-10 Tags: security, pentest, waiver, launch |
+| [`0007-pentest-deferral.md`](0007-pentest-deferral.md) - 0007 - Pentest gate declared; first engagement deferred with expiry | Status: Accepted; expiry amended by 0011 (2026-11-30) Date: 2026-07-10 Tags: security, pentest, waiver, launch |
 | [`0008-stable-compatibility-freeze.md`](0008-stable-compatibility-freeze.md) - 0008 - Compatibility freeze for the stable line | Status: Proposed Date: 2026-07-18 Tags: release, stable, compatibility, support |
 | [`0009-plugin-contract.md`](0009-plugin-contract.md) - 0009 - Plugins declare what they own, and disabled means off | Date: 2026-08-19 Status: DRAFT - direction accepted; ratified when the data plugin ships as its first conforming implementation Tags: plugins, archite... |
 | [`0010-the-certified-channel.md`](0010-the-certified-channel.md) - 0010 - A certified channel above stable; the conformity gates attach there | Date: 2026-08-20 Status: Accepted Tags: release, channels, compliance Amends: 0005 (release channels), 0007 (pentest deferral - the gate's home) |
+| [`0011-pentest-deferral-renewed.md`](0011-pentest-deferral-renewed.md) - 0011 - The first pentest is deferred one more year, with its scope widened | Date: 2026-11-30 Status: Accepted Tags: security, pentest, waiver, launch Amends: 0007 (pentest deferral) |
 
 # docs/architecture
 
@@ -234,4 +235,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*118 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*119 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*

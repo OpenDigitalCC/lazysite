@@ -40,6 +40,7 @@ text: 3
 2026-08-14-eight-dimension/ | 0.10.8 | 1 PASS, 4 WARN, 3 REFUSE
 2026-08-14-eight-dimension-0.10.9/ | 0.10.9 | 3 PASS, 4 WARN, 1 REFUSE
 0.13.1-daemon/ | main 53df9a44, pre-0.13.1 (scoped: the daemon service) | 2 PASS, 4 WARN, 2 REFUSE - both REFUSEs cleared on claude/sm755 before the cut
+0.17.9-gap/ | main 7c5923f24 (0.17.8 edge, the 0.17.9 line; the gap review toward 0.18.0 stable, ruling 329) | 1 PASS, 6 WARN, 1 REFUSE now; projected 6 WARN, 2 REFUSE. Follow-up: rulings 330-332
 ```
 
 # Method
