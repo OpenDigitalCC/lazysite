@@ -53,29 +53,7 @@ Archive
 
 ## Unreleased
 
-## 0.17.10 - EDGE: a pool stops in bounded time, lists page, a page with a non-ASCII letter is sent as UTF-8 under the pool, and the dev server can run on a pool (2026-11-30)
-
-- n936 (caeef61a) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
 - n937 (PENDING) **`lazysite acl --domain NAME` and `acl --all` run the acl command** (open since n931). `run_tool_per_site` put `--docroot D` ahead of the caller's arguments; `lazysite-acl.pl` reads its first argument as the subcommand, so it took `--docroot` for the subcommand and stopped with `lazysite acl: --docroot is required`. The CLI now hands a tool that reads its subcommand first (`%TOOL_VERB_FIRST`: `lazysite-acl.pl`) the caller's subcommand ahead of `--docroot`. A call with no subcommand (`acl --domain NAME --help`) is passed through as given. t/unit/tools/89 fails on the code before this change (5 of 7).
-
-- n936 (PENDING) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
-  processor's `_asset_version` took SM1533's dev-hash branch (a checkout run in place), loaded `Lazysite::StaticVersion` and hashed five assets, which no install does: after
-  n935 that made manager-page/cgi read 1380 failed stats and 109 modules against a baseline of 1357 and 108. The bench now writes the state with the installer's fields
-  (`schema_version`, `version`, `installed_at`, `files`), the version being the tree's own `VERSION`. The baseline is not re-taken. Bench only; no engine file changes.
-- n929 (009f4991) **a page with a non-ASCII letter is sent as UTF-8 by the pool, not as one Latin-1 byte** (0.17.10; seen on edge 0.17.9 as note F5, a select option "Zürich").
-  The option text was right in the form renderer and in the SM1526 sidecar; the page's bytes were wrong. Under the pool STDOUT is FCGI's stream, which has no layers: the
-  `binmode(STDOUT, ':utf8')` in `output_page` did nothing, and FCGI sends a string that fits in Latin-1 as Latin-1, so every character below U+0100 (ü, é, ß) went out
-  as one byte on a page declaring `charset=utf-8`, while a page with any character above U+00FF (an em dash) went out whole as UTF-8. It was in the engine before SM1526
-  and not caused by it, and plain CGI was never affected. A browser guessed the byte and posted the right value, which is why a form still worked; a strict client saw
-  U+FFFD. `output_page` now encodes the body itself and sends bytes on every runtime. The posted value and the sidecar are the same string as before, so SM1526's check is
-  unchanged. t/unit/forms/152 renders a select, radio and checklist with non-ASCII options through plain CGI and a real FCGI worker, reads the page as strict UTF-8, posts
-  what a browser posts (accepted) and an invented value (refused); the pool half fails on the code before this change.
-- SM1531 (94002e7c) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
-- SM1532 (PENDING) **a pooled site keeps a person's Odoo session when the site session cannot be checked** (n923b). On a site with the Odoo site sign-in on, the
-  first `?csrf=1` after a sign-in ended the person's Odoo session and cleared its cookies whenever the verifier could not run the sign-in provider (a pool
-  worker given `LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`: verdict `odoo-failed`), so the write the page made next was refused 401
-  `signin-required` while the reads before it answered. A check that could not be made (`<provider>-failed`, `cannot-tell`) is no longer taken for a
-  site session that is gone: the Odoo session is kept and a WARN names the cause. t/integration/828 fails on the code before this change.
 - SM1532 (PENDING) **the Odoo endpoint says when it could not check the site session** (n923b, ruling 340). On a site with the Odoo site sign-in on, the first
   `?csrf=1` after a sign-in ended the person's Odoo session without a word when the verifier could not run the sign-in provider (a pool worker given
   `LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`: verdict `odoo-failed`), and the write the page made next was refused 401 `signin-required`
@@ -88,7 +66,6 @@ Archive
   The result is now built from the plan's own held and skipped changes, with their reasons, and the endpoint answers an applied write whose result holds no change and no
   count as 502 `empty-result` (an ERROR is logged) instead of a success. t/integration/832 fails on the code before this change.
 - n931 (PENDING) **pay-48: OOM's answers** (OOM commit 8bf607d; SM1158). `pay.choices` is read in OOM's shapes: `method_lines` is the only name (the `payment_method_lines` alias is gone), a method line carries `journal_id` and `payment_provider_id`, a journal its `type`, a provider its `journal_id`; with the service login unable to read `payment.provider` (Odoo 18.0, administrators only) `providers` is `null` and `providers_reason` says why. `payments-postings-set` now takes the method line and its journal and sets `provider_id` from the line's `payment_provider_id`, so nothing depends on reading providers: a line with no provider is refused naming it, a journal that is not the line's is refused, and a `provider_id` in the request is not taken. `refused/usage` is flagged for a person and never retried (it was retried). `livemode` is sent as a JSON boolean (it was `0`/`1`) and `amount`, `fee`, `net` as strings whatever the caller held. `t/lib/FakeOomPay.pm` answers in the confirmed shapes and refuses a money field in the wrong form as `usage`. t/unit/payments/92, 93 and 95 changed with it: the old ones asserted the number `livemode`, a retried `usage` and a provider id taken as given.
-
 - SM1158 (PENDING) **a site takes a card payment for an Odoo quotation: the start, the hand-off, the sweep, the postings and the guide** (S5-S7, 0.17.11, n928;
   built to OOM's `pay-48`). With `payments_order_binding` set, the start (`lazysite-pay.pl?start=1`) asks `pay.payable` through that Odoo binding, refuses an
   order that is not payable with the reason (409 `not-payable`), takes the amount, currency and the quotation's `version` from Odoo and never from the
@@ -132,9 +109,24 @@ Archive
   Then run `lazysite check --docroot <docroot> --fix` once, as root, to hand the store files `www-data` wrote before the rebuild to the site user.
   A form post or manager call that arrives while the relay cap is reached now gets a 503 with `Retry-After`: a site that takes many at once raises
   `WORKERS=`.
-- n931 (PENDING) **`lazysite users --domain NAME` and `users --all` run the users command** (found by the sites agent on 0.17.9). `run_tool_per_site` handed `--cgibin <cgibin>` to every per-site tool; `lazysite-users.pl` does not take it and read it as its command (`unknown command '--cgibin'`), and `lazysite-acl.pl` refused it as an unknown option, so both fleet forms failed on every site with a cgibin in the registry - every Hestia site, and the CLI's own help example. The tools that take it are now one declared table (`%TOOL_TAKES_CGIBIN`: check, handlers, install.pl) and only they get it; the other tools were left unchanged (the users tool has no use for the value). t/unit/tools/88 fails on the code before this change. Open, not changed here: `lazysite acl --domain NAME` still fails, because `lazysite-acl.pl` reads its first argument as the subcommand and is handed `--docroot` first.
+- n931 (PENDING) **`lazysite users --domain NAME` and `users --all` run the users command** (found by the sites agent on 0.17.9). `run_tool_per_site` handed `--cgibin <cgibin>` to every per-site tool; `lazysite-users.pl` does not take it and read it as its command (`unknown command '--cgibin'`), and `lazysite-acl.pl` refused it as an unknown option, so both fleet forms failed on every site with a cgibin in the registry - every Hestia site, and the CLI's own help example. The tools that take it are now one declared table (`%TOOL_TAKES_CGIBIN`: check, handlers, install.pl) and only they get it; the other tools were left unchanged (the users tool has no use for the value). t/unit/tools/88 fails on the code before this change. `lazysite acl --domain NAME` is fixed beside it (n937).
+- SM1477 (PENDING) **a site's instance starts on its first request in the shared container, and stops after 15 minutes idle** (rulings 332, 333). A listed, installed site is `idle` at container start: no reinstall, no pool, its socket held by the new `installers/docker/lazysite-waker`. The first request is held while one instance starts (one for any number of concurrent requests, at most `LAZYSITE_MAX_STARTS` sites at once) and is answered, or answered 503 with Retry-After past `LAZYSITE_WAKE_BUDGET`. A site with no request for `LAZYSITE_IDLE_SECONDS` (900) has its pool stopped; its runtime (`lazysited`) keeps running when its daemon extension is on, so scheduled jobs and notices still run on an idle site (`lazysited --wanted`, new). `lazysite-sites always-on NAME on|off` keeps a site running and starts it with the container (the shop sets it, SM1512 R4); `status` shows an idle site as `idle` and does not probe it. `LAZYSITE_ON_DEMAND=0` starts every site with the container as before. Docs: `installers/docker/README.md` (the start-on-demand text, and the SM1361 sizing figures), `docs/OPERATOR.md` (the flag), a pending `docs/SECURITY.md` entry (resource exhaustion). Hestia pools are not changed.
 
-- SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
+## 0.17.10 - EDGE: a pool stops in bounded time, lists page, a page with a non-ASCII letter is sent as UTF-8 under the pool, and the dev server can run on a pool (2026-11-30)
+
+- n936 (caeef61a) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
+  processor's `_asset_version` took SM1533's dev-hash branch (a checkout run in place), loaded `Lazysite::StaticVersion` and hashed five assets, which no install does: after
+  n935 that made manager-page/cgi read 1380 failed stats and 109 modules against a baseline of 1357 and 108. The bench now writes the state with the installer's fields
+  (`schema_version`, `version`, `installed_at`, `files`), the version being the tree's own `VERSION`. The baseline is not re-taken. Bench only; no engine file changes.
+- n929 (009f4991) **a page with a non-ASCII letter is sent as UTF-8 by the pool, not as one Latin-1 byte** (0.17.10; seen on edge 0.17.9 as note F5, a select option "Zürich").
+  The option text was right in the form renderer and in the SM1526 sidecar; the page's bytes were wrong. Under the pool STDOUT is FCGI's stream, which has no layers: the
+  `binmode(STDOUT, ':utf8')` in `output_page` did nothing, and FCGI sends a string that fits in Latin-1 as Latin-1, so every character below U+0100 (ü, é, ß) went out
+  as one byte on a page declaring `charset=utf-8`, while a page with any character above U+00FF (an em dash) went out whole as UTF-8. It was in the engine before SM1526
+  and not caused by it, and plain CGI was never affected. A browser guessed the byte and posted the right value, which is why a form still worked; a strict client saw
+  U+FFFD. `output_page` now encodes the body itself and sends bytes on every runtime. The posted value and the sidecar are the same string as before, so SM1526's check is
+  unchanged. t/unit/forms/152 renders a select, radio and checklist with non-ASCII options through plain CGI and a real FCGI worker, reads the page as strict UTF-8, posts
+  what a browser posts (accepted) and an invented value (refused); the pool half fails on the code before this change.
+- SM1531 (94002e7c) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and
   the attempt's own `events` list, checked under its lock, is what says "already applied": a failed change removes the marker, a crash leaves a
@@ -196,7 +188,6 @@ Archive
   account may use the page. The package rows on Backups called `backup-download`, the full-system action (`manage_config`); they call
   `site-backup-download` now (`manage_domains`, the package's own scope), and a refusal is shown instead of replacing the page with JSON. R3-R10
   are not built. t/unit/manager/987, t/unit/manager/988.
-- SM1477 (PENDING) **a site's instance starts on its first request in the shared container, and stops after 15 minutes idle** (rulings 332, 333). A listed, installed site is `idle` at container start: no reinstall, no pool, its socket held by the new `installers/docker/lazysite-waker`. The first request is held while one instance starts (one for any number of concurrent requests, at most `LAZYSITE_MAX_STARTS` sites at once) and is answered, or answered 503 with Retry-After past `LAZYSITE_WAKE_BUDGET`. A site with no request for `LAZYSITE_IDLE_SECONDS` (900) has its pool stopped; its runtime (`lazysited`) keeps running when its daemon extension is on, so scheduled jobs and notices still run on an idle site (`lazysited --wanted`, new). `lazysite-sites always-on NAME on|off` keeps a site running and starts it with the container (the shop sets it, SM1512 R4); `status` shows an idle site as `idle` and does not probe it. `LAZYSITE_ON_DEMAND=0` starts every site with the container as before. Docs: `installers/docker/README.md` (the start-on-demand text, and the SM1361 sizing figures), `docs/OPERATOR.md` (the flag), a pending `docs/SECURITY.md` entry (resource exhaustion). Hestia pools are not changed.
 
 ## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
 
