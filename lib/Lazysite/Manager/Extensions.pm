@@ -13,7 +13,6 @@ use Cwd                       qw(realpath);
 use Digest::SHA               qw(sha256_hex);
 use Encode                    ();
 use Lazysite::Util            qw(log_event);
-use Lazysite::Paging          ();
 use Lazysite::Manager::Common qw(write_file_checked);
 use Exporter 'import';
 use Lazysite::Paths      ();
@@ -1865,6 +1864,7 @@ sub action_form_submissions {
     # through the whole store: the first page is the newest `limit` rows, each
     # next_cursor reaches the rows before them, and a page keeps file order
     # inside it (oldest of its rows first), as the unpaged reply does.
+    require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'form-submissions', $limit, $cursor );
     return $refused if $refused;
 
