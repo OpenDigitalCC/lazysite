@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 6"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28; the table RULED 2026-11-30 (ruling 327). Nothing built. The table of what may be cached, for how long and what must be live is a proposal for a ruling (n876 question 2). Depends on SM1164, SM1480 and OOM staying resident (SM1082 C3). Ruling 332 (2026-11-30): the basket contents row changes; once a quotation exists the session holds the visitor's key and a cached copy, invalidated on any change."
+status-note: "CANDIDATE, filed 2026-11-28. The cache table RULED 2026-11-30 (ruling 327: site-configurable defaults). Ruling 332: once a quotation exists the session holds the visitor's key and a cached copy, invalidated on any change. Nothing built. Depends on SM1164, SM1480 and OOM staying resident (SM1082 C3)."
 ---
 
 # What was seen
