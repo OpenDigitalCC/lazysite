@@ -161,7 +161,7 @@ wants more of them in flight, `RELAY_MAX`.
    `sendmail` (Hestia's Exim), and the form handler now runs under it. The front door marks what it
    relays (`LAZYSITE_POOLED=1`); `extensions/form-smtp.pl`, finding no `method` from the handler or
    `smtp.conf`, sends by SMTP to `127.0.0.1:25` (`_default_method`). A site's explicit method, host and
-   port win; outside a pool the default is still `sendmail`. `lazysite check` notes, as an INFO line, a
+   port win; outside a pool the default is still `sendmail`. `lazysite check` warns (WARN, not INFO: the check has no such level) of a
    pooled site whose `smtp.conf` says `method: sendmail`. t/integration/834 (a loopback SMTP stand-in
    on a high port, since port 25 cannot be bound without privilege: the site names the port and not
    the method).

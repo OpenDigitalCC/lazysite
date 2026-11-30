@@ -4470,8 +4470,8 @@ sub report_pool_status {
 # SM1534 (ruling 345): A POOLED SITE WHOSE FORM MAIL IS SENDMAIL. The pool unit runs with
 # NoNewPrivileges, which stops a setuid or setgid sendmail (Hestia's Exim, Postfix's postdrop)
 # from sending, so a site with no mail method set sends by SMTP to 127.0.0.1:25 under the pool.
-# A site that SAYS `method: sendmail` in lazysite/forms/smtp.conf keeps it, and is named here as a
-# note: its form mail may not be sent. Silent with no pool, and with any other method.
+# A site that SAYS `method: sendmail` in lazysite/forms/smtp.conf keeps it, and is warned of here:
+# its form mail may not be sent. Silent with no pool, and with any other method.
 sub report_pool_mail {
     return unless find_pool_conf();
     my $path = "$LZ/forms/smtp.conf";
@@ -4480,7 +4480,7 @@ sub report_pool_mail {
     while ( my $l = <$fh> ) { $m = lc $1 if $l =~ /^\s*method\s*:\s*(\S+)/ }
     close $fh;
     return unless defined $m && $m eq 'sendmail';
-    report( 'INFO', 'pool: form mail is set to sendmail, which the pool unit may stop from sending',
+    report( 'WARN', 'pool: form mail is set to sendmail, which the pool unit may stop from sending',
         "The pool runs with NoNewPrivileges, which blocks a setuid or setgid sendmail. Set `method: smtp` in $path "
             . '(host 127.0.0.1, port 25), or remove the method line to take that default under the pool.' );
     return;
