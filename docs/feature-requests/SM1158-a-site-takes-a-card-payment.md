@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIALLY SHIPPED (0.17.3): R1-R5 accepted 2026-10-17. BUILT on n870: S0 (secrets), S1 (extension, config), S2 (Stripe client), S3 (the record), S4 (lazysite-pay.pl); ruling 281: a 64-byte cap on an unverified call's record line, a start lock per payer. S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6. Ruling 332 (2026-11-30): A1 returns a version of the quotation, which the payment start and A2 check; refunds are started in Odoo and lazysite records Stripe's refund event; SM1531 (a paid event lost between marker and apply) is filed for 0.17.10."
+status-note: "PARTIALLY SHIPPED (0.17.3): S0-S4 built on n870 (ruling 281). S5-S7 not built; they wait on OOM's pay.payable and pay.record (A1, A2). O1 ruled (328, postings from config); O2-O5 open. Ruling 332: a quotation version checked at start and hand-off; refunds start in Odoo, lazysite records the refund event. SM1531 fixed for 0.17.10."
 ---
 
 # The request
