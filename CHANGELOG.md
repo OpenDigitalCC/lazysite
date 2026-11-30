@@ -53,30 +53,32 @@ Archive
 
 ## Unreleased
 
-- SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
+## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
+
+- SM1522 (2c7d0bfb) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
   `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
   renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).
-- SM1524 (PENDING) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
+- SM1524 (2c7d0bfb) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
   which loaded `Lazysite::Paths` and died before printing, so the extension list was always one short in the bench. An unloadable resolver
   now offers no days (t/unit/lib/328); the descriptor with the lib is unchanged.
-- SM1527 (PENDING) **one site-wide spam keyword list, with a per-form opt-out and a manager editor** (R1-R5). `lazysite/forms/spam-keywords.json` is a JSON
+- SM1527 (bc2a32e4) **one site-wide spam keyword list, with a per-form opt-out and a manager editor** (R1-R5). `lazysite/forms/spam-keywords.json` is a JSON
   array of words every form checks by default (nothing ships in it; a missing file is an empty list; a file that is not an array of strings is logged
   once and read as empty, never a refused submission). A form's own `spam_keywords:` adds to it and `site_spam_keywords: off` in the form's conf
   opts that form out of the site list; the match is the per-form match exactly (same split, case-blind substring, `keyword 'x'` reason, stored and
   quarantined). The Handlers page edits the site list and, per form, the opt-out and its own words. New actions, gated `manage_forms` (no new grant):
   `spam-keywords-read` (MCP `get_spam_keywords`), `spam-keywords-site-save` (`set_site_spam_keywords`, instance-wide) and `form-spam-save`
   (`set_form_spam_keywords`). t/unit/forms/151, t/unit/manager/984.
-- SM1523 (PENDING) **a form delete takes the submissions lock too, and `lazysite check` names a leftover one** (R1-R3). `action_form_delete`
+- SM1523 (f4f86b36) **a form delete takes the submissions lock too, and `lazysite check` names a leftover one** (R1-R3). `action_form_delete`
   (the manager, `form-delete`, MCP `delete_form`) removes `.NAME.jsonl.lock` beside the submissions file it removes and lists it in
   `removed_files`; a lock beside a store the delete keeps stays. The check names a lock with no registered form and no store beside it, with
   the `rm` that removes it, and (R3, built pending the release manager's ruling) names a NON-EMPTY submissions file with no registered form on
   its own line as holding submissions, with a `mv` and never an `rm`; `--fix` does not touch it. t/unit/manager/983, t/tools/801.
-- SM1526 (PENDING) **a select, radio or checklist field accepts only a value its form offered**. The render writes each chooser's options
+- SM1526 (3c9cd96f) **a select, radio or checklist field accepts only a value its form offered**. The render writes each chooser's options
   (the ones `_form_options` parsed, so a space, a quoted comma or punctuation in an option is the same string in both) into the form's
   rules sidecar, and `validate_fields` refuses any other value as `field-option` naming the field; an empty value is still accepted unless
   `required`; a checklist's `; `-joined values (and checklist-qty's `=N`) are each checked. The handler also reads the sidecar as bytes: a
   rules file holding one non-ASCII character used to fail the JSON decode and enforce nothing for the whole form. t/unit/forms/150.
-- SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
+- SM1518 (94f18215) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
   follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its
   primary group plus the conf's `GROUP` as its one supplementary group and checks the set (t/integration/825). `lazysite check` names a
@@ -85,7 +87,7 @@ Archive
   writers (the form submission, the store lock, registrations, the auth stores) narrow the umask around themselves with
   `Util::store_umask` and put it back, so a page or upload keeps the web server's default, and a new form registration is 0660
   (t/unit/forms/79). The wrapper still creates store files as www-data; the check names them until `--fix` runs. UPGRADE: the next deploy or rollout moves an existing site and restarts its pool.
-- SM1528 (PENDING) **a folder with a space can be made and opened, a confined account's page load is no longer refused, and a refusal says why** (R1-R3).
+- SM1528 (0ea6ad97) **a folder with a space can be made and opened, a confined account's page load is no longer refused, and a refusal says why** (R1-R3).
   R1: `list` no longer strips the characters outside `[a-zA-Z0-9/_.-]` from its path; one rule
   (`Common::path_char_fault`, asked by `validate_path` and `list`) takes a name as sent and refuses only control
   characters, naming the character (t/unit/manager/985). R2: `git-status` names no path, so a confined account's

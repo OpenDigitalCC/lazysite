@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent, from the 0.17.8 gate on main 82d03a30f"
 area: tests
-status-note: "SHIPPED (PENDING), n906: R1 built. _serve_registry opens the stale file before it schedules the rebuild and reads the body from that handle. t/unit/processor/264 makes the rebuild win every time and fails on the old code."
+status-note: "SHIPPED (0.17.9), n906: R1 built. _serve_registry opens the stale file before it schedules the rebuild and reads the body from that handle. t/unit/processor/264 makes the rebuild win every time and fails on the old code."
 ---
 
 # What was seen

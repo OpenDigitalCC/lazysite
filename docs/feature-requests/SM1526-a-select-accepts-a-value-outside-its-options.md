@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-29
 raised-by: "the sites agent's observation of scripted enquiry-form probes on a 0.17.2 site"
 area: forms
-status-note: "SHIPPED (PENDING): built on n907, R1-R3. The options travel in the rules sidecar (`options`, `choice`, `qty`); the handler refuses any other value as field-option. Also fixed: the sidecar was read through a :utf8 layer, so one non-ASCII character in it disabled every rule of the form. t/unit/forms/150."
+status-note: "SHIPPED (0.17.9): built on n907, R1-R3. The options travel in the rules sidecar (`options`, `choice`, `qty`); the handler refuses any other value as field-option. Also fixed: the sidecar was read through a :utf8 layer, so one non-ASCII character in it disabled every rule of the form. t/unit/forms/150."
 ---
 
 # What was seen

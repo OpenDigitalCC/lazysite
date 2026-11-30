@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-29
 raised-by: "a site owner, through the sites agent, after scripted enquiry-form probes (see SM1526)"
 area: forms
-status-note: "SHIPPED (PENDING): built on n907, R1-R5. The list is lazysite/forms/spam-keywords.json; opt-out is site_spam_keywords: off; actions spam-keywords-read, spam-keywords-site-save, form-spam-save (manage_forms; MCP twins). t/unit/forms/151, t/unit/manager/984."
+status-note: "SHIPPED (0.17.9): built on n907, R1-R5. The list is lazysite/forms/spam-keywords.json; opt-out is site_spam_keywords: off; actions spam-keywords-read, spam-keywords-site-save, form-spam-save (manage_forms; MCP twins). t/unit/forms/151, t/unit/manager/984."
 ---
 
 # What was seen

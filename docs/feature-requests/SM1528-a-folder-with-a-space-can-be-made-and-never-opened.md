@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-29
 raised-by: "the sites agent, from an audit-trail read on a site"
 area: manager
-status-note: "SHIPPED (PENDING) on n904 (claude/n904-sm1528-folder-paths): R1 one character rule, the strip removed from list; R2 git-status skips the scope check; R3 the refusals name the cause. t/unit/manager/985, t/integration/826."
+status-note: "SHIPPED (0.17.9) on n904 (claude/n904-sm1528-folder-paths): R1 one character rule, the strip removed from list; R2 git-status skips the scope check; R3 the refusals name the cause. t/unit/manager/985, t/integration/826."
 ---
 
 # What was seen

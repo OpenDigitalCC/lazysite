@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.8
+reviewed_at_version: 0.17.9
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-11-29
+reviewed_on:         2026-11-30
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.9: what a person must confirm
+
+Patch-walked on 2026-11-30 by tools/release-material.pl for 0.17.9, an **edge patch** of 0.17.8, against the
+diff alone (`git diff v0.17.8 HEAD`, 70 files). Runtime files it changes: `extensions/form-handler.pl`, `extensions/stats.pl`, `installers/hestia/INSTALL-RUNBOOK.md`, `installers/hestia/lazysite-hestia-deploy.sh`, `lazysite-auth.pl`, `lazysite-manager-api.pl`, `lazysite-mcp.pl`, `lazysite-processor/forms.pm`, `lazysite-processor/registries.pm`, `lib/Lazysite/Auth/Acl.pm`, `lib/Lazysite/Auth/AddressProfiles.pm`, `lib/Lazysite/Auth/DomainAccess.pm`, `lib/Lazysite/Auth/Passkey.pm`, `lib/Lazysite/Auth/Session.pm`, `lib/Lazysite/Auth/Settings.pm`, `lib/Lazysite/Auth/Verify.pm`, `lib/Lazysite/Capabilities.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/FormVerify.pm`, `lib/Lazysite/Handlers.pm`, `lib/Lazysite/Manager/Common.pm`, `lib/Lazysite/Manager/Extensions.pm`, `lib/Lazysite/Manager/Files.pm`, `lib/Lazysite/Util.pm`, `starter/lazysite/templates/docs/forms.md`, `starter/manager/handlers.md`, `tools/lazysite-check.pl`.
+Register entries it carries: 2026-11-29 - SM1518 (PENDING): the Hestia pool runs as the site's own user and keeps the web group, and a store write narrows the umask (rulings 310, 311, 313); 2026-11-29 - SM1528 (PENDING): the files API takes a path as sent or refuses it, and a confined account is answered git-status; 2026-11-29 - SM1522 (PENDING): a stale registry request sends the copy it judged stale; 2026-11-29 - SM1524 (PENDING): `stats.pl --describe` answers where no lib sits beside the script; 2026-11-29 - SM1526 (PENDING): a select, radio or checklist field accepts only a value its form offered; 2026-11-29 - SM1523 (PENDING): a form delete removes the submissions lock beside the store it removed; 2026-11-29 - SM1527 (PENDING): a site-wide spam keyword list, and the manager and MCP write surface that edits it. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.8.
 
 # Walked for 0.17.8: what a person must confirm
 

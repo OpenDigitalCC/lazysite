@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent, from the 0.17.8 rollout's check on an edge site, filed at the release manager's request"
 area: forms
-status-note: "SHIPPED (PENDING): built on n907, R1-R2. R3 built as a WARN naming a non-empty orphan store (mv, never rm; --fix leaves it) PENDING the release manager's ruling. t/unit/manager/983, t/tools/801."
+status-note: "SHIPPED (0.17.9): built on n907, R1-R2. R3 built as a WARN naming a non-empty orphan store (mv, never rm; --fix leaves it) PENDING the release manager's ruling. t/unit/manager/983, t/tools/801."
 ---
 
 # What was seen

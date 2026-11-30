@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.8"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.9"
 brand: plain
 ---
 
@@ -2140,6 +2140,19 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.9** (2026-11-30, edge) - **The Hestia pool runs as the site's own
+  user, a chooser accepts only what it offered, one site-wide spam list, and a
+  folder with a space can be opened.** On Hestia the pool runs as the site's
+  own user and keeps www-data as its one supplementary group; the store writers
+  narrow the umask so a submission is 0660; lazysite check names a store owned
+  by www-data and --fix hands it to the site user (SM1518, rulings 310, 311,
+  313). A select, radio or checklist field accepts only a value its form
+  offered (SM1526). One site-wide spam keyword list, a per-form opt-out and a
+  manager editor (SM1527). A form delete takes its submissions lock too
+  (SM1523). A folder with a space can be made and opened, a confined account's
+  page load is no longer refused, and a refusal says why (SM1528). A stale
+  registry request sends the copy it judged stale (SM1522); stats --describe
+  answers without a lib beside it (SM1524).
 - **0.17.8** (2026-11-29, edge) - **Store files the pool writes are private to
   the site, statics on a site with rules are served at pool speed, and whoami
   no longer spikes after a quiet minute.** Files the pool writes into the auth
