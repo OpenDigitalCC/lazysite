@@ -56,6 +56,15 @@ Archive
 ## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
 
 - SM1522 (2c7d0bfb) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
+- SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
+  before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
+  `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and
+  the attempt's own `events` list, checked under its lock, is what says "already applied": a failed change removes the marker, a crash leaves a
+  pending one a resend does not take for done, and two resends at once apply once. A marker with no `pending` key (made before) is final; every
+  outcome code and the 64-byte cap on an unverified call's line (ruling 281) are unchanged. `Record::reconcile_open`, run by the daily prune, names
+  an attempt left `open` past an hour in one WARN line; no provider is asked (the session read, S5/S6, is not built). t/unit/payments/90 fails on the
+  code before this change.
+- SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
   `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
   renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).
 - SM1524 (2c7d0bfb) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,

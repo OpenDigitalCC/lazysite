@@ -8042,3 +8042,25 @@ ADR 0007 trigger
 
 verdict
 : confirmed by the release manager on 29 Nov 2026 (ruling 316): contained, no ADR 0007 trigger.
+
+### 2026-11-30 - SM1531 (0.17.10, PENDING): a paid payment event is applied before its marker is final
+
+Assessment drafted by the developer agent (n916); awaiting the release manager's confirmation (ruling 332). No ADR 0007 trigger fires on the developer agent's reading: no new door, input or grant.
+
+what changed
+: `Lazysite::Payments::Record::apply_event` (the payments door's webhook) made the event marker, exclusively, before it changed the attempt. A failed change (the door answered 503) or a death between the two left a marker for an event that was never applied, and the provider's resend was answered `duplicate` with 200: money taken, the attempt still `open`, no hand-off. The marker is now written `pending` and rewritten final only after the change; the change itself looks for the event's id in the attempt's `events` list under the attempt's lock and applies nothing twice; a failed change removes the marker. The daily prune also names an attempt left `open` past an hour in a WARN line, without asking the provider.
+
+threat delta
+: None added. The integrity of the payment record improves: an event that was verified by signature can no longer be lost to a marker. The marker file gains a `pending` key and is rewritten once; an old marker without it is read as final. The 64-byte cap on an unverified call's line and every outcome code are unchanged.
+
+controls
+: t/unit/payments/90 holds a failed change followed by a resend, a death between the marker and the change followed by a resend, the final marker, a legacy marker, and the sweep; it fails on the code before this change. t/unit/payments/85, 86 and 87 still hold the once-only apply, the concurrent apply and the prune.
+
+residual risk
+: An attempt that is paid at the provider and whose event never arrives at all is only named in the log until the provider read (SM1158 S5/S6) is built.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading.
+
+verdict
+: PENDING the release manager's confirmation.

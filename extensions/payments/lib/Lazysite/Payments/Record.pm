@@ -16,13 +16,17 @@ package Lazysite::Payments::Record;
 # provider's. Never a secret, a signature, or the body of an event, in a file or
 # a line.
 #
-# IDEMPOTENCY IS KEYED ON THE PROVIDER'S EVENT ID. Applying an event begins with
-# an exclusive create (O_CREAT|O_EXCL) of its marker. The file system makes that
-# atomic, so two deliveries of one event, even at the same instant in two
-# processes, apply once: the second finds the marker and answers `duplicate`. The
-# marker is created BEFORE the attempt is changed, so a crash between the two
-# leaves an event recorded and the attempt unchanged (the hand-off job's retrieve
-# reconciles it, S6).
+# IDEMPOTENCY IS KEYED ON THE PROVIDER'S EVENT ID, AND THE ATTEMPT'S OWN `events`
+# LIST IS THE AUTHORITY FOR "ALREADY APPLIED" (SM1531, ruling 332). Applying an
+# event begins with an exclusive create (O_CREAT|O_EXCL) of its marker, which the
+# file system makes atomic. The marker is created PENDING and is made final only
+# AFTER the attempt has been changed, under the attempt's lock, which is also
+# where the event's id is looked for in the attempt's list. So a failed change
+# removes the marker, and a crash between the marker and the change leaves a
+# pending marker that the provider's resend does not take for "applied": it
+# looks in the attempt, finds the event absent, and applies it. A marker with no
+# `pending` key (one made before this) is final. Money is never lost to a
+# marker written ahead of the work it stands for.
 #
 # THE STATE MACHINE. started -> open -> paid | processing | failed | expired, and
 # `refused` when the start was refused before the provider was called. A state
@@ -290,9 +294,11 @@ sub _step {
 #     mode-mismatch), or the provider is to be answered so that it retries
 #
 # The order is the filing's: the modes are compared BEFORE any marker is written
-# (T7); the marker is created exclusively; a duplicate applies nothing; an event
-# that names no attempt this site made in that mode is recorded and answered so
-# the provider stops retrying; the attempt is changed under its lock.
+# (T7); the marker is created exclusively and pending; a duplicate applies
+# nothing; an event that names no attempt this site made in that mode is recorded
+# and answered so the provider stops retrying; the attempt is changed under its
+# lock, the event's id is looked for in its list there, and only then is the
+# marker made final. A change that fails removes the marker (SM1531).
 sub apply_event {
     my ( $lz, %a ) = @_;
     my ( $ev, $mode, $provider ) = @a{qw(ev mode provider)};
@@ -316,27 +322,38 @@ sub apply_event {
     return { ok => 0, reason => 'unavailable' } unless _mkdir($mdir);
     my $now = $a{now} // time;
     my $old = umask 007;
-    my $made = sysopen( my $mfh, "$mdir/$ev->{id}", O_WRONLY | O_CREAT | O_EXCL, 0660 );
-    my $merr = $!;
+    my $mfile = "$mdir/$ev->{id}";
+    my $made  = sysopen( my $mfh, $mfile, O_WRONLY | O_CREAT | O_EXCL, 0660 );
+    my $merr  = $!;
     umask $old;
+    my $mine = $made ? 1 : 0;    # this call made the marker, so a failure here removes it
+    my $nothing_to_apply = ( $ev->{outcome} // '' ) eq 'ignored' || !$rec;
     if ( !$made ) {
-        return { ok => 1, outcome => 'duplicate', ( $rec ? ( attempt => $rec->{id} ) : () ) } if $merr+0 == EEXIST;
-        log_event( 'ERROR', 'payments', 'an event marker cannot be made', error => "$merr" );
-        return { ok => 0, reason => 'unavailable' };
+        if ( $merr + 0 != EEXIST ) {
+            log_event( 'ERROR', 'payments', 'an event marker cannot be made', error => "$merr" );
+            return { ok => 0, reason => 'unavailable' };
+        }
+        # A final marker is a duplicate. A pending one is the work of a call that
+        # did not finish (or is still running): the attempt's own list decides.
+        return { ok => 1, outcome => 'duplicate', ( $rec ? ( attempt => $rec->{id} ) : () ) }
+            if $nothing_to_apply || !_marker_pending($mfile);
     }
-    print {$mfh} JSON::PP->new->canonical->encode( { id => $ev->{id}, kind => $ev->{kind}, at => $now } ), "\n";
-    close $mfh;
+    else {
+        print {$mfh} JSON::PP->new->canonical->encode( { id => $ev->{id}, kind => $ev->{kind}, at => $now, ( $nothing_to_apply ? () : ( pending => 1 ) ) } ), "\n";
+        close $mfh;
+    }
 
     return { ok => 1, outcome => 'ignored' } if ( $ev->{outcome} // '' ) eq 'ignored';
     return { ok => 1, outcome => 'unknown-attempt' } unless $rec;
 
-    my ( $outcome, $flags, $from );
+    my ( $outcome, $from );
     my ( $new, $why ) = update(
         $lz, $rec->{id},
         sub {
             my ($r) = @_;
             my $to = $ev->{outcome};
             $from = $r->{state};
+            if ( grep { ( $_->{id} // '' ) eq $ev->{id} } @{ $r->{events} || [] } ) { $outcome = 'duplicate'; return 0 }
             push @{ $r->{events} }, { id => $ev->{id}, type => $ev->{kind}, created => $ev->{created}, at => $now };
             splice @{ $r->{events} }, 0, @{ $r->{events} } - $EVENTS_KEPT if @{ $r->{events} } > $EVENTS_KEPT;
             if    ( $from eq $to )            { $outcome = 'no-change' }
@@ -359,10 +376,35 @@ sub apply_event {
         },
         now => $now
     );
-    return { ok => 0, reason => 'unavailable' } unless $new;
+    if ( !$new ) {
+        unlink $mfile if $mine;    # a resend must be able to apply it
+        return { ok => 0, reason => 'unavailable' };
+    }
     _audit( $lz, $new, $from, $new->{state}, ip => $a{ip}, now => $now, event => $ev->{id}, actor => "webhook:$provider" )
         if $outcome eq 'applied';
+    _marker_final( $mfile, { id => $ev->{id}, kind => $ev->{kind}, at => $now } );
     return { ok => 1, outcome => $outcome, attempt => $new->{id}, state => $new->{state}, flags => [ @{ $new->{flags} || [] } ] };
+}
+
+# Is this marker one a call left pending (made, and its change not yet recorded)?
+sub _marker_pending {
+    my ($f) = @_;
+    open my $fh, '<:raw', $f or return 0;
+    local $/;
+    my $raw = <$fh>;
+    close $fh;
+    my $m = defined $raw ? eval { JSON::PP->new->decode($raw) } : undef;
+    return ref $m eq 'HASH' && $m->{pending} ? 1 : 0;
+}
+
+# The change is recorded: the marker is rewritten without `pending`. If that fails
+# the marker stays pending, and a resend finds the event in the attempt's list
+# and answers `duplicate`, so nothing is applied twice and nothing is lost.
+sub _marker_final {
+    my ( $f, $body ) = @_;
+    my ($ok) = write_private_atomic( $f, JSON::PP->new->canonical->encode($body) . "\n", 0660 );
+    log_event( 'WARN', 'payments', 'an event marker could not be made final', event => $body->{id} ) unless $ok;
+    return $ok ? 1 : 0;
 }
 
 # A paid event whose amount or currency is not the attempt's, or that does not
@@ -579,6 +621,38 @@ sub _prune_calls {
     return $ok ? $dropped : 0;
 }
 
+# ---- the sweep: an attempt left open ----------------------------------------
+
+our $OPEN_STALE = 3600;    # seconds an `open` attempt may wait for its event before it is named
+our $OPEN_NAMED = 20;      # attempts named in one log line
+
+# open_unsettled( $lz [, older_than => seconds, now => N] ) -> \@attempts
+# Attempts with a provider session that are still `open` past the time a payment
+# event is expected. The provider is not asked here (SM1158 S5/S6, the read of a
+# session, are not built): this names them, so that money taken and an event lost
+# are not both silent.
+sub open_unsettled {
+    my ( $lz, %o ) = @_;
+    my $now = $o{now} // time;
+    my $cut = $now - ( $o{older_than} // $OPEN_STALE );
+    my ($all) = all_attempts($lz);
+    return [ sort { $a->{created} <=> $b->{created} }
+            grep { ( $_->{state} // '' ) eq 'open' && defined $_->{session_id} && ( $_->{updated} // $_->{created} // $now ) < $cut } @$all ];
+}
+
+# reconcile_open( $lz [, now, older_than] ) -> the count named. One WARN line in
+# the log, and none when there is nothing to name.
+sub reconcile_open {
+    my ( $lz, %o ) = @_;
+    my $list = open_unsettled( $lz, %o );
+    return 0 unless @$list;
+    my @ids = map { $_->{id} } @$list;
+    splice @ids, $OPEN_NAMED if @ids > $OPEN_NAMED;
+    log_event( 'WARN', 'payments', 'attempts left open past the time a payment event is expected; the provider has not been asked whether they were paid',
+        count => scalar @$list, attempts => join( ',', @ids ) );
+    return scalar @$list;
+}
+
 # Prune at most once a day: the stamp is a file's modification time, so the
 # common request costs one stat.
 sub prune_due {
@@ -589,6 +663,7 @@ sub prune_due {
     return undef if defined $m && $m > $now - 86400;
     return undef unless _mkdir( root($lz) );
     write_private_atomic( $stamp, "$now\n", 0660 );
+    reconcile_open( $lz, now => $now );
     return prune( $lz, %o );
 }
 
