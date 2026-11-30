@@ -7,11 +7,12 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper qw(site_tempdir);
 
 my $tool = "$FindBin::Bin/../../../tools/lazysited.pl";
-my $root = tempdir( CLEANUP => 1 );
+my $root = site_tempdir();
 mkdir "$root/lazysite";
 
 sub conf {
