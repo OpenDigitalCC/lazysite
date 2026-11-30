@@ -568,3 +568,10 @@ Only what cannot be decided without the owner.
 | O3 | **Currencies**: which the shop charges in, and whether the Stripe account settles in another (the fee and net then arrive in the settlement currency) | A2's postings |
 | O4 | **What Stripe collects from the customer** on its hosted page (email, billing address), given the customer is already an Odoo partner: personal data held by Stripe as well as Odoo | S5's session fields |
 | O5 | **A paid order Odoo refuses** at hand-off (the quotation changed, stock gone under O2's "after"): refunded by hand from Stripe's dashboard (the plan, refunds being out of scope), or does it need a refund path now | the refunds scope |
+
+# Ruling 328 (2026-11-30): O1, the postings are dynamic
+
+Account postings differ by site, so nothing about them is fixed in code. The payments extension's
+config names the postings (journal and accounts) for the site. When a site names none, A2 uses what
+the Odoo configuration already says, for example the payment journal's own accounts for the provider.
+A2 takes the postings as data. Filed to OOM on 2026-11-30, with the A1/A2 status check.
