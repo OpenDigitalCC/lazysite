@@ -35,7 +35,6 @@ use Lazysite::Data::Value      ();                    # SM1355: a switch's value
 use Lazysite::Auth::Acl qw(load_acls save_acls acls_write_refusal _acl_norm _to_list
     _acl_allows _is_operator);
 use Lazysite::Paths ();
-use Lazysite::Paging ();
 use File::Path ();
 use JSON::PP   ();
 
@@ -1032,6 +1031,7 @@ sub action_data_rows {
     # `offset` is kept (the manager's pager sends it) and is the same position
     # the cursor carries, so the two are not combined.
     my ( $cursor, $limit, $offset ) = delete @opt{qw(cursor limit offset)};
+    require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'rows', $limit, $cursor );
     return $refused if $refused;
     unless ($pg) {
@@ -1303,6 +1303,7 @@ sub action_data_row_changes {
     # n919 (SM1361): a call with a limit or a cursor is a paged call (limit 1 to
     # 500, next_cursor while changes remain); without either, the newest 50
     # (at most 200), as before.
+    require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'row-changes', $opt{limit}, $opt{cursor} );
     return $refused if $refused;
     if ($pg) {
