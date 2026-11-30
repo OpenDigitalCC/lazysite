@@ -1,11 +1,11 @@
 {
    "_doc" : "Per-surface work counters (SM1496). Exact for execs, failed_stats and modules; cpu_ms may rise by margins.cpu_pct percent (and margins.cpu_floor_ms) before the gate fails. A counter above its baseline fails tools/bench.pl --check and tools/bench-surfaces.sh --counters --check, naming the surface and counter. Re-baseline on a quiet host, from a tip whose counters are right: tools/bench-surfaces.sh --counters --baseline (a rise over the old baseline needs --accept-regression). A change that LOWERS a counter re-baselines in its own commit.",
-   "captured_at" : "2026-11-28T14:36:37Z",
+   "captured_at" : "2026-11-30T05:45:46Z",
    "host" : "ai-dev",
    "loadavg" : [
-      4.28,
-      9.51,
-      11.8
+      1.2,
+      1.95,
+      3.16
    ],
    "margins" : {
       "cpu_floor_ms" : 5,
@@ -18,31 +18,31 @@
    "requests" : 3,
    "surfaces" : {
       "control-api/cgi" : {
-         "cpu_ms" : 610,
+         "cpu_ms" : 530,
          "execs" : 1,
-         "failed_stats" : 777,
+         "failed_stats" : 773,
          "modules" : 89
       },
       "manager-page/cgi" : {
-         "cpu_ms" : 760,
+         "cpu_ms" : 790,
          "execs" : 2,
          "failed_stats" : 1357,
          "modules" : 108
       },
       "manager/cgi" : {
-         "cpu_ms" : 630,
+         "cpu_ms" : 580,
          "execs" : 2,
-         "failed_stats" : 1199,
+         "failed_stats" : 1195,
          "modules" : 91
       },
       "odoo/cgi" : {
-         "cpu_ms" : 280,
+         "cpu_ms" : 220,
          "execs" : 2,
          "failed_stats" : 1141,
          "modules" : 66
       },
       "page-signed-in/cgi" : {
-         "cpu_ms" : 380,
+         "cpu_ms" : 370,
          "execs" : 2,
          "failed_stats" : 1159,
          "modules" : 92
@@ -54,7 +54,7 @@
          "modules" : 81
       },
       "page/pool" : {
-         "cpu_ms" : 7,
+         "cpu_ms" : 5.5,
          "execs" : 0,
          "failed_stats" : 27,
          "modules" : 0
