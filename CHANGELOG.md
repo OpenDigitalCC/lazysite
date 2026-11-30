@@ -53,9 +53,6 @@ Archive
 
 ## Unreleased
 
-## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
-
-- SM1522 (2c7d0bfb) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and
@@ -64,6 +61,7 @@ Archive
   outcome code and the 64-byte cap on an unverified call's line (ruling 281) are unchanged. `Record::reconcile_open`, run by the daily prune, names
   an attempt left `open` past an hour in one WARN line; no provider is asked (the session read, S5/S6, is not built). t/unit/payments/90 fails on the
   code before this change.
+  With it, the extension libraries (`extensions/*/lib`) enter perlcritic, the compile check and tidy, which globbed `extensions/*.pl` only (review dimension 2, F2.2); five findings fixed, no behaviour change.
 - SM1530 (PENDING) **a pool stops in bounded time** (R1-R3). In a real pool with 2 workers, a group TERM left the manager
   spinning (`wait()` failing with ECHILD for ever) in 44 of 200 stops, because `FCGI::ProcManager::pm_die` waits for a worker
   that was reaped just before its handler ran; only the module's 60-second alarm ended it, and not at all when SIGALRM was
@@ -78,7 +76,24 @@ Archive
   `list_row_changes`, `git-history` / `list_versions` (past the old 200) and `git-history-summary` / `list_content_history`; the Users, Submissions, Files
   history and content-history pages each take a "show more" button. A bad cursor or limit is refused naming `cursor` or `limit`. Room messages and the photo
   queue do not exist yet, so nothing was built for them. t/unit/lib/329, t/unit/manager/986, t/unit/users/117, t/integration/827.
-- SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
+- SM1529 (PENDING) **the dev server can run the site on a pool: `lazysite-server.pl --pool`** (R1-R5; local development and labs only).
+  The server starts `lazysite-pool.pl` as the user running it (`FRONT_DOOR=1`, the served docroot, its own cgi-bin tree, a socket in a
+  private 0700 directory under the temp dir) and waits a bounded time for it to answer. Static files and the bad-URL guard are as before; every
+  other request goes to the pool with `Wire::request` and the CGI environment the server builds, with no perl per request. A pool that is down
+  is a 503 that says so, never a fall-back to running the processor. The pool's process group stops with the server (INT, TERM or a normal
+  end), and its socket and run directory are removed. Without `--pool` nothing changes. The warm-fork parent is still not started for a
+  dev-server site (ruling 273), so Odoo endpoint calls still run their CGI (t/tools/801).
+  Two field-test defects fixed (n922): the pool now stops on HUP as well as INT and TERM (HUP ended the server with no clean-up), and a pool
+  that died before the stop no longer makes the stop wait ten seconds for a status the server's own child reaper had already taken (a caller
+  that gave up first left the run directory behind); a signal repeated during the stop does not cut it short. And a CGI the pool's front door
+  relays (the Odoo endpoint) now has the server's development environment: the server hands `PERL5LIB`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+  `LAZYSITE_EXTENSION_DIRS`, `LAZYSITE_CACHE_DIR`, `LAZYSITE_DEV_SERVER`, `LAZYSITE_LOG_LEVEL` and `LAZYSITE_LOG_FORMAT` over as FastCGI
+  parameters, each only when set and never an identity variable. Before, a pool worker's environment was the request's parameters alone,
+  so the Odoo sign-in failed with `kind=transport-failure` for want of the CA (t/tools/801).
+
+## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
+
+- SM1522 (2c7d0bfb) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
   `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
   renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).
 - SM1524 (2c7d0bfb) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,
@@ -102,22 +117,6 @@ Archive
   `required`; a checklist's `; `-joined values (and checklist-qty's `=N`) are each checked. The handler also reads the sidecar as bytes: a
   rules file holding one non-ASCII character used to fail the JSON decode and enforce nothing for the whole form. t/unit/forms/150.
 - SM1518 (94f18215) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
-- SM1529 (PENDING) **the dev server can run the site on a pool: `lazysite-server.pl --pool`** (R1-R5; local development and labs only).
-  The server starts `lazysite-pool.pl` as the user running it (`FRONT_DOOR=1`, the served docroot, its own cgi-bin tree, a socket in a
-  private 0700 directory under the temp dir) and waits a bounded time for it to answer. Static files and the bad-URL guard are as before; every
-  other request goes to the pool with `Wire::request` and the CGI environment the server builds, with no perl per request. A pool that is down
-  is a 503 that says so, never a fall-back to running the processor. The pool's process group stops with the server (INT, TERM or a normal
-  end), and its socket and run directory are removed. Without `--pool` nothing changes. The warm-fork parent is still not started for a
-  dev-server site (ruling 273), so Odoo endpoint calls still run their CGI (t/tools/801).
-  Two field-test defects fixed (n922): the pool now stops on HUP as well as INT and TERM (HUP ended the server with no clean-up), and a pool
-  that died before the stop no longer makes the stop wait ten seconds for a status the server's own child reaper had already taken (a caller
-  that gave up first left the run directory behind); a signal repeated during the stop does not cut it short. And a CGI the pool's front door
-  relays (the Odoo endpoint) now has the server's development environment: the server hands `PERL5LIB`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
-  `LAZYSITE_EXTENSION_DIRS`, `LAZYSITE_CACHE_DIR`, `LAZYSITE_DEV_SERVER`, `LAZYSITE_LOG_LEVEL` and `LAZYSITE_LOG_FORMAT` over as FastCGI
-  parameters, each only when set and never an identity variable. Before, a pool worker's environment was the request's parameters alone,
-  so the Odoo sign-in failed with `kind=transport-failure` for want of the CA (t/tools/801).
-
-- SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
   follows; a tuned `USER=` is left alone; a second run changes nothing; t/tools/790). The launcher drops to the site user with its
   primary group plus the conf's `GROUP` as its one supplementary group and checks the set (t/integration/825). `lazysite check` names a
