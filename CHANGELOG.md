@@ -53,6 +53,14 @@ Archive
 
 ## Unreleased
 
+- n929 (PENDING) **a page with a non-ASCII letter is sent as UTF-8 by the pool, not as one Latin-1 byte** (0.17.10; seen on edge 0.17.9 as note F5, a select option "Zürich").
+  The option text was right in the form renderer and in the SM1526 sidecar; the page's bytes were wrong. Under the pool STDOUT is FCGI's stream, which has no layers: the
+  `binmode(STDOUT, ':utf8')` in `output_page` did nothing, and FCGI sends a string that fits in Latin-1 as Latin-1, so every character below U+0100 (ü, é, ß) went out
+  as one byte on a page declaring `charset=utf-8`, while a page with any character above U+00FF (an em dash) went out whole as UTF-8. It was in the engine before SM1526
+  and not caused by it, and plain CGI was never affected. A browser guessed the byte and posted the right value, which is why a form still worked; a strict client saw
+  U+FFFD. `output_page` now encodes the body itself and sends bytes on every runtime. The posted value and the sidecar are the same string as before, so SM1526's check is
+  unchanged. t/unit/forms/152 renders a select, radio and checklist with non-ASCII options through plain CGI and a real FCGI worker, reads the page as strict UTF-8, posts
+  what a browser posts (accepted) and an invented value (refused); the pool half fails on the code before this change.
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

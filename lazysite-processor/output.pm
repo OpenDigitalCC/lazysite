@@ -192,7 +192,19 @@ sub output_page {
         print $gz;
         return;
     }
-    print $content;
+
+    # n929: THE BODY IS ENCODED HERE, NOT LEFT TO THE :utf8 LAYER ABOVE. Under the
+    # pool STDOUT is FCGI's stream, which has no layers: binmode(':utf8') is
+    # accepted and does nothing, and FCGI sends a string that fits in Latin-1 as
+    # Latin-1 - so a page whose only non-ASCII characters are below U+0100 (a
+    # "Zürich" in an option, a "café" in a paragraph) went out as the single byte
+    # 0xFC on a page declaring UTF-8, while one with a wider character anywhere
+    # (an em dash) went out whole as UTF-8. Plain CGI was right either way. The
+    # bytes are made explicit, so every runtime sends the same ones.
+    my $bytes = defined $content ? $content : '';
+    utf8::encode($bytes);
+    binmode(STDOUT);
+    print $bytes;
 }
 
 # --- SM1498: the public page's validators, compressed copy and conditional answer ---
