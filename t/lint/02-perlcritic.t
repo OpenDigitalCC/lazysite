@@ -9,7 +9,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root);
+use TestHelper qw(repo_root ext_lib_modules);
 use File::Temp ();
 
 my $root = repo_root();
@@ -17,7 +17,8 @@ chomp( my $critic = `which perlcritic 2>/dev/null` );
 plan skip_all => 'perlcritic not installed' unless $critic;
 plan skip_all => 'no profile'               unless -f "$root/.perlcriticrc";
 
-my @scripts = sort glob("$root/*.pl $root/tools/*.pl $root/extensions/*.pl $root/lib/Lazysite/*.pm $root/lib/Lazysite/*/*.pm $root/lazysite-processor/*.pm");
+# Review F2.2: the extensions' payload libs (extensions/<id>/lib, any depth) are production code too.
+my @scripts = sort ( glob("$root/*.pl $root/tools/*.pl $root/extensions/*.pl $root/lib/Lazysite/*.pm $root/lib/Lazysite/*/*.pm $root/lazysite-processor/*.pm"), ext_lib_modules($root) );
 # SM949: tools/precheck.sh narrows this to the files a branch changed, so the
 # one-minute pre-check does not spend 40 s on files nobody touched. Unset - in
 # the suite, the handoff and the gate - every file is checked, as before.

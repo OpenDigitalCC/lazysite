@@ -70,7 +70,7 @@ sub wanted {
     require Lazysite::Odoo;
     no warnings 'once';
     local $Lazysite::Odoo::DOCROOT = $root;
-    return 0 unless Lazysite::Odoo::_extension_enabled();
+    return 0 unless Lazysite::Odoo::extension_enabled();
     my ($c) = Lazysite::Odoo::connection();
     return 0 unless $c && $c->{daemon} ne 'off';
     return 1;
@@ -125,9 +125,9 @@ sub _start {
     return unless defined $pid;
     if ( $pid == 0 ) {
         close $r;
-        open STDOUT, '>&', $w;
+        open( STDOUT, '>&', $w ) or do { print STDERR "cannot redirect the output of oomd: $!\n"; POSIX::_exit(127) };
         $um = umask 077;
-        open STDERR, '>', $err;
+        open( STDERR, '>', $err ) or do { umask $um; print STDERR "cannot open $err: $!\n"; POSIX::_exit(127) };
         umask $um;
         # SM1248: the config names the namespaces, and a reload can take one away
         # only if the environment does not name it too. An oomd before 0.39 reads

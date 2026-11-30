@@ -69,8 +69,8 @@ our $OOM_MIN     = '0.03';
 # extensions/odoo.pl and topped up for every group holding manage_connectors.
 our $OVERRIDE_CAP = 'manage_odoo';
 
-sub _lz        { return Lazysite::Paths::lazysite_dir($DOCROOT) }
-sub store_dir  { return _lz() . '/odoo' }
+sub _lz       { return Lazysite::Paths::lazysite_dir($DOCROOT) }
+sub store_dir { return _lz() . '/odoo' }
 
 # SM1328 (ruling 52): a text that names Odoo to a visitor or a manager, said with the
 # site's odoo_display_name ({name}) or, when the site gives none, as $plain.
@@ -360,7 +360,7 @@ my %REFUSED_KIND = (
     'read-only' => [ 'read-only', 'writes are switched off for this {name} connection (odoo_allow_writes)',
         'writes are switched off for this connection (odoo_allow_writes)' ],
     instance => [ 'instance', 'the plan was made against a different {name} connection', 'the plan was made against a different connection' ],
-    applied  => [ 'applied',  'this plan has already been applied' ],
+    applied => [ 'applied', 'this plan has already been applied' ],
     stale => [ 'stale', 'the plan is stale: the data in {name} changed after it was made - make it again',
         'the plan is stale: the data changed after it was made - make it again' ],
     fingerprint => [ 'edited', 'the plan was changed after it was made, so it cannot be applied' ],
@@ -758,7 +758,7 @@ sub _rec_base {
         # in the record and the audit, not the job account that fired it.
         actor => ( length( $ctx{scheduled_as} // '' ) ? "scheduled:$ctx{scheduled_as}" : $ctx{actor} // '' ),
         ( defined $ctx{visitor} && !$anon ? ( visitor => $ctx{visitor} ) : () ),
-        ( $anon ? () : ( ip => $ctx{ip} // '' ) ),
+        ( $anon                           ? () : ( ip => $ctx{ip} // '' ) ),
         mode      => $ctx{mode}  // '',
         phase     => $ctx{phase} // 'run',
         binding   => ( ref $binding eq 'HASH' ? $binding->{id}        // '' : '' ),
@@ -796,6 +796,9 @@ sub _extension_enabled {
     };
     return $ok ? 1 : 0;
 }
+
+# The published name of the gate above, for the daemon's own gate (Daemon::Service::Oomd).
+sub extension_enabled { return _extension_enabled() }
 
 # =============================================================================
 # SLICE CU (2026-10-12): THE CONNECTION USER, AND THE CALL ITSELF.
@@ -1014,15 +1017,15 @@ sub context {
         # transport play no part: a test that wants to see what a session call does
         # must supply the session's own HTTP, so nothing can fall back by accident.
         my $scfg = Odoo::Ops::Config->new(
-            url                => $conn->{url},
-            db                 => $conn->{db},
-            credential         => 'session',
-            session            => $o{session},
-            timeout            => $conn->{timeout},
-            max_response_bytes => $conn->{max_kb} * 1024,
-            allow_writes       => ( $conn->{allow_writes} ? 1 : 0 ),
-            runs_dir           => plans_dir(),
-            cache_ttl_fields_stamp => _fields_stamp_ttl($conn),    # SM1472
+            url                    => $conn->{url},
+            db                     => $conn->{db},
+            credential             => 'session',
+            session                => $o{session},
+            timeout                => $conn->{timeout},
+            max_response_bytes     => $conn->{max_kb} * 1024,
+            allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
+            runs_dir               => plans_dir(),
+            cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
         require Lazysite::Odoo::Session;
@@ -1045,7 +1048,7 @@ sub context {
             return $cached = eval { Odoo::Ops::Trail->aside( sub { $sc->client->fields_stamp } ) };
         };
         return Odoo::Ops::Context->new(
-            config => $scfg, actor => $o{actor} // 'lazysite', retries => [0], @t,
+            config       => $scfg,  actor => $o{actor} // 'lazysite', retries => [0], @t,
             stamp_source => $stamp, stamp_source_name => 'connection' );
 
     }
@@ -1058,19 +1061,19 @@ sub context {
         login      => $conn->{login},
         credential => 'file',
         api_key_file => Lazysite::Odoo::Secret::key_path( $o{account} // $conn->{key_account} // $ACCOUNT ),
-        timeout            => $conn->{timeout},
-        max_response_bytes => $conn->{max_kb} * 1024,
-        allow_writes       => ( $conn->{allow_writes} ? 1 : 0 ),
-        runs_dir           => plans_dir(),
-        cache_ttl_fields_stamp => _fields_stamp_ttl($conn),    # SM1472
+        timeout                => $conn->{timeout},
+        max_response_bytes     => $conn->{max_kb} * 1024,
+        allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
+        runs_dir               => plans_dir(),
+        cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );
     return Odoo::Ops::Context->new(
         config  => $cfg,
         actor   => $o{actor} // 'lazysite',
         retries => [0],
-        ( $o{nocache} ? ( cache => 0 ) : () ),
-        ( $TRANSPORT ? ( transport => $TRANSPORT ) : () ),
+        ( $o{nocache} ? ( cache     => 0 )          : () ),
+        ( $TRANSPORT  ? ( transport => $TRANSPORT ) : () ),
     );
 }
 
@@ -1119,7 +1122,7 @@ sub _actor_label {
 
     # SM1161: a scheduled run on a binding's own Odoo login is OOM's actor too.
     return "scheduled:$c{scheduled_as}" if length( $c{scheduled_as} // '' );
-    return 'scheduled'           if ( $c{mode}          // '' ) eq 'scheduled';
+    return 'scheduled'                  if ( $c{mode} // '' ) eq 'scheduled';
     return 'public';
 }
 
@@ -1222,9 +1225,9 @@ sub call {
     # SM1162: the files of a multipart request, taken out of the context at once:
     # the bytes go to assemble() and to the operation and to nothing that copies
     # the context (the gate, the record, a log line).
-    my $files = delete $ctx{files};
+    my $files   = delete $ctx{files};
     my $idem_in = delete $ctx{idem_key};    # SM1223: the caller's own key
-    my %c = _with_visitor(%ctx);
+    my %c       = _with_visitor(%ctx);
     my ( $ok, $conn ) = gate( $b, %c );
     return $conn unless $ok;
 
@@ -1383,7 +1386,7 @@ sub confirm {
 
     # B: a person's sign-in applies only to a plan made by a session binding, and
     # only that person's: the owner is the hash of the session.
-    my $sess = delete $ctx{odoo_session};
+    my $sess    = delete $ctx{odoo_session};
     my $idem_in = delete $ctx{idem_key};       # SM1223
     my $swho = length( $sess // '' ) ? do { require Lazysite::Odoo::Session; Lazysite::Odoo::Session::session_label($sess) } : '';
     my %c = _with_visitor(%ctx);
@@ -1399,12 +1402,12 @@ sub confirm {
     my $who  = _owner(%c);
     unless ( ref $meta eq 'HASH' && !$meta->{withdrawn}
         && ( ( length $who && ( $meta->{owner} // '' ) eq $who )
-        || ( length $swho && ( $meta->{owner} // '' ) eq $swho ) ) )
+            || ( length $swho && ( $meta->{owner} // '' ) eq $swho ) ) )
     {
-        my $again = _spent_repeat( 'confirm', $pid, $meta, $idem_in, %c );    # SM1395, ruling 168
+        my $again = _spent_repeat( 'confirm', $pid, $meta, $idem_in, %c ); # SM1395, ruling 168
         return $again if $again;
         return ( _refusal( ( ref $meta eq q{HASH} ? _anon_rec( \%base, $meta->{binding} ) : \%base ), 'not-found',
-                    $not_found->{error} ) )[1];
+                $not_found->{error} ) )[1];
     }
     return ( _refusal( { %{ _anon_rec( \%base, $meta->{binding} ) }, binding => $meta->{binding} // '' }, 'expired',
             'this plan is more than an hour old - make it again' ) )[1]
@@ -1573,7 +1576,7 @@ sub purge_plan_blobs {
 sub _redact_spent_plan {
     my ( $b, $pid ) = @_;
     return 0 unless ref $b eq 'HASH' && $b->{anonymous};
-    return 0 unless defined $pid && $pid =~ /\A[0-9a-f]{32}\z/;
+    return 0 unless defined $pid     && $pid =~ /\A[0-9a-f]{32}\z/;
     my $meta = _read_json_file( plans_dir() . "/$pid/meta.json" );
     my @dirs = ( plans_dir() . "/$pid" );
     my $run  = ref $meta eq 'HASH' ? ( $meta->{run_id} // '' ) : '';
@@ -1634,7 +1637,7 @@ sub _unhash_visitor {
     elsif ( ref $v eq 'ARRAY' ) {
         for my $e (@$v) {
             if ( !ref $e && defined $e && $e =~ /\Avisitor:./s ) { $e = 'visitor'; $n++ }
-            else                                                  { $n += _unhash_visitor($e) }
+            else { $n += _unhash_visitor($e) }
         }
     }
     return $n;
@@ -1691,8 +1694,8 @@ sub _spent_repeat {
     }
 
     return undef if $meta->{withdrawn};
-    my $dir = plans_dir() . "/$pid";
-    my $run = $meta->{run_id} // '';
+    my $dir    = plans_dir() . "/$pid";
+    my $run    = $meta->{run_id} // '';
     my ($rdir) = grep { -f "$_/result.json" }
         ( $dir, ( $run =~ /\A[A-Za-z0-9][\w.-]{0,127}\z/ ? store_dir() . "/runs/$run" : () ) );
     return undef unless defined $rdir;
@@ -1729,7 +1732,7 @@ sub _keep_idem {
 sub withdraw {
     my ( $pid, %ctx ) = @_;
     my $sess    = delete $ctx{odoo_session};
-    my $idem_in = delete $ctx{idem_key};    # SM1395 (ruling 168)
+    my $idem_in = delete $ctx{idem_key};       # SM1395 (ruling 168)
     my $swho = length( $sess // '' ) ? do { require Lazysite::Odoo::Session; Lazysite::Odoo::Session::session_label($sess) } : '';
     my %c    = _with_visitor(%ctx);
     my %base = ( call_id => new_call_id(), actor => $c{actor} // '',
@@ -1743,11 +1746,11 @@ sub withdraw {
     unless ( ref $meta eq 'HASH' && !$meta->{withdrawn}
         && ( ( length $who && ( $meta->{owner} // '' ) eq $who ) || ( length $swho && ( $meta->{owner} // '' ) eq $swho ) ) )
     {
-        my $again = _spent_repeat( 'withdraw', $pid, $meta, $idem_in, %c );    # SM1395, ruling 168
+        my $again = _spent_repeat( 'withdraw', $pid, $meta, $idem_in, %c ); # SM1395, ruling 168
         return $again if $again;
         return ( _refusal( ( ref $meta eq q{HASH} ? _anon_rec( \%base, $meta->{binding} ) : \%base ), 'not-found', $nf ) )[1];
     }
-    my $wrec = _anon_rec( \%base, $meta->{binding} );    # SM1395
+    my $wrec = _anon_rec( \%base, $meta->{binding} );                       # SM1395
     my ($wb) = find_binding( $meta->{binding} );
 
     # SM1395 (ruling 168): a key on the withdraw is checked as a confirm's is, and
@@ -2144,7 +2147,7 @@ sub _ready {
                     ( $conn->{key_kind} && $conn->{key_kind} eq 'scheduled'
                         ? said( 'this binding\'s own {name} login has no API key set', 'this binding\'s own login has no API key set' )
                         : $conn->{key_account} ? said( 'this grant\'s {name} account has no API key set', 'this grant\'s account has no API key set' )
-                        : 'the connection user has no API key set' ) . ' - a sysop sets it on the Odoo page' ) )[1] )
+                        :   'the connection user has no API key set' ) . ' - a sysop sets it on the Odoo page' ) )[1] )
             unless $has;
     }
     my ( $class, $why, $how ) = binding_class( $b, $conn );
@@ -2342,7 +2345,7 @@ sub _finish {
     }
     record_call( %$rec, phase => $phase, outcome => 'answered', ms => $ms, ( $res->{repeat} ? ( repeat => 1 ) : () ),
         ( defined $LAST_VIA ? ( via => $LAST_VIA ) : () ),
-        ( $res->{ok} ? () : ( kind => 'apply-incomplete' ) ) );
+        ( $res->{ok}        ? ()                   : ( kind => 'apply-incomplete' ) ) );
     unless ( $res->{ok} ) {
         # SM1218: a change whose request was sent and whose answer never came is not
         # known to have failed. Same kind (a page that checks ok or kind still
@@ -2967,12 +2970,12 @@ sub site_session_start {
     return $fail->( said( 'your {name} sign-in has ended - sign in again', 'your sign-in has ended - sign in again' ) ) if $g->{clear_session};
     no warnings 'once';
     local $Lazysite::Auth::Session::LAZYSITE_DIR = _lz();
-    # SM1459: the refusal says which of its causes it was; the page gets the cause class and
-    # what to do (no path), and the event log has the detail.
+  # SM1459: the refusal says which of its causes it was; the page gets the cause class and
+  # what to do (no path), and the event log has the detail.
     my $why;
     my ($cookie) = Lazysite::Auth::Session::mint_provider_session( provider => 'odoo',
         login => $login, name => ( $r->{identity}{name} // '' ), groups => ( $g->{ok} ? $g->{groups} : [] ),
-        ip => $a{ip}, ua => $a{user_agent}, refusal => \$why );
+        ip => $a{ip}, ua => $a{user_agent},                      refusal => \$why );
     return $fail->( 'a site session cannot be made on this host - '
             . ( length( $why // '' ) ? $why : 'the cause is not known' ) . '; see the event log' )
         unless defined $cookie;
@@ -3203,13 +3206,13 @@ sub _secret_set {
     require Lazysite::Odoo::Secret;
     no warnings 'once';
     local $Lazysite::Odoo::Secret::DOCROOT = $DOCROOT;
-    my $grant = $o{grant} // '';
+    my $grant = $o{grant}     // '';
     my $sched = $o{scheduled} // '';
     return { ok => 0, kind => 'invalid', field => 'scheduled',
         error => 'grant and scheduled name different accounts - set one at a time' }
         if length $grant && length $sched;
     return _set_scheduled_key( $sched, $o{login}, $secret ) if length $sched;
-    return _set_grant_key( $grant, $o{login}, $secret ) if length $grant;
+    return _set_grant_key( $grant, $o{login}, $secret )     if length $grant;
     my ( $ok, $why ) = Lazysite::Odoo::Secret::set_key( $ACCOUNT, $secret );
     return { ok => 0, kind => 'invalid', field => 'secret', error => $why } unless $ok;
     return { ok => 1, has_secret => 1 };
@@ -3226,13 +3229,13 @@ sub _secret_clear {
     require Lazysite::Odoo::Secret;
     no warnings 'once';
     local $Lazysite::Odoo::Secret::DOCROOT = $DOCROOT;
-    my $grant = $o{grant} // '';
+    my $grant = $o{grant}     // '';
     my $sched = $o{scheduled} // '';
     return { ok => 0, kind => 'invalid', field => 'scheduled',
         error => 'grant and scheduled name different accounts - clear one at a time' }
         if length $grant && length $sched;
     return _clear_scheduled_key($sched) if length $sched;
-    return _clear_grant_key($grant) if length $grant;
+    return _clear_grant_key($grant)     if length $grant;
     my ( $ok, $why ) = Lazysite::Odoo::Secret::clear_key($ACCOUNT);
     return { ok => 0, error      => $why } unless $ok;
     return { ok => 1, has_secret => 0 };

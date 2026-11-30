@@ -35,12 +35,12 @@ package Lazysite::Payments::Record;
 # recorded, even after a late `failed`), and nothing leaves `paid`.
 use strict;
 use warnings;
-use Errno          qw(EEXIST);
-use Fcntl          qw(:flock O_WRONLY O_CREAT O_EXCL);
-use File::Path     qw(make_path);
-use JSON::PP       ();
-use Time::HiRes    ();
-use Lazysite::Util qw(log_event write_private_atomic secure_write_perms);
+use Errno              qw(EEXIST);
+use Fcntl              qw(:flock O_WRONLY O_CREAT O_EXCL);
+use File::Path         qw(make_path);
+use JSON::PP           ();
+use Time::HiRes        ();
+use Lazysite::Util     qw(log_event write_private_atomic secure_write_perms);
 use Lazysite::Endpoint ();
 
 my $ID       = qr/\A[0-9a-f]{32}\z/;
@@ -116,12 +116,12 @@ sub new_attempt {
     return ( undef, 'the actor must be visitor:<hash> or account:<name>' ) unless defined $a{actor} && $a{actor} =~ $ACTOR;
     my $dir = attempts_dir($lz);
     return ( undef, 'the attempts directory cannot be made' ) unless _mkdir($dir);
-    my $now = $a{now} // time;
-    my $id  = Lazysite::Endpoint::random_hex(16) // return ( undef, 'no random source on this host' );
+    my $now = $a{now}                           // time;
+    my $id = Lazysite::Endpoint::random_hex(16) // return ( undef, 'no random source on this host' );
     my %rec = (
         id => $id, provider => $a{provider}, mode => $a{mode}, order_ref => $a{order_ref},
         amount => $a{amount} + 0, currency => uc $a{currency}, actor => $a{actor},
-        state => 'started', events => [], flags => [], created => $now, updated => $now,
+        state  => 'started', events => [], flags => [], created => $now, updated => $now,
     );
     my ( $ok, $why ) = _write( $lz, \%rec );
     return ( undef, $why ) unless $ok;
@@ -171,7 +171,7 @@ sub update {
     if ( !$rec ) { ( $out, $why ) = ( undef, $st eq 'absent' ? 'no such attempt' : 'the attempt\'s record cannot be read' ) }
     else {
         my $save = eval { $cb->($rec) };
-        if ( !defined $save && $@ ) { ( $out, $why ) = ( undef, 'the change failed' ) }
+        if    ( !defined $save && $@ ) { ( $out, $why ) = ( undef, 'the change failed' ) }
         elsif ($save) {
             $rec->{updated} = $o{now} // time;
             my ( $w, $e ) = _write( $lz, $rec );
@@ -277,7 +277,7 @@ sub _step {
         },
         now => $a{now}
     );
-    return ( undef, $why ) unless $rec;
+    return ( undef, $why )                                                  unless $rec;
     return ( undef, "an attempt in state $rec->{state} cannot become $to" ) unless defined $from;
     _audit( $lz, $rec, $from, $to, ip => $a{ip}, now => $a{now}, actor => $a{actor} );
     return ( $rec, '' );
@@ -304,7 +304,7 @@ sub apply_event {
     my ( $ev, $mode, $provider ) = @a{qw(ev mode provider)};
     return { ok => 0, reason => 'unavailable' }
         unless ref $ev eq 'HASH' && defined $mode && $mode =~ /\A(?:test|live)\z/ && defined $provider && $provider =~ $PROVIDER
-            && defined $ev->{id} && $ev->{id} =~ $EVENT_ID;
+        && defined $ev->{id} && $ev->{id} =~ $EVENT_ID;
 
     # T7: the event's own mode is the verifying secret's, and the attempt's is too.
     return { ok => 0, reason => 'mode-mismatch', detail => 'the event\'s mode is not the mode of the secret that signed it' }
@@ -320,8 +320,8 @@ sub apply_event {
     # The marker, exclusively, before anything is changed.
     my $mdir = events_dir( $lz, $provider );
     return { ok => 0, reason => 'unavailable' } unless _mkdir($mdir);
-    my $now = $a{now} // time;
-    my $old = umask 007;
+    my $now   = $a{now} // time;
+    my $old   = umask 007;
     my $mfile = "$mdir/$ev->{id}";
     my $made  = sysopen( my $mfh, $mfile, O_WRONLY | O_CREAT | O_EXCL, 0660 );
     my $merr  = $!;
@@ -356,17 +356,17 @@ sub apply_event {
             if ( grep { ( $_->{id} // '' ) eq $ev->{id} } @{ $r->{events} || [] } ) { $outcome = 'duplicate'; return 0 }
             push @{ $r->{events} }, { id => $ev->{id}, type => $ev->{kind}, created => $ev->{created}, at => $now };
             splice @{ $r->{events} }, 0, @{ $r->{events} } - $EVENTS_KEPT if @{ $r->{events} } > $EVENTS_KEPT;
-            if    ( $from eq $to )            { $outcome = 'no-change' }
+            if    ( $from eq $to )           { $outcome = 'no-change' }
             elsif ( !move_ok( $from, $to ) ) { $outcome = 'out-of-order' }
             else {
-                $outcome    = 'applied';
+                $outcome = 'applied';
                 $r->{state} = $to;
                 $r->{session_id} //= $ev->{session} if defined $ev->{session};
                 $r->{payment_id} //= $ev->{payment} if defined $ev->{payment};
                 if ( $to eq 'paid' ) {
                     my @f = @{ $r->{flags} || [] };
                     push @f, 'amount-mismatch' if _amount_differs( $r, $ev );
-                    push @f, 'second-payment' if _other_paid( $lz, $r );
+                    push @f, 'second-payment'  if _other_paid( $lz, $r );
                     my %seen;
                     $r->{flags}   = [ grep { !$seen{$_}++ } @f ];
                     $r->{handoff} = { state => 'pending', attempts => 0 };
@@ -418,7 +418,7 @@ sub _amount_differs {
 
 # Another attempt for the same order, in the same provider and mode, already paid.
 sub _other_paid {
-    my ( $lz, $r ) = @_;
+    my ( $lz,  $r )   = @_;
     my ( $all, $bad ) = all_attempts($lz);
     log_event( 'WARN', 'payments', 'an attempt record could not be read while looking for a second payment', count => $bad ) if $bad;
     return scalar grep {
@@ -448,9 +448,9 @@ sub record_call {
     }
     $rec{at} //= time;
     return 0 unless _mkdir( root($lz) );
-    my $f = calls_file($lz);
+    my $f   = calls_file($lz);
     my $old = umask 007;
-    my $ok = open my $fh, '>>:raw', $f;
+    my $ok  = open my $fh, '>>:raw', $f;
     umask $old;
     unless ($ok) { log_event( 'WARN', 'payments', 'cannot append the call record', error => "$!" ); return 0 }
     flock $fh, LOCK_EX;
@@ -580,7 +580,7 @@ sub prune {
             my ( $r, $st ) = get( $lz, $1 );
             next unless $r;
             my $at = $r->{updated} // $r->{created};
-            next unless defined $at && $at < $cut;
+            next unless defined $at             && $at < $cut;
             next if ref $r->{handoff} eq 'HASH' && ( $r->{handoff}{state} // '' ) ne 'done';
             unlink "$ad/$1.json" and $n{attempts}++;
             unlink "$ad/$1.lock";
@@ -623,8 +623,8 @@ sub _prune_calls {
 
 # ---- the sweep: an attempt left open ----------------------------------------
 
-our $OPEN_STALE = 3600;    # seconds an `open` attempt may wait for its event before it is named
-our $OPEN_NAMED = 20;      # attempts named in one log line
+our $OPEN_STALE = 3600; # seconds an `open` attempt may wait for its event before it is named
+our $OPEN_NAMED = 20;    # attempts named in one log line
 
 # open_unsettled( $lz [, older_than => seconds, now => N] ) -> \@attempts
 # Attempts with a provider session that are still `open` past the time a payment
@@ -633,11 +633,11 @@ our $OPEN_NAMED = 20;      # attempts named in one log line
 # are not both silent.
 sub open_unsettled {
     my ( $lz, %o ) = @_;
-    my $now = $o{now} // time;
-    my $cut = $now - ( $o{older_than} // $OPEN_STALE );
+    my $now   = $o{now} // time;
+    my $cut   = $now - ( $o{older_than} // $OPEN_STALE );
     my ($all) = all_attempts($lz);
     return [ sort { $a->{created} <=> $b->{created} }
-            grep { ( $_->{state} // '' ) eq 'open' && defined $_->{session_id} && ( $_->{updated} // $_->{created} // $now ) < $cut } @$all ];
+        grep { ( $_->{state} // '' ) eq 'open' && defined $_->{session_id} && ( $_->{updated} // $_->{created} // $now ) < $cut } @$all ];
 }
 
 # reconcile_open( $lz [, now, older_than] ) -> the count named. One WARN line in

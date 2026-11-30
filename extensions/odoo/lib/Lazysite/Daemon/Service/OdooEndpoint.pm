@@ -56,7 +56,7 @@ sub script_for {
     return $SCRIPT if defined $SCRIPT;
     my @c = ("$root/../cgi-bin/lazysite-odoo.pl");
     if ( my $me = $INC{'Lazysite/Daemon/Service/OdooEndpoint.pm'} ) {
-        my $engine = File::Basename::dirname($me) . '/../../../../../..';    # extensions/odoo/lib/Lazysite/Daemon/Service
+        my $engine = File::Basename::dirname($me) . '/../../../../../..'; # extensions/odoo/lib/Lazysite/Daemon/Service
         push @c, "$engine/lazysite-odoo.pl";
     }
     for my $c (@c) {
@@ -113,7 +113,7 @@ sub _start {
     return unless defined $pid;
     if ( $pid == 0 ) {
         close $r;
-        open STDOUT, '>&', $w;
+        open( STDOUT, '>&', $w ) or do { print STDERR "cannot redirect the output of the warm-fork parent: $!\n"; POSIX::_exit(127) };
         exec( $^X, '-I', $lib, $prog, '--docroot', $root, '--script', $script, '--socket', $sock,
             @pre, @PROGRAM_ARGS )
             or do { print STDERR "cannot run the warm-fork parent: $!\n"; POSIX::_exit(127) };

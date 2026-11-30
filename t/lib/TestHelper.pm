@@ -25,7 +25,7 @@ our @EXPORT_OK = qw(
     repo_manifest_guard repo_root_lock
     run_cmd run_child child_timeout feed_child reap_child
     preserve_tracked
-    changelog_text
+    changelog_text ext_lib_modules
 );
 
 # SM1369 X7 (ruling 135): AN IN-TREE EXTENSION'S OWN MODULES are in its payload
@@ -720,6 +720,19 @@ sub repo_root {
         }
     }
     die "TestHelper: cannot find repo root from $bin\n";
+}
+
+# Every module of an in-tree extension's payload lib (extensions/<id>/lib), at any
+# depth: the production Perl the quality gates sweep beside lib/ (review F2.2).
+sub ext_lib_modules {
+    my ($root) = @_;
+    require File::Find;
+    my @pm;
+    for my $lib ( sort glob("$root/extensions/*/lib") ) {
+        next unless -d $lib;
+        File::Find::find( { no_chdir => 1, wanted => sub { push @pm, $File::Find::name if -f $_ && /\.pm\z/ } }, $lib );
+    }
+    return sort @pm;
 }
 
 sub processor_path {

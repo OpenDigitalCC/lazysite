@@ -35,7 +35,7 @@ sub is_prod {
     my ($f) = @_;
     return 0 unless $f =~ /\.p[lm]$/;
     return 0 if $f =~ m{^t/};
-    return 1 if $f =~ m{^(?:[^/]+\.pl|tools/[^/]+\.pl|extensions/[^/]+\.pl|lib/Lazysite/.+\.pm|lazysite-processor/[^/]+\.pm)$}x;
+    return 1 if $f =~ m{^(?:[^/]+\.pl|tools/[^/]+\.pl|extensions/[^/]+\.pl|extensions/[^/]+/lib/.+\.pm|lib/Lazysite/.+\.pm|lazysite-processor/[^/]+\.pm)$}x;
     return 0;
 }
 

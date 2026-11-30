@@ -506,7 +506,7 @@ sub _plain_problem {
     my ( $v, $max ) = @_;
     $max = $MAX_VALUE unless defined $max && $max > $MAX_VALUE; # SM1224: a key's declared max raises it
     return "is longer than $max characters" if length $v > $max;
-    return 'contains a control character' if $v =~ /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
+    return 'contains a control character'   if $v =~ /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/;
     return '';
 }
 

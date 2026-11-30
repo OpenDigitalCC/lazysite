@@ -234,7 +234,7 @@ sub sign_in {
         $t->authenticate( $conn->{db}, $login, $password,
             ( defined $o{trusted_device} ? ( trusted_device => $o{trusted_device} ) : () ) );
     };
-    my $err      = $@;
+    my $err = $@;
     unless ($identity) {
         my ( $kind, $said ) = _classify($err);
         log_event( 'WARN', 'odoo', 'odoo sign-in refused', kind => $kind, who => login_label($login) );

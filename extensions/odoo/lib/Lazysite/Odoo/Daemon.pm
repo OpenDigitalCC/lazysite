@@ -215,7 +215,7 @@ sub render_conf {
         'record_reads = 0', # a read leaves no run folder: the in-process path leaves none either
         'cache_dir = ' . _lz($root) . '/odoo/cache',
         "cache_ttl_version = $CACHE_TTL",
-        "cache_ttl_fields_stamp = $c->{fields_stamp_ttl}",    # SM1472: the site's own, as the in-process path passes it
+        "cache_ttl_fields_stamp = $c->{fields_stamp_ttl}", # SM1472: the site's own, as the in-process path passes it
         ( @{ $c->{pack_dirs} || [] } ? 'pack_dirs = ' . join( ':', @{ $c->{pack_dirs} } ) : () ),
         ( @{ $c->{packs} || [] } && reloads_namespaces() ? 'namespaces = ' . join( ',', @{ $c->{packs} } ) : () ),
         "workers = $c->{daemon_workers}",

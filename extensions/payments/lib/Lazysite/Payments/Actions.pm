@@ -27,6 +27,7 @@ sub _provider {
     require Lazysite::Payments::Config;
     require Lazysite::Payments::Provider;
     my ( $cfg, $why ) = Lazysite::Payments::Config::load($lz);
+    no warnings 'once'; # a single mention of the package's own table, read after its module is loaded
     my $id = $cfg ? $cfg->{payments_provider} : $Lazysite::Payments::Config::DEFAULT{payments_provider};
     my ($class) = Lazysite::Payments::Provider::class_for($id);
     return ( $cfg, $why, $id, $class );
@@ -51,14 +52,14 @@ sub status {
         } Lazysite::Payments::Keys::modes()
     };
     require Lazysite::Payments::Record;
-    $out{last_webhook} = Lazysite::Payments::Record::last_webhooks($lz);    # SM1158 S3: when a verified delivery last arrived, per mode
+    $out{last_webhook} = Lazysite::Payments::Record::last_webhooks($lz); # SM1158 S3: when a verified delivery last arrived, per mode
     $out{warning} = 'a secret file exists and cannot be read by this process - see the event log'
         if grep { !defined $_ } map { values %$_ } values %{ $out{has_secret} };
     return \%out;
 }
 
 sub _slot_params {
-    my ($p) = @_;
+    my ($p)  = @_;
     my $mode = $p->{mode} // '';
     my $kind = $p->{kind} // '';
     return ( undef, { ok => 0, kind => 'invalid', field => 'mode', error => 'mode is test or live' } )
@@ -69,7 +70,7 @@ sub _slot_params {
 }
 
 sub secret_set {
-    my ( $p, $ctx ) = @_;
+    my ( $p,    $ctx ) = @_;
     my ( $slot, $bad ) = _slot_params($p);
     return $bad if $bad;
     my $lz = _lz($ctx);
@@ -82,7 +83,7 @@ sub secret_set {
 }
 
 sub secret_clear {
-    my ( $p, $ctx ) = @_;
+    my ( $p,    $ctx ) = @_;
     my ( $slot, $bad ) = _slot_params($p);
     return $bad if $bad;
     my $lz = _lz($ctx);

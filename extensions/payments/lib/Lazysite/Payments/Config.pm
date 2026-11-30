@@ -32,13 +32,13 @@ use warnings;
 use Lazysite::Util qw(cannot_read);
 
 our %DEFAULT = (
-    payments_provider               => 'stripe',
-    payments_mode                   => 'test',
-    payments_return_page            => '/payment',
-    payments_signature_tolerance    => 300,
-    payments_rate_per_visitor_hour  => 10,
-    payments_rate_per_hour          => 200,
-    payments_keep_days              => 400,
+    payments_provider              => 'stripe',
+    payments_mode                  => 'test',
+    payments_return_page           => '/payment',
+    payments_signature_tolerance   => 300,
+    payments_rate_per_visitor_hour => 10,
+    payments_rate_per_hour         => 200,
+    payments_keep_days             => 400,
 );
 
 our @KEYS = ( sort( keys %DEFAULT ), qw(payments_order_reference payments_order_amount payments_order_currency) );
@@ -48,8 +48,8 @@ sub conf_file { my ($lz) = @_; return "$lz/payments.conf" }
 # ( $hashref, '' ) or ( undef, why ). The hashref holds every key, defaults
 # applied, the order keys undef when not set.
 sub load {
-    my ($lz)  = @_;
-    my $path  = conf_file($lz);
+    my ($lz) = @_;
+    my $path = conf_file($lz);
     my %kv;
     if ( open my $fh, '<:utf8', $path ) {
         while ( my $l = <$fh> ) {
@@ -86,15 +86,15 @@ sub load {
 # '' when the value is one the key may hold, else the sentence saying why not.
 sub _check {
     my ( $k, $v ) = @_;
-    return _in( $v, qw(test live) )                      if $k eq 'payments_mode';
-    return _provider($v)                                 if $k eq 'payments_provider';
-    return _return_page($v)                              if $k eq 'payments_return_page';
-    return _int( $v, 60, 600 )                           if $k eq 'payments_signature_tolerance';
-    return _int( $v, 1, 100000 )                         if $k =~ /\Apayments_rate_per_(?:visitor_)?hour\z/;
-    return _int( $v, 7, 3650 )                           if $k eq 'payments_keep_days';
-    return _reference($v)                                if $k eq 'payments_order_reference';
-    return _int( $v, 1, 99999999 )                       if $k eq 'payments_order_amount';
-    return _currency($v)                                 if $k eq 'payments_order_currency';
+    return _in( $v, qw(test live) ) if $k eq 'payments_mode';
+    return _provider($v)            if $k eq 'payments_provider';
+    return _return_page($v)         if $k eq 'payments_return_page';
+    return _int( $v, 60, 600 )      if $k eq 'payments_signature_tolerance';
+    return _int( $v, 1, 100000 )    if $k =~ /\Apayments_rate_per_(?:visitor_)?hour\z/;
+    return _int( $v, 7, 3650 )      if $k eq 'payments_keep_days';
+    return _reference($v)           if $k eq 'payments_order_reference';
+    return _int( $v, 1, 99999999 )  if $k eq 'payments_order_amount';
+    return _currency($v)            if $k eq 'payments_order_currency';
     return "is not a key of this extension";
 }
 
@@ -151,14 +151,14 @@ sub scheme_refusal {
 
 # The save-time validators the descriptor's fields name (the Extensions page
 # calls each as validate_x( $value, $lazysite_dir ) and refuses on a sentence).
-sub validate_mode      { return _check( 'payments_mode',                  $_[0] ) }
-sub validate_provider  { return _check( 'payments_provider',              $_[0] ) }
-sub validate_return    { return _check( 'payments_return_page',           $_[0] ) }
-sub validate_tolerance { return _check( 'payments_signature_tolerance',   $_[0] ) }
-sub validate_rate      { return _check( 'payments_rate_per_hour',         $_[0] ) }
-sub validate_keep      { return _check( 'payments_keep_days',             $_[0] ) }
-sub validate_reference { return _check( 'payments_order_reference',       $_[0] ) }
-sub validate_amount    { return _check( 'payments_order_amount',          $_[0] ) }
-sub validate_currency  { return _check( 'payments_order_currency',        $_[0] ) }
+sub validate_mode      { return _check( 'payments_mode',                $_[0] ) }
+sub validate_provider  { return _check( 'payments_provider',            $_[0] ) }
+sub validate_return    { return _check( 'payments_return_page',         $_[0] ) }
+sub validate_tolerance { return _check( 'payments_signature_tolerance', $_[0] ) }
+sub validate_rate      { return _check( 'payments_rate_per_hour',       $_[0] ) }
+sub validate_keep      { return _check( 'payments_keep_days',           $_[0] ) }
+sub validate_reference { return _check( 'payments_order_reference',     $_[0] ) }
+sub validate_amount    { return _check( 'payments_order_amount',        $_[0] ) }
+sub validate_currency  { return _check( 'payments_order_currency',      $_[0] ) }
 
 1;

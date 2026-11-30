@@ -38,18 +38,18 @@ package Lazysite::Payments::Stripe;
 # error type and code, which are fixed words.
 use strict;
 use warnings;
-use JSON::PP       ();
-use Digest::SHA    qw(hmac_sha256_hex);
+use JSON::PP         ();
+use Digest::SHA      qw(hmac_sha256_hex);
 use Lazysite::Egress ();
 use Lazysite::Util   qw(const_eq);
 
 sub id { return 'stripe' }
 
-my $API         = 'https://api.stripe.com';
-my $HOST_PAGE   = 'checkout.stripe.com';    # the only host a visitor is sent to
-my $SIG_HEADER  = 'Stripe-Signature';
-my $ANSWER_CAP  = 1024 * 1024;
-my $TIMEOUT     = 20;
+my $API        = 'https://api.stripe.com';
+my $HOST_PAGE  = 'checkout.stripe.com';      # the only host a visitor is sent to
+my $SIG_HEADER = 'Stripe-Signature';
+my $ANSWER_CAP = 1024 * 1024;
+my $TIMEOUT    = 20;
 
 # The name of the request variable the webhook's signature header arrives in
 # (a CGI makes a header an HTTP_ variable), for the endpoint to read without
@@ -127,8 +127,8 @@ my %PERMITS = ( public => 1, scheduled => 1 );
 #   success_url, cancel_url   the site's own return page
 # Answers { ok, session, url, amount, currency }.
 sub create_session {
-    my ( $class, %a ) = @_;
-    my ( $key, $bad ) = _key( $class, \%a );
+    my ( $class, %a )   = @_;
+    my ( $key,   $bad ) = _key( $class, \%a );
     return $bad if $bad;
     for my $f (qw(attempt order_ref success_url cancel_url)) {
         return _refuse( 'provider-answer', "no $f was given to create a payment with" ) unless defined $a{$f} && length $a{$f};
@@ -141,15 +141,15 @@ sub create_session {
     my $r   = _call(
         \%a, $key, 'POST', '/v1/checkout/sessions',
         { 'Idempotency-Key' => $a{attempt} },
-        [   mode                                             => 'payment',
-            'line_items[0][quantity]'                        => 1,
-            'line_items[0][price_data][currency]'            => $cur,
-            'line_items[0][price_data][unit_amount]'         => $a{amount},
-            'line_items[0][price_data][product_data][name]'  => "Order $a{order_ref}",
-            client_reference_id                              => $a{attempt},
-            'metadata[lazysite_payment]'                     => $a{attempt},
-            success_url                                      => $a{success_url},
-            cancel_url                                       => $a{cancel_url},
+        [ mode => 'payment',
+            'line_items[0][quantity]'                       => 1,
+            'line_items[0][price_data][currency]'           => $cur,
+            'line_items[0][price_data][unit_amount]'        => $a{amount},
+            'line_items[0][price_data][product_data][name]' => "Order $a{order_ref}",
+            client_reference_id                             => $a{attempt},
+            'metadata[lazysite_payment]'                    => $a{attempt},
+            success_url                                     => $a{success_url},
+            cancel_url                                      => $a{cancel_url},
         ],
     );
     return $r unless $r->{ok};
@@ -166,8 +166,8 @@ sub create_session {
 # End an open hosted payment. Answers { ok, session }; an already-ended one is
 # the provider's own refusal, passed on named.
 sub expire_session {
-    my ( $class, %a ) = @_;
-    my ( $key, $bad ) = _key( $class, \%a );
+    my ( $class, %a )   = @_;
+    my ( $key,   $bad ) = _key( $class, \%a );
     return $bad if $bad;
     return _refuse( 'provider-answer', 'a session id is required' ) unless defined $a{session} && $a{session} =~ /\Acs_[A-Za-z0-9_]{1,200}\z/;
     my $r = _call( \%a, $key, 'POST', "/v1/checkout/sessions/$a{session}/expire", {}, [] );
@@ -184,13 +184,13 @@ sub expire_session {
 # The fee and net are in the account's settlement currency, which can differ
 # from the charge's: fee_currency is passed as the provider gave it.
 sub retrieve_payment {
-    my ( $class, %a ) = @_;
-    my ( $key, $bad ) = _key( $class, \%a );
+    my ( $class, %a )   = @_;
+    my ( $key,   $bad ) = _key( $class, \%a );
     return $bad if $bad;
     return _refuse( 'provider-answer', 'a payment id is required' ) unless defined $a{payment} && $a{payment} =~ /\Api_[A-Za-z0-9_]{1,200}\z/;
     my $r = _call( \%a, $key, 'GET', "/v1/payment_intents/$a{payment}", {}, [ 'expand[]' => 'latest_charge.balance_transaction' ] );
     return $r unless $r->{ok};
-    my $j = $r->{json};
+    my $j       = $r->{json};
     my @missing = grep { !defined $j->{$_} || ref $j->{$_} } qw(id amount currency status);
     return _refuse( 'provider-answer', "the provider's answer lacks '$missing[0]'" ) if @missing;
     my %out = ( ok => 1, payment => $j->{id}, amount => $j->{amount} + 0, currency => uc $j->{currency}, status => $j->{status},
@@ -230,10 +230,10 @@ sub _call {
     my $enc = join '&', map { _enc( $form->[ 2 * $_ ] ) . '=' . _enc( $form->[ 2 * $_ + 1 ] ) } 0 .. $#$form / 2;
     my $url = $API . $path . ( $method eq 'GET' && length $enc ? "?$enc" : '' );
     my %req = (
-        method  => $method,
-        url     => $url,
+        method => $method,
+        url    => $url,
         headers => { Authorization => "Bearer $key", 'Content-Type' => 'application/x-www-form-urlencoded', %$extra },
-        body    => $method eq 'POST' ? $enc : '',
+        body => $method eq 'POST' ? $enc : '',
     );
     my $res = $TRANSPORT ? eval { $TRANSPORT->( \%req ) } : _lwp( \%req );
     return _refuse( 'no-transport', 'no way to reach the provider is installed (libwww-perl with https)' )
@@ -268,10 +268,10 @@ sub _lwp {
     my $have = eval { require LWP::UserAgent; require LWP::Protocol::https; require HTTP::Request; 1 };
     return { error => 'no-transport' } unless $have;
     my $ua = LWP::UserAgent->new( timeout => $TIMEOUT, agent => 'lazysite-payments/1', max_redirect => 0, max_size => $ANSWER_CAP );
-    my $h  = HTTP::Request->new( $req->{method} => $req->{url}, [ %{ $req->{headers} } ], length $req->{body} ? $req->{body} : undef );
-    my $r  = $ua->request($h);
+    my $h = HTTP::Request->new( $req->{method} => $req->{url}, [ %{ $req->{headers} } ], length $req->{body} ? $req->{body} : undef );
+    my $r = $ua->request($h);
     return { error => 'connection failure or timeout' } if ( $r->header('Client-Warning') // '' ) eq 'Internal response';
-    return { error => 'answer too large' } if $r->header('Client-Aborted');
+    return { error  => 'answer too large' } if $r->header('Client-Aborted');
     return { status => $r->code, body => $r->decoded_content( charset => 'none' ) };
 }
 
@@ -295,13 +295,13 @@ sub verify_webhook {
         my ( $k, $v ) = split /=/, $part, 2;
         next unless defined $k && defined $v;
         $k =~ s/\A\s+|\s+\z//g;
-        if    ( $k eq 't'  && $v =~ /\A[0-9]{1,12}\z/ ) { return ( 0, 'malformed-header' ) if defined $t; $t = $v }
+        if ( $k eq 't' && $v =~ /\A[0-9]{1,12}\z/ ) { return ( 0, 'malformed-header' ) if defined $t; $t = $v }
         elsif ( $k eq 'v1' && $v =~ /\A[0-9a-f]{64}\z/ ) { push @v1, $v }
-        elsif ( $k eq 't' || $k eq 'v1' )                 { return ( 0, 'malformed-header' ) }
+        elsif ( $k eq 't' || $k eq 'v1' ) { return ( 0, 'malformed-header' ) }
     }
     return ( 0, 'malformed-header' ) unless defined $t && @v1;
     my $tol = $a{tolerance} // 300;
-    my $now = $a{now} // time;
+    my $now = $a{now}       // time;
     return ( 0, 'outside-tolerance' ) if abs( $now - $t ) > $tol;
     my %secrets = ref $a{secrets} eq 'HASH' ? %{ $a{secrets} } : ();
     my @modes   = grep { defined $secrets{$_} && length $secrets{$_} } sort keys %secrets;
@@ -362,13 +362,13 @@ sub parse_event {
     # The attempt this site made: named by both fields, and they agree; one alone
     # is enough, two that disagree name nothing.
     my @named = grep { defined $_ && !ref $_ && /\A[0-9a-f]{32}\z/ } $meta, $ref;
-    my %seen  = map { $_ => 1 } @named;
+    my %seen  = map  { $_ => 1 } @named;
     $ev{attempt} = @named && keys %seen == 1 ? $named[0] : undef;
     my @pl = map { defined $o->{$_} && !ref $o->{$_} ? $o->{$_} : undef } qw(id payment_intent amount_total currency);
     $ev{session}  = $pl[0];
     $ev{payment}  = $pl[1];
     $ev{amount}   = defined $pl[2] && $pl[2] =~ /\A[0-9]{1,12}\z/ ? $pl[2] + 0 : undef;
-    $ev{currency} = defined $pl[3] && $pl[3] =~ /\A[A-Za-z]{3}\z/ ? uc $pl[3] : undef;
+    $ev{currency} = defined $pl[3] && $pl[3] =~ /\A[A-Za-z]{3}\z/ ? uc $pl[3]  : undef;
     return ( undef, "the delivery lacks the session's id" ) unless defined $ev{session};
     return \%ev;
 }
