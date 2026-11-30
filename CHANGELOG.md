@@ -104,8 +104,8 @@ Archive
   starts a refund (T8 changes as ruling 332 says). The Odoo extension gains `engine_params` (the engine gives `pay.record` its own parameters, the json
   `postings` among them, and a binding that sets one is refused) and returns an OOM refusal's `code`. Docs: `card-payments` (the operator's guide, listed beside
   the x402 `payment` page, with the privacy-notice sentence). SM1158 records every difference from its A1 and A2 under "OOM pay-48 (2026-11-30)". SECURITY has
-  the pending entry (new processing of restricted data; the start route is reachable anonymously). t/unit/payments/91 to 96, t/integration/809,
-  t/unit/odoo/261 and 262; the job is in the scheduler's closed table until SM1487's `jobs` hook exists (t/unit/daemon/05 names it).
+  the pending entry (new processing of restricted data; the start route is reachable anonymously). t/unit/payments/91 to 96, t/integration/835,
+  t/unit/odoo/262 and 263; the job is in the scheduler's closed table until SM1487's `jobs` hook exists (t/unit/daemon/05 names it).
 - SM1534 (PENDING) **on a pooled Hestia site every dynamic request goes through the pool** (R1-R6, ruling 341, 0.17.11; n930). The `lazysite-fcgi`
   template sent the pool only page renders and the Odoo endpoint; the form handler, the manager API, MCP, WebDAV and every request that reached the
   auth wrapper (a session cookie, a source-type URL, a protected file) ran as CGIs under Apache, as `www-data`, so each store file they wrote was
