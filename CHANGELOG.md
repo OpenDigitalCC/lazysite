@@ -103,6 +103,28 @@ Archive
   the x402 `payment` page, with the privacy-notice sentence). SM1158 records every difference from its A1 and A2 under "OOM pay-48 (2026-11-30)". SECURITY has
   the pending entry (new processing of restricted data; the start route is reachable anonymously). t/unit/payments/91 to 96, t/integration/809,
   t/unit/odoo/261 and 262; the job is in the scheduler's closed table until SM1487's `jobs` hook exists (t/unit/daemon/05 names it).
+- SM1534 (PENDING) **on a pooled Hestia site every dynamic request goes through the pool** (R1-R6, ruling 341, 0.17.11; n930). The `lazysite-fcgi`
+  template sent the pool only page renders and the Odoo endpoint; the form handler, the manager API, MCP, WebDAV and every request that reached the
+  auth wrapper (a session cookie, a source-type URL, a protected file) ran as CGIs under Apache, as `www-data`, so each store file they wrote was
+  `www-data`'s and `lazysite check` named it (edge on 0.17.9, P3 and P4). The template (revision `2026-11-30`, `.tpl` and `.stpl`) now runs no CGI:
+  `/cgi-bin/` and `/dav` are proxy locations to the pool's socket beside the page route, `+ExecCGI` is gone, and the pool's front door
+  (`FRONT_DOOR=1`, which the deploy and `lazysite-hestia-domain add --fcgi` write, and which the deploy adds to a conf from an older deploy before the
+  pool is restarted) decides which surface a request is. Static files, `/lazysite/` denied and Hestia's `/vstats/` and `/error/` aliases are as before.
+  The front door now gives a CGI surface its own `SCRIPT_NAME` and `PATH_INFO` (`/cgi-bin/<name>`; `/dav` and the decoded rest of the path), as WebDAV
+  and the Odoo session cookie's `Path` (SM1532) need. SM1512 R1 is built with it: `RELAY_MAX=` in the pool conf caps the relays that run at once
+  (default `WORKERS` less one, at least 1; `0` = none), the one beyond it is answered 503 with `Retry-After: 2` and not queued, the Odoo endpoint is
+  not counted, and the CPU, memory and nice limits, the config cache and the always-on flag stay with SM1512. Checked, in a real Apache with a real
+  pool: the trust headers and sentinel (nothing a client sends is an identity), HTTPS (Apache's own TLS reaches the pool; `X-Forwarded-Proto` is not
+  mapped, deliberately), the body cap and 413, `ProxyTimeout 150` above the 120 s relay, and `PROPFIND` with its `Authorization` header. Ruling 313's
+  check is unchanged and now names only a real fault. t/tools/790 (a form post, a manager call and a signed-in page reach the pool and what they write
+  is the pool user's; it fails on the template before this change), t/integration/832 (SCRIPT_NAME and PATH_INFO, the cap, `RELAY_MAX=0`, a bad value),
+  t/lint/269. In t/tools/790 the three checks that a source-type URL, a session cookie and `/cgi-bin/` reach "the auth wrapper" now say they reach the
+  pool, which is what the ruling changes; and t/integration/824 expects the pool, not the wrapper, for the Hestia template's session-cookie requests.
+  **Upgrade (0.17.11): a vhost rebuild, then `lazysite check --fix` once.** The updater reports `rebuild` for every pooled site (the template's revision
+  moved) and the deploy rebuilds the vhost as it does for any new revision, after it has added `FRONT_DOOR=1` to the pool conf and restarted the pool.
+  Then run `lazysite check --docroot <docroot> --fix` once, as root, to hand the store files `www-data` wrote before the rebuild to the site user.
+  A form post or manager call that arrives while the relay cap is reached now gets a 503 with `Retry-After`: a site that takes many at once raises
+  `WORKERS=`. Not verified: a form's email through a setuid `sendmail` under the pool unit's `NoNewPrivileges=yes` (the `smtp` method is unaffected).
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

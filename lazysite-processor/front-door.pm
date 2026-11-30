@@ -8,7 +8,9 @@ package main;
 #         child; _front_route($req), the module-free copy of
 #         Lazysite::FrontDoor::route (t/lint/42 drives both); _front_relay and
 #         its helpers _front_cgibin, _read_request_body, _front_body_cap
-#         (SM389: the body is bounded before it is read) and _front_fail; and
+#         (SM389: the body is bounded before it is read) and _front_fail;
+#         SM1534: _front_cgi_env (SCRIPT_NAME and PATH_INFO of the surface chosen)
+#         and _front_relay_slot (the cap on concurrent relays, the pages' lane); and
 #         @POOL_PRELOAD with _pool_preload (SM1169), the engine modules the
 #         pool's parent loads before it forks its workers; SM1181 S3:
 #         _front_session (a wrapped page's identity decided in the worker, as a
@@ -31,7 +33,7 @@ package main;
 #         write_identity_env, and Lazysite::Timing::handover, in the relay's
 #         child (S4); Lazysite::WarmFork::Wire (socket_for, request) through
 #         _lazy_lib, preloaded by the pool's parent (SM1226).
-# READS   $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $TIMING; SETS
+# READS   $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $TIMING; SETS
 #         $REQUEST_IDENT and %ACCESS_REC (the script's, declared `our` there).
 #         Whether the front door is on ($FRONT_DOOR) is the script's own decision,
 #         read where it calls _front_door.
@@ -44,7 +46,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
+our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
 
 # --- Preload before fork (SM1169, SM1082 C1) ---
 
@@ -292,14 +294,108 @@ sub _front_body_cap {
 # number); the whole status line, "503 Service Unavailable", made a non-numeric
 # warning in the worker's log for every answer given here (n795, the restack).
 sub _front_fail {
-    my ( $status, $text ) = @_;
+    my ( $status, $text, @extra ) = @_;
     $ACCESS_REC{s}  = ( $status =~ /\A(\d{3})\b/ )[0] // 500;
     $ACCESS_REC{ch} = 'front';
     print "Status: $status\r\n";
-    print "$_\r\n" for _security_headers();    # SM381
+    print "$_\r\n" for @extra;                # SM1534: Retry-After on the relay cap's 503
+    print "$_\r\n" for _security_headers();   # SM381
     print "Content-Type: text/plain; charset=utf-8\r\n\r\n";
     print "$text\n";
     return 1;
+}
+
+# SM1534: WHAT A CGI SURFACE IS TOLD ABOUT ITSELF. Under a web server's own CGI handler a
+# script is handed SCRIPT_NAME (the script's URL) and PATH_INFO (what follows it, decoded);
+# behind a proxy the worker is handed the web server's idea of a script, which is the
+# rewritten URL the vhost sent (/lazysite-pool) or the whole request path. A surface that
+# reads either - WebDAV builds every href from SCRIPT_NAME and takes the resource from
+# PATH_INFO, the Odoo endpoint scopes its session cookie's Path to SCRIPT_NAME (SM1532) -
+# was then given the wrong one. The front door knows which surface it chose, so it says: a
+# named script is SCRIPT_NAME=/cgi-bin/<name> with no PATH_INFO, and /dav is SCRIPT_NAME=/dav
+# with the rest of the path, percent-decoded as a web server decodes it. REQUEST_URI is
+# left as the client sent it. Written into this worker's %ENV, which the next request's
+# parameters replace, and which the warm-fork hand-off and the child both read.
+sub _front_cgi_env {
+    my ($decision) = @_;
+    return unless ( $decision->{surface} // '' ) eq 'cgi';
+    my $target = $decision->{target} // '';
+    if ( $target eq 'lazysite-dav.pl' ) {
+        my $uri = $ENV{REDIRECT_URL} // $ENV{REQUEST_URI} // '';
+        $uri =~ s/\?.*\z//s;
+        my ($rest) = $uri =~ m{\A/dav(.*)\z}s;
+        $rest //= '';
+        $rest =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+        $ENV{SCRIPT_NAME} = '/dav';
+        $ENV{PATH_INFO}   = $rest;
+        return;
+    }
+    $ENV{SCRIPT_NAME} = "/cgi-bin/$target";
+    $ENV{PATH_INFO}   = '';
+    return;
+}
+
+# SM1534 (SM1512 R1): THE CAP ON CONCURRENT RELAYS, which is the pool's lane for pages.
+#
+# A relayed request holds the worker that took it until its child has answered, and a pool
+# has two workers by default, so two slow relays (a manager call, a long form) leave no
+# worker for a page. Every dynamic request on a pooled Hestia site now arrives here, so the
+# number that may run at once is bounded: $RELAY_MAX (RELAY_MAX= in the pool conf; WORKERS
+# less one by default, so one worker is always free), and the request beyond it is answered
+# 503 with Retry-After and is never queued. The count is kept across the workers, which are
+# separate processes, by a slot file each worker takes with flock for the length of a relay:
+# a worker that dies lets go of its slot with it. The files sit in the engine tree's cache/,
+# which the pool's user owns.
+#
+# NOT COUNTED: a warm-fork endpoint (the Odoo endpoint). It is the shop's own path, answered by its warm-fork
+# parent in a fraction of a relay's time, and a cap that refused it would refuse the basket.
+#
+# Fails OPEN, and says so: where the slot directory cannot be made or written the relay runs
+# uncapped and the log names why, since a pool that answered 503 to every form because a
+# directory was unwritable would be a worse fault than the one the cap prevents.
+sub _front_relay_slot {
+    my ($decision) = @_;
+    return ( 1, undef ) unless $RELAY_MAX && $RELAY_MAX > 0;
+    return ( 1, undef ) if _warm_endpoint( $decision->{target} );
+    require Fcntl;
+    my $dir = "$LAZYSITE_DIR/cache/relay-slots";
+    if ( !-d $dir ) {
+        mkdir "$LAZYSITE_DIR/cache", 0770 unless -d "$LAZYSITE_DIR/cache";
+        mkdir $dir,                  0770;
+        if ( !-d $dir ) {
+            log_event( 'WARN', _request_page(), 'relay cap unavailable: cannot make the slot directory',
+                dir => $dir, why => "$!" );
+            return ( 1, undef );
+        }
+    }
+    my $opened = 0;
+    for my $i ( 1 .. $RELAY_MAX ) {
+        open my $fh, '>>', "$dir/slot-$i" or next;
+        $opened++;
+        return ( 1, $fh ) if flock( $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() );
+        close $fh;
+    }
+    if ( !$opened ) {
+        log_event( 'WARN', _request_page(), 'relay cap unavailable: cannot open a slot file', dir => $dir );
+        return ( 1, undef );
+    }
+    return ( 0, undef );
+}
+
+sub _front_relay {
+    my ($decision) = @_;
+    my ( $ok, $slot ) = _front_relay_slot($decision);
+    if ( !$ok ) {
+        log_event( 'WARN', _request_page(), 'relay cap reached', cap => $RELAY_MAX,
+            surface => $decision->{target} // $decision->{surface} );
+        return _front_fail( '503 Service Unavailable',
+            'lazysite: busy, try again shortly', 'Retry-After: 2' );
+    }
+    my $done = eval { _front_relay_run($decision) };
+    my $err  = $@;
+    close $slot if $slot;
+    die $err    if $err;
+    return $done;
 }
 
 # How long a relayed surface may take before the worker gives up on it. A worker
@@ -314,7 +410,7 @@ sub _front_fail {
 # tied FCGI handles - those are Perl-level objects that do not survive exec, so
 # the hand-off has to happen at the descriptor level or the child's output goes
 # to the listen socket.
-sub _front_relay {
+sub _front_relay_run {
     my ($decision) = @_;
     require IO::Select;
     require POSIX;
@@ -347,6 +443,8 @@ sub _front_relay {
         $ENV{LAZYSITE_PROCESSOR} = $target;
         $program = $wrapper;
     }
+
+    _front_cgi_env($decision);
 
     # Read the request body before forking: it comes off this worker's tied FCGI
     # STDIN, which the child cannot inherit.

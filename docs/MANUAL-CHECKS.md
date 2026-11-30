@@ -509,7 +509,7 @@ systemd unit, socket permissions, or what happens when the pool is not running.
 ## The pass
 
 Under the pool: confirm anonymous traffic is served, a logged-in operator still
-gets the admin bar (session traffic must stay on the CGI path), and stopping the
+gets the admin bar (on the Hestia `lazysite-fcgi` template session traffic is the pool's own, SM1534; on the split templates it stays on the CGI path), and stopping the
 pool degrades visibly rather than serving stale or empty pages.
 
 # Security headers as actually served

@@ -252,6 +252,9 @@ SKIP: {
         },
         {   name => 'installers/hestia/lazysite-fcgi.tpl',
             file => 'installers/hestia/lazysite-fcgi.tpl',
+            # SM1534 (ruling 341): this template's pool runs the front door and every dynamic request,
+            # a session-bearing one included, is the pool's; Apache runs no CGI.
+            front_door => 1,
             layout => sub {
                 my ($t) = @_;
                 return ( "$t/home/u/web/example.test/public_html", "$t/home/u/web/example.test/cgi-bin" );
@@ -327,7 +330,8 @@ CONF
             die "fork: $!" unless defined $pid;
             if ( $pid == 0 ) {
                 %ENV = ( env_passthrough(), DOCUMENT_ROOT => $docroot, LAZYSITE_FCGI_MAX_REQUESTS => 1000,
-                    LAZYSITE_LOG_LEVEL => 'WARN' );
+                    LAZYSITE_LOG_LEVEL => 'WARN',
+                    ( $tp->{front_door} ? ( LAZYSITE_FRONT_DOOR => 1, LAZYSITE_CGIBIN => $cgi ) : () ) );
                 dup2( fileno($lsock), 0 ) or die "dup2: $!";
                 open STDERR, '>', "$t/worker-stderr.log" or die $!;
                 exec $^X, "$root/lazysite-processor.pl";
@@ -423,7 +427,8 @@ CONF
             $reset->();
             my $withc = $fetch->( '/public/open.pdf', $COOKIE );
             is( $withc->{status}, '200', 'a session cookie: the file is served' );
-            like( $ran->() || '', qr{/public/open\.pdf}, 'by the auth wrapper, as before' );
+            if ( $tp->{front_door} ) { ok( !$ran->(), 'by the pool, in the worker: no CGI wrapper runs (SM1534)' ) }
+            else { like( $ran->() || '', qr{/public/open\.pdf}, 'by the auth wrapper, as before' ) }
             for my $h (qw(content-type cache-control etag last-modified accept-ranges)) {
                 is( $pub->{headers}{$h}, $withc->{headers}{$h}, "the same $h by either route" );
             }
@@ -433,18 +438,23 @@ CONF
             my $pc = $fetch->( '/private/brief.pdf', $COOKIE );
             is( $pc->{status}, '302', 'a (bad) session cookie on a protected file: refused as before' );
             unlike( $pc->{body}, qr/PRIVATE-PDF-BYTES/, 'no bytes' );
-            like( $ran->() || '', qr{/private/brief\.pdf}, 'by the auth wrapper' );
+            if ( $tp->{front_door} ) { ok( !$ran->(), 'by the pool, in the worker: no CGI wrapper runs (SM1534)' ) }
+            else { like( $ran->() || '', qr{/private/brief\.pdf}, 'by the auth wrapper' ) }
 
             # What stays out: the engine tree and the script surface.
             $reset->();
             my $conf = $fetch->('/lazysite/lazysite.conf');
             unlike( $conf->{body}, qr/site_name/, '/lazysite/ is not served' );
-            like( $ran->() || '', qr{/lazysite/lazysite\.conf},
-                '/lazysite/ keeps the route it had (the auth wrapper)' );
+            if ( $tp->{front_door} ) { ok( !$ran->(), '/lazysite/ is the front door\'s denial, in the worker (SM1534)' ) }
+            else {
+                like( $ran->() || '', qr{/lazysite/lazysite\.conf},
+                    '/lazysite/ keeps the route it had (the auth wrapper)' );
+            }
 
             $reset->();
             $fetch->('/cgi-bin/lazysite-auth.pl');
-            like( $ran->() || '', qr{/cgi-bin/lazysite-auth\.pl}, '/cgi-bin/ is still the CGI' );
+            like( $ran->() || '', qr{/cgi-bin/lazysite-auth\.pl},
+                $tp->{front_door} ? '/cgi-bin/ is the pool\'s: the front door relays the wrapper surface (SM1534)' : '/cgi-bin/ is still the CGI' );
 
             $apache->('stop');
             kill 'TERM', $pid;

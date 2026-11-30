@@ -529,6 +529,30 @@ pool_conf_migrate_user() {
   return 0
 }
 
+# SM1534 (ruling 341): THE POOL ROUTES EVERY REQUEST. The lazysite-fcgi template sends the
+# pool every dynamic request, the form handler, the manager API, MCP and DAV among them, and
+# it is the pool's front door (FRONT_DOOR=1) that tells them apart. A conf written by an older
+# deploy has no FRONT_DOOR= line (the pool then renders pages and nothing else), so it gets
+# one; a line that says no is changed too, since the template cannot work with it and the
+# site would answer every form post with a page-not-found. Done before the pool is restarted,
+# and so before the vhost is rebuilt: a front door answers pages exactly as the old pool
+# did, so a vhost still on the old template is served meanwhile. A second run finds
+# FRONT_DOOR=1 there and changes nothing.
+pool_conf_front_door() {
+  local conf="$1" cur
+  cur="$(sed -n 's/^FRONT_DOOR=//p' "$conf" | tail -1 | tr 'A-Z' 'a-z')"
+  case "$cur" in 1|true|yes|on) return 0 ;; esac
+  if grep -q '^FRONT_DOOR=' "$conf"; then
+    sed "s/^FRONT_DOOR=.*\$/FRONT_DOOR=1/" "$conf" > "$conf.tmp.$$"
+    chmod --reference="$conf" "$conf.tmp.$$" 2>/dev/null || chmod 0644 "$conf.tmp.$$"
+    mv -f "$conf.tmp.$$" "$conf"
+  else
+    printf 'FRONT_DOOR=1\n' >> "$conf"
+  fi
+  pool_note "now routes every request itself (FRONT_DOOR=1; ruling 341)"
+  return 0
+}
+
 # Everything the pool needs on the host, from the release: the launcher (root-owned,
 # outside any site's tree - it runs as root until the socket is bound), the unit,
 # the pool conf (written once; a conf already there keeps what an operator tuned),
@@ -562,10 +586,12 @@ pool_prepare() {
       echo "USER=$U"
       echo "GROUP=www-data"
       echo "CGIBIN=$CGI"
+      echo "FRONT_DOOR=1"
     } > "$conf.tmp.$$"
     mv -f "$conf.tmp.$$" "$conf"
   else
     pool_conf_migrate_user "$conf"
+    pool_conf_front_door "$conf"
   fi
   pool_install_templates || return 1
   return 0

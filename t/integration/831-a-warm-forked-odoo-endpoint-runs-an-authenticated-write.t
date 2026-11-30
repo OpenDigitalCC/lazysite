@@ -251,7 +251,14 @@ subtest 'a request with no Odoo sign-in is the one refused as signin-required' =
 # site-wide. A front end that passes SCRIPT_NAME as anything but the endpoint's own
 # path makes a cookie the browser never returns to the endpoint: the page shows the
 # person signed in, and every call that runs as them is refused signin-required.
-subtest 'the session cookie is scoped to SCRIPT_NAME, so a front end must pass the endpoint\'s own' => sub {
+#
+# SM1534: THROUGH THE FRONT DOOR a front end can no longer get this wrong. The door knows
+# which surface it chose and tells it its own SCRIPT_NAME (/cgi-bin/<name>), whatever the
+# web server passed, so the Hestia template, whose /cgi-bin/ location reaches the pool by
+# any path, gives the endpoint its own. The cookie's Path is the endpoint's in every case
+# below; the split templates, whose pool runs no front door, still need the front end to
+# pass it (docs/OPERATOR.md, "What a front end must pass").
+subtest 'the session cookie is scoped to SCRIPT_NAME, which the front door sets to the endpoint\'s own' => sub {
     my %path;
     for my $sn ( '/cgi-bin/lazysite-odoo.pl', '/cgi-bin/lazysite-processor.pl', '' ) {
         my ( $s2, undef, $r2 ) = odoo( query => '', body => $signin,
@@ -260,7 +267,7 @@ subtest 'the session cookie is scoped to SCRIPT_NAME, so a front end must pass t
         ( $path{$sn} ) = $r2 =~ /^Set-Cookie:\s*lzs_odoo_session=[^;]*;\s*Path=([^;]*)/m;
     }
     is( $path{'/cgi-bin/lazysite-odoo.pl'},        '/cgi-bin/lazysite-odoo.pl',        'the endpoint\'s path: the cookie comes back to it' );
-    is( $path{'/cgi-bin/lazysite-processor.pl'}, '/cgi-bin/lazysite-processor.pl', 'another path: the cookie goes to that path, not the endpoint' );
+    is( $path{'/cgi-bin/lazysite-processor.pl'}, '/cgi-bin/lazysite-odoo.pl', 'another path passed: the front door still gives the endpoint its own, so the cookie comes back to it (SM1534)' );
     is( $path{''},                                 '/cgi-bin/lazysite-odoo.pl',        'no SCRIPT_NAME: the endpoint\'s own path' );
 };
 

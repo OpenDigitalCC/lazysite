@@ -27,6 +27,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir setup_test_site);
 use MiniFcgi qw(fcgi_request);
+use Digest::SHA ();
 use ApacheHarness qw(apache_bin start_apache_conf stop_apache_conf);
 
 plan skip_all => 'running as root - the stubs would write to the real host' if $> == 0;
@@ -499,6 +500,11 @@ sub start_real_pool {
         open STDERR, '>&', \*STDOUT or exit 127;
         setpgrp( 0, 0 );
         POSIX::close($_) for 3 .. 255;
+        # SM1534: a pool that is a different GROUP from the web server, as the real pool is a
+        # different user from www-data. sg starts it with that group as its primary one, so
+        # what it creates is that group's and what Apache's CGI creates is not.
+        exec( 'sg', $o{group}, '-c', "exec $^X $engine/tools/lazysite-pool.pl --instance probe --socket $sock --run-dir $dir" ) or exit 127
+            if length( $o{group} // '' );
         exec( $^X, "$engine/tools/lazysite-pool.pl", '--instance', 'probe', '--socket', $sock, '--run-dir', $dir ) or exit 127;
     }
     $live_pool{$pid} = $OWNER_PID;
@@ -699,7 +705,9 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     # The auth wrapper and every CGI stand in as one script that says it ran.
     spit( "$cgi/lazysite-auth.pl", "#!/bin/sh\nprintf 'Status: 200 OK\\r\\nContent-type: text/plain\\r\\n\\r\\nWRAPPER-ANSWERED %s\\n' \"\$REQUEST_URI\"\n", 0755 );
 
-    my ( $ppid, $psock ) = start_real_pool( 'realapache-pool', doc => $doc );
+    # SM1534 (ruling 341): the pool's front door is on, as the template needs it, and its cgi-bin is
+    # the one above, so the wrapper stand-in is what a relay of the wrapper surface runs.
+    my ( $ppid, $psock ) = start_real_pool( 'realapache-pool', doc => $doc, env => { FRONT_DOOR => 1, CGIBIN => $cgi } );
     ok( -S $psock, 'the pool is up' ) or BAIL_OUT('no pool');
 
     # N909: every Apache run takes its own free port, so a predecessor that has not let go of
@@ -812,10 +820,17 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
         is( $get->('/vstats/report.txt')->{body}, "STATS-FILE\n", '/vstats/ is still Hestia\'s statistics Alias' );
         is( $get->('/error/404.html')->{body}, "ERROR-DOC\n", 'and /error/ its error documents Alias' );
 
-        # What ran first still does.
-        like( $get->('/about.md')->{body}, qr{WRAPPER-ANSWERED /about\.md}, 'SM797: a source-type URL goes to the auth wrapper, not the pool' );
-        like( $get->( '/about', 'Cookie: lazysite_auth=abc' )->{body}, qr{WRAPPER-ANSWERED /about}, 'a request with a session cookie goes to the auth wrapper, not the pool' );
-        like( $get->('/cgi-bin/lazysite-auth.pl')->{body}, qr/WRAPPER-ANSWERED/, '/cgi-bin/ is its own alias' );
+        # What ran first still does. SM1534 (ruling 341): and what it sends on is the pool's front
+        # door, not a CGI of Apache's: a source-type URL and a session-bearing request are decided
+        # in the worker, and /cgi-bin/ is the pool's surfaces (the wrapper stand-in is run by the relay).
+        my $src = $get->('/about.md');
+        unlike( $src->{body}, qr/^title: About/m, 'SM797: a source-type URL is not served from disk as source' );
+        like( $src->{body}, qr/ABOUT-BODY/, 'it is the engine\'s answer: the page asked for by its source name' );
+        unlike( $src->{body}, qr/WRAPPER-ANSWERED/, 'by the pool, no CGI of Apache\'s' );
+        my $ck = $get->( '/about', 'Cookie: lazysite_auth=abc' );
+        like( $ck->{body}, qr/ABOUT-BODY/, 'a request with a session cookie is the pool\'s: answered in the worker' );
+        unlike( $ck->{body}, qr/WRAPPER-ANSWERED/, 'and never a CGI of Apache\'s' );
+        like( $get->('/cgi-bin/lazysite-auth.pl')->{body}, qr/WRAPPER-ANSWERED/, '/cgi-bin/ is the pool\'s: the front door relays the wrapper surface' );
         unlike( $get->('/lazysite-pool')->{body} // '', qr/WRAPPER-ANSWERED/, 'a direct request for /lazysite-pool is not the wrapper' );
     } );
         1;
@@ -824,6 +839,186 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     # Whatever happened above, nothing this subtest started is left running.
     for my $a (@started) { $apache_down->(@$a) }
     stop_real_pool($ppid);
+    die $err unless $ok;
+};
+
+# SM1534 (ruling 341): EVERY DYNAMIC REQUEST OF A POOLED HESTIA SITE GOES THROUGH THE POOL.
+#
+# The template sent the pool page renders and the Odoo endpoint, and left the form handler, the
+# manager API, MCP, DAV and every session-bearing request to Apache's own CGI, which runs as
+# www-data: each store file they wrote was www-data's, whatever the pool ran as (0.17.9 on edge,
+# P3 and P4), and `lazysite check` named each one. This is the real template, in a real Apache,
+# in front of a real pool with its front door on, with the real form handler, manager API and
+# wrapper behind it.
+#
+# HOW A NON-ROOT TEST TELLS THE POOL'S USER FROM APACHE'S. Both run as the one test user, so a
+# file's owner cannot differ; its GROUP can. The pool is started with sg in another group the
+# user belongs to (the pool's identity here), Apache and the CGI it runs are in the user's own,
+# and a file's group says who wrote it. Skipped, saying so, where the user has no second group.
+# Against the template before this change the form post, the manager call and the signed-in
+# page are all Apache's CGI, and every group assertion below fails.
+subtest 'SM1534: a form post, a manager call and a signed-in page reach the pool, and what they write is the pool user\'s' => sub {
+    eval { require FCGI; 1 } or plan skip_all => 'the perl FCGI module is not installed, so no real pool can run';
+    my $apache = apache_bin() or plan skip_all => 'apache2 is not installed';
+    my $mods = '/usr/lib/apache2/modules';
+    for my $m (qw(proxy proxy_fcgi rewrite headers setenvif cgid include dir alias mime mpm_event authz_core)) {
+        -f "$mods/mod_$m.so" or plan skip_all => "apache module $m not found";
+    }
+    my @gids  = split ' ', "$)";
+    my $mine  = shift @gids;
+    my ($alt) = grep { $_ != $mine && defined getgrgid($_) && system( 'sg', scalar getgrgid($_), '-c', 'true' ) == 0 } @gids;
+    defined $alt or plan skip_all => 'the test user has no second group to start the pool in, so the pool cannot be told from Apache';
+    my $altname = getgrgid($alt);
+
+    my $site  = site_tempdir( extensions => 1 );    # <t>/site/public_html, <t>/site/extensions
+    ( my $dom = $site ) =~ s{/public_html\z}{};
+    ( my $tmp = $dom ) =~ s{/site\z}{};
+    my $home = "$tmp/h";
+    make_path("$home/u/web");
+    symlink( $dom, "$home/u/web/site.test" ) or BAIL_OUT("symlink: $!");
+    make_path( "$tmp/logs", "$dom/cgi-bin", "$site/lazysite/auth", "$site/lazysite/forms", "$dom/stats", "$dom/document_errors" );
+    my $cgi = "$dom/cgi-bin";
+    # The surfaces, each a one-line shim that runs the checkout's own file with the perl that is running this
+    # test (Apache's CGI and the pool's relay both run these): the checkout's modules are on that perl, not on /usr/bin/perl.
+    for my $c ( [ 'lazysite-processor.pl', 'lazysite-processor.pl' ], [ 'lazysite-auth.pl', 'lazysite-auth.pl' ],
+        [ 'lazysite-manager-api.pl', 'lazysite-manager-api.pl' ], [ 'form-handler.pl', 'extensions/form-handler.pl' ] )
+    {
+        spit( "$cgi/$c->[0]", "#!$^X\nexec { \$^X } \$^X, '$root/$c->[1]', \@ARGV or die \"exec: \$!\";\n", 0755 );
+    }
+
+    # The site: a form, an operator, a page.
+    my $SECRET = 'e' x 64;
+    spit( "$site/lazysite/lazysite.conf", "site_name: T\nmanager: enabled\nextensions:\n  - extensions/data.pl\n" );
+    spit( "$site/lazysite/auth/.secret", "$SECRET\n", 0600 );
+    spit( "$site/lazysite/forms/.secret", ( 'b' x 64 ) . "\n", 0600 );
+    spit( "$site/lazysite/forms/handlers.conf", "handlers:\n  - id: store\n    type: file\n    name: Store\n" );
+    spit( "$site/lazysite/forms/contact.conf", "spam_dwell: off\nrate_limit: off\ntargets:\n  - handler: store\n" );
+    spit( "$site/lazysite/auth/users", join '', map {"$_:x\n"} qw(boss mem) );
+    TestHelper::grant_caps( $site, 'boss', qw(ui manage_users) );
+    spit( "$site/index.md", "---\ntitle: Home\n---\nHOME-BODY\n" );
+    spit( "$site/about.md", "---\ntitle: About\n---\nABOUT-BODY\n" );
+    spit( "$site/static.txt", "STATIC\n" );
+    my $sid = substr( Digest::SHA::hmac_sha256_hex( 'sid-boss', 'y' ), 0, 16 );
+    my $cookie_pay = join ':', 'boss', time(), $sid, '';
+    my $COOKIE = "lazysite_auth=$cookie_pay:" . Digest::SHA::hmac_sha256_hex( $cookie_pay, $SECRET );
+    my $CSRF = Digest::SHA::hmac_sha256_hex( 'csrf:boss:' . int( time() / 3600 ), $SECRET );
+
+    # WebDAV is a stand-in that says what it was handed: the method, SCRIPT_NAME, PATH_INFO, the
+    # Authorization header (its own Basic auth) and whether the request was HTTPS.
+    spit( "$cgi/lazysite-dav.pl", "#!$^X\nprint \"Status: 207 Multi-Status\\r\\nContent-Type: text/plain\\r\\n\\r\\n\";\n"
+        . "print \"M=\$ENV{REQUEST_METHOD} SN=\$ENV{SCRIPT_NAME} PI=\$ENV{PATH_INFO} AUTH=\$ENV{HTTP_AUTHORIZATION} HTTPS=\$ENV{HTTPS}\\n\";\n", 0755 );
+
+    my $gid_of = sub { my @st = stat $_[0]; return @st ? $st[5] : undef };
+    my ( $apid, $psock ) = start_real_pool( 'realapache-sm1534-pool', doc => $site, group => $altname,
+        env => { FRONT_DOOR => 1, CGIBIN => $cgi } );
+    ok( -S $psock, 'the pool is up, in its own group' ) or BAIL_OUT('no pool');
+
+    my $PORT;
+    my @started;
+    my $down;
+    my $ok = eval {
+        my $tpl = slurp("$root/installers/hestia/lazysite-fcgi.tpl");
+        my %v = ( ip => '127.0.0.1', web_port => '@@PORT@@', domain_idn => 'site.test', domain => 'site.test', alias_string => '',
+            email => 'webmaster@site.test', docroot => $site, home => $home, user => 'u', group => 'u', web_system => 'apache2' );
+        $tpl =~ s/%(\w+)%/exists $v{$1} ? $v{$1} : "%$1%"/ge;
+        $tpl =~ s{/var/log/apache2/domains/}{$tmp/logs/}g;
+        $tpl =~ s{/run/lazysite/site\.test\.sock}{$psock}g;
+        require IO::Socket::INET;
+        my $s = IO::Socket::INET->new( LocalAddr => '127.0.0.1', Proto => 'tcp' ) or die 'no port';
+        $PORT = $s->sockport;
+        close $s;
+        ( my $v = $tpl ) =~ s/\@\@PORT\@\@/$PORT/g;
+        my @load = map { "LoadModule ${_}_module $mods/mod_$_.so\n" } qw(mpm_event authz_core authz_host alias mime dir rewrite headers setenvif proxy proxy_fcgi cgid include);
+        my $c = "$tmp/a.conf";
+        spit( $c, "ServerRoot /etc/apache2\nServerName 127.0.0.1\nListen 127.0.0.1:$PORT\nPidFile $tmp/a.pid\n"
+            . "ErrorLog $tmp/logs/global-error.log\nScriptSock $tmp/a.cgisock\n" . join( '', @load )
+            . "TypesConfig /etc/mime.types\nLogFormat \"%h %l %u %t \\\"%r\\\" %>s %b\" combined\nLogFormat \"%O %I\" bytes\n"
+            . "<Directory \"$tmp\">\n    Require all granted\n</Directory>\n" . $v );
+        push @started, $c;
+        my ( $rc, $msg ) = start_apache_conf($c);
+        die "apache would not start: $msg\n" if $rc;
+        my $get = sub {
+            my ( $method, $path, $body, @h ) = @_;
+            my @cmd = ( 'curl', '-s', '-i', '--max-time', '20', '--path-as-is', '-X', $method, ( map { ( '-H', $_ ) } @h ),
+                ( defined $body ? ( '--data-binary', $body ) : () ), "http://127.0.0.1:$PORT$path" );
+            my $out = qx{@{[ join ' ', map { "'" . ( s/'/'\\''/gr ) . "'" } @cmd ]} 2>/dev/null};
+            my ($st) = $out =~ m{\AHTTP/\S+ (\d{3})};
+            my ( $head, $b ) = split /\r?\n\r?\n/, $out, 2;
+            return { status => $st // 0, head => $head // '', body => $b // '' };
+        };
+        for ( 1 .. 50 ) { last if $get->( 'GET', '/static.txt' )->{status}; select( undef, undef, undef, 0.1 ) }    # Apache's own file: the pool is not asked
+
+        # THE SIGNED-IN PAGE FIRST: the visitor log is created by whichever request comes first.
+        my $page = $get->( 'GET', '/about', undef, "Cookie: $COOKIE" );
+        is( $page->{status}, 200, 'a signed-in page is answered' ) or diag $page->{head}, $page->{body};
+        like( $page->{body}, qr/ABOUT-BODY/, 'with its content' );
+        my @logs = glob("$site/lazysite/logs/access-*.jsonl");
+        ok( scalar @logs, 'and the visitor log was written' ) or diag join ' ', glob("$site/lazysite/*");
+        is( $gid_of->( $logs[0] // '/nonexistent' ), $alt, 'by the pool: the log is the pool\'s group, not Apache\'s CGI' );
+
+        # THE FORM POST.
+        my $ts = time - 10;
+        my $tk = Digest::SHA::hmac_sha256_hex( $ts, 'b' x 64 );
+        my $form = $get->( 'POST', '/cgi-bin/form-handler.pl', "_form=contact&name=x&_hp=&_ts=$ts&_tk=$tk",
+            'Content-Type: application/x-www-form-urlencoded', 'Accept: application/json' );
+        like( $form->{body}, qr/"ok"\s*:\s*1/, 'a form post is accepted' ) or diag $form->{head}, $form->{body};
+        my $sub = "$site/lazysite/forms/submissions/contact.jsonl";
+        ok( -f $sub, 'and stored' );
+        is( $gid_of->($sub), $alt, 'by the pool: the submission file is the pool\'s group' );
+
+        # THE MANAGER API.
+        my $api = $get->( 'POST', '/cgi-bin/lazysite-manager-api.pl?action=user-revoke', '{"username":"mem"}',
+            "Cookie: $COOKIE", "X-CSRF-Token: $CSRF", 'Content-Type: application/json' );
+        like( $api->{body}, qr/"ok"\s*:\s*(?:1|true)/, 'a manager call is answered for the operator' ) or diag $api->{head}, $api->{body};
+        my $rev = "$site/lazysite/auth/revoked.json";
+        ok( -f $rev, 'and wrote its store' ) or diag join ' ', glob("$site/lazysite/auth/*");
+        is( $gid_of->($rev), $alt, 'by the pool: the store file is the pool\'s group' );
+
+        # A forged identity header opens nothing, and the CGI directory is not Apache's to run.
+        my $forged = $get->( 'POST', '/cgi-bin/lazysite-manager-api.pl?action=whoami', '{}', 'X-Remote-User: boss', 'LAZYSITE_AUTH_TRUSTED: 1' );
+        unlike( $forged->{body}, qr/"user"\s*:\s*"boss"/, 'a client-sent X-Remote-User is nobody' );
+
+        # WEBDAV, over TLS, from the SSL template (lazysite-fcgi.stpl) in the same Apache's arrangement: a
+        # method Apache does not know reaches the pool, the Authorization header arrives for DAV's own Basic
+        # auth, the pool is told /dav and the decoded rest of the path, and HTTPS is Apache's own TLS.
+        my $certs = "$tmp/certs";
+        ApacheHarness::make_certs( $certs, 'site.test' );
+        my $stpl = slurp("$root/installers/hestia/lazysite-fcgi.stpl");
+        my $sport;
+        {
+            my $ss = IO::Socket::INET->new( LocalAddr => '127.0.0.1', Proto => 'tcp' ) or die 'no port';
+            $sport = $ss->sockport;
+            close $ss;
+        }
+        my %sv = ( %v, web_ssl_port => $sport, web_port => $sport, sdocroot => $site, ssl_crt => "$certs/site.test.crt",
+            ssl_key => "$certs/site.test.key", ssl_ca_str => '#', ssl_ca => 'none' );
+        $stpl =~ s/%(\w+)%/exists $sv{$1} ? $sv{$1} : "%$1%"/ge;
+        $stpl =~ s{/var/log/apache2/domains/}{$tmp/logs/s-}g;
+        $stpl =~ s{/run/lazysite/site\.test\.sock}{$psock}g;
+        my $sc = "$tmp/s.conf";
+        my @sload = map { "LoadModule ${_}_module $mods/mod_$_.so\n" } qw(mpm_event authz_core authz_host alias mime dir rewrite headers setenvif proxy proxy_fcgi cgid include ssl socache_shmcb);
+        spit( $sc, "ServerRoot /etc/apache2\nServerName 127.0.0.1\nListen 127.0.0.1:$sport\nPidFile $tmp/s.pid\n"
+            . "ErrorLog $tmp/logs/s-global-error.log\nScriptSock $tmp/s.cgisock\n" . join( '', @sload )
+            . "TypesConfig /etc/mime.types\nLogFormat \"%h %l %u %t \\\"%r\\\" %>s %b\" combined\nLogFormat \"%O %I\" bytes\n"
+            . "<Directory \"$tmp\">\n    Require all granted\n</Directory>\n" . $stpl );
+        push @started, $sc;
+        my ( $src, $smsg ) = start_apache_conf($sc);
+        die "apache (ssl) would not start: $smsg\n" if $src;
+        my $dav;
+        for ( 1 .. 40 ) {
+            $dav = qx{curl -sk --max-time 20 --path-as-is -X PROPFIND -H 'Authorization: Basic YTpi' -H 'Depth: 1' https://127.0.0.1:$sport/dav/a%20b/c.md 2>/dev/null};
+            last if $dav =~ /M=PROPFIND/;
+            select( undef, undef, undef, 0.25 );
+        }
+        like( $dav, qr{M=PROPFIND SN=/dav PI=/a b/c\.md }, 'DAV over TLS: the method, SCRIPT_NAME=/dav and the decoded rest of the path reach the surface' ) or diag $dav;
+        like( $dav, qr/AUTH=Basic YTpi /, 'with the Authorization header, for its own Basic auth' );
+        like( $dav, qr/HTTPS=on\b/, 'and HTTPS from Apache\'s own TLS, which the pool passes on' );
+        1;
+    };
+    my $err = $@;
+    stop_apache_conf($_) for @started;
+    for ( 1 .. 100 ) { last unless -f "$tmp/a.pid"; select( undef, undef, undef, 0.1 ) }
+    stop_real_pool($apid);
     die $err unless $ok;
 };
 
@@ -857,6 +1052,44 @@ subtest 'an existing www-data pool conf is migrated to the site user, idempotent
     spit( $conf, "DOCROOT=$T/dom/public_html\nUSER=tuned-user\nGROUP=www-data\nCGIBIN=$T/dom/cgi-bin\n" );
     ( $rc, $out ) = run_fns('pool_sync');
     like( slurp($conf), qr/^USER=tuned-user$/m, 'a tuned USER= is left alone' );
+};
+
+# SM1534 (ruling 341): the lazysite-fcgi template sends the pool every dynamic request, so the pool
+# must route them (FRONT_DOOR=1). A conf the deploy writes says so; a conf an older deploy wrote has no
+# such line and gets one, before the pool is restarted and so before the vhost is rebuilt.
+subtest 'SM1534: the pool conf carries FRONT_DOOR=1, new or migrated, once' => sub {
+    reset_host('lazysite-app');
+    run_fns('pool_sync');
+    like( slurp("$T/pools/example.test.conf"), qr/^FRONT_DOOR=1$/m, 'a conf the deploy writes: FRONT_DOOR=1' );
+
+    reset_host( 'lazysite-fcgi', reg => 'pool=on' );
+    my $conf = "$T/pools/example.test.conf";
+    spit( $conf, "# a conf an older deploy wrote\nDOCROOT=$T/dom/public_html\nUSER=siteuser\nGROUP=www-data\nCGIBIN=$T/dom/cgi-bin\nWORKERS=5\n", 0640 );
+    my ( $rc, $out ) = run_fns('pool_sync');
+    is( $rc, 0, 'the deploy runs' ) or diag $out;
+    my $c = slurp($conf);
+    is( count( qr/^FRONT_DOOR=1$/m, $c ), 1, 'an older conf gets one FRONT_DOOR=1 line' );
+    like( $c, qr/^WORKERS=5$/m, 'and keeps what the operator tuned' );
+    is( sprintf( '%04o', ( stat $conf )[2] & 07777 ), '0640', 'with its mode' );
+    like( $out, qr/pool: now routes every request itself \(FRONT_DOOR=1; ruling 341\)/, 'the console says so' );
+    my $before = $c;
+    ( $rc, $out ) = run_fns('pool_sync');
+    is( slurp($conf), $before, 'the second run leaves the conf byte for byte' );
+    unlike( $out, qr/now routes every request/, 'and says nothing of it' );
+
+    # A line that says no cannot work with the template: it is changed. One that says yes is not touched.
+    for my $no (qw(0 false OFF)) {
+        spit( $conf, "DOCROOT=$T/dom/public_html\nUSER=siteuser\nGROUP=www-data\nCGIBIN=$T/dom/cgi-bin\nFRONT_DOOR=$no\nWORKERS=3\n" );
+        run_fns('pool_sync');
+        $c = slurp($conf);
+        like( $c, qr/^FRONT_DOOR=1$/m, "FRONT_DOOR=$no becomes 1" );
+        unlike( $c, qr/^FRONT_DOOR=$no$/m, "and the old line is gone" );
+        like( $c, qr/^WORKERS=3$/m, 'beside the tuned value' );
+    }
+    spit( $conf, "DOCROOT=$T/dom/public_html\nUSER=siteuser\nGROUP=www-data\nCGIBIN=$T/dom/cgi-bin\nFRONT_DOOR=yes\n" );
+    $before = slurp($conf);
+    run_fns('pool_sync');
+    is( slurp($conf), $before, 'FRONT_DOOR=yes already says it: untouched' );
 };
 
 done_testing();

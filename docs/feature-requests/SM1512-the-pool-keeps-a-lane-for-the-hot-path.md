@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. Nothing built. Depends on SM1499 (shipped) and SM1477; amends SM1477 with an always-on flag if ruled. The order in which things degrade is a proposal to prove in the lab (SM1516). Ruling 332 (2026-11-30): SM1512 moves from 0.17.10 to 0.17.11, with SM1477, which is built first."
+status-note: "CANDIDATE, filed 2026-11-28. R1 built (relay cap, 503 + Retry-After) on n930 with SM1534 (0.17.11, PENDING); R2-R4 not built; SM1477 first (ruling 332). The lane's order of degradation is still to prove in the lab (SM1516)."
 ---
 
 # What was seen
@@ -97,3 +97,15 @@ SM1512 moves from 0.17.10 to 0.17.11, with SM1477.
 - SM1477 is built before SM1512. R4's always-on flag is part of SM1477's build, so that the lane is
   built on it.
 - A shop is never a cold start (R4). The lane and the flag ship in the same release.
+
+# R1 built (n930, with SM1534)
+
+`RELAY_MAX=` in the pool conf is the cap on concurrent relayed requests; the default is `WORKERS` less one,
+at least 1, and `0` is no cap. A request beyond it is answered 503 with `Retry-After: 2` and never queued.
+The count is shared by the workers through slot files (`lazysite/cache/relay-slots/`), taken with `flock`
+for the length of a relay. The Odoo endpoint is not counted, and where the slot directory cannot be made the
+relay runs uncapped and logs why. What it does not do: it does not limit CPU, memory or priority (R2), cache
+the parsed `lazysite.conf` (R3) or hold a site running (R4), and it counts a relay, not the page that waits
+behind a busy pool. The default answers the first question under "To find out first" as proposed: one
+worker of two. SM1534 moved forms, MCP, DAV and the manager API into the pool, so the cap now bounds them
+too. t/integration/832 holds it.

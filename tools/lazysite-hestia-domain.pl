@@ -350,6 +350,10 @@ sub cmd_add {
                 [ GROUP        => $WEB_GROUP ],
                 [ WORKERS      => $o{workers} ],
                 [ MAX_REQUESTS => $o{max_requests} ],
+
+                # SM1534 (ruling 341): the lazysite-fcgi template sends the pool every
+                # dynamic request, and the pool's front door tells the surfaces apart.
+                [ FRONT_DOOR => 1 ],
             ],
             "# lazysite FastCGI pool for $domain - consumed by lazysite\@.service\n"
                 . "# via tools/lazysite-pool.pl. After editing:\n"

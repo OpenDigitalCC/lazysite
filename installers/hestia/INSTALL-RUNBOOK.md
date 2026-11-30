@@ -57,13 +57,16 @@ see the appendix.
   - `lazysite-cgi` — plain CGI; every page request routes through the
     cookie-auth wrapper via `FallbackResource`. Zero extra moving
     parts.
-  - `lazysite-fcgi` — visitor pages proxy to a persistent per-domain
-    FastCGI pool (`lazysite@<domain>`, socket
-    `/run/lazysite/<domain>.sock`, ~150x faster on cache hits); the
-    auth wrapper, manager traffic and all `/cgi-bin/`+`/dav` endpoints
-    stay on the CGI path (the wrapper is not pooled — its
-    per-request trust-header exec is the design, see
-    `docs/architecture/performance.md`).
+  - `lazysite-fcgi` — every dynamic request proxies to a persistent
+    per-domain FastCGI pool (`lazysite@<domain>`, socket
+    `/run/lazysite/<domain>.sock`, ~150x faster on cache hits): pages, the
+    auth wrapper's requests, forms, the manager API, MCP and `/dav`
+    (SM1534, ruling 341). Apache serves static files and runs no CGI, so
+    every store file is written by the site user. The pool conf must say
+    `FRONT_DOOR=1` (the deploy and `lazysite-hestia-domain add --fcgi` write
+    it); the pool's front door decides which surface a request is and wraps
+    what needs the auth wrapper in the worker, see
+    `docs/architecture/performance.md`.
 - `lazysite-hestia-domain` (root-run, from `lazysite-hestia`) owns
   **per-domain onboarding**: it prepares the panel-specific layout as
   root, then **drops to the panel user** for provisioning — no root
@@ -219,9 +222,12 @@ template, keep those lines — they are commented in place, and
 `t/tools/30-hestia-pkg.t` guards the shipped copies.
 
 In the `lazysite-fcgi` template the same contract holds differently:
-requests carrying the `lazysite_auth` session cookie are rewritten to
-the CGI auth wrapper; only cookie-less visitor traffic reaches the
-pool socket. The pool is anonymous by design.
+every request that is not a static file reaches the pool socket, and its
+front door (`FRONT_DOOR=1`) decides who the request is. A session cookie is
+checked in the worker, which holds the answer as a value and trusts no identity
+header or sentinel a request carries; a request for the manager API is relayed
+to the API with the contract written from that value; Apache still unsets the
+`X-Remote-*` headers before anything. No CGI is run by Apache (SM1534).
 
 ## Upgrades
 
@@ -260,6 +266,17 @@ pool socket. The pool is anonymous by design.
   other `USER=` is an operator's choice and is left alone. A second run changes nothing.
   `lazysite check` names a store path owned by anyone other than the site user or the pool's
   user (www-data included: the wrapper creates store files as www-data, and they are named until `--fix` hands them to the site user), or not in the conf's group, and `--fix` repairs it.
+  **0.17.11 (SM1534, ruling 341): every dynamic request is the pool's.** The `lazysite-fcgi`
+  template's revision moves (`2026-11-30`), so the rollout's VHOST column says `rebuild` for
+  every pooled site; the deploy rebuilds it as it does for any new revision. In order: the deploy
+  adds `FRONT_DOOR=1` to the pool conf and restarts the pool (a front door answers pages as the old
+  pool did, so the old vhost is served meanwhile), then rebuilds the vhost, then asks Apache for `/`.
+  The store files written before this (by the form handler, the manager API and MCP, as `www-data`)
+  stay `www-data`'s: run `lazysite check --docroot <docroot> --fix` once, as root, to hand them to the
+  site user. After that `lazysite check` names a store file owned by `www-data` only when something
+  has really written it as `www-data`. A form post, a manager call or an MCP call that arrives while
+  the pool's relay cap is reached is answered `503` with `Retry-After`; raise `WORKERS=` in the pool
+  conf for a site that takes many at once.
   A site already on the pool whose rendered vhost is older than the release's templates (the
   Apache files or the lazysite nginx files) is rebuilt by the deploy with
   `v-rebuild-web-domain <user> <domain> yes` - `v-change-web-domain-tpl` renders the Apache files

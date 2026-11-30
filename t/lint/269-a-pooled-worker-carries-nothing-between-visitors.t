@@ -230,6 +230,7 @@ my %T = (
         '$LOG_LEVEL_IS_POOL'     => [ reset  => 'handle_one_request' ],
         '$FRONT_CGIBIN'          => [ exempt => 'the pool\'s surfaces directory, read once from its environment at start' ],
         '$RELAY_TIMEOUT'         => [ exempt => 'the pool\'s relay timeout, read once from its environment at start' ],
+        '$RELAY_MAX'             => [ exempt => 'the pool\'s cap on concurrent relayed requests, read once from its environment at start (SM1534)' ],
         '$CONF_OVERRIDE'         => [ exempt => 'the --conf command-line argument, absent in a pool' ],
         '$CONF_FILE'             => [ exempt => 'the path of this site\'s lazysite.conf, derived from the docroot once' ],
         '$LAYOUT_DIR'            => [ exempt => 'a path derived from the docroot once' ],

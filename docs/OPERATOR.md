@@ -304,8 +304,32 @@ pool conf) on restart:
 systemctl restart lazysite@<domain>
 ```
 
-The auth wrapper, manager traffic and all cgi-bin/dav endpoints stay on the
-plain-CGI path; only anonymous visitor pages are pooled.
+On the Hestia `lazysite-fcgi` template **every dynamic request goes through the
+pool** (SM1534, ruling 341; 0.17.11): pages, the auth wrapper's requests (a
+session cookie, a source-type URL, a protected file), the form handler, the
+manager API, MCP, OAuth and `/dav`. Apache serves static files, denies
+`/lazysite/`, and keeps Hestia's `/vstats/` and `/error/` aliases; it runs no CGI.
+The pool's front door (`FRONT_DOOR=1` in the pool conf, which the deploy and
+`lazysite-hestia-domain add --fcgi` write) decides which surface a request is,
+and every store file any of them writes is written by the site user, so
+`lazysite check` has nothing to name for a store owned by `www-data`. On any
+other template (the split FastCGI examples, plain CGI) only the page renders
+are pooled, as before.
+
+Two things follow. A surface is told its own `SCRIPT_NAME` and `PATH_INFO`
+(`/cgi-bin/<name>`, or `/dav` and the decoded rest of the path), whatever the web
+server passed. And a relayed request - a form post, a manager API call, an MCP
+call, a DAV request: anything that is not a page rendered in the worker - holds
+the worker that took it, so the pool caps them: `RELAY_MAX=` in the pool conf,
+default `WORKERS` less one (at least 1), so with the default two workers one is
+always free for pages. The request beyond the cap is answered `503` with
+`Retry-After: 2` and is not queued; the log says `relay cap reached`. `RELAY_MAX=0`
+is no cap, and a value that is not a whole number stops the pool at start, naming
+the setting. The Odoo endpoint is not counted. A site that takes several form
+posts or manager calls at once should raise `WORKERS=` (and `RELAY_MAX=`). The
+pool's unit runs with `NoNewPrivileges=yes`; a form's email sent through a local
+`sendmail` that needs a setuid or setgid helper may not work under it, and the
+`smtp` method does (the form-smtp extension's `method`).
 
 A pool stops in seconds. `systemctl stop lazysite@<domain>` and `systemctl restart lazysite@<domain>`
 send TERM to the whole pool (the manager and its workers). The manager reaps its workers and
@@ -317,8 +341,10 @@ in four with 2 workers) until a 60-second alarm ended it, and the site answered 
 A deb host gets the new unit on upgrade; a tarball host gets it from the next deploy
 (`lazysite-hestia-deploy.sh` installs it and reloads systemd).
 
-**What a front end must pass for the Odoo endpoint on a pool (n923).** A web server in front
-of a pool that answers `/cgi-bin/lazysite-odoo.pl` must pass the usual `fastcgi_params` unchanged
+**What a front end must pass for the Odoo endpoint on a pool (n923).** Where the pool runs its front
+door (`FRONT_DOOR=1`: the Hestia `lazysite-fcgi` template and the one-rule examples) nothing: the front
+door tells the endpoint its own `SCRIPT_NAME` whatever the web server passed (SM1534). A web server in front
+of a pool that runs no front door (the split FastCGI examples) and answers `/cgi-bin/lazysite-odoo.pl` must pass the usual `fastcgi_params` unchanged
 (nginx: `include fastcgi_params;`), and in particular `SCRIPT_NAME` as the endpoint's own path,
 `DOCUMENT_ROOT`, `CONTENT_LENGTH` and `CONTENT_TYPE` for a POST, and the visitor's `Cookie`
 header. The person's Odoo session cookie (`lzs_odoo_session`) is scoped to `SCRIPT_NAME`, so
@@ -358,8 +384,12 @@ upgrade, with no option. The deploy, as root:
   `USER=` (the site's own user, as `lazysite-hestia-domain add --fcgi` writes it - ruling 310; a conf
   an earlier deploy wrote with `USER=www-data` is moved to the site user by the next deploy, any other
   `USER=` is left alone), `GROUP=www-data` (the socket's group, and the pool's one supplementary group - ruling 311),
-  `CGIBIN=`. `WORKERS=` is left to the launcher's default (2); a conf that is
-  already there is never rewritten, so a tuned `WORKERS=` survives;
+  `CGIBIN=`, `FRONT_DOOR=1` (SM1534: the template sends the pool every dynamic
+  request, and the front door tells the surfaces apart). `WORKERS=` is left to the
+  launcher's default (2); a conf that is already there is not rewritten, so a tuned
+  `WORKERS=` survives, but it gets `FRONT_DOOR=1` if it has none (a `FRONT_DOOR=` that
+  says no is changed, since the template cannot work with it), before the pool is
+  restarted and so before the vhost is rebuilt;
 - installs `lazysite-fcgi.tpl`, `.stpl` and the rebuild hook `lazysite-fcgi.sh`
   into Hestia's `apache2/php-fpm` templates when missing or older (the old copy is
   kept as `.bak-STAMP`), and enables `proxy` and `proxy_fcgi` in Apache if they

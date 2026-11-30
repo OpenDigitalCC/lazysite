@@ -1,13 +1,16 @@
-# lazysite-template-rev: 2026-11-28b
+# lazysite-template-rev: 2026-11-30
 #=========================================================================#
 # lazysite-fcgi Web Domain Template (FastCGI pool pattern, SSL)           #
 # Shipped by the lazysite-hestia package (SM139 increment 4); copy to     #
 # /usr/local/hestia/data/templates/web/apache2/php-fpm/ to use.           #
-# Visitor pages proxy to the per-domain lazysite@ pool socket; the auth   #
-# wrapper and manager stay on the CGI path (they are not pooled).         #
+# SM1534 (ruling 341): every dynamic request goes to the per-domain       #
+# lazysite@ pool socket - pages, the auth wrapper's requests, forms, the  #
+# manager API, MCP, DAV - so every store file is written by the site      #
+# user. The pool runs the front door (FRONT_DOOR=1 in its conf) and       #
+# routes them; Apache serves static files, /vstats/ and /error/ only.     #
 # Needs: a2enmod headers rewrite proxy proxy_fcgi (+ include for SSI),    #
-# /etc/lazysite/pools/%domain%.conf + `systemctl enable --now             #
-# lazysite@%domain%` (lazysite-hestia-domain add --fcgi does both).       #
+# /etc/lazysite/pools/%domain%.conf (FRONT_DOOR=1) + `systemctl enable    #
+# --now lazysite@%domain%` (lazysite-hestia-domain add --fcgi does both). #
 # https://lazysite.io                                                     #
 # DO NOT MODIFY THIS FILE! CHANGES WILL BE LOST WHEN REBUILDING DOMAINS   #
 #=========================================================================#
@@ -24,18 +27,21 @@
     RequestHeader unset X-Remote-Email
     RequestHeader unset X-Payment-Verified
     RequestHeader unset X-Payment-Payer
-    ScriptAlias /cgi-bin/ %home%/%user%/web/%domain%/cgi-bin/
-    # SM070: WebDAV publishing endpoint - its own Basic auth, bypasses
-    # the cookie auth wrapper. Stays CGI: DAV traffic is authenticated
-    # per request, exactly what the pool does not do.
-    ScriptAlias /dav %home%/%user%/web/%domain%/cgi-bin/lazysite-dav.pl
-    # Front the cgi-bin scripts with the auth wrapper so the session
-    # cookie becomes X-Remote-User before the target CGI runs (security.md:
-    # "every /cgi-bin/*.pl passes through the auth wrapper"). auth.pl execs
-    # LAZYSITE_PROCESSOR. Excludes auth.pl (recursion); /dav does its own
-    # Basic auth. Needs mod_rewrite.
+    # SM1534 (ruling 341): NO ScriptAlias. Apache runs no CGI here: a pooled site's
+    # every dynamic request is the pool's, because a CGI under this web server
+    # writes the store as www-data and a pool writes it as the site user, and a
+    # store written by both is a store `lazysite check` names as unreadable (ruling
+    # 313). /cgi-bin/ and /dav are proxy locations below, to the same socket as
+    # the pages; the pool's front door decides which surface each one is
+    # (Lazysite::FrontDoor::route, in the worker), wraps what needs the auth
+    # wrapper, answers the bad-URL guard ahead of everything, and gives each
+    # surface its own SCRIPT_NAME and PATH_INFO. The wrapper the rules below
+    # name is therefore the pool's front door too, never a CGI Apache starts.
+    # Needs mod_rewrite.
     RewriteEngine On
-    RewriteRule ^/cgi-bin/(lazysite-(?:processor|manager-api)\.pl)$ /cgi-bin/lazysite-auth.pl [E=LAZYSITE_PROCESSOR:%home%/%user%/web/%domain%/cgi-bin/$1,PT]
+    # The pool's relay may run as long as RELAY_TIMEOUT (120 s); Apache's own
+    # proxy timeout must be longer or it gives up on a slow upload first.
+    ProxyTimeout 150
     Alias /vstats/ %home%/%user%/web/%domain%/stats/
     Alias /error/ %home%/%user%/web/%domain%/document_errors/
     #SuexecUserGroup %user% %group%
@@ -85,6 +91,13 @@
     # These must come FIRST. Every rule below terminates with [L], so anything
     # placed after them would serve an ACL'd file before the ACL was consulted.
     # /cgi-bin/ is excluded so the rewrite target cannot match itself.
+    #
+    # SM1534: the target below is the pool, not a CGI: /cgi-bin/ is a proxy location
+    # to the pool's socket (the Location blocks further down), so what the rules
+    # name /cgi-bin/lazysite-auth.pl for reaches the pool's front door, which asks
+    # for the request's own URL (REQUEST_URI is the client's, a rewrite does not
+    # change it) and decides it. That is what puts a cookie request, a protected
+    # file and a source-type URL through the pool's identity check, in the worker.
     #
     # SM268: PT, not a bare [L]. In vhost context mod_rewrite treats a
     # substitution beginning with / as a LOCAL PATH and prefixes DocumentRoot
@@ -160,19 +173,17 @@
     RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}.md   !-f
     RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI}.html -f
     RewriteRule ^/([^.]+)$ /$1.html [L]
-    # Session-bearing requests stay on the CGI path: the pooled worker is
-    # anonymous BY DESIGN (the auth wrapper's exec-per-request trust-header
-    # model is not pooled - docs/architecture/performance.md), so a request
-    # carrying the lazysite_auth session cookie must go through the CGI auth
-    # wrapper, which turns the cookie into X-Remote-User before the processor
-    # runs. This is what makes /manager/ and the logged-in admin bar work;
-    # only cookie-less visitor traffic - the hot path - reaches the pool.
+    # Session-bearing requests: the pool's front door decides who the cookie is
+    # (SM1181: in the worker, held as a value - docs/architecture/performance.md),
+    # which is what makes /manager/ and the logged-in admin bar work. The target
+    # names the wrapper's URL, which is the pool's /cgi-bin/ location below, and
+    # the front door reads the request's own URL (SM1534).
     RewriteCond %{HTTP_COOKIE} lazysite_auth=
     # Existing files (assets, static pages) keep being served directly,
     # session or not - mirrors what FallbackResource does for the pool path.
     RewriteCond %{DOCUMENT_ROOT}%{REQUEST_URI} !-f
-    # /cgi-bin and /dav are handled by their ScriptAlias lines above; keep
-    # them out of this rewrite (also breaks the rewrite-again loop after PT).
+    # /cgi-bin and /dav are the pool's proxy locations below; keep them out of
+    # this rewrite (also breaks the rewrite-again loop after PT).
     RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav)(?:/|$)
     RewriteRule ^ /cgi-bin/lazysite-auth.pl [PT,L]
     # SM1499 (follow-up 2): FallbackResource is NOT fired for a target that is a
@@ -217,6 +228,19 @@
     <Location "/cgi-bin/lazysite-odoo.pl">
         SetHandler "proxy:unix:/run/lazysite/%domain%.sock|fcgi://localhost/"
     </Location>
+    # SM1534 (ruling 341): the rest of the script surfaces, the same socket. The
+    # form handler, the manager API, MCP, OAuth, the data endpoint, the auth
+    # wrapper itself, and WebDAV. The front door runs only a script it names
+    # (lazysite-*.pl, form-handler.pl, payment-demo.pl); anything else under
+    # /cgi-bin/ is its 404. /dav keeps its own Basic auth: the front door runs it
+    # unwrapped, with SCRIPT_NAME=/dav and the rest of the path as PATH_INFO, and
+    # the Authorization header reaches it by the SetEnvIf below.
+    <Location "/cgi-bin/">
+        SetHandler "proxy:unix:/run/lazysite/%domain%.sock|fcgi://localhost/"
+    </Location>
+    <Location "/dav">
+        SetHandler "proxy:unix:/run/lazysite/%domain%.sock|fcgi://localhost/"
+    </Location>
     <Location /lazysite/>
         Require all denied
     </Location>
@@ -226,7 +250,7 @@
     <Directory %sdocroot%>
         AllowOverride None
         SSLRequireSSL
-        Options -Indexes +ExecCGI +IncludesNOEXEC
+        Options -Indexes +IncludesNOEXEC
         # Server-Side Includes for an overlaid static (.shtml) site - mod_include.
         # Harmless for markdown-only sites (no .shtml present); an existing
         # index.shtml is served via DirectoryIndex so lazysite's markdown

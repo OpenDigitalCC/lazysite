@@ -61,6 +61,10 @@ environment (systemd EnvironmentFile=/etc/lazysite/pools/NAME.conf):
   CGIBIN=        the site's cgi-bin: the processor the pool runs and the
                  surfaces for relayed requests (default ../cgi-bin)
   RELAY_TIMEOUT= seconds a relayed surface may take (default 120)
+  RELAY_MAX=     most relayed requests (forms, the manager API, MCP, DAV)
+                 that run at once; one more is answered 503 with Retry-After
+                 and never queued (default: WORKERS less one, at least 1, so
+                 a worker is always free for pages; 0 = no cap)
 USAGE
     exit( $rc // 0 );
 }
@@ -234,6 +238,24 @@ $ENV{LAZYSITE_CGIBIN} =
     : dirname($docroot) . '/cgi-bin';
 $ENV{LAZYSITE_RELAY_TIMEOUT} = $ENV{RELAY_TIMEOUT}
     if length( $ENV{RELAY_TIMEOUT} // '' );
+
+# SM1534 (SM1512 R1): THE LANE FOR THE HOT PATH. A relayed request (a form post, the manager
+# API, MCP, DAV) holds the worker that accepted it for as long as its child runs, so a pool
+# whose workers were all in relays would answer no page. The cap keeps one worker out of
+# them: WORKERS less one by default (at least 1), and the request beyond it is answered 503
+# with Retry-After, never queued. RELAY_MAX=0 is no cap. A value that is not a whole number
+# is refused here, with the rest of the configuration, not guessed at.
+{
+    my $raw = $ENV{RELAY_MAX};
+    if ( defined $raw && length $raw ) {
+        bail("RELAY_MAX=$raw is not a whole number (0 = no cap)") unless $raw =~ /\A\s*\d+\s*\z/;
+        $ENV{LAZYSITE_RELAY_MAX} = ( $raw =~ s/\s+//gr ) + 0;
+    }
+    else {
+        my $w = $ENV{LAZYSITE_FCGI_WORKERS} + 0;
+        $ENV{LAZYSITE_RELAY_MAX} = $w > 2 ? $w - 1 : 1;
+    }
+}
 
 # --- which engine serves this site (ruling 203) ---
 #

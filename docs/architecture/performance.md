@@ -337,9 +337,12 @@ speaking FastCGI to the socket (Apache mod_proxy_fcgi / nginx fastcgi_pass);
 the packaging shipped with SM139 (0.7.2): the `lazysite@.service` template
 unit + `tools/lazysite-pool.pl` launcher and `/etc/lazysite/pools/` in
 `lazysite-common`, and the `lazysite-fcgi` vhost template in
-`lazysite-hestia`. The auth wrapper still execs the processor per request
-(its trust-header design), so manager traffic stays on the CGI path for
-now - the visitor-facing hot path is the pooled one.
+`lazysite-hestia`. The split templates leave the auth wrapper and manager
+traffic on the CGI path: the wrapper execs the processor per request (its
+trust-header design), and the visitor-facing hot path is the pooled one. The
+Hestia `lazysite-fcgi` template does not (SM1534, ruling 341, 0.17.11): it runs
+the pool's front door (`FRONT_DOOR=1`) and sends it every dynamic request, so
+no CGI runs under Apache and every store write is the site user's.
 
 The CGI path remains the default and the dev-server path. FastCGI is the
 packaged production pattern, not a requirement.
