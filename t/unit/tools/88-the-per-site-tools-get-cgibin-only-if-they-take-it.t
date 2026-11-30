@@ -70,7 +70,8 @@ for my $v (qw(check handlers)) {
 for my $v (qw(users acl)) {
     for my $form ( '--domain a.example', '--all' ) {
         my ( $rc, $out ) = cli("$v $form list");
-        like( $out, qr/ARGV: --docroot \Q$doc\E list/, "$v $form hands --docroot and the command, nothing between" )
+        my $want = $v eq "acl" ? qr/ARGV: list --docroot \Q$doc\E\n/ : qr/ARGV: --docroot \Q$doc\E list\n/;
+        like( $out, $want, "$v $form hands --docroot and the command, in the order the tool reads them" )
             or diag $out;
         unlike( $out, qr/--cgibin/, "$v $form does not hand --cgibin" );
     }
