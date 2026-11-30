@@ -328,7 +328,7 @@ signed in, and every call that runs as them (a write binding with `credential: s
 refused `signin-required`, while a call that does not need their Odoo sign-in still answers. The
 check is one line: the sign-in response's `Set-Cookie: lzs_odoo_session=...; Path=` must read
 `/cgi-bin/lazysite-odoo.pl`. The same signed-in person's read and write answer alike through the
-front door, the warm-fork parent and the relayed CGI (t/integration/827).
+front door, the warm-fork parent and the relayed CGI (t/integration/831).
 
 `lazysite check --docroot PATH` says which this site is, in one greppable line:
 `pool: yes, N workers (<domain>.conf)`, `pool: no (plain CGI)`, or a WARN
