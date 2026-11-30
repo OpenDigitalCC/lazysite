@@ -129,7 +129,9 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
     #   148, SM1158 S6: payments-choices, payments-postings-set and payments-handoff-run, gated
     #        manage_payments as the three above are - the postings offered and chosen from Odoo's
     #        own lists, and one run of the hand-off; no MCP twin, no new grant.
-    is( scalar keys %caps, 148, '148 actions are reachable with a token' )
+    #   149, n943: site-backup-list, gated manage_domains as the other package verbs are -
+    #        the site packages the caller reaches; read-only, no MCP twin, no new grant.
+    is( scalar keys %caps, 149, '149 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

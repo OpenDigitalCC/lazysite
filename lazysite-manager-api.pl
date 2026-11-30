@@ -2359,7 +2359,8 @@ elsif ( $action eq 'site-export-primary' ) {
     $result = action_site_export_primary( $req->{data_tables} );
 }
 elsif ( $action eq 'site-backup-list' ) {
-    $result = dispatch_site_backup_list();    # n943: the site packages only, for manage_domains
+    # n943: the site packages only, for manage_domains
+    $result = dispatch_site_backup_list();
 }
 elsif ( $action eq 'site-backup-inspect' ) {
     $result = action_site_backup_inspect( $params{name}, $params{host} );

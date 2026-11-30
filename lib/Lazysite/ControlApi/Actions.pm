@@ -895,8 +895,8 @@ our %ACTION = (
     'site-backup-download' => { audited => 1, cookie_cap => 'manage_domains', params => [ { name => 'name', in => 'query_or_body' } ] },
     # [cookie_cap] SM183: read a package manifest (no apply)
     'site-backup-inspect' => { cookie_cap => 'manage_domains', params => [ { name => 'name', in => 'query' }, { name => 'host', in => 'query' } ] },
-    # [cookie_cap] n943: the site packages the caller reaches, and only those (backup-list is manage_config's)
-    'site-backup-list' => { cookie_cap => 'manage_domains', params => [] },
+# [cookie_cap] n943: the site packages the caller reaches, and only those (backup-list is manage_config's)
+    'site-backup-list'   => { cookie_cap => 'manage_domains', params => [] },
     'site-backup-upload' => { mutates => 1, cookie_cap => 'manage_domains', params => [] },
     # [cookie_cap] SM185: package the DEFAULT site (no domains feature needed)
     'site-export-primary' => { mutates => 1, cookie_cap => 'manage_content', params => [ { name => 'data_tables', in => 'body' } ] },
