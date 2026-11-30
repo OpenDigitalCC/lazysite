@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "the SM1361 build's scale test, split out by the release manager's ruling 275"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-17 (ruling 275). Nothing built. Ruling 332 (2026-11-30): SM1477 is built before SM1512, in 0.17.11; SM1512 moves to 0.17.11 with it."
+status-note: "CANDIDATE, filed 2026-11-17 (ruling 275). Nothing built. Ruling 332 (2026-11-30): SM1477 is built before SM1512, in 0.17.11; SM1512 moves to 0.17.11 with it. Ruling 333 (2026-11-30): an idle site's instance stops after 15 minutes; a per-site always-on flag keeps one running, and the shop sets it."
 ---
 
 # What was measured
@@ -49,3 +49,11 @@ SM1477 moves before SM1512. Both are in 0.17.11.
 - SM1512 R4 asks for an always-on flag, which amends this filing (question 1). The flag is built with
   this filing, so that the lane (SM1512) is built on it.
 - SM1512 moves from 0.17.10 to 0.17.11, with SM1477.
+
+# Ruling 333 (2026-11-30): the idle time and the always-on flag
+
+Question 1 is answered.
+
+- An idle site's instance stops after 15 minutes.
+- A per-site always-on flag keeps one instance running. The shop sets it, so a shop is never a cold start
+  (SM1512 R4).
