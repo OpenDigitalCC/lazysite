@@ -20,7 +20,7 @@ package Lazysite::Payments::Oom;
 #                                  too); post_processed is Odoo's cron having posted it (0 or 1)
 #             { ok => 0, kind => 'person', reason }  this order's payment cannot be recorded; a retry cannot cure it
 #             { ok => 0, kind => 'config', reason, setting, message }  the site's or Odoo's set-up is wrong,
-#                                  so every payment meets it; a retry cannot cure it, a change of setting does
+#                                  so every payment meets it; only a change of setting cures it
 #             { ok => 0, kind => 'retry',  reason }  anything else: try again later
 #
 # THE PARAMETERS OF pay.record ARE THE ENGINE'S, NEVER A REQUEST'S: they go to
@@ -49,7 +49,7 @@ our $CALLER;
 #                `usage` is a malformed call (a money field in the wrong form, a missing key): OOM names
 #                the field, and the same call a second time is refused the same way.
 #   config       the SITE's or ODOO's set-up is wrong, so every payment meets the same refusal and no
-#                retry can cure it. It is never retried, and it carries the setting to fix (`setting`)
+#                retry can cure it, so it is off the retry schedule (Handoff tries it hourly for seven days), and it carries the setting to fix (`setting`)
 #                and a sentence that says what to change (`fix`), so the operator sees one fault and
 #                not one per order.
 #   unavailable  not a pay.record refusal (no-website belongs to the basket of pay.payable): anything of

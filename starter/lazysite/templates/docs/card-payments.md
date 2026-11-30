@@ -159,8 +159,8 @@ provider, so Odoo's own refund works from the back office.
   (`conflict`) and an amount that is not the order's (`amount-mismatch`). These are
   never retried. The attempt is flagged for a person with the reason, and the money
   Stripe took waits for someone to decide what to do with it.
-- A setting that is wrong for every payment is not retried, because no retry can cure it.
-  The attempt is flagged as a configuration fault, with the reason and the setting to fix
+- A setting that is wrong for every payment is not retried on the schedule below, because
+  only a change of setting cures it. The attempt is flagged as a configuration fault, with the reason and the setting to fix
   in its hand-off record, and the log names the setting at ERROR each time a payment meets
   it. Odoo's codes and what they ask of the operator:
 
@@ -190,10 +190,13 @@ provider, so Odoo's own refund works from the back office.
   : The Odoo is not 18.0 or lacks a module, or the `pay.record` binding has no service
     credential, or Odoo does not accept the credential it runs as.
 
-  A payment flagged this way stays flagged after the fix, so the money Stripe took waits
-  for a person: the attempt's record keeps the facts, and Odoo holds nothing for it until
-  its hand-off is set again. Setting the three Odoo parts up before the first payment, in
-  test mode, avoids it.
+  The money Stripe took is not left unrecorded. A payment flagged this way is tried
+  again every hour, one call a try, for seven days, and each refusal logs the ERROR that
+  names the setting. Fix the setting in Odoo or in the settings, and the next try
+  records the payment and clears the flag. If a week goes by with the setting still
+  wrong, the hand-off says `config_gave_up`, the log warns, and a person must record the
+  payment in Odoo. Setting the three Odoo parts up before the first payment, in test
+  mode, avoids it.
 - A payment Odoo has recorded is `done` at once, but Odoo posts it later: its cron makes
   the payment on the journal and confirms the order, usually within ten minutes. The
   attempt's hand-off says `posted` 0 until then, which is "recorded, awaiting Odoo's

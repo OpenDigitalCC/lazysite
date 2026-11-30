@@ -5,12 +5,15 @@
 #     a configuration fault's, or not pay.record's. The table below is that README's list; a code
 #     added there and not mapped here is a retry for ever, and this test fails on it
 #   * a CONFIGURATION refusal (not-permitted, no-provider, provider-disabled, no-payment-method,
-#     postings-mismatch ...) is flagged `config` on the first try, never retried at any later time,
-#     and names the setting to fix; postings-mismatch gives both values OOM gave
+#     postings-mismatch ...) is flagged `config` on the first try, names the setting to fix, and is not
+#     put on the retry schedule: it is tried again hourly, ONE call a try, for seven days. The operator
+#     fixes the setting between tries and the next try records the payment and clears the flag; unfixed
+#     it is given up after seven days (`config_gave_up`). postings-mismatch gives both values OOM gave
 #   * pay.choices is read as the README shapes it, providers null with a reason included
 #
 # Sabotage: take `not-permitted` out of the table (the mapping subtest and its flagged one go red); make
-# a config refusal answer `retry` (the never-retried subtest goes red).
+# a config refusal answer `retry` (the one-call-an-hour subtest goes red); never clear the flag on a
+# success (the fixed-setting subtest goes red).
 use strict;
 use warnings;
 use Test::More;
@@ -101,11 +104,67 @@ subtest 'a configuration refusal is flagged at once, names its setting, and is n
         like( $h->{setting}, $CONFIG{$code}{setting}, "$code: the setting to fix is named" );
         like( $h->{message}, $CONFIG{$code}{fix}, "$code: the message says what to change" );
         is( records(), 1, "$code: sent once" );
-        run( $s, $T0 + 86400 );
-        run( $s, $T0 + 3 * 86400 + 5000 );
-        is( records(), 1, "$code: and never again, at any later time" );
-        is( get( $s, $id )->{handoff}{state}, 'flagged', "$code: still flagged, not retries-exhausted" );
+        is( $h->{config_next}, $T0 + 10 + 3600, "$code: the next try is in an hour" );
+        run( $s, $T0 + 10 + 3000 );
+        run( $s, $T0 + 10 + 3599 );
+        is( records(), 1, "$code: not tried before its time (no run of three calls)" );
+        run( $s, $T0 + 10 + 3600 );
+        is( records(), 2, "$code: one call at the hour" );
+        $h = get( $s, $id )->{handoff};
+        is_deeply( [ @$h{qw(state kind config_next)} ], [ 'flagged', 'config', $T0 + 10 + 7200 ], "$code: still flagged, the next in another hour" );
+        ok( $h->{state} ne 'failed' && ( $h->{reason} // '' ) ne 'retries-exhausted', "$code: not on the retry schedule" );
     }
+};
+
+subtest 'the operator fixes the setting between tries and the next try records the payment' => sub {
+    my %FIX = ( 'not-permitted' => [ readable => 1 ], 'no-provider' => [ stripe => 1 ], 'provider-disabled' => [ state => 'test' ],
+        'no-payment-method' => [ card => 1 ], 'postings-mismatch' => [ journal => 6 ] );
+    for my $code ( sort keys %CONFIG ) {
+        my $o = fresh();
+        $CONFIG{$code}{set}->($o);
+        my $s = pay_site(%CFG);
+        my ( $id, $pi ) = paid($s);
+        run( $s, $T0 + 10 );
+        is( get( $s, $id )->{handoff}{kind}, 'config', "$code: flagged" );
+        run( $s, $T0 + 10 + 3600 );
+        is( get( $s, $id )->{handoff}{kind}, 'config', "$code: the second try meets it again" );
+        $o->provider( @{ $FIX{$code} } );    # the operator's fix, in Odoo
+        run( $s, $T0 + 10 + 3600 + 100 );
+        is( records(), 2, "$code: not before its hour" );
+        run( $s, $T0 + 10 + 7200 );
+        my $h = get( $s, $id )->{handoff};
+        is( records(), 3, "$code: one call, which records" );
+        is( $h->{state}, 'done', "$code: done" );
+        ok( !grep( { exists $h->{$_} } qw(kind setting message config_next config_since reason) ), "$code: the flag is cleared" );
+        is( scalar( () = $o->tx ), 1, "$code: one transaction in Odoo" );
+        $o->post_process($pi);    # Odoo's cron
+        run( $s, $T0 + 10 + 7200 + 900 );
+        is( get( $s, $id )->{handoff}{posted}, 1, "$code: the posting is then read as any recorded payment's" );
+        run( $s, $T0 + 30 * 86400 );
+        is( records(), 4, "$code: and nothing more" );
+    }
+};
+
+subtest 'a config refusal that is never fixed is given up after seven days, with a WARN' => sub {
+    my $o = fresh();
+    $o->provider( state => 'disabled' );
+    my $s = pay_site(%CFG);
+    my ($id) = paid($s);
+    my $t = $T0 + 10;
+    run( $s, $t );
+    my $guard = 0;
+    while ( defined( my $next = get( $s, $id )->{handoff}{config_next} ) ) {
+        last if ++$guard > 400;
+        run( $s, $next );
+    }
+    my $h = get( $s, $id )->{handoff};
+    ok( $guard < 400, 'the trying ends' );
+    is_deeply( [ @$h{qw(state kind config_gave_up)} ], [ 'flagged', 'config', 1 ], 'flagged, config, given up' );
+    cmp_ok( records(), '>=', 168, 'hourly for the seven days (' . records() . ' calls)' );
+    cmp_ok( records(), '<=', 170, '... and no more' );
+    my $n = records();
+    run( $s, $t + 30 * 86400 );
+    is( records(), $n, 'and none after' );
 };
 
 subtest 'postings-mismatch names both values, the site\'s and the provider\'s' => sub {

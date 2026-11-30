@@ -26,9 +26,13 @@ package Lazysite::Payments::Handoff;
 #                what to change. The site's or Odoo's set-up is wrong (not-permitted,
 #                no-provider, provider-disabled, no-payment-method,
 #                postings-mismatch ...): every payment meets the same refusal, so it
-#                is NEVER retried and it is logged ERROR, naming the setting, each time
-#                it is met. A person fixes the setting once; the flagged payments are
-#                the ones to hand over again.
+#                is logged ERROR, naming the setting, each time it is met, and is not
+#                retried at the retry schedule. The payment is taken, though, and
+#                pay.record is idempotent on the PaymentIntent, so a config-flagged
+#                hand-off is tried again HOURLY for at most SEVEN DAYS (`config_next`):
+#                the operator fixes the setting once, and the next try records the
+#                payment and clears the flag. After seven days `config_gave_up` and a
+#                WARN: a person must record the payment in Odoo.
 #   retry     -> `failed`, retried at 5 minutes, 15 minutes, an hour, then hourly,
 #                for THREE DAYS from the payment; after that `flagged` with
 #                `retries-exhausted` and the last reason. Retrying is safe: the
@@ -58,8 +62,10 @@ our $RETRY_WINDOW = 3 * 86400;   # how long a failed hand-off is retried
 our $NOTICE_AFTER = 86400;       # after this long a hand-off not done is named in the log
 our @BACKOFF      = ( 300, 900, 3600 );    # then hourly
 our $POST_WINDOW = 86400; # how long a recorded payment is asked again whether Odoo has posted it
-our @POST_POLL = ( 900, 3600 );    # then hourly
-our $PER_RUN   = 25;               # attempts handed off in one run
+our @POST_POLL     = ( 900, 3600 );  # then hourly
+our $CONFIG_EVERY  = 3600;           # a config-flagged hand-off is tried again this often
+our $CONFIG_WINDOW = 7 * 86400;      # ... for this long, from its first refusal
+our $PER_RUN       = 25;             # attempts handed off in one run
 
 sub backoff   { my ($n) = @_; return $BACKOFF[ $n - 1 ]   // 3600 }
 sub post_poll { my ($n) = @_; return $POST_POLL[ $n - 1 ] // 3600 }
@@ -135,6 +141,7 @@ sub hand_off {
         return { result => 'held', reason => $reason };
     };
 
+    my $clear = sub { my %h = %{ $_[0] }; delete @h{qw(kind setting message config_next config_since config_tries)}; return \%h };
     my $fail = sub {    # a try that did not end it: retried, or out of time
         my ($reason) = @_;
         return $later->($reason) if $poll;
@@ -150,10 +157,10 @@ sub hand_off {
                 my $n     = ( $h->{attempts} // 0 ) + 1;
                 if ( $now - $since > $RETRY_WINDOW ) {
                     $result = 'flagged';
-                    return { %$h, state => 'flagged', since => $since, attempts => $n, reason => 'retries-exhausted', last => $reason, at => $now };
+                    return { %{ $clear->($h) }, state => 'flagged', since => $since, attempts => $n, reason => 'retries-exhausted', last => $reason, at => $now };
                 }
                 $result = 'retried';
-                return { %$h, state => 'failed', since => $since, attempts => $n, last => $reason, next => $now + backoff($n), at => $now };
+                return { %{ $clear->($h) }, state => 'failed', since => $since, attempts => $n, last => $reason, next => $now + backoff($n), at => $now };
             },
             now => $now
         );
@@ -163,7 +170,7 @@ sub hand_off {
         my ($reason) = @_;
         return $later->($reason) if $poll;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
-            sub { my ($h) = @_; return { %$h, state => 'flagged', attempts => ( $h->{attempts} // 0 ) + 1, reason => $reason, at => $now } }, now => $now );
+            sub { my ($h) = @_; return { %{ $clear->($h) }, state => 'flagged', attempts => ( $h->{attempts} // 0 ) + 1, reason => $reason, at => $now } }, now => $now );
         log_event( 'WARN', 'payments', 'a payment is flagged for a person: Odoo cannot take it', attempt => $id, order => $att->{order_ref}, reason => $reason );
         return { result => 'flagged', reason => $reason };
     };
@@ -171,15 +178,22 @@ sub hand_off {
     my $config = sub { # the set-up is wrong for every payment: never retried, the setting named
         my ($r) = @_;
         return $later->( $r->{reason} ) if $poll;
+        my $gave_up;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
                 my ($h) = @_;
-                return { %$h, state => 'flagged', kind => 'config', attempts => ( $h->{attempts} // 0 ) + 1, reason => $r->{reason},
-                    setting => $r->{setting}, message => $r->{message}, at => $now };
+                my %h = ( %$h, state => 'flagged', kind => 'config', attempts => ( $h->{attempts} // 0 ) + 1, reason => $r->{reason},
+                    setting => $r->{setting}, message => $r->{message}, at => $now, config_tries => ( $h->{config_tries} // 0 ) + 1 );
+                $h{config_since} //= $h{since} // $now;
+                if ( $now - $h{config_since} > $CONFIG_WINDOW ) { delete $h{config_next}; $h{config_gave_up} = 1; $gave_up = 1 }
+                else { $h{config_next} = $now + $CONFIG_EVERY }
+                return \%h;
             },
             now => $now );
         log_event( 'ERROR', 'payments', 'payments cannot be recorded in Odoo until a setting is fixed: ' . $r->{message},
             attempt => $id, order => $att->{order_ref}, reason => $r->{reason}, setting => $r->{setting} );
+        log_event( 'WARN', 'payments', 'a payment was taken and Odoo has refused it for seven days: a person must record it in Odoo',
+            attempt => $id, order => $att->{order_ref}, reason => $r->{reason}, setting => $r->{setting} ) if $gave_up;
         return { result => 'flagged', reason => $r->{reason} };
     };
 
@@ -219,8 +233,10 @@ sub hand_off {
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
                 my ($h) = @_;
-                my %h = %$h;
+                my %h = %{ $clear->($h) };
                 delete @h{qw(post_next post_last)};
+                delete $h{reason} if ( $h->{kind} // '' ) eq 'config';
+                delete $h{config_gave_up};
                 if ($poll) { $h{post_tries} = ( $h{post_tries} // 0 ) + 1 }
                 else { %h = ( %h, state => 'done', attempts => ( $h{attempts} // 0 ) + 1, at => $now, answered => $r->{outcome}, ( $r->{repeat} ? ( repeat => 1 ) : () ) ) }
                 if ( defined $pp ) {

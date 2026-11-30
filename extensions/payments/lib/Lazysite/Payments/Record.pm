@@ -744,6 +744,8 @@ sub handoff_due {
                 ( ( $_->{handoff}{state} // '' ) =~ /\A(?:pending|failed)\z/ && ( $_->{handoff}{next} // 0 ) <= $now )
 
  # recorded in Odoo, not yet posted by Odoo's cron: asked again when `post_next` falls due
+ # refused for the site's or Odoo's set-up: tried again when `config_next` falls due
+                || ( ( $_->{handoff}{state} // '' ) eq 'flagged' && ( $_->{handoff}{kind} // '' ) eq 'config' && defined $_->{handoff}{config_next} && $_->{handoff}{config_next} <= $now )
                 || ( ( $_->{handoff}{state} // '' ) eq 'done' && defined $_->{handoff}{post_next} && !$_->{handoff}{posted} && $_->{handoff}{post_next} <= $now )
             )
         } @$all ];
