@@ -11,14 +11,13 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use Cwd        ();
 use JSON::PP   qw(decode_json encode_json);
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
 use lib "$FindBin::Bin/../../lib";
-use TestHelper qw(dav_users_tool grant_caps run_child repo_root);
+use TestHelper qw(dav_users_tool grant_caps run_child repo_root site_tempdir);
 use Lazysite::Git ();
 no warnings "once";
 
@@ -37,7 +36,7 @@ use Lazysite::Handlers        ();
 use Lazysite::Auth::Acl       ();
 
 my $root = repo_root();
-my $d    = Cwd::realpath( tempdir( CLEANUP => 1 ) );
+my $d    = Cwd::realpath( site_tempdir() );
 make_path( "$d/lazysite/auth", "$d/lazysite/db/rebuilds", "$d/lazysite/forms/submissions" );
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
@@ -223,7 +222,7 @@ subtest 'git-history and the content-history file list page' => sub {
 
 # --- groups ---------------------------------------------------------------
 subtest 'groups-list pages' => sub {
-    my $site = Cwd::realpath( tempdir( CLEANUP => 1 ) );
+    my $site = Cwd::realpath( site_tempdir() );
     make_path("$site/lazysite/auth");
     spit( "$site/lazysite/lazysite.conf", "site_name: T\n" );
     spit( "$site/lazysite/auth/users",    "boss:x\n" );

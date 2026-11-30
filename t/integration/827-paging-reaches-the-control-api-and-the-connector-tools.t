@@ -80,8 +80,9 @@ sub check_list {
     ok( defined $p1->{next_cursor}, "$what: ...and a next_cursor" );
     my $p2 = $next->( $p1->{next_cursor} );
     ok( $p2->{ok}, "$what: the next page" ) or diag explain $p2;
-    my ( @seen, $c, $n ) = ( @{ $p1->{$key} } );
-    $c = $p1->{next_cursor};
+    my $c = $p1->{next_cursor};
+    my $n;
+    my @seen = ( @{ $p1->{$key} } );
     while ( defined $c && $n++ < 20 ) {
         my $r = $next->($c);
         push @seen, @{ $r->{$key} || [] };
