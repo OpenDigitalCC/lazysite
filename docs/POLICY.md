@@ -68,3 +68,83 @@ per-implementation ownership model recorded in
 lazysite stores account credentials (hashed), per-account settings (incl. TOTP
 seeds - see the security model for the at-rest note), and form submissions.
 Operators are the data controllers for their sites; lazysite is the software.
+`docs/compliance/OBLIGATIONS.md` accounts for web-push endpoints and phone
+numbers. The engine does not publish a privacy notice on an operator's behalf
+(`docs/OPERATOR.md`, the SM1010 principle).
+
+### Roles
+
+**The shop.** For a site that sells through the payments extension, the site's
+operator is the data controller. Two other parties handle the customer's data,
+each in its own role.
+
+- **Stripe** collects the customer's email and billing address on its hosted
+  Checkout page, and the card data, which never reaches the site (SM1158, ruling
+  R3 and open question O4). Stripe's data-processing terms govern what Stripe
+  holds; the operator accepts them with the Stripe account.
+- **The Odoo host** holds the quotation, the customer and the books (SM1480).
+  Where the operator contracts the Odoo host, that host is a processor for the
+  operator.
+
+**A managed service team.** Where a service team keeps a site on an owner's
+behalf (SM1350), the owner is the data controller for the site, and the service
+team and the operator of the shared engine are processors for that owner. The
+processing is: signing in across sites through one identity provider (SM1351),
+sending the site's notification email from one sending account, backing up,
+upgrading and moving the site. lazysite ships no data-processing agreement
+template; the agreement is the operator's.
+
+**lazysite.** The project ships software. It processes no site's data and
+publishes no notice on an operator's behalf.
+
+### A privacy-notice sentence for the shop
+
+The operator places this in the shop's privacy notice, in the operator's own
+words:
+
+> When you pay, you are sent to Stripe's page. Stripe takes your card details,
+> email address and billing address; we never see your card number. We keep a
+> record of each payment attempt (the order, the amount, the currency and the
+> payment reference), and a log of each call to the payment system that includes
+> your internet address, for 400 days. Our accounting system holds your name,
+> contact details and order.
+
+The "400 days" is the default of `payments_keep_days`
+(`extensions/payments/lib/Lazysite/Payments/Config.pm:41`). A site that sets a
+shorter period says the shorter period; a site that sets the period changes the
+sentence with it.
+
+### A basket's contact: retention and erasure
+
+The contact is an email address or a phone number given for a basket (SM1480
+decision 4). Between its being given and the quotation being created, lazysite
+holds it in the visitor's session. After that, Odoo holds it with the
+quotation, and the session holds the visitor's key and a cached copy.
+
+- The contact is erased from the session when the quotation is created. The
+  cached copy of the quotation is part of the erasure; ending the session
+  removes it.
+- A session holds a basket's lines and contact for at most 7 days before a
+  quotation is created. A session that ends without a quotation ends the contact
+  with it. This limit is a requirement recorded on SM1480 (ruling 336) and is
+  not built yet.
+- An abandoned quotation is cancelled after 30 days and never deleted (SM1480
+  decision 7). The contact remains in Odoo as the customer's record.
+- A request for erasure from a customer is the operator's to answer. An erasure
+  request for a customer reaches Odoo through the operator, who is the
+  controller; lazysite has no tool to delete an Odoo customer. The operator
+  erases from the session store by ending the session. A paid attempt is kept
+  under the rule below.
+
+### The payment call record and the visitor's address
+
+- The payment call record keeps the visitor's address and the actor's hash, for
+  400 days by default, shorter by setting `payments_keep_days`
+  (`extensions/payments/lib/Lazysite/Payments/Record.pm:393, 532`).
+- The record keeps the address for security and fraud prevention on the payment
+  doors. The address-based limiter in front of the endpoint is the control
+  against a flood (`docs/SECURITY.md`, the SM1158 S0-S4 entry).
+- An attempt whose hand-off to Odoo is not done is kept past the period as an
+  accounting obligation, until the hand-off is done: money was taken for it and
+  the books have not been told (`Record.pm:526-529`).
+- The operator's privacy notice says so (the sentence above).

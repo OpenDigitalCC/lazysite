@@ -86,3 +86,5 @@ Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). 
   view until a change invalidates it. At payment the quotation, its price and its stock are read live
   (SM1513 R3).
 - SM1513 and SM1514 change accordingly.
+- Ruling 336 (2026-11-30): a session holds a basket's lines and contact for at most 7 days before a
+  quotation is created. This is a requirement; it is not built yet.
