@@ -238,6 +238,9 @@ tone: medium
 `page-copy-publish` | publish_copies | path (query), via (query)
 `page-pdf` | manage_content | path (query)
 `pages` | manage_content / manage_nav |  
+`payments-choices` | manage_payments |  
+`payments-handoff-run` | manage_payments |  
+`payments-postings-set` | manage_payments | payment_method_line_id (body), journal_id (body)
 `payments-secret-clear` | manage_payments | mode (body), kind (body)
 `payments-secret-set` | manage_payments | mode (body), kind (body), secret (body)
 `payments-status` | manage_payments |  
