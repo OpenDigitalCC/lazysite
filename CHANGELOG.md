@@ -53,11 +53,13 @@ Archive
 
 ## Unreleased
 
-- n936 (PENDING) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
+## 0.17.10 - EDGE: a pool stops in bounded time, lists page, a page with a non-ASCII letter is sent as UTF-8 under the pool, and the dev server can run on a pool (2026-11-30)
+
+- n936 (caeef61a) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
   processor's `_asset_version` took SM1533's dev-hash branch (a checkout run in place), loaded `Lazysite::StaticVersion` and hashed five assets, which no install does: after
   n935 that made manager-page/cgi read 1380 failed stats and 109 modules against a baseline of 1357 and 108. The bench now writes the state with the installer's fields
   (`schema_version`, `version`, `installed_at`, `files`), the version being the tree's own `VERSION`. The baseline is not re-taken. Bench only; no engine file changes.
-- n929 (PENDING) **a page with a non-ASCII letter is sent as UTF-8 by the pool, not as one Latin-1 byte** (0.17.10; seen on edge 0.17.9 as note F5, a select option "Zürich").
+- n929 (009f4991) **a page with a non-ASCII letter is sent as UTF-8 by the pool, not as one Latin-1 byte** (0.17.10; seen on edge 0.17.9 as note F5, a select option "Zürich").
   The option text was right in the form renderer and in the SM1526 sidecar; the page's bytes were wrong. Under the pool STDOUT is FCGI's stream, which has no layers: the
   `binmode(STDOUT, ':utf8')` in `output_page` did nothing, and FCGI sends a string that fits in Latin-1 as Latin-1, so every character below U+0100 (ü, é, ß) went out
   as one byte on a page declaring `charset=utf-8`, while a page with any character above U+00FF (an em dash) went out whole as UTF-8. It was in the engine before SM1526
@@ -65,7 +67,7 @@ Archive
   U+FFFD. `output_page` now encodes the body itself and sends bytes on every runtime. The posted value and the sidecar are the same string as before, so SM1526's check is
   unchanged. t/unit/forms/152 renders a select, radio and checklist with non-ASCII options through plain CGI and a real FCGI worker, reads the page as strict UTF-8, posts
   what a browser posts (accepted) and an invented value (refused); the pool half fails on the code before this change.
-- SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
+- SM1531 (94002e7c) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and
   the attempt's own `events` list, checked under its lock, is what says "already applied": a failed change removes the marker, a crash leaves a
@@ -74,13 +76,13 @@ Archive
   an attempt left `open` past an hour in one WARN line; no provider is asked (the session read, S5/S6, is not built). t/unit/payments/90 fails on the
   code before this change.
   With it, the extension libraries (`extensions/*/lib`) enter perlcritic, the compile check and tidy, which globbed `extensions/*.pl` only (review dimension 2, F2.2); five findings fixed, no behaviour change.
-- SM1530 (PENDING) **a pool stops in bounded time** (R1-R3). In a real pool with 2 workers, a group TERM left the manager
+- SM1530 (2576dadf) **a pool stops in bounded time** (R1-R3). In a real pool with 2 workers, a group TERM left the manager
   spinning (`wait()` failing with ECHILD for ever) in 44 of 200 stops, because `FCGI::ProcManager::pm_die` waits for a worker
   that was reaped just before its handler ran; only the module's 60-second alarm ended it, and not at all when SIGALRM was
   blocked at start. The processor now runs the manager as `Lazysite::PoolManager`, which empties the manager's table of
   workers when `wait()` fails with ECHILD (the module is not changed); 200 stops, with SIGALRM blocked, took 0.36 s at most.
   Both `lazysite@.service` units gain `TimeoutStopSec=5` and keep `Restart=always`. t/integration/830 times 25 stops of a real pool.
-- SM1361 (PENDING) **paging: every list that grows pages, in the manager, the control API and the connector tools** (0.17.10, n919). One contract,
+- SM1361 (145f092d) **paging: every list that grows pages, in the manager, the control API and the connector tools** (0.17.10, n919). One contract,
   `Lazysite::Paging`: a request's `limit` (1 to 500, default 50 once a cursor is sent) and an opaque `cursor`; a reply's `next_cursor` (absent at the end)
   and, where counting is cheap, `total`. A call with neither is answered as it was. Built for the accounts (`users` `list`, `users-detail`, `users-page`,
   and `lazysite users list --limit N --cursor TOKEN`), `groups-list` / `list_groups`, `form-submissions` / `read_form_submissions` (pages run newest first
@@ -88,7 +90,7 @@ Archive
   `list_row_changes`, `git-history` / `list_versions` (past the old 200) and `git-history-summary` / `list_content_history`; the Users, Submissions, Files
   history and content-history pages each take a "show more" button. A bad cursor or limit is refused naming `cursor` or `limit`. Room messages and the photo
   queue do not exist yet, so nothing was built for them. t/unit/lib/329, t/unit/manager/986, t/unit/users/117, t/integration/827.
-- SM1529 (PENDING) **the dev server can run the site on a pool: `lazysite-server.pl --pool`** (R1-R5; local development and labs only).
+- SM1529 (924e8edd) **the dev server can run the site on a pool: `lazysite-server.pl --pool`** (R1-R5; local development and labs only).
   The server starts `lazysite-pool.pl` as the user running it (`FRONT_DOOR=1`, the served docroot, its own cgi-bin tree, a socket in a
   private 0700 directory under the temp dir) and waits a bounded time for it to answer. Static files and the bad-URL guard are as before; every
   other request goes to the pool with `Wire::request` and the CGI environment the server builds, with no perl per request. A pool that is down
@@ -109,7 +111,7 @@ Archive
   site's group" line and no unreadable-file line for it. The ownership check (ruling 313) judges owner and group of those paths, so the two checks
   agree. A site with no pool conf, or a group that is neither the site's nor the pool's, is checked as before (t/tools/803).
 
-- SM1533 (PENDING) **a static file versioned by its own hash is kept a year, wherever it sits** (R1-R3, ruling 339). A static under the docroot asked
+- SM1533 (233a23dd) **a static file versioned by its own hash is kept a year, wherever it sits** (R1-R3, ruling 339). A static under the docroot asked
   for with `?v=` equal to the first 12 hex characters of its own SHA-256 is `public, max-age=31536000, immutable`, on the processor (which the pool,
   the CGI and the auth wrapper all run) and on the dev server's own static path, through one helper (`Lazysite::StaticVersion::hash_matches`); a
   wrong or stale `?v=` keeps `no-cache, must-revalidate`, and a path the access rules protect (or an address limit governs) is `no-store` whatever it
@@ -120,7 +122,7 @@ Archive
   such a site now links the engine's assets with `dev-` and 12 hex of the five core assets' own bytes (`_asset_version`), which changes when one does.
   A site's own `/<app>/assets/<file>?v=<hash>` no longer needs copying under a theme. t/unit/processor/265, t/tools/779; t/unit/processor/262's
   "a content hash outside the theme mirror is not versioned" is superseded by R2.
-- SM1525 (PENDING) **the manager has a page for the URL remapper, and the Backups page downloads a site package by its own action** (R1, R2; ruling 312).
+- SM1525 (61def7f7) **the manager has a page for the URL remapper, and the Backups page downloads a site package by its own action** (R1, R2; ruling 312).
   `/manager/remap` ("URL remapper", under Setup) lists a domain's redirect rules and saves them through the existing `remap-list` and `remap-save`:
   the domain is picked, each rule is a prefix, a destination and a 301 or 302 with how often it was followed, and a refusal is shown in the server's
   words. No new action and no new grant: the gate is `manage_domains` and the extension switch, so the nav and palette entries show only where the

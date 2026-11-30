@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.9"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.10"
 brand: plain
 ---
 
@@ -2163,6 +2163,17 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.10** (2026-11-30, edge) - **A pool stops in bounded time, lists page,
+  a page with a non-ASCII letter is sent as UTF-8 under the pool, and the dev
+  server can run on a pool.** A pool stops in bounded time (SM1530). Every list
+  that grows pages, with one cursor contract across the manager, the control
+  API and the connector tools (SM1361). Under the pool a page with a non-ASCII
+  letter below U+0100 is sent as UTF-8 (n929). A paid event is never lost
+  between its marker and its apply (SM1531). The dev server can run a site on a
+  pool with --pool (SM1529). A static file versioned by its own hash is kept a
+  year (SM1533). The manager gains a URL remapper page, and Backups downloads a
+  site package by its own action (SM1525). lazysite check no longer warns on
+  the pooled store layout (n925).
 - **0.17.9** (2026-11-30, edge) - **The Hestia pool runs as the site's own
   user, a chooser accepts only what it offered, one site-wide spam list, and a
   folder with a space can be opened.** On Hestia the pool runs as the site's

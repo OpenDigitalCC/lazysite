@@ -4,11 +4,11 @@ title: "SM1529: the dev server runs the site on a pool, with no web server"
 subtitle: "A pool needs a FastCGI front end today, so a developer who wants a warm pool locally has to set up Apache or nginx; the dev server could start the pool itself and hand it the requests."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "the release manager, in chat"
 area: development
-status-note: "Built for local development and labs (ruling 320): lazysite-server.pl --pool runs the site on a pool it starts as the running user, with no perl per request; the field-test defects are fixed (n922). t/tools/802."
+status-note: "SHIPPED (0.17.10): Built for local development and labs (ruling 320): lazysite-server.pl --pool runs the site on a pool it starts as the running user, with no perl per request; the field-test defects are fixed (n922). t/tools/802."
 ---
 
 # What was seen

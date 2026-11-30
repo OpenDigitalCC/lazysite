@@ -4,11 +4,11 @@ title: "SM1530: a pool's process manager can hang when it is stopped"
 subtitle: "In a test, a pool's FCGI::ProcManager manager kept running for hours after TERM with no workers left; a pool stopped by systemd would hold its stop or restart until systemd's stop timeout kills it."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent (n909), from a hung full-suite run of t/tools/790"
 area: runtime
-status-note: "Built (R1-R3): the processor runs the manager as Lazysite::PoolManager, which clears its worker table when wait() fails with ECHILD; both lazysite@.service units gain TimeoutStopSec=5. t/integration/830."
+status-note: "SHIPPED (0.17.10): Built (R1-R3): the processor runs the manager as Lazysite::PoolManager, which clears its worker table when wait() fails with ECHILD; both lazysite@.service units gain TimeoutStopSec=5. t/integration/830."
 ---
 
 # What was seen

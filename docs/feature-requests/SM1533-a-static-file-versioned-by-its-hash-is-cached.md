@@ -4,11 +4,11 @@ title: "SM1533: a static file versioned by its own hash is cached, wherever it s
 subtitle: "On an app site every page re-checks 8 to 13 unchanged scripts and style sheets with a 304; three changes let them come from the browser's cache."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "a site project agent's field report (inbox, 2026-11-30, static caching on a dev-server site)"
 area: performance
-status-note: "Built (R1-R3, ruling 339): a static file asked for with ?v= equal to its own hash is kept a year; a protected path is no-store; a site with no install state links engine assets by their own hash. t/unit/processor/265."
+status-note: "SHIPPED (0.17.10): Built (R1-R3, ruling 339): a static file asked for with ?v= equal to its own hash is kept a year; a protected path is no-store; a site with no install state links engine assets by their own hash. t/unit/processor/265."
 ---
 
 # What was seen

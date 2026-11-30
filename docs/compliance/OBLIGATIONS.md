@@ -25,7 +25,7 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.9
+reviewed_at_version: 0.17.10
 content_sha:         c8547d3d824105d1
 reviewed_on:         2026-11-30
 next_review:         at the next release, whichever channel
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.10: what a person must confirm
+
+Patch-walked on 2026-11-30 by tools/release-material.pl for 0.17.10, an **edge patch** of 0.17.9, against the
+diff alone (`git diff v0.17.9 HEAD`, 116 files). Runtime files it changes: `extensions/odoo/lib/Lazysite/Daemon/Service/OdooEndpoint.pm`, `extensions/odoo/lib/Lazysite/Daemon/Service/Oomd.pm`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Binding.pm`, `extensions/odoo/lib/Lazysite/Odoo/Daemon.pm`, `extensions/odoo/lib/Lazysite/Odoo/Session.pm`, `extensions/odoo/lib/Lazysite/Odoo/Visitor.pm`, `extensions/payments/lib/Lazysite/Payments/Actions.pm`, `extensions/payments/lib/Lazysite/Payments/Config.pm`, `extensions/payments/lib/Lazysite/Payments/Record.pm`, `extensions/payments/lib/Lazysite/Payments/Stripe.pm`, `installers/systemd/lazysite@.service`, `lazysite-manager-api.pl`, `lazysite-mcp.pl`, `lazysite-processor.pl`, `lazysite-processor/app.pm`, `lazysite-processor/extensions.pm`, `lazysite-processor/forms.pm`, `lazysite-processor/front-door.pm`, `lazysite-processor/layout.pm`, `lazysite-processor/output.pm`, `lazysite-processor/pipeline.pm`, `lazysite-processor/render.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/Data/RowHistory.pm`, `lib/Lazysite/Git.pm`, `lib/Lazysite/Manager/Data.pm`, `lib/Lazysite/Manager/Extensions.pm`, `lib/Lazysite/Manager/Files.pm`, `lib/Lazysite/Manager/Groups.pm`, `lib/Lazysite/Manager/StartPage.pm`, `lib/Lazysite/Manager/Users.pm`, `lib/Lazysite/Paging.pm`, `lib/Lazysite/StaticVersion.pm`, `starter/lazysite/manager/layout.tt`, `starter/lazysite/templates/docs/ai-briefing-layouts.md`, `starter/manager/backups.md`, `starter/manager/extension-config.md`, `starter/manager/files.md`, `starter/manager/remap.md`, `starter/manager/submissions.md`, `starter/manager/users.md`, `tools/lazysite-check.pl`, `tools/lazysite-server.pl`, `tools/lazysite-users.pl`.
+Register entries it carries: 2026-11-30 - SM1533 (PENDING): a static file named by its own hash is kept for a year, wherever it sits; 2026-11-30 - SM1531 (0.17.10, PENDING): a paid payment event is applied before its marker is final; 2026-11-30 - SM1361 (0.17.10, PENDING): one paging contract for the lists that grow, and the older submissions it reaches; 2026-11-30 - n918 (SM1525 R1, R2; PENDING): a manager page for the URL remapper, and a site package downloaded by its own action. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.9.
 
 # Walked for 0.17.9: what a person must confirm
 

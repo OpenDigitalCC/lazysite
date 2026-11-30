@@ -4,11 +4,11 @@ title: "SM1525: functions the manager has no screen for"
 subtitle: "About 75 site functions reach the control API, MCP or the CLI and no manager page; ten are worth a screen, and the release manager has ruled that remaps and site backup download get one."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-29
 raised-by: "the developer agent, from a read-only audit of the manager pages against the control API, MCP and CLI on main 9d565ab3f"
 area: manager
-status-note: "R1 and R2 built (ruling 312): a manager page for the URL remapper, and the Backups package rows call site-backup-download. R3-R10 await the release manager's priority."
+status-note: "SHIPPED (0.17.10): R1 and R2 built (ruling 312): a manager page for the URL remapper, and the Backups package rows call site-backup-download. R3-R10 await the release manager's priority."
 ---
 
 # What was seen

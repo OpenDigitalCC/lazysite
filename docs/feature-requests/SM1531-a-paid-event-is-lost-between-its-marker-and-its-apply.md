@@ -4,11 +4,11 @@ title: "SM1531: a paid event is lost between its marker and its apply"
 subtitle: "The payment record writes an event's marker before it updates the attempt. If the update fails or the process dies between the two, Stripe's resend finds the marker, is answered as a duplicate, and the attempt stays open for ever. Stripe has the money; Odoo is never told."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "the gap review toward 0.18.0 (ruling 329), dimension 5, F5.6; adopted by ruling 332"
 area: payments
-status-note: "Built (ruling 332, item 5): a marker is made pending and final only after the change, so a failed or interrupted apply is retried on the provider's resend; the daily prune names an attempt left open past an hour. t/unit/payments/90."
+status-note: "SHIPPED (0.17.10): Built (ruling 332, item 5): a marker is made pending and final only after the change, so a failed or interrupted apply is retried on the provider's resend; the daily prune names an attempt left open past an hour. t/unit/payments/90."
 ---
 
 # What was seen
