@@ -175,8 +175,14 @@ subtest 'SM382: THE ASSET RESOLVES ON A CONTENT-ROOTED DOMAIN' => sub {
         local $/;
         <$fh>;
     };
+    # SM1533 split the engine's own five (_is_core_engine_asset) out of
+    # _is_engine_asset, which adds the extensions' to them; the exact list is in
+    # the first, and both are held to "exact paths, not a prefix".
     my ($sub) = $src =~ /sub _is_engine_asset \{(.*?)\n\}/s;
-    ok( $sub, 'the engine-asset list is found' ) or BAIL_OUT('cannot read it');
+    my ($core) = $src =~ /sub _is_core_engine_asset \{(.*?)\n\}/s;
+    ok( $sub && $core, 'the engine-asset list is found' ) or BAIL_OUT('cannot read it');
+    like( $sub, qr/_is_core_engine_asset\(/, 'and the public check asks it' );
+    $sub .= $core;
     like( $sub, qr{/assets/lazysite-data\.js},
         'the helper is on the engine-asset list' )
         or diag( 'Without this it 404s on any domain with its own content '
