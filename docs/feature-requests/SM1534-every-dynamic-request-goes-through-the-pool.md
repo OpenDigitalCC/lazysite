@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-30
 raised-by: "the sites agent's results on edge at 0.17.9 (inbox, 2026-11-30, P3 and P4); ruling 341"
 area: permissions
-status-note: "BUILT on n930 (0.17.11, PENDING). R1-R6 built: the lazysite-fcgi template sends every dynamic request to the pool; the front door sets SCRIPT_NAME and PATH_INFO and caps relays (SM1512 R1, built here); the check is unchanged. Open: a form's email by sendmail under the unit's NoNewPrivileges."
+status-note: "BUILT on n930 (0.17.11, PENDING). Ruling 341 built; ruling 345 built: pooled form mail defaults to SMTP at 127.0.0.1:25, a request over the relay cap waits up to 5 s before the 503, new pools get WORKERS=3. RELEASE CONDITION for 0.17.11: the HPS lab proof of the real lazysite-dav.pl and the form mail."
 ---
 
 # What was seen
@@ -88,7 +88,7 @@ R1
   vhost is rebuilt; a front door answers pages as the old pool did, so the old vhost is served meanwhile.
 
 R2
-: Checked, in a real Apache with a real pool (t/tools/790, t/integration/832); under R2 below.
+: Checked, in a real Apache with a real pool (t/tools/790, t/integration/833); under R2 below.
 
 R3
 : The cap is built (below). The full lane (CPU, memory and `Nice=` limits in the unit, the config cache,
@@ -137,7 +137,7 @@ WebDAV methods
 : DAV is a CGI surface (`ScriptAlias /dav` to `lazysite-dav.pl`, its own Basic auth), and moves with the
   rest. `PROPFIND` reaches the pool through `mod_proxy_fcgi`, the `Authorization` header arrives by the
   template's `SetEnvIf`, and the surface gets `/dav` and the decoded path (t/tools/790 over TLS,
-  t/integration/832). Not run: the real `lazysite-dav.pl` end to end under the pool; a stand-in that
+  t/integration/833). Not run: the real `lazysite-dav.pl` end to end under the pool; a stand-in that
   prints what it was handed was used.
 
 ## R3: the relay cap
@@ -155,14 +155,32 @@ What this changes for a site: a form post, a manager API call, an MCP call and a
 one slot on a two-worker pool. A site that takes several forms at once should raise `WORKERS` and, if it
 wants more of them in flight, `RELAY_MAX`.
 
+# Ruling 345 (release manager, 2026-11-30)
+
+1. **Form mail under the pool.** The pool unit's `NoNewPrivileges=yes` blocks a setuid or setgid
+   `sendmail` (Hestia's Exim), and the form handler now runs under it. The front door marks what it
+   relays (`LAZYSITE_POOLED=1`); `extensions/form-smtp.pl`, finding no `method` from the handler or
+   `smtp.conf`, sends by SMTP to `127.0.0.1:25` (`_default_method`). A site's explicit method, host and
+   port win; outside a pool the default is still `sendmail`. `lazysite check` notes, as an INFO line, a
+   pooled site whose `smtp.conf` says `method: sendmail`. t/integration/834 (a loopback SMTP stand-in
+   on a high port, since port 25 cannot be bound without privilege: the site names the port and not
+   the method).
+2. **The cap waits.** A request over the relay cap polls the slots for up to `RELAY_WAIT` seconds
+   (pool conf; default 5, at most 30; `0` answers at once) before the 503 with `Retry-After`.
+   t/integration/833: a second request waits and is served when the first finishes; one past the wait
+   is refused. **Caveat:** a waiting request holds its worker. With `WORKERS=3` and a cap of two, two
+   relays and one waiter occupy all three workers for up to the wait, so a page can wait behind them;
+   the lane for pages is kept only against relays that have started, not against the waiter.
+3. **New pools default to `WORKERS=3`** (cap two), in `lazysite-hestia-deploy.sh` and
+   `lazysite-hestia-domain add --fcgi`. An existing conf's `WORKERS=` is left alone (t/tools/790).
+4. **Release condition for 0.17.11:** the HPS lab proof of the real `lazysite-dav.pl` under the pool
+   and of the form mail (SMTP to the host's MTA, not `sendmail`) on a real Hestia host. Neither was
+   run here.
+
 # What is not known
 
-- A form's email sent through `sendmail`. The pool unit runs with `NoNewPrivileges=yes`, which stops a
-  setuid or setgid `sendmail` (Postfix's `postdrop`, Exim) from gaining its group or user, and the form
-  handler now runs under it. The default method is `sendmail`. Not run here (no MTA on the host). The
-  `smtp` method is unaffected. The operator decides between `smtp`, and relaxing the unit for the
-  one site.
+- The real `lazysite-dav.pl` under the pool, and a form's email on a real host (a stand-in MTA and a
+  stand-in DAV were used): the release condition above.
 - A pool with `WORKERS=1` has no worker to keep free: the cap is 1, and a relay in progress holds the pool.
-- The real `lazysite-dav.pl` under the pool, as above.
 
 Filed by the lazysite developer agent.

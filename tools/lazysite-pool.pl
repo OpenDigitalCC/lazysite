@@ -65,6 +65,8 @@ environment (systemd EnvironmentFile=/etc/lazysite/pools/NAME.conf):
                  that run at once; one more is answered 503 with Retry-After
                  and never queued (default: WORKERS less one, at least 1, so
                  a worker is always free for pages; 0 = no cap)
+  RELAY_WAIT=    seconds a request over the cap waits for a free slot before
+                 the 503 (default 5; 0 = answer 503 at once)
 USAGE
     exit( $rc // 0 );
 }
@@ -255,6 +257,15 @@ $ENV{LAZYSITE_RELAY_TIMEOUT} = $ENV{RELAY_TIMEOUT}
         my $w = $ENV{LAZYSITE_FCGI_WORKERS} + 0;
         $ENV{LAZYSITE_RELAY_MAX} = $w > 2 ? $w - 1 : 1;
     }
+
+# Ruling 345: a request over the cap waits up to RELAY_WAIT seconds (default 5, at most 30) for a slot.
+    my $wait = $ENV{RELAY_WAIT};
+    if ( defined $wait && length $wait ) {
+        bail("RELAY_WAIT=$wait is not a whole number of seconds (0 = no wait)") unless $wait =~ /\A\s*\d+\s*\z/;
+        $wait = ( $wait =~ s/\s+//gr ) + 0;
+    }
+    else { $wait = 5 }
+    $ENV{LAZYSITE_RELAY_WAIT} = $wait > 30 ? 30 : $wait;
 }
 
 # --- which engine serves this site (ruling 203) ---

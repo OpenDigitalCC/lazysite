@@ -136,7 +136,7 @@ sub ask {
     return $r // { stdout => '', stderr => '' };
 }
 
-my ( $pid, $sock, $out ) = start_pool();
+my ( $pid, $sock, $out ) = start_pool( RELAY_WAIT => 0 );    # no wait: the cap's own answer is what the first subtests read
 ok( -S $sock, 'the pool (two workers, the front door on) is up' ) or BAIL_OUT( 'no pool: ' . slurp($out) );
 
 subtest 'a surface is told its own SCRIPT_NAME and PATH_INFO, not the proxy\'s' => sub {
@@ -151,7 +151,7 @@ subtest 'a surface is told its own SCRIPT_NAME and PATH_INFO, not the proxy\'s' 
     like( $root_dav->{stdout}, qr{SN=/dav PI= }, '/dav alone: no PATH_INFO' ) or diag $root_dav->{stdout};
 };
 
-subtest 'RELAY_MAX: the relay beyond the cap is 503 with Retry-After, and a page is answered meanwhile' => sub {
+subtest 'RELAY_MAX: the relay beyond the cap (no wait) is 503 with Retry-After, and a page is answered meanwhile' => sub {
     unlink $release, $started;
     my $kid = fork() // BAIL_OUT("fork: $!");
     if ( !$kid ) {
@@ -179,6 +179,51 @@ subtest 'RELAY_MAX: the relay beyond the cap is 503 with Retry-After, and a page
 };
 
 stop_pool($pid);
+
+# Ruling 345: a request over the cap WAITS for a slot, bounded, before the 503.
+subtest 'RELAY_WAIT: a request over the cap waits for a free slot and is served; one past the wait gets the 503' => sub {
+    my ( $p4, $s4 ) = start_pool( RELAY_WAIT => 2 );
+    ok( -S $s4, 'a pool with RELAY_WAIT=2 is up' );
+    my $hold = sub {
+        unlink $release, $started;
+        my $k = fork() // BAIL_OUT("fork: $!");
+        if ( !$k ) { ask( $s4, '/cgi-bin/lazysite-slow.pl' ); POSIX::_exit(0) }
+        for ( 1 .. 200 ) { last if -e $started; select( undef, undef, undef, 0.05 ) }
+        return $k;
+    };
+
+    # The first finishes inside the wait: the second is served, and only after it.
+    my $k = $hold->();
+    my $w = fork() // BAIL_OUT("fork: $!");
+    if ( !$w ) {
+        my $t0 = time;
+        my $r = ask( $s4, '/cgi-bin/lazysite-envprobe.pl' );
+        spit( "$base/waiter-answer", $r->{stdout} . "WAITED=" . ( time - $t0 ) . "\n" );
+        POSIX::_exit(0);
+    }
+    select( undef, undef, undef, 0.6 );
+    ok( !-e "$base/waiter-answer", 'the second request is waiting, not answered' );
+    spit( $release, "go\n" );
+    waitpid $k, 0;
+    waitpid $w, 0;
+    my $ans = slurp("$base/waiter-answer");
+    like( $ans, qr/SN=\/cgi-bin\/lazysite-envprobe\.pl/, 'and it is served when the first finishes' ) or diag $ans;
+    unlike( $ans, qr/Status: 503/, 'not refused' );
+    unlink "$base/waiter-answer";
+
+    # The first outlasts the wait: the second gets the 503 after about the wait.
+    $k = $hold->();
+    my $t0 = time;
+    my $b = ask( $s4, '/cgi-bin/lazysite-envprobe.pl' );
+    my $took = time - $t0;
+    like( $b->{stdout}, qr{^Status: 503 }m, 'a request past the wait: 503' ) or diag $b->{stdout};
+    like( $b->{stdout}, qr{^Retry-After: \d+}m, 'with Retry-After' );
+    cmp_ok( $took, '>=', 1, 'after it waited' );
+    cmp_ok( $took, '<=', 6, 'and only about the wait' );
+    spit( $release, "go\n" );
+    waitpid $k, 0;
+    stop_pool($p4);
+};
 
 subtest 'RELAY_MAX=0 is no cap, and a value that is not a number is refused at start' => sub {
     unlink $release, $started;

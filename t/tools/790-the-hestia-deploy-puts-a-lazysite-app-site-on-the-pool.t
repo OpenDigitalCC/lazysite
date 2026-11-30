@@ -171,7 +171,7 @@ subtest 'a lazysite-app site is put on the pool by default, with no option' => s
     unlike( $conf, qr/^USER=www-data$/m, 'not www-data' );
     like( $conf, qr/^GROUP=www-data$/m, 'GROUP=www-data' );
     like( $conf, qr/^CGIBIN=\Q$T\E\/dom\/cgi-bin$/m, 'CGIBIN= is the site\'s cgi-bin' );
-    unlike( $conf, qr/^WORKERS=/m, 'WORKERS= is left to the launcher default' );
+    like( $conf, qr/^WORKERS=3$/m, 'WORKERS=3 (ruling 345): the relay cap is two, a worker stays for pages' );
 
     ok( -x "$T/launcher/lazysite-pool.pl", 'the launcher is installed where the unit finds it, executable' );
     is( slurp("$T/launcher/lazysite-pool.pl"), slurp("$root/tools/lazysite-pool.pl"), 'a copy of the release\'s' );
@@ -1070,6 +1070,7 @@ subtest 'SM1534: the pool conf carries FRONT_DOOR=1, new or migrated, once' => s
     my $c = slurp($conf);
     is( count( qr/^FRONT_DOOR=1$/m, $c ), 1, 'an older conf gets one FRONT_DOOR=1 line' );
     like( $c, qr/^WORKERS=5$/m, 'and keeps what the operator tuned' );
+    unlike( $c, qr/^WORKERS=3$/m, 'an existing conf\'s WORKERS= is not changed to the new default (ruling 345)' );
     is( sprintf( '%04o', ( stat $conf )[2] & 07777 ), '0640', 'with its mode' );
     like( $out, qr/pool: now routes every request itself \(FRONT_DOOR=1; ruling 341\)/, 'the console says so' );
     my $before = $c;

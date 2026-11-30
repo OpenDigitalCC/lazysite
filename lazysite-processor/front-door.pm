@@ -33,7 +33,7 @@ package main;
 #         write_identity_env, and Lazysite::Timing::handover, in the relay's
 #         child (S4); Lazysite::WarmFork::Wire (socket_for, request) through
 #         _lazy_lib, preloaded by the pool's parent (SM1226).
-# READS   $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $TIMING; SETS
+# READS   $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $TIMING; SETS
 #         $REQUEST_IDENT and %ACCESS_REC (the script's, declared `our` there).
 #         Whether the front door is on ($FRONT_DOOR) is the script's own decision,
 #         read where it calls _front_door.
@@ -46,7 +46,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
+our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
 
 # --- Preload before fork (SM1169, SM1082 C1) ---
 
@@ -342,7 +342,7 @@ sub _front_cgi_env {
 # worker for a page. Every dynamic request on a pooled Hestia site now arrives here, so the
 # number that may run at once is bounded: $RELAY_MAX (RELAY_MAX= in the pool conf; WORKERS
 # less one by default, so one worker is always free), and the request beyond it is answered
-# 503 with Retry-After and is never queued. The count is kept across the workers, which are
+# 503 with Retry-After after waiting up to $RELAY_WAIT seconds (5; ruling 345) for a slot, polling the slot files. The count is kept across the workers, which are
 # separate processes, by a slot file each worker takes with flock for the length of a relay:
 # a worker that dies lets go of its slot with it. The files sit in the engine tree's cache/,
 # which the pool's user owns.
@@ -368,12 +368,21 @@ sub _front_relay_slot {
             return ( 1, undef );
         }
     }
-    my $opened = 0;
-    for my $i ( 1 .. $RELAY_MAX ) {
-        open my $fh, '>>', "$dir/slot-$i" or next;
-        $opened++;
-        return ( 1, $fh ) if flock( $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() );
-        close $fh;
+    require Time::HiRes;
+    my $deadline = Time::HiRes::time() + ( $RELAY_WAIT > 0 ? $RELAY_WAIT : 0 );
+    my $opened   = 0;
+    while (1) {
+        $opened = 0;
+        for my $i ( 1 .. $RELAY_MAX ) {
+            open my $fh, '>>', "$dir/slot-$i" or next;
+            $opened++;
+            return ( 1, $fh ) if flock( $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() );
+            close $fh;
+        }
+        last if !$opened || Time::HiRes::time() >= $deadline;
+
+        # Ruling 345: a request over the cap waits for a slot, bounded, before the 503.
+        Time::HiRes::sleep(0.05);
     }
     if ( !$opened ) {
         log_event( 'WARN', _request_page(), 'relay cap unavailable: cannot open a slot file', dir => $dir );
@@ -445,6 +454,10 @@ sub _front_relay_run {
     }
 
     _front_cgi_env($decision);
+
+# SM1534 (ruling 345): what a child runs under says so. The pool unit's NoNewPrivileges stops a
+# setuid sendmail, so the form mail's default there is SMTP to 127.0.0.1:25 (extensions/form-smtp.pl).
+    $ENV{LAZYSITE_POOLED} = 1;
 
     # Read the request body before forking: it comes off this worker's tied FCGI
     # STDIN, which the child cannot inherit.

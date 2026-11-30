@@ -101,11 +101,11 @@ SM1512 moves from 0.17.10 to 0.17.11, with SM1477.
 # R1 built (n930, with SM1534)
 
 `RELAY_MAX=` in the pool conf is the cap on concurrent relayed requests; the default is `WORKERS` less one,
-at least 1, and `0` is no cap. A request beyond it is answered 503 with `Retry-After: 2` and never queued.
+at least 1, and `0` is no cap. A request beyond it is answered 503 with `Retry-After: 2` after waiting up to `RELAY_WAIT` seconds (default 5, ruling 345) for a slot.
 The count is shared by the workers through slot files (`lazysite/cache/relay-slots/`), taken with `flock`
 for the length of a relay. The Odoo endpoint is not counted, and where the slot directory cannot be made the
 relay runs uncapped and logs why. What it does not do: it does not limit CPU, memory or priority (R2), cache
 the parsed `lazysite.conf` (R3) or hold a site running (R4), and it counts a relay, not the page that waits
 behind a busy pool. The default answers the first question under "To find out first" as proposed: one
 worker of two. SM1534 moved forms, MCP, DAV and the manager API into the pool, so the cap now bounds them
-too. t/integration/832 holds it.
+too. t/integration/833 holds it.

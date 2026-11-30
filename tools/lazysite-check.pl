@@ -1612,6 +1612,7 @@ sub run_checks {
     # --- 8h. is front-door mode on for this site? (SM294 / SM309) --------------
     report_front_door_mode();
     report_pool_status(); # SM1144: R5 reads the fleet's pool status from the deploy report
+    report_pool_mail();   # SM1534 (ruling 345): a pooled site whose form mail is sendmail
     report_pool_engine();    # ruling 203: the pool runs the site's own engine
 
     # --- 8i2. is this site's persistent runtime armed? (SM893) ----------------
@@ -4464,6 +4465,25 @@ sub report_pool_status {
     return report( 'WARN', "pool: configured, $ws ($p->{file}), but its socket $sock is not there",
         'The pool is not running, so this site is served by plain CGI until it is '
             . "started: systemctl start lazysite\@$p->{instance}." );
+}
+
+# SM1534 (ruling 345): A POOLED SITE WHOSE FORM MAIL IS SENDMAIL. The pool unit runs with
+# NoNewPrivileges, which stops a setuid or setgid sendmail (Hestia's Exim, Postfix's postdrop)
+# from sending, so a site with no mail method set sends by SMTP to 127.0.0.1:25 under the pool.
+# A site that SAYS `method: sendmail` in lazysite/forms/smtp.conf keeps it, and is named here as a
+# note: its form mail may not be sent. Silent with no pool, and with any other method.
+sub report_pool_mail {
+    return unless find_pool_conf();
+    my $path = "$LZ/forms/smtp.conf";
+    open my $fh, '<:utf8', $path or return;
+    my $m;
+    while ( my $l = <$fh> ) { $m = lc $1 if $l =~ /^\s*method\s*:\s*(\S+)/ }
+    close $fh;
+    return unless defined $m && $m eq 'sendmail';
+    report( 'INFO', 'pool: form mail is set to sendmail, which the pool unit may stop from sending',
+        "The pool runs with NoNewPrivileges, which blocks a setuid or setgid sendmail. Set `method: smtp` in $path "
+            . '(host 127.0.0.1, port 25), or remove the method line to take that default under the pool.' );
+    return;
 }
 
 # Ruling 203: THE POOL RUNS THIS SITE'S OWN ENGINE - the processor in the cgi-bin

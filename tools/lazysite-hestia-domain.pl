@@ -215,7 +215,7 @@ sub cmd_add {
         policy       => '',
         fcgi         => 0,
         daemon       => 0,
-        workers      => 2,
+        workers      => 3,
         max_requests => 500,
         starter      => 0,
     );

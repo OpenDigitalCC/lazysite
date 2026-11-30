@@ -322,14 +322,19 @@ server passed. And a relayed request - a form post, a manager API call, an MCP
 call, a DAV request: anything that is not a page rendered in the worker - holds
 the worker that took it, so the pool caps them: `RELAY_MAX=` in the pool conf,
 default `WORKERS` less one (at least 1), so with the default two workers one is
-always free for pages. The request beyond the cap is answered `503` with
-`Retry-After: 2` and is not queued; the log says `relay cap reached`. `RELAY_MAX=0`
-is no cap, and a value that is not a whole number stops the pool at start, naming
-the setting. The Odoo endpoint is not counted. A site that takes several form
-posts or manager calls at once should raise `WORKERS=` (and `RELAY_MAX=`). The
-pool's unit runs with `NoNewPrivileges=yes`; a form's email sent through a local
-`sendmail` that needs a setuid or setgid helper may not work under it, and the
-`smtp` method does (the form-smtp extension's `method`).
+always free for pages. The request beyond the cap waits up to `RELAY_WAIT=` seconds (default 5, at most 30; `0` is no wait) for
+a slot, polling, and is then answered `503` with `Retry-After: 2`; the log says `relay cap reached`. A waiting
+request holds its worker, so with three workers and a cap of two, two relays and a waiter fill the pool for up
+to the wait. `RELAY_MAX=0` is no cap, and a value that is not a whole number stops the pool at start, naming
+the setting. The Odoo endpoint is not counted. A new pool is written with `WORKERS=3` (cap two); an existing
+conf's `WORKERS=` is left alone. A site that takes several form posts or manager calls at once should raise
+`WORKERS=` (and `RELAY_MAX=`).
+
+Form mail under a pool: the pool's unit runs with `NoNewPrivileges=yes`, which stops a setuid or setgid
+`sendmail` (Hestia's Exim) from sending. A site whose form mail has no `method` therefore sends by SMTP to
+`127.0.0.1:25` when the request runs under a pool (outside a pool the default is still `sendmail`). A site's own
+`method`, `host` and `port` in `lazysite/forms/smtp.conf` win; `lazysite check` notes a pooled site that says
+`method: sendmail` (it may not send).
 
 A pool stops in seconds. `systemctl stop lazysite@<domain>` and `systemctl restart lazysite@<domain>`
 send TERM to the whole pool (the manager and its workers). The manager reaps its workers and
@@ -385,8 +390,8 @@ upgrade, with no option. The deploy, as root:
   an earlier deploy wrote with `USER=www-data` is moved to the site user by the next deploy, any other
   `USER=` is left alone), `GROUP=www-data` (the socket's group, and the pool's one supplementary group - ruling 311),
   `CGIBIN=`, `FRONT_DOOR=1` (SM1534: the template sends the pool every dynamic
-  request, and the front door tells the surfaces apart). `WORKERS=` is left to the
-  launcher's default (2); a conf that is already there is not rewritten, so a tuned
+  request, and the front door tells the surfaces apart). `WORKERS=3` (ruling 345: the relay cap is
+  two); a conf that is already there is not rewritten, so a tuned
   `WORKERS=` survives, but it gets `FRONT_DOOR=1` if it has none (a `FRONT_DOOR=` that
   says no is changed, since the template cannot work with it), before the pool is
   restarted and so before the vhost is rebuilt;

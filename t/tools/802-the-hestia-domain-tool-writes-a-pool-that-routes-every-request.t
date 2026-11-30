@@ -6,7 +6,7 @@
 # apart; a pool without FRONT_DOOR=1 renders pages and answers everything else as a page that
 # does not exist. `lazysite-hestia-domain add --fcgi` writes the conf the unit reads, so it writes
 # the key, beside the others, in the block that writes the pool's conf (t/tools/790 holds the
-# deploy's conf and its migration; t/integration/832 the pool that reads it).
+# deploy's conf and its migration; t/integration/833 the pool that reads it).
 use strict;
 use warnings;
 use Test::More;

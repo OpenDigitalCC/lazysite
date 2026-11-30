@@ -107,7 +107,7 @@ if ( grep { $_ eq '--pipe' } @ARGV ) {
         $config->{from} = resolve_from( $config->{from}, $conf_from, $docroot );
 
         # Apply defaults
-        $config->{method}         //= 'sendmail';
+        _default_method($config);
         $config->{sendmail_path}  //= '/usr/sbin/sendmail';
         $config->{to}             //= 'root@localhost';
         $config->{subject_prefix} //= '[Contact] ';
@@ -223,12 +223,30 @@ sub load_smtp_conf_from {
     return \%conf;
 }
 
+# SM1534 (ruling 345): THE MAIL METHOD A SITE HAS NOT CHOSEN. Without a `method` the extension
+# sent through the local sendmail. A request that runs under a pool (the front door sets
+# LAZYSITE_POOLED in what it relays) is under the pool unit's NoNewPrivileges, which stops a
+# setuid or setgid sendmail (Hestia's Exim, Postfix's postdrop) from gaining what it needs, so
+# there the default is SMTP to the host's own MTA at 127.0.0.1:25. A site's explicit method,
+# from the handler or smtp.conf, always wins, and so does its host and port.
+sub _default_method {
+    my ($conf) = @_;
+    return if defined $conf->{method} && length $conf->{method};
+    if ( $ENV{LAZYSITE_POOLED} ) {
+        $conf->{method} = 'smtp';
+        $conf->{host} //= '127.0.0.1';
+        $conf->{port} //= 25;
+    }
+    else { $conf->{method} = 'sendmail' }
+    return;
+}
+
 # The CGI path's reader: the same parse, but it REFUSES a missing or
 # unreadable file rather than falling back to defaults, and it fills the
 # defaults in afterwards.
 sub load_smtp_conf {
     my $conf = load_smtp_conf_from( "$FORMS_DIR/smtp.conf", 1 );
-    $conf->{method}        //= 'sendmail';
+    _default_method($conf);
     $conf->{sendmail_path} //= '/usr/sbin/sendmail';
     $conf->{from} = resolve_from( undef, $conf->{from}, _docroot() );
     $conf->{to}             //= 'root@localhost';
@@ -778,7 +796,8 @@ sub validate_smtp {
         unless -f $path;
     my $conf = load_smtp_conf_from($path);
 
-    my $method = $conf->{method} || 'sendmail';
+    _default_method($conf);
+    my $method = $conf->{method};
     if ( $method eq 'sendmail' ) {
         my $sm = $conf->{sendmail_path} || '/usr/sbin/sendmail';
         return { ok => 0, stage => 'sendmail',

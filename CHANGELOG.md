@@ -117,14 +117,18 @@ Archive
   pool: the trust headers and sentinel (nothing a client sends is an identity), HTTPS (Apache's own TLS reaches the pool; `X-Forwarded-Proto` is not
   mapped, deliberately), the body cap and 413, `ProxyTimeout 150` above the 120 s relay, and `PROPFIND` with its `Authorization` header. Ruling 313's
   check is unchanged and now names only a real fault. t/tools/790 (a form post, a manager call and a signed-in page reach the pool and what they write
-  is the pool user's; it fails on the template before this change), t/integration/832 (SCRIPT_NAME and PATH_INFO, the cap, `RELAY_MAX=0`, a bad value),
+  is the pool user's; it fails on the template before this change), t/integration/833 (SCRIPT_NAME and PATH_INFO, the cap, `RELAY_MAX=0`, a bad value),
   t/lint/269. In t/tools/790 the three checks that a source-type URL, a session cookie and `/cgi-bin/` reach "the auth wrapper" now say they reach the
   pool, which is what the ruling changes; and t/integration/824 expects the pool, not the wrapper, for the Hestia template's session-cookie requests.
+  Ruling 345: under a pool the form mail's default is SMTP to 127.0.0.1:25 (the pool unit's `NoNewPrivileges` blocks a setuid `sendmail`; a site's own
+  `method` wins, and `lazysite check` notes a pooled site that says `sendmail`; t/integration/834); a request over the relay cap waits up to `RELAY_WAIT`
+  seconds (default 5) for a slot before the 503 (t/integration/833); a new pool defaults to `WORKERS=3`, so the cap is two (an existing conf's `WORKERS=`
+  is left alone). The HPS lab proof of the real `lazysite-dav.pl` and the form mail is a release condition for 0.17.11.
   **Upgrade (0.17.11): a vhost rebuild, then `lazysite check --fix` once.** The updater reports `rebuild` for every pooled site (the template's revision
   moved) and the deploy rebuilds the vhost as it does for any new revision, after it has added `FRONT_DOOR=1` to the pool conf and restarted the pool.
   Then run `lazysite check --docroot <docroot> --fix` once, as root, to hand the store files `www-data` wrote before the rebuild to the site user.
   A form post or manager call that arrives while the relay cap is reached now gets a 503 with `Retry-After`: a site that takes many at once raises
-  `WORKERS=`. Not verified: a form's email through a setuid `sendmail` under the pool unit's `NoNewPrivileges=yes` (the `smtp` method is unaffected).
+  `WORKERS=`.
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

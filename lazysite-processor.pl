@@ -196,7 +196,9 @@ our $RELAY_TIMEOUT  = ( $ENV{LAZYSITE_RELAY_TIMEOUT} || 120 ) + 0;
 
 # SM1534 (SM1512 R1): how many relayed requests may run at once in this pool, read once
 # at start like the settings above. 0 (and a processor not started by the launcher) is no cap.
-our $RELAY_MAX      = ( $ENV{LAZYSITE_RELAY_MAX} || 0 ) + 0;
+our $RELAY_MAX = ( $ENV{LAZYSITE_RELAY_MAX} || 0 ) + 0;
+# Ruling 345: how long a request over the cap waits for a slot before the 503 (seconds; launcher default 5).
+our $RELAY_WAIT     = ( $ENV{LAZYSITE_RELAY_WAIT} // 0 ) + 0;
 our $PREVIEW_COOKIE = 'lzs_preview';    # SM071: theme/layout preview cookie
 
 # SM201: engine-required system pages (auth + error) are served with a fallback so

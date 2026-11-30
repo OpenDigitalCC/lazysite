@@ -581,12 +581,13 @@ pool_prepare() {
     mkdir -p "$(dirname "$conf")"
     {
       echo "# lazysite FastCGI pool for $DOMAIN - written by lazysite-hestia-deploy.sh"
-      echo "# (tarball flow); consumed by lazysite@.service. WORKERS= is not set: the launcher's default."
+      echo "# (tarball flow); consumed by lazysite@.service. WORKERS=3 (ruling 345): the relay cap is two, one worker stays for pages."
       echo "DOCROOT=$DOC"
       echo "USER=$U"
       echo "GROUP=www-data"
       echo "CGIBIN=$CGI"
       echo "FRONT_DOOR=1"
+      echo "WORKERS=3"
     } > "$conf.tmp.$$"
     mv -f "$conf.tmp.$$" "$conf"
   else
