@@ -881,7 +881,7 @@ subtest 'SM1534: a form post, a manager call and a signed-in page reach the pool
     # The surfaces, each a one-line shim that runs the checkout's own file with the perl that is running this
     # test (Apache's CGI and the pool's relay both run these): the checkout's modules are on that perl, not on /usr/bin/perl.
     for my $c ( [ 'lazysite-processor.pl', 'lazysite-processor.pl' ], [ 'lazysite-auth.pl', 'lazysite-auth.pl' ],
-        [ 'lazysite-manager-api.pl', 'lazysite-manager-api.pl' ], [ 'form-handler.pl', 'extensions/form-handler.pl' ] )
+        [ 'lazysite-manager-api.pl', 'lazysite-manager-api.pl' ], [ 'form-handler.pl', 'extensions/form-handler.pl' ] ) # bare-name-on-purpose: the CGI wrapper file name in cgi-bin, not a conf entry
     {
         spit( "$cgi/$c->[0]", "#!$^X\nexec { \$^X } \$^X, '$root/$c->[1]', \@ARGV or die \"exec: \$!\";\n", 0755 );
     }
