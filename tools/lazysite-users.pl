@@ -608,7 +608,7 @@ if ($API_MODE) {
             # from $_ could yield a null user. +{...} forces a hashref.
             $result = $refused || { ok => 1, %$page, users => [
                     map { my $u = $_; +{ user => $u, settings => effective_settings($u) } }
-                    @$names ] };
+                        @$names ] };
         }
         elsif ( $action eq 'group-add' ) {
             cmd_group_add( $req->{username}, $req->{group}, $req->{actor} );
@@ -678,8 +678,8 @@ if ($API_MODE) {
                         my $u   = $_;
                         my $eff = effective_settings($u);
                         +{ user => $u, settings => $eff, roles => _roles_of( $u, $eff ) }
-                    }
-                    @$names
+                        }
+                        @$names
                 ],
                 %$page,
                 groups => _group_settings_view(),
@@ -956,15 +956,15 @@ unless ( $STORE_READONLY{$cmd} ) {
         or die 'lazysite-users: ' . consume_lock_refusal()->{error} . "\n";
 }
 
-if    ( $cmd eq 'add' )          { cmd_add(@args) }
-elsif ( $cmd eq 'passwd' )       { cmd_passwd(@args) }
-elsif ( $cmd eq 'remove' )       { cmd_remove(@args) }
-elsif ( $cmd eq 'rename' )       { cmd_rename(@args) }
-elsif ( $cmd eq 'list' )         { cmd_list(@args) }
-elsif ( $cmd eq 'group-add' )    { cmd_group_add(@args) }
-elsif ( $cmd eq 'group-nest' )   { cmd_group_nest(@args) }
-elsif ( $cmd eq 'group-remove' ) { cmd_group_remove(@args) }
-elsif ( $cmd eq 'group-set' )    { cmd_group_set_cli(@args) }
+if    ( $cmd eq 'add' )                    { cmd_add(@args) }
+elsif ( $cmd eq 'passwd' )                 { cmd_passwd(@args) }
+elsif ( $cmd eq 'remove' )                 { cmd_remove(@args) }
+elsif ( $cmd eq 'rename' )                 { cmd_rename(@args) }
+elsif ( $cmd eq 'list' )                   { cmd_list(@args) }
+elsif ( $cmd eq 'group-add' )              { cmd_group_add(@args) }
+elsif ( $cmd eq 'group-nest' )             { cmd_group_nest(@args) }
+elsif ( $cmd eq 'group-remove' )           { cmd_group_remove(@args) }
+elsif ( $cmd eq 'group-set' )              { cmd_group_set_cli(@args) }
 elsif ( $cmd eq 'address-profiles' )       { cmd_address_profiles_cli(@args) }
 elsif ( $cmd eq 'address-profile-set' )    { cmd_address_profile_set_cli(@args) }
 elsif ( $cmd eq 'address-profile-delete' ) { cmd_address_profile_delete_cli(@args) }
@@ -1338,7 +1338,7 @@ sub _accounts_page {
     my ( $req, @names ) = @_;
     require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'accounts', $req->{limit}, $req->{cursor} );
-    return ( [], {}, $refused ) if $refused;
+    return ( [],      {}, $refused ) if $refused;
     return ( \@names, {}, undef ) unless $pg;
     my ( $page, $extra ) = Lazysite::Paging::slice( $pg, \@names );
     return ( $page, $extra, undef );
@@ -1360,7 +1360,7 @@ sub cmd_list {
     my %want;
     while (@opts) {
         my $o = shift @opts;
-        if ( $o =~ /\A--(limit|cursor)=(.*)\z/s ) { $want{$1} = $2 }
+        if    ( $o =~ /\A--(limit|cursor)=(.*)\z/s )    { $want{$1} = $2 }
         elsif ( $o =~ /\A--(limit|cursor)\z/ && @opts ) { $want{$1} = shift @opts }
         else { die "list takes --limit N and --cursor TOKEN, not '$o'\n" }
     }

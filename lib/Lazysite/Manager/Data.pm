@@ -1036,7 +1036,7 @@ sub action_data_rows {
     return $refused if $refused;
     unless ($pg) {
         return read_rows( $DOCROOT, $table, as => 'operator', %opt,
-            ( defined $limit ? ( limit => $limit ) : () ),
+            ( defined $limit  ? ( limit  => $limit )  : () ),
             ( defined $offset ? ( offset => $offset ) : () ) );
     }
     my $has_offset = defined $offset && length $offset;
@@ -1308,7 +1308,7 @@ sub action_data_row_changes {
     if ($pg) {
         my $got = Lazysite::Data::RowHistory::list_changes( $dbh, $table, key => $opt{key},
             limit => $pg->{limit} + 1, max => $pg->{limit} + 1, offset => $pg->{offset},
-            days => _history_days($d) );
+            days  => _history_days($d) );
         my $more = @$got > $pg->{limit} ? 1 : 0;
         pop @$got if $more;
         return { ok => 1, table => $table, row_history_days => _history_days($d),

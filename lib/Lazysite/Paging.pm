@@ -104,8 +104,8 @@ sub extra {
     $more = ( $next < $total ) if defined $total && !defined $more;
     return {
         limit => $pg->{limit},
-        ( defined $total ? ( total => $total ) : () ),
-        ( $more && $got ? ( next_cursor => encode( $pg->{kind}, $next ) ) : () ),
+        ( defined $total ? ( total       => $total )                       : () ),
+        ( $more && $got  ? ( next_cursor => encode( $pg->{kind}, $next ) ) : () ),
     };
 }
 

@@ -340,7 +340,7 @@ sub action_users {
                 action => $sub,
                 ( defined $limit  && length $limit  ? ( limit  => $limit )  : () ),
                 ( defined $cursor && length $cursor ? ( cursor => $cursor ) : () ),
-            } );
+        } );
     }
 
     # SM071/SM072: scope sub-user management to the actor's own sub-tree.

@@ -320,7 +320,7 @@ sub _inject_extension_assets {
     return $html unless $html =~ m{</body>}i;
     my $entries = _extension_entries();
     return $html unless @$entries;
-    my $v = _lazysite_version();    # SM1533: none installed - each asset's own hash, below
+    my $v = _lazysite_version();   # SM1533: none installed - each asset's own hash, below
     for my $pair (@$entries) {
         my ( $id, $e ) = @$pair;
         for my $a ( _entry_list( $e, 'assets' ) ) {

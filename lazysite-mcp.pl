@@ -695,8 +695,8 @@ sub _names_a_scope {
 
 # n919 (SM1361): the one paging contract (Lazysite::Paging), worded once for
 # every list tool that takes it.
-use constant LIMIT_DOC  => 'How many to return in one page: 1 to 500, default 50 when a cursor is sent. Leave `limit` and `cursor` out and the list is answered as it always was. When a page is not the end of the list, the reply carries next_cursor.';
-use constant CURSOR_DOC => 'The next_cursor of the previous reply, exactly as given (opaque - do not build one). Absent next_cursor means the end of the list. A cursor from another list, or one altered, is refused as invalid.';
+sub LIMIT_DOC () { return 'How many to return in one page: 1 to 500, default 50 when a cursor is sent. Leave `limit` and `cursor` out and the list is answered as it always was. When a page is not the end of the list, the reply carries next_cursor.' }
+sub CURSOR_DOC () { return 'The next_cursor of the previous reply, exactly as given (opaque - do not build one). Absent next_cursor means the end of the list. A cursor from another list, or one altered, is refused as invalid.' }
 
 my %TOOLS = (
     whoami => {
@@ -1432,7 +1432,7 @@ my %TOOLS = (
         inputSchema => { type => 'object', properties => {
                 limit  => { type => q(integer), description => LIMIT_DOC },
                 cursor => { type => q(string),  description => CURSOR_DOC },
-            }, additionalProperties => JSON::PP::false },
+        }, additionalProperties => JSON::PP::false },
         run => sub { Lazysite::Manager::Groups::groups_list( _groups_who( $_[1], $_[2] ), limit => $_[0]->{limit}, cursor => $_[0]->{cursor} ) },
     },
     set_group => {
@@ -2176,8 +2176,8 @@ my %TOOLS = (
             type       => 'object',
             properties => {
                 form => { type => 'string', description => 'The form name (submissions file basename, e.g. "contact")' },
-                limit  => { type => 'integer', description => LIMIT_DOC . ' Pages run newest first: the first is the newest rows, next_cursor reaches the older ones. Without limit or cursor: the most recent 500.' },
-                cursor => { type => 'string',  description => CURSOR_DOC },
+                limit => { type => 'integer', description => LIMIT_DOC . ' Pages run newest first: the first is the newest rows, next_cursor reaches the older ones. Without limit or cursor: the most recent 500.' },
+                cursor => { type => 'string', description => CURSOR_DOC },
             },
             required             => ['form'],
             additionalProperties => JSON::PP::false,
@@ -2653,8 +2653,8 @@ my %TOOLS = (
             . 'Content history extension is enabled - if enabled:false, nothing is being recorded.',
         cap         => 'manage_content',
         inputSchema => { type => 'object', properties => {
-                limit  => { type => 'integer', description => LIMIT_DOC . ' The summary always describes every file you may see, not the page.' },
-                cursor => { type => 'string',  description => CURSOR_DOC },
+                limit => { type => 'integer', description => LIMIT_DOC . ' The summary always describes every file you may see, not the page.' },
+                cursor => { type => 'string', description => CURSOR_DOC },
             },
             additionalProperties => JSON::PP::false },
         # SM419: the partner's resolved scope union, as the path_aware tools

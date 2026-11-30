@@ -39,8 +39,8 @@ my @ENGINE_ASSETS = qw(lazysite-chrome.css lazysite-chrome.js lazysite-data.js
 # Not about a request: what a stat said and what the bytes hashed to, so a file
 # that has not changed is not read again. Checked against the file's stat on
 # every use, never trusted past it.
-my %MEMO;       # path => [ size, mtime, inode, hash12 ]
-my %DISK;       # cache file => { path => [ size, mtime, inode, hash12 ] }
+my %MEMO;    # path => [ size, mtime, inode, hash12 ]
+my %DISK;    # cache file => { path => [ size, mtime, inode, hash12 ] }
 my $MAX_KEPT = 2000;
 
 sub _stat_key {
@@ -75,8 +75,8 @@ sub _store_disk {
     open my $fh, '>', $tmp or return;
     my $ok = print {$fh} JSON::PP->new->canonical->encode($h);
     $ok = close($fh) && $ok;
-    if ( $ok ) { rename $tmp, $cache_file or unlink $tmp }
-    else       { unlink $tmp }
+    if ($ok) { rename $tmp, $cache_file or unlink $tmp }
+    else     { unlink $tmp }
     return;
 }
 

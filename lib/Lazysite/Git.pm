@@ -445,7 +445,7 @@ sub file_log {
     $limit = ( defined $limit && $limit =~ /\A\d+\z/ && $limit > 0 ) ? $limit : 50;
     # n919: 200 is the cap of the unpaged view; a paged read (limit + offset + 1)
     # names its own.
-    $cap = 200 unless defined $cap && $cap =~ /\A\d+\z/ && $cap > 200;
+    $cap   = 200 unless defined $cap && $cap =~ /\A\d+\z/ && $cap > 200;
     $limit = $cap if $limit > $cap;
 
     my @entries;
