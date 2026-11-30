@@ -213,6 +213,7 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 | [`auth.md`](auth.md) - Authentication: the full guide | Protect pages with built-in auth or an external proxy. |
 | [`authoring.md`](authoring.md) - Authoring | How to create and edit pages - the short version. |
 | [`behind-an-identity-provider.md`](behind-an-identity-provider.md) - Behind an identity provider | Let a proxy in front of the site sign visitors in, and say who may do what with the groups it sends. |
+| [`card-payments.md`](card-payments.md) - Card payments: the operator's guide | A shop takes a card payment through Stripe's hosted page, and Odoo records what was paid. |
 | [`configuration.md`](configuration.md) - Configuration | Layouts, navigation, site variables, forms, auth, and extensions. |
 | [`connectors.md`](connectors.md) - Connectors | A reusable, credentialed destination that forms, callers and jobs send site data through - and where what comes back is kept. |
 | [`data-tables.md`](data-tables.md) - Data tables | Tables a site declares and holds - a product list, an events calendar, a directory - read on a page like any other variable. |
@@ -235,4 +236,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*119 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*120 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
