@@ -64,6 +64,12 @@ Archive
   outcome code and the 64-byte cap on an unverified call's line (ruling 281) are unchanged. `Record::reconcile_open`, run by the daily prune, names
   an attempt left `open` past an hour in one WARN line; no provider is asked (the session read, S5/S6, is not built). t/unit/payments/90 fails on the
   code before this change.
+- SM1530 (PENDING) **a pool stops in bounded time** (R1-R3). In a real pool with 2 workers, a group TERM left the manager
+  spinning (`wait()` failing with ECHILD for ever) in 44 of 200 stops, because `FCGI::ProcManager::pm_die` waits for a worker
+  that was reaped just before its handler ran; only the module's 60-second alarm ended it, and not at all when SIGALRM was
+  blocked at start. The processor now runs the manager as `Lazysite::PoolManager`, which empties the manager's table of
+  workers when `wait()` fails with ECHILD (the module is not changed); 200 stops, with SIGALRM blocked, took 0.36 s at most.
+  Both `lazysite@.service` units gain `TimeoutStopSec=5` and keep `Restart=always`. t/integration/830 times 25 stops of a real pool.
 - SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
   `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
   renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).

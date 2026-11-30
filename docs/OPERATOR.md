@@ -307,6 +307,16 @@ systemctl restart lazysite@<domain>
 The auth wrapper, manager traffic and all cgi-bin/dav endpoints stay on the
 plain-CGI path; only anonymous visitor pages are pooled.
 
+A pool stops in seconds. `systemctl stop lazysite@<domain>` and `systemctl restart lazysite@<domain>`
+send TERM to the whole pool (the manager and its workers). The manager reaps its workers and
+exits at once, normally in well under a second. The unit also carries `TimeoutStopSec=5`, so a
+pool that has not stopped after 5 seconds is killed; it is not left to systemd's 90-second default
+(SM1530). `Restart=always` is unchanged: a crash is restarted after 2 seconds, and a stop you ask
+for stays stopped. Before 0.17.10 the manager could be left spinning after a stop (about one stop
+in four with 2 workers) until a 60-second alarm ended it, and the site answered nothing meanwhile.
+A deb host gets the new unit on upgrade; a tarball host gets it from the next deploy
+(`lazysite-hestia-deploy.sh` installs it and reloads systemd).
+
 `lazysite check --docroot PATH` says which this site is, in one greppable line:
 `pool: yes, N workers (<domain>.conf)`, `pool: no (plain CGI)`, or a WARN
 `pool: configured, N workers ... but its socket ... is not there` when the conf

@@ -728,7 +728,10 @@ if ( $_fcgi && $_fcgi->IsFastCGI() ) {
     # dropped before it execs this script - and before any request is read.
     _pool_preload();
     if ( $workers > 0 && eval { require FCGI::ProcManager; 1 } ) {
-        $pm = FCGI::ProcManager->new( { n_processes => $workers } );
+        # SM1530: our own manager class, so a stop of the pool ends in bounded time
+        # (Lazysite::PoolManager, below). FCGI::ProcManager itself is not changed.
+        @Lazysite::PoolManager::ISA = ('FCGI::ProcManager');
+        $pm = Lazysite::PoolManager->new( { n_processes => $workers } );
         $pm->pm_manage();
     }
     my $max    = ( $ENV{LAZYSITE_FCGI_MAX_REQUESTS} || 500 ) + 0;
@@ -752,6 +755,34 @@ else {
 # for $LAZYSITE_VERSION. Only ever 'pool' or 'cgi'; a value that has not been
 # through here is a bug, not a third state.
 sub _runtime { return $RUNTIME }
+
+# SM1530: A POOL'S MANAGER STOPS WHEN ITS WORKERS ARE GONE.
+#
+# FCGI::ProcManager::pm_die (the TERM handler) loops `while (%PIDS) { pm_wait }`, and
+# pm_wait returns at once on wait() == -1 without deleting anything. A worker that wait()
+# reaped just BEFORE the TERM handler ran (a group TERM, which is what systemd sends, kills
+# the workers and the manager together, so the manager's own wait() in its main loop returns
+# the first dead worker and the handler then runs before `delete $PIDS{$pid}`) stays in the
+# table for ever. The loop then calls wait() with no child left, spinning at full CPU until
+# the module's die_timeout alarm (60 s) ends it - or for ever when SIGALRM was blocked when
+# the pool was started. In a real pool with 2 workers this was 44 stops in 200 over 5 s.
+#
+# wait() failing with ECHILD means no child is left, so whatever the table lists is already
+# reaped: empty it. Any other failure (EINTR from the HUP handler) leaves the table alone.
+{
+    package Lazysite::PoolManager;
+    sub pm_wait {
+        my ($this) = @_;
+        my $pid = wait();
+        if ( $pid < 0 ) {
+            %{ $this->{PIDS} } = () if $!{ECHILD} && ref $this->{PIDS} eq 'HASH';
+            return $pid;
+        }
+        delete $this->{PIDS}->{$pid}
+            and $this->pm_notify("server (pid $pid) exited with status $?");
+        return $pid;
+    }
+}
 
 # Parse the request's query string into a hash of name => value.
 # Values are URL-decoded and UTF-8 decoded, and returned RAW - exactly what

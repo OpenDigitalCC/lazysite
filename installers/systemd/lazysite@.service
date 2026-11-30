@@ -53,6 +53,11 @@ ExecStart=/usr/bin/perl /usr/local/lib/lazysite/tools/lazysite-pool.pl --instanc
 # FCGI::ProcManager recycles children itself.
 Restart=always
 RestartSec=2
+# SM1530: a stop or restart ends in seconds. The manager ends the pool itself within a
+# second (Lazysite::PoolManager in the processor); this bounds the rest, so a pool that
+# cannot stop is killed after 5 s and not after systemd's 90 s default. A stop that the
+# operator asks for is not restarted by Restart=always.
+TimeoutStopSec=5
 # SM1518: a store file a worker creates is 0660 or narrower, never 0644 (systemd's
 # default umask is 0022). The launcher sets umask 007 itself too, for a pool not
 # started by this unit.
