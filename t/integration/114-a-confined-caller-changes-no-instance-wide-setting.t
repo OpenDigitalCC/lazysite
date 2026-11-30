@@ -159,6 +159,10 @@ my %CALL = (
     # SM1158: the payments extension's key actions are the instance's (declared, mirrored by the helper above).
     'payments-secret-set'   => [ { mode => 'test', kind => 'secret', secret => 'sk_test_probe' } ],
     'payments-secret-clear' => [ { mode => 'test', kind => 'secret' } ],
+    # SM1158 S6: the postings select the instance's payments config file, and the hand-off runs for the
+    # whole instance (every attempt in its store), so a confined caller is refused both.
+    'payments-postings-set' => [ { payment_method_line_id => 1, journal_id => 1 } ],
+    'payments-handoff-run'  => [ {} ],
     # SM1051: handler-save and handler-delete left the list - a handler may carry
     # domain:, and an instance handler (none) is refused to a confined caller in
     # the branch: t/integration/210.
