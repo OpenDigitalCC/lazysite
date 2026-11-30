@@ -113,7 +113,22 @@ is( $lines[0]{v}, $lines[2]{v}, 'same visitor same key across the loop' );
 
 # All four requests were served by ONE process (persistence, not respawn).
 my @pids = map { $_->{wpid} // () } @lines;
+# SM1530: the stop is bounded. TERM, a WNOHANG poll for about 10 s, then KILL and
+# reap; a bare waitpid after TERM hung the suite when a worker ignored it.
 kill 'TERM', $pid;
-waitpid $pid, 0;
+my $gone = 0;
+for ( 1 .. 100 ) {
+    my $k = waitpid( $pid, POSIX::WNOHANG() );
+    if ( $k == $pid || $k < 0 ) { $gone = 1; last }
+    select( undef, undef, undef, 0.1 );
+}
+if ( !$gone ) {
+    kill 'KILL', $pid;
+    for ( 1 .. 50 ) {
+        my $k = waitpid( $pid, POSIX::WNOHANG() );
+        last if $k == $pid || $k < 0;
+        select( undef, undef, undef, 0.1 );
+    }
+}
 
 done_testing;
