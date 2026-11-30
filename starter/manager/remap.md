@@ -20,36 +20,35 @@ destination is an <code>http(s)</code> address or an absolute path on this site.
 <strong>all</strong> of one domain's rules.</div>
 
 <div class="mg-card" id="remap-card">
-  <div class="mg-card-header">
-    <span class="mg-card-title">Redirect rules</span>
-    <span class="mg-card-subtitle">where a domain's old links are sent</span>
-  </div>
-  <div class="mg-card-body">
-    <div id="remap-empty" class="mg-empty" hidden></div>
-    <div id="remap-body" hidden>
-      <div class="mg-field">
-        <label for="remap-host">Domain</label>
-        <select class="mg-inp" id="remap-host" onchange="pickHost()"></select>
-      </div>
-      <div class="mg-note mg-note-warn" id="remap-note" hidden></div>
-      <div class="mg-note mg-note-warn" id="remap-errors" hidden></div>
-      <div class="mg-table-wrap">
-        <table class="mg-table">
-          <thead><tr><th>Prefix</th><th>Destination</th><th>Status</th><th>Followed</th><th></th></tr></thead>
-          <tbody id="remap-rows"></tbody>
-        </table>
-      </div>
-      <div class="mg-toolbar">
-        <button class="mg-btn" data-impact="edit" onclick="addRule()">Add rule</button>
-        <button class="mg-btn mg-btn-primary" data-impact="commit" id="remap-save" onclick="saveRules(this)">Save rules</button>
-        <button class="mg-btn" data-impact="inert" onclick="loadRemap()">Refresh</button>
-        <span class="mg-dirty-note" id="dirty-remap" hidden>Unsaved changes</span>
-      </div>
-      <div class="mg-status" id="remap-outcome" role="status"></div>
-    </div>
-  </div>
+<div class="mg-card-header">
+<span class="mg-card-title">Redirect rules</span>
+<span class="mg-card-subtitle">where a domain's old links are sent</span>
 </div>
-
+<div class="mg-card-body">
+<div id="remap-empty" class="mg-empty" hidden></div>
+<div id="remap-body" hidden>
+<div class="mg-field">
+<label for="remap-host">Domain</label>
+<select class="mg-inp" id="remap-host" onchange="pickHost()"></select>
+</div>
+<div class="mg-note mg-note-warn" id="remap-note" hidden></div>
+<div class="mg-note mg-note-warn" id="remap-errors" hidden></div>
+<div class="mg-table-wrap">
+<table class="mg-table">
+<thead><tr><th>Prefix</th><th>Destination</th><th>Status</th><th>Followed</th><th></th></tr></thead>
+<tbody id="remap-rows"></tbody>
+</table>
+</div>
+<div class="mg-toolbar">
+<button class="mg-btn" data-impact="edit" onclick="addRule()">Add rule</button>
+<button class="mg-btn mg-btn-primary" data-impact="commit" id="remap-save" onclick="saveRules(this)">Save rules</button>
+<button class="mg-btn" data-impact="inert" onclick="loadRemap()">Refresh</button>
+<span class="mg-dirty-note" id="dirty-remap" hidden>Unsaved changes</span>
+</div>
+<div class="mg-status" id="remap-outcome" role="status"></div>
+</div>
+</div>
+</div>
 <script>
 var API = '/cgi-bin/lazysite-manager-api.pl';
 var RULES = [];        // every rule the caller may see: { host, prefix, dest, code, hits, last_used }
