@@ -90,20 +90,20 @@ Archive
   other request goes to the pool with `Wire::request` and the CGI environment the server builds, with no perl per request. A pool that is down
   is a 503 that says so, never a fall-back to running the processor. The pool's process group stops with the server (INT, TERM or a normal
   end), and its socket and run directory are removed. Without `--pool` nothing changes. The warm-fork parent is still not started for a
-  dev-server site (ruling 273), so Odoo endpoint calls still run their CGI (t/tools/801).
+  dev-server site (ruling 273), so Odoo endpoint calls still run their CGI (t/tools/802).
   Two field-test defects fixed (n922): the pool now stops on HUP as well as INT and TERM (HUP ended the server with no clean-up), and a pool
   that died before the stop no longer makes the stop wait ten seconds for a status the server's own child reaper had already taken (a caller
   that gave up first left the run directory behind); a signal repeated during the stop does not cut it short. And a CGI the pool's front door
   relays (the Odoo endpoint) now has the server's development environment: the server hands `PERL5LIB`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
   `LAZYSITE_EXTENSION_DIRS`, `LAZYSITE_CACHE_DIR`, `LAZYSITE_DEV_SERVER`, `LAZYSITE_LOG_LEVEL` and `LAZYSITE_LOG_FORMAT` over as FastCGI
   parameters, each only when set and never an identity variable. Before, a pool worker's environment was the request's parameters alone,
-  so the Odoo sign-in failed with `kind=transport-failure` for want of the CA (t/tools/801).
+  so the Odoo sign-in failed with `kind=transport-failure` for want of the CA (t/tools/802).
 - n925 (ruling 311) **check: the pooled store layout is not warned**. On a pooled Hestia site the stores are `<site user>:www-data`, 2770 setgid, and the
   site user is not in www-data by design. `report_store_groups` exempted a store in the pool conf's GROUP only from the shared-group case, so
   `lazysite check` still warned "its group (www-data) is one the site user is not in" for `lazysite/auth/` and `lazysite/forms/`, and `--fix` would have
   queued a chgrp to the site's group. A store in the conf's group is now correct for both cases: no warning, no `--fix` action, no "web user not in the
   site's group" line and no unreadable-file line for it. The ownership check (ruling 313) judges owner and group of those paths, so the two checks
-  agree. A site with no pool conf, or a group that is neither the site's nor the pool's, is checked as before (t/tools/801).
+  agree. A site with no pool conf, or a group that is neither the site's nor the pool's, is checked as before (t/tools/803).
 
 - SM1533 (PENDING) **a static file versioned by its own hash is kept a year, wherever it sits** (R1-R3, ruling 339). A static under the docroot asked
   for with `?v=` equal to the first 12 hex characters of its own SHA-256 is `public, max-age=31536000, immutable`, on the processor (which the pool,
@@ -122,7 +122,7 @@ Archive
   words. No new action and no new grant: the gate is `manage_domains` and the extension switch, so the nav and palette entries show only where the
   account may use the page. The package rows on Backups called `backup-download`, the full-system action (`manage_config`); they call
   `site-backup-download` now (`manage_domains`, the package's own scope), and a refusal is shown instead of replacing the page with JSON. R3-R10
-  are not built. t/unit/manager/986, t/unit/manager/987.
+  are not built. t/unit/manager/987, t/unit/manager/988.
 
 ## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
 
