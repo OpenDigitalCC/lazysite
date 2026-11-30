@@ -94,7 +94,10 @@ subtest 'T19: a paid attempt is recorded with every field the spec lists' => sub
     like( $e->{balance_transaction}, qr/\Atxn_fake/, 'the balance transaction' );
     is_deeply( [ @$e{qw(fee fee_currency net)} ], [ '0.88', 'EUR', '19.11' ], 'fee, its currency and net, as decimals' );
     is( $e->{paid_at}, '2023-11-14T22:13:20Z', 'when the charge succeeded, ISO 8601 UTC' );
-    is( $e->{livemode}, 0, 'livemode' );
+    ok( JSON::PP::is_bool( $e->{livemode} ) && !$e->{livemode}, 'livemode, a JSON boolean' );
+    my $wire = JSON::PP->new->canonical->encode($e);
+    like( $wire, qr/"amount":"19\.99"/, 'on the wire the amount is a string' );
+    like( $wire, qr/"fee":"0\.88".*"livemode":false.*"net":"19\.11"/s, 'the fee and net are strings, livemode false' );
     is( ( grep { $_->{path} =~ m{/payment_intents/} } $s->{fake}->requests ) ? 1 : 0, 1, 'the facts were read from the provider, not the webhook body' );
     is( get( $s, $id )->{handoff}{state}, 'done', 'the hand-off is done' );
     is( scalar( () = $oom->tx ), 1, 'one transaction in Odoo' );
@@ -193,10 +196,10 @@ subtest 'no postings: nothing is sent, and there is no default' => sub {
     my ($id2) = paid($none);
     run($none);
     is( get( $none, $id2 )->{handoff}{last}, 'no-handoff-binding', 'no hand-off binding: it waits' );
-    # OOM refuses a call with no postings as usage; the extension reads it as a retry
+    # OOM refuses a call with no postings as usage, and a malformed call is never retried
     my $r = Lazysite::Payments::Oom::record( $s->{d}, 'shop-record', { provider => 'stripe', provider_id => 3, order => 'S1', version => 'v1:' . ( '0' x 64 ),
             amount => '1.00', currency => 'EUR', payment_intent => 'pi_x' }, mode => 'scheduled' );
-    is_deeply( [ @$r{qw(ok kind)} ], [ 0, 'retry' ], 'the stand-in refuses postings missing as usage, and that is a retry' );
+    is_deeply( [ @$r{qw(ok kind)} ], [ 0, 'person' ], 'the stand-in refuses postings missing as usage, and that is not retried' );
     is( ( $oom->calls_of('record') )[-1]{engine}{postings}, undef, 'the stand-in saw no postings' );
 };
 
@@ -224,6 +227,7 @@ subtest 'the answers are read by name: a refusal that is not one of the three is
         [ { ok => 0, kind => 'refused', code => 'changed' },         'person', 'changed' ],
         [ { ok => 0, kind => 'refused', code => 'conflict' },        'person', 'conflict' ],
         [ { ok => 0, kind => 'refused', code => 'amount-mismatch' }, 'person', 'amount-mismatch' ],
+        [ { ok => 0, kind => 'refused', code => 'usage' },           'person', 'usage' ],
         [ { ok => 0, kind => 'refused', code => 'idem-mismatch' },   'retry',  'idem-mismatch' ],
         [ { ok => 0, kind => 'applied' },                            undef,    undef ],
         [ { ok => 0, kind => 'transport-failure' },                  'retry',  'transport-failure' ],
@@ -235,6 +239,32 @@ subtest 'the answers are read by name: a refusal that is not one of the three is
         if ( defined $case->[1] ) { is_deeply( [ @$r{qw(ok kind reason)} ], [ 0, @$case[ 1, 2 ] ], "$case->[0]{kind} " . ( $case->[0]{code} // '' ) ) }
         else { ok( $r->{ok}, 'an answer that says Odoo has it already is recorded' ) }
     }
+};
+
+subtest 'refused/usage is flagged for a person and never retried (pay-48: a retry will not change it)' => sub {
+    my $s = pay_site(%CFG);
+    my ($id) = paid($s);
+    $oom->fail( { ok => 0, kind => 'refused', code => 'usage', error => 'amount' } );
+    my $n = records();
+    run($s);
+    is_deeply( [ @{ get( $s, $id )->{handoff} }{qw(state reason)} ], [ 'flagged', 'usage' ], 'flagged, with the reason' );
+    run( $s, $T0 + 86400 );
+    run( $s, $T0 + 3 * 86400 );
+    is( scalar( () = $oom->calls_of('record') ), $n + 1, 'sent once, and not again at any later time' );
+    $oom->fail(undef);
+};
+
+subtest 'a retry after a success answers recorded, and recorded is done' => sub {
+    my $s = pay_site(%CFG);
+    my ($id) = paid($s);
+    $oom->fail( { ok => 1, recorded => { transaction => 5 } } );    # OOM's answer to a call it already holds (no `repeat`, no `applied`)
+    my $r = run($s);
+    is( $r->{detail}{done}, 1, 'handed over' );
+    is_deeply( [ @{ get( $s, $id )->{handoff} }{qw(state answered)} ], [ 'done', 'recorded' ], 'done, and the answer was recorded' );
+    $oom->fail(undef);
+    my $n = records();
+    run( $s, $T0 + 86400 );
+    is( records(), $n, 'a done hand-off is not sent again' );
 };
 
 done_testing();

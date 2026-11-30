@@ -9,10 +9,14 @@
 #   * payments-choices: what pay.choices says, ids and names, through the choices
 #     binding, with the current selection; no binding set is a named refusal; Odoo
 #     not answering is a refusal that does not repeat what it said
-#   * payments-postings-set: each id must be one Odoo offered (the provider's only
-#     when Odoo says the login can read providers), the three are written to
-#     payments.conf together and the rest of the file is as it was; one that was not
-#     offered writes nothing
+#   * payments-choices answers in OOM's shapes (journals {id,name,type}, method_lines
+#     {id,name,journal_id,payment_provider_id} and no other name for them, providers
+#     {id,name,code,state,journal_id} or null with providers_reason)
+#   * payments-postings-set takes the chosen METHOD LINE: provider_id is that line's
+#     payment_provider_id (providers are not readable for the service login, so nothing
+#     reads them), a line with no provider is refused by name, and the journal must be
+#     the line's own; the three are written to payments.conf together and the rest of
+#     the file is as it was; a refusal writes nothing
 #
 # (The job is t/unit/payments/96: the hook loader refuses a module already loaded from
 # outside the extension, so it runs in a file that has not loaded the extension's own.)
@@ -76,12 +80,17 @@ subtest 'payments-choices offers what Odoo has and says what is selected' => sub
     is_deeply( [ map { $_->{id} } @{ $r->{journals} } ], [ 6, 7 ], 'the journals' );
     is_deeply( [ map { $_->{name} } @{ $r->{method_lines} } ], [ 'Stripe', 'Manual' ], 'the method lines, by name' );
     is_deeply( [ map { $_->{id} } @{ $r->{providers} } ], [3], 'the providers, when Odoo says they are readable' );
+    is_deeply( $r->{journals}[0], { id => 6, name => 'Stripe', type => 'bank' }, 'a journal is {id, name, type}' );
+    is_deeply( $r->{method_lines}[0], { id => 11, name => 'Stripe', journal_id => 6, payment_provider_id => 3 }, 'a method line is {id, name, journal_id, payment_provider_id}' );
+    is_deeply( $r->{method_lines}[1], { id => 12, name => 'Manual', journal_id => 7, payment_provider_id => undef }, 'a line with no provider has none' );
+    is_deeply( $r->{providers}[0], { id => 3, name => 'Stripe', code => 'stripe', state => 'test', journal_id => 6 }, 'a provider is {id, name, code, state, journal_id}' );
     is( $r->{providers_readable}, 1, 'and that they are' );
     is_deeply( $r->{selected}, { payments_journal_id => 6 }, 'what is selected now' );
     $oom->{providers_readable} = 0;
     $r = Lazysite::Payments::Actions::choices( {}, { docroot => $s->{d} } );
     is( $r->{providers_readable}, 0, 'providers not readable for this login: said so' );
     ok( !defined $r->{providers}, 'and no list of them' );
+    like( $r->{providers_reason}, qr/payment\.provider/, 'with Odoo\'s refusal as the reason' );
     $oom->{providers_readable} = 1;
     my $none = pay_site();
     $r = Lazysite::Payments::Actions::choices( {}, { docroot => $none->{d} } );
@@ -94,20 +103,40 @@ subtest 'payments-choices offers what Odoo has and says what is selected' => sub
     $oom->fail(undef);
 };
 
-subtest 'payments-postings-set takes only what Odoo offered, and writes the three together' => sub {
+subtest 'payments-choices has one name for the method lines' => sub {
+    my $s = pay_site( payments_choices_binding => 'shop-choices' );
+    my $r = do {
+        local $Lazysite::Payments::Oom::CALLER = sub { return { ok => 1, report => { journals => [ { id => 6, name => 'J', type => 'bank' } ], payment_method_lines => [ { id => 11, name => 'L', journal_id => 6, payment_provider_id => 3 } ] } } };
+        Lazysite::Payments::Actions::choices( {}, { docroot => $s->{d} } );
+    };
+    is_deeply( [ @$r{qw(ok kind)} ], [ 0, 'unavailable' ], 'an answer that says payment_method_lines is not read as method_lines' ) or diag explain $r;
+};
+
+subtest 'payments-postings-set takes the method line and derives the provider from it' => sub {
     my $s = pay_site( payments_choices_binding => 'shop-choices' );
     my $file = "$s->{lz}/payments.conf";
     my $before = slurp($file);
-    my %good = ( provider_id => 3, journal_id => 6, payment_method_line_id => 11 );
+    my %good = ( journal_id => 6, payment_method_line_id => 11 );
     for my $f ( sort keys %good ) {
         my $r = Lazysite::Payments::Actions::postings_set( { %good, $f => 99 }, { docroot => $s->{d} } );
         is_deeply( [ @$r{qw(ok kind field)} ], [ 0, 'invalid', $f ], "$f not offered: refused, naming it" );
     }
     my $r = Lazysite::Payments::Actions::postings_set( { %good, journal_id => 'six' }, { docroot => $s->{d} } );
     is( $r->{kind}, 'invalid', 'a value that is not a number: refused' );
+    $r = Lazysite::Payments::Actions::postings_set( { journal_id => 6 }, { docroot => $s->{d} } );
+    is_deeply( [ @$r{qw(ok kind field)} ], [ 0, 'invalid', 'payment_method_line_id' ], 'no method line: refused' );
+    # a method line with no provider is refused, naming it
+    $r = Lazysite::Payments::Actions::postings_set( { journal_id => 7, payment_method_line_id => 12 }, { docroot => $s->{d} } );
+    is_deeply( [ @$r{qw(ok kind field)} ], [ 0, 'invalid', 'payment_method_line_id' ], 'a line with no provider: refused' );
+    like( $r->{error}, qr/payment method line 12 \(Manual\) has no payment provider/, '... naming the line' );
+    # the journal must be the line's own
+    $r = Lazysite::Payments::Actions::postings_set( { %good, journal_id => 7 }, { docroot => $s->{d} } );
+    is_deeply( [ @$r{qw(ok kind field)} ], [ 0, 'invalid', 'journal_id' ], 'a journal that is not the line\'s: refused' );
+    like( $r->{error}, qr/not the journal of payment method line 11/, '... saying whose it is' );
     is( slurp($file), $before, 'nothing was written by any refusal' );
     $r = Lazysite::Payments::Actions::postings_set( {%good}, { docroot => $s->{d} } );
-    ok( $r->{ok}, 'the offered three: selected' ) or diag explain $r;
+    ok( $r->{ok}, 'the line and its journal: selected' ) or diag explain $r;
+    is_deeply( $r->{selected}, { payments_provider_id => 3, payments_journal_id => 6, payments_payment_method_line_id => 11 }, 'the provider is the line\'s' );
     my $after = slurp($file);
     like( $after, qr/^payments_provider_id: 3$/m, 'provider id written' );
     like( $after, qr/^payments_journal_id: 6$/m, 'journal written' );
@@ -115,13 +144,14 @@ subtest 'payments-postings-set takes only what Odoo offered, and writes the thre
     like( $after, qr/^payments_choices_binding: shop-choices$/m, 'the rest of the file is as it was' );
     my ($cfg) = Lazysite::Payments::Config::load( $s->{lz} );
     is_deeply( Lazysite::Payments::Config::missing_postings($cfg), [], 'and the config reads them' );
-    $r = Lazysite::Payments::Actions::postings_set( { %good, journal_id => 7 }, { docroot => $s->{d} } );
-    ok( $r->{ok}, 'a second selection replaces the first' );
-    is( scalar( () = $after =~ /^payments_journal_id:/mg ), 1, 'with one line for it' );
-    is( ( slurp($file) =~ /^payments_journal_id: (\d+)$/m )[0], 7, '... now 7' );
-    $oom->{providers_readable} = 0;
+    # a provider id in the request is not taken: the line's is
     $r = Lazysite::Payments::Actions::postings_set( { %good, provider_id => 99 }, { docroot => $s->{d} } );
-    ok( $r->{ok}, 'with providers not readable the provider id cannot be checked and is taken as given' );
+    ok( $r->{ok} && $r->{selected}{payments_provider_id} == 3, 'a provider_id in the request is not taken' );
+    is( scalar( () = slurp($file) =~ /^payments_journal_id:/mg ), 1, 'one line for the journal after a second selection' );
+    # providers not readable: the same, because nothing reads them
+    $oom->{providers_readable} = 0;
+    $r = Lazysite::Payments::Actions::postings_set( {%good}, { docroot => $s->{d} } );
+    ok( $r->{ok} && $r->{selected}{payments_provider_id} == 3, 'with providers not readable the provider is still the line\'s' ) or diag explain $r;
     $oom->{providers_readable} = 1;
 };
 

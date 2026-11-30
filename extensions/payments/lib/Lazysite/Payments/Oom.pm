@@ -38,7 +38,9 @@ our $CALLER;
 # that was charged (changed), the books hold another payment for it (conflict),
 # the amount is not the order's (amount-mismatch), or the order cannot be paid
 # any more (the S-1 reasons at apply). Money has been taken: a person decides.
-my %FINAL = map { $_ => 1 } qw(changed conflict amount-mismatch not-found cancelled already-paid expired nothing-to-pay not-a-quotation);
+# `usage` is a malformed call (a money field in the wrong form, a missing key): OOM names the
+# field, and the same call a second time is refused the same way, so it is never retried.
+my %FINAL = map { $_ => 1 } qw(changed conflict amount-mismatch not-found cancelled already-paid expired nothing-to-pay not-a-quotation usage);
 
 # The refusals of A1 that name why an order is not payable, as the report says them.
 my %REASON = map { $_ => 1 } qw(not-found cancelled already-paid expired nothing-to-pay not-a-quotation);
@@ -93,26 +95,42 @@ sub payable {
     return \%out;
 }
 
-# choices( $docroot, $binding, %ctx ) -> { ok, journals => [ {id,name} ], method_lines => [...],
-# providers => [...] | undef (not readable for the service login) } or a refusal.
+# choices( $docroot, $binding, %ctx ) -> { ok, journals, method_lines, providers, providers_reason }
+# or a refusal. The shapes are OOM's (pay-48, confirmed by OOM in commit 8bf607d):
+#   journals      [ { id, name, type } ]
+#   method_lines  [ { id, name, journal_id, payment_provider_id } ]   the only name: there is no
+#                 `payment_method_lines`
+#   providers     [ { id, name, code, state, journal_id } ], or null when the service login cannot
+#                 read payment.provider (Odoo 18.0: administrators only), with `providers_reason`
+#                 carrying Odoo's refusal. Nothing depends on reading them: a method line carries
+#                 its provider's id.
+# A method line's `payment_provider_id` is undef when Odoo gives none (false or null): the line has
+# no provider and the postings refuse it by name.
 sub choices {
     my ( $docroot, $binding, %ctx ) = @_;
     my $r = _send( $docroot, $binding, 'choices', {}, {}, %ctx );
     return _fault($r) unless ref $r eq 'HASH' && $r->{ok};
     my $rep = $r->{report};
     return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => 'no report' } unless ref $rep eq 'HASH';
+    my $id   = sub { defined $_[0] && !ref $_[0] && $_[0] =~ /\A[0-9]{1,9}\z/ ? $_[0] + 0 : undef };
+    my $text = sub { defined $_[0] && !ref $_[0] ? "$_[0]" : '' };
     my $list = sub {
-        my ($v) = @_;
+        my ( $v, $row ) = @_;
         return undef unless ref $v eq 'ARRAY';
-        return [ map { { id => $_->{id} + 0, name => ( defined $_->{name} && !ref $_->{name} ? "$_->{name}" : '' ),
-                    ( defined $_->{journal} && !ref $_->{journal} ? ( journal => $_->{journal} ) : () ),
-                    ( defined $_->{provider} && !ref $_->{provider} ? ( provider => $_->{provider} ) : () ) } }
-            grep { ref $_ eq 'HASH' && defined $_->{id} && !ref $_->{id} && $_->{id} =~ /\A[0-9]{1,9}\z/ } @$v ];
+        return [ map { $row->($_) } grep { ref $_ eq 'HASH' && defined $id->( $_->{id} ) } @$v ];
     };
-    my $j = $list->( $rep->{journals} );
-    my $m = $list->( $rep->{method_lines} // $rep->{payment_method_lines} );
+    my $j = $list->( $rep->{journals}, sub { my ($h) = @_; { id => $id->( $h->{id} ), name => $text->( $h->{name} ), type => $text->( $h->{type} ) } } );
+    my $m = $list->( $rep->{method_lines}, sub {
+            my ($h) = @_;
+            { id => $id->( $h->{id} ), name => $text->( $h->{name} ), journal_id => $id->( $h->{journal_id} ),
+                payment_provider_id => $id->( $h->{payment_provider_id} ) } } );
     return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "the answer lacks 'journals' or 'method_lines'" } unless $j && $m;
-    return { ok => 1, journals => $j, method_lines => $m, providers => $list->( $rep->{providers} ) };
+    my $p = $list->( $rep->{providers}, sub {
+            my ($h) = @_;
+            { id => $id->( $h->{id} ), name => $text->( $h->{name} ), code => $text->( $h->{code} ), state => $text->( $h->{state} ),
+                journal_id => $id->( $h->{journal_id} ) } } );
+    return { ok => 1, journals => $j, method_lines => $m, providers => $p,
+        ( $p ? () : ( providers_reason => $text->( $rep->{providers_reason} ) ) ) };
 }
 
 # record( $docroot, $binding, \%fields, %ctx ) - %fields is every parameter pay.record

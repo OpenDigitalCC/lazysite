@@ -179,9 +179,8 @@ sub hooks {
             { name => 'payments-postings-set', handler => 'Lazysite::Payments::Actions::postings_set',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
                 params => [
-                    { name => 'provider_id', in => 'body', required => 1, note => 'an id payments-choices offered' },
-                    { name => 'journal_id', in => 'body', required => 1, note => 'an id payments-choices offered' },
-                    { name => 'payment_method_line_id', in => 'body', required => 1, note => 'an id payments-choices offered' },
+                    { name => 'payment_method_line_id', in => 'body', required => 1, note => 'a method line payments-choices offered; its payment provider is the one set' },
+                    { name => 'journal_id', in => 'body', required => 1, note => 'the journal of that method line' },
                 ] },
             { name => 'payments-secret-clear', handler => 'Lazysite::Payments::Actions::secret_clear',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,

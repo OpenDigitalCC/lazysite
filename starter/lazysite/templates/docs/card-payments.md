@@ -101,10 +101,14 @@ The three numbers can be typed in, or offered by Odoo:
 
 - The control API action `payments-choices` asks Odoo, through the choices binding, for
   its payment journals, their payment method lines and, when Odoo's service login may
-  read them, its payment providers. It answers ids and names, and the selection now
-  in force.
-- The action `payments-postings-set` takes one id of each. It accepts only ids that
-  `payments-choices` offered, and writes the three to `payments.conf` together.
+  read them, its payment providers (otherwise `providers` is empty and the reason is given;
+  the method lines still name their providers by id). It answers ids and names, and the
+  selection now in force.
+- The action `payments-postings-set` takes a payment method line and its journal. It accepts
+  only ids that `payments-choices` offered, sets the provider from the method line (each
+  line carries its provider's id, so the provider need not be readable), refuses a line with
+  no provider and a journal that is not the line's own, and writes the three to
+  `payments.conf` together.
 
 The Odoo service login reads these lists and cannot change them.
 

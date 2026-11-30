@@ -16,6 +16,7 @@
 use strict;
 use warnings;
 use Test::More;
+use JSON::PP ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
@@ -105,8 +106,19 @@ subtest 'handoff_fields: pay.record\'s words, from the seam\'s' => sub {
         facts => { payment => 'pi_a', charge => 'ch_a', balance_transaction => 'txn_a', livemode => 0 } );
     is_deeply( $f, { provider => 'stripe', order => 'S00042', version => 'v1:' . ( '0' x 64 ), amount => '19.99', currency => 'EUR',
             provider_id => 3, postings => { journal_id => 6, payment_method_line_id => 11 }, fee => '0.88', fee_currency => 'EUR', net => '19.11',
-            paid_at => '2023-11-14T22:13:20Z', payment_intent => 'pi_a', charge => 'ch_a', balance_transaction => 'txn_a', livemode => 0,
+            paid_at => '2023-11-14T22:13:20Z', payment_intent => 'pi_a', charge => 'ch_a', balance_transaction => 'txn_a', livemode => JSON::PP::false(),
             checkout_session => 'cs_test_a' }, 'every field, named as OOM names it' );
+    # On the wire (pay-48, confirmed by OOM): amount, fee and net are decimal STRINGS, paid_at ISO 8601 UTC,
+    # livemode a JSON BOOLEAN. Encoded, so a number or a 0 where a boolean belongs is seen.
+    my $wire = JSON::PP->new->canonical->encode($f);
+    like( $wire, qr/"amount":"19\.99"/, 'amount is a JSON string' );
+    like( $wire, qr/"fee":"0\.88"/,     'fee is a JSON string' );
+    like( $wire, qr/"net":"19\.11"/,     'net is a JSON string' );
+    like( $wire, qr/"paid_at":"2023-11-14T22:13:20Z"/, 'paid_at is ISO 8601 UTC' );
+    like( $wire, qr/"livemode":false/,  'livemode is a JSON boolean' );
+    my $t = $P->handoff_fields( order => 'S1', amount => 19.99 + 0, facts => { livemode => 1 } );
+    like( JSON::PP->new->encode($t), qr/"amount":"19\.99"/, 'an amount that was ever a number is still sent as a string' );
+    like( JSON::PP->new->encode($t), qr/"livemode":true/, 'a live charge is true' );
     my $g = $P->handoff_fields( order => 'S1', facts => { payment => 'pi_z' } );
     ok( !exists $g->{charge} && !exists $g->{fee} && !exists $g->{livemode}, 'a fact the provider did not give is left out' );
 };

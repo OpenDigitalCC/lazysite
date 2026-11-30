@@ -12,10 +12,18 @@ package FakeOomPay;
 #                  report { payable, refusal (not-found cancelled already-paid
 #                  expired nothing-to-pay not-a-quotation), amount (decimal string),
 #                  currency, partner_name, version (v1: and a SHA-256) }
-#   pay.choices  journals, method_lines and, only when `providers_readable`, providers
-#   pay.record   provider provider_id order version amount currency payment_intent
+#   pay.choices  as OOM answers it (commit 8bf607d):
+#                  journals      { id, name, type }
+#                  method_lines  { id, name, journal_id, payment_provider_id }  (that name only; the
+#                                provider id is null for a line with none)
+#                  providers     { id, name, code, state, journal_id } when `providers_readable`,
+#                                else null with `providers_reason` (the service login, Sales User
+#                                plus Billing, cannot read payment.provider on 18.0)
+#   pay.record   amount, fee and net decimal strings; paid_at ISO 8601 UTC; livemode a JSON boolean;
+#                  any other form is refused `usage`, naming the field.
+#                provider provider_id order version amount currency payment_intent
 #                  postings (journal_id, payment_method_line_id) ... every one
-#                  required, none defaulted (a missing one is `usage`: kind invalid);
+#                  required, none defaulted (a missing one is refused `usage`);
 #                  idempotent on (provider, payment_intent): the same -> answered
 #                  `recorded` again, changing nothing; a different amount, currency
 #                  or order for it -> refused / conflict; the version recomputed ->
@@ -68,6 +76,12 @@ sub caller_sub {
     };
 }
 
+# A refusal's own code, with the field it names, as OOM answers a malformed call.
+sub _usage { my ($field) = @_; return { ok => 0, kind => 'refused', code => 'usage', error => "usage: $field" , field => $field } }
+
+# What JSON would write as a string: a value that was ever a number is not one.
+sub _is_string { my ($v) = @_; return JSON::PP->new->encode( [$v] ) =~ /\A\["/ ? 1 : 0 }
+
 sub _refused { my ($code) = @_; return { ok => 0, kind => 'refused', code => $code, error => 'the call was refused before it was answered' } }
 
 sub _find {
@@ -104,9 +118,18 @@ sub payable {
 
 sub choices {
     my ($self) = @_;
-    my %rep = ( journals => [ { id => 6, name => 'Stripe' }, { id => 7, name => 'Bank' } ],
-        method_lines => [ { id => 11, name => 'Stripe', journal => 'Stripe' }, { id => 12, name => 'Manual', journal => 'Bank' } ] );
-    $rep{providers} = [ { id => 3, name => 'Stripe', code => 'stripe', state => 'test' } ] if $self->{providers_readable};
+    my %rep = (
+        journals => [ { id => 6, name => 'Stripe', type => 'bank' }, { id => 7, name => 'Bank', type => 'bank' } ],
+        method_lines => [
+            { id => 11, name => 'Stripe', journal_id => 6, payment_provider_id => 3 },
+            { id => 12, name => 'Manual', journal_id => 7, payment_provider_id => undef },
+        ] );
+    if ( $self->{providers_readable} ) {
+        $rep{providers} = [ { id => 3, name => 'Stripe', code => 'stripe', state => 'test', journal_id => 6 } ];
+    }
+    else {
+        @rep{qw(providers providers_reason)} = ( undef, 'You are not allowed to access \'Payment Provider\' (payment.provider) records.' );
+    }
     return { ok => 1, report => \%rep };
 }
 
@@ -115,11 +138,16 @@ my @REQUIRED = qw(provider provider_id order version amount currency payment_int
 sub record {
     my ( $self, $input, $e ) = @_;
     for my $f (@REQUIRED) {
-        return { ok => 0, kind => 'invalid', error => "$f is required" } unless defined $e->{$f};
+        return _usage($f) unless defined $e->{$f};
     }
     for my $k (qw(journal_id payment_method_line_id)) {
-        return { ok => 0, kind => 'invalid', error => "postings.$k is required" } unless ref $e->{postings} eq 'HASH' && defined $e->{postings}{$k};
+        return _usage("postings.$k") unless ref $e->{postings} eq 'HASH' && defined $e->{postings}{$k};
     }
+    for my $f (qw(amount fee net)) {    # decimal STRINGS, never JSON numbers
+        return _usage($f) if defined $e->{$f} && ( ref $e->{$f} || !_is_string($e->{$f}) || $e->{$f} !~ /\A-?[0-9]+(?:\.[0-9]+)?\z/ );
+    }
+    return _usage('paid_at') if defined $e->{paid_at} && ( ref $e->{paid_at} || $e->{paid_at} !~ /\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/ );
+    return _usage('livemode') if defined $e->{livemode} && !( ref $e->{livemode} && JSON::PP::is_bool($e->{livemode}) );
     my ($have) = grep { $_->{provider} eq $e->{provider} && $_->{payment_intent} eq $e->{payment_intent} } @{ $self->{tx} };
     if ($have) {
         return _refused('conflict') if $have->{amount} ne $e->{amount} || $have->{currency} ne $e->{currency} || $have->{order} ne $e->{order};

@@ -85,23 +85,31 @@ sub choices {
     return { ok => 0, kind => 'unavailable', error => 'Odoo did not answer the choices: ' . ( $r->{reason} // $r->{kind} ) } unless $r->{ok};
     return { ok => 1, journals => $r->{journals}, method_lines => $r->{method_lines}, providers => $r->{providers},
         providers_readable => ( $r->{providers} ? 1 : 0 ),
+        ( defined $r->{providers_reason} ? ( providers_reason => $r->{providers_reason} ) : () ),
         selected => { map { $_ => $cfg->{$_} } grep { defined $cfg->{$_} } Lazysite::Payments::Config::posting_keys() } };
 }
 
-# Select the three postings from what Odoo offers: each id must be one the choices
-# list holds (the provider's only when Odoo says the login can read providers),
-# and the three are written to payments.conf together, the rest of the file as it was.
+# Select the postings from what Odoo offers. The CHOSEN THING IS THE METHOD LINE: its
+# `payment_provider_id` is the provider the payment is recorded under, so `provider_id`
+# does not depend on reading providers (Odoo 18.0 lets only administrators read
+# payment.provider, and the service login is not one). The journal must be the one the method
+# line belongs to, and a line with no provider is refused by name. The three are written to
+# payments.conf together, the rest of the file as it was.
 sub postings_set {
     my ( $p, $ctx ) = @_;
-    for my $f (qw(provider_id journal_id payment_method_line_id)) {
+    for my $f (qw(journal_id payment_method_line_id)) {
         return { ok => 0, kind => 'invalid', field => $f, error => "$f is a whole number" } unless defined $p->{$f} && !ref $p->{$f} && $p->{$f} =~ /\A[1-9][0-9]{0,8}\z/;
     }
     my $c = choices( {}, $ctx );
     return $c unless $c->{ok};
-    my %offered = ( journal_id => $c->{journals}, payment_method_line_id => $c->{method_lines}, ( $c->{providers} ? ( provider_id => $c->{providers} ) : () ) );
-    for my $f ( sort keys %offered ) {
-        return { ok => 0, kind => 'invalid', field => $f, error => "$f is not one Odoo offers" } unless grep { $_->{id} == $p->{$f} } @{ $offered{$f} };
-    }
+    my ($line) = grep { $_->{id} == $p->{payment_method_line_id} } @{ $c->{method_lines} };
+    return { ok => 0, kind => 'invalid', field => 'payment_method_line_id', error => 'payment_method_line_id is not one Odoo offers' } unless $line;
+    my $named = "payment method line $line->{id}" . ( length $line->{name} ? " ($line->{name})" : '' );
+    return { ok => 0, kind => 'invalid', field => 'payment_method_line_id', error => "$named has no payment provider" } unless defined $line->{payment_provider_id};
+    return { ok => 0, kind => 'invalid', field => 'journal_id', error => "journal_id is not one Odoo offers" } unless grep { $_->{id} == $p->{journal_id} } @{ $c->{journals} };
+    return { ok => 0, kind => 'invalid', field => 'journal_id', error => "journal_id is not the journal of $named" }
+        unless defined $line->{journal_id} && $line->{journal_id} == $p->{journal_id};
+    $p = { %$p, provider_id => $line->{payment_provider_id} };
     my $lz   = _lz($ctx);
     my $file = Lazysite::Payments::Config::conf_file($lz);
     my %set = ( payments_provider_id => $p->{provider_id}, payments_journal_id => $p->{journal_id}, payments_payment_method_line_id => $p->{payment_method_line_id} );
