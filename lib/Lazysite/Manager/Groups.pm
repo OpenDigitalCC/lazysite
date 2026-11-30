@@ -39,7 +39,6 @@ use Lazysite::Util            qw(log_event);
 use Lazysite::Auth::Settings  ();
 use Lazysite::Auth::Acl       ();
 use Lazysite::Manager::Common ();
-use Lazysite::Paging          ();
 
 our @EXPORT_OK = qw(groups_list group_set group_delete relevant_groups existing_groups);
 
@@ -138,6 +137,7 @@ sub groups_list {
     return { ok => 0, kind => 'forbidden',
         error => 'Groups are listed for a signed-in account, and no account is asking.' }
         unless length( $who{actor} // '' );
+    require Lazysite::Paging;
     my ( $pg, $refused ) = Lazysite::Paging::request( 'groups', $limit, $cursor );
     return $refused if $refused;
     my ( $gs, $m, $accounts ) = _store();
