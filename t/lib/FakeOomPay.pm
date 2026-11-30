@@ -1,7 +1,7 @@
 package FakeOomPay;
 
 # SM1158 S5/S6: THE STAND-IN FOR OOM'S pay.* OPERATIONS, answering as OOM's spec
-# pay-48 says (/srv/projects/odoo/oom/docs/specs/pay-48.md, read-only), and in the
+# pay-48 says (OOM docs/specs/pay-48.md, read-only), and in the
 # shape Lazysite::Odoo::call answers - so the extension's own reading of an answer
 # (Lazysite::Payments::Oom) is what a test exercises. Nothing here reaches an Odoo
 # or a network; it is installed as $Lazysite::Payments::Oom::CALLER.
