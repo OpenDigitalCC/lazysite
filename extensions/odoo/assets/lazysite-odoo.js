@@ -60,6 +60,11 @@
  *
  * `data-ls-odoo-<name>="v"` on a region is the request field `<name>`.
  *
+ * `<p data-ls-odoo-site-session>` is where the message goes when the token answer says
+ * `site_session: "unchecked"` (ruling 340, SM1532): the site session could not be
+ * checked and the Odoo session was ended. A page without one gets a role=alert paragraph
+ * at the top of the body.
+ *
  * `<div data-ls-odoo-unknown>` is where a write() or confirm() whose answer left a
  * change unknown is drawn (SM1277): the changes, as text, and the buttons to settle
  * them. A page without one gets the answer from write() as before.
@@ -152,6 +157,7 @@
     var p = send('GET', 'csrf=1').then(function (r) {
       tokens = (r.data && r.data.ok) ? r.data : {};
       pending = null;
+      if (tokens.site_session === 'unchecked') siteSessionNotice();
       return tokens;
     }, function (e) {
       pending = null;
@@ -159,6 +165,33 @@
     });
     pending = p;
     return p;
+  }
+
+  /* RULING 340 (SM1532): the server could not CHECK the site session, so it ended the person's
+   * Odoo session, and says so (`site_session: "unchecked"` in the token answer). Said on the
+   * page, once: into every [data-ls-odoo-site-session], or a role=alert paragraph at the top of
+   * the body. Text only. */
+  var noticed = false;
+  function siteSessionNotice() {
+    var d = doc();
+    if (noticed || !d) return;
+    noticed = true;
+    var text = said(
+      'Your site session could not be checked, so you have been signed out of {name}. Sign in again, or contact the site operator if this keeps happening.',
+      'Your site session could not be checked, so you have been signed out. Sign in again, or contact the site operator if this keeps happening.');
+    var nodes = d.querySelectorAll ? d.querySelectorAll('[data-ls-odoo-site-session]') : [];
+    if (nodes.length) {
+      for (var i = 0; i < nodes.length; i++) { nodes[i].textContent = text; nodes[i].hidden = false; }
+      return;
+    }
+    if (d.body && d.createElement) {
+      var p = d.createElement('p');
+      p.setAttribute('role', 'alert');
+      p.setAttribute('data-ls-odoo-site-session', '');
+      p.textContent = text;
+      if (d.body.insertBefore && d.body.firstChild) d.body.insertBefore(p, d.body.firstChild);
+      else d.body.appendChild(p);
+    }
   }
 
   function withTokens(body, t) {

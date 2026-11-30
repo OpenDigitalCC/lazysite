@@ -127,7 +127,8 @@ sub warm_up {
     socket( my $s, AF_UNIX, SOCK_STREAM, 0 ) or return 0;
     return connect( $s, sockaddr_un($warm_sock) ) ? 1 : 0;
 }
-my $warm = oomd_start( sub { Lazysite::Daemon::Service::OdooEndpoint::run( docroot => $d ) } );
+my $WARM_LOG = "$base/warm.log";    # the parent's and its children's event log, read below
+my $warm = oomd_start( sub { open STDERR, '>>', $WARM_LOG or die $!; Lazysite::Daemon::Service::OdooEndpoint::run( docroot => $d ) } );
 ok( wait_until( \&warm_up, 30 ), 'the warm-fork parent is up, started by its service' )
     or BAIL_OUT('the warm-fork parent did not start');
 
@@ -215,7 +216,7 @@ sub cookie_header { return join '; ', map { "$_=$JAR{$_}" } sort keys %JAR }
 # (LAZYSITE_DEV_SERVER and LAZYSITE_EXTENSION_DIRS), or only the directories, as the reporter's
 # nginx passed them (Paths::dev_extension_dirs honours the directories only with the first).
 sub sequence {
-    my ($keys) = @_;
+    my ( $keys, $unchecked ) = @_;
     %JAR = ();
     %OOM = ( %OOM, map { $_ => ( $keys->{$_} // '' ) } qw(LAZYSITE_DEV_SERVER LAZYSITE_EXTENSION_DIRS) );
     delete @OOM{ grep { !length $OOM{$_} } keys %OOM };
@@ -233,7 +234,25 @@ sub sequence {
     ( $st, $r, $raw ) = odoo( query => 'csrf=1', HTTP_COOKIE => cookie_header() );
     is( $st, 200, '?csrf=1 is answered' ) or diag $raw;
     jar_take($raw);
+    if ($unchecked) {
+        # RULING 340: fail closed, and say so. The check could not be made, so the Odoo session
+        # ends (as for any verdict), the reply says why, and the write is refused for want of it.
+        is( $r->{odoo_signed_in}, 0, '...and says the person is not signed in to Odoo (the session ended)' ) or diag $raw;
+        is( $r->{site_session}, 'unchecked', '...and says the site session could not be checked' );
+        is( $r->{site_session_reason}, 'odoo-failed', '...with the verdict, and no text of the fault' );
+        ok( !$JAR{lzs_odoo_session}, '...and clears the Odoo session cookie' );
+        my $ADD = encode_json( { binding => 'my-add', params => { id => 1, title => 'Clocked in' }, visitor_token => $r->{visitor_token} } );
+        ( $st, $r, $raw ) = odoo( query => '', body => $ADD, HTTP_COOKIE => cookie_header() );
+        is( $st, 401, 'the write is refused' );
+        is( $r->{kind}, 'signin-required', '...as signin-required: the person signs in again' );
+        my ($line) = grep { /the site session could not be checked/ } split /\n/, slurp($WARM_LOG);
+        like( $line // '', qr/\[ERROR\]/, 'and an ERROR is logged' );
+        like( $line // '', qr/why=odoo-failed/, '...naming the verdict' );
+        like( $line // '', qr/hook index is stale for 'odoo'/, '...and the cause' );
+        return;
+    }
     is( $r->{odoo_signed_in}, 1, '...and says the person is still signed in to Odoo' ) or diag $raw;
+    ok( !exists $r->{site_session}, '...and says nothing of the site session' );
     ok( $JAR{lzs_odoo_session}, '...and has not cleared the Odoo session cookie' );
     my $ADD = encode_json( { binding => 'my-add', params => { id => 1, title => 'Clocked in' }, visitor_token => $r->{visitor_token} } );
     ( $st, $r, $raw ) = odoo( query => '', body => $ADD, HTTP_COOKIE => cookie_header() );
@@ -244,9 +263,8 @@ sub sequence {
 
 my %DEV = map { $_ => $ENV{$_} } qw(LAZYSITE_DEV_SERVER LAZYSITE_EXTENSION_DIRS);
 subtest 'the worker is told the extension directories as the dev server tells them' => sub { sequence( \%DEV ) };
-subtest 'the worker cannot run the sign-in provider (only the directories, not the dev-server flag)' => sub {
-    my $logs0 = length slurp("$LZ/logs/lazysite.log");
-    sequence( { LAZYSITE_EXTENSION_DIRS => $DEV{LAZYSITE_EXTENSION_DIRS} } );
+subtest 'the worker cannot run the sign-in provider (only the directories, not the dev-server flag): fail closed and said' => sub {
+    sequence( { LAZYSITE_EXTENSION_DIRS => $DEV{LAZYSITE_EXTENSION_DIRS} }, 1 );
 };
 
 oomd_stop($warm);

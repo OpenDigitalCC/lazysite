@@ -8126,24 +8126,24 @@ ADR 0007 trigger
 verdict
 : accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.
 
-### 2026-11-30 - SM1532 (0.17.10, PENDING): the Odoo endpoint keeps a person's Odoo session when the site session cannot be checked
+### 2026-11-30 - SM1532 (0.17.10, PENDING): the Odoo endpoint says when it could not check the site session, and still ends the Odoo session
 
-Assessment drafted by the developer agent (n923b); awaiting the release manager's confirmation.
+Assessment drafted by the developer agent (n923b); ruling 340; awaiting the release manager's confirmation.
 
 what changed
-: On a site with the Odoo site sign-in on, `?csrf=1` at `lazysite-odoo.pl` ended the Odoo session of any request that held one and no site session ("the Odoo session is ended too, so one never outlives the other", `_site_state`). It decided "no site session" from the verifier's session alone, and the verifier answers none both for a session that is gone and for a check that could not be made (`odoo-failed`, `cannot-tell`). A pool worker that was not told the extension directories as the dev server tells them (`LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`) cannot run the provider, so the first `?csrf=1` after a sign-in signed the person out and cleared their Odoo cookies, and the write after it was refused `signin-required`. The endpoint now reads the verifier's verdict: on `<provider>-failed` or `cannot-tell` the request holds no site identity (as before), the Odoo session is kept, and a WARN names the cause. Every other verdict (no cookie, revoked, expired, off, no record, stale) ends the Odoo session as before.
+: On a site with the Odoo site sign-in on, `?csrf=1` at `lazysite-odoo.pl` ends the Odoo session of a request that holds one and no site session ("one never outlives the other", `_site_state`). The verifier answers no session both for a session that is gone and for a check that could not be made (`<provider>-failed`, `cannot-tell`). That stays: the Odoo session still ends, for every verdict, as before. What changes is that the second case is no longer silent. The `?csrf=1` reply carries `site_session: "unchecked"` and `site_session_reason` (the verdict name, `odoo-failed` or `cannot-tell`, and no text of the fault), the page script (`lazysite-odoo.js`) shows the person a message that the site session could not be checked and they must sign in again or contact the site operator, and the log line is an ERROR naming the cause (for example the hook index stale for 'odoo'). Every other verdict is unchanged.
 
 threat delta
-: The sign-in path is touched. A person whose site session cannot be checked keeps an Odoo session they already hold; they gain no site identity, no group and no capability from it (the request's `$user` stays empty and a session-credential call still runs as the person in Odoo, where Odoo decides what they may do). The one new state is an Odoo session that outlives a site session whose check is failing: it is bounded by the cookie's own 12 hours and by Odoo.
+: None in access. No session is kept that was ended, no identity, group or capability is granted, and nothing new is minted. The reply gains two fields, a fixed word and a verdict name; the ERROR line carries the fault's own text (it is the event log, which already holds such text), and the reply does not. The cause it uncovered is an operator's: a pool worker given `LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER` cannot run the sign-in provider.
 
 controls
-: t/integration/828 runs the page's sequence through a real pool, oomd and warm-fork parent against a loopback stand-in Odoo, with a worker that can run the provider and one that cannot; it fails on the code before this change (the second case: `odoo_signed_in` 0, cookies cleared, the write 401). The verdicts that end the session are unchanged.
+: t/integration/828 runs the page's sequence through a real pool, oomd and warm-fork parent against a loopback stand-in Odoo: with a worker that can run the provider the write is answered; with one that cannot, the Odoo session ends, the cookie is cleared, the reply says unchecked with the verdict, the write is refused signin-required and an ERROR is logged. t/unit/odoo/261 holds the page script's message.
 
 residual risk
-: A site whose verifier fails for a lasting cause keeps people signed in to Odoo without a site identity until the cause is fixed; the WARN says it on every request.
+: A site whose verifier fails for a lasting cause signs every Odoo user out at each page that asks `?csrf=1`, loudly. That is the fail-closed answer, and the message and the ERROR say what to fix.
 
 ADR 0007 trigger
-: Sign-in-method trigger not fired on the developer agent's reading: no new way to mint a session, no wider grant; the change keeps a session alive that a failed check would have ended.
+: Sign-in-method trigger not fired on the developer agent's reading: no new way to mint a session and no wider grant; the change only makes an existing refusal visible.
 
 verdict
 : awaiting the release manager's confirmation.

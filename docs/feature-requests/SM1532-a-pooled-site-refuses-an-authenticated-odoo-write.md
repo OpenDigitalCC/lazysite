@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-30
 raised-by: "a site project agent (inbox 2026-11-30-pool-odoo-write-refused-signin-required.md and its follow-up); investigated as n923, n923b"
 area: odoo
-status-note: "BUILT in n923b on claude/n923b-pool-odoo-write (the endpoint keeps the Odoo session when the verifier could not answer; t/integration/828). The reporter's worker parameters are the cause of the failed check and are named below; confirming it on their site is theirs."
+status-note: "BUILT in n923b (ruling 340): a failed site-session check still ends the Odoo session but is said - reply field, page message, ERROR log. The cause is a worker given LAZYSITE_EXTENSION_DIRS without LAZYSITE_DEV_SERVER; the site's to set."
 ---
 
 # What was seen
@@ -46,13 +46,24 @@ signed-in cookies make a read and a write answer on all three routes (t/integrat
 # What was built
 
 R1
-: A verdict that says the check failed (`<provider>-failed`, `cannot-tell`) is not a session that is gone: the
-  request holds no site identity, the Odoo session and its cookies are kept, and a WARN names the cause.
-  Every other verdict ends the Odoo session as before.
+: Every verdict ends an Odoo session that has no site session behind it, as it always did. That includes a
+  check that could not be made (`<provider>-failed`, `cannot-tell`); an earlier build of this filing kept the
+  session in that case and ruling 340 refused it (below).
+
+# Ruling 340 (release manager, 2026-11-30)
+
+A check that could not be made fails closed: the Odoo session still ends. It is no longer silent:
+
+- the `?csrf=1` reply carries `site_session: "unchecked"` and `site_session_reason` (the verdict name only);
+- the Odoo page script shows the person that the site session could not be checked and they must sign in again
+  or contact the site operator (`[data-ls-odoo-site-session]`, or a `role="alert"` paragraph it adds);
+- the log line is an ERROR naming the cause, for example the hook index stale for 'odoo'.
+
+Every other verdict is unchanged. t/integration/828 and t/unit/odoo/261 hold it.
 
 # What is asked of the site
 
 R2
 : A pool whose extensions are not beside the docroot is given both `LAZYSITE_DEV_SERVER=1` and
   `LAZYSITE_EXTENSION_DIRS` (as `tools/lazysite-server.pl --extensions` gives them), or the extensions are
-  installed beside the docroot where the lookup finds them without either.
+  installed beside the docroot where the lookup finds them without either. docs/OPERATOR.md says it.

@@ -205,6 +205,28 @@ const facts = {};
       out_hidden_in: b.inN.hidden, out_hidden_out: b.outN.hidden };
   }
 
+  // RULING 340 (SM1532): a token answer that says the site session could not be checked is
+  // shown to the person, as text, once; an ordinary answer shows nothing
+  {
+    const mk = (body) => {
+      const nodeN = { textContent: '', hidden: true };
+      const d = { readyState: 'complete', querySelectorAll: (sel) => (sel === '[data-ls-odoo-site-session]' ? [nodeN] : []) };
+      return { nodeN, w: world(() => ({ status: 200, body }), d) };
+    };
+    const a = mk({ ok: true, visitor_token: 'VT', odoo_signed_in: 0, site_session: 'unchecked', site_session_reason: 'odoo-failed' });
+    await a.w.api.who();
+    const b = mk({ ok: true, visitor_token: 'VT', odoo_signed_in: 0 });
+    await b.w.api.who();
+    const made = [];
+    const body = { appendChild: (n) => made.push(n), firstChild: null };
+    const d3 = { readyState: 'complete', body, querySelectorAll: () => [],
+      createElement: () => ({ attrs: {}, setAttribute: function (k, v) { this.attrs[k] = v; }, textContent: '' }) };
+    const c = world(() => ({ status: 200, body: { ok: true, visitor_token: 'VT', site_session: 'unchecked', site_session_reason: 'cannot-tell' } }), d3);
+    await c.api.who();
+    facts.site_unchecked = { text: a.nodeN.textContent, shown: !a.nodeN.hidden, ordinary_text: b.nodeN.textContent,
+      ordinary_hidden: b.nodeN.hidden, made: made.length, made_role: made[0] && made[0].attrs.role, made_text: made[0] && made[0].textContent };
+  }
+
   // SM1146: a batch is ONE POST of the calls, with the request's token; a call refused for a stale
   // token is sent again once, alone; one refused for want of a sign-in is sent again once after the
   // person is asked once, alone; the answers stay in the order the calls were sent

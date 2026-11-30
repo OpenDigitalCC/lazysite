@@ -207,18 +207,17 @@ sub main {
     local $Lazysite::Auth::Session::LAZYSITE_DIR = Lazysite::Paths::lazysite_dir($docroot);
     my ( $session, $vwhy, %vinfo ) = Lazysite::Auth::Session::verify_session_cookie( stale_ok => 1 );
 
-    # n923b: A VERIFIER THAT COULD NOT ANSWER IS NOT A SESSION THAT IS GONE. The verdicts
+    # n923b, RULING 340: A VERIFIER THAT COULD NOT ANSWER IS SAID, NOT SILENT. The verdicts
     # `<provider>-failed` (the provider's hook could not be run: an index the process cannot
     # match, an extension directory it was not told of) and `cannot-tell` (a store it cannot
-    # read) say the check failed, not that the person has no site session. ?csrf=1 ended the
-    # Odoo session of anyone with "no site session behind it" - so on a pool whose worker
-    # could not run the provider, the first ?csrf=1 after a sign-in signed the person out,
-    # and the write after it was refused signin-required. Such a request holds no site
-    # identity (as before) but its Odoo session is kept, and the cause is logged.
+    # read) say the check failed, not that the person has no site session. The request holds
+    # no site identity and, as for every verdict, an Odoo session with no site session behind
+    # it ends (fail closed, _site_state) - but it ends LOUDLY: an ERROR names the cause, and the
+    # ?csrf=1 reply says `site_session: "unchecked"` for the page to tell the person.
     local $SITE_FAULT = ( ref $session ne 'HASH' && defined $vwhy && $vwhy =~ /(?:-failed|\Acannot-tell)\z/ ) ? $vwhy : '';
     if ( length $SITE_FAULT ) {
         require Lazysite::Util;
-        Lazysite::Util::log_event( 'WARN', 'odoo', 'the site session could not be checked; the Odoo session is kept',
+        Lazysite::Util::log_event( 'ERROR', 'odoo', 'the site session could not be checked; an Odoo session without one is ended',
             why => $SITE_FAULT, ( defined $vinfo{error} && !ref $vinfo{error} ? ( error => $vinfo{error} ) : () ) );
     }
     my $user = ( ref $session eq 'HASH' ) ? ( $session->{user} // '' ) : '';
@@ -272,6 +271,7 @@ sub main {
             push @EXTRA, Lazysite::Odoo::Visitor::set_cookie_header( $cookie, secure => $ENV{HTTPS} ? 1 : 0 );
         }
         my $who = $odoo_session ? _who_is_signed_in() : undef;
+        my $had_odoo = $odoo_session ? 1 : 0;
         my $site_signin = Lazysite::Odoo::SiteSignin::enabled( Lazysite::Paths::lazysite_dir($docroot) );
         if ($site_signin) {
             ( $user, $who, $odoo_session ) = _site_state( $docroot, $user, $who, $odoo_session );
@@ -287,8 +287,12 @@ sub main {
         if ( $site_signin && $odoo_session && length $user && $user =~ /\Aodoo:(.+)\z/s ) {
             $owner = Lazysite::Odoo::Session::login_label($1);
         }
+        # RULING 340: the Odoo session ended because the site session could not be CHECKED (not
+        # because there is none): said, in words with no path or text of the fault in them
+        my $unchecked = $site_signin && $had_odoo && !$odoo_session && length $SITE_FAULT;
         return reply( '200 OK',
             { ok => 1, visitor_token => Lazysite::Odoo::Visitor::csrf_token($visitor),
+                ( $unchecked ? ( site_session => 'unchecked', site_session_reason => $SITE_FAULT ) : () ),
                 odoo_signed_in => ( $odoo_session ? 1 : 0 ),
                 ( $who ? ( identity => $who ) : () ),
                 ( defined $owner && length $owner ? ( owner => $owner )  : () ),
@@ -799,7 +803,6 @@ sub _site_state {
         $who //= Lazysite::Odoo::Identity::shown( { name => $SITE_SESSION->{name} } ) if length( $SITE_SESSION->{name} // '' );
         return ( $user, $who, $odoo_session );
     }
-    if ( $odoo_session && length $SITE_FAULT ) { return ( '', undef, $odoo_session ) } # n923b: not checked, not gone
     if ($odoo_session) {
         _engine($docroot);
         Lazysite::Odoo::sign_out( session_id => $odoo_session, ip => _ip($docroot) );

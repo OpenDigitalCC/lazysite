@@ -73,6 +73,12 @@ Archive
   worker given `LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`: verdict `odoo-failed`), so the write the page made next was refused 401
   `signin-required` while the reads before it answered. A check that could not be made (`<provider>-failed`, `cannot-tell`) is no longer taken for a
   site session that is gone: the Odoo session is kept and a WARN names the cause. t/integration/828 fails on the code before this change.
+- SM1532 (PENDING) **the Odoo endpoint says when it could not check the site session** (n923b, ruling 340). On a site with the Odoo site sign-in on, the first
+  `?csrf=1` after a sign-in ended the person's Odoo session without a word when the verifier could not run the sign-in provider (a pool worker given
+  `LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`: verdict `odoo-failed`), and the write the page made next was refused 401 `signin-required`
+  while the reads before it answered. The session still ends (fail closed), but a check that could not be made (`<provider>-failed`, `cannot-tell`) is now
+  said: the `?csrf=1` reply carries `site_session: "unchecked"` and `site_session_reason`, the page script shows a message to sign in again or contact the
+  site operator, and the log line is an ERROR naming the cause. Every other verdict is unchanged. t/integration/828 and t/unit/odoo/261.
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

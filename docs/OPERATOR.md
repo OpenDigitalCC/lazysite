@@ -328,7 +328,13 @@ signed in, and every call that runs as them (a write binding with `credential: s
 refused `signin-required`, while a call that does not need their Odoo sign-in still answers. The
 check is one line: the sign-in response's `Set-Cookie: lzs_odoo_session=...; Path=` must read
 `/cgi-bin/lazysite-odoo.pl`. The same signed-in person's read and write answer alike through the
-front door, the warm-fork parent and the relayed CGI (t/integration/831).
+front door, the warm-fork parent and the relayed CGI (t/integration/831). A pool whose extensions
+are not beside the docroot and which names them in `LAZYSITE_EXTENSION_DIRS` must also set
+`LAZYSITE_DEV_SERVER=1` (the engine reads the directories only with it), or install the extensions
+beside the docroot so neither is needed. Without it the worker cannot run the Odoo sign-in provider:
+on a site with the Odoo site sign-in the first `?csrf=1` after a sign-in ends the person's Odoo
+session, the page says the site session could not be checked, and the log holds an ERROR naming the
+cause (t/integration/828).
 
 `lazysite check --docroot PATH` says which this site is, in one greppable line:
 `pool: yes, N workers (<domain>.conf)`, `pool: no (plain CGI)`, or a WARN
