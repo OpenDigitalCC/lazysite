@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-30
 raised-by: "the gap review toward 0.18.0 (ruling 329), dimension 5, F5.6; adopted by ruling 332"
 area: payments
-status-note: "CANDIDATE, filed 2026-11-30 (ruling 332, item 5). Nothing built. Fix lands in 0.17.10, with the extension libraries entering the quality gates (ruling 332, item 6; dimension 2, F2.2). No live payment can reach the defect yet: S5-S7 are not built. The code is in edge from 0.17.3."
+status-note: "Built (ruling 332, item 5): a marker is made pending and final only after the change, so a failed or interrupted apply is retried on the provider's resend; the daily prune names an attempt left open past an hour. t/unit/payments/90."
 ---
 
 # What was seen

@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-30
 raised-by: "a site project agent's field report (inbox, 2026-11-30, static caching on a dev-server site)"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-30; R1-R3 accepted by the release manager (ruling 339). Nothing built."
+status-note: "Built (R1-R3, ruling 339): a static file asked for with ?v= equal to its own hash is kept a year; a protected path is no-store; a site with no install state links engine assets by their own hash. t/unit/processor/265."
 ---
 
 # What was seen

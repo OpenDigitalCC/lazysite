@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-29
 raised-by: "the developer agent, from a read-only audit of the manager pages against the control API, MCP and CLI on main 9d565ab3f"
 area: manager
-status-note: "CANDIDATE: audit done, nothing built. Rulings 312 (remaps and site backup download get a UI) recorded; the other requirements await the release manager's priority."
+status-note: "R1 and R2 built (ruling 312): a manager page for the URL remapper, and the Backups package rows call site-backup-download. R3-R10 await the release manager's priority."
 ---
 
 # What was seen

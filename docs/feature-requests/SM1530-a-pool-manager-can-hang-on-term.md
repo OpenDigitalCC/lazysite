@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-29
 raised-by: "the developer agent (n909), from a hung full-suite run of t/tools/790"
 area: runtime
-status-note: "CANDIDATE: seen in a test; the mechanism is not confirmed; production exposure is read from the unit, not observed. Filed by ruling 321."
+status-note: "Built (R1-R3): the processor runs the manager as Lazysite::PoolManager, which clears its worker table when wait() fails with ECHILD; both lazysite@.service units gain TimeoutStopSec=5. t/integration/830."
 ---
 
 # What was seen

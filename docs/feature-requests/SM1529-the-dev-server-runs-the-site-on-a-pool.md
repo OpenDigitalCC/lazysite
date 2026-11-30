@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-29
 raised-by: "the release manager, in chat"
 area: development
-status-note: "CANDIDATE: request recorded with the developer agent's recommendations, accepted by the release manager (ruling 320). For local development only. Not built; not in the 0.17.9 scope (ruling 315)."
+status-note: "Built for local development and labs (ruling 320): lazysite-server.pl --pool runs the site on a pool it starts as the running user, with no perl per request; the field-test defects are fixed (n922). t/tools/802."
 ---
 
 # What was seen
