@@ -2311,15 +2311,43 @@ sub _run_daemon {
     return $res;
 }
 
-# An apply's answer as the page is given it. A plan with nothing in it answers
-# `nothing` and no result.
+# An apply's answer as the page is given it. oomd answers a plan with nothing to APPLY
+# - every change in it held or skipped, as a clock-in with no position is - as
+# `kind => 'nothing'` and NO result, where the in-process runner answers the held
+# changes from its journal. That answer was made into an applied one with an empty
+# result (no change, no count), so a held write reached a pooled site's page as a
+# success that said nothing and the page said "done" (n923b, SM1532). The result is
+# now built from the plan's own changes - each held or skipped one, with its reason,
+# as the in-process answer has it - and a plan that holds nothing at all answers the
+# empty result the endpoint refuses (lazysite-odoo.pl, _settle).
 sub _applied_answer {
     my ( $pid, $ar ) = @_;
-    return { ok => 1, applied => 1, plan => $pid,
-        result => { total => 0, counts => {}, by_bucket => {}, verified => 0, not_verified => 0, changes => [] } }
+    return { ok => 1, applied => 1, plan => $pid, result => _nothing_to_apply_result($pid) }
         unless ref $ar eq 'HASH' && $ar->{result};
     return { ok => ( $ar->{result}->ok ? 1 : 0 ), applied => 1, plan => $pid,
         ( $ar->{repeat} ? ( repeat => 1 ) : () ), result => _result_summary( $ar->{result} ) };
+}
+
+sub _nothing_to_apply_result {
+    my ($pid) = @_;
+    my %out = ( total => 0, counts => {}, by_bucket => {}, verified => 0, not_verified => 0, changes => [] );
+    my $plan = defined $pid ? _read_json_file( plans_dir() . "/$pid/plan.json" ) : undef;
+    return \%out unless ref $plan eq 'HASH' && ref $plan->{changes} eq 'ARRAY';
+    my $seq = 0;
+    for my $ch ( grep { ref $_ eq 'HASH' } @{ $plan->{changes} } ) {
+        $seq++;
+        my $a = $ch->{action} // '';
+        my $o = $a eq 'hold' ? 'held' : $a eq 'skip' ? 'skipped' : 'not_attempted';
+        my %c = ( seq => $ch->{seq} // $seq, outcome => $o,
+            map { ( $_ => $ch->{$_} ) } grep { defined $ch->{$_} && !ref $ch->{$_} } qw(bucket action model id) );
+        $c{reason} = $ch->{reason} if defined $ch->{reason} && !ref $ch->{reason} && $o =~ /\A(?:held|skipped)\z/;
+        push @{ $out{changes} }, \%c;
+        $out{counts}{$o}++;
+        $out{by_bucket}{ $c{bucket} // '' }{$o}++ if defined $c{bucket};
+        $out{total}++;
+    }
+    $out{counts}{$_} //= 0 for qw(done failed held not_attempted skipped);
+    return \%out;
 }
 
 # A confirm through the daemon: approve in the daemon's run (the actor on the

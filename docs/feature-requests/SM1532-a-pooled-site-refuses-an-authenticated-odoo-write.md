@@ -67,3 +67,21 @@ R2
 : A pool whose extensions are not beside the docroot is given both `LAZYSITE_DEV_SERVER=1` and
   `LAZYSITE_EXTENSION_DIRS` (as `tools/lazysite-server.pl --extensions` gives them), or the extensions are
   installed beside the docroot where the lookup finds them without either. docs/OPERATOR.md says it.
+
+# A held write answered as an empty success (n923b, 2026-11-30 evening)
+
+On the same pool, a write Odoo HOLDS (a clock-in sent with no position) came back as
+`{"applied":1,"ok":1,"result":{"by_bucket":{},"changes":[],"counts":{},"total":0,...}}` and the page said
+"Clocked in." The dev server answered the held change with its reason.
+
+Cause: `Lazysite::Odoo::_applied_answer` (daemon path). oomd answers a plan whose every change is held or skipped
+as `kind => 'nothing'` with no result, and the engine turned a missing result into an applied, empty one. The
+in-process runner answers the same plan from its journal.
+
+R3
+: The daemon path answers such a plan from the plan's own changes (held or skipped, with their reasons and
+  counts), as the in-process path does.
+
+R4
+: An applied write whose result holds no change and no count is answered 502 `empty-result` (ERROR logged), never
+  as a success. t/integration/832 holds both, with oomd on and off.

@@ -79,6 +79,11 @@ Archive
   while the reads before it answered. The session still ends (fail closed), but a check that could not be made (`<provider>-failed`, `cannot-tell`) is now
   said: the `?csrf=1` reply carries `site_session: "unchecked"` and `site_session_reason`, the page script shows a message to sign in again or contact the
   site operator, and the log line is an ERROR naming the cause. Every other verdict is unchanged. t/integration/828 and t/unit/odoo/261.
+- SM1532 (PENDING) **a write oomd holds reaches the page as its hold, and an apply that says nothing is an error** (n923b). With `odoo_daemon: on`, oomd answers a plan
+  whose every change is held or skipped (a clock-in with no position) as `nothing` with no result, and the engine made that an applied answer with an empty result
+  (`total 0`, no `changes`, no `counts`): a pooled site's page said "Clocked in." for a write Odoo held, where the in-process answer carries the hold and its reason.
+  The result is now built from the plan's own held and skipped changes, with their reasons, and the endpoint answers an applied write whose result holds no change and no
+  count as 502 `empty-result` (an ERROR is logged) instead of a success. t/integration/832 fails on the code before this change.
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

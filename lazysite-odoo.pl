@@ -745,7 +745,31 @@ sub _settle {
         $who->{odoo_session} = undef if $who;
     }
     return _refusal_pair($r) unless $r->{ok};
+
+    # RULING 340 (SM1532): AN APPLY THAT SAYS NOTHING IS NOT A SUCCESS. A write that was applied
+    # answers its `result` - the changes made or held, the counts. One with no change and no
+    # count at all tells the page nothing was written, held or refused, and the page said
+    # "done" (a pooled site's held write came back as exactly this). It is answered as the
+    # error it is, and the page does not say it worked.
+    if ( $r->{applied} && ref $r->{result} eq 'HASH' && _empty_result( $r->{result} ) ) {
+        require Lazysite::Util;
+        Lazysite::Util::log_event( 'ERROR', 'odoo', 'an applied write answered no change and no count; it is reported as an error',
+            plan => ( $r->{plan} // '' ) );
+        return ( '502 Bad Gateway',
+            { ok => 0, kind => 'empty-result',
+                error => 'the write was applied but its answer holds no change and no count, so nothing is known to have been '
+                    . 'made or held - check before trying again, and tell the site operator' } );
+    }
     return ( '200 OK', $r );
+}
+
+# An apply's `result` with no change and no count: nothing it can be read as having done.
+sub _empty_result {
+    my ($res) = @_;
+    my $changes = ref $res->{changes} eq 'ARRAY' ? scalar @{ $res->{changes} } : 0;
+    my $counts  = 0;    # a count of nothing (every key 0, as the in-process path answers) is no count
+    $counts += ( $_ // 0 ) =~ /\A[0-9]+\z/ ? $_ : 1 for ref $res->{counts} eq 'HASH' ? values %{ $res->{counts} } : ();
+    return ( !$changes && !$counts ) ? 1 : 0;
 }
 
 # The credential cookie and the identity cookie go together: a person whose
