@@ -54,6 +54,7 @@ use Socket       qw(AF_UNIX SOCK_STREAM sockaddr_un);
 use Digest::SHA  qw(hmac_sha256_hex);
 use MIME::Base64 ();
 use Getopt::Long ();
+use POSIX        ();
 use FindBin;
 
 ( my $ROOT = $FindBin::Bin ) =~ s{/tools\z}{};
@@ -249,6 +250,26 @@ sub build_site {
     make_path( "$docroot/manager", "$LZ/manager" );
     File::Copy::copy( "$ROOT/starter/manager/index.md", "$docroot/manager/index.md" );
     File::Copy::copy( "$ROOT/starter/lazysite/manager/layout.tt", "$LZ/manager/layout.tt" );
+
+    # n936: the install state an install writes (install.pl write_state: schema_version, version,
+    # installed_at, files). A real site has one, so the processor's _asset_version reads the version
+    # from it and never takes SM1533's dev-hash branch (a checkout run in place); without it this
+    # bench measured that branch, which no install runs. The version is the tree's own, as the
+    # installer takes it from the manifest (tools/build-manifest.pl: the VERSION file).
+    {
+        open my $vf, '<', "$ROOT/VERSION" or die "$ROOT/VERSION: $!";
+        chomp( my $ver = <$vf> // '' );
+        close $vf;
+        $ver =~ s/^\s+|\s+$//g;
+        die "bench-surfaces: $ROOT/VERSION is empty\n" unless length $ver;
+        put( "$LZ/.install-state.json",
+            JSON::PP->new->utf8(1)->pretty(1)->indent_length(2)->canonical(1)->encode( {
+                schema_version => '1',
+                version        => $ver,
+                installed_at   => POSIX::strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime ),
+                files          => {},
+            } ) );
+    }
 
     # The secret before anything is signed or verified (an absent one signs nothing).
     put( "$LZ/auth/.secret", 'b' x 64 );

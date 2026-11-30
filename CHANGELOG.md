@@ -53,6 +53,10 @@ Archive
 
 ## Unreleased
 
+- n936 (PENDING) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
+  processor's `_asset_version` took SM1533's dev-hash branch (a checkout run in place), loaded `Lazysite::StaticVersion` and hashed five assets, which no install does: after
+  n935 that made manager-page/cgi read 1380 failed stats and 109 modules against a baseline of 1357 and 108. The bench now writes the state with the installer's fields
+  (`schema_version`, `version`, `installed_at`, `files`), the version being the tree's own `VERSION`. The baseline is not re-taken. Bench only; no engine file changes.
 - n929 (PENDING) **a page with a non-ASCII letter is sent as UTF-8 by the pool, not as one Latin-1 byte** (0.17.10; seen on edge 0.17.9 as note F5, a select option "Zürich").
   The option text was right in the form renderer and in the SM1526 sidecar; the page's bytes were wrong. Under the pool STDOUT is FCGI's stream, which has no layers: the
   `binmode(STDOUT, ':utf8')` in `output_page` did nothing, and FCGI sends a string that fits in Latin-1 as Latin-1, so every character below U+0100 (ü, é, ß) went out
