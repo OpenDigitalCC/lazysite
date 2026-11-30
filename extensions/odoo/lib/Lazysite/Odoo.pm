@@ -444,6 +444,12 @@ sub fault {
         elsif ( $k eq 'refused' ) {
             ( $kind, $said ) = _kind_said( $REFUSED_KIND{ $err->code // '' }
                     // [ 'refused', 'the call was refused before {name} answered', 'the call was refused before it was answered' ] );
+
+            # SM1158 S5/S6: OOM's own refusal CODE (pay-48: changed, conflict,
+            # amount-mismatch, not-found ...) is a fixed word the caller decides
+            # on, so it travels as `code` - only when it is one: a lower-case word
+            # with hyphens, never text from Odoo.
+            $extra{code} = $err->code if defined $err->code && $err->code =~ /\A[a-z][a-z0-9-]{0,31}\z/;
         }
         elsif ( $k eq 'config' ) {
             ( $kind, $said ) = ( 'config', said( 'the {name} connection is not configured correctly - see the event log',
@@ -1227,7 +1233,12 @@ sub call {
     # the context (the gate, the record, a log line).
     my $files   = delete $ctx{files};
     my $idem_in = delete $ctx{idem_key};    # SM1223: the caller's own key
-    my %c       = _with_visitor(%ctx);
+
+    # SM1158 S6: the engine's own parameters for an operation it runs for itself
+    # (the payments hand-off): never a request's, and taken out of the context at
+    # once so nothing that copies the context (the gate, the record) holds them.
+    my $engine = delete $ctx{engine_params};
+    my %c      = _with_visitor(%ctx);
     my ( $ok, $conn ) = gate( $b, %c );
     return $conn unless $ok;
 
@@ -1265,6 +1276,7 @@ sub call {
     require Lazysite::Odoo::Binding;
     my ( $params, $pwhy, $pkind ) = Lazysite::Odoo::Binding::assemble( $b, $class, $input,
         visitor => $ctx{visitor_key}, strict => $ctx{strict}, ( $files ? ( files => $files ) : () ),
+        ( ref $engine eq 'HASH' ? ( engine => $engine ) : () ),
         address_inside => _address_inside( $b, $c{ip} ) );
     return ( _refusal( \%rec, $pkind // 'invalid', $pwhy ) )[1] unless $params;
 

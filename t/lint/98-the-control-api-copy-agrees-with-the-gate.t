@@ -126,7 +126,10 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
     #        other two the operator's credential writes, with no MCP twin.
     #   145, SM1527: spam-keywords-read, spam-keywords-site-save and form-spam-save, gated manage_forms
     #        as form-notify-save is - the capability that saves a form's settings today; no new grant.
-    is( scalar keys %caps, 145, '145 actions are reachable with a token' )
+    #   148, SM1158 S6: payments-choices, payments-postings-set and payments-handoff-run, gated
+    #        manage_payments as the three above are - the postings offered and chosen from Odoo's
+    #        own lists, and one run of the hand-off; no MCP twin, no new grant.
+    is( scalar keys %caps, 148, '148 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

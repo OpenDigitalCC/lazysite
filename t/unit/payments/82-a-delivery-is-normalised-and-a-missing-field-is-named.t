@@ -49,14 +49,16 @@ for my $n ( sort keys %OUT ) {
 }
 
 # T8: any other type is ignored, carrying its own name; no attempt is read from it
-for my $type (qw(charge.refunded charge.dispute.created payment_intent.succeeded customer.created checkout.session.something_new)) {
+# (ruling 332, 2026-11-30: charge.refunded is no longer here - it is recorded against
+# the attempt, and t/unit/payments/91 holds it; a dispute is the unhandled refund-like type.)
+for my $type (qw(charge.dispute.created payment_intent.succeeded customer.created checkout.session.something_new)) {
     my $got = ev( event_json( type => $type, attempt => $ATT ) );
     is( $got->{outcome}, 'ignored', "T8: $type is ignored" );
     is( $got->{kind}, $type, '... carrying its own name' );
     is( $got->{id}, 'evt_fake1', '... and its id, for the marker' );
     ok( !defined $got->{attempt}, '... and it names no attempt' );
 }
-is( ev( event_json( type => 'charge.refunded', livemode => 1 ) )->{livemode}, 1, 'livemode is carried on an ignored event' );
+is( ev( event_json( type => 'charge.dispute.created', livemode => 1 ) )->{livemode}, 1, 'livemode is carried on an ignored event' );
 is( ev( event_json( livemode => 1, attempt => $ATT ) )->{livemode}, 1, 'livemode true is 1' );
 is( ev( event_json( livemode => 0, attempt => $ATT ) )->{livemode}, 0, 'livemode false is 0' );
 

@@ -44,7 +44,9 @@ subtest 'the descriptor is sound' => sub {
     is_deeply( $x->{owns}{capabilities}, ['manage_payments'], 'one capability' );
     is_deeply( [ Lazysite::Extensions::Hooks::validate_hooks( 'payments', $x->{owns}{hooks} ) ], [], 'the hooks validate' );
     my @rows = @{ $x->{owns}{hooks}{api_actions} };
-    is_deeply( [ map { $_->{name} } @rows ], [qw(payments-status payments-secret-set payments-secret-clear)], 'the three actions' );
+    # SM1158 S6 added three: the hand-off's run, what the settings offer, and the selection.
+    is_deeply( [ map { $_->{name} } @rows ],
+        [qw(payments-status payments-secret-set payments-handoff-run payments-choices payments-postings-set payments-secret-clear)], 'the six actions' );
     ok( !( grep { exists $_->{mcp} } @rows ), 'none has an MCP twin: setting a credential is an operator act' );
     ok( !( grep { !$_->{cookie_cap} || $_->{gate}[0] ne 'manage_payments' } @rows ), 'each is gated by manage_payments on both doors' );
     for my $k ( map { $_->{key} } @{ $x->{config_schema} } ) {

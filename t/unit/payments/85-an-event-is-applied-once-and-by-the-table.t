@@ -169,11 +169,11 @@ subtest 'T8: an attempt this site did not make, an unhandled type: recorded and 
     $r = apply( ev( no_attempt => 1, id => 'evt_u2' ) );
     is( $r->{outcome}, 'unknown-attempt', 'an event that names no attempt' );
     my $a = attempt();
-    $r = apply( ev( attempt => $a, id => 'evt_u3', type => 'charge.refunded' ) );
+    $r = apply( ev( attempt => $a, id => 'evt_u3', type => 'charge.dispute.created' ) );    # ruling 332: a refund is recorded now (t/unit/payments/91)
     is( $r->{outcome}, 'ignored', 'an unhandled type: ignored' );
     is( get($a)->{state}, 'open', 'the attempt is untouched' );
     ok( ( grep { $_ eq 'evt_u3' } markers() ), 'but it left a marker' );
-    $r = apply( ev( id => 'evt_u4', type => 'charge.refunded', livemode => 1 ), mode => 'test' );
+    $r = apply( ev( id => 'evt_u4', type => 'charge.dispute.created', livemode => 1 ), mode => 'test' );
     ok( !$r->{ok} && $r->{reason} eq 'mode-mismatch', 'an unhandled event is still held to the mode check' );
 };
 

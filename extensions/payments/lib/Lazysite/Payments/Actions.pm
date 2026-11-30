@@ -58,6 +58,65 @@ sub status {
     return \%out;
 }
 
+# SM1158 S6: ONE RUN OF THE HAND-OFF, on demand (the operator's button) and as the
+# daemon's `payments-handoff` job runs it (Lazysite::Daemon::Jobs::payments_handoff
+# reaches this function through the hook loader, so it runs only while the extension
+# is on). The body is Lazysite::Payments::Handoff::run.
+sub handoff_run {
+    my ( $p, $ctx ) = @_;
+    require Lazysite::Payments::Handoff;
+    return Lazysite::Payments::Handoff::run( docroot => $ctx->{docroot}, now => $ctx->{now} );
+}
+
+# SM1158 S6 (ruling 338, with 328): WHAT THE SETTINGS OFFER THE POSTINGS FROM. The
+# lists are Odoo's own, read through the site's pay.choices binding with the
+# service login (ids and names, nothing chosen or ranked); lazysite keeps the
+# selection in its own config. Nothing is selected for the site.
+sub choices {
+    my ( $p, $ctx ) = @_;
+    my $lz = _lz($ctx);
+    my ( $cfg, $why ) = _provider($lz);
+    return { ok => 0, kind => 'payments-config', error => "the payments configuration is faulty: $why" } unless $cfg;
+    return { ok => 0, kind => 'payments-config', error => 'payments_choices_binding is not set: name the Odoo binding that runs pay.choices' }
+        unless defined $cfg->{payments_choices_binding};
+    require Lazysite::Payments::Oom;
+    my $r = Lazysite::Payments::Oom::choices( $ctx->{docroot}, $cfg->{payments_choices_binding},
+        mode => 'authenticated', actor => ( $ctx->{user} // 'payments-settings' ), groups => [], caps => {}, host => ( $ctx->{host} // '' ) );
+    return { ok => 0, kind => 'unavailable', error => 'Odoo did not answer the choices: ' . ( $r->{reason} // $r->{kind} ) } unless $r->{ok};
+    return { ok => 1, journals => $r->{journals}, method_lines => $r->{method_lines}, providers => $r->{providers},
+        providers_readable => ( $r->{providers} ? 1 : 0 ),
+        selected => { map { $_ => $cfg->{$_} } grep { defined $cfg->{$_} } Lazysite::Payments::Config::posting_keys() } };
+}
+
+# Select the three postings from what Odoo offers: each id must be one the choices
+# list holds (the provider's only when Odoo says the login can read providers),
+# and the three are written to payments.conf together, the rest of the file as it was.
+sub postings_set {
+    my ( $p, $ctx ) = @_;
+    for my $f (qw(provider_id journal_id payment_method_line_id)) {
+        return { ok => 0, kind => 'invalid', field => $f, error => "$f is a whole number" } unless defined $p->{$f} && !ref $p->{$f} && $p->{$f} =~ /\A[1-9][0-9]{0,8}\z/;
+    }
+    my $c = choices( {}, $ctx );
+    return $c unless $c->{ok};
+    my %offered = ( journal_id => $c->{journals}, payment_method_line_id => $c->{method_lines}, ( $c->{providers} ? ( provider_id => $c->{providers} ) : () ) );
+    for my $f ( sort keys %offered ) {
+        return { ok => 0, kind => 'invalid', field => $f, error => "$f is not one Odoo offers" } unless grep { $_->{id} == $p->{$f} } @{ $offered{$f} };
+    }
+    my $lz   = _lz($ctx);
+    my $file = Lazysite::Payments::Config::conf_file($lz);
+    my %set = ( payments_provider_id => $p->{provider_id}, payments_journal_id => $p->{journal_id}, payments_payment_method_line_id => $p->{payment_method_line_id} );
+    my @lines;
+    if ( open my $fh, '<:utf8', $file ) { @lines = <$fh>; close $fh }
+    elsif ( !$!{ENOENT} ) { return { ok => 0, kind => 'unavailable', error => 'the payments config exists and cannot be read' } }
+    @lines = grep { my ($k) = /\A\s*([^\s:#]+)\s*:/; !( defined $k && exists $set{$k} ) } @lines;
+    push @lines, "\n" if @lines && $lines[-1] !~ /\n\z/;
+    push @lines, map { "$_: $set{$_}\n" } sort keys %set;
+    require Lazysite::Util;
+    my ( $ok, $werr ) = Lazysite::Util::write_private_atomic( $file, join( '', @lines ), 0660 );
+    return { ok => 0, kind => 'unavailable', error => "the payments config cannot be written: $werr" } unless $ok;
+    return { ok => 1, selected => {%set} };
+}
+
 sub _slot_params {
     my ($p)  = @_;
     my $mode = $p->{mode} // '';

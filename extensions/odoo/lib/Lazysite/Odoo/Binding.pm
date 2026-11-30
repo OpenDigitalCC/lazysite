@@ -75,6 +75,22 @@ my $GROUP = qr/\A[a-z0-9][a-z0-9_-]{0,63}\z/;
 my $SEG = qr/[a-z][a-z0-9_]*(?:-[a-z0-9_]+)*/;
 my $OP  = qr/\A$SEG(?:\.$SEG)+\z/;
 
+# SM1158 S6 (OOM pay-48): THE PARAMETERS THE ENGINE GIVES AN OPERATION ITSELF.
+# The payments hand-off records a payment through `pay.record`, whose parameters
+# are facts the engine holds (the attempt, the provider's retrieved payment, the
+# site's postings) and some of which are not plain values (`postings` is json).
+# No request can feed those, and an operator should not have to copy the site's
+# configuration into a binding, where it could drift from it. So for the
+# operations listed here, THE NAMED PARAMETERS ARE THE ENGINE'S: Lazysite::Odoo::call
+# is given them as `engine_params`, a binding cannot map, fix or visit one (one
+# source per parameter), a binding does not need to cover them to be saved, and
+# no other name is taken from `engine_params`. Everything else about the call -
+# the gate, the mode, the caps, the record - is unchanged.
+our %ENGINE_PARAMS = (
+    'pay.record' => [ qw(provider provider_id order version amount currency payment_intent charge checkout_session
+            balance_transaction fee fee_currency net paid_at livemode postings) ],
+);
+
 # The types a request may feed. Everything else is the operator's to fix.
 our %FROM_INPUT = map { $_ => 1 } qw(str int bool);
 
@@ -464,7 +480,14 @@ sub check_against {
             . 'declares (max_bytes)'
             if $b->{file_max_kb} * 1024 > $max;
     }
-    my %covered = map { $_ => 1 } values %{ $b->{params} }, keys %{ $b->{fixed} }, values %{ $b->{file_params} || {} },
+    my %engine = map { $_ => 1 } @{ $ENGINE_PARAMS{ $b->{operation} } || [] };
+    for my $p ( sort( values %{ $b->{params} } ), sort( keys %{ $b->{fixed} } ), sort( values %{ $b->{file_params} || {} } ),
+        ( length $b->{visitor_param} ? $b->{visitor_param} : () ), ( length( $b->{address_param} // '' ) ? $b->{address_param} : () ) )
+    {
+        return "parameter '$p' of $b->{operation} is the engine's own: the payments extension gives it, and a binding sets none of them"
+            if $engine{$p};
+    }
+    my %covered = map { $_ => 1 } keys %engine, values %{ $b->{params} }, keys %{ $b->{fixed} }, values %{ $b->{file_params} || {} },
         ( length $b->{visitor_param}          ? $b->{visitor_param} : () ),
         ( length( $b->{address_param} // '' ) ? $b->{address_param} : () );
     for my $p ( sort keys %$spec ) {
@@ -669,6 +692,14 @@ sub assemble {
         }
     }
     $out{$_} = $b->{fixed}{$_} for keys %{ $b->{fixed} };
+    if ( ref $o{engine} eq 'HASH' ) {
+        my %ok = map { $_ => 1 } @{ $ENGINE_PARAMS{ $b->{operation} } || [] };
+        for my $p ( sort keys %{ $o{engine} } ) {
+            return ( undef, "the engine does not give $b->{operation} a parameter '$p'" ) unless $ok{$p} && param_decl( $spec, $p );
+            return ( undef, "parameter '$p' is set by the binding and by the engine - each parameter has one source" ) if exists $out{$p};
+            $out{$p} = $o{engine}{$p};
+        }
+    }
     if ( length $b->{visitor_param} ) {
         return ( undef, 'this binding works for a visitor, and the request carries no visitor '
                 . 'key - fetch a token from the Odoo endpoint first' )

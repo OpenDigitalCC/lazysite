@@ -35,6 +35,10 @@ sub last_request { return $_[0]{requests}[-1] }
 # return undef for no answer. (A raw response, a redirect or an error status, is ->fail.)
 sub tweak { $_[0]{tweak} = $_[1]; return $_[0] }
 
+# $fake->session( 'cs_x', status => 'complete', payment_status => 'paid', payment_intent => 'pi_x', ... )
+# says what the provider answers when that session is read (the default is an open, unpaid one).
+sub session { my ( $self, $id, %f ) = @_; $self->{sessions}{$id} = {%f}; return $self }
+
 # Fail the next calls: 'timeout' (no answer), or { status => 302, ... } as is.
 sub fail { $_[0]{fail} = $_[1]; return $_[0] }
 
@@ -75,6 +79,11 @@ sub handle {
         $kind   = 'expire';
         $answer = { id => $1, object => 'checkout.session', status => 'expired' };
     }
+    elsif ( $req->{method} eq 'GET' && $path =~ m{\A/v1/checkout/sessions/(cs_[A-Za-z0-9_]+)\z} ) {
+        $kind   = 'session';
+        $answer = { id => $1, object => 'checkout.session', status => 'open', payment_status => 'unpaid', amount_total => 1999, currency => 'eur',
+            livemode => JSON::PP::false(), payment_intent => undef, %{ $self->{sessions}{$1} || {} } };
+    }
     elsif ( $req->{method} eq 'GET' && $path =~ m{\A/v1/payment_intents/(pi_[A-Za-z0-9_]+)\z} ) {
         $kind   = 'retrieve';
         $answer = {
@@ -100,6 +109,10 @@ sub event_json {
         payment_status => $o{payment_status} // 'paid', payment_intent => $o{payment} // 'pi_fake1',
         client_reference_id => $o{attempt} // ( '0' x 32 ), metadata => { lazysite_payment => $o{attempt} // ( '0' x 32 ) } };
     delete @$obj{qw(client_reference_id metadata)} if $o{no_attempt};
+    if ( $type eq 'charge.refunded' ) {
+        $obj = { id => $o{charge} // 'ch_fake1', object => 'charge', amount => $o{amount} // 1999, amount_refunded => $o{refunded} // ( $o{amount} // 1999 ),
+            currency => $o{currency} // 'eur', payment_intent => $o{payment} // 'pi_fake1', refunded => JSON::PP::true() };
+    }
     my $ev = { id => $o{id} // 'evt_fake1', object => 'event', api_version => '2025-01-01', created => $o{created} // 1_700_000_000,
         livemode => ( $o{livemode} ? JSON::PP::true() : JSON::PP::false() ), type => $type, data => { object => $obj } };
     return JSON::PP->new->canonical->encode($ev);

@@ -41,7 +41,28 @@ our %DEFAULT = (
     payments_keep_days             => 400,
 );
 
-our @KEYS = ( sort( keys %DEFAULT ), qw(payments_order_reference payments_order_amount payments_order_currency) );
+# SM1158 S5-S7 (OOM pay-48, 2026-11-30): THE ODOO SIDE. Three bindings (handlers
+# of type odoo) name the operations, and three numbers name what the books post
+# to. NONE HAS A DEFAULT: a site that has not chosen its postings starts no
+# payment (the start names the missing key), because a guess at a journal is a
+# guess at where money goes (ruling 328).
+#
+#   payments_order_binding    the binding that runs pay.payable (A1)     (none)
+#   payments_handoff_binding  the binding that runs pay.record (A2)      (none)
+#   payments_choices_binding  the binding that runs pay.choices          (none)
+#   payments_provider_id      the Odoo payment.provider id               (none)
+#   payments_journal_id       the account.journal id the payment posts to (none)
+#   payments_payment_method_line_id  the account.payment.method.line id  (none)
+#
+# The order binding and the fixed order are two ways to say what a start pays
+# for, and a site has one: both set is a fault.
+our @ODOO_KEYS = qw(payments_order_binding payments_handoff_binding payments_choices_binding
+    payments_provider_id payments_journal_id payments_payment_method_line_id);
+our @POSTING_KEYS = qw(payments_provider_id payments_journal_id payments_payment_method_line_id);
+
+sub posting_keys { return @POSTING_KEYS }
+
+our @KEYS = ( sort( keys %DEFAULT ), qw(payments_order_reference payments_order_amount payments_order_currency), @ODOO_KEYS );
 
 sub conf_file { my ($lz) = @_; return "$lz/payments.conf" }
 
@@ -80,7 +101,17 @@ sub load {
     my $set = grep { defined $c{$_} } qw(payments_order_reference payments_order_amount payments_order_currency);
     return ( undef, 'payments_order_reference, payments_order_amount and payments_order_currency are set together or not at all' )
         if $set && $set != 3;
+    return ( undef, 'payments_order_binding and the fixed order (payments_order_reference) are two ways to say what a start pays for; set one' )
+        if $set && defined $c{payments_order_binding};
     return ( \%c, '' );
+}
+
+# The postings a hand-off and a start need, each a whole number: the names of the
+# keys not set, in order. A start names the first; the hand-off is flagged when
+# any is missing. [] when all three are set.
+sub missing_postings {
+    my ($cfg) = @_;
+    return [ grep { !defined $cfg->{$_} || !length $cfg->{$_} } @POSTING_KEYS ];
 }
 
 # '' when the value is one the key may hold, else the sentence saying why not.
@@ -95,6 +126,8 @@ sub _check {
     return _reference($v)           if $k eq 'payments_order_reference';
     return _int( $v, 1, 99999999 )  if $k eq 'payments_order_amount';
     return _currency($v)            if $k eq 'payments_order_currency';
+    return _binding($v) if $k =~ /\Apayments_(?:order|handoff|choices)_binding\z/;
+    return _int( $v, 1, 99999999 ) if $k =~ /\Apayments_(?:provider|journal|payment_method_line)_id\z/;
     return "is not a key of this extension";
 }
 
@@ -130,6 +163,12 @@ sub _reference {
     return '';
 }
 
+sub _binding {
+    my ($v) = @_;
+    return 'must be the id of an Odoo binding: letters, digits, - and _' unless $v =~ /\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z/;
+    return '';
+}
+
 sub _currency {
     my ($v) = @_;
     return 'must be a three-letter ISO 4217 code, such as EUR' unless $v =~ /\A[A-Za-z]{3}\z/;
@@ -160,5 +199,7 @@ sub validate_keep      { return _check( 'payments_keep_days',           $_[0] ) 
 sub validate_reference { return _check( 'payments_order_reference',     $_[0] ) }
 sub validate_amount    { return _check( 'payments_order_amount',        $_[0] ) }
 sub validate_currency  { return _check( 'payments_order_currency',      $_[0] ) }
+sub validate_binding   { return _binding( $_[0] ) }
+sub validate_odoo_id   { return _int( $_[0], 1, 99999999 ) }
 
 1;

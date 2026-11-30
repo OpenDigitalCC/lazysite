@@ -22,6 +22,13 @@ package Lazysite::Payments::Provider;
 #   retrieve_payment( %a )             the facts of a payment, with its fees
 #                                      -> { ok, payment, amount, currency, fee, ... }
 #                                      (each call answers { ok => 0, kind, error } on a refusal)
+#   retrieve_session( %a )             what became of a hosted payment, asked of the provider
+#                                      -> { ok, session, state (paid|processing|expired|open),
+#                                         payment, amount, currency, livemode, attempt }
+#                                      (the sweep of attempts left open; SM1158 S6)
+#   handoff_fields( %a )               the fields of the Odoo operation that records a payment,
+#                                      in that operation's words, from the seam's (S6)
+#   (these two are asked with ->can: a provider without them has no sweep and no hand-off)
 #   signature_env                      the name of the request variable the signature
 #                                      header arrives in (a CGI: HTTP_<NAME>)
 #   verify_webhook( %a )               ( 1, '', $mode ) or ( 0, reason ): the signature,

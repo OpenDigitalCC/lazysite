@@ -1,0 +1,139 @@
+package FakeOomPay;
+
+# SM1158 S5/S6: THE STAND-IN FOR OOM'S pay.* OPERATIONS, answering as OOM's spec
+# pay-48 says (/srv/projects/odoo/oom/docs/specs/pay-48.md, read-only), and in the
+# shape Lazysite::Odoo::call answers - so the extension's own reading of an answer
+# (Lazysite::Payments::Oom) is what a test exercises. Nothing here reaches an Odoo
+# or a network; it is installed as $Lazysite::Payments::Oom::CALLER.
+#
+#   pay.payable  order + access_token (or, with none, the visitor's basket):
+#                  a wrong token or no such order -> refused / not-found (the same
+#                  answer, so a token cannot probe which orders exist); otherwise a
+#                  report { payable, refusal (not-found cancelled already-paid
+#                  expired nothing-to-pay not-a-quotation), amount (decimal string),
+#                  currency, partner_name, version (v1: and a SHA-256) }
+#   pay.choices  journals, method_lines and, only when `providers_readable`, providers
+#   pay.record   provider provider_id order version amount currency payment_intent
+#                  postings (journal_id, payment_method_line_id) ... every one
+#                  required, none defaulted (a missing one is `usage`: kind invalid);
+#                  idempotent on (provider, payment_intent): the same -> answered
+#                  `recorded` again, changing nothing; a different amount, currency
+#                  or order for it -> refused / conflict; the version recomputed ->
+#                  refused / changed; the amount or currency not the order's ->
+#                  refused / amount-mismatch; an order not payable -> its S-1 reason
+#
+# THE VERSION is v1: and the hex SHA-256 of a canonical JSON document of the order's
+# amounts and its lines (keys sorted): changing a line, a price, a quantity or a tax
+# changes it, and changing nothing does not.
+use strict;
+use warnings;
+use JSON::PP    ();
+use Digest::SHA qw(sha256_hex);
+
+sub new {
+    my ( $class, %o ) = @_;
+    return bless { orders => {}, tx => [], calls => [], fail => undef, providers_readable => 1, %o }, $class;
+}
+
+# add_order( 'S00042', token => 'tok', amount => '19.99', currency => 'EUR', state => 'draft'
+#   [, visitor => key, lines => [...], validity => 'ok'|'expired', paid => 0|1 ] )
+sub add_order {
+    my ( $self, $name, %o ) = @_;
+    $self->{orders}{$name} = { name => $name, token => 'tok-' . $name, amount => '19.99', currency => 'EUR', state => 'draft', paid => 0,
+        partner_name => 'A. Customer', lines => [ { id => 1, product => 7, qty => 1, price => '19.99', tax => [1] } ], %o };
+    return $self->{orders}{$name};
+}
+
+sub order { return $_[0]{orders}{ $_[1] } }
+
+sub version_of {
+    my ( $self, $o ) = @_;
+    my $doc = { currency => $o->{currency}, total => $o->{amount}, lines => [ map { { %$_ } } sort { $a->{id} <=> $b->{id} } @{ $o->{lines} } ] };
+    return 'v1:' . sha256_hex( JSON::PP->new->canonical->encode($doc) );
+}
+
+# $fake->fail( { ok => 0, kind => 'transport-failure' } ) answers that for every call until fail(undef).
+sub fail { $_[0]{fail} = $_[1]; return $_[0] }
+sub calls { return @{ $_[0]{calls} } }
+sub tx    { return @{ $_[0]{tx} } }
+sub calls_of { my ( $self, $role ) = @_; return grep { $_->{role} eq $role } @{ $self->{calls} } }
+
+sub caller_sub {
+    my ($self) = @_;
+    return sub {
+        my ( $role, $input, $engine, $ctx ) = @_;
+        push @{ $self->{calls} }, { role => $role, input => $input, engine => $engine, ctx => $ctx };
+        return $self->{fail} if ref $self->{fail} eq 'HASH';
+        return $self->$role( $input, $engine, $ctx );
+    };
+}
+
+sub _refused { my ($code) = @_; return { ok => 0, kind => 'refused', code => $code, error => 'the call was refused before it was answered' } }
+
+sub _find {
+    my ( $self, $input, $ctx ) = @_;
+    my $name = $input->{order};
+    if ( !defined $name ) {    # the visitor's basket
+        my ($o) = grep { defined $_->{visitor} && defined $ctx->{visitor_key} && $_->{visitor} eq $ctx->{visitor_key} } values %{ $self->{orders} };
+        return $o;
+    }
+    my $o = $self->{orders}{$name} or return undef;
+    return undef unless defined $input->{access_token} && $input->{access_token} eq $o->{token};
+    return $o;
+}
+
+sub _reason {
+    my ( $self, $o ) = @_;
+    return 'cancelled'       if $o->{state} eq 'cancel';
+    return 'not-a-quotation' if $o->{state} !~ /\A(?:draft|sent)\z/;
+    return 'already-paid'    if $o->{paid};
+    return 'expired'         if ( $o->{validity} // '' ) eq 'expired';
+    return 'nothing-to-pay'  if $o->{amount} =~ /\A0+(?:\.0+)?\z/;
+    return undef;
+}
+
+sub payable {
+    my ( $self, $input, $engine, $ctx ) = @_;
+    my $o = $self->_find( $input, $ctx ) or return _refused('not-found');
+    my $why = $self->_reason($o);
+    my %rep = ( order => $o->{name}, payable => ( defined $why ? JSON::PP::false() : JSON::PP::true() ), state => $o->{state} );
+    if ( defined $why ) { $rep{refusal} = $why; return { ok => 1, report => \%rep } }
+    @rep{qw(amount currency partner_name version)} = ( $o->{amount}, $o->{currency}, $o->{partner_name}, $self->version_of($o) );
+    return { ok => 1, report => \%rep };
+}
+
+sub choices {
+    my ($self) = @_;
+    my %rep = ( journals => [ { id => 6, name => 'Stripe' }, { id => 7, name => 'Bank' } ],
+        method_lines => [ { id => 11, name => 'Stripe', journal => 'Stripe' }, { id => 12, name => 'Manual', journal => 'Bank' } ] );
+    $rep{providers} = [ { id => 3, name => 'Stripe', code => 'stripe', state => 'test' } ] if $self->{providers_readable};
+    return { ok => 1, report => \%rep };
+}
+
+my @REQUIRED = qw(provider provider_id order version amount currency payment_intent postings);
+
+sub record {
+    my ( $self, $input, $e ) = @_;
+    for my $f (@REQUIRED) {
+        return { ok => 0, kind => 'invalid', error => "$f is required" } unless defined $e->{$f};
+    }
+    for my $k (qw(journal_id payment_method_line_id)) {
+        return { ok => 0, kind => 'invalid', error => "postings.$k is required" } unless ref $e->{postings} eq 'HASH' && defined $e->{postings}{$k};
+    }
+    my ($have) = grep { $_->{provider} eq $e->{provider} && $_->{payment_intent} eq $e->{payment_intent} } @{ $self->{tx} };
+    if ($have) {
+        return _refused('conflict') if $have->{amount} ne $e->{amount} || $have->{currency} ne $e->{currency} || $have->{order} ne $e->{order};
+        return { ok => 1, applied => 1, repeat => 1, plan => 'p0', result => { total => 0, counts => {}, changes => [] }, recorded => { transaction => $have->{id} } };
+    }
+    my $o = $self->{orders}{ $e->{order} } or return _refused('not-found');
+    return _refused('changed') if $self->version_of($o) ne $e->{version};
+    return _refused('amount-mismatch') if $o->{amount} ne $e->{amount} || uc $o->{currency} ne uc $e->{currency};
+    if ( my $why = $self->_reason($o) ) { return _refused($why) }
+    my $id = 100 + @{ $self->{tx} };
+    push @{ $self->{tx} }, { id => $id, %$e{qw(provider provider_id order amount currency payment_intent postings)},
+        map { defined $e->{$_} ? ( $_ => $e->{$_} ) : () } qw(charge checkout_session balance_transaction fee fee_currency net paid_at livemode) };
+    $o->{paid} = 1;
+    return { ok => 1, applied => 1, plan => "p$id", result => { total => 3, counts => { made => 3 }, changes => [] }, recorded => { transaction => $id } };
+}
+
+1;

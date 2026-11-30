@@ -5,6 +5,9 @@ register:
   - sitemap.xml
 ---
 
+A shop that takes a card payment for an Odoo order is a different feature: see
+[Card payments](/docs/card-payments). This page is the x402 flow only.
+
 ## Overview
 
 lazysite supports the x402 HTTP payment protocol. Pages can require

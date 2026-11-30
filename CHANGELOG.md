@@ -84,6 +84,23 @@ Archive
   (`total 0`, no `changes`, no `counts`): a pooled site's page said "Clocked in." for a write Odoo held, where the in-process answer carries the hold and its reason.
   The result is now built from the plan's own held and skipped changes, with their reasons, and the endpoint answers an applied write whose result holds no change and no
   count as 502 `empty-result` (an ERROR is logged) instead of a success. t/integration/832 fails on the code before this change.
+- SM1158 (PENDING) **a site takes a card payment for an Odoo quotation: the start, the hand-off, the sweep, the postings and the guide** (S5-S7, 0.17.11, n928;
+  built to OOM's `pay-48`). With `payments_order_binding` set, the start (`lazysite-pay.pl?start=1`) asks `pay.payable` through that Odoo binding, refuses an
+  order that is not payable with the reason (409 `not-payable`), takes the amount, currency and the quotation's `version` from Odoo and never from the
+  request, carries the order and version in the Stripe session's metadata and the attempt, refuses a stale version (409 `changed`) and reuses an open attempt
+  only for the same version; a wrong token answers as a missing order does. The daemon job `payments-handoff` (every five minutes) first reads the
+  provider's session for each attempt left `open` past an hour (SM1531's sweep now asks, and applies the answer as the webhook does), then reads each paid
+  attempt's payment from the provider and calls `pay.record` with every field of the spec; `changed`, `conflict` and `amount-mismatch` flag the attempt for a
+  person and are never retried, any other failure is retried (5 minutes, 15 minutes, an hour, then hourly) for three days, then flagged. New config keys
+  `payments_order_binding`, `payments_handoff_binding`, `payments_choices_binding`, `payments_provider_id`, `payments_journal_id`,
+  `payments_payment_method_line_id`, none with a default: a site with no postings starts no payment and the refusal names the setting. New actions
+  `payments-choices` and `payments-postings-set` (the settings offer the postings from `pay.choices`; only offered ids are taken) and `payments-handoff-run`.
+  Stripe's `charge.refunded` is recorded against the attempt (partial or full, the total refunded, the event id; the status route answers `refund`); nothing
+  starts a refund (T8 changes as ruling 332 says). The Odoo extension gains `engine_params` (the engine gives `pay.record` its own parameters, the json
+  `postings` among them, and a binding that sets one is refused) and returns an OOM refusal's `code`. Docs: `card-payments` (the operator's guide, listed beside
+  the x402 `payment` page, with the privacy-notice sentence). SM1158 records every difference from its A1 and A2 under "OOM pay-48 (2026-11-30)". SECURITY has
+  the pending entry (new processing of restricted data; the start route is reachable anonymously). t/unit/payments/91 to 96, t/integration/809,
+  t/unit/odoo/261 and 262; the job is in the scheduler's closed table until SM1487's `jobs` hook exists (t/unit/daemon/05 names it).
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

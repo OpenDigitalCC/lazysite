@@ -1,0 +1,132 @@
+package Lazysite::Payments::Oom;
+
+# SM1158 S5/S6: THE PAYMENTS EXTENSION'S SIDE OF THE OOM WIRE (OOM spec pay-48).
+#
+# Three operations, each run through a binding the site names (a handler of type
+# odoo) by Lazysite::Odoo::call - the one function that sends - so the gate, the
+# caps, the call record and the connection are the Odoo extension's, not copied:
+#
+#   pay.payable  (A1, read)   is this order payable, for how much, at which version
+#   pay.choices  (read)       what the settings may select the postings from
+#   pay.record   (A2, write)  record a provider payment against an order; idempotent
+#
+# THE ANSWERS ARE READ BY NAME AND A MISSING FIELD IS REFUSED BY NAME, as the
+# provider's are: an answer that lacks what is needed is `bad-answer`, never a
+# guess. What the extension decides from an answer is decided here, once:
+#
+#   payable   { ok, payable, refusal, order, amount, currency, partner_name, version }
+#             or { ok => 0, kind => not-found | unavailable, reason }
+#   record    { ok => 1, outcome => 'recorded' }   Odoo has it (idempotent: a repeat too)
+#             { ok => 0, kind => 'person', reason }  Odoo refused for a reason a retry cannot cure
+#             { ok => 0, kind => 'retry',  reason }  anything else: try again later
+#
+# THE PARAMETERS OF pay.record ARE THE ENGINE'S, NEVER A REQUEST'S: they go to
+# Lazysite::Odoo::call as `engine_params`, which that function accepts only for the
+# operations Lazysite::Odoo::Binding::ENGINE_PARAMS lists and only for the names
+# listed. The postings (journal, payment method line) come from the site's
+# payments config and have no default: a call without them is `usage` in OOM and
+# a missing key here (Lazysite::Payments::Config::missing_postings).
+use strict;
+use warnings;
+
+# FOR TESTS ONLY: a code ref standing in for Lazysite::Odoo::call, called as
+# ( $role, \%input, \%engine_params, \%ctx ) with $role payable | choices | record,
+# answering what Lazysite::Odoo::call answers. Nothing in production sets it.
+our $CALLER;
+
+# The refusals of pay-48 that a retry cannot cure: the quotation is not the one
+# that was charged (changed), the books hold another payment for it (conflict),
+# the amount is not the order's (amount-mismatch), or the order cannot be paid
+# any more (the S-1 reasons at apply). Money has been taken: a person decides.
+my %FINAL = map { $_ => 1 } qw(changed conflict amount-mismatch not-found cancelled already-paid expired nothing-to-pay not-a-quotation);
+
+# The refusals of A1 that name why an order is not payable, as the report says them.
+my %REASON = map { $_ => 1 } qw(not-found cancelled already-paid expired nothing-to-pay not-a-quotation);
+
+sub _send {
+    my ( $docroot, $binding, $role, $input, $engine, %ctx ) = @_;
+    return $CALLER->( $role, $input, $engine, \%ctx ) if $CALLER;
+    return { ok => 0, kind => 'no-binding', error => "no Odoo binding is set for $role" } unless defined $binding && length $binding;
+    require Lazysite::Odoo;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my ( $b, $why ) = Lazysite::Odoo::find_binding($binding);
+    return { ok => 0, kind => 'no-binding', error => $why } unless $b;
+    return Lazysite::Odoo::call( $b, $input, %ctx, ( %$engine ? ( engine_params => $engine ) : () ) );
+}
+
+sub _bool { my ($v) = @_; return ( ref $v ? ( $v ? 1 : 0 ) : ( defined $v && $v =~ /\A(?:1|true)\z/i ? 1 : 0 ) ) }
+
+sub _fault {
+    my ($r) = @_;
+    return { ok => 0, kind => 'unavailable', reason => $r->{kind} // 'refused', ( defined $r->{code} ? ( code => $r->{code} ) : () ) };
+}
+
+# payable( $docroot, $binding, \%input, %ctx ) - the request's own fields (order,
+# access_token) go in \%input, mapped by the binding; %ctx is the call's context
+# (mode, visitor_key, actor, ip, host ...).
+sub payable {
+    my ( $docroot, $binding, $input, %ctx ) = @_;
+    my $r = _send( $docroot, $binding, 'payable', $input, {}, %ctx );
+    return { ok => 0, kind => 'not-found' } if ref $r eq 'HASH' && !$r->{ok} && ( $r->{kind} // '' ) eq 'refused' && ( $r->{code} // '' ) eq 'not-found';
+    return _fault($r) unless ref $r eq 'HASH' && $r->{ok};
+    my $rep = $r->{report};
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => 'no report' } unless ref $rep eq 'HASH';
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "the answer lacks 'payable'" } unless defined $rep->{payable};
+    my %out = ( ok => 1, payable => _bool( $rep->{payable} ) );
+    $out{order} = $rep->{order} if defined $rep->{order} && !ref $rep->{order} && $rep->{order} =~ /\A[\x21-\x7e]{1,128}\z/;
+    if ( !$out{payable} ) {
+        my $why = $rep->{refusal};
+        return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "the answer lacks 'refusal'" }
+            unless defined $why && !ref $why && $REASON{$why};
+        return { ok => 0, kind => 'not-found' } if $why eq 'not-found';
+        $out{refusal} = $why;
+        return \%out;
+    }
+    for my $f (qw(amount currency version)) {
+        return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "the answer lacks '$f'" } unless defined $rep->{$f} && !ref $rep->{$f} && length $rep->{$f};
+    }
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "'version' is not v1: and a SHA-256" } unless $rep->{version} =~ /\Av1:[0-9a-f]{64}\z/;
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "'currency' is not a code" } unless $rep->{currency} =~ /\A[A-Za-z]{3}\z/;
+    @out{qw(amount currency version)} = ( "$rep->{amount}", uc $rep->{currency}, $rep->{version} );
+    $out{partner_name} = $rep->{partner_name} if defined $rep->{partner_name} && !ref $rep->{partner_name};
+    return \%out;
+}
+
+# choices( $docroot, $binding, %ctx ) -> { ok, journals => [ {id,name} ], method_lines => [...],
+# providers => [...] | undef (not readable for the service login) } or a refusal.
+sub choices {
+    my ( $docroot, $binding, %ctx ) = @_;
+    my $r = _send( $docroot, $binding, 'choices', {}, {}, %ctx );
+    return _fault($r) unless ref $r eq 'HASH' && $r->{ok};
+    my $rep = $r->{report};
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => 'no report' } unless ref $rep eq 'HASH';
+    my $list = sub {
+        my ($v) = @_;
+        return undef unless ref $v eq 'ARRAY';
+        return [ map { { id => $_->{id} + 0, name => ( defined $_->{name} && !ref $_->{name} ? "$_->{name}" : '' ),
+                    ( defined $_->{journal} && !ref $_->{journal} ? ( journal => $_->{journal} ) : () ),
+                    ( defined $_->{provider} && !ref $_->{provider} ? ( provider => $_->{provider} ) : () ) } }
+            grep { ref $_ eq 'HASH' && defined $_->{id} && !ref $_->{id} && $_->{id} =~ /\A[0-9]{1,9}\z/ } @$v ];
+    };
+    my $j = $list->( $rep->{journals} );
+    my $m = $list->( $rep->{method_lines} // $rep->{payment_method_lines} );
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "the answer lacks 'journals' or 'method_lines'" } unless $j && $m;
+    return { ok => 1, journals => $j, method_lines => $m, providers => $list->( $rep->{providers} ) };
+}
+
+# record( $docroot, $binding, \%fields, %ctx ) - %fields is every parameter pay.record
+# takes, in OOM's words (the provider module's handoff_fields builds them).
+sub record {
+    my ( $docroot, $binding, $fields, %ctx ) = @_;
+    my $r = _send( $docroot, $binding, 'record', {}, $fields, %ctx );
+    return { ok => 0, kind => 'retry', reason => 'bad-answer' } unless ref $r eq 'HASH';
+    return { ok => 1, outcome => 'recorded', ( $r->{repeat} ? ( repeat => 1 ) : () ) } if $r->{ok};
+    my $kind = $r->{kind} // '';
+    my $code = $r->{code} // '';
+    return { ok => 1, outcome => 'recorded', repeat => 1 } if $kind eq 'applied';
+    return { ok => 0, kind => 'person', reason => $code } if $kind eq 'refused' && $FINAL{$code};
+    return { ok => 0, kind => 'retry', reason => length $code ? $code : ( length $kind ? $kind : 'refused' ) };
+}
+
+1;

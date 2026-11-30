@@ -116,12 +116,15 @@ sub new_attempt {
     return ( undef, 'the actor must be visitor:<hash> or account:<name>' ) unless defined $a{actor} && $a{actor} =~ $ACTOR;
     my $dir = attempts_dir($lz);
     return ( undef, 'the attempts directory cannot be made' ) unless _mkdir($dir);
+    return ( undef, 'the order\'s version is v1: and a SHA-256' ) if defined $a{version} && $a{version} !~ /\Av1:[0-9a-f]{64}\z/;
     my $now = $a{now}                           // time;
     my $id = Lazysite::Endpoint::random_hex(16) // return ( undef, 'no random source on this host' );
     my %rec = (
         id => $id, provider => $a{provider}, mode => $a{mode}, order_ref => $a{order_ref},
         amount => $a{amount} + 0, currency => uc $a{currency}, actor => $a{actor},
         state  => 'started', events => [], flags => [], created => $now, updated => $now,
+       # SM1158 S5 (ruling 332): the version of the quotation this attempt was started on.
+        ( defined $a{version} ? ( order_version => $a{version} ) : () ),
     );
     my ( $ok, $why ) = _write( $lz, \%rec );
     return ( undef, $why ) unless $ok;
@@ -199,7 +202,10 @@ sub all_attempts {
 }
 
 # The open attempt this payer already has for an order, in a mode: the one a
-# second start reuses. undef when there is none.
+# second start reuses. undef when there is none. When the caller gives a
+# `version`, only an attempt started on that same version of the quotation is
+# found (SM1158 ruling 332: an open attempt is reused only for the same version;
+# one on an older version is for the caller to end).
 sub open_attempt {
     my ( $lz, %a ) = @_;
     my ($all) = all_attempts($lz);
@@ -207,8 +213,22 @@ sub open_attempt {
         grep {
         $_->{state} eq 'open' && ( $_->{order_ref} // '' ) eq $a{order_ref} && ( $_->{actor} // '' ) eq $a{actor}
             && ( $_->{mode} // '' ) eq $a{mode} && ( $_->{provider} // '' ) eq $a{provider}
+            && ( !defined $a{version} || ( $_->{order_version} // '' ) eq $a{version} )
         } @$all;
     return $hit[0];
+}
+
+# The attempt that holds a provider's payment id, in a mode (a refund names the
+# payment, not the attempt). ( $record, '' ), ( undef, '' ) when none, or
+# ( undef, 'unreadable' ) when none was found and a record could not be read.
+sub attempt_for_payment {
+    my ( $lz,  %a )   = @_;
+    my ( $all, $bad ) = all_attempts($lz);
+    my ($hit) = grep {
+        defined $_->{payment_id} && $_->{payment_id} eq $a{payment} && ( $_->{provider} // '' ) eq $a{provider} && ( $_->{mode} // '' ) eq $a{mode}
+    } @$all;
+    return ( $hit,  '' ) if $hit;
+    return ( undef, $bad ? 'unreadable' : '' );
 }
 
 # THE START LOCK. Two starts by one payer must not both pass the open-attempt
@@ -316,6 +336,14 @@ sub apply_event {
         return { ok => 0, reason => 'mode-mismatch', detail => 'the attempt was made in the other mode' }
             if $rec && ( $rec->{mode} // '' ) ne $mode;
     }
+    elsif ( ( $ev->{outcome} // '' ) eq 'refunded' && defined $ev->{payment} ) {
+
+        # A refund names the payment. One that no readable attempt holds, while an
+        # attempt cannot be read, is not known to be foreign: refused, so it is resent.
+        my $why;
+        ( $rec, $why ) = attempt_for_payment( $lz, provider => $provider, mode => $mode, payment => $ev->{payment} );
+        return { ok => 0, reason => 'unavailable' } if !$rec && $why eq 'unreadable';
+    }
 
     # The marker, exclusively, before anything is changed.
     my $mdir = events_dir( $lz, $provider );
@@ -356,6 +384,24 @@ sub apply_event {
             if ( grep { ( $_->{id} // '' ) eq $ev->{id} } @{ $r->{events} || [] } ) { $outcome = 'duplicate'; return 0 }
             push @{ $r->{events} }, { id => $ev->{id}, type => $ev->{kind}, created => $ev->{created}, at => $now };
             splice @{ $r->{events} }, 0, @{ $r->{events} } - $EVENTS_KEPT if @{ $r->{events} } > $EVENTS_KEPT;
+            if ( $to eq 'refunded' ) {
+
+                # SM1158 ruling 332: the provider's word that money went back, kept
+                # against the attempt as what it says and never as a state of the
+                # attempt (nothing leaves `paid`). The total refunded only grows, so a
+                # delivery out of order that says less is listed and changes nothing.
+                # NEVER starts a refund: that is Odoo's.
+                my $prev = ref $r->{refund} eq 'HASH' ? $r->{refund}{amount} // 0 : 0;
+                if    ( $from ne 'paid' )          { $outcome = 'out-of-order' }
+                elsif ( $ev->{refunded} <= $prev ) { $outcome = 'no-change' }
+                else {
+                    $outcome = 'applied';
+                    $r->{refund} = { state => $ev->{refund_state}, amount => $ev->{refunded}, event => $ev->{id}, at => $now, created => $ev->{created} };
+                    $r->{flags} = [ @{ $r->{flags} || [] }, 'refund-mismatch' ]
+                        if uc( $ev->{currency} // '' ) ne uc $r->{currency} && !grep { $_ eq 'refund-mismatch' } @{ $r->{flags} || [] };
+                }
+                return 1;
+            }
             if    ( $from eq $to )           { $outcome = 'no-change' }
             elsif ( !move_ok( $from, $to ) ) { $outcome = 'out-of-order' }
             else {
@@ -380,7 +426,7 @@ sub apply_event {
         unlink $mfile if $mine;    # a resend must be able to apply it
         return { ok => 0, reason => 'unavailable' };
     }
-    _audit( $lz, $new, $from, $new->{state}, ip => $a{ip}, now => $now, event => $ev->{id}, actor => "webhook:$provider" )
+    _audit( $lz, $new, $from, ( $ev->{outcome} eq 'refunded' ? "refund-$new->{refund}{state}" : $new->{state} ), ip => $a{ip}, now => $now, event => $ev->{id}, actor => "webhook:$provider" )
         if $outcome eq 'applied';
     _marker_final( $mfile, { id => $ev->{id}, kind => $ev->{kind}, at => $now } );
     return { ok => 1, outcome => $outcome, attempt => $new->{id}, state => $new->{state}, flags => [ @{ $new->{flags} || [] } ] };
@@ -646,11 +692,76 @@ sub reconcile_open {
     my ( $lz, %o ) = @_;
     my $list = open_unsettled( $lz, %o );
     return 0 unless @$list;
-    my @ids = map { $_->{id} } @$list;
+    my $now = $o{now} // time;
+    my ( @left, $asked );
+
+    # SM1158 S6: given a way to ask the provider (`ask`, a code ref called with the
+    # attempt and answering the seam's retrieve_session), each attempt is brought to
+    # what the provider says. The answer goes through apply_event as an event of its
+    # own (id read_<attempt>_<state>), so the marker rules, the state table, the
+    # flags and the hand-off are the webhook's. An attempt the provider still calls
+    # open, or cannot be asked about, is named, as it was before.
+    if ( ref $o{ask} eq 'CODE' ) {
+        $asked = 1;
+        for my $att (@$list) {
+            my $a = eval { $o{ask}->($att) };
+            if ( ref $a eq 'HASH' && $a->{ok} && ( $a->{state} // '' ) =~ /\A(?:paid|processing|expired)\z/ ) {
+                my $ev = { id => "read_$att->{id}_$a->{state}", livemode => $a->{livemode}, created => $now, kind => 'provider-read',
+                    outcome => $a->{state}, attempt => $att->{id}, session => $att->{session_id}, payment => $a->{payment},
+                    amount => $a->{amount}, currency => $a->{currency} };
+                my $r = apply_event( $lz, provider => $att->{provider}, mode => $att->{mode}, ev => $ev, now => $now );
+                if ( $r->{ok} && $r->{outcome} =~ /\A(?:applied|no-change|duplicate)\z/ ) {
+                    log_event( 'INFO', 'payments', 'an attempt left open was settled from the provider\'s own record', attempt => $att->{id}, state => $a->{state} );
+                    next;
+                }
+            }
+            push @left, $att;
+        }
+    }
+    else { @left = @$list }
+    return 0 unless @left;
+    my @ids = map { $_->{id} } @left;
     splice @ids, $OPEN_NAMED if @ids > $OPEN_NAMED;
-    log_event( 'WARN', 'payments', 'attempts left open past the time a payment event is expected; the provider has not been asked whether they were paid',
-        count => scalar @$list, attempts => join( ',', @ids ) );
-    return scalar @$list;
+    log_event( 'WARN', 'payments',
+        $asked ? 'attempts left open past the time a payment event is expected; the provider does not say they were paid or ended'
+        : 'attempts left open past the time a payment event is expected; the provider has not been asked whether they were paid',
+        count => scalar @left, attempts => join( ',', @ids ) );
+    return scalar @left;
+}
+
+# ---- the hand-off's own record ----------------------------------------------
+
+# The attempts whose payment Odoo has not yet been told of and whose turn has
+# come: paid, hand-off pending or failed, `next` not in the future. Oldest first.
+sub handoff_due {
+    my ( $lz, %o ) = @_;
+    my $now = $o{now} // time;
+    my ($all) = all_attempts($lz);
+    return [ sort { $a->{created} <=> $b->{created} }
+        grep { $_->{state} eq 'paid' && defined $_->{order_version} && ref $_->{handoff} eq 'HASH' && ( $_->{handoff}{state} // '' ) =~ /\A(?:pending|failed)\z/ && ( $_->{handoff}{next} // 0 ) <= $now } @$all ];
+}
+
+# Change an attempt's hand-off under its lock: set( \%handoff ) -> the new hand-off
+# hash. The change is audited as `handoff-<state>`. ( $record, '' ) or ( undef, why ).
+sub handoff_update {
+    my ( $lz, $id, $cb, %o ) = @_;
+    my $state;
+    my ( $rec, $why ) = update(
+        $lz, $id,
+        sub {
+            my ($r) = @_;
+            return 0 unless $r->{state} eq 'paid' && ref $r->{handoff} eq 'HASH';
+            my $h = $cb->( $r->{handoff}, $r );
+            return 0 unless ref $h eq 'HASH';
+            $r->{handoff} = $h;
+            $state = $h->{state};
+            return 1;
+        },
+        now => $o{now}
+    );
+    return ( undef, $why ) unless $rec;
+    _audit( $lz, $rec, undef, "handoff-$state", now => $o{now}, actor => 'job:payments-handoff' ) if defined $state;
+    return ( $rec, '' );
 }
 
 # Prune at most once a day: the stamp is a file's modification time, so the

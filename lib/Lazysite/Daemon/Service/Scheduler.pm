@@ -143,6 +143,22 @@ our %JOBS = (
         run   => \&Lazysite::Daemon::Jobs::notify_outbox,
     },
 
+    # SM1158 S6: HAND WHAT THE SITE TOOK BY CARD TO ODOO, and settle what a lost
+    # notice left open. The webhook answers the provider at once and calls no one;
+    # this is the clock that tells Odoo (retried with back-off for three days, then
+    # flagged for a person) and asks the provider about an attempt left open.
+    # `needs` is undef, as schedule-run's: the capability is the DESTINATION's. What
+    # the job does was set by the holder of manage_payments (the bindings, the
+    # postings, the provider), it takes no input from anyone, and it is idempotent
+    # on the provider's payment id; manage_payments is an extension's capability,
+    # which a core table of capabilities does not hold. run_jobs is still required
+    # before the body runs at all, and the body runs only while the extension is on.
+    'payments-handoff' => {
+        every => 300,
+        needs => undef,
+        run   => \&Lazysite::Daemon::Jobs::payments_handoff,
+    },
+
     # SM1356 (ruling 164): a schedule's passed exceptions are removed, each one
     # recorded in the audit trail with the row it removed. Hourly: a passed
     # exception changes nothing a visitor sees (the schedule reads from today

@@ -385,6 +385,23 @@ sub notify_outbox {
     return Lazysite::Outbox::run( docroot => $ctx{docroot}, actor => $ctx{actor}, now => $ctx{now} );
 }
 
+# SM1158 S6: THE HAND-OFF OF CARD PAYMENTS TO ODOO, and the sweep of attempts left
+# open. The body is the payments extension's own (Lazysite::Payments::Handoff::run),
+# reached through the hook loader, so it runs only while that extension is on and
+# from its own payload lib; core names the function and nothing else of it. A site
+# with the extension off has nothing to do, and that is not a failure.
+sub payments_handoff {
+    my (%ctx) = @_;
+    require Lazysite::Extensions::Hooks;
+    my ( $ok, $r ) = Lazysite::Extensions::Hooks::call_hook( $ctx{docroot}, 'payments',
+        'Lazysite::Payments::Actions::handoff_run', {}, { docroot => $ctx{docroot}, now => $ctx{now} } );
+    return { ok => 1, detail => 'the payments extension is not on here' }
+        if !$ok && ( $r // '' ) =~ /\bis off\b|has no hooks in the index/;
+    return { ok => 0, error => $r // 'the hand-off did not run' } unless $ok;
+    return { ok => 0, error => $r->{error} // 'the hand-off did not run' } unless ref $r eq 'HASH' && $r->{ok};
+    return { ok => 1, detail => $r->{detail} };
+}
+
 sub sessions_sweep {
     my (%ctx) = @_;
     require Lazysite::Manager::Sessions;

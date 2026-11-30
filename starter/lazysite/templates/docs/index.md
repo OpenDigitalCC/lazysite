@@ -95,7 +95,10 @@ MCP client, step by step, and how a client connects and authenticates.
 : Running named Odoo operations from pages, forms, the schedule and agents, and what bounds each.
 
 [Payment](/docs/payment)
-: The x402 payment flow.
+: The x402 payment flow: a page that asks a wallet for an on-chain payment.
+
+[Card payments](/docs/card-payments)
+: Taking a card payment for an Odoo quotation through Stripe's hosted page, and what Odoo records. The x402 flow above gates a page with an on-chain payment.
 
 [Installing a site as an app](/docs/app)
 : Making a site, or one section of it, installable on a phone as a progressive web app, and what the device keeps.

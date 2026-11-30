@@ -91,8 +91,8 @@ subtest 'the set: closed, small, and every need is a real capability' => sub {
     # this assertion, not a formality: %JOBS is a closed literal, and a job
     # arriving without a filing behind it is the drift this names.
     is_deeply( [ sort keys %JOBS ],
-        [qw(connectors-sweep daemon-heartbeat notify-outbox row-history-prune schedule-exceptions schedule-run sessions-sweep stats-rollup)],
-        'eight jobs, named - SM1020 added notify-outbox, SM1355 row-history-prune, SM1356 schedule-exceptions' );
+        [qw(connectors-sweep daemon-heartbeat notify-outbox payments-handoff row-history-prune schedule-exceptions schedule-run sessions-sweep stats-rollup)],
+        'nine jobs, named - SM1020 added notify-outbox, SM1355 row-history-prune, SM1356 schedule-exceptions, SM1158 S6 payments-handoff' );
 
     my %cap = map { $_ => 1 } @CAP_KEYS;
     for my $name ( sort keys %JOBS ) {

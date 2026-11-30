@@ -12,13 +12,19 @@
 #   POST ?start=1            start a payment. A JSON body {order, visitor_token}
 #                            is answered {ok, url}; a form post (order,
 #                            visitor_token fields) is answered 303 to the URL.
-#                            THE AMOUNT AND THE CURRENCY ARE NEVER IN THE REQUEST:
-#                            for now there is a FIXED ORDER, the one reference,
+#                            THE AMOUNT AND THE CURRENCY ARE NEVER IN THE REQUEST.
+#                            With payments_order_binding (S5) the order, the amount,
+#                            the currency and the quotation's version are what Odoo's
+#                            pay.payable answers for the order and token the request
+#                            names (a wrong token is `not-found`, as a missing order
+#                            is); an order Odoo says cannot be paid is `not-payable`,
+#                            a request carrying a stale `version` is `changed`, and a
+#                            site with no postings set is refused naming the setting.
+#                            Without one there is a FIXED ORDER, the one reference,
 #                            amount and currency set in payments.conf
 #                            (payments_order_reference / _amount / _currency); a
 #                            request may name that reference or none, and any
-#                            other is `not-found`. S5 replaces it with the order
-#                            Odoo answers for. The visitor goes to the URL the
+#                            other is `not-found`. The visitor goes to the URL the
 #                            provider returned, and only if it is on the host the
 #                            provider module declares.
 #   GET  ?status=<attempt>   what became of an attempt, as a CODE for the return
@@ -193,7 +199,10 @@ sub _status {
     my ( $rec, $st ) = Lazysite::Payments::Record::get( $lz, $q->{status} );
     return refuse( { ok => 0, kind => 'unavailable', error => 'the record of this payment cannot be read just now' } )
         if $st eq 'unreadable';
-    return reply( '200 OK', { ok => 1, code => Lazysite::Payments::Record::page_code( $rec, ( $q->{cancelled} // '' ) eq '1' ) } );
+    # `refund` is what the provider said of money returned (the refund is started in
+    # Odoo, ruling 332): none, partial or full. A code, as `code` is.
+    my $refund = ref $rec eq 'HASH' && ref $rec->{refund} eq 'HASH' && ( $rec->{refund}{state} // '' ) =~ /\A(?:partial|full)\z/ ? $rec->{refund}{state} : 'none';
+    return reply( '200 OK', { ok => 1, code => Lazysite::Payments::Record::page_code( $rec, ( $q->{cancelled} // '' ) eq '1' ), refund => $refund } );
 }
 
 # ---- POST ?start=1 -----------------------------------------------------------
@@ -237,10 +246,21 @@ sub _start {
     return refuse( { ok => 0, kind => 'payments-config', error => "the payments configuration is faulty: $why" } ) unless $cfg;
     my $scheme = Lazysite::Payments::Config::scheme_refusal( $cfg, $ENV{HTTPS} );
     return refuse( { ok => 0, kind => 'payments-config', error => $scheme } ) if length $scheme;
+    # S5: WHAT IS PAID FOR is the order Odoo says is payable when the site names a
+    # binding for it, else (until a site has one) the fixed order. A site with an
+    # order binding and no postings refuses, naming the first one missing: there is
+    # no default, because a guess at a journal is a guess at where the money goes.
+    my $from_odoo = defined $cfg->{payments_order_binding};
+    if ($from_odoo) {
+        require Lazysite::Payments::Oom;
+        my @missing = ( ( defined $cfg->{payments_handoff_binding} ? () : ('payments_handoff_binding') ), @{ Lazysite::Payments::Config::missing_postings($cfg) } );
+        return refuse( { ok => 0, kind => 'payments-config', setting => $missing[0], error => "the payments setting $missing[0] is not set, so no payment can be started" } )
+            if @missing;
+    }
     my @fixed = map { $cfg->{$_} } qw(payments_order_reference payments_order_amount payments_order_currency);
     return refuse( { ok => 0, kind => 'payments-config', error => 'no order is configured to be paid for' } )
-        unless 3 == grep { defined && length } @fixed;
-    my ( $order, $amount, $currency ) = @fixed;
+        unless $from_odoo || 3 == grep { defined && length } @fixed;
+    my ( $order, $amount, $currency, $version ) = $from_odoo ? () : @fixed;
     require Lazysite::Payments::Provider;
     my ( $class, $pwhy ) = Lazysite::Payments::Provider::class_for( $cfg->{payments_provider} );
     return refuse( { ok => 0, kind => 'payments-config', error => "the payments provider is not usable: $pwhy" } ) unless $class;
@@ -273,7 +293,56 @@ sub _start {
     # The order is the configured one and no other. THE AMOUNT IS NEVER READ FROM
     # THE REQUEST (T11).
     my $named = $req->{order};
-    if ( defined $named && ( ref $named || ( length $named && $named ne $order ) ) ) {
+    if ($from_odoo) {
+
+        # THE ORDER, THE AMOUNT, THE CURRENCY AND THE VERSION come from Odoo's pay.payable
+        # and from nowhere else (T11). The request supplies only what the binding maps
+        # (the order and its portal token); a visitor with a basket has no order named and
+        # the binding's own visitor parameter finds it.
+        return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } )
+            if defined $named && ( ref $named || $named !~ /\A[\x21-\x7e]{1,128}\z/ );
+        my %input;
+        for my $f (qw(order access_token)) {
+            $input{$f} = $req->{$f} if defined $req->{$f} && !ref $req->{$f} && length $req->{$f};
+        }
+        require Lazysite::Odoo::Visitor;
+        no warnings 'once';
+        local $Lazysite::Odoo::Visitor::DOCROOT = $docroot;
+        my $okey = Lazysite::Odoo::Visitor::key_from_cookie( $ENV{HTTP_COOKIE} // '' );
+        require Lazysite::Util;
+        my $pay = Lazysite::Payments::Oom::payable( $docroot, $cfg->{payments_order_binding}, \%input,
+            mode => 'public', ip => $ip, host => Lazysite::Util::request_host(), ( $okey ? ( visitor_key => $okey ) : () ) );
+        unless ( $pay->{ok} ) {
+            $note->( 'start', phase => 'order', outcome => $pay->{kind} );
+            return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } ) if $pay->{kind} eq 'not-found';
+            return refuse( { ok => 0, kind => 'unavailable', reason => $pay->{reason}, error => 'the order cannot be checked just now; try again later' } );
+        }
+        unless ( $pay->{payable} ) {
+            $note->( 'start', phase => 'order', outcome => $pay->{refusal} );
+            return refuse( { ok => 0, kind => 'not-payable', reason => $pay->{refusal}, error => 'this order cannot be paid for' } );
+        }
+        $order = defined $pay->{order} ? $pay->{order} : $named;
+        unless ( defined $order && $order =~ /\A[\x21-\x7e]{1,128}\z/ ) {
+            $note->( 'start', phase => 'order', outcome => 'no-order-reference' );
+            return refuse( { ok => 0, kind => 'unavailable', reason => 'no-order-reference', error => 'the order cannot be checked just now; try again later' } );
+        }
+        require Lazysite::Payments::Money;
+        my ( $minor, $mwhy ) = Lazysite::Payments::Money::to_minor( $pay->{amount}, $pay->{currency} );
+        unless ( defined $minor ) {
+            $note->( 'start', phase => 'order', outcome => 'amount' );
+            return refuse( { ok => 0, kind => 'unavailable', reason => 'amount', error => 'the order\'s amount cannot be paid by card here' } );
+        }
+        ( $amount, $currency, $version ) = ( $minor, $pay->{currency}, $pay->{version} );
+
+        # The quotation the visitor was shown is not the one Odoo holds now: refused,
+        # with the version it is at, so the page can show the quotation as it is.
+        my $shown = $req->{version};
+        if ( defined $shown && ( ref $shown || $shown ne $version ) ) {
+            $note->( 'start', phase => 'version', outcome => 'changed' );
+            return refuse( { ok => 0, kind => 'changed', version => $version, error => 'the order has changed since you saw it; look at it again before paying' } );
+        }
+    }
+    elsif ( defined $named && ( ref $named || ( length $named && $named ne $order ) ) ) {
         $note->( 'start', phase => 'order', outcome => 'not-found' );
         return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } );
     }
@@ -301,7 +370,9 @@ sub _start {
     # when it has changed, the old session is ended at the provider first.
     my $open = Lazysite::Payments::Record::open_attempt( $lz, order_ref => $order, actor => $actor, mode => $mode, provider => $class->id );
     if ($open) {
-        if ( $open->{amount} == $amount && uc $open->{currency} eq uc $currency && defined $open->{url} && $class->redirect_ok( $open->{url} ) ) {
+        if ( $open->{amount} == $amount && uc $open->{currency} eq uc $currency && defined $open->{url} && $class->redirect_ok( $open->{url} )
+            && ( !defined $version || ( $open->{order_version} // '' ) eq $version ) )
+        {
             $note->( 'start', phase => 'reuse', outcome => 'ok', attempt => $open->{id} );
             return _go( $open->{url} );
         }
@@ -313,7 +384,7 @@ sub _start {
     }
 
     my ( $att, $awhy ) = Lazysite::Payments::Record::new_attempt( $lz, provider => $class->id, mode => $mode, order_ref => $order,
-        amount => $amount, currency => $currency, actor => $actor, ip => $ip, now => $now );
+        amount => $amount, currency => $currency, actor => $actor, ip => $ip, now => $now, ( defined $version ? ( version => $version ) : () ) );
     return refuse( { ok => 0, kind => 'unavailable', error => 'the payment cannot be recorded just now; try again later' } ) unless $att;
 
     require Lazysite::Notify;
@@ -325,7 +396,7 @@ sub _start {
     }
     my $back = $base . $cfg->{payments_return_page} . '?payment=' . $att->{id};
     my $r = $class->create_session( %call, attempt => $att->{id}, order_ref => $order, amount => $amount, currency => $currency,
-        success_url => $back, cancel_url => "$back&cancelled=1" );
+        success_url => $back, cancel_url => "$back&cancelled=1", ( defined $version ? ( version => $version ) : () ) );
     unless ( $r->{ok} ) {
         Lazysite::Payments::Record::refused( $lz, $att->{id}, refusal => $r->{kind}, ip => $ip, actor => $actor );
         $note->( 'create', phase => 'call', outcome => $r->{kind}, attempt => $att->{id} );

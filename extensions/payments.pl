@@ -86,12 +86,33 @@ sub describe {
             { key => 'payments_order_currency', label => 'The fixed order: currency', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_currency',
                 note     => 'A three-letter ISO 4217 code, such as EUR.' },
+            { key => 'payments_order_binding', label => 'Odoo binding: is this order payable (pay.payable)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_binding',
+                note => 'The id of the Odoo binding that runs pay.payable. With it a start pays for the order Odoo says is '
+                    . 'payable, for the amount Odoo gives, and the fixed order above is not used (set one, not both).' },
+            { key => 'payments_handoff_binding', label => 'Odoo binding: record the payment (pay.record)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_binding',
+                note => 'The id of the Odoo binding that runs pay.record, with apply: immediate and the scheduled mode.' },
+            { key => 'payments_choices_binding', label => 'Odoo binding: what to post to (pay.choices)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_binding',
+                note => 'The id of the Odoo binding that runs pay.choices. The settings offer the three numbers below from it.' },
+            { key => 'payments_provider_id', label => 'Odoo payment provider (id)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_odoo_id',
+                note => 'The Odoo payment.provider the payment is recorded under. No default: a site that has not set it, and the two below, starts no payment.' },
+            { key => 'payments_journal_id', label => 'Odoo journal (id)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_odoo_id',
+                note     => 'The account.journal the payment posts to. No default.' },
+            { key => 'payments_payment_method_line_id', label => 'Odoo payment method line (id)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_odoo_id',
+                note => 'The account.payment.method.line the payment uses. No default.' },
         ],
 
         owns => {
             config_keys => [ qw(payments_provider payments_mode payments_return_page payments_signature_tolerance
                     payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days
-                    payments_order_reference payments_order_amount payments_order_currency) ],
+                    payments_order_reference payments_order_amount payments_order_currency
+                    payments_order_binding payments_handoff_binding payments_choices_binding
+                    payments_provider_id payments_journal_id payments_payment_method_line_id) ],
 
             # NO `storage`, deliberately, as the Odoo extension: lazysite/payments/
             # holds secrets and money records that a site package must not carry
@@ -147,6 +168,21 @@ sub hooks {
                     { name => 'kind', in => 'body', required => 1, note => 'secret (the API key) or webhook (the signing secret)' },
                     { name => 'secret', in => 'body', required => 1 },
                 ] },
+            # SM1158 S6: one run of the hand-off to Odoo, by hand; the daemon's
+            # payments-handoff job runs the same function every five minutes.
+            { name => 'payments-handoff-run', handler => 'Lazysite::Payments::Actions::handoff_run',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1, params => [] },
+
+            # SM1158 S6 (ruling 338): what the settings offer the postings from.
+            { name => 'payments-choices', handler => 'Lazysite::Payments::Actions::choices',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', params => [] },
+            { name => 'payments-postings-set', handler => 'Lazysite::Payments::Actions::postings_set',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
+                params => [
+                    { name => 'provider_id', in => 'body', required => 1, note => 'an id payments-choices offered' },
+                    { name => 'journal_id', in => 'body', required => 1, note => 'an id payments-choices offered' },
+                    { name => 'payment_method_line_id', in => 'body', required => 1, note => 'an id payments-choices offered' },
+                ] },
             { name => 'payments-secret-clear', handler => 'Lazysite::Payments::Actions::secret_clear',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
                 destructive => 1,
@@ -161,7 +197,9 @@ sub hooks {
 
         # The payments-config kind: the configured provider is not one this
         # extension has, a fault in the config to be fixed there.
-        refusal_kinds => { 'payments-config' => '503 Service Unavailable' },
+        # SM1158 S5: `changed` (the quotation is not the one the visitor saw) and
+        # `not-payable` (Odoo says the order cannot be paid) are the start's own.
+        refusal_kinds => { 'payments-config' => '503 Service Unavailable', 'changed' => '409 Conflict', 'not-payable' => '409 Conflict' },
     };
 }
 

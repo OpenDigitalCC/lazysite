@@ -196,10 +196,14 @@ subtest 'T8: not ours, not handled, a refund' => sub {
     my $id = attempt();
     ( $st, $r ) = webhook( $site, event => { attempt => $id, id => 'evt_t8b', type => 'customer.created' } );
     is_deeply( [ $st, $r->{outcome} ], [ 200, 'ignored' ], 'an unhandled type: 200, ignored' );
-    ( $st, $r ) = webhook( $site, event => { attempt => $id, id => 'evt_t8c', type => 'charge.refunded' } );
-    is_deeply( [ $st, $r->{outcome} ], [ 200, 'ignored' ], 'a refund: ignored' );
+    # ruling 332 (2026-11-30): a refund is no longer ignored - it is recorded against
+    # the attempt that holds the payment (t/unit/payments/91); a dispute is still unhandled.
+    ( $st, $r ) = webhook( $site, event => { attempt => $id, id => 'evt_t8c', type => 'charge.dispute.created' } );
+    is_deeply( [ $st, $r->{outcome} ], [ 200, 'ignored' ], 'a dispute: ignored' );
+    ( $st, $r ) = webhook( $site, event => { id => 'evt_t8d', type => 'charge.refunded', payment => 'pi_nobody' } );
+    is_deeply( [ $st, $r->{outcome} ], [ 200, 'unknown-attempt' ], 'a refund for a payment no attempt of this site holds: 200, unknown-attempt' );
     my @c = grep { $_->{kind} eq 'webhook' } calls();
-    is_deeply( [ map { $_->{event_type} } @c[ -2, -1 ] ], [ 'customer.created', 'charge.refunded' ], 'with its type in the record' );
+    is_deeply( [ map { $_->{event_type} } @c[ -3, -2, -1 ] ], [ 'customer.created', 'charge.dispute.created', 'charge.refunded' ], 'with its type in the record' );
     is( get($id)->{state}, 'open', 'the attempt is untouched' );
 };
 

@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIALLY SHIPPED (0.17.3): S0-S4 built on n870 (ruling 281). S5-S7 not built; they wait on OOM's pay.payable and pay.record (A1, A2). O1 ruled (328, postings from config); O2-O5 open. Ruling 332: a quotation version checked at start and hand-off; refunds start in Odoo, lazysite records the refund event. SM1531 fixed for 0.17.10."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5 (start from an Odoo quotation), S6 (hand-off, sweep, postings settings) and S7 (guide) are built on n928 to OOM pay-48, with refund events (ruling 332); differences are in "OOM pay-48 (2026-11-30)". Prove on edge with test keys. O1-O5 are settled by rulings 328 and 332."
 ---
 
 # The request
@@ -611,3 +611,75 @@ Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). 
 - The payments operator guide is written with S5, in 0.17.11, not as S7's last item. Its path is
   `starter/lazysite/templates/docs/card-payments.md`. The x402 page `payment.md` keeps its name and
   gains a link to it.
+
+# OOM pay-48 (2026-11-30): the other side of the wire, and what S5 to S7 built
+
+OOM's spec `docs/specs/pay-48.md` (read-only to this project) defines the operations `pay.payable`
+(A1), `pay.choices` (the settings list) and `pay.record` (A2). Where it differs from A1 and A2 as
+this filing words them, **OOM's spec wins on the wire**. Every difference, and what was built:
+
+| # | This filing said | pay-48 says | Built |
+|---|---|---|---|
+| 1 | A1 "answers nothing for a reference and token that do not match" | A wrong portal token is `refused/not-found`, the same answer as a missing order, so the token cannot probe which orders exist | The start answers 404 `not-found` for a wrong token, a missing order and an order that is not text, in the same words (t/integration/809) |
+| 2 | A1 out: reference, amount in minor units, currency, state, whether payable now | A1 reports `payable` (bool), `refusal` (`not-found`, `cancelled`, `already-paid`, `expired`, `nothing-to-pay`, `not-a-quotation`), `amount` as a **decimal string**, `currency`, `partner_name`, `version` | `Lazysite::Payments::Oom::payable` reads those by name and refuses a missing field. The amount is converted to whole minor units once, in `Lazysite::Payments::Money`, in strings only; a currency of three decimals is refused |
+| 3 | A2 parameters `order_ref`, `provider_payment_id`, `provider_charge_id`, `checkout_session_id`, `balance_transaction_id`, `amount` in minor units, `flags`, `lazysite_payment_id` | `provider`, `provider_id`, `order`, `version`, `amount` and `currency`, `payment_intent`, `charge`, `checkout_session`, `balance_transaction`, `fee`, `fee_currency`, `net`, `paid_at`, `livemode`, `postings`. No `flags`, no attempt id | The provider module's `handoff_fields` builds exactly those, so the provider's own words stay in its module (t/lint/670). The attempt's flags stay on the attempt and the operator sees them; they are not handed to Odoo |
+| 4 | A2 answers `applied` for a payment already recorded | `recorded`, with its ids, changing nothing | A repeat is `done`; so is an answer that says Odoo had it (t/unit/payments/93) |
+| 5 | The postings come from the site's config; "when a site names none, A2 uses what the Odoo configuration already says" (ruling 328) | `pay.record` needs `provider_id` and `postings` (`journal_id`, `payment_method_line_id`) on **every** call, with **no default**; OOM holds none (the owner's ruling of 30 November 2026) | Config keys `payments_provider_id`, `payments_journal_id`, `payments_payment_method_line_id`, with no default. A site that has not set them starts no payment and the refusal names the first missing key (t/integration/809); an already-paid attempt waits for them, naming the key. Ruling 328's fallback is not built, because OOM has none to fall back to |
+| 6 | The version was left to A1 and A2 | `v1:` and the hex SHA-256 of a canonical document; recomputed at plan and at apply | The extension treats the version as an opaque `v1:` plus 64 hex digits: it keeps it on the attempt, puts it in the session's metadata, matches an open attempt on it and sends it back. It never computes one |
+| 7 | A2 refusals were not named | `changed` (with the new version), `conflict`, `amount-mismatch`; and, at apply, the S-1 reasons | `changed`, `conflict`, `amount-mismatch` and the S-1 reasons are **never retried**: the attempt is flagged for a person with the reason. Anything else is retried (see the hand-off below). The refusal's code reaches lazysite as `code` on the Odoo extension's fault (`Lazysite::Odoo::fault`) |
+| 8 | A settings list was not part of A1 and A2 | `pay.choices`: journals and their inbound method lines, and providers only when the service login can read them (ruling 338) | `payments-choices` and `payments-postings-set` (below) |
+
+**Where pay-48 is silent, and what was chosen (for OOM to confirm or change):**
+
+- `pay.record`'s `fee` and `net` are sent as decimal strings, in `fee_currency`, as `amount` is. Stripe gives them in
+  minor units; they are converted the same way.
+- `paid_at` is ISO 8601 in UTC (`2023-11-14T22:13:20Z`); `livemode` is a boolean.
+- `pay.payable` should report the order's name as `order` when the request names none (a basket). The start uses it
+  when present, and refuses (`no-order-reference`) a payable basket whose report has no name.
+- `pay.choices` is read as `journals`, `method_lines` (or `payment_method_lines`) and `providers`, each a list of
+  `id` and `name` (a method line may carry `journal`, a provider `code` and `state`). Providers absent or null
+  means the login cannot read them.
+- An apply-time failure that is not a named refusal arrives from the Odoo extension as `apply-incomplete`; it is
+  retried, which is safe because the operation is idempotent.
+
+**What S5 to S7 built (n928):**
+
+- *S5, the start.* With `payments_order_binding` set, the start asks A1 through that binding (the request's `order` and
+  `access_token`, nothing else of it; a basket's own visitor key from the Odoo extension's cookie), refuses with
+  the reason when the order is not payable (409 `not-payable`), takes the amount and currency from A1 and never from the
+  request (T11), and creates the Checkout Session with `metadata[lazysite_order]` and `metadata[lazysite_version]`.
+  The attempt records `order_version`. A request may carry the `version` it was shown; one that is not the version Odoo
+  holds is refused 409 `changed`, naming the new one (ruling 332). An open attempt is reused only for the same order,
+  payer, amount **and version**; an older version's session is ended at the provider first (T15). The fixed order stays
+  for a site with no binding; a site with both has a configuration fault.
+- *S6, the hand-off.* The daemon job `payments-handoff` (every five minutes; it needs `run_jobs` and nothing else, as
+  `schedule-run`: the capability is the destination's) first sweeps the attempts left `open` past an hour by reading
+  their sessions from the provider, through the same apply the webhook uses (SM1531's sweep; T22), then hands each paid
+  attempt to Odoo: the facts are read from the provider, `pay.record` is called with every field, the attempt's
+  `handoff` becomes `done`, `failed` (retried at 5 minutes, 15 minutes, an hour, then hourly, for three days from the
+  payment) or `flagged` (a reason; `retries-exhausted` after the three days). A payment more than a day old that Odoo has
+  not been told of is named in the log on every run. The job's body is `Lazysite::Payments::Handoff::run`, reached through
+  the hook loader (`payments-handoff-run` is the same function, by hand). The job is in the scheduler's closed table until
+  SM1487's `jobs` hook exists.
+- *Parameters the engine gives.* `pay.record`'s parameters are the engine's: `Lazysite::Odoo::call` takes them as
+  `engine_params` for the operations listed in `Lazysite::Odoo::Binding::ENGINE_PARAMS` and no other, a binding for
+  it need not cover them, and a binding that sets one is refused (one source per parameter). This is how the json
+  `postings` reaches the operation, which a binding can only receive as an operator's fixed value.
+- *Settings (ruling 338).* The three numbers and the three binding ids are config keys with validators. The control
+  API actions `payments-choices` (what Odoo offers, and the selection now) and `payments-postings-set` (only ids that
+  were offered; the three written together) are gated `manage_payments`. The Extensions page shows the keys as text
+  fields; no picking screen of its own was built.
+- *Refund events (ruling 332).* `charge.refunded` is normalised as `refunded` and recorded on the attempt that holds the
+  payment: `refund` { state `partial` or `full`, the total refunded, the event id }, through the same marker rules as
+  SM1531. The attempt stays `paid`; the total only grows; the status route answers `refund` beside `code`. A refund for a
+  payment no attempt holds is `unknown-attempt`. Nothing starts a refund. T8 changed as the ruling says; the older tests
+  that used `charge.refunded` as their "unhandled type" use `charge.dispute.created` now.
+- *S7, the guide.* `starter/lazysite/templates/docs/card-payments.md` (setup, keys, postings, test mode, what lands in
+  Odoo, refunds start in Odoo, the privacy-notice sentence of `docs/POLICY.md`), listed in the docs index beside the x402
+  `payment.md`, which links to it.
+- *Not built here:* the manager's own page for attempts and the health checks (S7's Payments page); a notice after the
+  first day beyond the log line; "on demand after a webhook" (the operator's `payments-handoff-run` is on demand).
+
+Tests: t/unit/payments/91 to 96, t/integration/809, t/unit/odoo/261 and 262, with the stand-in for OOM's operations in
+`t/lib/FakeOomPay.pm` (it answers as pay-48 says: each refusal, an idempotent `recorded`, `changed` after a line
+change, and postings missing refused as `usage`).

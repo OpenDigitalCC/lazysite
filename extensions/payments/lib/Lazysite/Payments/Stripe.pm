@@ -148,8 +148,11 @@ sub create_session {
             'line_items[0][price_data][product_data][name]' => "Order $a{order_ref}",
             client_reference_id                             => $a{attempt},
             'metadata[lazysite_payment]'                    => $a{attempt},
-            success_url                                     => $a{success_url},
-            cancel_url                                      => $a{cancel_url},
+            # SM1158 S5: the order and the version of its quotation this session
+            # was made for, so the provider's own record says what it was for.
+            ( defined $a{version} && length $a{version} ? ( 'metadata[lazysite_order]' => $a{order_ref}, 'metadata[lazysite_version]' => $a{version} ) : () ),
+            success_url => $a{success_url},
+            cancel_url  => $a{cancel_url},
         ],
     );
     return $r unless $r->{ok};
@@ -174,6 +177,60 @@ sub expire_session {
     return $r unless $r->{ok};
     return _refuse( 'provider-answer', "the provider's answer lacks 'id'" ) unless defined $r->{json}{id};
     return { ok => 1, session => $r->{json}{id} };
+}
+
+# SM1158 S5/S6: WHAT BECAME OF A HOSTED PAYMENT, asked of the provider (the read
+# the sweep of attempts left open needs: money taken and an event lost are not
+# both silent).
+#   session       the hosted payment's id
+# Answers { ok, session, state, payment, amount, currency, livemode, attempt }:
+# `state` is paid | processing | expired | open (the seam's words, as an event's
+# outcome); `payment` is the provider's id for the payment, when there is one.
+sub retrieve_session {
+    my ( $class, %a )   = @_;
+    my ( $key,   $bad ) = _key( $class, \%a );
+    return $bad if $bad;
+    return _refuse( 'provider-answer', 'a session id is required' ) unless defined $a{session} && $a{session} =~ /\Acs_[A-Za-z0-9_]{1,200}\z/;
+    my $r = _call( \%a, $key, 'GET', "/v1/checkout/sessions/$a{session}", {}, [] );
+    return $r unless $r->{ok};
+    my $j = $r->{json};
+    my @missing = grep { !defined $j->{$_} || ref $j->{$_} } qw(id status payment_status amount_total currency);
+    return _refuse( 'provider-answer', "the provider's answer lacks '$missing[0]'" ) if @missing;
+    my $state =
+        $j->{status} eq 'expired'                                        ? 'expired'
+        : $j->{status} eq 'complete' && $j->{payment_status} eq 'paid'   ? 'paid'
+        : $j->{status} eq 'complete' && $j->{payment_status} eq 'unpaid' ? 'processing'
+        : $j->{status} eq 'open'                                         ? 'open'
+        :                                                                  undef;
+    return _refuse( 'provider-answer', "the provider's answer says a status this extension does not know" ) unless defined $state;
+    my $meta = ref $j->{metadata} eq 'HASH' ? $j->{metadata}{lazysite_payment} : undef;
+    return { ok => 1, session => $j->{id}, state => $state,
+        payment => ( defined $j->{payment_intent} && !ref $j->{payment_intent} ? $j->{payment_intent} : undef ),
+        amount => $j->{amount_total} + 0, currency => uc $j->{currency}, livemode => ( $j->{livemode} ? 1 : 0 ),
+        attempt => ( defined $meta && !ref $meta && $meta =~ /\A[0-9a-f]{32}\z/ ? $meta : undef ) };
+}
+
+# SM1158 S6: THE PARAMETERS OF THE HAND-OFF, in the words the Odoo operation
+# (OOM pay-48 `pay.record`) takes. They name this provider's own ids, so the
+# mapping from the seam's words is here and nowhere else.
+#   provider_id, postings      the site's configuration, passed as it is
+#   order, version, amount, currency   what the attempt was started on; amount a decimal string
+#   session, fee, fee_currency, net, paid_at   the session's id; the fee and net as decimal strings in
+#                                      the fee's currency; the time the charge succeeded (ISO 8601, UTC)
+#   facts                              what retrieve_payment answered: the payment, charge, balance
+#                                      transaction and livemode are read from it
+# A field the provider did not give is left out.
+sub handoff_fields {
+    my ( $class, %a ) = @_;
+    my %o = ( provider => $class->id );
+    $o{$_} = $a{$_} for grep { defined $a{$_} } qw(provider_id postings order version amount currency fee fee_currency net paid_at);
+    my $f = ref $a{facts} eq 'HASH' ? $a{facts} : {};
+    $o{payment_intent}      = $f->{payment}             if defined $f->{payment};
+    $o{charge}              = $f->{charge}              if defined $f->{charge};
+    $o{balance_transaction} = $f->{balance_transaction} if defined $f->{balance_transaction};
+    $o{livemode}            = $f->{livemode} ? 1 : 0    if defined $f->{livemode};
+    $o{checkout_session}    = $a{session}               if defined $a{session};
+    return \%o;
 }
 
 # The facts of a payment, with its fees, from the provider and not from a
@@ -352,6 +409,24 @@ sub parse_event {
     elsif ( $OUTCOME{$type} ) {
         return ( undef, "the delivery lacks 'data.object'" ) unless $o;
         $ev{outcome} = $OUTCOME{$type};
+    }
+    elsif ( $type eq 'charge.refunded' ) {
+
+        # SM1158 ruling 332 (item 2): a refund is started in Odoo and the provider
+        # says it happened. The object is the charge; it names the payment, not the
+        # attempt, so the record finds the attempt by the payment's id. `refunded`
+        # is the TOTAL refunded so far in minor units, `refund_state` full or partial.
+        return ( undef, "the delivery lacks 'data.object'" ) unless $o;
+        for my $f (qw(payment_intent amount amount_refunded currency)) {
+            return ( undef, "the delivery lacks '$f'" ) unless defined $o->{$f} && !ref $o->{$f} && length $o->{$f};
+        }
+        return ( undef, "the delivery's amounts are not whole numbers" ) unless $o->{amount} =~ /\A[0-9]{1,12}\z/ && $o->{amount_refunded} =~ /\A[0-9]{1,12}\z/;
+        return ( undef, "the delivery's payment is not a plain id" ) unless $o->{payment_intent} =~ /\A[A-Za-z0-9_]{1,200}\z/;
+        return ( undef, "the delivery's currency is not a code" ) unless $o->{currency} =~ /\A[A-Za-z]{3}\z/;
+        @ev{qw(outcome attempt session payment amount currency)} = ( 'refunded', undef, undef, $o->{payment_intent}, $o->{amount} + 0, uc $o->{currency} );
+        $ev{refunded}     = $o->{amount_refunded} + 0;
+        $ev{refund_state} = $ev{refunded} >= $ev{amount} ? 'full' : 'partial';
+        return \%ev;
     }
     else {
         @ev{qw(outcome attempt session payment amount currency)} = ( 'ignored', undef, undef, undef, undef, undef );

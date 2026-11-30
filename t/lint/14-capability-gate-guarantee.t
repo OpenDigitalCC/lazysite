@@ -239,6 +239,11 @@ my %COOKIE_READ = map { $_ => 1 } map { ( my $l = $_ ) =~ s/#.*//; split ' ', $l
     # never the value); the writers, payments-secret-set and -clear, are in %MUTATING.
     payments-status
 
+    # SM1158 S6: the journals, payment method lines and providers Odoo offers the
+    # postings from (ids and names only, through the site's pay.choices binding);
+    # the selection, payments-postings-set, and the hand-off's run are in %MUTATING.
+    payments-choices
+
     # SM1278: the Odoo runs left unknown, read only; dismissing one (odoo-dismiss)
     # and resuming one (odoo-resume) are in %MUTATING.
     odoo-unknown-runs
