@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 6"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28; the table RULED 2026-11-30 (ruling 327). Nothing built. The table of what may be cached, for how long and what must be live is a proposal for a ruling (n876 question 2). Depends on SM1164, SM1480 and OOM staying resident (SM1082 C3)."
+status-note: "CANDIDATE, filed 2026-11-28; the table RULED 2026-11-30 (ruling 327). Nothing built. The table of what may be cached, for how long and what must be live is a proposal for a ruling (n876 question 2). Depends on SM1164, SM1480 and OOM staying resident (SM1082 C3). Ruling 332 (2026-11-30): the basket contents row changes; once a quotation exists the session holds the visitor's key and a cached copy, invalidated on any change."
 ---
 
 # What was seen
@@ -100,3 +100,13 @@ configuration.
 
 The manager's cache page invalidates by category (product data, prices, stock, orders), as well as all
 at once. R5's band becomes the four statuses above.
+
+# Ruling 332 (2026-11-30): the basket row
+
+The table's row "Basket contents: live, held in the site's own session store" is replaced.
+
+- Before an email or a phone number is given, lazysite holds the basket's lines (SM1480 decision 4).
+- After that, the basket is the Odoo quotation. The session holds the visitor's key and a cached copy of
+  the quotation. The cached copy is the "order" row of ruling 327's table: kept until it is altered, and
+  invalidated on any change.
+- The live read at payment is unchanged (R3).

@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-27
 raised-by: "the release manager (rulings 286 and 287)"
 area: integrations
-status-note: "CANDIDATE, filed 2026-11-27 (rulings 286, 287). Design settled; nothing built. Its payment side is SM1158 S5-S7 (A1, A2), which this filing shapes."
+status-note: "CANDIDATE, filed 2026-11-27 (rulings 286, 287). Design settled; nothing built. Its payment side is SM1158 S5-S7 (A1, A2), which this filing shapes. Ruling 332 (2026-11-30): decision 6 has its mechanism (A1 returns a quotation version; the payment start and A2 check it), and decision 4 is restated: the session holds only the visitor's key and a cached copy once a quotation exists."
 ---
 
 # What is asked
@@ -65,3 +65,24 @@ stock, customers, orders, payments and refunds.
 - Odoo 18 only. Development and tests write to a test Odoo database only, never a live one.
 - Odoo-side work (A1, A2, the scheduler job) lands in OOM; lazysite calls it through the Odoo binding.
 - Off by default, in the payments extension's family, as SM1158 is.
+
+# Ruling 332 (2026-11-30): the version, and where the basket lives
+
+Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). Two change this filing.
+
+**Decision 6 has a mechanism (review item 1; dimension 1, F1.1).**
+
+- SM1158's A1 returns a version of the quotation. The payment start and A2 check it.
+- A changed quotation is refused at the start and at the hand-off. An open attempt is reused only for
+  the same version. A customer is never charged an old total.
+
+**Decision 4 is restated (review item 3; dimension 1, F1.3).**
+
+- The basket is the Odoo quotation.
+- Before an email or a phone number is given, lazysite holds the lines.
+- After that, the session holds only the visitor's key and a cached copy of the quotation. Any change
+  to the quotation invalidates the cached copy (ruling 327: an order is cached until it is altered).
+- Decision 6's "the site reads the quotation before every view" is read as: the cached copy serves a
+  view until a change invalidates it. At payment the quotation, its price and its stock are read live
+  (SM1513 R3).
+- SM1513 and SM1514 change accordingly.

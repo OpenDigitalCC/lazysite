@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 10"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. Nothing built; the plan was not run. The shared dev host is never used for any step. Once SM1513, SM1514 and SM1515 exist; depends on SM1496, SM1477 and SM1499."
+status-note: "CANDIDATE, filed 2026-11-28. Nothing built; the plan was not run. The shared dev host is never used for any step. Once SM1513, SM1514 and SM1515 exist; depends on SM1496, SM1477 and SM1499. Ruling 332 (2026-11-30): its budgets fail the run, it gains four failure cases, and the small-sites scale run is 1000 sites on the HPS lab."
 ---
 
 # What was seen
@@ -85,3 +85,26 @@ R6
   be understood before the Odoo-backed scenarios are trusted.
 
 Filed by the lazysite developer agent.
+
+# Ruling 332 (2026-11-30): budgets that fail, and failure cases
+
+Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`; dimension 3, F3.8;
+dimension 4; dimension 5, G-S4).
+
+**Budgets fail.** A timing budget in this filing fails the run when it is exceeded. The run reports as
+before, and a budget exceeded is a failed run. A budget is a number written in this filing before the
+run is built; a gate with no stated number cannot fail.
+
+**Failure cases.** The run adds four, each with its pass condition written before the run is built:
+
+- a worker killed;
+- a restart under load;
+- Odoo down;
+- a webhook replayed.
+
+The Stripe stub (R2) can fail as well as delay.
+
+**The small-sites scale run.** The plan's gate 2 includes a scale run on the HPS lab. Its size is 1000
+sites. Its budgets come from SM1361's figures (the idle cost of a site, the restart time of a container,
+the first request to a site), and are written into SM1361 before the run is built. It carries the same
+failure cases where they apply: a worker killed, a restart of the container under load.

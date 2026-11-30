@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. Nothing built. Depends on SM1499 (shipped) and SM1477; amends SM1477 with an always-on flag if ruled. The order in which things degrade is a proposal to prove in the lab (SM1516)."
+status-note: "CANDIDATE, filed 2026-11-28. Nothing built. Depends on SM1499 (shipped) and SM1477; amends SM1477 with an always-on flag if ruled. The order in which things degrade is a proposal to prove in the lab (SM1516). Ruling 332 (2026-11-30): SM1512 moves from 0.17.10 to 0.17.11, with SM1477, which is built first."
 ---
 
 # What was seen
@@ -89,3 +89,11 @@ order in which operator pages, signed-in pages, Odoo-backed pages and the anonym
 proposal and is to be proved there, not assumed.
 
 Filed by the lazysite developer agent.
+
+# Ruling 332 (2026-11-30): the order
+
+SM1512 moves from 0.17.10 to 0.17.11, with SM1477.
+
+- SM1477 is built before SM1512. R4's always-on flag is part of SM1477's build, so that the lane is
+  built on it.
+- A shop is never a cold start (R4). The lane and the flag ship in the same release.

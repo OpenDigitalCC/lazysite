@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 7"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. Nothing built. The endpoint is new; there is none today. Works on the Odoo endpoint's warm-fork first (SM1226), better after SM297. Depends on SM1480, SM1513 and SM1499."
+status-note: "CANDIDATE, filed 2026-11-28. Nothing built. The endpoint is new; there is none today. Works on the Odoo endpoint's warm-fork first (SM1226), better after SM297. Depends on SM1480, SM1513 and SM1499. Ruling 332 (2026-11-30): R1's basket is no longer held wholly in the session store; once a quotation exists the session holds the visitor's key and a cached copy, invalidated on any change."
 ---
 
 # What was seen
@@ -66,3 +66,14 @@ R4
   measurement.
 
 Filed by the lazysite developer agent.
+
+# Ruling 332 (2026-11-30): where the basket is held
+
+R1 says the basket is held in the site's own session store. That changes.
+
+- Before an email or a phone number is given, lazysite holds the lines (SM1480 decision 4). The session
+  store holds them, as R1 says.
+- After that, the basket is the Odoo quotation. The session holds the visitor's key and a cached copy,
+  invalidated on any change (ruling 327). The endpoint reads and changes the quotation, and answers from
+  the cached copy until a change invalidates it.
+- SM1516 measures the basket call in both states.

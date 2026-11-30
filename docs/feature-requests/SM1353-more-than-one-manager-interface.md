@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: manager
-status-note: "Filed 2026-11-06 under SM1350. The simple manager's task list is open and will be developed as it becomes clear."
+status-note: "Filed 2026-11-06 under SM1350. The simple manager's task list is open and will be developed as it becomes clear. Ruling 332 (2026-11-30): an owner-facing guide is written with it."
 ---
 
 # Proposed
@@ -39,3 +39,12 @@ Not in it: layouts, themes, permissions, handlers or raw files.
 # Questions for ruling
 
 1. Should an interface be allowed to be an app's own code, or only pages over the API?
+
+# Ruling 332 (2026-11-30): the owner's guide
+
+An owner-facing guide is written for the simple manager (review item 10; dimension 7, F7.5).
+
+- It is written for a shop or café owner who is not technical, in the words of the simple manager's own
+  screens. The manager guide (`docs/manager-ui-guide/`) is for reviewers and tutorial writers; this guide
+  is a separate document.
+- It is delivered with the build, in 0.17.12.

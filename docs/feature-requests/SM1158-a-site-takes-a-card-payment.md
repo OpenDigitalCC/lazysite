@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIALLY SHIPPED (0.17.3): R1-R5 accepted 2026-10-17. BUILT on n870: S0 (secrets), S1 (extension, config), S2 (Stripe client), S3 (the record), S4 (lazysite-pay.pl); ruling 281: a 64-byte cap on an unverified call's record line, a start lock per payer. S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6."
+status-note: "PARTIALLY SHIPPED (0.17.3): R1-R5 accepted 2026-10-17. BUILT on n870: S0 (secrets), S1 (extension, config), S2 (Stripe client), S3 (the record), S4 (lazysite-pay.pl); ruling 281: a 64-byte cap on an unverified call's record line, a start lock per payer. S5-S7 not built; S5, S6 wait on A1, A2; O1-O5 open. Stripe particulars are from knowledge: prove on edge with test keys after S6. Ruling 332 (2026-11-30): A1 returns a version of the quotation, which the payment start and A2 check; refunds are started in Odoo and lazysite records Stripe's refund event; SM1531 (a paid event lost between marker and apply) is filed for 0.17.10."
 ---
 
 # The request
@@ -575,3 +575,39 @@ Account postings differ by site, so nothing about them is fixed in code. The pay
 config names the postings (journal and accounts) for the site. When a site names none, A2 uses what
 the Odoo configuration already says, for example the payment journal's own accounts for the provider.
 A2 takes the postings as data. Filed to OOM on 2026-11-30, with the A1/A2 status check.
+
+# Ruling 332 (2026-11-30): the quotation version, and refunds
+
+Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). Two change this filing.
+
+**The quotation version (review item 1; dimension 1, F1.1).**
+
+- A1 returns a version of the quotation, beside the reference, the amount due in minor units, the
+  currency, the state and whether it can be paid now. A1's table in "The asks of OOM" reads accordingly.
+- The attempt stores the version it was started on.
+- The payment start (S5) checks it. A changed quotation is refused at the start, and the visitor is
+  shown the quotation as it now is. An open attempt is reused only for the same version. Today the
+  start route matches an open attempt on amount and currency alone (`lazysite-pay.pl:304`); S5 adds the
+  version to that match.
+- A2 takes the version among its parameters and checks it at the hand-off. A changed quotation is
+  refused at the hand-off, so a customer is never charged an old total (SM1480 decision 6).
+
+**Refunds (review item 2; dimension 1, F1.2).**
+
+- "Refunds: Out of scope" no longer applies. Refunds are started in Odoo, through its Stripe provider
+  (SM1480 decision 11).
+- lazysite records Stripe's refund event, `charge.refunded`, against the attempt. The parser no longer
+  answers it `ignored` (`extensions/payments/lib/Lazysite/Payments/Stripe.pm:333-360` handles four
+  event types today). T8 changes: `charge.refunded` for an attempt this site made is recorded against
+  that attempt; for any other attempt it is `unknown-attempt`.
+- "Odoo is told by hand" is withdrawn. The refund's state is shown by the site (SM1480 decision 11).
+- O5 no longer rests on refunds being out of scope. What O5 still asks is what happens to a paid order
+  that Odoo refuses at the hand-off.
+
+**Also from the review.**
+
+- A paid event lost between its marker and its apply is filed as SM1531, fixed in 0.17.10. S6's sweep of
+  attempts left `open` is specified there (R2), and T22 is its test.
+- The payments operator guide is written with S5, in 0.17.11, not as S7's last item. Its path is
+  `starter/lazysite/templates/docs/card-payments.md`. The x402 page `payment.md` keeps its name and
+  gains a link to it.

@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: platform
-status-note: "Filed 2026-11-06 under SM1350."
+status-note: "Filed 2026-11-06 under SM1350. Ruling 332 (2026-11-30): an owner-facing guide is written with it."
 ---
 
 # Proposed
@@ -31,3 +31,11 @@ status-note: "Filed 2026-11-06 under SM1350."
 # Questions for ruling
 
 1. Should the public site be installable too, for visitors, or only the manager?
+
+# Ruling 332 (2026-11-30): the owner's guide
+
+An owner-facing guide is written for the installed app (review item 10; dimension 7, F7.5).
+
+- It tells an owner what "waiting" means for a change made offline, what the screen that shows two
+  versions of a row asks.
+- It is delivered with the build, in 0.17.12.

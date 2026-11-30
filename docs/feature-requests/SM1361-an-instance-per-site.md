@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: platform
-status-note: "PARTIAL: the shared engine and container (0.16.9); on n858 for 0.17.3: create from a brief, export/import/move to a domain with a 301, and a scale run on an HPS lab VM (160 sites measured, 2500 extrapolated: 43 MB and 5 processes a site). Paging and the shared layout catalogue remain."
+status-note: "PARTIAL: the shared engine and container (0.16.9); on n858 for 0.17.3: create from a brief, export/import/move to a domain with a 301, and a scale run on an HPS lab VM (160 sites measured, 2500 extrapolated: 43 MB and 5 processes a site). Paging and the shared layout catalogue remain. Ruling 332 (2026-11-30) adds R1 to the remaining work: each site in the shared container runs as its own Unix user."
 ---
 
 # Proposed
@@ -157,3 +157,25 @@ What it means
   (nothing in the repository changed); and a container started from inside a systemd-run unit
   died with that unit, which cost one run and is why the second took the container's start
   outside it.
+
+# Ruling 332 (2026-11-30): the remaining work
+
+Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). Two change the remaining
+work.
+
+R1
+: **Each site in the shared container runs as its own Unix user** (review item 4; dimension 6, F6.2).
+  Ruling 210 had every process run as `www-data`, so that the only separation between sites was the
+  engine's confinement of a request to its docroot (`docs/architecture/security.md:1601`;
+  `docs/SECURITY.md:5823`; `installers/docker/entrypoint.sh:57`). With hundreds to thousands of sites kept
+  by their owners, an operating-system boundary backs that confinement. The threat model and the
+  register entry are updated when R1 is built.
+
+R2
+: **Sizing figures go into `installers/docker/README.md`** (review item 10; dimension 7, F7.3): the
+  idle cost of a site (42.8 MB, 5 processes, 251 inodes, 3.4 MB of disk), the restart time (5.2 s a
+  site, 827 s at 160 sites, with later sites answering 503), and the figure from the 1000-site run when
+  it exists. The README's start text is rewritten when SM1477 ships.
+
+The scale run's size is 1000 sites on the HPS lab (see SM1516). Its budgets come from this filing's
+figures.
