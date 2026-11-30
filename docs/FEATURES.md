@@ -1928,9 +1928,14 @@ unchanged; every other request is handed to the pool over its socket, with the C
 environment the server builds, and no perl is run per request. A pool that is down or
 does not answer is a **503 whose body says the pool is down**; the server never falls
 back to running the processor itself, because a lab on `--pool` is there to time the
-pool. The pool is stopped with the server (INT, TERM or a normal end: its process
+pool. The pool is stopped with the server (INT, TERM, HUP or a normal end: its process
 group is told to stop, then killed after a bounded wait) and its socket and run
-directory are removed. The pool's log lines go to its output file, not the terminal.
+directory are removed. A CGI the pool relays (the Odoo endpoint) is given the server's
+development environment as FastCGI parameters, as the ordinary path's child holds it:
+`PERL5LIB`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `LAZYSITE_EXTENSION_DIRS`,
+`LAZYSITE_CACHE_DIR`, `LAZYSITE_DEV_SERVER`, `LAZYSITE_LOG_LEVEL` and
+`LAZYSITE_LOG_FORMAT`, each only when the server has it set. No identity variable is
+passed. The pool's log lines go to its output file, not the terminal.
 Without `--pool` nothing changes. The warm-fork parent (SM1226) is **not** started for
 a dev-server site (its gate is ruled, ruling 273: it runs only where the host has a pool
 conf for the docroot), so on `--pool` the Odoo endpoint's calls still run their CGI, as

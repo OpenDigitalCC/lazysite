@@ -119,7 +119,9 @@ $SIG{PIPE} = 'IGNORE';
 # SM091: exit cleanly on Ctrl-C / kill so the END block runs (removing the
 # temporary browse cache and the error file). A signal otherwise terminates the
 # process without running END, leaving /tmp/lazysite-browse-<pid> behind.
-$SIG{INT} = $SIG{TERM} = sub { exit 0 };
+# SM1529 (n922): HUP too - its default is to end the process with no END, which left
+# the pool's run directory behind.
+$SIG{INT} = $SIG{TERM} = $SIG{HUP} = sub { exit 0 };
 
 # --- Defaults ---
 
@@ -137,9 +139,24 @@ my $seed         = 1;     # seed scaffolding into a lazysite docroot (off for br
 my $ERR_FILE     = "/tmp/lazysite-server-$$.err";
 my $LOG_FILE     = '';
 my $BROWSE_CACHE = '';    # SM091: off-docroot cache base, set in --auto-index mode
-my @EXTENSION_DIRS;    # SM1222: --extensions DIR, repeatable, in the order given
-my $USE_POOL = 0;      # SM1529: --pool, local development only
-my %POOL;              # SM1529: the pool this server started: pid, dir, sock, out, parent
+my @EXTENSION_DIRS;       # SM1222: --extensions DIR, repeatable, in the order given
+my $USE_POOL = 0;         # SM1529: --pool, local development only
+
+# SM1529 (n922): THE DEVELOPMENT ENVIRONMENT a CGI run under --pool is given. The
+# ordinary path runs a CGI as a child of this process, so it holds this server's
+# whole environment; a pool worker's environment is the request's FastCGI parameters
+# and nothing else, so the relayed CGI (the Odoo endpoint among them) saw neither the
+# CA the Odoo call needs (SSL_CERT_FILE) nor the engine's library (PERL5LIB). These
+# are handed over as parameters, each only when this server has it set. The one list,
+# also the pool process's own environment. Never an identity variable (REMOTE_USER,
+# the X-Remote-* headers, the payment headers): who a request is comes from the trust
+# source, which clears what it did not set (SM794).
+my @POOL_DEV_ENV = qw(
+    PERL5LIB SSL_CERT_FILE SSL_CERT_DIR
+    LAZYSITE_EXTENSION_DIRS LAZYSITE_CACHE_DIR
+    LAZYSITE_DEV_SERVER LAZYSITE_LOG_LEVEL LAZYSITE_LOG_FORMAT
+);
+my %POOL;    # SM1529: the pool this server started: pid, dir, sock, out, parent
 
 END {
     # SM1529 R4: the PARENT stops the pool it started. A connection's child leaves
@@ -492,6 +509,11 @@ require Lazysite::Util;
 sub reap_children {
     my ($block) = @_;
     while ( ( my $pid = waitpid( -1, $block ? 0 : POSIX::WNOHANG() ) ) > 0 ) {
+        # SM1529 (n922): the pool is this process's child too. Its exit is noted, not
+        # lost: stop_pool reaps nothing it was not told about, and a pool that died
+        # before the stop made the stop wait its full ten seconds for a status this
+        # loop had already taken.
+        if ( $POOL{pid} && $pid == $POOL{pid} ) { $POOL{reaped} = 1; next }
         delete $kids{$pid};
         $block = 0;    # one blocking wait frees a slot; sweep the rest without blocking
     }
@@ -508,7 +530,7 @@ while ( my $client = $server->accept() ) {
         next;
     }
     if ( !$pid ) {
-        $SIG{INT} = $SIG{TERM} = 'DEFAULT';
+        $SIG{INT} = $SIG{TERM} = $SIG{HUP} = 'DEFAULT';
         close $server;
         $ERR_FILE = "/tmp/lazysite-server-$$.err";
         handle_request($client);
@@ -571,7 +593,7 @@ sub start_pool {
         CGIBIN     => $root,
         SOCKET     => $POOL{sock},
         ( map { defined $ENV{$_} ? ( $_ => $ENV{$_} ) : () }
-                qw(HOME TMPDIR LANG PERL5LIB LAZYSITE_LOG_LEVEL LAZYSITE_LOG_FORMAT LAZYSITE_DEV_SERVER LAZYSITE_EXTENSION_DIRS) ),
+                qw(HOME TMPDIR LANG), @POOL_DEV_ENV ),
     );
 
     STDOUT->flush;
@@ -646,6 +668,10 @@ sub stop_pool {
     require Time::HiRes;
     local $?;    # END calls this; a wait here must not change the exit status
     my $pid = $POOL{pid} or return;
+    # A signal that comes while the pool is being stopped must not cut the stop short
+    # (a second Ctrl-C or TERM from an impatient caller ran exit, and END, again, and
+    # left the run directory behind): the stop is bounded and is finished.
+    local @SIG{qw(INT TERM HUP)} = ('IGNORE') x 3;
     kill 'TERM', -$pid;
     for ( 1 .. 100 ) {
         $POOL{reaped} = 1 if !$POOL{reaped} && waitpid( $pid, POSIX::WNOHANG() ) == $pid;
@@ -1021,9 +1047,13 @@ sub handle_request {
     if ($USE_POOL) {
         # SM1529 R2/R3: the pool answers, with the CGI environment built above; no
         # perl is run here, and a pool that does not answer is never covered by one.
+        # This request's own values win; the rest of the development environment is
+        # handed over as the ordinary path's child would hold it (@POOL_DEV_ENV).
         my %params = %env;
-        $params{LAZYSITE_DEV_SERVER} = $ENV{LAZYSITE_DEV_SERVER} if $ENV{LAZYSITE_DEV_SERVER};
-        $params{LAZYSITE_EXTENSION_DIRS} = $ENV{LAZYSITE_EXTENSION_DIRS} if length( $ENV{LAZYSITE_EXTENSION_DIRS} // '' );
+        for my $name (@POOL_DEV_ENV) {
+            next                         if exists $params{$name};
+            $params{$name} = $ENV{$name} if length( $ENV{$name} // '' );
+        }
         my $r = Lazysite::WarmFork::Wire::request( $POOL{sock}, \%params, $post_body, timeout => 120 );
         unless ( $r->{connected} && $r->{complete} ) {
             my $why  = $r->{why} // ( $r->{timed_out} ? 'timed out' : 'no answer' );

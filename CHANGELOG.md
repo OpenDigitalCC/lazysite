@@ -109,6 +109,13 @@ Archive
   is a 503 that says so, never a fall-back to running the processor. The pool's process group stops with the server (INT, TERM or a normal
   end), and its socket and run directory are removed. Without `--pool` nothing changes. The warm-fork parent is still not started for a
   dev-server site (ruling 273), so Odoo endpoint calls still run their CGI (t/tools/801).
+  Two field-test defects fixed (n922): the pool now stops on HUP as well as INT and TERM (HUP ended the server with no clean-up), and a pool
+  that died before the stop no longer makes the stop wait ten seconds for a status the server's own child reaper had already taken (a caller
+  that gave up first left the run directory behind); a signal repeated during the stop does not cut it short. And a CGI the pool's front door
+  relays (the Odoo endpoint) now has the server's development environment: the server hands `PERL5LIB`, `SSL_CERT_FILE`, `SSL_CERT_DIR`,
+  `LAZYSITE_EXTENSION_DIRS`, `LAZYSITE_CACHE_DIR`, `LAZYSITE_DEV_SERVER`, `LAZYSITE_LOG_LEVEL` and `LAZYSITE_LOG_FORMAT` over as FastCGI
+  parameters, each only when set and never an identity variable. Before, a pool worker's environment was the request's parameters alone,
+  so the Odoo sign-in failed with `kind=transport-failure` for want of the CA (t/tools/801).
 
 - SM1518 (PENDING) **the Hestia pool runs as the site's own user and keeps the web group, and every CGI sets umask 007** (rulings 310, 311).
   The deploy writes `USER=<site user>` in a new pool conf and moves a conf with `USER=www-data` to the site user (the daemon conf
