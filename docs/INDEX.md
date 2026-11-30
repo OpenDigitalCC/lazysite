@@ -150,6 +150,7 @@ Multi-release workplans: what is sequenced, and what each phase unlocks.
 
 | Document | What it is |
 | --- | --- |
+| [`2026-11-30-the-path-to-0.18-stable.md`](2026-11-30-the-path-to-0.18-stable.md) - The path to 0.18.0 stable: the shop and many small sites | The release manager's target (ruling 322): a stable release that a shop selling from Odoo through Stripe can be delivered on, and that hosts many smal... |
 | [`apps-portability-workplan.md`](apps-portability-workplan.md) - Apps portability and the marketplace: workplan | SM715-SM723, sequenced. Eight core phases chipped away alongside ordinary releases until the round trip passes, which is critical mass; the marketplac... |
 | [`next-release.md`](next-release.md) - The next release: what is queued, and what stable needs after it | 0.11.11 beta, then a stable. What each item is, what decides it, and what is deliberately held back. Kept here rather than in a conversation, because ... |
 
@@ -233,4 +234,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*117 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*118 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
