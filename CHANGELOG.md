@@ -90,6 +90,12 @@ Archive
   `LAZYSITE_EXTENSION_DIRS`, `LAZYSITE_CACHE_DIR`, `LAZYSITE_DEV_SERVER`, `LAZYSITE_LOG_LEVEL` and `LAZYSITE_LOG_FORMAT` over as FastCGI
   parameters, each only when set and never an identity variable. Before, a pool worker's environment was the request's parameters alone,
   so the Odoo sign-in failed with `kind=transport-failure` for want of the CA (t/tools/801).
+- n925 (ruling 311) **check: the pooled store layout is not warned**. On a pooled Hestia site the stores are `<site user>:www-data`, 2770 setgid, and the
+  site user is not in www-data by design. `report_store_groups` exempted a store in the pool conf's GROUP only from the shared-group case, so
+  `lazysite check` still warned "its group (www-data) is one the site user is not in" for `lazysite/auth/` and `lazysite/forms/`, and `--fix` would have
+  queued a chgrp to the site's group. A store in the conf's group is now correct for both cases: no warning, no `--fix` action, no "web user not in the
+  site's group" line and no unreadable-file line for it. The ownership check (ruling 313) judges owner and group of those paths, so the two checks
+  agree. A site with no pool conf, or a group that is neither the site's nor the pool's, is checked as before (t/tools/801).
 
 ## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
 

@@ -5126,15 +5126,24 @@ sub report_store_groups {
     my $cmd      = Lazysite::Util::check_command($LZ);
     my $usermod  = "usermod -aG $site_grp $web_user";
     my $bad_dirs = 0;
+    my $pooled   = 0;
+    my $pool     = pool_conf_for_site();
+    my $pool_gid = $pool && defined $pool->{gid} ? $pool->{gid} : undef;
     for my $rel (qw(lazysite/auth lazysite/forms)) {
         my $path = model_path($rel);
         next unless -d $path && !-l $path;
         my @s = stat $path;
         # Ruling 311: on a site with a pool conf the stores' group IS the conf's GROUP
-        # (www-data on Hestia), setgid, and that is the model, not a shared group.
-        my $pool   = pool_conf_for_site();
-        my $shared = $s[5] == $exp_gid && $exp_gid != $site_gid
-            && !( $pool && defined $pool->{gid} && $pool->{gid} == $s[5] );
+        # (www-data on Hestia), setgid, and that is the model, not a shared group. n925:
+        # the exemption covers the shared web group and a group the site user is not in
+        # alike (the pool holds www-data as a supplementary group, the site user is not
+        # in it, by design). Owner and group of the path are judged by
+        # report_pool_store_owners, so the two checks cannot contradict each other.
+        if ( defined $pool_gid && $pool_gid == $s[5] ) {
+            $pooled++;
+            next;
+        }
+        my $shared  = $s[5] == $exp_gid && $exp_gid != $site_gid;
         my $foreign = !$shared && !user_in_group( $site_user, $s[5] );
         next unless $shared || $foreign;
         $bad_dirs++;
@@ -5166,13 +5175,16 @@ sub report_store_groups {
             } }, $path );
     }
 
-    if ( $web_known && !$web_in && !$bad_dirs ) {
+    # The pooled layout: the site user and the web user are deliberately not in one
+    # group, so there is no membership to name (report_pool_store_owners says the rest).
+    my $unpooled = !( $pooled && !$bad_dirs );
+    if ( $unpooled && $web_known && !$web_in && !$bad_dirs ) {
         report( 'WARN',
             "the web server's user $web_user is not in the site's group $site_grp, so the stores "
                 . "cannot be shared between $site_user and $web_user",
             "as root: $usermod (then restart the web server or its pool)" );
     }
-    elsif ( $web_known && !$bad_dirs ) {
+    elsif ( $unpooled && $web_known && !$bad_dirs ) {
         report( 'OK', "the stores belong to the site's group $site_grp, and $web_user is in it" );
     }
 
@@ -5186,6 +5198,8 @@ sub report_store_groups {
                     my $p  = $File::Find::name;
                     my @fs = lstat $p or return;
                     return if -l _ || !-f _;
+                    # the pool's group reads it (n925)
+                    return if defined $pool_gid && $fs[5] == $pool_gid;
                     push @unreadable, [ $p, @fs ] unless site_user_can_read( $exp_uid, $site_user, @fs );
             } }, $d );
     }
