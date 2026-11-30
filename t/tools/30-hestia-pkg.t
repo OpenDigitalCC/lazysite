@@ -56,6 +56,54 @@ my $unit_src = slurp($UNIT);
 my ($rtd) = $unit_src =~ /^RuntimeDirectory=(\S+)/m;
 is( "/run/$rtd", $rundir, 'unit RuntimeDirectory= matches the launcher run dir' );
 
+# --- the pool's front door carries the auth the wrapper gave (SM1534, ruling 341) --
+# The fcgi templates no longer rewrite /cgi-bin/ to the wrapper: they proxy it to the pool,
+# whose front door (Lazysite::FrontDoor::route, with its module-free copy in the worker, held
+# equal by t/lint/42) decides each URL. So the check that no script is reachable but through
+# the wrapper is made on that route: the two scripts that carry a signed-in identity (the
+# page processor and the manager API) are always wrapped, a session or a protected file is
+# wrapped, and every other named script is one that authenticates itself.
+{
+    unshift @INC, "$ROOT/lib";
+    require Lazysite::FrontDoor;
+    my $dr = tempdir( CLEANUP => 1 );
+    make_path("$dr/lazysite/auth");
+    open my $acl, '>', "$dr/lazysite/auth/acls.json" or die $!;
+    print {$acl} "{}\n";
+    close $acl;
+    open my $st, '>', "$dr/file.css" or die $!;
+    print {$st} "x\n";
+    close $st;
+    my %unwrapped_ok = map { $_ => 1 } qw(
+        lazysite-auth.pl lazysite-dav.pl lazysite-data.pl lazysite-front.pl lazysite-mcp.pl
+        lazysite-oauth.pl lazysite-odoo.pl lazysite-oidc.pl lazysite-pay.pl
+    );
+    subtest 'the pool front door wraps what carries an identity' => sub {
+        my @scripts = map { basename($_) } glob("$ROOT/lazysite-*.pl");
+        ok( scalar @scripts, 'the shipped scripts are found' );
+        for my $s (@scripts) {
+            my $d = Lazysite::FrontDoor::route( { docroot => $dr, uri => "/cgi-bin/$s", method => 'GET', cookie => '' } );
+            is( $d->{surface}, 'cgi', "$s: routed as a cgi surface" );
+            if ( $s =~ /\Alazysite-(?:processor|manager-api)\.pl\z/ ) {
+                ok( $d->{wrapped}, "$s: always through the auth wrapper" );
+            }
+            else {
+                ok( $unwrapped_ok{$s}, "$s: run unwrapped only because it authenticates itself (listed)" )
+                    or diag("a new script routed outside the wrapper: decide it, then list it here");
+                ok( !$d->{wrapped}, "$s: the list above is the routed truth" );
+            }
+        }
+        my $acl_static = Lazysite::FrontDoor::route( { docroot => $dr, uri => '/file.css', method => 'GET', cookie => '' } );
+        ok( $acl_static->{wrapped}, 'a static file on a site with an ACL store goes through the wrapper' );
+        my $sess = Lazysite::FrontDoor::route( { docroot => $dr, uri => '/about', method => 'GET', cookie => 'lazysite_auth=abc' } );
+        ok( $sess->{wrapped}, 'a request carrying the session cookie goes through the wrapper' );
+        my $deny = Lazysite::FrontDoor::route( { docroot => $dr, uri => '/lazysite/auth/users.json', method => 'GET', cookie => '' } );
+        is( $deny->{surface}, 'denied', 'the engine tree is denied' );
+        my $other = Lazysite::FrontDoor::route( { docroot => $dr, uri => '/cgi-bin/anything-else.pl', method => 'GET', cookie => '' } );
+        isnt( $other->{surface}, 'cgi', 'an unnamed /cgi-bin/ file is not run as a script' );
+    };
+}
+
 # --- templates parse and carry the load-bearing directives -------------------
 for my $pattern (qw(cgi fcgi)) {
     for my $ext (qw(tpl stpl)) {
@@ -80,9 +128,31 @@ for my $pattern (qw(cgi fcgi)) {
                 'strips X-Remote-User' );
 
             # The auth wrapper fronts the real cgi-bin scripts in both patterns.
-            like( $text,
-                qr{RewriteRule \^/cgi-bin/.*lazysite-auth\.pl}m,
-                'cgi-bin scripts fronted by the auth wrapper' );
+            if ( $pattern eq 'cgi' ) {
+                like( $text,
+                    qr{RewriteRule \^/cgi-bin/.*lazysite-auth\.pl}m,
+                    'cgi-bin scripts fronted by the auth wrapper' );
+            }
+            else {
+                # SM1534 (ruling 341): the pool template has no such rewrite, because Apache
+                # runs no CGI. The wrapper is the pool's front door, which decides each
+                # /cgi-bin/ URL (the route is held below). What this holds is that nothing
+                # else can reach a script: no ScriptAlias, no ExecCGI, and /cgi-bin/ and
+                # /dav are proxy locations to the pool's socket and nothing else.
+                my $code = join "\n", grep { !/^\s*#/ } split /\n/, $text;
+                unlike( $code, qr/^\s*ScriptAlias(?:Match)?\b/m, 'no ScriptAlias: Apache starts no script directly' );
+                unlike( $code, qr/\bExecCGI\b/,                  'no ExecCGI: Apache runs no CGI' );
+                unlike( $code, qr/^\s*AddHandler\s+\S*cgi/mi,    'no CGI handler is added' );
+                for my $loc ( '/cgi-bin/', '/dav' ) {
+                    like( $code,
+                        qr{<Location "\Q$loc\E">\s*SetHandler\s+"proxy:unix:\Q$rundir\E/%domain%\.sock\|fcgi://localhost/"\s*</Location>},
+                        "$loc is a proxy location to the pool socket, so its front door decides every request" );
+                }
+                # No rewrite hands a /cgi-bin/ or /dav request to a file path of the web server's own.
+                my @bad = grep { m{^\s*RewriteRule\s+\S*(?:cgi-bin|/dav)\S*\s+(?!/lazysite-pool\b|/cgi-bin/lazysite-auth\.pl\b)\S} }
+                    split /\n/, $code;
+                is_deeply( \@bad, [], 'no rewrite serves a /cgi-bin/ or /dav request any other way' );
+            }
 
             if ( $pattern eq 'cgi' ) {
                 # The runbook CRITICAL: pages route through auth, never the
