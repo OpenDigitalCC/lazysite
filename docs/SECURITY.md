@@ -8082,7 +8082,7 @@ ADR 0007 trigger
 : Not fired on the developer agent's reading.
 
 verdict
-: PENDING the release manager's confirmation.
+: awaiting the release manager's confirmation. Contained on the developer agent's reading; no ADR 0007 trigger fires.
 ### 2026-11-30 - SM1361 (0.17.10, PENDING): one paging contract for the lists that grow, and the older submissions it reaches
 
 Assessment drafted by the developer agent (n919); awaiting the release manager's confirmation.
