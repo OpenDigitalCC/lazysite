@@ -24,7 +24,6 @@ package Lazysite::Paging;
 
 use strict;
 use warnings;
-use MIME::Base64 ();
 
 our $DEFAULT_LIMIT = 50;
 our $MAX_LIMIT     = 500;
@@ -64,6 +63,7 @@ sub request {
 
 sub encode {
     my ( $kind, $offset ) = @_;
+    require MIME::Base64;
     my $t = MIME::Base64::encode_base64( "$kind:$offset", '' );
     $t =~ tr{+/}{-_};
     $t =~ s/=+\z//;
@@ -75,6 +75,7 @@ sub decode {
     my ( $kind, $cursor ) = @_;
     return undef unless defined $cursor && $cursor =~ /\Ap1\.([A-Za-z0-9_-]{1,120})\z/;
     ( my $t = $1 ) =~ tr{-_}{+/};
+    require MIME::Base64;
     my $raw = MIME::Base64::decode_base64($t);
     return undef unless defined $raw && $raw =~ /\A([a-z_-]+):(0|[1-9][0-9]{0,9})\z/;
     return undef unless $1 eq $kind;
