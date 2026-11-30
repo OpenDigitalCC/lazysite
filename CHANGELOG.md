@@ -56,6 +56,9 @@ Archive
 ## 0.17.10 - EDGE: a pool stops in bounded time, lists page, a page with a non-ASCII letter is sent as UTF-8 under the pool, and the dev server can run on a pool (2026-11-30)
 
 - n936 (caeef61a) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
+- n937 (PENDING) **`lazysite acl --domain NAME` and `acl --all` run the acl command** (open since n931). `run_tool_per_site` put `--docroot D` ahead of the caller's arguments; `lazysite-acl.pl` reads its first argument as the subcommand, so it took `--docroot` for the subcommand and stopped with `lazysite acl: --docroot is required`. The CLI now hands a tool that reads its subcommand first (`%TOOL_VERB_FIRST`: `lazysite-acl.pl`) the caller's subcommand ahead of `--docroot`. A call with no subcommand (`acl --domain NAME --help`) is passed through as given. t/unit/tools/89 fails on the code before this change (5 of 7).
+
+- n936 (PENDING) **the bench site carries an `.install-state.json`, as an install does** (ruling 347; 0.17.10). `tools/bench-surfaces.pl` built its docroot with none, so the
   processor's `_asset_version` took SM1533's dev-hash branch (a checkout run in place), loaded `Lazysite::StaticVersion` and hashed five assets, which no install does: after
   n935 that made manager-page/cgi read 1380 failed stats and 109 modules against a baseline of 1357 and 108. The bench now writes the state with the installer's fields
   (`schema_version`, `version`, `installed_at`, `files`), the version being the tree's own `VERSION`. The baseline is not re-taken. Bench only; no engine file changes.

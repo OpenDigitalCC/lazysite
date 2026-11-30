@@ -651,6 +651,16 @@ BEGIN {
     );
 }
 
+# The per-site tools that read their FIRST argument as the subcommand and parse
+# options only after it. run_tool_per_site puts `--docroot D` ahead of the caller's
+# arguments, which suits the tools that take options anywhere; for these it made
+# `--docroot` the subcommand, so `lazysite acl --domain NAME list` never applied
+# the domain (n937). They are handed the caller's subcommand first, then the
+# per-site options, then the rest. A caller who gave no subcommand (the first
+# argument is an option, such as --help) is passed through as it was.
+my %TOOL_VERB_FIRST;
+BEGIN { %TOOL_VERB_FIRST = map { $_ => 1 } qw( tools/lazysite-acl.pl ) }
+
 # Run a per-site tool once per target, and report per site.
 #
 # The exit status is the WORST outcome, not the last one - a fleet command that
@@ -663,14 +673,17 @@ sub run_tool_per_site {
     my $tool = payload_root() . "/$rel";
     fail("payload tool missing: $tool") unless -f $tool;
 
+    my @rest = @$args;
+    my @verb = $TOOL_VERB_FIRST{$rel} && @rest && $rest[0] !~ /\A-/ ? splice( @rest, 0, 1 ) : ();
+
     my $worst = 0;
     my ( @ok, @bad, @unchecked );
     for my $s (@$targets) {
-        my @a = ( '--docroot', $s->{docroot} );
+        my @a = ( @verb, '--docroot', $s->{docroot} );
         push @a, '--cgibin', $s->{cgibin}
             if $TOOL_TAKES_CGIBIN{$rel} && length( $s->{cgibin} // '' );
         print "\n== $s->{name}\n" if @$targets > 1;
-        my $rc = system( $^X, _lib_arg(), $tool, @a, @$args );
+        my $rc = system( $^X, _lib_arg(), $tool, @a, @rest );
         $rc    = $rc == -1 ? 127 : ( $rc >> 8 );
         $worst = $rc if $rc > $worst;
         # SM562: exit 2 is "could not check at all" (lazysite-check's contract;
