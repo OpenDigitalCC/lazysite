@@ -68,6 +68,12 @@ Archive
   unchanged. t/unit/forms/152 renders a select, radio and checklist with non-ASCII options through plain CGI and a real FCGI worker, reads the page as strict UTF-8, posts
   what a browser posts (accepted) and an invented value (refused); the pool half fails on the code before this change.
 - SM1531 (94002e7c) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
+- SM1532 (PENDING) **a pooled site keeps a person's Odoo session when the site session cannot be checked** (n923b). On a site with the Odoo site sign-in on, the
+  first `?csrf=1` after a sign-in ended the person's Odoo session and cleared its cookies whenever the verifier could not run the sign-in provider (a pool
+  worker given `LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`: verdict `odoo-failed`), so the write the page made next was refused 401
+  `signin-required` while the reads before it answered. A check that could not be made (`<provider>-failed`, `cannot-tell`) is no longer taken for a
+  site session that is gone: the Odoo session is kept and a WARN names the cause. t/integration/828 fails on the code before this change.
+- SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and
   the attempt's own `events` list, checked under its lock, is what says "already applied": a failed change removes the marker, a crash leaves a

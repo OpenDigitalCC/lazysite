@@ -104,6 +104,7 @@ our @EXTRA;
 
 # SM1160: the Odoo-minted site session the request carries, if any (see main).
 our $SITE_SESSION;
+our $SITE_FAULT = '';    # n923b: why the site session could not be CHECKED (not why there is none)
 
 sub reply {
     my ( $status, $data ) = @_;
@@ -204,7 +205,22 @@ sub main {
     Lazysite::Timing::to('identity');      # SM1144
     require Lazysite::Auth::Session;
     local $Lazysite::Auth::Session::LAZYSITE_DIR = Lazysite::Paths::lazysite_dir($docroot);
-    my ($session) = Lazysite::Auth::Session::verify_session_cookie( stale_ok => 1 );
+    my ( $session, $vwhy, %vinfo ) = Lazysite::Auth::Session::verify_session_cookie( stale_ok => 1 );
+
+    # n923b: A VERIFIER THAT COULD NOT ANSWER IS NOT A SESSION THAT IS GONE. The verdicts
+    # `<provider>-failed` (the provider's hook could not be run: an index the process cannot
+    # match, an extension directory it was not told of) and `cannot-tell` (a store it cannot
+    # read) say the check failed, not that the person has no site session. ?csrf=1 ended the
+    # Odoo session of anyone with "no site session behind it" - so on a pool whose worker
+    # could not run the provider, the first ?csrf=1 after a sign-in signed the person out,
+    # and the write after it was refused signin-required. Such a request holds no site
+    # identity (as before) but its Odoo session is kept, and the cause is logged.
+    local $SITE_FAULT = ( ref $session ne 'HASH' && defined $vwhy && $vwhy =~ /(?:-failed|\Acannot-tell)\z/ ) ? $vwhy : '';
+    if ( length $SITE_FAULT ) {
+        require Lazysite::Util;
+        Lazysite::Util::log_event( 'WARN', 'odoo', 'the site session could not be checked; the Odoo session is kept',
+            why => $SITE_FAULT, ( defined $vinfo{error} && !ref $vinfo{error} ? ( error => $vinfo{error} ) : () ) );
+    }
     my $user = ( ref $session eq 'HASH' ) ? ( $session->{user} // '' ) : '';
 
    # SM1160: a session the Odoo sign-in minted (identity `odoo:<login>`). One that is past
@@ -783,6 +799,7 @@ sub _site_state {
         $who //= Lazysite::Odoo::Identity::shown( { name => $SITE_SESSION->{name} } ) if length( $SITE_SESSION->{name} // '' );
         return ( $user, $who, $odoo_session );
     }
+    if ( $odoo_session && length $SITE_FAULT ) { return ( '', undef, $odoo_session ) } # n923b: not checked, not gone
     if ($odoo_session) {
         _engine($docroot);
         Lazysite::Odoo::sign_out( session_id => $odoo_session, ip => _ip($docroot) );

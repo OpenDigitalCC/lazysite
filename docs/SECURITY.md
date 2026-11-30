@@ -8125,3 +8125,25 @@ ADR 0007 trigger
 
 verdict
 : accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.
+
+### 2026-11-30 - SM1532 (0.17.10, PENDING): the Odoo endpoint keeps a person's Odoo session when the site session cannot be checked
+
+Assessment drafted by the developer agent (n923b); awaiting the release manager's confirmation.
+
+what changed
+: On a site with the Odoo site sign-in on, `?csrf=1` at `lazysite-odoo.pl` ended the Odoo session of any request that held one and no site session ("the Odoo session is ended too, so one never outlives the other", `_site_state`). It decided "no site session" from the verifier's session alone, and the verifier answers none both for a session that is gone and for a check that could not be made (`odoo-failed`, `cannot-tell`). A pool worker that was not told the extension directories as the dev server tells them (`LAZYSITE_EXTENSION_DIRS` without `LAZYSITE_DEV_SERVER`) cannot run the provider, so the first `?csrf=1` after a sign-in signed the person out and cleared their Odoo cookies, and the write after it was refused `signin-required`. The endpoint now reads the verifier's verdict: on `<provider>-failed` or `cannot-tell` the request holds no site identity (as before), the Odoo session is kept, and a WARN names the cause. Every other verdict (no cookie, revoked, expired, off, no record, stale) ends the Odoo session as before.
+
+threat delta
+: The sign-in path is touched. A person whose site session cannot be checked keeps an Odoo session they already hold; they gain no site identity, no group and no capability from it (the request's `$user` stays empty and a session-credential call still runs as the person in Odoo, where Odoo decides what they may do). The one new state is an Odoo session that outlives a site session whose check is failing: it is bounded by the cookie's own 12 hours and by Odoo.
+
+controls
+: t/integration/828 runs the page's sequence through a real pool, oomd and warm-fork parent against a loopback stand-in Odoo, with a worker that can run the provider and one that cannot; it fails on the code before this change (the second case: `odoo_signed_in` 0, cookies cleared, the write 401). The verdicts that end the session are unchanged.
+
+residual risk
+: A site whose verifier fails for a lasting cause keeps people signed in to Odoo without a site identity until the cause is fixed; the WARN says it on every request.
+
+ADR 0007 trigger
+: Sign-in-method trigger not fired on the developer agent's reading: no new way to mint a session, no wider grant; the change keeps a session alive that a failed check would have ended.
+
+verdict
+: awaiting the release manager's confirmation.
