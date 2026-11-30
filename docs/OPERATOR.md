@@ -317,6 +317,19 @@ in four with 2 workers) until a 60-second alarm ended it, and the site answered 
 A deb host gets the new unit on upgrade; a tarball host gets it from the next deploy
 (`lazysite-hestia-deploy.sh` installs it and reloads systemd).
 
+**What a front end must pass for the Odoo endpoint on a pool (n923).** A web server in front
+of a pool that answers `/cgi-bin/lazysite-odoo.pl` must pass the usual `fastcgi_params` unchanged
+(nginx: `include fastcgi_params;`), and in particular `SCRIPT_NAME` as the endpoint's own path,
+`DOCUMENT_ROOT`, `CONTENT_LENGTH` and `CONTENT_TYPE` for a POST, and the visitor's `Cookie`
+header. The person's Odoo session cookie (`lzs_odoo_session`) is scoped to `SCRIPT_NAME`, so
+a front end that passes another path there (a catch-all rule's own script, for one) makes a
+cookie the browser never sends back to the endpoint: the person signs in, the page shows them
+signed in, and every call that runs as them (a write binding with `credential: session`) is
+refused `signin-required`, while a call that does not need their Odoo sign-in still answers. The
+check is one line: the sign-in response's `Set-Cookie: lzs_odoo_session=...; Path=` must read
+`/cgi-bin/lazysite-odoo.pl`. The same signed-in person's read and write answer alike through the
+front door, the warm-fork parent and the relayed CGI (t/integration/827).
+
 `lazysite check --docroot PATH` says which this site is, in one greppable line:
 `pool: yes, N workers (<domain>.conf)`, `pool: no (plain CGI)`, or a WARN
 `pool: configured, N workers ... but its socket ... is not there` when the conf
