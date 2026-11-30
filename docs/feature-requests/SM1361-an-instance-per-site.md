@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: platform
-status-note: "PARTIAL: the shared engine and container (0.16.9); on n858 for 0.17.3: create from a brief, export/import/move to a domain with a 301, and a scale run on an HPS lab VM (160 sites measured, 2500 extrapolated: 43 MB and 5 processes a site). Paging and the shared layout catalogue remain. Ruling 332 (2026-11-30) adds R1 to the remaining work: each site in the shared container runs as its own Unix user."
+status-note: "PARTIAL: shared engine and container (0.16.9); create from a brief, move to a domain with a 301, and a 160-site scale run on the HPS lab (0.17.3, n858). Paging is built for 0.17.10 (n919). Remaining: the shared layout catalogue, and R1 (ruling 332): each site in the shared container runs as its own Unix user."
 ---
 
 # Proposed
