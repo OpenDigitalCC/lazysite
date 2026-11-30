@@ -140,11 +140,11 @@ quotation, and the session holds the visitor's key and a cached copy.
 
 - The payment call record keeps the visitor's address and the actor's hash, for
   400 days by default, shorter by setting `payments_keep_days`
-  (`extensions/payments/lib/Lazysite/Payments/Record.pm:393, 532`).
+  (`extensions/payments/lib/Lazysite/Payments/Record.pm`: `record_call` writes it, `prune` ages it out).
 - The record keeps the address for security and fraud prevention on the payment
   doors. The address-based limiter in front of the endpoint is the control
   against a flood (`docs/SECURITY.md`, the SM1158 S0-S4 entry).
 - An attempt whose hand-off to Odoo is not done is kept past the period as an
   accounting obligation, until the hand-off is done: money was taken for it and
-  the books have not been told (`Record.pm:526-529`).
+  the books have not been told (`Record.pm` `prune`).
 - The operator's privacy notice says so (the sentence above).
