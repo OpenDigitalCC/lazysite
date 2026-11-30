@@ -271,6 +271,8 @@ var document = {
 };
 function walk(n, fn) { fn(n); n.children.forEach(function (c) { walk(c, fn); }); }
 var API = '/api', subsFilter = 'all', subsCurrent = null, subsLoaded = null, FOLLOWED = [];
+// n919: the page's paging state, which the viewer reads (it is not a function, so not extracted).
+var SUBS_PAGE = 50, subsAcc = null;
 var window = { mgNoticeFollowed: function (f, id) { FOLLOWED.push([f, id]); } };
 function deleteSubmissionRow() {} function confirmSubmissionRow() {} function approveSubmissionRow() {}
 function setSubsFilter() {} function downloadSubmissionsCsv() {} function bulkDeleteSubmissions() {} function subsToggleAll() {}
@@ -295,7 +297,7 @@ setTimeout(function () {
 }, 0);
 JS
         is_deeply( $r->{names}, [ 'newer', 'older' ], 'the newest row is first' ) or diag explain $r;
-        like( $r->{urls}[0] // '', qr/action=form-submissions&form=contact\z/, 'a form is read by its name' );
+        like( $r->{urls}[0] // '', qr/action=form-submissions&form=contact(?:&limit=\d+)?\z/, 'a form is read by its name' );
         is( $r->{hrefs}[0],
             '/manager/submission?file=lazysite%2Fforms%2Fsubmissions%2Fcontact.jsonl&id=bbbbbbbbbbbbbbbb',
             'a row opens the page a notice links to - the store the server named, and the row' );

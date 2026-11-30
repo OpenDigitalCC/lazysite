@@ -54,6 +54,8 @@ var document = {
 };
 function walk(n, fn) { fn(n); n.children.forEach(function (c) { walk(c, fn); }); }
 var API = '/api', subsFilter = 'all', subsCurrent = null, subsLoaded = null;
+// n919: the page's paging state, which the viewer reads (it is not a function, so not extracted).
+var SUBS_PAGE = 50, subsAcc = null;
 var ASKED = [], POSTS = [], STATUS = [];
 function mgConfirm(msg, o) { ASKED.push(msg); return { then: function (f) { f(true); } }; }
 function showStatus(m) { STATUS.push(String(m)); }
