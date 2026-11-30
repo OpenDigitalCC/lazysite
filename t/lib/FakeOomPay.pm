@@ -40,7 +40,19 @@ use Digest::SHA qw(sha256_hex);
 
 sub new {
     my ( $class, %o ) = @_;
-    return bless { orders => {}, tx => [], calls => [], fail => undef, providers_readable => 1, %o }, $class;
+    return bless { orders => {}, tx => [], calls => [], fail => undef, providers_readable => 1,
+        provider => { readable => 1, stripe => 1, state => 'test', journal => 6, line => 11, card => 1 }, %o }, $class;
+}
+
+# provider( key => value ) sets what the stand-in's Odoo holds of the provider: readable, stripe,
+# state (test | enabled | disabled), journal, line (its one inbound method line), card.
+sub provider { my ( $self, %o ) = @_; @{ $self->{provider} }{ keys %o } = values %o; return $self }
+
+# post_process( $payment_intent ) is Odoo's cron posting the payment: post_processed turns true.
+sub post_process {
+    my ( $self, $pi ) = @_;
+    $_->{post_processed} = 1 for grep { $_->{payment_intent} eq $pi } @{ $self->{tx} };
+    return $self;
 }
 
 # add_order( 'S00042', token => 'tok', amount => '19.99', currency => 'EUR', state => 'draft'
@@ -82,7 +94,19 @@ sub _usage { my ($field) = @_; return { ok => 0, kind => 'refused', code => 'usa
 # What JSON would write as a string: a value that was ever a number is not one.
 sub _is_string { my ($v) = @_; return JSON::PP->new->encode( [$v] ) =~ /\A\["/ ? 1 : 0 }
 
-sub _refused { my ($code) = @_; return { ok => 0, kind => 'refused', code => $code, error => 'the call was refused before it was answered' } }
+sub _refused {
+    my ( $code, %x ) = @_;
+    return { ok => 0, kind => 'refused', code => $code, error => 'the call was refused before it was answered', %x };
+}
+
+# What Lazysite::Odoo gives for a recorded payment: the custom change's `returned` (README, pay.record).
+sub _recorded {
+    my ( $self, $tx, $created ) = @_;
+    my $ret = { outcome => 'recorded', created => $created, transaction => $tx->{id}, state => 'done', provider_reference => $tx->{payment_intent},
+        post_processed => ( $tx->{post_processed} ? JSON::PP::true() : JSON::PP::false() ) };
+    return { ok => 1, applied => 1, ( $created ? () : ( repeat => 1 ) ), plan => "p$tx->{id}", recorded => { transaction => $tx->{id} },
+        result => { total => 1, counts => { custom => 1 }, changes => [ { seq => 1, bucket => 'custom', outcome => 'done', returned => $ret } ] } };
+}
 
 sub _find {
     my ( $self, $input, $ctx ) = @_;
@@ -151,17 +175,27 @@ sub record {
     my ($have) = grep { $_->{provider} eq $e->{provider} && $_->{payment_intent} eq $e->{payment_intent} } @{ $self->{tx} };
     if ($have) {
         return _refused('conflict') if $have->{amount} ne $e->{amount} || $have->{currency} ne $e->{currency} || $have->{order} ne $e->{order};
-        return { ok => 1, applied => 1, repeat => 1, plan => 'p0', result => { total => 0, counts => {}, changes => [] }, recorded => { transaction => $have->{id} } };
+        return $self->_recorded( $have, 0 );
     }
+    my $pv = $self->{provider};
+    return _refused('not-permitted') unless $pv->{readable};
+    return _refused('no-provider') unless $pv->{stripe} && $e->{provider_id} == 3;
     my $o = $self->{orders}{ $e->{order} } or return _refused('not-found');
     return _refused('changed') if $self->version_of($o) ne $e->{version};
     return _refused('amount-mismatch') if $o->{amount} ne $e->{amount} || uc $o->{currency} ne uc $e->{currency};
     if ( my $why = $self->_reason($o) ) { return _refused($why) }
+    return _refused('provider-disabled') if $pv->{state} eq 'disabled';
+    my @bad = (
+        $e->{postings}{journal_id} != $pv->{journal} ? "journal_id: given $e->{postings}{journal_id}, the provider's journal is $pv->{journal}" : (),
+        $e->{postings}{payment_method_line_id} != $pv->{line}
+        ? "payment_method_line_id: given $e->{postings}{payment_method_line_id}, the provider's method line is $pv->{line}" : () );
+    return _refused( 'postings-mismatch', message => join( '; ', @bad ) ) if @bad;
+    return _refused('no-payment-method') unless $pv->{card};
     my $id = 100 + @{ $self->{tx} };
     push @{ $self->{tx} }, { id => $id, %$e{qw(provider provider_id order amount currency payment_intent postings)},
         map { defined $e->{$_} ? ( $_ => $e->{$_} ) : () } qw(charge checkout_session balance_transaction fee fee_currency net paid_at livemode) };
     $o->{paid} = 1;
-    return { ok => 1, applied => 1, plan => "p$id", result => { total => 3, counts => { made => 3 }, changes => [] }, recorded => { transaction => $id } };
+    return $self->_recorded( $self->{tx}[-1], 1 );
 }
 
 1;

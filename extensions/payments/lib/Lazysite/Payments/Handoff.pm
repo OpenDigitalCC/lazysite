@@ -22,6 +22,13 @@ package Lazysite::Payments::Handoff;
 #   person    -> `flagged`, with the reason. `changed`, `conflict` and
 #                `amount-mismatch` are NEVER retried: money was taken for
 #                something Odoo does not hold, and a person decides.
+#   config    -> `flagged`, kind `config`, with the reason, the setting to fix and
+#                what to change. The site's or Odoo's set-up is wrong (not-permitted,
+#                no-provider, provider-disabled, no-payment-method,
+#                postings-mismatch ...): every payment meets the same refusal, so it
+#                is NEVER retried and it is logged ERROR, naming the setting, each time
+#                it is met. A person fixes the setting once; the flagged payments are
+#                the ones to hand over again.
 #   retry     -> `failed`, retried at 5 minutes, 15 minutes, an hour, then hourly,
 #                for THREE DAYS from the payment; after that `flagged` with
 #                `retries-exhausted` and the last reason. Retrying is safe: the
@@ -129,6 +136,20 @@ sub hand_off {
         return { result => 'flagged', reason => $reason };
     };
 
+    my $config = sub {    # the set-up is wrong for every payment: never retried, the setting named
+        my ($r) = @_;
+        Lazysite::Payments::Record::handoff_update( $lz, $id,
+            sub {
+                my ($h) = @_;
+                return { %$h, state => 'flagged', kind => 'config', attempts => ( $h->{attempts} // 0 ) + 1, reason => $r->{reason},
+                    setting => $r->{setting}, message => $r->{message}, at => $now };
+            },
+            now => $now );
+        log_event( 'ERROR', 'payments', 'payments cannot be recorded in Odoo until a setting is fixed: ' . $r->{message},
+            attempt => $id, order => $att->{order_ref}, reason => $r->{reason}, setting => $r->{setting} );
+        return { result => 'flagged', reason => $r->{reason} };
+    };
+
     # What is not in place is the site's to fix, and the payment waits for it.
     return $fail->('no-handoff-binding') unless defined $cfg->{payments_handoff_binding};
     my $miss = Lazysite::Payments::Config::missing_postings($cfg);
@@ -166,6 +187,7 @@ sub hand_off {
             now => $now );
         return { result => 'done' };
     }
+    return $config->($r) if $r->{kind} eq 'config';
     return $flag->( $r->{reason} // 'refused' ) if $r->{kind} eq 'person';
     return $fail->( $r->{reason} // 'retry' );
 }

@@ -17,7 +17,9 @@ package Lazysite::Payments::Oom;
 #   payable   { ok, payable, refusal, order, amount, currency, partner_name, version }
 #             or { ok => 0, kind => not-found | unavailable, reason }
 #   record    { ok => 1, outcome => 'recorded' }   Odoo has it (idempotent: a repeat too)
-#             { ok => 0, kind => 'person', reason }  Odoo refused for a reason a retry cannot cure
+#             { ok => 0, kind => 'person', reason }  this order's payment cannot be recorded; a retry cannot cure it
+#             { ok => 0, kind => 'config', reason, setting, message }  the site's or Odoo's set-up is wrong,
+#                                  so every payment meets it; a retry cannot cure it, a change of setting does
 #             { ok => 0, kind => 'retry',  reason }  anything else: try again later
 #
 # THE PARAMETERS OF pay.record ARE THE ENGINE'S, NEVER A REQUEST'S: they go to
@@ -34,13 +36,46 @@ use warnings;
 # answering what Lazysite::Odoo::call answers. Nothing in production sets it.
 our $CALLER;
 
-# The refusals of pay-48 that a retry cannot cure: the quotation is not the one
-# that was charged (changed), the books hold another payment for it (conflict),
-# the amount is not the order's (amount-mismatch), or the order cannot be paid
-# any more (the S-1 reasons at apply). Money has been taken: a person decides.
-# `usage` is a malformed call (a money field in the wrong form, a missing key): OOM names the
-# field, and the same call a second time is refused the same way, so it is never retried.
-my %FINAL = map { $_ => 1 } qw(changed conflict amount-mismatch not-found cancelled already-paid expired nothing-to-pay not-a-quotation usage);
+# EVERY REFUSAL CODE OF THE PAY PACK, AS OOM'S README (packs/pay/README.md, "Refusals") LISTS IT, AND WHAT
+# THE EXTENSION DOES WITH IT. A code that is not here is a retry (t/unit/payments/97 fails when the
+# README lists a code that is missing). The kinds:
+#
+#   person       the payment cannot be recorded as it stands, and the cause is THIS order or this call:
+#                the quotation is not the one that was charged (changed), the books hold another payment
+#                for it (conflict), the amount is not the order's (amount-mismatch), the order cannot be
+#                paid any more (not-found, cancelled, already-paid, expired, nothing-to-pay,
+#                not-a-quotation). Money has been taken: a person decides, one payment at a time.
+#                `usage` is a malformed call (a money field in the wrong form, a missing key): OOM names
+#                the field, and the same call a second time is refused the same way.
+#   config       the SITE's or ODOO's set-up is wrong, so every payment meets the same refusal and no
+#                retry can cure it. It is never retried, and it carries the setting to fix (`setting`)
+#                and a sentence that says what to change (`fix`), so the operator sees one fault and
+#                not one per order.
+#   unavailable  not a pay.record refusal (no-website belongs to the basket of pay.payable): anything of
+#                this kind that reaches pay.record is a retry.
+my %REFUSAL = (
+    ( map { $_ => { kind => 'person' } } qw(changed conflict amount-mismatch not-found cancelled already-paid expired nothing-to-pay not-a-quotation usage) ),
+    'not-permitted' => { kind => 'config', setting => "Odoo: the service login's group on payment.provider",
+        fix => 'the service login cannot read payment.provider: in Odoo make a group with read-only access to payment.provider and add the service login to it' },
+    'no-provider' => { kind => 'config', setting => 'payments_provider_id',
+        fix => 'payments_provider_id is not a Stripe payment provider of this Odoo: choose the Stripe method line again (payments-postings-set)' },
+    'provider-disabled' => { kind => 'config', setting => 'payments_provider_id',
+        fix => 'the Odoo payment provider payments_provider_id names is disabled: enable it in Odoo, in test or enabled state' },
+    'no-payment-method' => { kind => 'config', setting => 'payments_provider_id',
+        fix => 'the Odoo payment provider payments_provider_id names has no card payment method: give the provider its journal and an inbound payment method line in Odoo' },
+    'postings-mismatch' => { kind => 'config', setting => 'payments_journal_id and payments_payment_method_line_id',
+        fix => "payments_journal_id and payments_payment_method_line_id are not the Odoo provider's own: choose the Stripe method line again (payments-postings-set)" },
+    'not-applicable' => { kind => 'config', setting => 'the Odoo connection',
+        fix => 'the Odoo behind this binding is not Odoo 18.0, or lacks the payment, sale, account_payment or website_sale module: the pay pack runs on Odoo 18.0 only' },
+    'no-service-credential' => { kind => 'config', setting => "the pay.record binding's service credential",
+        fix => 'the pay.record binding names no service credential (act_as_conf): set it on the Odoo connection' },
+    'no-person' => { kind => 'config', setting => "the pay.record binding's credential",
+        fix => 'Odoo does not accept the credential the pay.record binding runs as, or it is the service login itself: set the binding up as the Odoo extension guide says' },
+    'no-website' => { kind => 'unavailable' },
+);
+
+# classify( $code ) -> { kind, setting, fix } for a pay.* refusal code; an unknown code is a retry.
+sub classify { my ($code) = @_; return $REFUSAL{ $code // '' } // { kind => 'retry' } }
 
 # The refusals of A1 that name why an order is not payable, as the report says them.
 my %REASON = map { $_ => 1 } qw(not-found cancelled already-paid expired nothing-to-pay not-a-quotation);
@@ -143,7 +178,14 @@ sub record {
     my $kind = $r->{kind} // '';
     my $code = $r->{code} // '';
     return { ok => 1, outcome => 'recorded', repeat => 1 } if $kind eq 'applied';
-    return { ok => 0, kind => 'person', reason => $code } if $kind eq 'refused' && $FINAL{$code};
+    if ( $kind eq 'refused' ) {
+        my $c = classify($code);
+        return { ok => 0, kind => 'person', reason => $code } if $c->{kind} eq 'person';
+        if ( $c->{kind} eq 'config' ) {
+            my $said = defined $r->{message} && !ref $r->{message} && length $r->{message} ? " (Odoo says: $r->{message})" : '';
+            return { ok => 0, kind => 'config', reason => $code, setting => $c->{setting}, message => "$c->{fix}$said" };
+        }
+    }
     return { ok => 0, kind => 'retry', reason => length $code ? $code : ( length $kind ? $kind : 'refused' ) };
 }
 
