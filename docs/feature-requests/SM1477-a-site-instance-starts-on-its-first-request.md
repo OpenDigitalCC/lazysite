@@ -57,3 +57,8 @@ Question 1 is answered.
 - An idle site's instance stops after 15 minutes.
 - A per-site always-on flag keeps one instance running. The shop sets it, so a shop is never a cold start
   (SM1512 R4).
+
+# Ruling 346 (2026-11-30)
+
+Hestia pools stay always on. Start on first request and the idle stop are built for the shared
+container only (n927); a Hestia pool is unchanged.
