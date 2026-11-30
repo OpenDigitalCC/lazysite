@@ -55,7 +55,7 @@ subtest 'the page explains rather than blames' => sub {
         local $/;
         <$fh>;
     };
-    my ($fn) = $src =~ /function renderHistory\(panel, entries, protectedRow\) \{(.*?)\n  \}/s;
+    my ($fn) = $src =~ /function renderHistory\(panel, entries, protectedRow(?:, next)?\) \{(.*?)\n  \}/s;
     ok( defined $fn, 'renderHistory takes the protection flag' ) or return;
 
     like( $fn, qr/Protected content is not versioned/,
