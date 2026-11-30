@@ -76,6 +76,7 @@ our @POOL_PRELOAD = qw(
     Lazysite::Data::StructuredData
     Lazysite::Extensions
     Lazysite::Extensions::Hooks
+    Lazysite::StaticVersion
     Lazysite::Auth::Session
     Lazysite::BadUrl
     Lazysite::Maintenance

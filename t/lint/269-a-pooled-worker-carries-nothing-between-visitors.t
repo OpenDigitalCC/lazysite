@@ -292,6 +292,7 @@ my %T = (
     'lazysite-processor/layout.pm' => {
         '$LAZYSITE_VERSION' => [ exempt => 'the installed release, read once from the install state' ],
         '$ENGINE_MTIME'     => [ exempt => 'when the engine was installed, read once from the install state' ],
+        '$ASSET_VERSION'    => [ exempt => 'SM1533: the ?v= the engine\'s own asset links carry - the installed release, or a hash of the five core assets\' bytes on a site with none; one value for the worker\'s site, about no visitor' ],
     },
     'lazysite-processor/extensions.pm' => {
         '%INDEX_MEMO'   => [ exempt => 'the hook index, a function of lazysite/extensions.index.json keyed on the file\'s identity (device, inode, size, mtime): the manager renames a rebuild into place' ],
@@ -317,6 +318,11 @@ my %T = (
     # extensions declare, read from the hook index of the site $DOCROOT names (one
     # pool per site) and re-merged whenever that index changes: it is a function of
     # the site's configuration, never of a request.
+    'lib/Lazysite/StaticVersion.pm' => {
+        '@ENGINE_ASSETS' => [ exempt => 'SM1533: the names of the engine\'s five core assets, a constant list' ],
+        '%MEMO'          => [ exempt => 'SM1533: a file\'s 12-hex hash keyed on its path and checked against the file\'s size, mtime and inode on every use; about no visitor' ],
+        '%DISK'          => [ exempt => 'SM1533: lazysite/cache/static-hash.json as read, the same entries under the same stat check' ],
+    },
     'lib/Lazysite/Handlers.pm' => {
         '@TYPE_ORDER'   => [ exempt => 'the handler catalogue\'s order: core\'s types, then the site\'s extension types, re-merged when the site\'s hook index changes (_sync_hook_types)' ],
         '%TYPES'        => [ exempt => 'the handler catalogue: core\'s types plus the site\'s extension types, re-merged when the site\'s hook index changes (_sync_hook_types)' ],

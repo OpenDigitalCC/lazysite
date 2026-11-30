@@ -724,7 +724,7 @@ sub _inject_auth_sync {
     # otherwise get no chrome script at all.
     return $html if $html =~ m{/assets/lazysite-chrome\.js};
     my $script = '<script src="/assets/lazysite-chrome.js?v='
-        . _lazysite_version() . '" defer></script>';
+        . _asset_version() . '" defer></script>';
     # Inject before the LAST </body>, not the first: a page can legitimately
     # carry a literal "</body>" inside a JS string (e.g. the editor builds an
     # iframe srcdoc: frame.srcdoc = '...</body></html>'). Splicing a
@@ -754,7 +754,7 @@ sub _inject_data_helper {
     return $html unless $html =~ m{\bdata-ls-db\b};
     return $html if $html =~ m{/assets/lazysite-data\.js};
     my $script = '<script src="/assets/lazysite-data.js?v='
-        . _lazysite_version() . '" defer></script>';
+        . _asset_version() . '" defer></script>';
 
     # Before the LAST </body>, for the reason spelled out in _inject_auth_sync:
     # a page can carry a literal "</body>" inside a JS string, and splicing a
@@ -772,7 +772,7 @@ sub _inject_account_helper {
     return $html unless $html =~ m{\bdata-ls-account\b};
     return $html if $html =~ m{/assets/lazysite-account\.js};
     my $script = '<script src="/assets/lazysite-account.js?v='
-        . _lazysite_version() . '" defer></script>';
+        . _asset_version() . '" defer></script>';
     $html =~ s{</body>(?![\s\S]*</body>)}{$script</body>}i;
     return $html;
 }
@@ -804,7 +804,7 @@ sub _inject_form_base {
     return $html unless defined $head;    # a fragment: the form's own link stands
     unless ( $head =~ m{/assets/lazysite-chrome\.css} ) {
         my $link = '<link rel="stylesheet" href="/assets/lazysite-chrome.css?v='
-            . _lazysite_version() . '">';
+            . _asset_version() . '">';
         $html =~ s{(<head\b[^>]*>(?:\s*<meta\s+charset=[^>]*>)?)}{$1$link}i;
     }
     $html =~ s{ \n? [ \t]* <link\ rel="stylesheet"\ href="/assets/lazysite-chrome\.css\?v=[^"]*">
@@ -819,6 +819,7 @@ sub _inject_form_base {
 
 # SM112: read the installed release version once (from the install state).
 my $LAZYSITE_VERSION;
+my $ASSET_VERSION;
 # SM886: and when that state was last written, which is when this engine was
 # installed. Memoised beside the version and for the same reason.
 my $ENGINE_MTIME;
@@ -930,6 +931,29 @@ sub _engine_mtime {
     return $ENGINE_MTIME if defined $ENGINE_MTIME;
     $ENGINE_MTIME = ( stat "$LAZYSITE_DIR/.install-state.json" )[9] // 0;
     return $ENGINE_MTIME;
+}
+
+# SM1533 R3: THE ?v= THE ENGINE'S OWN ASSET LINKS CARRY. The installed version
+# when there is one; a site with no .install-state.json (the dev server, a
+# checkout run in place) has none, and _lazysite_version is '' there - the link
+# came out `/assets/lazysite-chrome.js?v=` (layout.pm, the lines above, and
+# render.pm's lazysite_version for the fallback layout), which names nothing, so
+# the engine could never keep the file past a revalidation. Such a site now gets
+# 'dev-' and 12 hex of a hash over the five core assets' own bytes
+# (Lazysite::StaticVersion::dev_version): stable while they are, different when
+# any changes, so the year-long header never outlives an edit. Empty only when the
+# site holds none of them. Memoised per process; the hashes are kept on disk by
+# (size, mtime, inode) so a process per request does not read them again.
+sub _asset_version {
+    return $ASSET_VERSION if defined $ASSET_VERSION;
+    my $v = _lazysite_version();
+    if ( !length $v ) {
+        $v = '';
+        if ( _lazy_lib('Lazysite::StaticVersion') ) {
+            $v = Lazysite::StaticVersion::dev_version( $DOCROOT, _static_hash_file() );
+        }
+    }
+    return $ASSET_VERSION = $v;
 }
 
 sub _lazysite_version {

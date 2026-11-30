@@ -7387,6 +7387,25 @@ verdict
   entry above named and open no door; the ceiling and the lock are held by tests that fail without
   them.
 
+### 2026-11-30 - SM1533 (PENDING): a static file named by its own hash is kept for a year, wherever it sits
+
+Assessment drafted by the developer agent (n926), awaiting the release manager's confirmation (ruling 339 asked for the behaviour). It widens SM1498's third control: the set of statics a response may be kept for a year for. It opens no door: no new endpoint, request shape, authentication method or dependency, and no new restricted data is processed.
+
+what changed
+: (1) A static file under the docroot asked for with `?v=` equal to the first 12 hex characters of its own SHA-256 is `public, max-age=31536000, immutable`; before, only the theme mirror and the engine's own assets could be. (2) `/assets/lazysite-odoo.js` (an extension's asset) joins the engine assets kept at the installed version. (3) A site with no `.install-state.json` links the engine's assets with a `dev-` version made of their own bytes. (4) The hash is kept by (size, mtime, inode) in `lazysite/cache/static-hash.json` and in the process.
+
+threat delta
+: A file kept past a change (a hash that is stale, or a cache that answers for a file it did not hash). A protected file given `public` or `immutable`. A request made to cost a hash of a large file again and again. A tampered cache file naming a hash for another file's bytes.
+
+controls
+: **The hash is the content, never the time stamp**, and a kept hash is used only while the file's size, mtime and inode are the ones it was read under (a hash computed over a file that moved during the read is not kept); a rewrite of the same size is not the old hash (t/unit/processor/265). **A wrong, stale or malformed `?v=` is the ordinary revalidating header**, never an error. **A protected path is refused before the token is read**: an ACL-governed file stays `no-store` and an address-limited one `no-store, private`, whatever `?v=` carries (t/unit/processor/265), because `_static_cache_control` returns them before it looks at `versioned`. **The access check is unchanged**: the file is handed over only to a reader the rules pass. **A path no front end sends here is not reached**: the docroot confinement and the denylist (SM797) run before the cache header. **The hash is read in blocks and kept**, so a file costs one read per change; the kept file holds 12 hex characters per path and is dropped when it passes 2000 paths. **The kept file only ever saves a read**: an entry whose stat differs is recomputed, and a hand edit of the cache can at worst name a hash the file does not have, which makes a URL that nobody links match - the file's bytes are unchanged and a client that fetched at a URL has the bytes the server held then.
+
+residual risk
+: **A public static outlives its protection in a browser, now for any public file.** An operator who later puts a folder under a read rule leaves each visitor's copy of a file they fetched at its hash URL valid for the year (the SM1498 residual, widened from the theme and engine assets to every static that is linked by its hash; the link names the bytes, so the copy is the file as it was public). The engine sends nothing `public` for a path that is protected when it is asked. **Left as a decision:** whether a protected path may carry `private, max-age=31536000, immutable` to a reader it was already served to; none is sent (the safe choice), so a protected app's own files still revalidate.
+
+verdict
+: accepted, awaiting the release manager's confirmation. No ADR 0007 trigger fires; the open decision is the one named under residual risk.
+
 ### 2026-11-27 - SM1498 (PENDING): an anonymous page carries a validator, answers 304 and is sent compressed; a versioned static is kept for a year
 
 Assessment drafted by the developer agent (n880), confirmed by the release manager on 27 Nov 2026 (ruling 296). It touches the access path, the place where a response is allowed to be kept by someone other than the engine, so it is assessed whole. It opens no door: no new endpoint, request shape, authentication method or dependency, and no new restricted data is processed, so none of the four ADR 0007 triggers fires. What it adds is a way for a response to be stored and reused, and the whole question is which responses.

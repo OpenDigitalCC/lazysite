@@ -190,6 +190,9 @@ sub _serve_extension_asset {
     $ACCESS_REC{s}  = 200;
     $ACCESS_REC{ch} = 'registry';    # an engine file, not a page view
     my $etag = @st ? sprintf( 'W/"%x-%x"', $st[9], $st[7] ) : undef;
+    # SM1533 R1: kept a year at a URL that names these bytes (the installed version
+    # or the file's own hash), as the other engine assets are.
+    my $versioned = _static_versioned( $real, $uri );
     my $inm  = $ENV{HTTP_IF_NONE_MATCH};
     if ( defined $etag && defined $inm && grep { $_ eq $etag || $_ eq '*' } map { s/^\s+|\s+$//gr } split /,/, $inm ) {
         $ACCESS_REC{s} = 304;
@@ -198,7 +201,7 @@ sub _serve_extension_asset {
         print "$_\n" for _security_headers();
         print "$_\n" for _timing_header();
         print "ETag: $etag\n";
-        print _static_cache_control($real) . "\n";
+        print _static_cache_control( $real, $versioned ) . "\n";
         print "\n";
         return 1;
     }
@@ -208,7 +211,7 @@ sub _serve_extension_asset {
     print "$_\n" for _security_headers();
     print "$_\n" for _timing_header();
     print "ETag: $etag\n" if defined $etag;
-    print _static_cache_control($real) . "\n";
+    print _static_cache_control( $real, $versioned ) . "\n";
     print 'Content-Length: ' . length($body) . "\n";
     print "\n";
     print $body unless ( $ENV{REQUEST_METHOD} // 'GET' ) eq 'HEAD';
@@ -317,7 +320,7 @@ sub _inject_extension_assets {
     return $html unless $html =~ m{</body>}i;
     my $entries = _extension_entries();
     return $html unless @$entries;
-    my $v = _lazysite_version();
+    my $v = _lazysite_version();    # SM1533: none installed - each asset's own hash, below
     for my $pair (@$entries) {
         my ( $id, $e ) = @$pair;
         for my $a ( _entry_list( $e, 'assets' ) ) {
@@ -338,7 +341,8 @@ sub _inject_extension_assets {
                     }
                 }
             }
-            my $script = '<script src="' . $src . '?v=' . $v . '"'
+            my $av = length $v ? $v : ( _static_file_hash("$e->{payload}/assets/$a->{file}") // '' );
+            my $script = '<script src="' . $src . '?v=' . $av . '"'
                 . $attrs . ' defer></script>';
             $html =~ s{</body>(?![\s\S]*</body>)}{$script</body>}i;
         }

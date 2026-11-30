@@ -496,7 +496,7 @@ sub _render_stash {
         # $query itself stays raw - it is %RENDER_QUERY, the engine's copy.
         query            => $query_esc,
         params           => $query_esc,
-        lazysite_version => _lazysite_version(),    # asset cache-buster (?v=)
+        lazysite_version => _asset_version(),       # asset cache-buster (?v=)
 
         # SM698: WHICH MANAGER STYLE. The name of a shipped sheet, never a path
         # - the value reaches an href, so a free-form string would let a config

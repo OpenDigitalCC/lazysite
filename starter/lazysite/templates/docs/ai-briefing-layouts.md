@@ -648,6 +648,18 @@ and what to do in each case:
   seconds to reach returning visitors, and `?v=` bumping makes them immediate
   again.
 
+**Link your own files by their hash, and they are cached.** A static file
+anywhere under the site, not only under `/lazysite-assets/`, is kept by the browser for a
+year when its link carries `?v=` and the first 12 hex characters of the file's own SHA-256:
+`/shop/assets/app.js?v=3f2a9c0b71de`. The engine works the hash out itself (once per change
+to the file) and compares it with the link; a changed file has another hash, so another
+URL, and a link with the old one is revalidated, never kept. A `?v=` that is a number you
+chose, or the hash of an older copy, keeps the ordinary revalidating header. Do not copy an
+app's files under a theme to get this. A page or folder with access rules is never cached
+this way, whatever the link says. The engine's own scripts and style sheets carry
+`?v=[% lazysite_version %]`; on a site with no installed version that is `dev-` and 12 hex
+of their own bytes, never empty.
+
 ## Opening hours and structured data (SM1356, SM1357)
 
 **Opening hours are a schedule table, and a layout renders its blocks.** A page

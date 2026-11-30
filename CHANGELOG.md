@@ -97,6 +97,17 @@ Archive
   site's group" line and no unreadable-file line for it. The ownership check (ruling 313) judges owner and group of those paths, so the two checks
   agree. A site with no pool conf, or a group that is neither the site's nor the pool's, is checked as before (t/tools/801).
 
+- SM1533 (PENDING) **a static file versioned by its own hash is kept a year, wherever it sits** (R1-R3, ruling 339). A static under the docroot asked
+  for with `?v=` equal to the first 12 hex characters of its own SHA-256 is `public, max-age=31536000, immutable`, on the processor (which the pool,
+  the CGI and the auth wrapper all run) and on the dev server's own static path, through one helper (`Lazysite::StaticVersion::hash_matches`); a
+  wrong or stale `?v=` keeps `no-cache, must-revalidate`, and a path the access rules protect (or an address limit governs) is `no-store` whatever it
+  carries, never `public`. The hash is the file's content, kept by (size, mtime, inode) in the process and in `lazysite/cache/static-hash.json`, so a
+  changed file is a new URL and no file is read again until its stat moves. R1: an extension's asset (`/assets/lazysite-odoo.js`) is kept at the
+  installed version as the engine's other assets are, and a site with no installed version links it by its own hash. R3: a layout on a site with no
+  `.install-state.json` (the dev server) emitted an empty `?v=` because `_lazysite_version` is read from that file alone (lazysite-processor/layout.pm);
+  such a site now links the engine's assets with `dev-` and 12 hex of the five core assets' own bytes (`_asset_version`), which changes when one does.
+  A site's own `/<app>/assets/<file>?v=<hash>` no longer needs copying under a theme. t/unit/processor/265, t/tools/779; t/unit/processor/262's
+  "a content hash outside the theme mirror is not versioned" is superseded by R2.
 ## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
 
 - SM1522 (2c7d0bfb) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).

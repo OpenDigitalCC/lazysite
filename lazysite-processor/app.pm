@@ -559,7 +559,7 @@ sub _inject_app {
         if defined $app->{colour}{theme} && $html !~ /<meta\s+name=["']theme-color["']/i;
     $html =~ s{</head>}{$link</head>}i unless $html =~ /<link\b[^>]*\brel=["']manifest["']/i;
 
-    my $script = '<script src="/assets/lazysite-app.js?v=' . _lazysite_version()
+    my $script = '<script src="/assets/lazysite-app.js?v=' . _asset_version()
         . qq{" data-ls-app-sw="$app->{scope}lazysite-sw.js" data-ls-app-scope="$app->{scope}"}
         . ( $app->{update} eq 'wait' ? ' data-ls-app-update="wait"' : '' ) . q{ defer></script>};
     $html =~ s{</body>(?![\s\S]*</body>)}{$script</body>}i;

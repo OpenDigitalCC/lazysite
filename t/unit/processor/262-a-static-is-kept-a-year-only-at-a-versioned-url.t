@@ -74,8 +74,13 @@ subtest 'the engine\'s own assets, by the installed version' => sub {
 
 subtest 'a path the engine cannot vouch for is never versioned' => sub {
     is( ( cc_of( '/assets/logo.css', 'v=9.9.9' ) )[0], $REVALIDATE, 'a site\'s own /assets file: the token names nothing the engine can check' );
-    is( ( cc_of( '/assets/logo.css', "v=" . substr( sha256_hex("/* the site's own */\n"), 0, 12 ) ) )[0], $REVALIDATE,
-        'even a content hash, outside the theme mirror' );
+    # SM1533 (ruling 339) SUPERSEDES the second half of this: a file's own content
+    # hash IS something the engine can check, anywhere under the docroot, so it is
+    # kept (t/unit/processor/265). A token that is NOT the file's hash stays here.
+    is( ( cc_of( '/assets/logo.css', "v=" . substr( sha256_hex("/* the site's own */\n"), 0, 12 ) ) )[0], $IMMUTABLE,
+        'a content hash outside the theme mirror, since SM1533' );
+    is( ( cc_of( '/assets/logo.css', "v=" . substr( sha256_hex("/* an older copy */\n"), 0, 12 ) ) )[0], $REVALIDATE,
+        'a stale content hash is not' );
 };
 
 subtest 'an ACL-governed asset is never kept, whatever its token says' => sub {

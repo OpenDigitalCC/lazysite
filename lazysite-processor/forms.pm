@@ -1052,7 +1052,7 @@ sub _form_step_css {
     # The version is resolved here rather than left as a TT tag: this string is
     # spliced into rendered output, which TT has already been through.
     return '<link rel="stylesheet" href="/assets/lazysite-chrome.css?v='
-        . _lazysite_version() . '">';
+        . _asset_version() . '">';
 }
 
 # SM098: the step-navigation script for a multi-step form. Shows one step at a

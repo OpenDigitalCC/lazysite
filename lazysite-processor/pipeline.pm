@@ -43,7 +43,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $LAYOUT_DIR, $CONF_FILE, $REMOTE_TTL, $TT_DEP_LIVE, @TT_DEPS, %ACCESS_REC, %STATIC_CT, %AUTH_CONTEXT );
+our ( $DOCROOT, $LAZYSITE_DIR, $LAYOUT_DIR, $CONF_FILE, $REMOTE_TTL, $TT_DEP_LIVE, @TT_DEPS, %ACCESS_REC, %STATIC_CT, %AUTH_CONTEXT, $CACHE_BASE );
 
 # --- Processing ---
 
@@ -268,12 +268,21 @@ sub _is_engine_asset {
     # SM1369 X5: and the assets the enabled extensions declare, each at its own
     # path and alias, read from the hook index - the one list, in the
     # extension's declaration rather than here (t/lint/321).
+    return ( _is_core_engine_asset($uri) || _extension_asset($uri) ) ? 1 : 0;
+}
+
+# SM1533: the engine's own five, without the extensions'. The ones the layout and
+# the app shell link with the engine version, and whose files sit in the site's
+# /assets/ (Lazysite::StaticVersion::dev_version hashes the same five).
+sub _is_core_engine_asset {
+    my ($uri) = @_;
+    return 0 unless defined $uri;
+    $uri =~ s/\?.*\z//;
     return ( $uri eq '/assets/lazysite-chrome.css'
             || $uri eq '/assets/lazysite-chrome.js'
             || $uri eq '/assets/lazysite-data.js'
             || $uri eq '/assets/lazysite-account.js'    # SM1043: /account on every domain
-            || $uri eq '/assets/lazysite-app.js' # SM1155: registers the app worker, on every domain
-            || _extension_asset($uri) ) ? 1 : 0;
+            || $uri eq '/assets/lazysite-app.js' ) ? 1 : 0;    # SM1155: registers the app worker, on every domain
 }
 
 
@@ -387,23 +396,37 @@ sub _static_cache_control {
     return 'Cache-Control: no-cache, must-revalidate';
 }
 
-# SM1498 (ruling 290): IS THIS STATIC REQUESTED BY A VERSIONED URL - one whose
-# query carries a token that names THESE bytes, so that a changed file is a
-# different URL and the one asked for can be kept for a year? Three kinds, and
-# only these, each checked against what the engine would write into a page today:
+# SM1498 (ruling 290), SM1533 (ruling 339): IS THIS STATIC REQUESTED BY A VERSIONED
+# URL - one whose query carries a token that names THESE bytes, so that a changed
+# file is a different URL and the one asked for can be kept for a year? Four
+# kinds, and only these, each checked against what the engine would write into a
+# page today:
 #
 #   - a theme mirror file (/lazysite-assets/<layout>[/<theme>]/...) with `v=` the
 #     mirror's own fingerprint (.fingerprint, a hash over every file in it, which
-#     `[% theme_version %]` puts in the link), or the file's own content hash
-#     (12 hex of its sha256: the theme-tokens.css link's token);
-#   - one of the engine's own assets (_is_engine_asset's exact list) with `v=`
-#     the installed engine version, which is what the chrome and app links carry;
+#     `[% theme_version %]` puts in the link);
+#   - one of the engine's own assets (_is_engine_asset's exact list, which since
+#     SM1533 includes an extension's, /assets/lazysite-odoo.js among them) with
+#     `v=` the installed engine version, which is what the chrome and app links
+#     carry; the five core assets also with the version of a site that has none
+#     installed (_asset_version, R3);
+#   - ANY static file under the docroot with `v=` the first 12 hex characters of
+#     the file's own SHA-256 (SM1533 R2) - the one rule, asked of
+#     Lazysite::StaticVersion::hash_matches, which the dev server asks too. It
+#     covers the theme mirror's content-hash links, a site's own /<app>/assets/
+#     files, and the engine's assets linked by their own hash;
 #   - nothing else. A `?v=` an author typed on /assets/logo.png names nothing the
 #     engine can check, so it stays on the revalidating default; so does an old
-#     token, which is no longer the page's token.
+#     token or a stale hash, which is no longer the file's.
+#
+# The hash is cached by the file's (size, mtime, inode) and never recomputed per
+# request; the module that holds it is loaded here, when the query carries a
+# 12-hex `v=`, and nowhere on the cached-page path.
 #
 # A token the engine cannot confirm is "not versioned", never an error: the answer
 # is the safe one (max-age 0 with a validator), exactly as before this existed.
+# WHO MAY SEE THE FILE is not decided here: _static_cache_control refuses a long
+# header to a protected or address-limited file before it looks at this.
 sub _static_versioned {
     my ( $real, $uri ) = @_;
     my ($v) = ( $ENV{QUERY_STRING} // '' ) =~ /(?:\A|&)v=([A-Za-z0-9._-]{1,64})(?:&|\z)/ or return 0;
@@ -419,19 +442,37 @@ sub _static_versioned {
                 return 1 if $fp =~ /\A([0-9a-f]{12})\s*\z/ && $1 eq $v;
             }
         }
-        return 0 unless ( -s $real // 0 ) <= 1048576;
-        open my $fh, '<:raw', $real or return 0;
-        local $/;
-        my $bytes = <$fh>;
-        close $fh;
-        return ( defined $bytes && substr( sha256_hex($bytes), 0, 12 ) eq $v ) ? 1 : 0;
     }
-    if ( _is_engine_asset($path) ) {
+    elsif ( _is_engine_asset($path) ) {
         my $ver = _lazysite_version();
-        return ( length $ver && $ver eq $v ) ? 1 : 0;
+        return 1 if length $ver && $ver eq $v;
+        if ( !length $ver && $v =~ /\Adev-[0-9a-f]{12}\z/ && _is_core_engine_asset($path) ) {
+            my $dev = _asset_version();
+            return 1 if length $dev && $dev eq $v;
+        }
     }
-    return 0;
+    return _static_hash_matches( $real, $v );
 }
+
+# SM1533 R2: the one helper, asked by every path that sets a static's header.
+sub _static_hash_matches {
+    my ( $real, $v ) = @_;
+    return 0 unless defined $v && $v =~ /\A[0-9a-f]{12}\z/;
+    _lazy_lib('Lazysite::StaticVersion') or return 0;
+    return Lazysite::StaticVersion::hash_matches( $real, $v, _static_hash_file() );
+}
+
+# The file's own 12-hex hash, for a link that names it (an extension's asset on a
+# site with no installed version); undef when it cannot be read.
+sub _static_file_hash {
+    my ($real) = @_;
+    _lazy_lib('Lazysite::StaticVersion') or return undef;
+    return Lazysite::StaticVersion::file_hash( $real, _static_hash_file() );
+}
+
+# Where the file hashes are kept between processes (lazysite/cache, as the page
+# cache is).
+sub _static_hash_file { return "$CACHE_BASE/static-hash.json" }
 
 # SM797: WHAT THE ANONYMOUS STATIC SERVE NEVER HANDS OUT, by the extension of the
 # CANONICAL path. DAV - the authenticated surface - refused dangerous types on

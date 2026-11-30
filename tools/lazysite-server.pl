@@ -35,6 +35,7 @@ BEGIN {
 
 use Lazysite::Paths ();
 use Lazysite::Extensions ();
+use Lazysite::StaticVersion ();
 
 # --- Module check ---
 
@@ -1226,14 +1227,19 @@ sub serve_denied {
         denied => 1 );
 }
 
-# SM1498 (ruling 290): the engine's rules for a static, for the files this server
-# hands over itself. A DELIBERATE COPY of the processor's _static_versioned and
-# its validators (the processor's render path loads no module and this server
-# runs no processor for a static); t/tools/779 drives this and the processor on
-# one table of URLs and compares the answers.
+# SM1498 (ruling 290), SM1533: the engine's rules for a static, for the files this
+# server hands over itself. The processor's _static_versioned and this are two
+# statements of one rule: the mirror's fingerprint, the installed engine version
+# (or, with none installed, the dev version of R3) on the five core assets, and -
+# the part that is one piece of code - a `v=` that is the file's own 12-hex hash,
+# asked of Lazysite::StaticVersion, as the processor asks it. t/tools/779 drives
+# this and the processor on one table of URLs and compares the answers. A static
+# the ACL store governs never reaches this: _dev_serve_direct sends it to the
+# processor, which never gives it a long header.
 sub _dev_static_versioned {
     my ( $real, $uri, $query, $ldir ) = @_;
     my ($v) = ( $query // '' ) =~ /(?:\A|&)v=([A-Za-z0-9._-]{1,64})(?:&|\z)/ or return 0;
+    my $hfile = ( $ldir // '' ) . '/cache/static-hash.json';
     if ( $uri =~ m{\A/lazysite-assets/} ) {
         if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/}x ) {
             my ( $root, $layout, $theme ) = ( $1, $2, $3 );
@@ -1244,15 +1250,8 @@ sub _dev_static_versioned {
                 return 1 if $fp =~ /\A([0-9a-f]{12})\s*\z/ && $1 eq $v;
             }
         }
-        return 0 unless ( -s $real // 0 ) <= 1048576;
-        open my $fh, '<:raw', $real or return 0;
-        local $/;
-        my $bytes = <$fh>;
-        close $fh;
-        require Digest::SHA;
-        return ( defined $bytes && substr( Digest::SHA::sha256_hex($bytes), 0, 12 ) eq $v ) ? 1 : 0;
     }
-    if ( $uri eq '/assets/lazysite-chrome.css'
+    elsif ( $uri eq '/assets/lazysite-chrome.css'
         || $uri eq '/assets/lazysite-chrome.js'
         || $uri eq '/assets/lazysite-data.js'
         || $uri eq '/assets/lazysite-account.js'
@@ -1267,9 +1266,14 @@ sub _dev_static_versioned {
             my $d = eval { JSON::PP::decode_json($j) };
             $ver = $d->{version} if ref $d eq 'HASH' && defined $d->{version};
         }
-        return ( length $ver && $ver eq $v ) ? 1 : 0;
+        return 1 if length $ver && $ver eq $v;
+        if ( !length $ver && $v =~ /\Adev-[0-9a-f]{12}\z/ ) {
+            ( my $droot = $real ) =~ s/\Q$uri\E\z//;
+            my $dev = Lazysite::StaticVersion::dev_version( $droot, $hfile );
+            return 1 if length $dev && $dev eq $v;
+        }
     }
-    return 0;
+    return Lazysite::StaticVersion::hash_matches( $real, $v, $hfile );
 }
 
 sub _dev_http_date {

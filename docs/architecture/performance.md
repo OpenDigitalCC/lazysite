@@ -161,9 +161,20 @@ in `output_page`); anything signed in, ACL-governed, `auth:`-gated, with a form 
 gated nav item, rendered per request, or carrying a session cookie keeps its header
 (t/unit/processor/259 to 263). The register entry is in docs/SECURITY.md (SM1498).
 
-A static is `public, max-age=31536000, immutable` only at a versioned URL (the theme
-mirror's fingerprint or the file's hash, or the engine version on its own assets); every
-other static keeps max-age 0 with its ETag.
+A static is `public, max-age=31536000, immutable` only at a versioned URL: the theme
+mirror's fingerprint, the engine version on its own assets (an extension's among them,
+`/assets/lazysite-odoo.js`), or - SM1533 - `?v=` equal to the first 12 hex characters of
+the file's own SHA-256, for a static file anywhere under the docroot. Every other static
+keeps max-age 0 with its ETag, and so does a static whose `?v=` is not its hash (a stale
+one included). One helper decides the hash rule (`Lazysite::StaticVersion::hash_matches`)
+and the processor, the pool, the CGI and auth wrapper (which run the processor) and the dev
+server's own static path all ask it. The hash is of the content, never the time stamp, and
+is kept by the file's size, mtime and inode, in the process and in
+`lazysite/cache/static-hash.json`, so it is not computed per request. A path the access
+rules protect, or an address limit governs, is `no-store` before the token is looked at and
+never `public`. A site with no `.install-state.json` (the dev server) links the engine's
+assets with `?v=dev-<12 hex>`, a hash over the five core assets' own bytes, so the engine's
+own match holds there too.
 
 Measured on the shared dev host (load 14 to 33), one CGI process per case, the engine
 reading a cached 4.6 KB page; counters, because wall time and CPU are noisy there:
