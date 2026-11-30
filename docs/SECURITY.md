@@ -8087,7 +8087,7 @@ verdict
 : awaiting the release manager's confirmation.
 ### 2026-11-30 - n918 (SM1525 R1, R2; PENDING): a manager page for the URL remapper, and a site package downloaded by its own action
 
-Assessment drafted by the developer agent (n918), awaiting the release manager's confirmation. Ruling 312 asked for both.
+Assessment drafted by the developer agent (n918); awaiting the release manager's confirmation. Ruling 312 asked for both.
 
 what changed
 : The manager has a URL remapper page (`/manager/remap`) that lists and saves the host-redirect rules through the existing `remap-list` and `remap-save`. The Backups page downloads a site package through the existing `site-backup-download`; the package rows called `backup-download` before. No action, capability, grant or MCP tool is added, and no gate changes: the GATE table in `lib/Lazysite/ControlApi/Actions.pm` still reads `manage_domains` for all three, `remap-list` and `remap-save` still ask the one domain-reach rule (`_remap_host_in_scope`) and the extension switch, and `site-backup-download` still confines the name to the `lazysite-site-` namespace and the package's content root. The nav entry and the command palette entry show where the extension is on and the account holds `manage_domains`; the start-page table (`Lazysite::Manager::StartPage`) names the page with the same gate.
@@ -8105,4 +8105,4 @@ ADR 0007 trigger
 : Not fired on the developer agent's reading: a page over two existing, already-gated actions, with no new door, grant or capability.
 
 verdict
-: awaiting the release manager.
+: accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.
