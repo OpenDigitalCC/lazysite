@@ -35,7 +35,6 @@ BEGIN {
 
 use Lazysite::Paths ();
 use Lazysite::Extensions ();
-use Lazysite::StaticVersion ();
 
 # --- Module check ---
 
@@ -1240,6 +1239,7 @@ sub _dev_static_versioned {
     my ( $real, $uri, $query, $ldir ) = @_;
     my ($v) = ( $query // '' ) =~ /(?:\A|&)v=([A-Za-z0-9._-]{1,64})(?:&|\z)/ or return 0;
     my $hfile = ( $ldir // '' ) . '/cache/static-hash.json';
+    require Lazysite::StaticVersion;
     if ( $uri =~ m{\A/lazysite-assets/} ) {
         if ( $real =~ m{\A(.*?/lazysite-assets)/([A-Za-z0-9_-]+)(?:/([A-Za-z0-9_-]+))?/}x ) {
             my ( $root, $layout, $theme ) = ( $1, $2, $3 );
