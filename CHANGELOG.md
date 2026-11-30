@@ -100,6 +100,14 @@ Archive
 ## 0.17.9 - EDGE: the Hestia pool runs as the site's own user, a chooser accepts only what it offered, one site-wide spam list, and a folder with a space can be opened (2026-11-30)
 
 - SM1522 (2c7d0bfb) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
+- SM1525 (PENDING) **the manager has a page for the URL remapper, and the Backups page downloads a site package by its own action** (R1, R2; ruling 312).
+  `/manager/remap` ("URL remapper", under Setup) lists a domain's redirect rules and saves them through the existing `remap-list` and `remap-save`:
+  the domain is picked, each rule is a prefix, a destination and a 301 or 302 with how often it was followed, and a refusal is shown in the server's
+  words. No new action and no new grant: the gate is `manage_domains` and the extension switch, so the nav and palette entries show only where the
+  account may use the page. The package rows on Backups called `backup-download`, the full-system action (`manage_config`); they call
+  `site-backup-download` now (`manage_domains`, the package's own scope), and a refusal is shown instead of replacing the page with JSON. R3-R10
+  are not built. t/unit/manager/986, t/unit/manager/987.
+- SM1522 (PENDING) **a stale registry request sends the copy it judged stale** (t/unit/processor/141 failed about one run in ten).
   `_serve_registry` opens the stale file before it schedules the detached rebuild and reads from that handle, so a fast rebuild
   renaming its result into place cannot be what the request sends (t/unit/processor/264 makes the rebuild win every time).
 - SM1524 (2c7d0bfb) **`extensions/stats.pl --describe` answers where no lib sits beside the script**. The descriptor listed the trail days,

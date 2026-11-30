@@ -8085,3 +8085,24 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+### 2026-11-30 - n918 (SM1525 R1, R2; PENDING): a manager page for the URL remapper, and a site package downloaded by its own action
+
+Assessment drafted by the developer agent (n918), awaiting the release manager's confirmation. Ruling 312 asked for both.
+
+what changed
+: The manager has a URL remapper page (`/manager/remap`) that lists and saves the host-redirect rules through the existing `remap-list` and `remap-save`. The Backups page downloads a site package through the existing `site-backup-download`; the package rows called `backup-download` before. No action, capability, grant or MCP tool is added, and no gate changes: the GATE table in `lib/Lazysite/ControlApi/Actions.pm` still reads `manage_domains` for all three, `remap-list` and `remap-save` still ask the one domain-reach rule (`_remap_host_in_scope`) and the extension switch, and `site-backup-download` still confines the name to the `lazysite-site-` namespace and the package's content root. The nav entry and the command palette entry show where the extension is on and the account holds `manage_domains`; the start-page table (`Lazysite::Manager::StartPage`) names the page with the same gate.
+
+threat delta
+: A manager session holding `manage_domains` can now set a redirect rule, which sends a visitor to another host, from a form where before it needed the API. The authority is the same: the page posts to the same action with the same CSRF header as every manager write. A package's download no longer asks `manage_config` from the Backups page; it asks `manage_domains` and the package's scope, which is the gate `site-backup-download` has always had for the API and for tokens. The full-system `backup-download` is unchanged and is still offered to `manage_config` only.
+
+controls
+: t/unit/manager/986 drives the page against the real layout and its own script: the calls it makes and their parameters, the server's refusal shown word for word, and the nav and palette entries shown only with the extension on and `manage_domains` held. t/unit/manager/987 drives the package download: the action and the name it sends, a refusal shown in the server's words with nothing saved, and the full-system rows unchanged. Existing: t/unit/manager/173 (a remap rule is an operator act for one domain), t/unit/manager/46 (the package actions), t/lint/98 and t/lint/116.
+
+residual risk
+: The page offers the redirect rules to every holder of `manage_domains` where the extension is on; that was already the grant for the action. A domain-confined manager lists and saves its own domains' rules only, by the same rule as before; the page adds no path around it.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading: a page over two existing, already-gated actions, with no new door, grant or capability.
+
+verdict
+: awaiting the release manager.

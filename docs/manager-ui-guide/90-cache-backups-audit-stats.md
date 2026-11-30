@@ -65,6 +65,28 @@ Negative
 : A target whose DNS is not pointed shows a warning and the apply is **still
   allowed** - staging content before a cutover is a legitimate deliberate act.
 
+## Download a site package
+
+Where
+: System -> Backups -> Site packages -> Download
+
+Do
+: Create a site package (Domains -> Export site, or **Export this site**), press
+  **Download** on its row, and check the file the browser saves.
+
+Expect
+: The file is saved under the package's own name and is the package that was
+  listed. The row calls `site-backup-download`, which needs
+  `manage_domains` and the package's own scope, not `manage_config`: an
+  account that can create, inspect, apply and delete a package can download it.
+  A refusal is shown as the server's sentence, the file is not saved and the
+  page stays where it is.
+
+Negative
+: A manager confined to one domain is shown no package of another domain and
+  is refused its download by name. The full-system backups below stay with
+  `manage_config`; the package Download never offers one.
+
 ## Keep your own presentation
 
 Where

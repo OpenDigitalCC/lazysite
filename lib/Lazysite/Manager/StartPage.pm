@@ -82,10 +82,12 @@ our %PAGES = (
     # SM759: registry keys, as the conf lists them - a bare name matches nothing.
     'data' => { label => 'Data tables', caps => ['manage_data'], extension => 'extensions/data.pl' },
     'stats' => { label => 'Visitor statistics', caps => [], extension => 'extensions/stats.pl' },
+    # n918 (SM1525 R1): the URL remapper's page, with the gate of its actions.
+    'remap' => { label => 'URL remapper', caps => ['manage_domains'], extension => 'extensions/remap.pl' },
 );
 # SM957: the menu's order.
 my @PAGE_ORDER = qw(submissions files nav stats appearance extensions connectors data
-    domains users groups address-profiles sessions index cache backups audit);
+    domains remap users groups address-profiles sessions index cache backups audit);
 
 sub manager_pages { return map { { id => $_, %{ $PAGES{$_} } } } @PAGE_ORDER }
 

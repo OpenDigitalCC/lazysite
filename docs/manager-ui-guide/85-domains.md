@@ -137,3 +137,39 @@ Negative
   group there confines themselves to the primary until it comes off again (the
   operator group is never confined).
   Any other key on the primary row is refused, naming the Config page.
+
+# URL remapper
+
+Governing capability: `manage_domains`. Present only when the URL remapper
+extension is enabled; the menu entry is absent otherwise, and absent for an
+account without the capability.
+
+## Set a domain's redirect rules
+
+Where
+: Setup -> URL remapper
+
+Do
+: Pick a domain. Press **Add rule**, give it a prefix (`/web`), a destination
+  (`https://backend.example.com`) and a status (302 temporary or 301
+  permanent), and press **Save rules**. Visit the old path on that domain.
+  Come back and read the **Followed** column.
+
+Expect
+: The visitor is sent to the destination with the rest of the path and the
+  query string kept, and only where no page or alias answers the path. The
+  column counts the visits and gives the last one; with no visitor log it says
+  "not counted", which is not the same as nobody following the rule. Saving
+  replaces all of that domain's rules and no other domain's. A rule the engine
+  refuses (a prefix without a leading `/`, a destination that is not an
+  `http(s)` address or an absolute path, a prefix twice) is shown with its
+  cause beside Save and nothing is written. A rule with no prefix or no
+  destination is named before anything is sent. The page calls `remap-list`
+  and `remap-save` and no other action.
+
+Negative
+: With the extension off the page says so in the server's words and shows no
+  editor. A manager confined to one domain lists and saves that domain's
+  rules and is refused any other.
+  An account without `manage_domains` that opens `/manager/remap` by its
+  address is told which capability the page needs.

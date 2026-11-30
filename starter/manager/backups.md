@@ -415,7 +415,7 @@ function renderPackages(list) {
           + '<span class="mg-tag ' + (uploaded ? 'mg-tag mg-tag-off' : 'mg-tag mg-tag-on') + '">' + (uploaded ? 'uploaded' : escHtml(host || 'site')) + '</span> '
           + '<span class="mg-row-meta">' + fmtSize(b.size) + ' &middot; ' + fmtDate(b.mtime) + '</span></span>';
     html += '<span class="mg-row-actions">';
-    html += '<a class="mg-btn mg-btn-sm" href="' + API + '?action=backup-download&name=' + encodeURIComponent(b.name) + '">&#11015; Download</a>';
+    html += '<button class="mg-btn mg-btn-sm mg-btn-copy" data-impact="retrieve" onclick="downloadPackage(\'' + escHtml(b.name) + '\', this)">&#11015; Download</button>';
     html += '<button class="mg-btn mg-btn-sm" onclick="showApply(\'' + escHtml(b.name) + '\', \'' + id + '\')">Apply&hellip;</button>';
     html += '<button class="mg-btn mg-btn-sm mg-btn-danger" onclick="deletePackage(\'' + escHtml(b.name) + '\', this)">Delete</button>';
     html += '</span>';
@@ -423,6 +423,38 @@ function renderPackages(list) {
     html += '</div>';
   }
   el.innerHTML = html;
+}
+
+// n918 (SM1525 R2, ruling 312): a site package is downloaded with
+// site-backup-download, the action that needs Domains & site packages and is
+// confined to the package's own domain; the full-system backup-download above
+// needs Site settings. It is fetched, not linked, so a refusal is shown as the
+// server's own sentence instead of replacing the page with its JSON.
+function downloadPackage(name, btn) {
+  if (btn) btn.disabled = true;
+  var done = function() { if (btn) btn.disabled = false; };
+  fetch(API + '?action=site-backup-download&name=' + encodeURIComponent(name), { credentials: 'same-origin' })
+    .then(function(r) {
+      var type = (r.headers && r.headers.get && r.headers.get('Content-Type')) || '';
+      if (!r.ok || /json/i.test(type)) {
+        return r.json().then(function(d) {
+          showStatus((d && d.error) || ('The download of ' + name + ' was refused (HTTP ' + r.status + ').'), true);
+        }, function() {
+          showStatus('The download of ' + name + ' failed (HTTP ' + r.status + ') and the server gave no reason.', true);
+        });
+      }
+      return r.blob().then(function(blob) {
+        var a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = name;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function() { URL.revokeObjectURL(a.href); }, 1000);
+        showStatus('Downloaded ' + name + '.');
+      });
+    })
+    .then(done, function(e) { done(); showStatus('Download error: ' + e.message, true); });
 }
 
 // SM185: export the DEFAULT/primary site as a self-contained package, without
