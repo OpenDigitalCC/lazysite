@@ -1722,7 +1722,7 @@ function renderHistory(panel, entries, protectedRow, next) {
           + '</td></tr>';
   }
   html += '</tbody></table>'
-        + ( next ? '<p><button type="button" class="mg-btn" onclick="moreHistory(this)">Show older versions</button></p>' : '' )
+        + ( next ? '<p><button type="button" class="mg-btn" data-impact="retrieve" onclick="moreHistory(this)">Show older versions</button></p>' : '' )
         + '<pre class="mg-git-view" style="display:none;font-family:var(--mg-mono,monospace);'
         + 'font-size:0.8rem;max-height:320px;overflow:auto;white-space:pre-wrap;'
         + 'margin-top:8px;padding:8px;border:1px solid var(--mg-border,#ddd);"></pre>';
