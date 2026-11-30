@@ -8215,3 +8215,25 @@ ADR 0007 trigger
 
 verdict
 : accepted on the developer agent's reading, awaiting the release manager's confirmation.
+
+### 2026-11-30 - n943 (R4; PENDING): a read-only `site-backup-list`, for the holder of manage_domains who may download a package but could not list one
+
+Assessment drafted by the developer agent (n943); awaiting the release manager's confirmation. Edge 0.17.10 showed the Backups page leaving the site-package list at "Loading..." for an account holding manage_domains and not manage_config.
+
+what changed
+: A new read-only action, `site-backup-list`, gated `manage_domains` (the GATE table and the `cookie_cap` of its spec in `lib/Lazysite/ControlApi/Actions.pm`), answers the `site` entries of the backups listing and nothing else: no content backup, no full-system backup. Each entry, and each unfinished or in-progress one, passes `_package_scope_refusal`, the refusal `site-backup-download`, `site-backup-inspect` and `site-backup-delete` ask, so a domain-confined caller is not told another domain's package name (a name carries the host). It is not instance-wide: it changes nothing and lists what the caller already reaches. `backup-list` is unchanged (`manage_config`). The Backups page asks both actions and fills each list from the call that answered it; a list whose call was refused shows the server's refusal in its place. An account holding manage_config without manage_domains, refused the new action, reads the packages from `backup-list` as it did.
+
+threat delta
+: A holder of manage_domains, confined or not, can now read the list of site packages they were already able to download, inspect, apply and delete by name; before they could not learn the names from the manager. The names shown are the ones the download verb would serve that caller. A token grant naming no dav_scope reaches no package here, as for the other four package verbs. No write, no new capability, no new grant.
+
+controls
+: t/unit/manager/990 drives the real manager API as three accounts: a manage_domains-only account confined to one domain lists that domain's package and not the other's, and is still refused `backup-list`; an unconfined account lists both; a manage_config-only account is refused the new action and reads `backup-list`. It then runs the page's own script in node against those answers. Existing: t/integration/112 (a confined caller reaches only its own domains), t/lint/14 (capability gate), t/lint/23 (the MCP decision: undecided, as `site-backup-inspect`).
+
+residual risk
+: The MCP twin is undecided, as for `site-backup-inspect` and `site-backup-delete`; the action is reachable by a token through the control API under the same package scope rule.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading: a read-only listing over an existing store, gated by an existing capability and filtered by the existing per-package rule.
+
+verdict
+: accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.

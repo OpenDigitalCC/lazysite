@@ -316,6 +316,7 @@ my %API_ONLY = (
     'site-backup-upload'  => 'deliberate - as site-backup-download',
     'site-backup-delete'  => 'undecided',
     'site-backup-inspect' => 'undecided',
+    'site-backup-list'    => 'undecided - as site-backup-inspect; a read of the packages the caller reaches (n943)',
     'site-export-primary' => 'undecided',
     'preview-grant' => 'deliberate - mints a browser preview cookie; meaningless to a connector',
     'artifact-manifest'       => 'undecided',

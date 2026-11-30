@@ -251,7 +251,7 @@ my %ACTION_INFO = (
             api => [ qw(domains-list domain-add domain-alias-add domain-set domain-remove
                     domain-preview domain-check remap-list remap-save
                     site-backup-create site-backup-download site-backup-upload
-                    site-backup-apply site-backup-delete site-backup-inspect) ],
+                    site-backup-apply site-backup-delete site-backup-inspect site-backup-list) ],
             mcp => [qw(list_domains domain_set preview_domain site_backup site_apply)],
         },
     },

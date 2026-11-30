@@ -268,6 +268,7 @@ tone: medium
 `site-backup-delete` | manage_domains | name (query_or_body)
 `site-backup-download` | manage_domains | name (query_or_body)
 `site-backup-inspect` | manage_domains | name (query), host (query)
+`site-backup-list` | manage_domains |  
 `site-backup-upload` | manage_domains |  
 `site-export-primary` | manage_content | data_tables (body)
 `spam-keywords-read` | manage_forms | form (query)

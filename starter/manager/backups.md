@@ -125,23 +125,66 @@ function fmtDate(epoch) {
   return new Date(epoch * 1000).toISOString().replace('T', ' ').replace(/:\d\d\..*/, '') + ' UTC';
 }
 
-function loadBackups() {
-  fetch(API + '?action=backup-list', { credentials: 'same-origin' })
+// n943 (R4): the lists come from two actions, because two grants read them.
+// backup-list is manage_config's and answers the content, site-package and
+// full-system lists; site-backup-list is manage_domains' and answers the site
+// packages the account reaches. Each is asked on its own, so a refusal of one
+// does not blank the lists the other fills. A list whose source was refused
+// shows the server's refusal in its place, never "Loading..." for ever.
+function askList(action) {
+  return fetch(API + '?action=' + action, { credentials: 'same-origin' })
     .then(function(r) { return r.json(); })
-    .then(function(d) {
-      if (!d.ok) { showStatus(d.error, true); return; }
-      // SM1446 (ruling 248): a backup being taken now is shown at the top of
-      // its list, marked in progress, with nothing to act on yet.
-      var all = (d.in_progress || []).map(function(b) { b.running = true; return b; })
-        .concat(d.backups || []);
-      // Three distinct kinds: content snapshots (in-app restore), site packages
-      // (SM183: apply to a domain), and full-system backups (CLI restore only).
-      renderBackups(all.filter(function(b) { return b.scope === 'content'; }), 'content-list', true);
-      renderPackages(all.filter(function(b) { return b.scope === 'site'; }));
-      renderBackups(all.filter(function(b) { return b.scope === 'full'; }), 'full-list', false);
-      renderUnfinished(d.unfinished || []);
-    })
-    .catch(function(e) { showStatus('Failed to load backups: ' + e.message, true); });
+    .catch(function(e) { return { ok: 0, error: 'Failed to load backups: ' + e.message }; });
+}
+
+function refusedList(elId, d) {
+  var el = document.getElementById(elId);
+  if (!el) return;
+  var msg = (d && d.error) ? d.error : 'The server refused this list and gave no reason.';
+  el.innerHTML = '<div class="mg-row"><span class="mg-file-name mg-empty">' + escHtml(msg) + '</span></div>';
+}
+
+function showBackups(all, sites) {
+  var okAll = !!(all && all.ok), okSites = !!(sites && sites.ok);
+  if (!okAll && !okSites) {
+    // Neither list was readable: the full-system refusal is shown against
+    // the lists only manage_config reads, the other against the packages.
+    refusedList('content-list', all);
+    refusedList('full-list', all);
+    refusedList('package-list', sites);
+    renderUnfinished([]);
+    return;
+  }
+  // SM1446 (ruling 248): a backup being taken now is shown at the top of
+  // its list, marked in progress, with nothing to act on yet.
+  var flat = function(d) {
+    return ((d.in_progress || []).map(function(b) { b.running = true; return b; }))
+      .concat(d.backups || []);
+  };
+  // Three distinct kinds: content snapshots (in-app restore), site packages
+  // (SM183: apply to a domain), and full-system backups (CLI restore only).
+  if (okAll) {
+    var every = flat(all);
+    renderBackups(every.filter(function(b) { return b.scope === 'content'; }), 'content-list', true);
+    renderBackups(every.filter(function(b) { return b.scope === 'full'; }), 'full-list', false);
+  } else {
+    refusedList('content-list', all);
+    refusedList('full-list', all);
+  }
+  // The packages come from the action that is scoped to the account's own
+  // domains; an account that holds manage_config and not manage_domains is
+  // refused that one, and reads them from the instance listing as before.
+  if (okSites) {
+    renderPackages(flat(sites).filter(function(b) { return b.scope === 'site'; }));
+  } else {
+    renderPackages(flat(all).filter(function(b) { return b.scope === 'site'; }));
+  }
+  renderUnfinished((okAll ? all : sites).unfinished || []);
+}
+
+function loadBackups() {
+  Promise.all([askList('backup-list'), askList('site-backup-list')])
+    .then(function(r) { showBackups(r[0], r[1]); });
 }
 
 // SM1446: a backup that was started and did not finish is not a backup. The

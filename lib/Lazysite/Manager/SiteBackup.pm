@@ -10,6 +10,7 @@ package Lazysite::Manager::SiteBackup;
 #   _package_scope_refusal       the refusal for a package outside the caller's reach
 #   _package_grant_refusal       ...whose words name the rule (SM782)
 #   dispatch_backup_list         backup-list: the backups the caller reaches (S33)
+#   dispatch_site_backup_list    site-backup-list: the site packages the caller reaches (n943)
 #   action_site_backup_create    site-backup-create: package one domain
 #   action_site_export_primary   site-export-primary: package the primary site
 #   _site_package_path           a package name to its path in backups/
@@ -42,7 +43,7 @@ use Lazysite::Manager::SitePackage qw(package_create package_inspect);
 
 our @EXPORT_OK = qw(action_site_backup_create action_site_backup_upload action_site_backup_apply
     action_site_export_primary action_site_backup_inspect action_site_backup_delete
-    action_site_backup_download _package_scope_refusal dispatch_backup_list);
+    action_site_backup_download _package_scope_refusal dispatch_backup_list dispatch_site_backup_list);
 
 our $DOCROOT;         # set by the script
 our $LAZYSITE_DIR;    # set by the script
@@ -158,6 +159,29 @@ sub dispatch_backup_list {
                 } @{ $result->{$list} }
             ];
         }
+    }
+    return $result;
+}
+
+# n943 (R4, edge 0.17.10): site-backup-list, THE LIST OF SITE PACKAGES FOR A
+# HOLDER OF manage_domains. backup-list is manage_config's (it also lists the
+# content and full-system backups, which are the whole instance), so the
+# Backups page's site-package list stayed empty for an account that holds
+# manage_domains and not manage_config - while the Download button that list
+# carries (site-backup-download) serves that account. This answers only the
+# `site` entries of the same listing, through the same refusal the download and
+# delete verbs use: a package whose content root the caller may not reach is
+# not named, so one domain's manager is not told another's package names (which
+# carry the host). A content or full backup is never in it, for any caller.
+sub dispatch_site_backup_list {
+    my $result = action_backup_list();
+    return $result unless ref $result eq 'HASH' && $result->{ok};
+    my $dir = Lazysite::Paths::lazysite_dir($DOCROOT) . '/backups';
+    for my $list (qw(backups unfinished in_progress)) {
+        $result->{$list} = [
+            grep { ( $_->{scope} // '' ) eq 'site' && !_package_scope_refusal("$dir/$_->{name}") }
+                @{ ref $result->{$list} eq 'ARRAY' ? $result->{$list} : [] }
+        ];
     }
     return $result;
 }

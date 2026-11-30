@@ -102,7 +102,7 @@ use Lazysite::Manager::Lazy
     'Lazysite::Manager::Remap' => [qw(_remap_list _remap_save)],
     'Lazysite::Manager::Services' => [qw(action_channel_services action_analyse_visitors action_version)],
     'Lazysite::Manager::Sessions' => [qw(dispatch_sessions_keys)],
-    'Lazysite::Manager::SiteBackup' => [qw(action_site_backup_create action_site_backup_upload action_site_backup_apply action_site_export_primary action_site_backup_inspect action_site_backup_delete action_site_backup_download _package_scope_refusal dispatch_backup_list)],
+    'Lazysite::Manager::SiteBackup' => [qw(action_site_backup_create action_site_backup_upload action_site_backup_apply action_site_export_primary action_site_backup_inspect action_site_backup_delete action_site_backup_download _package_scope_refusal dispatch_backup_list dispatch_site_backup_list)],
     'Lazysite::Manager::SitePackage' => [qw(package_create package_apply package_inspect)],
     'Lazysite::Manager::StartPage'   => [qw(action_start_page dispatch_start_page_set)],
     'Lazysite::Manager::Themes' => [qw(action_theme_list dispatch_themes_list_all action_theme_activate action_layout_activate action_theme_delete action_theme_copy action_theme_upload action_cache_list action_cache_invalidate action_artifact_manifest action_artifact_validate)],
@@ -2357,6 +2357,9 @@ elsif ( $action eq 'site-backup-apply' ) {
 elsif ( $action eq 'site-export-primary' ) {
     my $req = _json_body();
     $result = action_site_export_primary( $req->{data_tables} );
+}
+elsif ( $action eq 'site-backup-list' ) {
+    $result = dispatch_site_backup_list();    # n943: the site packages only, for manage_domains
 }
 elsif ( $action eq 'site-backup-inspect' ) {
     $result = action_site_backup_inspect( $params{name}, $params{host} );
