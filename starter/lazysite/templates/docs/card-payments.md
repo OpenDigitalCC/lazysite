@@ -41,10 +41,36 @@ Four rules shape it:
    never shown again; `payments-status` says only whether each of the four is set.
    A key must belong to its slot: a test key in the live slot, or a live key in the
    test slot, is refused.
-4. Make three Odoo bindings (handlers of type `odoo`) for the operations `pay.payable`,
+4. Make three things in Odoo, once (the next section). OOM, which carries the calls to
+   Odoo, makes none of them.
+5. Make three Odoo bindings (handlers of type `odoo`) for the operations `pay.payable`,
    `pay.choices` and `pay.record`, and name them in the settings (below).
-5. Choose the postings, with the three numbers below.
-6. Set the site's address (`site_url`), so Stripe can send the visitor back.
+6. Choose the postings, with the three numbers below.
+7. Set the site's address (`site_url`), so Stripe can send the visitor back.
+
+## What the operator makes in Odoo
+
+The card payment is recorded in Odoo 18.0 community, and only there. The payments are
+Odoo's own, so Odoo has to be set up for them. The operator makes these in Odoo, once:
+
+1. **A group that may read the payment providers.** Odoo gives `payment.provider` to
+   Settings alone, and recording a payment reads the provider. In Odoo, under Settings,
+   Technical, make a group named `OOM: read payment providers`. Then, under Technical,
+   Security, Access Rights, make an access row named for it: model `payment.provider`,
+   that group, Read ticked, and Write, Create and Delete not. Add the service login the
+   Odoo connection uses to the group. Its other groups stay as they are (Sales User,
+   Contact Creation and Billing).
+2. **The Stripe payment provider**, in test or enabled state (not disabled), with its
+   keys, and its journal (a bank journal). Odoo makes the inbound payment method line
+   that names the provider when the journal is set.
+3. **Odoo's post-processing cron**, "Payment: Post-process transactions", active. Odoo
+   switches it on itself while some provider is not disabled; check it. The cron makes
+   and posts the payment on the provider's journal and confirms the order, usually
+   within ten minutes.
+
+Then the settings below name the provider, its journal and its method line, and the
+site records the payment. If any of the three is missing, the site says which setting
+or which part of Odoo to fix (see "What lands in Odoo").
 
 ## The configuration
 
@@ -133,6 +159,48 @@ provider, so Odoo's own refund works from the back office.
   (`conflict`) and an amount that is not the order's (`amount-mismatch`). These are
   never retried. The attempt is flagged for a person with the reason, and the money
   Stripe took waits for someone to decide what to do with it.
+- A setting that is wrong for every payment is not retried, because no retry can cure it.
+  The attempt is flagged as a configuration fault, with the reason and the setting to fix
+  in its hand-off record, and the log names the setting at ERROR each time a payment meets
+  it. Odoo's codes and what they ask of the operator:
+
+  `not-permitted`
+  : The service login cannot read `payment.provider`. Make the group and its read-only
+    access row, and add the service login to it (the first item above).
+
+  `no-provider`
+  : `payments_provider_id` is not a Stripe provider of this Odoo. Choose the Stripe method
+    line again with `payments-postings-set`.
+
+  `provider-disabled`
+  : The provider `payments_provider_id` names is disabled in Odoo. Enable it, in test or
+    enabled state.
+
+  `no-payment-method`
+  : The provider has no card payment method. Give it its journal and an inbound payment
+    method line in Odoo.
+
+  `postings-mismatch`
+  : `payments_journal_id` and `payments_payment_method_line_id` are not the provider's own.
+    The message gives both values, such as `journal_id: given 7, the provider's journal is
+    6`. Choose the Stripe method line again with `payments-postings-set`; the site never
+    overrides what Odoo holds.
+
+  `not-applicable`, `no-service-credential`, `no-person`
+  : The Odoo is not 18.0 or lacks a module, or the `pay.record` binding has no service
+    credential, or Odoo does not accept the credential it runs as.
+
+  A payment flagged this way stays flagged after the fix, so the money Stripe took waits
+  for a person: the attempt's record keeps the facts, and Odoo holds nothing for it until
+  its hand-off is set again. Setting the three Odoo parts up before the first payment, in
+  test mode, avoids it.
+- A payment Odoo has recorded is `done` at once, but Odoo posts it later: its cron makes
+  the payment on the journal and confirms the order, usually within ten minutes. The
+  attempt's hand-off says `posted` 0 until then, which is "recorded, awaiting Odoo's
+  posting". The job asks again, with the same call, after 15 minutes and then hourly, until
+  `posted` is 1. If Odoo has not posted it after a day, the job stops asking, the hand-off
+  says `post_gave_up`, and the log warns that Odoo's post-processing cron is not running.
+  Nothing on the site waits for the posting.
 - Any other failure is retried after 5 minutes, 15 minutes, an hour and then hourly, for
   three days. After that the attempt is flagged with `retries-exhausted`. A retry is
   safe: Odoo answers a payment it already holds as recorded and changes nothing.
