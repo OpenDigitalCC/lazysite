@@ -104,7 +104,7 @@ our @EXTRA;
 
 # SM1160: the Odoo-minted site session the request carries, if any (see main).
 our $SITE_SESSION;
-our $SITE_FAULT = '';    # n923b: why the site session could not be CHECKED (not why there is none)
+our $SITE_FAULT = ''; # n923b: why the site session could not be CHECKED (not why there is none)
 
 sub reply {
     my ( $status, $data ) = @_;
@@ -207,13 +207,13 @@ sub main {
     local $Lazysite::Auth::Session::LAZYSITE_DIR = Lazysite::Paths::lazysite_dir($docroot);
     my ( $session, $vwhy, %vinfo ) = Lazysite::Auth::Session::verify_session_cookie( stale_ok => 1 );
 
-    # n923b, RULING 340: A VERIFIER THAT COULD NOT ANSWER IS SAID, NOT SILENT. The verdicts
-    # `<provider>-failed` (the provider's hook could not be run: an index the process cannot
-    # match, an extension directory it was not told of) and `cannot-tell` (a store it cannot
-    # read) say the check failed, not that the person has no site session. The request holds
-    # no site identity and, as for every verdict, an Odoo session with no site session behind
-    # it ends (fail closed, _site_state) - but it ends LOUDLY: an ERROR names the cause, and the
-    # ?csrf=1 reply says `site_session: "unchecked"` for the page to tell the person.
+# n923b, RULING 340: A VERIFIER THAT COULD NOT ANSWER IS SAID, NOT SILENT. The verdicts
+# `<provider>-failed` (the provider's hook could not be run: an index the process cannot
+# match, an extension directory it was not told of) and `cannot-tell` (a store it cannot
+# read) say the check failed, not that the person has no site session. The request holds
+# no site identity and, as for every verdict, an Odoo session with no site session behind
+# it ends (fail closed, _site_state) - but it ends LOUDLY: an ERROR names the cause, and the
+# ?csrf=1 reply says `site_session: "unchecked"` for the page to tell the person.
     local $SITE_FAULT = ( ref $session ne 'HASH' && defined $vwhy && $vwhy =~ /(?:-failed|\Acannot-tell)\z/ ) ? $vwhy : '';
     if ( length $SITE_FAULT ) {
         require Lazysite::Util;
@@ -270,8 +270,8 @@ sub main {
             $visitor = $key;
             push @EXTRA, Lazysite::Odoo::Visitor::set_cookie_header( $cookie, secure => $ENV{HTTPS} ? 1 : 0 );
         }
-        my $who = $odoo_session ? _who_is_signed_in() : undef;
-        my $had_odoo = $odoo_session ? 1 : 0;
+        my $who      = $odoo_session ? _who_is_signed_in() : undef;
+        my $had_odoo = $odoo_session ? 1                   : 0;
         my $site_signin = Lazysite::Odoo::SiteSignin::enabled( Lazysite::Paths::lazysite_dir($docroot) );
         if ($site_signin) {
             ( $user, $who, $odoo_session ) = _site_state( $docroot, $user, $who, $odoo_session );
@@ -287,15 +287,15 @@ sub main {
         if ( $site_signin && $odoo_session && length $user && $user =~ /\Aodoo:(.+)\z/s ) {
             $owner = Lazysite::Odoo::Session::login_label($1);
         }
-        # RULING 340: the Odoo session ended because the site session could not be CHECKED (not
-        # because there is none): said, in words with no path or text of the fault in them
+   # RULING 340: the Odoo session ended because the site session could not be CHECKED (not
+   # because there is none): said, in words with no path or text of the fault in them
         my $unchecked = $site_signin && $had_odoo && !$odoo_session && length $SITE_FAULT;
         return reply( '200 OK',
             { ok => 1, visitor_token => Lazysite::Odoo::Visitor::csrf_token($visitor),
                 ( $unchecked ? ( site_session => 'unchecked', site_session_reason => $SITE_FAULT ) : () ),
                 odoo_signed_in => ( $odoo_session ? 1 : 0 ),
-                ( $who ? ( identity => $who ) : () ),
-                ( defined $owner && length $owner ? ( owner => $owner )  : () ),
+                ( $who                            ? ( identity => $who )   : () ),
+                ( defined $owner && length $owner ? ( owner    => $owner ) : () ),
                 ( length $user ? ( token => Lazysite::Auth::Session::generate_csrf_token($user) ) : () ) } );
     }
 
@@ -409,9 +409,9 @@ sub main {
         return reply( _post_one( $req, \%who, files => $files,
                 ( exists $ENV{HTTP_IDEMPOTENCY_KEY} ? ( idem => $ENV{HTTP_IDEMPOTENCY_KEY} ) : () ) ) );
     }
-    return _signin( $req, %who )  if $req->{signin};
+    return _signin( $req, %who )      if $req->{signin};
     return _signin_code( $req, %who ) if $req->{signin_code};
-    return _signout( $req, %who ) if $req->{signout};
+    return _signout( $req, %who )     if $req->{signout};
     $who{odoo_session} = _refresh_identity(%who);
     if ( exists $req->{calls} ) {
         return reply( '400 Bad Request',
@@ -746,11 +746,11 @@ sub _settle {
     }
     return _refusal_pair($r) unless $r->{ok};
 
-    # RULING 340 (SM1532): AN APPLY THAT SAYS NOTHING IS NOT A SUCCESS. A write that was applied
-    # answers its `result` - the changes made or held, the counts. One with no change and no
-    # count at all tells the page nothing was written, held or refused, and the page said
-    # "done" (a pooled site's held write came back as exactly this). It is answered as the
-    # error it is, and the page does not say it worked.
+# RULING 340 (SM1532): AN APPLY THAT SAYS NOTHING IS NOT A SUCCESS. A write that was applied
+# answers its `result` - the changes made or held, the counts. One with no change and no
+# count at all tells the page nothing was written, held or refused, and the page said
+# "done" (a pooled site's held write came back as exactly this). It is answered as the
+# error it is, and the page does not say it worked.
     if ( $r->{applied} && ref $r->{result} eq 'HASH' && _empty_result( $r->{result} ) ) {
         require Lazysite::Util;
         Lazysite::Util::log_event( 'ERROR', 'odoo', 'an applied write answered no change and no count; it is reported as an error',
@@ -765,9 +765,9 @@ sub _settle {
 
 # An apply's `result` with no change and no count: nothing it can be read as having done.
 sub _empty_result {
-    my ($res) = @_;
+    my ($res)   = @_;
     my $changes = ref $res->{changes} eq 'ARRAY' ? scalar @{ $res->{changes} } : 0;
-    my $counts  = 0;    # a count of nothing (every key 0, as the in-process path answers) is no count
+    my $counts = 0; # a count of nothing (every key 0, as the in-process path answers) is no count
     $counts += ( $_ // 0 ) =~ /\A[0-9]+\z/ ? $_ : 1 for ref $res->{counts} eq 'HASH' ? values %{ $res->{counts} } : ();
     return ( !$changes && !$counts ) ? 1 : 0;
 }

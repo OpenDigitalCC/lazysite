@@ -224,14 +224,14 @@ sub handoff_fields {
     my ( $class, %a ) = @_;
     my %o = ( provider => $class->id );
     $o{$_} = $a{$_} for grep { defined $a{$_} } qw(provider_id postings order version currency fee_currency paid_at);
-    # Decimal STRINGS on the wire (pay-48): quoted, so a number the caller computed with is never sent as one.
+# Decimal STRINGS on the wire (pay-48): quoted, so a number the caller computed with is never sent as one.
     $o{$_} = "$a{$_}" for grep { defined $a{$_} } qw(amount fee net);
     my $f = ref $a{facts} eq 'HASH' ? $a{facts} : {};
     $o{payment_intent}      = $f->{payment}             if defined $f->{payment};
     $o{charge}              = $f->{charge}              if defined $f->{charge};
     $o{balance_transaction} = $f->{balance_transaction} if defined $f->{balance_transaction};
-    $o{livemode}            = $f->{livemode} ? JSON::PP::true() : JSON::PP::false() if defined $f->{livemode};    # a JSON boolean (pay-48)
-    $o{checkout_session}    = $a{session}               if defined $a{session};
+    $o{livemode} = $f->{livemode} ? JSON::PP::true() : JSON::PP::false() if defined $f->{livemode}; # a JSON boolean (pay-48)
+    $o{checkout_session} = $a{session} if defined $a{session};
     return \%o;
 }
 

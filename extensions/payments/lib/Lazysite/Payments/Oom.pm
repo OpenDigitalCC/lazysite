@@ -112,7 +112,7 @@ sub choices {
     return _fault($r) unless ref $r eq 'HASH' && $r->{ok};
     my $rep = $r->{report};
     return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => 'no report' } unless ref $rep eq 'HASH';
-    my $id   = sub { defined $_[0] && !ref $_[0] && $_[0] =~ /\A[0-9]{1,9}\z/ ? $_[0] + 0 : undef };
+    my $id = sub { defined $_[0] && !ref $_[0] && $_[0] =~ /\A[0-9]{1,9}\z/ ? $_[0] + 0 : undef };
     my $text = sub { defined $_[0] && !ref $_[0] ? "$_[0]" : '' };
     my $list = sub {
         my ( $v, $row ) = @_;
