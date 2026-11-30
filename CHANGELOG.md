@@ -129,6 +129,8 @@ Archive
   Then run `lazysite check --docroot <docroot> --fix` once, as root, to hand the store files `www-data` wrote before the rebuild to the site user.
   A form post or manager call that arrives while the relay cap is reached now gets a 503 with `Retry-After`: a site that takes many at once raises
   `WORKERS=`.
+- n931 (PENDING) **`lazysite users --domain NAME` and `users --all` run the users command** (found by the sites agent on 0.17.9). `run_tool_per_site` handed `--cgibin <cgibin>` to every per-site tool; `lazysite-users.pl` does not take it and read it as its command (`unknown command '--cgibin'`), and `lazysite-acl.pl` refused it as an unknown option, so both fleet forms failed on every site with a cgibin in the registry - every Hestia site, and the CLI's own help example. The tools that take it are now one declared table (`%TOOL_TAKES_CGIBIN`: check, handlers, install.pl) and only they get it; the other tools were left unchanged (the users tool has no use for the value). t/unit/tools/88 fails on the code before this change. Open, not changed here: `lazysite acl --domain NAME` still fails, because `lazysite-acl.pl` reads its first argument as the subcommand and is handed `--docroot` first.
+
 - SM1531 (PENDING) **a paid event is never lost between its marker and its apply** (ruling 332; SM1158 T22). `apply_event` made the event's marker
   before it changed the attempt, so an attempt whose change failed (the door answered 503), or whose process died between the two, was answered
   `duplicate` on Stripe's resend and the payment was never applied. The marker is now created `pending` and made final only after the change, and

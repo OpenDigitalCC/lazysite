@@ -635,6 +635,22 @@ sub _target_for_docroot {
     return [$site];
 }
 
+# The per-site tools that take --cgibin, named once. run_tool_per_site hands the
+# registry's cgibin only to these: lazysite-users.pl and lazysite-acl.pl do not
+# take it (users read it as its command, acl refused it as an unknown option),
+# so passing it to every tool failed `users --domain NAME` and `users --all` on
+# every site that has a cgibin, which is every Hestia site (n931). The tool is
+# keyed by the path the caller names. A tool that learns --cgibin is added here.
+# BEGIN: the verbs dispatch at the top of this file, before this line would run.
+my %TOOL_TAKES_CGIBIN;
+BEGIN {
+    %TOOL_TAKES_CGIBIN = map { $_ => 1 } qw(
+        tools/lazysite-check.pl
+        tools/lazysite-handlers.pl
+        install.pl
+    );
+}
+
 # Run a per-site tool once per target, and report per site.
 #
 # The exit status is the WORST outcome, not the last one - a fleet command that
@@ -651,7 +667,8 @@ sub run_tool_per_site {
     my ( @ok, @bad, @unchecked );
     for my $s (@$targets) {
         my @a = ( '--docroot', $s->{docroot} );
-        push @a, '--cgibin', $s->{cgibin} if length( $s->{cgibin} // '' );
+        push @a, '--cgibin', $s->{cgibin}
+            if $TOOL_TAKES_CGIBIN{$rel} && length( $s->{cgibin} // '' );
         print "\n== $s->{name}\n" if @$targets > 1;
         my $rc = system( $^X, _lib_arg(), $tool, @a, @$args );
         $rc    = $rc == -1 ? 127 : ( $rc >> 8 );
