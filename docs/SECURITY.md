@@ -8126,7 +8126,7 @@ ADR 0007 trigger
 verdict
 : accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.
 
-### 2026-11-30 - SM1532 (0.17.10, PENDING): the Odoo endpoint says when it could not check the site session, and still ends the Odoo session
+### 2026-11-30 - SM1532 (0.17.11, PENDING): the Odoo endpoint says when it could not check the site session, and still ends the Odoo session
 
 Assessment drafted by the developer agent (n923b); ruling 340; awaiting the release manager's confirmation.
 
@@ -8147,6 +8147,7 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
 ### 2026-11-30 - SM1477 (PENDING): a visitor's first request starts a site's instance in the shared container
 
 Assessment drafted by the developer agent (n927), awaiting the release manager's confirmation. Possible ADR 0007 trigger: a start path reachable from an unauthenticated request.
@@ -8169,7 +8170,8 @@ ADR 0007 trigger
 : May fire: a start path reachable from an unauthenticated request. The developer agent reads it as a change in cost, not in authority (the request already reached the site's pool at 0.17.9; it now also starts it) and leaves the verdict to the release manager.
 
 verdict
-: awaiting the release manager.
+: awaiting the release manager's confirmation.
+
 ### 2026-11-30 - SM1158 (S5-S7) (0.17.11, PENDING): the payment start takes its order from Odoo, and the site tells Odoo what a customer paid
 
 Assessment drafted by the developer agent (n928); awaiting the release manager's confirmation. ADR 0011 names the payments doors in its scope and expects this entry to fire "new processing of restricted data". It fires on the developer agent's reading; the verdict is the release manager's.
@@ -8190,7 +8192,8 @@ ADR 0007 trigger
 : May fire: new processing of restricted data (ADR 0011 names the payments doors); the developer agent reads it as fired and leaves the verdict, and the need for an engagement, to the release manager.
 
 verdict
-: PENDING the release manager's confirmation.
+: awaiting the release manager's confirmation.
+
 ### 2026-11-30 - SM1534 (0.17.11, PENDING): the auth wrapper's requests, the manager and every CGI surface of a pooled Hestia site run in the pool
 
 Assessment drafted by the developer agent (n930); awaiting the release manager's confirmation. Ruling 341 asked for it.
