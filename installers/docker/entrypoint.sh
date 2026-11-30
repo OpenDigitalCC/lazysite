@@ -37,6 +37,21 @@
 # www-data (ruling 210) and the engine runs from the image (install.pl --engine
 # shared): nothing of the engine is copied into a site.
 #
+# A SITE STARTS ON ITS FIRST REQUEST (SM1477; rulings 332, 333). A site that is
+# already installed is not started with the container: it is `idle`, and
+# lazysite-waker holds its socket (RUN/NAME.sock). The first request to it is held
+# there while one instance starts, and answered when it is up; a request held
+# longer than the budget gets a 503 with Retry-After. At most LAZYSITE_MAX_STARTS
+# sites start at once; the rest wait their turn. A site with no request for
+# LAZYSITE_IDLE_SECONDS (900) has its pool stopped and its socket held again. Its
+# runtime (lazysited, which runs the scheduled jobs and sends the notices) is
+# stopped with it only when the daemon extension is off for the site: a site that
+# has the runtime on keeps it, so a scheduled job on an idle site still runs. A
+# site named in /srv/sites/always-on.conf (lazysite-sites always-on) starts with the
+# container and never stops. A site is brought to this image (install.pl) at its
+# first start in this container's life, not at every wake.
+# LAZYSITE_ON_DEMAND=0 starts every listed site with the container, as before.
+#
 # A crashed pool is restarted for that site alone, with backoff; five crashes in
 # ten minutes leave it `crashed` (503) until `lazysite-sites restart NAME`. The
 # container ends only when nginx or this supervisor does (ruling 208).
@@ -64,6 +79,16 @@ CRASH_WINDOW=${LAZYSITE_CRASH_WINDOW:-600}
 POOL_WAIT=${LAZYSITE_POOL_WAIT:-60}
 CURL=${LAZYSITE_CURL:-curl}
 TIMEOUT=${LAZYSITE_TIMEOUT:-timeout}
+ON_DEMAND=${LAZYSITE_ON_DEMAND:-1}
+IDLE_SECONDS=${LAZYSITE_IDLE_SECONDS:-900}
+MAX_STARTS=${LAZYSITE_MAX_STARTS:-4}
+WAKE_BUDGET=${LAZYSITE_WAKE_BUDGET:-60}
+WAKE_PENDING=${LAZYSITE_WAKE_PENDING:-64}
+WAKER=${LAZYSITE_WAKER:-$ENGINE/installers/docker/lazysite-waker}
+ALWAYS_ON=$SITES/always-on.conf
+# Where a pool binds: beside the held socket when sites start on demand, and moved
+# over it once the pool accepts, so the path never has a gap.
+if [ "$ON_DEMAND" = 1 ]; then POOL_RUN=$RUN/live; else POOL_RUN=$RUN; fi
 TEMPLATE=$ENGINE/installers/nginx/vhost-one-rule-pool.conf.example
 
 log() { printf 'lazysite: %s\n' "$*" >&2; }
@@ -102,11 +127,23 @@ vercmp() {
     ' "$1" "$2"
 }
 
+signal_supervisor() {
+    local pid
+    pid=$(cat "$RUN/supervisor.pid" 2> /dev/null) || return 0
+    kill -USR1 "$pid" 2> /dev/null || true
+}
+
 status_set() {    # NAME STATE [WHY]
     mkdir -p "$STATUS"
     printf '%s\t%s\n' "$2" "${3:-}" > "$STATUS/$1.tmp"
     mv "$STATUS/$1.tmp" "$STATUS/$1"
     log "site $1: $2${3:+ - $3}"
+    # A start is over when the site leaves `starting`: its slot is free, and the
+    # supervisor looks for the next site waiting (SM1477).
+    if [ "$2" != starting ] && [ -e "$RUN/starting/$1" ]; then
+        rm -f "$RUN/starting/$1"
+        signal_supervisor
+    fi
 }
 
 # The sites.conf lines, as "NAME DOMAIN [ALIAS...]". A malformed line is named
@@ -221,6 +258,12 @@ vhost_serve() {    # NAME DOMAIN [ALIAS...]
     local name=$1
     shift
     # The template's comments are its documentation, and name the placeholders.
+    # When sites start on demand, a second access log of one byte a request is what
+    # lazysite-waker reads the last request's time from (nginx.conf names its format).
+    local -a activity=()
+    if [ "$ON_DEMAND" = 1 ]; then
+        activity=(-e "/^[[:space:]]*access_log \\/dev\\/stdout;/a\\    access_log $RUN/activity/$name.log lazysite_activity;")
+    fi
     sed -e '/^[[:space:]]*#/d' \
         -e "s#server_name __DOMAIN__;#server_name $*;#" \
         -e "s#/run/lazysite/__DOMAIN__\.sock#$RUN/$name.sock#" \
@@ -228,7 +271,7 @@ vhost_serve() {    # NAME DOMAIN [ALIAS...]
         -e "s#/var/log/nginx/__DOMAIN__\.error\.log#stderr#" \
         -e "s#__DOCROOT__#$SITES/$name/html#g" \
         -e "s#__PORT__#$PORT#g" \
-        "$TEMPLATE" > "$NGINX_DIR/$name.conf.tmp" || return 1
+        "${activity[@]}" "$TEMPLATE" > "$NGINX_DIR/$name.conf.tmp" || return 1
     if grep -q '__[A-Z]*__' "$NGINX_DIR/$name.conf.tmp"; then
         log "site $name: the vhost template left a placeholder unfilled"
         rm -f "$NGINX_DIR/$name.conf.tmp"
@@ -312,16 +355,26 @@ site_live() {    # NAME POOLPID HOST
         # a bare connect then waits for ever.
         if "$TIMEOUT" 3 "$PERL" -MIO::Socket::UNIX \
             -e 'exit( IO::Socket::UNIX->new( Peer => $ARGV[0], Timeout => 2 ) ? 0 : 1 )' \
-            "$RUN/$name.sock" 2> /dev/null; then
+            "$POOL_RUN/$name.sock" 2> /dev/null; then
             break
         fi
         sleep 0.1
     done
     if [ "$i" -ge "$limit" ]; then
-        printf 'its pool did not accept connections on %s within %ss' "$RUN/$name.sock" "$POOL_WAIT" > "$RUN/live-$name"
+        printf 'its pool did not accept connections on %s within %ss' "$POOL_RUN/$name.sock" "$POOL_WAIT" > "$RUN/live-$name"
         return 2
     fi
-    if ! nginx_reload; then
+    if [ "$ON_DEMAND" = 1 ]; then
+        # SM1477: the pool takes the held socket's path in one step (a rename
+        # replaces it, so there is no instant with no socket there), and the waker
+        # then relays what it held to it. The server block was loaded when the site
+        # was listed, so there is nothing to reload.
+        if ! mv -f "$POOL_RUN/$name.sock" "$RUN/$name.sock"; then
+            printf 'its socket could not be moved to %s' "$RUN/$name.sock" > "$RUN/live-$name"
+            return 2
+        fi
+        rm -f "$RUN/guard/$name"
+    elif ! nginx_reload; then
         printf 'nginx refused the configuration that serves it (lazysite-sites status names why)' > "$RUN/live-$name"
         return 3
     fi
@@ -337,15 +390,50 @@ site_live() {    # NAME POOLPID HOST
     return 3
 }
 
+# A pool told to stop: up to 30 s for it to go, then it is ended.
+reap_pool() {    # PID
+    local pid=$1 i
+    for ((i = 0; i < 300; i++)); do
+        kill -0 "$pid" 2> /dev/null || break
+        sleep 0.1
+    done
+    kill -KILL "$pid" 2> /dev/null || true
+    wait "$pid" 2> /dev/null || true
+}
+
+# Does the site's runtime have a reason to run (the daemon extension is on)?
+# lazysited itself answers, so the answer is the one it would act on.
+daemon_wanted() {    # NAME
+    "$TIMEOUT" 60 "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$SITES/$1/html" --user "$SITE_USER" --wanted > /dev/null 2>&1
+}
+
 # One site's pool and runtime, supervised. Runs in its own background process
-# (its pid is $RUN/sites/NAME.pid); TERM stops both.
+# (its pid is $RUN/sites/NAME.pid); TERM stops both. When sites start on demand
+# (SM1477) it also brings the site to this image at its first start in this
+# container's life, and on USR1 stops the pool (the site went idle) and waits,
+# with the runtime still up when the site has the daemon extension on, for USR2
+# (the site is wanted again); with the extension off it ends.
 site_supervisor() {    # NAME DOMAIN [ALIAS...]
     local name=$1
     local docroot=$SITES/$1/html
-    local pool=0 daemon=0 stopping=0 rc now
+    local pool=0 daemon=0 stopping=0 idling=0 resume=0 rc now
     local -a crashes=()
     rm -f "$RUN/runtime/$name"
     trap 'stopping=1; [ "$pool" -gt 0 ] && kill -TERM "$pool" 2>/dev/null; [ "$daemon" -gt 0 ] && kill -TERM "$daemon" 2>/dev/null' TERM INT
+    trap 'idling=1; [ "$pool" -gt 0 ] && kill -TERM "$pool" 2>/dev/null' USR1
+    trap 'resume=1' USR2
+
+    if [ "$ON_DEMAND" = 1 ] && [ ! -e "$RUN/installed/$name" ]; then
+        if ! install_site "$name" "$2"; then
+            shift
+            rm -f "$RUN/guard/$name"
+            vhost_refuse "$name" "$@"
+            nginx_reload
+            return 0
+        fi
+        : > "$RUN/installed/$name"
+        [ "$stopping" -eq 1 ] && return 0
+    fi
 
     (
         trap 'kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
@@ -378,7 +466,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         ( GROUP=$(id -gn)
           export DOCROOT="$docroot" USER="$SITE_USER" GROUP FRONT_DOOR=1 \
               CGIBIN="$ENGINE" WORKERS="$WORKERS"
-          exec "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$RUN" ) &
+          exec "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$POOL_RUN" ) &
         pool=$!
         # Ruling 208 Q-E: `serving` is the truth or it is not written. The
         # site is `starting` until its pool accepts on its socket AND nginx has
@@ -387,7 +475,10 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         status_set "$name" starting
         site_live "$name" "$pool" "$2"
         case $? in
-            0) status_set "$name" serving ;;
+            0)
+                [ "$ON_DEMAND" = 1 ] && touch "$RUN/activity/$name.log"
+                status_set "$name" serving
+                ;;
             1) ;;    # the pool exited while starting: the crash handling below
             *)
                 local why
@@ -398,6 +489,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
                 wait "$pool" 2> /dev/null
                 pool=0
                 shift
+                rm -f "$RUN/guard/$name"
                 vhost_refuse "$name" "$@"
                 nginx_reload
                 break
@@ -405,6 +497,33 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         esac
         wait "$pool"
         rc=$?
+        # A signal this process traps ends `wait` with the pool still running.
+        while [ "$idling" -eq 0 ] && [ "$stopping" -eq 0 ] && kill -0 "$pool" 2> /dev/null; do
+            wait "$pool"
+            rc=$?
+        done
+        if [ "$idling" -eq 1 ]; then
+            reap_pool "$pool"
+            pool=0
+            idling=0
+            rm -f "$POOL_RUN/$name.sock"
+            [ "$stopping" -eq 1 ] && break
+            if daemon_wanted "$name"; then
+                status_set "$name" idle "its pool is stopped and its runtime keeps running (the daemon extension is on); it starts on the next request"
+                signal_supervisor
+                resume=0
+                while [ "$resume" -eq 0 ] && [ "$stopping" -eq 0 ]; do
+                    sleep 1 &
+                    wait $!
+                done
+                [ "$stopping" -eq 1 ] && break
+                resume=0
+                continue
+            fi
+            status_set "$name" idle "stopped after being idle; it starts on the next request"
+            signal_supervisor
+            break
+        fi
         pool=0
         [ "$stopping" -eq 1 ] && break
         now=$(date +%s)
@@ -417,6 +536,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         if [ "${#crashes[@]}" -ge "$CRASH_LIMIT" ]; then
             status_set "$name" crashed "its pool exited $rc, ${#crashes[@]} times in ${CRASH_WINDOW}s - run: lazysite-sites check $name, then lazysite-sites restart $name"
             shift
+            rm -f "$RUN/guard/$name"
             vhost_refuse "$name" "$@"
             nginx_reload
             break
@@ -438,30 +558,211 @@ site_running() {    # NAME
     kill -0 "$pid" 2> /dev/null
 }
 
+# Is PID a child of this shell that has not exited? A child that has exited but
+# is not yet reaped (this shell does not reap while it runs a signal handler) is
+# not alive.
+is_my_child() {    # PID
+    local ppid st
+    ppid=$(sed -n 's/^PPid:[[:space:]]*//p' "/proc/$1/status" 2> /dev/null)
+    st=$(sed -n 's/^State:[[:space:]]*\(.\).*/\1/p' "/proc/$1/status" 2> /dev/null)
+    [ "$ppid" = "$$" ] && [ "$st" != Z ]
+}
+
 site_stop() {    # NAME
     local pid
     pid=$(cat "$RUN/sites/$1.pid" 2> /dev/null) || return 0
-    kill -TERM "$pid" 2> /dev/null
-    wait "$pid" 2> /dev/null
+    log "stopping site $1 (pid $pid) at ${SECONDS}s"
+    # Told again each second until it is gone (a signal that arrives while the
+    # site is busy with another can be missed), and ended after 30 s. Only a child
+    # of this shell is signalled: a pid file can name a pid that has been reused.
+    local i
+    for ((i = 0; i < 300; i++)); do
+        is_my_child "$pid" || break
+        if [ $((i % 10)) -eq 0 ]; then kill -TERM "$pid" 2> /dev/null; fi
+        sleep 0.1
+    done
+    if is_my_child "$pid"; then kill -KILL "$pid" 2> /dev/null; fi
+    log "stopped site $1 at ${SECONDS}s"
     rm -f "$RUN/sites/$1.pid" "$RUN/runtime/$1"
+}
+
+# ---- SM1477: a site starts on its first request ----
+
+WAKER_PID=0
+
+start_waker() {
+    "$PERL" "$WAKER" --run-dir "$RUN" --idle "$IDLE_SECONDS" --budget "$WAKE_BUDGET" \
+        --max-pending "$WAKE_PENDING" &
+    WAKER_PID=$!
+}
+
+# The waker is what holds an idle site's socket: with it gone, every idle site
+# would answer 502. It is started again whenever the supervisor next looks.
+waker_ensure() {
+    [ "$ON_DEMAND" = 1 ] || return 0
+    [ "${STOPPING:-0}" -eq 0 ] || return 0
+    if [ "$WAKER_PID" -gt 0 ] && kill -0 "$WAKER_PID" 2> /dev/null; then return 0; fi
+    [ "$WAKER_PID" -eq 0 ] || log "the waker exited; starting it again"
+    start_waker
+}
+
+# The always-on flag (ruling 333): one site name a line in always-on.conf, beside
+# sites.conf. It is the operator's file (lazysite-sites always-on): a site's own
+# conf cannot set it, so a site's owner cannot pin its own instance.
+refresh_pins() {
+    local n
+    mkdir -p "$RUN/pinned"
+    rm -f "$RUN"/pinned/*
+    [ -f "$ALWAYS_ON" ] || return 0
+    while read -r n _; do
+        case "$n" in '' | '#'*) continue ;; esac
+        if ! [[ $n =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]]; then
+            log "always-on.conf: '$n' is not a site name - left out"
+            continue
+        fi
+        : > "$RUN/pinned/$n"
+    done < "$ALWAYS_ON"
+}
+
+# The domains of a listed site, or failure when it is not listed.
+site_domains() {    # NAME
+    local n d
+    while read -r n d; do
+        if [ "$n" = "$1" ]; then printf '%s' "$d"; return 0; fi
+    done < <(read_sites)
+    return 1
+}
+
+# A listed site that is not running, with sites starting on demand: its server
+# block is made, its socket is held for the waker, and it is `idle` - unless it
+# must start now (always on, restarted, or never installed).
+reconcile_idle() {    # NAME DOMAIN [ALIAS...]
+    local name=$1 st
+    st=$(cut -f1 "$STATUS/$name" 2> /dev/null)
+    case "$st" in refused | crashed) return 0 ;; esac
+    if ! vhost_serve "$@"; then
+        vhost_refuse "$@"
+        return 0
+    fi
+    : > "$RUN/guard/$name"
+    if [ -e "$RUN/pinned/$name" ] || [ -e "$RUN/wake/$name" ] || [ ! -f "$SITES/$name/html-lazysite/.install-state.json" ]; then
+        : > "$RUN/wake/$name"
+        [ "$st" = starting ] || status_set "$name" starting "waiting for its turn to start"
+    elif [ "$st" != idle ]; then
+        status_set "$name" idle "starts on its first request"
+    fi
+}
+
+count_starts() {
+    local -a m=("$RUN"/starting/*)
+    if [ -e "${m[0]}" ]; then printf '%s' "${#m[@]}"; else printf 0; fi
+}
+
+# A site is wanted (the waker wrote wake/NAME). One start at a time per site, and
+# at most MAX_STARTS at once: the rest stay in wake/ and are looked at again when
+# a start ends (status_set signals).
+wake_site() {    # NAME
+    local name=$1 st domains
+    [ -e "$RUN/starting/$name" ] && return 0
+    st=$(cut -f1 "$STATUS/$name" 2> /dev/null)
+    case "$st" in
+        refused | crashed | held | restarting)
+            rm -f "$RUN/wake/$name"
+            return 0
+            ;;
+        serving)
+            # Live: nothing to start. Guarded and serving: its pool is being stopped,
+            # and the site signals when it is idle.
+            [ -e "$RUN/guard/$name" ] || rm -f "$RUN/wake/$name"
+            return 0
+            ;;
+    esac
+    [ "$(count_starts)" -lt "$MAX_STARTS" ] || return 0
+    if ! domains=$(site_domains "$name"); then
+        rm -f "$RUN/wake/$name"
+        return 0
+    fi
+    : > "$RUN/starting/$name"
+    touch "$RUN/activity/$name.log"
+    status_set "$name" starting "starting"
+    if site_running "$name"; then
+        kill -USR2 "$(cat "$RUN/sites/$name.pid")" 2> /dev/null || true
+    else
+        # shellcheck disable=SC2086  # the domains are words by construction
+        site_supervisor "$name" $domains &
+        echo $! > "$RUN/sites/$name.pid"
+    fi
+}
+
+# No request for the idle time: the waker takes the socket back, and then the
+# site's pool is stopped.
+idle_stop() {    # NAME
+    local name=$1 pid i
+    [ -e "$RUN/pinned/$name" ] && return 0
+    site_running "$name" || return 0
+    [ -e "$RUN/starting/$name" ] && return 0
+    [ "$(cut -f1 "$STATUS/$name" 2> /dev/null)" = serving ] || return 0
+    rm -f "$RUN/guarded/$name"
+    : > "$RUN/guard/$name"
+    for ((i = 0; i < 100; i++)); do
+        [ -e "$RUN/guarded/$name" ] && break
+        sleep 0.1
+    done
+    if [ ! -e "$RUN/guarded/$name" ]; then
+        rm -f "$RUN/guard/$name"
+        log "site $name: idle, but the waker did not take its socket; left running"
+        return 0
+    fi
+    pid=$(cat "$RUN/sites/$name.pid" 2> /dev/null) || return 0
+    log "site $name: no request for ${IDLE_SECONDS}s; stopping its pool"
+    kill -USR1 "$pid" 2> /dev/null || true
+}
+
+# What the waker and the sites asked for by file: stops, then starts.
+scan() {
+    [ "$ON_DEMAND" = 1 ] || return 0
+    [ "$STOPPING" -eq 0 ] || return 0
+    waker_ensure
+    local f name
+    for f in "$RUN"/idle/*; do
+        [ -f "$f" ] || continue
+        name=${f##*/}
+        rm -f "$f"
+        idle_stop "$name"
+    done
+    while read -r name; do
+        [ -n "$name" ] && wake_site "$name"
+    done < <(ls -tr "$RUN/wake" 2> /dev/null)
+    return 0
 }
 
 # Bring the running set to what sites.conf lists. A site held for a restore
 # (lazysite-sites restore) is left stopped until the hold is lifted.
 reconcile() {
     mkdir -p "$RUN/sites" "$RUN/hold" "$STATUS" "$NGINX_DIR"
+    : > "$RUN/reconciled"
     local name domains listed=" " f
+    if [ "$ON_DEMAND" = 1 ]; then
+        waker_ensure
+        refresh_pins
+    fi
     while read -r name domains; do
         [ -n "$name" ] || continue
         listed+="$name "
         # shellcheck disable=SC2086  # the domains are words by construction (read_sites)
         if [ -e "$RUN/hold/$name" ]; then
             site_stop "$name"
+            rm -f "$RUN/installed/$name" "$RUN/guard/$name" "$RUN/wake/$name" "$RUN/starting/$name"
             status_set "$name" held "held for a restore"
             vhost_refuse "$name" $domains
             continue
         fi
         site_running "$name" && continue
+        if [ "$ON_DEMAND" = 1 ]; then
+            # shellcheck disable=SC2086
+            reconcile_idle "$name" $domains
+            continue
+        fi
         # shellcheck disable=SC2086
         if install_site "$name" "${domains%% *}" && vhost_serve "$name" $domains; then
             site_supervisor "$name" $domains &
@@ -484,19 +785,29 @@ reconcile() {
         name=$(basename "$f")
         case "$listed" in *" $name "*) continue ;; esac
         rm -f "$f" "$NGINX_DIR/$name.conf"
+        rm -f "$RUN/guard/$name" "$RUN/wake/$name" "$RUN/idle/$name" "$RUN/installed/$name" \
+            "$RUN/starting/$name" "$RUN/activity/$name.log"
     done
     nginx_reload
+    [ "$ON_DEMAND" = 1 ] && scan
+    return 0
 }
 
 STOPPING=0
 NGINX_PID=0
+EV_RECONCILE=0
+EV_SCAN=0
 
 stop_all() {
     STOPPING=1
+    # Nothing starts while everything stops.
+    trap '' HUP USR1
     local f
+    log "stopping every site"
     for f in "$RUN"/sites/*.pid; do
         [ -f "$f" ] && site_stop "$(basename "$f" .pid)"
     done
+    [ "$WAKER_PID" -gt 0 ] && kill -TERM "$WAKER_PID" 2> /dev/null
     [ "$NGINX_PID" -gt 0 ] && kill -TERM "$NGINX_PID" 2> /dev/null
 }
 
@@ -523,11 +834,32 @@ prepare_run() {
         fi
     done
     rm -f "$RUN"/sites/*.pid "$STATUS"/* "$RUN"/runtime/* "$RUN/nginx-config"
+    if [ "$ON_DEMAND" = 1 ]; then
+        # The start-on-demand state is this run's: a held socket, a wake or a
+        # start in a previous run means nothing now.
+        for d in guard guarded wake idle pinned starting activity live installed; do
+            if ! mkdir -p "$RUN/$d" 2> /dev/null || [ ! -w "$RUN/$d" ]; then
+                refuse_start "$RUN/$d"
+                return 1
+            fi
+            rm -f "$RUN/$d"/*
+        done
+        rm -f "$RUN"/*.sock "$RUN"/*.sock.arm
+    fi
     if ! echo $$ > "$RUN/supervisor.pid" 2> /dev/null; then
         refuse_start "$RUN/supervisor.pid"
         return 1
     fi
     return 0
+}
+
+# What is left (the waker, nginx) was told to stop: up to 10 s for it to go.
+children_go() {
+    local i
+    for ((i = 0; i < 100; i++)); do
+        [ -n "$(jobs -rp)" ] || break
+        sleep 0.1
+    done
 }
 
 run_all() {
@@ -536,8 +868,17 @@ run_all() {
     [ -f "$CONF" ] || log "no sites yet: add one with  lazysite-sites add NAME DOMAIN"
 
     trap stop_all TERM INT
-    trap 'reconcile' HUP
+    # The handlers only note that something was asked; the loop below does the work,
+    # one thing at a time, and looks again every half second, so a signal that
+    # arrives while the work is running is never lost.
+    trap 'EV_RECONCILE=1' HUP
+    trap 'EV_SCAN=1' USR1
 
+    if [ "$ON_DEMAND" = 1 ]; then
+        # One descriptor a held socket: the waker is the one process that needs
+        # more than the default.
+        ulimit -n "$(ulimit -Hn)" 2> /dev/null || true
+    fi
     "$NGINX" -g 'daemon off;' &
     NGINX_PID=$!
     echo "$NGINX_PID" > "$RUN/nginx.pid"
@@ -545,17 +886,37 @@ run_all() {
 
     local rc
     while :; do
-        wait "$NGINX_PID"
-        rc=$?
+        # Asked for by signal (lazysite-sites sends SIGHUP), and also noticed by the
+        # files it changes, so a signal that never arrived costs half a second.
+        if [ "$EV_RECONCILE" -eq 0 ]; then
+            local f
+            for f in "$CONF" "$ALWAYS_ON" "$REDIRECTS" "$RUN/hold"; do
+                if [ -e "$f" ] && [ "$f" -nt "$RUN/reconciled" ]; then EV_RECONCILE=1; fi
+            done
+        fi
+        if [ "$EV_RECONCILE" -eq 1 ]; then
+            EV_RECONCILE=0
+            reconcile
+        fi
+        if [ "$EV_SCAN" -eq 1 ]; then
+            EV_SCAN=0
+            scan
+        fi
         [ "$STOPPING" -eq 1 ] && break
-        # A signal (SIGHUP's reconcile) interrupts the wait; nginx is still up.
-        kill -0 "$NGINX_PID" 2> /dev/null && continue
-        log "nginx exited ($rc); stopping every site"
-        stop_all
-        wait
-        return 1
+        if ! kill -0 "$NGINX_PID" 2> /dev/null; then
+            wait "$NGINX_PID"
+            rc=$?
+            [ "$STOPPING" -eq 1 ] && break
+            log "nginx exited ($rc); stopping every site"
+            stop_all
+            children_go
+            return 1
+        fi
+        # A signal ends this early.
+        sleep 0.5 &
+        wait $!
     done
-    wait
+    children_go
     return 0
 }
 

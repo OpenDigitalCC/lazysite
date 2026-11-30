@@ -60,7 +60,7 @@ spit( "$sites/sites.conf", "alpha alpha.example.test\n" );
 my %ENVS = (
     LAZYSITE_ENGINE => $eng, LAZYSITE_SITES => $sites, LAZYSITE_NGINX_DIR => "$t/nginx.d",
     LAZYSITE_PERL   => $^X,  LAZYSITE_NGINX => "$t/nginx", LAZYSITE_CURL => "$t/curl",
-    LAZYSITE_DAEMON_RETRY => 60, LAZYSITE_BACKOFF => 1,
+    LAZYSITE_DAEMON_RETRY => 60, LAZYSITE_BACKOFF => 1, LAZYSITE_ON_DEMAND => 0,
 );
 
 # Every entrypoint this test starts is stopped at the end, however the test

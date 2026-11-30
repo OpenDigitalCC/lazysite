@@ -32,6 +32,9 @@ services:
     environment:
       # Each site's pool size (ruling 208: worker caps are the per-site limit).
       LAZYSITE_WORKERS: ${LAZYSITE_WORKERS:-2}
+      # SM1477: a site starts on its first request and stops after this many idle seconds.
+      LAZYSITE_IDLE_SECONDS: ${LAZYSITE_IDLE_SECONDS:-900}
+      LAZYSITE_MAX_STARTS: ${LAZYSITE_MAX_STARTS:-4}
     volumes:
       # The one volume: a folder per site, and sites.conf. The engine is in the image.
       - lazysite-sites:/srv/sites

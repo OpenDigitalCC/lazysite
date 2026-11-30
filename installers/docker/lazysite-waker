@@ -1,0 +1,307 @@
+#!/usr/bin/perl
+# lazysite-waker - holds a stopped site's socket, and watches the running sites
+# for idleness (SM1477; rulings 332, 333).
+#
+# One process for the whole container. The supervisor (entrypoint.sh) talks to it
+# by files in the run directory, and the waker talks back by files and SIGUSR1:
+#
+#   guard/NAME    the supervisor wants NAME's socket held. The waker listens on
+#                 RUN/NAME.sock (bound beside it and renamed over it, so the path
+#                 never has a gap) and writes guarded/NAME once it does.
+#   wake/NAME     written by the waker when a connection arrives at a held socket:
+#                 the site is wanted. It signals the supervisor, and again each
+#                 second until the file is gone. One file, however many
+#                 connections: this is why concurrent first requests start one
+#                 instance.
+#   (guard gone)  the site is live: its pool has taken RUN/NAME.sock. The waker
+#                 relays each held connection to it, byte for byte, and lets go.
+#                 A connection held for longer than the budget, or one over the
+#                 per-site cap, is answered 503 with a Retry-After, as a FastCGI
+#                 response nginx hands on.
+#   idle/NAME     written when a running site's activity log (nginx writes RUN/
+#                 activity/NAME.log, one byte per request) has not changed for the
+#                 idle time. Never for a site in pinned/ (the always-on flag).
+#
+# It never reads a request and never runs anything: it holds file descriptors and
+# copies bytes. It does not touch a site's tree. Core Perl only.
+#
+#   lazysite-waker --run-dir DIR [--idle SECONDS] [--budget SECONDS] [--max-pending N]
+use strict;
+use warnings;
+use IO::Poll         qw(POLLIN POLLOUT POLLERR POLLHUP);
+use IO::Socket::UNIX ();
+use Getopt::Long     ();
+use Socket           qw(SOMAXCONN);
+use Time::HiRes      qw(time);
+
+my %o = ( 'run-dir' => '/run/lazysite', idle => 900, budget => 60, 'max-pending' => 64 );
+Getopt::Long::GetOptions( \%o, 'run-dir=s', 'idle=i', 'budget=i', 'max-pending=i', 'help' ) or exit 2;
+if ( $o{help} ) {
+    print "Usage: lazysite-waker --run-dir DIR [--idle SECONDS] [--budget SECONDS] [--max-pending N]\n";
+    exit 0;
+}
+my $run = $o{'run-dir'};
+for my $k (qw(idle budget max-pending)) {
+    die "lazysite-waker: --$k must be a positive whole number\n" unless $o{$k} =~ /\A[1-9][0-9]*\z/;
+}
+
+sub say_log { print {*STDERR} 'lazysite-waker: ', @_, "\n" }
+
+my $quit = 0;
+$SIG{TERM} = $SIG{INT} = sub { $quit = 1 };
+$SIG{PIPE} = 'IGNORE';
+
+my $poll = IO::Poll->new;
+my %site;     # NAME => { lis, path, dev, ino, pending => [ { fh, t } ] }
+my %by_fh;    # fileno => NAME
+my @relay;    # { c, p, cb, pb, ceof, peof, shut }
+
+# ---- the supervisor ----
+
+sub poke_supervisor {
+    open my $fh, '<', "$run/supervisor.pid" or return;
+    my $pid = <$fh>;
+    close $fh;
+    return unless defined $pid && $pid =~ /\A\s*([0-9]+)/;
+    kill 'USR1', $1;
+}
+
+sub touch_file {
+    my ($path) = @_;
+    open my $fh, '>>', $path or return 0;
+    close $fh;
+    return 1;
+}
+
+sub valid_name { return $_[0] =~ /\A[a-z0-9][a-z0-9-]{0,62}\z/ }
+
+# ---- a FastCGI answer, written without reading the request ----
+
+sub fcgi_record {
+    my ( $type, $content ) = @_;
+    # nginx's FastCGI client uses request id 1 on every connection.
+    return pack( 'CCnnCC', 1, $type, 1, length $content, 0, 0 ) . $content;
+}
+
+sub refuse_503 {
+    my ($c)  = @_;
+    my $body = "This site is starting. Please try again in a moment.\n";
+    my $head = "Status: 503 Service Unavailable\r\nContent-Type: text/plain; charset=utf-8\r\n"
+        . "Retry-After: 5\r\nContent-Length: " . length($body) . "\r\n\r\n";
+    my $out = fcgi_record( 6, $head . $body ) . fcgi_record( 6, '' ) . fcgi_record( 3, pack( 'NCx3', 0, 0 ) );
+    syswrite( $c, $out );
+    close $c;
+}
+
+# ---- holding a site's socket ----
+
+sub arm {
+    my ($name) = @_;
+    my $path   = "$run/$name.sock";
+    my $tmp    = "$path.arm";
+    unlink $tmp;
+    my $l = IO::Socket::UNIX->new( Local => $tmp, Listen => SOMAXCONN ) or do {
+        say_log("cannot listen for $name at $tmp: $!");
+        return;
+    };
+    chmod 0660, $tmp;
+    $l->blocking(0);
+    unless ( rename $tmp, $path ) {
+        say_log("cannot put the held socket at $path: $!");
+        unlink $tmp;
+        return;
+    }
+    my @st = stat $l;
+    $site{$name} = { lis => $l, path => $path, dev => $st[0], ino => $st[1], pending => [] };
+    $by_fh{ fileno $l } = $name;
+    $poll->mask( $l, POLLIN );
+    touch_file("$run/guarded/$name");
+}
+
+sub drop_listener {
+    my ($name) = @_;
+    my $s = delete $site{$name} or return;
+    delete $by_fh{ fileno $s->{lis} };
+    $poll->remove( $s->{lis} );
+    return $s;
+}
+
+# The site is live (or gone): serve what was held.
+sub release {
+    my ($name) = @_;
+    my $s = drop_listener($name) or return;
+    while ( my $c = $s->{lis}->accept ) { push @{ $s->{pending} }, { fh => $c, t => time } }
+    my @st   = stat $s->{path};
+    my $mine = @st && $st[0] == $s->{dev} && $st[1] == $s->{ino};
+    unlink $s->{path} if $mine;
+    close $s->{lis};
+    for my $p ( @{ $s->{pending} } ) {
+        my $c = $p->{fh};
+        if ($mine) { refuse_503($c); next }
+        my $to = IO::Socket::UNIX->new( Peer => $s->{path}, Timeout => 3 );
+        unless ($to) { refuse_503($c); next }
+        $c->blocking(0);
+        $to->blocking(0);
+        push @relay, { c => $c, p => $to, cb => '', pb => '', ceof => 0, peof => 0, shut => 0 };
+    }
+}
+
+sub relay_step {
+    my ($r) = @_;
+    my ( $c, $p ) = ( $r->{c}, $r->{p} );
+    if ( !$r->{ceof} && length $r->{cb} < 65536 ) {
+        my $n = sysread( $c, my $buf, 65536 );
+        if    ( !defined $n ) { return 1 unless $!{EAGAIN} || $!{EINTR} }
+        elsif ( $n == 0 )     { $r->{ceof} = 1 }
+        else                  { $r->{cb} .= $buf }
+    }
+    if ( !$r->{peof} && length $r->{pb} < 65536 ) {
+        my $n = sysread( $p, my $buf, 65536 );
+        if    ( !defined $n ) { return 1 unless $!{EAGAIN} || $!{EINTR} }
+        elsif ( $n == 0 )     { $r->{peof} = 1 }
+        else                  { $r->{pb} .= $buf }
+    }
+    if ( length $r->{cb} ) {
+        my $n = syswrite( $p, $r->{cb} );
+        if    ( defined $n )                   { substr( $r->{cb}, 0, $n, '' ) }
+        elsif ( !( $!{EAGAIN} || $!{EINTR} ) ) { return 1 }
+    }
+    if ( length $r->{pb} ) {
+        my $n = syswrite( $c, $r->{pb} );
+        if    ( defined $n )                   { substr( $r->{pb}, 0, $n, '' ) }
+        elsif ( !( $!{EAGAIN} || $!{EINTR} ) ) { return 1 }
+    }
+    if ( $r->{ceof} && !length $r->{cb} && !$r->{shut} ) { shutdown( $p, 1 ); $r->{shut} = 1 }
+    return 1 if $r->{peof} && !length $r->{pb};
+    return 0;
+}
+
+sub relay_masks {
+    my ($r) = @_;
+    my ( $cm, $pm ) = ( 0, 0 );
+    $cm |= POLLIN  if !$r->{ceof} && length $r->{cb} < 65536;
+    $pm |= POLLIN  if !$r->{peof} && length $r->{pb} < 65536;
+    $cm |= POLLOUT if length $r->{pb};
+    $pm |= POLLOUT if length $r->{cb};
+    $poll->mask( $r->{c}, $cm );
+    $poll->mask( $r->{p}, $pm );
+}
+
+sub relay_close {
+    my ($r) = @_;
+    $poll->remove( $r->{c} );
+    $poll->remove( $r->{p} );
+    close $r->{c};
+    close $r->{p};
+}
+
+# ---- the periodic work ----
+
+sub sync_guards {
+    my %want;
+    if ( opendir my $d, "$run/guard" ) {
+        for my $n ( readdir $d ) { $want{$n} = 1 if valid_name($n) }
+        closedir $d;
+    }
+    for my $n ( sort keys %want ) { arm($n)     unless $site{$n} }
+    for my $n ( sort keys %site ) { release($n) unless $want{$n} }
+}
+
+sub signal_wakes {
+    my $any = 0;
+    for my $n ( keys %site ) {
+        next                       unless @{ $site{$n}{pending} };
+        touch_file("$run/wake/$n") unless -e "$run/wake/$n";
+        $any = 1;
+    }
+    my @asked = ( glob("$run/wake/*"), glob("$run/idle/*") );
+    $any = 1 if @asked;
+    poke_supervisor() if $any;
+}
+
+sub expire_pending {
+    my $now = time;
+    for my $s ( values %site ) {
+        my @keep;
+        for my $p ( @{ $s->{pending} } ) {
+            if   ( $now - $p->{t} > $o{budget} ) { refuse_503( $p->{fh} ) }
+            else                                 { push @keep, $p }
+        }
+        $s->{pending} = \@keep;
+    }
+}
+
+sub first_field {
+    my ($file) = @_;
+    open my $fh, '<', $file or return '';
+    my $l = <$fh>;
+    close $fh;
+    return '' unless defined $l;
+    return ( split /\t/, $l )[0] // '';
+}
+
+sub idle_scan {
+    my $now = time;
+    opendir my $d, "$run/activity" or return;
+    for my $f ( readdir $d ) {
+        next unless $f =~ /\A([a-z0-9][a-z0-9-]{0,62})\.log\z/;
+        my $n = $1;
+        next if $site{$n} || -e "$run/wake/$n";
+        my $path = "$run/activity/$f";
+        my @st   = stat $path or next;
+        # One byte a request: keep the file small without touching its time, which
+        # is the only thing read from it.
+        if ( $st[7] > 4096 ) { truncate $path, 0; utime $st[8], $st[9], $path }
+        next if $now - $st[9] < $o{idle};
+        next if -e "$run/pinned/$n" || -e "$run/idle/$n";
+        next unless first_field("$run/status/$n") eq 'serving';
+        touch_file("$run/idle/$n");
+    }
+    closedir $d;
+}
+
+# ---- the loop ----
+
+my $last_sync = 0;
+my $last_tick = 0;
+while ( !$quit ) {
+    my $now = time;
+    if ( $now - $last_sync >= 0.2 ) { sync_guards(); $last_sync = $now }
+    if ( $now - $last_tick >= 1 ) {
+        expire_pending();
+        idle_scan();
+        signal_wakes();
+        $last_tick = $now;
+    }
+    relay_masks($_) for @relay;
+    $poll->poll(0.1);
+    for my $fh ( $poll->handles( POLLIN | POLLERR | POLLHUP ) ) {
+        my $n     = $by_fh{ fileno $fh } // next;
+        my $s     = $site{$n}            // next;
+        my $fresh = !@{ $s->{pending} };
+        while ( my $c = $s->{lis}->accept ) {
+            if ( @{ $s->{pending} } >= $o{'max-pending'} ) { refuse_503($c); next }
+            push @{ $s->{pending} }, { fh => $c, t => time };
+        }
+        if ( $fresh && @{ $s->{pending} } ) {
+            touch_file("$run/wake/$n");
+            poke_supervisor();
+        }
+    }
+    my @live;
+    for my $r (@relay) {
+        if   ( relay_step($r) ) { relay_close($r) }
+        else                    { push @live, $r }
+    }
+    @relay = @live;
+}
+
+# Let go of what it holds: a held socket left behind would refuse every request.
+for my $n ( keys %site ) {
+    my $s  = drop_listener($n) or next;
+    my @st = stat $s->{path};
+    unlink $s->{path} if @st && $st[0] == $s->{dev} && $st[1] == $s->{ino};
+    refuse_503( $_->{fh} ) for @{ $s->{pending} };
+}
+relay_close($_) for @relay;
+exit 0;

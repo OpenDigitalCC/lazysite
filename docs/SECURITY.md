@@ -8147,3 +8147,26 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+### 2026-11-30 - SM1477 (PENDING): a visitor's first request starts a site's instance in the shared container
+
+Assessment drafted by the developer agent (n927), awaiting the release manager's confirmation. Possible ADR 0007 trigger: a start path reachable from an unauthenticated request.
+
+what changed
+: In the shared container a listed, installed site is no longer started with the container. `lazysite-waker`, one process, holds each idle site's socket. A connection to it (nginx's, for a request to a listed host) writes `wake/NAME` and signals the supervisor, which starts that site: its install at its first start in the container's life, then its pool. A site with no request for `LAZYSITE_IDLE_SECONDS` (900) has its pool stopped and its socket held again; its runtime keeps running when its daemon extension is on. `lazysite-sites always-on` keeps a site running; the flag is read from `always-on.conf` in the container's volume only.
+: Bounds. At most `LAZYSITE_MAX_STARTS` (4) sites start at once; the rest wait in `wake/`. At most `LAZYSITE_WAKE_PENDING` (64) requests are held per site, and none longer than `LAZYSITE_WAKE_BUDGET` (60 s); beyond either, the waker answers 503 with Retry-After. Only a host named in `sites.conf` has a server block and a socket; any other host answers 404 and starts nothing. The waker reads no request and runs nothing: it copies bytes and writes files in the run directory. `lazysite-sites status` does not probe an idle site.
+
+threat delta
+: Denial of service by resource exhaustion, new: a visitor (or a crawler) can cause a site's instance to start, and requests to many listed hostnames raise the running set (about 43 MB and 5 processes a site, SM1361) up to the container's memory, where before the same cost was paid once at container start for every site. Each site's instance stays up for the idle time after the last request. A request for a site that is refused or crashed starts nothing. Starts are rate-bound (4 at once), so a flood cannot start more than that in parallel, but nothing bounds the number of sites running at once other than the container's memory limit.
+: The always-on flag is an operator file in the volume: a site's own code and conf cannot write it (a site writes its own three trees only), so a site's owner cannot pin its instance. No new capability, grant or interface to a site's data. The activity file nginx writes holds one byte a request and no request data.
+
+controls
+: t/tools/810 (a cold first request is answered within the budget; concurrent first requests start one instance; no more than the start bound at once; a request past the budget is answered 503 with Retry-After; an idle site stops after the idle time, and a site with requests does not; an always-on site never stops; a scheduled job on an idle site still runs); t/unit/daemon/90 (`lazysited --wanted`). Each fails against main (at 0.17.9 every site is started with the container).
+
+residual risk
+: No cap on the running set other than the container's memory limit: a crawl over every hostname can run every site for 15 minutes. The remedy is a memory limit on the container (README, Sizing); an eviction policy for the least recently used instance is not built. A start flapping on every request cannot occur at less than the idle time; the install is not repeated on a re-wake. The waker is a single point: if it exits, idle sites answer 502 until the supervisor next looks (on any signal); it is started again then. Not run against a real nginx in this change's test (the host has none): the activity log directive and the held socket are proved with nginx stood in for, and t/tools/396 (real nginx) runs the old eager path.
+
+ADR 0007 trigger
+: May fire: a start path reachable from an unauthenticated request. The developer agent reads it as a change in cost, not in authority (the request already reached the site's pool at 0.17.9; it now also starts it) and leaves the verdict to the release manager.
+
+verdict
+: awaiting the release manager.

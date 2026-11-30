@@ -63,6 +63,7 @@ my %ENVS = (
     LAZYSITE_SITES        => $sites, LAZYSITE_RUN_DIR => $run, LAZYSITE_NGINX_DIR => "$t/nginx.d",
     LAZYSITE_PERL         => $^X,    LAZYSITE_NGINX   => "$t/nginx", LAZYSITE_CURL => "$t/curl",
     LAZYSITE_DAEMON_RETRY => 60,     LAZYSITE_BACKOFF => 1, LAZYSITE_CRASH_LIMIT => 2,
+    LAZYSITE_ON_DEMAND    => 0,    # SM1477: this test is about eager supervision; t/tools/738 is the on-demand one
     LAZYSITE_CATALOGUE    => "$t/no-catalogue",
 );
 

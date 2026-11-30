@@ -15,8 +15,8 @@
 # THE SPLIT. The engine and its extensions are the image, read-only, and every
 # site runs them (install.pl --engine shared: no engine copy in a site). The
 # sites are folders in one parent volume (compose.yaml), listed in its
-# sites.conf, and install.pl lays each one there at the first start
-# (entrypoint.sh). Nothing is installed into the volume at build time, so an
+# sites.conf, and install.pl lays each one there at its first start, which is its
+# first request (SM1477; entrypoint.sh). Nothing is installed into the volume at build time, so an
 # image upgrade never overwrites a site's data.
 FROM debian:trixie-slim
 
@@ -65,6 +65,7 @@ COPY . /usr/share/lazysite
 RUN printf 'this engine is shared and read-only (SM1361)\n' > /usr/share/lazysite/SHARED-ENGINE \
     && chmod 0755 /usr/share/lazysite/lazysite-*.pl /usr/share/lazysite/extensions/*.pl \
         /usr/share/lazysite/installers/docker/entrypoint.sh /usr/share/lazysite/installers/docker/lazysite-sites \
+        /usr/share/lazysite/installers/docker/lazysite-waker \
     && ln -s extensions/form-handler.pl /usr/share/lazysite/form-handler.pl \
     && ln -s extensions/payment-demo.pl /usr/share/lazysite/payment-demo.pl \
     && ln -s /usr/share/lazysite/installers/docker/entrypoint.sh /usr/local/bin/lazysite-entrypoint \

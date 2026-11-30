@@ -91,7 +91,7 @@ my $run  = "$t/run";
 my %ENVS = (
     LAZYSITE_ENGINE => $eng, LAZYSITE_SITES => $sites, LAZYSITE_RUN_DIR => $run,
     LAZYSITE_NGINX_DIR => "$ngx/sites", LAZYSITE_PERL => $^X, LAZYSITE_NGINX => "$t/nginx",
-    LAZYSITE_CURL => 'curl', LAZYSITE_POOL_WAIT => 5, LAZYSITE_PORT_INTERNAL => "127.0.0.1:$port", LAZYSITE_DAEMON_RETRY => 60,
+    LAZYSITE_CURL => 'curl', LAZYSITE_POOL_WAIT => 5, LAZYSITE_PORT_INTERNAL => "127.0.0.1:$port", LAZYSITE_DAEMON_RETRY => 60, LAZYSITE_ON_DEMAND => 0,
 );
 
 my $ep = fork() // die;

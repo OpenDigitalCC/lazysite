@@ -46,10 +46,11 @@ environment or a `.env` file beside `compose.yaml`).
 
 | Command | What it does |
 |---|---|
-| `add NAME DOMAIN [ALIAS...]` | lists the site and starts it: a fresh site on its first start. No restart. |
+| `add NAME DOMAIN [ALIAS...]` | lists the site and starts it (a new site is provisioned now); it then stops when idle, below. No restart. |
 | `remove NAME` | stops the site and drops it from the list. Its folder is kept; delete it yourself. |
 | `status` | each site's state, probed through nginx. Exits 1 when any site is not serving. |
 | `restart NAME` | tries a refused or crashed site again, once you have fixed what it named |
+| `always-on [NAME on\|off]` | keeps NAME running: it starts with the container and is never stopped for idleness. With no arguments, lists them. |
 | `check NAME` | `lazysite check` for one site |
 | `sysop NAME USER` | the site's first account: a single-use link for that person to set a password |
 | `restore NAME BACKUP` | puts the site back to a backup the upgrade took (rollback, below) |
@@ -155,10 +156,55 @@ match its digest (`FILE.sha256`), holds a link or a file outside its three trees
 package, or when the target already has accounts or a content history. A swap that fails half way
 puts back what it moved. `--dry-run` lists what would be laid.
 
+## A site starts on its first request
+
+A site that is installed is not started with the container. It is `idle`: it costs disk only, and
+the container answers as soon as it is up, with no per-site reinstall to wait for. One small process
+(`lazysite-waker`) holds each idle site's socket. The first request is held there while one instance
+starts, and is answered when it is up. Concurrent first requests to one site start one instance.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `LAZYSITE_IDLE_SECONDS` | `900` | A site with no request for this long has its pool stopped (ruling 333). |
+| `LAZYSITE_MAX_STARTS` | `4` | Sites starting at once; the rest wait their turn. |
+| `LAZYSITE_WAKE_BUDGET` | `60` | Seconds a first request is held; after that it is answered `503` with `Retry-After: 5`. |
+| `LAZYSITE_WAKE_PENDING` | `64` | Requests held per site; more are answered `503` at once. |
+| `LAZYSITE_ON_DEMAND` | `1` | `0` starts every listed site with the container, as the 0.17.9 image did. |
+
+A cold start is the pool start, and at the site's first start since the container started, its
+install (about 5.2 s, SM1361). A start after the site went idle does not install again.
+
+Always-on: `lazysite-sites always-on NAME on` keeps NAME running (a shop is never a cold start). The flag
+is a line in `always-on.conf` beside `sites.conf`; only whoever can run `lazysite-sites` in the container
+sets it, and a site's own conf cannot.
+
+A site's runtime (`lazysited`: the scheduled jobs and the notices) is stopped with its pool only when the
+site's daemon extension is off. A site with the extension on keeps its runtime when the pool stops, so a
+scheduled job on an idle site still runs; that site costs the runtime's two processes, about 10 MB, and
+not the pool's.
+
+`status` shows an idle site as `idle` and does not probe it: a request would start it.
+
+### Sizing
+
+From the SM1361 scale run (4 vCPU, 8 GiB, up to 160 sites):
+
+| | Measured | Extrapolated to 2500 |
+|---|---|---|
+| A running site (pool) | about 43 MB, 5 processes, 251 inodes, 3.4 MB of disk | about 107 GB, 12,500 processes |
+| An idle site (this release) | disk only: 3.4 MB and 251 inodes | 8.5 GB of disk |
+| 160 running sites | 6.87 GB, 809 processes | |
+| Reinstall of 160 sites at a container start (before this release) | about 5.2 s each, 827 s, later sites 503 | about 3.6 hours |
+| First request to a stopped site | the pool start, plus the install the first time since the container started | |
+
+Memory is bounded by the sites that have had a request in the last idle time, plus the always-on sites,
+plus the runtimes of sites with the daemon extension on. Set a memory limit on the container: a visitor's
+first request starts a site, so a crawl over many hostnames raises the running set (docs/SECURITY.md).
+
 ## Starts, upgrades and rollback
 
-At every start, each site is brought to the image on its own, decided by its own
-install state:
+At the first start of each site in this container's life (its first request, or the container's start for
+an always-on site), the site is brought to the image on its own, decided by its own install state:
 
 | The site's state | What happens |
 |---|---|
@@ -169,7 +215,7 @@ install state:
 
 **Upgrade.** Build the new release under a new tag
 (`LAZYSITE_IMAGE=lazysite:X.Y.Z docker compose build`), set `LAZYSITE_IMAGE`
-to it in `.env`, then run `docker compose up -d`. Every site moves with the image.
+to it in `.env`, then run `docker compose up -d`. Every site moves with the image, at its next start.
 
 **Canary.** A one-site canary needs a second container: a second compose
 project, its own volume holding that one site, on the new tag. Once it has run

@@ -38,6 +38,7 @@ my %opt;
 for my $i ( 0 .. $#ARGV ) {
     $opt{docroot} = $ARGV[ $i + 1 ] if $ARGV[$i] eq '--docroot';
     $opt{status}  = 1               if $ARGV[$i] eq '--status';
+    $opt{wanted}  = 1               if $ARGV[$i] eq '--wanted';
     $opt{user}    = $ARGV[ $i + 1 ] if $ARGV[$i] eq '--user';
     $opt{help}    = 1               if $ARGV[$i] =~ /\A(?:-h|--help)\z/;
 }
@@ -48,6 +49,7 @@ lazysited - the lazysite persistent runtime (SM666)
 
   lazysited --docroot DIR [--user U]   run the supervisor (systemd runs this)
   lazysited --docroot DIR --status   report desired and runtime state
+  lazysited --docroot DIR --wanted   exit 0 when the daemon extension is on, 1 when it is off
   lazysited --help
 
 It exits immediately, doing nothing, when the daemon extension is disabled.
@@ -112,6 +114,11 @@ elsif ( $> == 0 ) {
 }
 
 require Lazysite::Daemon::Supervisor;
+
+# SM1477: the container's supervisor asks, before it stops an idle site's pool,
+# whether the runtime has a reason to keep running. It is the gate the runtime
+# itself applies at its start; nothing is started or written.
+exit( Lazysite::Daemon::Supervisor::should_run($docroot) ? 0 : 1 ) if $opt{wanted};
 
 if ( $opt{status} ) {
     require JSON::PP;

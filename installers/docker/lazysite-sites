@@ -8,9 +8,14 @@
 #   add NAME DOMAIN [ALIAS...]  list a site in sites.conf and start it - no restart
 #   remove NAME                 stop a site and drop it from sites.conf; its folder
 #                               is kept (delete it yourself when you are sure)
-#   status                      each site's state, probed through nginx; exits 1
+#   status                      each site's state, probed through nginx (an idle
+#                               site is not probed: that would start it); exits 1
 #                               when any site is not serving
 #   restart NAME                try a refused or crashed site again (after a fix)
+#   always-on [NAME on|off]     keep NAME's instance running, started with the
+#                               container and never stopped for idleness; with no
+#                               arguments, list the sites that are. The operator's
+#                               setting: a site's own conf cannot make it
 #   restore NAME BACKUP         put a site back to a backup install.pl took before
 #                               an upgrade (the rollback of an image tag, Q5)
 #   rollback-plan               each site's backups, and the restore commands
@@ -38,6 +43,7 @@ ENGINE=${LAZYSITE_ENGINE:-/usr/share/lazysite}
 SITES=${LAZYSITE_SITES:-/srv/sites}
 CONF=$SITES/sites.conf
 REDIRECTS=$SITES/redirects.conf
+ALWAYS_ON=$SITES/always-on.conf
 TOOLS=${LAZYSITE_TOOLS:-$ENGINE/tools}
 CATALOGUE=${LAZYSITE_CATALOGUE:-/srv/catalogue}
 RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
@@ -48,7 +54,7 @@ PORT=${LAZYSITE_PORT_INTERNAL:-8080}
 fail() { printf 'lazysite-sites: %s\n' "$*" >&2; exit 2; }
 
 usage() {
-    sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -156,9 +162,16 @@ cmd_status() {
         st=-
         why='not started (see the log)'
         if [ -f "$RUN/status/$name" ]; then IFS=$'\t' read -r st why < "$RUN/status/$name"; fi
-        code=$("$CURL" -s -o /dev/null -w '%{http_code}' -m 10 -H "Host: ${domains%% *}" "$(probe_url)" 2> /dev/null)
-        case "$code" in 2* | 3* | 401 | 403) ;; *) bad=1 ;; esac
-        [ "$st" = serving ] || bad=1
+        if [ "$st" = idle ]; then
+            # SM1477: a request would start it. It is not serving, by design, and
+            # that is not a fault.
+            code=-
+        else
+            code=$("$CURL" -s -o /dev/null -w '%{http_code}' -m 10 -H "Host: ${domains%% *}" "$(probe_url)" 2> /dev/null)
+            case "$code" in 2* | 3* | 401 | 403) ;; *) bad=1 ;; esac
+            [ "$st" = serving ] || bad=1
+        fi
+        if always_on_listed "$name"; then why="${why:+$why; }always on"; fi
         # Ruling 218: a runtime refused for a damaged state file is named too.
         if [ -f "$RUN/runtime/$name" ]; then
             local rt rwhy
@@ -184,7 +197,59 @@ cmd_restart() {
         sleep 1
     fi
     rm -f "$RUN/status/$1"
+    # SM1477: a site starts on demand, so trying it again is asked for.
+    mkdir -p "$RUN/wake"
+    : > "$RUN/wake/$1"
     poke "$1"
+}
+
+always_on_listed() {    # NAME
+    [ -f "$ALWAYS_ON" ] && awk -v n="$1" '$1 == n { f = 1 } END { exit !f }' "$ALWAYS_ON"
+}
+
+# SM1477, ruling 333: the always-on flag is a line in always-on.conf, beside
+# sites.conf. It is the operator's: this verb, run in the container, is the way to
+# set it, and nothing a site holds can.
+cmd_always_on() {
+    local name want tmp i st
+    if [ $# -eq 0 ]; then
+        if [ -s "$ALWAYS_ON" ]; then
+            awk '$1 !~ /^#/ && NF >= 1 { print $1 }' "$ALWAYS_ON"
+        else
+            echo "no site is always on"
+        fi
+        return 0
+    fi
+    [ $# -eq 2 ] || fail 'always-on needs NAME on|off, or nothing to list'
+    name=$1
+    want=$2
+    listed "$name" || fail "$name is not in $CONF"
+    case "$want" in on | off) ;; *) fail "always-on takes on or off, not '$want'" ;; esac
+    tmp=$ALWAYS_ON.tmp.$$
+    if [ -f "$ALWAYS_ON" ]; then awk -v n="$name" '$1 != n' "$ALWAYS_ON" > "$tmp"; else : > "$tmp"; fi
+    if [ "$want" = on ]; then printf '%s\n' "$name" >> "$tmp"; fi
+    mv "$tmp" "$ALWAYS_ON"
+    poke
+    if [ "$want" = on ]; then
+        # Up to 60 s for it to be running; every wait here has a limit.
+        for ((i = 0; i < 600; i++)); do
+            st=$(cut -f1 "$RUN/status/$name" 2> /dev/null)
+            case "$st" in serving | refused | crashed) break ;; esac
+            sleep 0.1
+        done
+        show "$name"
+    else
+        printf '%s is no longer always on; it stops after being idle\n' "$name"
+    fi
+}
+
+# Up to 60 s for a site to leave `starting`.
+settle() {    # NAME
+    local i st
+    for ((i = 0; i < 600; i++)); do
+        st=$(cut -f1 "$RUN/status/$1" 2> /dev/null)
+        case "$st" in starting | restarting) sleep 0.1 ;; *) return 0 ;; esac
+    done
 }
 
 cmd_restore() {
@@ -363,6 +428,12 @@ cmd_move() {
     # A running site's block is made at its start, so it is held and let go again.
     hold_site "$name"
     release_site "$name"
+    # A site that starts on demand is idle now. A request for the new host starts
+    # it, and is the proof that it serves there.
+    if [ "$(cut -f1 "$RUN/status/$name" 2> /dev/null)" = idle ]; then
+        "$CURL" -s -o /dev/null -m 120 -H "Host: $new" "$(probe_url)" > /dev/null 2>&1
+        settle "$name"
+    fi
     rc=0
     [ -f "$RUN/status/$name" ] && [ "$(cut -f1 "$RUN/status/$name")" = serving ] || rc=1
     if [ "$rc" -ne 0 ]; then
@@ -400,6 +471,7 @@ case "$verb" in
     remove) cmd_remove "$@" ;;
     status) cmd_status ;;
     restart) cmd_restart "$@" ;;
+    always-on) cmd_always_on "$@" ;;
     restore) cmd_restore "$@" ;;
     rollback-plan) cmd_rollback_plan ;;
     check) cmd_check "$@" ;;

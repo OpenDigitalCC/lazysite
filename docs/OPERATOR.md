@@ -396,6 +396,23 @@ and records `pool=off` in the registry entry, so every later upgrade leaves the
 site on CGI. `--pool on` clears it. `lazysite check` reports the result on its
 `pool:` line.
 
+### Sites that start on their first request (container; SM1477)
+
+In the shared container a site is not started with the container: it starts on its first request
+and its pool stops after `LAZYSITE_IDLE_SECONDS` (default 900) with no request (ruling 333). The
+settings, the cost and the sizing figures are in `installers/docker/README.md`.
+
+**The always-on flag.** `lazysite-sites always-on NAME on` keeps the site running: it starts with the
+container and is never stopped for idleness. `off` removes it; with no arguments the command lists the
+sites that have it. Set it for a shop (SM1512 R4), so that a shopper never meets a cold start. The flag is
+a line in `always-on.conf`, beside `sites.conf` in the container's volume. It is the operator's: it is read
+from that file only, never from a site's `lazysite.conf`, so a site's owner cannot raise their own cost.
+A site with the flag counts against the container's memory for as long as the flag is on; thousands of
+always-on sites do not fit (the sizing table).
+
+A site with the `daemon` extension on keeps its runtime while its pool is stopped, so its scheduled jobs
+and notices run on an idle site. `lazysite-sites status` shows an idle site as `idle` and does not probe it.
+
 ### The persistent runtime (lazysited)
 
 Since 0.13.0 a site may run a second per-site process, the persistent runtime
