@@ -16,7 +16,8 @@ package Lazysite::Payments::Oom;
 #
 #   payable   { ok, payable, refusal, order, amount, currency, partner_name, version }
 #             or { ok => 0, kind => not-found | unavailable, reason }
-#   record    { ok => 1, outcome => 'recorded' }   Odoo has it (idempotent: a repeat too)
+#   record    { ok => 1, outcome => 'recorded', [post_processed] }   Odoo has it (idempotent: a repeat
+#                                  too); post_processed is Odoo's cron having posted it (0 or 1)
 #             { ok => 0, kind => 'person', reason }  this order's payment cannot be recorded; a retry cannot cure it
 #             { ok => 0, kind => 'config', reason, setting, message }  the site's or Odoo's set-up is wrong,
 #                                  so every payment meets it; a retry cannot cure it, a change of setting does
@@ -168,13 +169,27 @@ sub choices {
         ( $p ? () : ( providers_reason => $text->( $rep->{providers_reason} ) ) ) };
 }
 
+# What Odoo's cron has done with the transaction. pay.record's answer carries `post_processed` in the
+# custom change's `returned` (README: false until the cron has posted the payment; a retry with the same
+# PaymentIntent answers `recorded` with the current value, so a retry is how it is read). An answer
+# without it says nothing: no `post_processed` key, and nothing is concluded.
+sub _posting {
+    my ($r) = @_;
+    my $res = ref $r->{result} eq 'HASH' ? $r->{result} : {};
+    for my $c ( ref $res->{changes} eq 'ARRAY' ? @{ $res->{changes} } : () ) {
+        next unless ref $c eq 'HASH' && ref $c->{returned} eq 'HASH' && defined $c->{returned}{post_processed};
+        return ( post_processed => _bool( $c->{returned}{post_processed} ) );
+    }
+    return ();
+}
+
 # record( $docroot, $binding, \%fields, %ctx ) - %fields is every parameter pay.record
 # takes, in OOM's words (the provider module's handoff_fields builds them).
 sub record {
     my ( $docroot, $binding, $fields, %ctx ) = @_;
     my $r = _send( $docroot, $binding, 'record', {}, $fields, %ctx );
     return { ok => 0, kind => 'retry', reason => 'bad-answer' } unless ref $r eq 'HASH';
-    return { ok => 1, outcome => 'recorded', ( $r->{repeat} ? ( repeat => 1 ) : () ) } if $r->{ok};
+    return { ok => 1, outcome => 'recorded', ( $r->{repeat} ? ( repeat => 1 ) : () ), _posting($r) } if $r->{ok};
     my $kind = $r->{kind} // '';
     my $code = $r->{code} // '';
     return { ok => 1, outcome => 'recorded', repeat => 1 } if $kind eq 'applied';

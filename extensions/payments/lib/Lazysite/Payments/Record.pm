@@ -732,13 +732,21 @@ sub reconcile_open {
 # ---- the hand-off's own record ----------------------------------------------
 
 # The attempts whose payment Odoo has not yet been told of and whose turn has
-# come: paid, hand-off pending or failed, `next` not in the future. Oldest first.
+# come: paid, hand-off pending or failed, `next` not in the future; and the ones Odoo
+# holds whose posting is not yet seen (`done`, `post_next` due). Oldest first.
 sub handoff_due {
     my ( $lz, %o ) = @_;
     my $now = $o{now} // time;
     my ($all) = all_attempts($lz);
     return [ sort { $a->{created} <=> $b->{created} }
-        grep { $_->{state} eq 'paid' && defined $_->{order_version} && ref $_->{handoff} eq 'HASH' && ( $_->{handoff}{state} // '' ) =~ /\A(?:pending|failed)\z/ && ( $_->{handoff}{next} // 0 ) <= $now } @$all ];
+        grep {
+            $_->{state} eq 'paid' && defined $_->{order_version} && ref $_->{handoff} eq 'HASH' && (
+                ( ( $_->{handoff}{state} // '' ) =~ /\A(?:pending|failed)\z/ && ( $_->{handoff}{next} // 0 ) <= $now )
+
+                # recorded in Odoo, not yet posted by Odoo's cron: asked again when `post_next` falls due
+                || ( ( $_->{handoff}{state} // '' ) eq 'done' && defined $_->{handoff}{post_next} && !$_->{handoff}{posted} && $_->{handoff}{post_next} <= $now )
+            )
+        } @$all ];
 }
 
 # Change an attempt's hand-off under its lock: set( \%handoff ) -> the new hand-off

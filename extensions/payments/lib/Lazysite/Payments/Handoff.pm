@@ -33,6 +33,16 @@ package Lazysite::Payments::Handoff;
 #                for THREE DAYS from the payment; after that `flagged` with
 #                `retries-exhausted` and the last reason. Retrying is safe: the
 #                operation is idempotent on the payment's provider id.
+#   recorded, not yet posted: Odoo's cron posts the payment (usually within ten
+#                minutes) and pay.record reports `post_processed`. The hand-off is
+#                `done` at once, with `posted` 0; this job then asks again by calling
+#                pay.record with the same PaymentIntent, which answers `recorded`
+#                with the current value: at 15 minutes, then hourly, until `posted`
+#                is 1 or a day has gone by (`post_window`). After the day it stops
+#                and logs a WARN, because Odoo's post-processing cron is not running.
+#                Nothing waits for it: the attempt, its return page and the done are
+#                the site's own record, and the posting and the order's confirmation
+#                are Odoo's.
 # An attempt whose hand-off is not done is kept by the prune however old it is.
 use strict;
 use warnings;
@@ -47,9 +57,12 @@ use Lazysite::Payments::Record   ();
 our $RETRY_WINDOW = 3 * 86400;   # how long a failed hand-off is retried
 our $NOTICE_AFTER = 86400;       # after this long a hand-off not done is named in the log
 our @BACKOFF      = ( 300, 900, 3600 );    # then hourly
+our $POST_WINDOW  = 86400;                 # how long a recorded payment is asked again whether Odoo has posted it
+our @POST_POLL    = ( 900, 3600 );         # then hourly
 our $PER_RUN      = 25;                    # attempts handed off in one run
 
 sub backoff { my ($n) = @_; return $BACKOFF[ $n - 1 ] // 3600 }
+sub post_poll { my ($n) = @_; return $POST_POLL[ $n - 1 ] // 3600 }
 
 # run( docroot => D [, now => N] ) -> { ok, detail => { swept, due, done, retried, flagged } }
 sub run {
@@ -105,8 +118,26 @@ sub hand_off {
     my $now = $o{now} // time;
     my $id  = $att->{id};
 
+    # A hand-off that is `done` and not yet posted is asked again, to read post_processed. Whatever
+    # stops that try changes nothing but the time of the next one: the hand-off stays done.
+    my $poll = ( $att->{handoff}{state} // '' ) eq 'done';
+    my $later = sub {
+        my ($reason) = @_;
+        Lazysite::Payments::Record::handoff_update( $lz, $id,
+            sub {
+                my ($h) = @_;
+                my %h = ( %$h, post_tries => ( $h->{post_tries} // 0 ) + 1, post_last => $reason );
+                if ( $now - ( $h{post_since} //= $now ) > $POST_WINDOW ) { delete $h{post_next}; $h{post_gave_up} = 1 }
+                else { $h{post_next} = $now + post_poll( $h{post_tries} + 1 ) }
+                return \%h;
+            },
+            now => $now );
+        return { result => 'held', reason => $reason };
+    };
+
     my $fail = sub {    # a try that did not end it: retried, or out of time
         my ($reason) = @_;
+        return $later->($reason) if $poll;
         my $result;
         Lazysite::Payments::Record::handoff_update(
             $lz, $id,
@@ -130,6 +161,7 @@ sub hand_off {
     };
     my $flag = sub {    # for a person: never retried
         my ($reason) = @_;
+        return $later->($reason) if $poll;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub { my ($h) = @_; return { %$h, state => 'flagged', attempts => ( $h->{attempts} // 0 ) + 1, reason => $reason, at => $now } }, now => $now );
         log_event( 'WARN', 'payments', 'a payment is flagged for a person: Odoo cannot take it', attempt => $id, order => $att->{order_ref}, reason => $reason );
@@ -138,6 +170,7 @@ sub hand_off {
 
     my $config = sub {    # the set-up is wrong for every payment: never retried, the setting named
         my ($r) = @_;
+        return $later->( $r->{reason} ) if $poll;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
                 my ($h) = @_;
@@ -182,10 +215,29 @@ sub hand_off {
 
     my $r = Lazysite::Payments::Oom::record( $docroot, $cfg->{payments_handoff_binding}, $fields, mode => 'scheduled' );
     if ( $r->{ok} ) {
+        my $pp = $r->{post_processed};    # undef: the answer did not say
         Lazysite::Payments::Record::handoff_update( $lz, $id,
-            sub { my ($h) = @_; return { %$h, state => 'done', attempts => ( $h->{attempts} // 0 ) + 1, at => $now, answered => $r->{outcome}, ( $r->{repeat} ? ( repeat => 1 ) : () ) } },
+            sub {
+                my ($h) = @_;
+                my %h = %$h;
+                delete @h{qw(post_next post_last)};
+                if ($poll) { $h{post_tries} = ( $h{post_tries} // 0 ) + 1 }
+                else       { %h = ( %h, state => 'done', attempts => ( $h{attempts} // 0 ) + 1, at => $now, answered => $r->{outcome}, ( $r->{repeat} ? ( repeat => 1 ) : () ) ) }
+                if ( defined $pp ) {
+                    $h{posted} = $pp ? 1 : 0;
+                    $h{post_since} //= $now;
+                    if ($pp) { delete @h{qw(post_tries)} }
+                    elsif ( $now - $h{post_since} > $POST_WINDOW ) {
+                        $h{post_gave_up} = 1;
+                        log_event( 'WARN', 'payments', "a payment is recorded in Odoo and a day later Odoo has not posted it: check that Odoo's post-processing cron is active",
+                            attempt => $id, order => $att->{order_ref} );
+                    }
+                    else { $h{post_next} = $now + post_poll( ( $h{post_tries} // 0 ) + 1 ) }
+                }
+                return \%h;
+            },
             now => $now );
-        return { result => 'done' };
+        return { result => $poll ? 'polled' : 'done' };
     }
     return $config->($r) if $r->{kind} eq 'config';
     return $flag->( $r->{reason} // 'refused' ) if $r->{kind} eq 'person';
