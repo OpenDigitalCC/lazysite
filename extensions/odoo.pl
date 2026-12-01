@@ -59,6 +59,17 @@ sub describe {
                 note => 'A site-level Odoo account. Its rights are set IN ODOO and are what '
                     . 'bound every operation run through it; lazysite grants it nothing. '
                     . 'Its API key is set separately and never shown.' },
+            { key => 'odoo_service_login', label => 'Service user for operations that act for a person (Odoo login)', type => 'text',
+                note => 'Leave blank unless an operation acts for a signed-in person (the shop\'s writes, '
+                    . 'pay.payable, pay.record). A second Odoo login, never the connection user and never an '
+                    . 'administrator: Sales User, Contact Creation and Billing, and the read-only group on '
+                    . 'payment providers the pay pack describes. OOM uses it only for an operation that '
+                    . 'declares it acts for a person, and takes the person from their own session. Set with '
+                    . 'odoo_service_key_file, or neither.' },
+            { key => 'odoo_service_key_file', label => 'Service user\'s key file (file path)', type => 'text',
+                note => 'A full path to a file holding the service user\'s API key, owned by the web server\'s '
+                    . 'user and readable by it alone (chmod 600). Only the path is kept here; the key is '
+                    . 'never shown, logged or returned.' },
             { key => 'odoo_timeout', label => 'Timeout per call (seconds)', type => 'text',
                 default => '30',
                 note    => 'How long one call to Odoo may take before it is given up and '
@@ -151,7 +162,7 @@ sub describe {
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package

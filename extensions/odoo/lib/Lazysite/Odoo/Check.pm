@@ -33,6 +33,7 @@ sub run {
     scheduled_keys( $lz, $say );
     oom_version($say);
     daemon( $docroot, $lz, $say );
+    service_credential( $docroot, $say );
     site_signin( $lz, $say );
     read_caps( $docroot, $say );
     return \@out;
@@ -98,6 +99,45 @@ sub scheduled_keys {
         else {
             $say->( 'OK', "$what expires $when ($left days left)" );
         }
+    }
+    return;
+}
+
+# SM1538 (rulings 351, 352): THE SERVICE CREDENTIAL OF AN OPERATION THAT ACTS FOR A
+# PERSON. Said only when one of its two settings is there. It reads the config and
+# stats the key file; it never opens the file and never signs in, so a login that
+# Odoo would refuse is not found here.
+sub service_credential {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Odoo;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my $kv = Lazysite::Odoo::read_conf() or return;
+    my ( $login, $key ) = map { my $v = $kv->{$_} // ''; $v =~ s/^\s+|\s+$//g; $v } qw(odoo_service_login odoo_service_key_file);
+    return unless length $login || length $key;
+    my $fix = 'set odoo_service_login and odoo_service_key_file on the Odoo page, or clear both';
+    unless ( length $login && length $key ) {
+        my $missing = length $login ? 'odoo_service_key_file' : 'odoo_service_login';
+        $say->( 'FAIL', "the Odoo service credential is half set: $missing is missing, so every Odoo call is refused", $fix );
+        return;
+    }
+    $say->( 'OK', 'the Odoo service credential is on: odoo_service_login and odoo_service_key_file are both set' );
+    my $conn = ( $kv->{odoo_login} // '' );
+    $conn =~ s/^\s+|\s+$//g;
+    if ( $login eq $conn ) {
+        $say->( 'FAIL', 'odoo_service_login is the same login as odoo_login, so every operation that acts for a person is refused (no-person)',
+            'give odoo_service_login a login of its own, never an administrator' );
+    }
+    else {
+        $say->( 'OK', 'odoo_service_login differs from odoo_login' );
+    }
+    my $why = Lazysite::Odoo::service_key_problem($key);
+    if ( length $why ) {
+        $say->( 'FAIL', "the Odoo service credential's key file is not usable: $why",
+            'the key file is owned by the web server\'s user and readable by it alone (chmod 600)' );
+    }
+    else {
+        $say->( 'OK', 'the Odoo service credential\'s key file is a file only its owner can read' );
     }
     return;
 }

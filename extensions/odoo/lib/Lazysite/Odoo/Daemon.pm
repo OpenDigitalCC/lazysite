@@ -223,8 +223,29 @@ sub render_conf {
         'log = ' . log_file($root),
     );
     my @cred = _credentials($c);
+    # SM1538: the service credential of an operation that acts for a person. A
+    # credential of the daemon (label:login:/path of its key file) and `act_as` naming
+    # it. Only a key file OOM may use is named, as for the other labels: oomd refuses a
+    # config whose credential file it cannot read.
+    my @act;
+    if ( $c->{service} && !Lazysite::Odoo::service_key_problem( $c->{service}{key_file} ) ) {
+        my $label = service_label( map { ( split /:/, $_, 2 )[0] } @cred );
+        push @cred, "$label:$c->{service}{login}:$c->{service}{key_file}";
+        @act = ("act_as = $label");
+    }
     push @l, 'credentials = ' . join( ', ', @cred ) if @cred;
+    push @l, @act;
     return ( join( "\n", @l ) . "\n", '' );
+}
+
+# `service`, unless a label of that name is already in the generated config.
+sub service_label {
+    my (@taken) = @_;
+    my %t = map { $_ => 1 } @taken;
+    return 'service' unless $t{service};
+    my $n = 2;
+    $n++ while $t{"service$n"};
+    return "service$n";
 }
 
 # Writes the conf 0600 (a temporary file made under umask 077, renamed over it,

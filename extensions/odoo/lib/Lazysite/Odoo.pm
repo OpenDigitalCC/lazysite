@@ -254,6 +254,27 @@ sub connection {
         if length $login > 128 || $login =~ /[\r\n]/;
     $c{login} = $login;
 
+    # SM1538 (rulings 351, 352): THE SERVICE CREDENTIAL OF AN OPERATION THAT ACTS FOR A
+    # PERSON. Both keys set is on, neither is off (what it was), one alone is refused
+    # naming the one missing: a half-set pair would read as off and leave the shop's
+    # writes refused for a reason nobody could see. The login must differ from the
+    # connection's, or OOM refuses every acts-for call as no-person.
+    my ( $slogin, $skey ) = map { my $v = $kv->{$_} // ''; $v =~ s/^\s+|\s+$//g; $v } qw(odoo_service_login odoo_service_key_file);
+    if ( length $slogin || length $skey ) {
+        return ( undef, 'odoo_service_key_file is required with odoo_service_login - the path of the service login\'s key file; set both or neither' )
+            unless length $skey;
+        return ( undef, 'odoo_service_login is required with odoo_service_key_file - the service login the key file belongs to; set both or neither' )
+            unless length $slogin;
+        return ( undef, 'odoo_service_login must be one line of at most 128 characters, with no : or , in it' )
+            if length $slogin > 128 || $slogin =~ /[\x00-\x1f\x7f:,]/;
+        return ( undef, 'odoo_service_key_file must be one line, a full path to the service login\'s key file, with no , in it' )
+            if $skey =~ /[\x00-\x1f\x7f,]/ || $skey !~ m{\A/};
+        return ( undef, 'odoo_service_login must differ from odoo_login: an operation that acts for a person '
+                . 'is refused when it runs as the service login itself' )
+            if $slogin eq $login;
+        $c{service} = { login => $slogin, key_file => $skey };
+    }
+
     for my $k (qw(odoo_timeout odoo_max_kb)) {
         my $v = $kv->{$k};
         $v = $CONN_DEFAULT{$k} unless defined $v && length $v;
@@ -334,6 +355,81 @@ sub connection {
     return ( undef, $fswhy ) unless defined $fst;
     $c{fields_stamp_ttl} = $fst;
     return ( \%c, '' );
+}
+
+# --- SM1538: the service credential's key file and the ops config that names it -------
+
+# '' when the service key file is one OOM may use, else why, as one sentence. The
+# connection's key is held to the same two things: OOM refuses a key file group or
+# other can read (api_key_file), and a key is the owner's alone. Only the path and the
+# mode are named; the file is never opened here.
+sub service_key_problem {
+    my ($path) = @_;
+    return 'odoo_service_key_file is not set' unless defined $path && length $path;
+    my @st = stat $path;
+    return "odoo_service_key_file '$path' is not there"  unless @st;
+    return "odoo_service_key_file '$path' is not a file" unless -f _;
+    return sprintf( "odoo_service_key_file '%s' is mode %04o; it must deny group and other (chmod 600)", $path, $st[2] & 07777 )
+        if $st[2] & 077;
+    return "odoo_service_key_file '$path' is not owned by the user this site runs as" if $> != 0 && $st[4] != $>;
+    return "odoo_service_key_file '$path' cannot be read by this process" unless -r _;
+    return '';
+}
+
+sub service_conf_path { return store_dir() . '/service.conf' }
+
+# The ops config OOM's `act_as_conf` names: the connection's url and database, the
+# service login and the PATH of its key file. No key is ever in it.
+sub service_conf_text {
+    my ($conn) = @_;
+    my $s = $conn->{service} or return undef;
+    return join( "\n",
+        '# Written by lazysite from the Odoo extension\'s config (SM1538). The service credential: a login and the path of its key file; no key is ever here.',
+        "url = $conn->{url}",
+        "db = $conn->{db}",
+        "login = $s->{login}",
+        'credential = file',
+        "api_key_file = $s->{key_file}",
+    ) . "\n";
+}
+
+my %SERVICE_SEEN;
+
+# The path of the service ops config to hand OOM as act_as_conf, written 0600 in the
+# site's private Odoo state (lazysite/odoo, never under the docroot) when its text
+# changed; undef when the service credential is off or its key file is not one OOM
+# may use (the call is then refused no-service-credential, and `lazysite check`
+# says why). With the settings cleared a file left from before is removed.
+sub service_conf {
+    my ($conn) = @_;
+    my $path   = service_conf_path();
+    my $text   = service_conf_text($conn);
+    unless ( defined $text ) {
+        my $seen = delete $SERVICE_SEEN{$path};
+        unlink $path if $seen || -e $path;
+        return undef;
+    }
+    if ( my $why = service_key_problem( $conn->{service}{key_file} ) ) {
+        log_event( 'WARN', 'odoo', 'the Odoo service credential is not used', reason => $why );
+        return undef;
+    }
+    return $path if ( $SERVICE_SEEN{$path} // '' ) eq $text && -f $path;
+    my $old;
+    if ( open my $ofh, '<:raw', $path ) { local $/; $old = <$ofh>; close $ofh }
+    if ( !defined $old || $old ne $text ) {
+        make_path( store_dir(), { mode => 0770 } ) unless -d store_dir();
+        my $tmp = "$path.tmp.$$";
+        my $um  = umask 077;
+        my $ok  = open my $out, '>:raw', $tmp;
+        umask $um;
+        unless ($ok) { log_event( 'WARN', 'odoo', 'the Odoo service config cannot be written', error => "$!" ); return undef }
+        print {$out} $text;
+        unless ( close $out ) { unlink $tmp; log_event( 'WARN', 'odoo', 'the Odoo service config cannot be written', error => "$!" ); return undef }
+        chmod 0600, $tmp;
+        unless ( rename $tmp, $path ) { unlink $tmp; log_event( 'WARN', 'odoo', 'the Odoo service config cannot be written', error => "$!" ); return undef }
+    }
+    $SERVICE_SEEN{$path} = $text;
+    return $path;
 }
 
 # --- OB5: a fault is named, and its text stays in the log -----------------------
@@ -1024,6 +1120,7 @@ sub _fields_stamp_ttl {
 
 sub context {
     my ( $conn, %o ) = @_;
+    my $svc = service_conf($conn); # SM1538: the service credential, when the site has one
     if ( defined $o{session} ) {
 
         # B: the call runs as the person, over OOM's session transport, carrying
@@ -1040,6 +1137,7 @@ sub context {
             allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
             runs_dir               => plans_dir(),
             cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
+            ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
         require Lazysite::Odoo::Session;
@@ -1080,6 +1178,7 @@ sub context {
         allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
         runs_dir               => plans_dir(),
         cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
+        ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );
     return Odoo::Ops::Context->new(

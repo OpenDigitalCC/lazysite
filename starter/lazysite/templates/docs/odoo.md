@@ -70,6 +70,32 @@ page:
   every other connection the server makes keeps the system certificate store.
   Verification stays on.
 
+`odoo_service_login` and `odoo_service_key_file`
+: Optional, and set together or not at all. The **service user** of an operation that
+  **acts for a person**: a second Odoo login, with the full path of the file that holds
+  its API key. OOM uses it only for an operation that declares it acts for a person, and
+  only to write what that person's own Odoo rights do not allow (the shop's writes,
+  `pay.payable` and `pay.record`); the person is always the one signed in, taken from
+  their own session and never from a parameter. Odoo's own shop does the same. A binding
+  needs no setting of its own: the site has one service user, not one per binding.
+  Neither set is off, which is how a site ran before. Only one set is refused when the
+  connection loads, naming the one that is missing. The login must differ from
+  `odoo_login`, or OOM refuses every such call as `no-person`; that too is refused when
+  the connection loads, naming both settings. The key file is held to what the
+  connection user's key is: a file only its owner can read (`chmod 600`), owned by the
+  user the site runs as. Only its path is a setting; the key is never in a setting, a
+  log, an error, a report or an answer. **The service user is never an
+  administrator.** In Odoo, give it Sales User, Contact Creation and Billing, and, for
+  `pay.record`, the group that may read the payment providers (see
+  [Card payments](/docs/card-payments)). lazysite cannot see Odoo's groups, so keeping
+  it to those is the person who administers Odoo's job. `lazysite check` reports, when
+  these are set, that both are there, that the key file's mode is right and that the
+  login differs from `odoo_login`; it never signs in. With the daemon on, the same login
+  and key file are one of `oomd`'s credentials (the label `service`) and the daemon is
+  told it acts as that; without it, lazysite writes an owner-only config of the
+  service login beside the daemon's own, under `lazysite/odoo/`, never under the
+  docroot.
+
 `odoo_identity_ttl`
 : Seconds a page may show who a signed-in person is in Odoo before it is
   asked of Odoo again. 60 to 86400, default 900. Presentation only.

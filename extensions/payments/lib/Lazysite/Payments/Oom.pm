@@ -68,10 +68,10 @@ my %REFUSAL = (
         fix => "payments_journal_id and payments_payment_method_line_id are not the Odoo provider's own: choose the Stripe method line again (payments-postings-set)" },
     'not-applicable' => { kind => 'config', setting => 'the Odoo connection',
         fix => 'the Odoo behind this binding is not Odoo 18.0, or lacks the payment, sale, account_payment or website_sale module: the pay pack runs on Odoo 18.0 only' },
-    'no-service-credential' => { kind => 'config', setting => "the pay.record binding's service credential",
-        fix => 'the pay.record binding names no service credential (act_as_conf): set it on the Odoo connection' },
+    'no-service-credential' => { kind => 'config', setting => 'odoo_service_login and odoo_service_key_file',
+        fix => 'the Odoo connection names no service credential: set odoo_service_login and odoo_service_key_file on the Odoo page (the Odoo extension guide says which groups that login holds; it is never an administrator)' },
     'no-person' => { kind => 'config', setting => "the pay.record binding's credential",
-        fix => 'Odoo does not accept the credential the pay.record binding runs as, or it is the service login itself: set the binding up as the Odoo extension guide says' },
+        fix => 'pay.record needs a signed-in customer and the scheduled hand-off runs with none: record the payment in Odoo by hand until OOM supports a pay.record with no signed-in customer' },
     'no-website' => { kind => 'unavailable' },
 );
 

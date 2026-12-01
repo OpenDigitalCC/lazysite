@@ -8237,3 +8237,25 @@ ADR 0007 trigger
 
 verdict
 : accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.
+
+### 2026-12-01 - SM1538 (n950; 0.17.11, PENDING): the Odoo connection carries a service credential, for the operations that act for a person
+
+Assessment drafted by the developer agent (n950); awaiting the release manager's confirmation. Rulings 351 and 352.
+
+what changed
+: Two settings of the Odoo extension, `odoo_service_login` and `odoo_service_key_file`, name a second Odoo login and the path of its API key file, one pair for the site's connection. OOM uses it only for an operation that declares it acts for a person (`shop.basket_from`, `shop.line`, `shop.address`, `shop.delivery`, `shop.confirm`, `pay.payable`, `pay.record`): the person is taken from the request's own Odoo session, never from a parameter, and the service login writes what that person's own Odoo rights do not allow. In-process, lazysite writes an owner-only ops config (`lazysite/odoo/service.conf`: the connection's url and db, the service login and the key file's path, no key) and gives OOM its path as `act_as_conf` in the connection's context and a person's session context. With `odoo_daemon` on, the generated oomd config gains `service:<login>:<path>` among its credentials and `act_as = service`. Neither setting is off, which is how a site ran before; one alone is refused when the connection loads.
+
+threat delta
+: A new credential, held by the site, with more Odoo rights than the person it acts for (Sales User, Contact Creation and Billing, and the pay pack's read-only group on payment providers). It is the shape of Odoo's own shop (`sudo`, scoped by code to the customer). It is used only for an operation OOM marks `acts_for`, and OOM binds it to the signed-in person: the operation scopes every record it names to that person's partner or company (`refused/not-yours` otherwise), a request that runs as the service login itself is `no-person`, and the audit names the person and the service login on every line. The new risk is that an operation or a pack with a scoping defect, or a service login made wider than the groups named, lets one signed-in person reach another's records. A key file is a second long-lived secret on the host, readable by the site's user and by oomd (the same user).
+
+controls
+: The service login must differ from `odoo_login` (refused at load, naming both keys). The key file is a path, held to the connection key's rules: OOM refuses one group or other can read, lazysite also refuses one the site's user does not own, and one that fails is not handed to OOM (the log names path and mode). The key is never in a setting, the ops config, the oomd config (labels and paths only, 0600), a log line, an error, a report, an answer or a `lazysite check` finding (t/unit/odoo/265 and 266 hold each with a sentinel key). The generated ops config is 0600 in `lazysite/odoo/`, never under the docroot, rewritten when the settings change and removed when they are cleared. The guide says the service login is never an administrator and lists the groups; OOM's pack adds no `sudo` and its operations scope their writes. `lazysite check` reports the mode and the login difference and never signs in. The scheduled payments hand-off has no signed-in customer, so it does not use the credential and `pay.record` from it stays refused `no-person` (ruling 352); the hand-off is unchanged.
+
+residual risk
+: lazysite cannot see Odoo's groups, so it cannot hold the service login to the named groups: an administrator who makes it an Odoo administrator widens every acts-for operation's reach, and only the guide and the operator's discipline prevent that. The scoping of what a person may touch is OOM's packs', not lazysite's. The key file's ownership and mode are checked at the moment of use and in `lazysite check`, not continuously. An operator who points `odoo_service_key_file` at a file another site's user owns is refused; one who points two sites at one key shares one credential between them.
+
+ADR 0007 trigger
+: May fire: a new credential with more rights than the caller, held by the site. The developer agent reads it as firing on the new secret and leaves the verdict to the release manager.
+
+verdict
+: awaiting the release manager's confirmation.

@@ -652,6 +652,11 @@ this filing words them, **OOM's spec wins on the wire**. Every difference, and w
   A provider id in the request is not taken. The provider's name is not readable this way, and the settings show its id.
 - An apply-time failure that is not a named refusal arrives from the Odoo extension as `apply-incomplete`; it is
   retried, which is safe because the operation is idempotent.
+- **A service credential (SM1538, rulings 351, 352).** `pay.payable` and `pay.record` act for a person: OOM needs the
+  signed-in customer's own credential and a service login, and refuses `no-service-credential` without one. The Odoo
+  connection now carries it (`odoo_service_login` and `odoo_service_key_file`), and the `no-service-credential` fix names
+  both. The scheduled hand-off runs with no signed-in customer, so `pay.record` from it stays `no-person` until OOM ships
+  a no-person mode; the flagged attempt says to record the payment in Odoo by hand, and nothing in the hand-off changed.
 
 **What S5 to S7 built (n928):**
 

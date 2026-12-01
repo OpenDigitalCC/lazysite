@@ -43,6 +43,11 @@ Four rules shape it:
    test slot, is refused.
 4. Make three things in Odoo, once (the next section). OOM, which carries the calls to
    Odoo, makes none of them.
+   Then give the Odoo extension a **service credential**: `odoo_service_login` and
+   `odoo_service_key_file`, a second Odoo login and the path of its key file. `pay.payable`
+   and `pay.record` act for a signed-in customer, and OOM writes what they need through
+   that login. Without it OOM refuses them `no-service-credential`. See
+   [The Odoo extension](/docs/odoo).
 5. Make three Odoo bindings (handlers of type `odoo`) for the operations `pay.payable`,
    `pay.choices` and `pay.record`, and name them in the settings (below).
 6. Choose the postings, with the three numbers below.
@@ -57,9 +62,9 @@ Odoo's own, so Odoo has to be set up for them. The operator makes these in Odoo,
    Settings alone, and recording a payment reads the provider. In Odoo, under Settings,
    Technical, make a group named `OOM: read payment providers`. Then, under Technical,
    Security, Access Rights, make an access row named for it: model `payment.provider`,
-   that group, Read ticked, and Write, Create and Delete not. Add the service login the
-   Odoo connection uses to the group. Its other groups stay as they are (Sales User,
-   Contact Creation and Billing).
+   that group, Read ticked, and Write, Create and Delete not. Add the service login of the
+   Odoo connection (`odoo_service_login`, below) to the group. Its other groups stay as they
+   are (Sales User, Contact Creation and Billing); it is never an administrator.
 2. **The Stripe payment provider**, in test or enabled state (not disabled), with its
    keys, and its journal (a bank journal). Odoo makes the inbound payment method line
    that names the provider when the journal is set.
@@ -187,8 +192,14 @@ provider, so Odoo's own refund works from the back office.
     overrides what Odoo holds.
 
   `not-applicable`, `no-service-credential`, `no-person`
-  : The Odoo is not 18.0 or lacks a module, or the `pay.record` binding has no service
-    credential, or Odoo does not accept the credential it runs as.
+  : The Odoo is not 18.0 or lacks a module, or the Odoo connection has no service credential
+    (`odoo_service_login` and `odoo_service_key_file`), or Odoo does not accept the credential it
+    runs as.
+
+    **The hand-off has a limit.** `pay.record` acts for a signed-in customer, and the
+    scheduled hand-off runs with none, so a payment it records is refused `no-person` until
+    OOM ships a `pay.record` that takes no person. It is flagged as above, and a person
+    records the payment in Odoo by hand. The service credential does not change this.
 
   The money Stripe took is not left unrecorded. A payment flagged this way is tried
   again every hour, one call a try, for seven days, and each refusal logs the ERROR that
