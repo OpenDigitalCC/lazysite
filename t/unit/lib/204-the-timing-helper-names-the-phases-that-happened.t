@@ -44,15 +44,24 @@ my %p = map { $_->[0] => $_->[1] } Lazysite::Timing::phases();
 is( $p{call}, 12.5, 'add() takes the figure as given' );
 
 # --- the stopwatch counts time once ----------------------------------------------
-Lazysite::Timing::begin();
-select undef, undef, undef, 0.05;
-Lazysite::Timing::to('render');
-select undef, undef, undef, 0.05;
-Lazysite::Timing::finish();
+# The clock is injected, not slept on: a real sleep is only a lower bound, and on a
+# loaded host a 50 ms wait measured 112 ms, which broke an upper bound on it
+# (n955). With a fixed clock each wait is exactly 50 ms, so the figures are exact
+# and a helper that charged the first phase the second wait would give 100, not 50.
+{
+    my $clock = 1000;
+    no warnings 'redefine';
+    local *Lazysite::Timing::_now = sub { return $clock };
+    Lazysite::Timing::begin();
+    $clock += 0.05;
+    Lazysite::Timing::to('render');
+    $clock += 0.05;
+    Lazysite::Timing::finish();
+}
 %p = map { $_->[0] => $_->[1] } Lazysite::Timing::phases();
-cmp_ok( $p{config}, '>=', 40, 'the wait before to() is the first phase' );
-cmp_ok( $p{render}, '>=', 40, '...and the wait after it is the next' );
-cmp_ok( $p{config}, '<',  90, '...and the first phase is not also charged the second wait' );
+cmp_ok( abs( $p{config} - 50 ), '<', 0.001, 'the wait before to() is the first phase' );
+cmp_ok( abs( $p{render} - 50 ), '<', 0.001, '...and the wait after it is the next' );
+cmp_ok( $p{config}, '<', 90, '...and the first phase is not also charged the second wait' );
 
 # --- who may see the header -------------------------------------------------------
 my $lz = tempdir( CLEANUP => 1 );

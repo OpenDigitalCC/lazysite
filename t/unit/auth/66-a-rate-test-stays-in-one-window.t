@@ -61,10 +61,44 @@ sub guesses {
     return @v;
 }
 
+# Wait (polling, not assuming a sleep is exact) until the window index changes.
+sub wait_for_next_window {
+    my $w = int( time() / $WINDOW );
+    sleep(0.02) while int( time() / $WINDOW ) == $w;
+    return;
+}
+
+# The control must straddle a boundary BY CONSTRUCTION, not by sleeping to a
+# quarter second short of one and hoping the attempts are quick enough: on a
+# loaded host the park overshoots, the whole sequence lands after the boundary,
+# and the sixth is refused (n955). So: three attempts, wait for the boundary to
+# pass, then the rest. Each attempt's window is read before and after it; if
+# load pushed an attempt across a boundary the split is not the one intended,
+# and the control starts again on a fresh fixture. Taken as measured, no window
+# holds more than $MAX attempts, so a limiter that counted across windows (the
+# defect a "capped" control would be mistaken for) is what would refuse the last.
 subtest 'control: a sequence that straddles a boundary is not capped' => sub {
-    my $d = site();
-    park_before_boundary(0.25);
-    my @v = guesses($d);
+    my ( @v, @win );
+    my $ok;
+    for my $try ( 1 .. 6 ) {
+        my $d = site();
+        @v = @win = ();
+        my $clean = 1;
+        for my $i ( 1 .. $MAX + 1 ) {
+            wait_for_next_window() if $i == 4;
+            my $w0 = int( time() / $WINDOW );
+            push @v, check_login_rate( '203.0.113.9', auth_dir => "$d/lazysite/auth", docroot => $d );
+            my $w1 = int( time() / $WINDOW );
+            $clean = 0 if $w0 != $w1;
+            push @win, $w1;
+            sleep(0.05);
+        }
+        my $last = $win[-1];
+        my $in_last = grep { $_ == $last } @win;
+        if ( $clean && $in_last <= $MAX && $win[0] != $last ) { $ok = 1; last }
+        sleep( $WINDOW + 0.1 );    # let the stray window pass; try again
+    }
+    ok( $ok, 'a sequence that really straddled a boundary was produced' ) or return;
     ok( $v[-1], 'the last of ' . scalar(@v) . ' attempts is let through: the count restarted at the boundary' );
 };
 
