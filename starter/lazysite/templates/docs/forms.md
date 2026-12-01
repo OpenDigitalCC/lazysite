@@ -812,15 +812,17 @@ email_check: mailbox
 
 `email_check: mailbox`
 : Does the domain check, then asks the address's own mail server whether it
-  accepts the recipient. The site connects to that server on port 25, says
-  `EHLO` with the site's domain, `MAIL FROM` the address the site's notify mail
-  is sent as (the From setting of the Form SMTP extension, or the default
-  derived from `site_url`), and `RCPT TO` the address. If the server accepts it,
-  the site also asks for a made-up address at the same domain, to tell a server
-  that accepts everything from one that knows its mailboxes. Then it says
-  `RSET` and `QUIT`. **It never sends `DATA`: no message is sent to anyone.**
-  The address is refused when the server answers 550, 551 or 553 for it. The
-  mail servers are tried in preference order, two at most.
+  accepts the recipient, as an ordinary mail server delivering to it would. The
+  site connects to that server on port 25 (only: not 465 or 587, which are for
+  signed-in submission, and no SRV lookup), says `EHLO` with the site's domain,
+  uses `STARTTLS` whenever the server offers it (the certificate is not checked,
+  as between mail servers) and says `EHLO` again, then `MAIL FROM` the address
+  the site's notify mail is sent as (the From setting of the Form SMTP
+  extension, or the default derived from `site_url`), and one `RCPT TO` the
+  address. A 250 is accepted as verified. Then it says `RSET` and `QUIT`.
+  **It never sends `DATA`: no message is sent to anyone.** The address is
+  refused when the server answers 550, 551 or 553 for it. The mail servers are
+  tried in preference order, two at most.
 
 `email_check: off`
 : The default. A form with no `email_check` line checks nothing, so upgrading
@@ -833,11 +835,12 @@ the mailbox is shown not to exist, and told only "That email address cannot
 receive mail. Please check it." - nothing about the check - with what they typed
 kept in the form. Anything that does not prove either way **accepts the
 submission** and marks it: a server that is slow or does not answer, a
-temporary failure or greylisting (a 4xx answer), a server that accepts every
+temporary failure or greylisting (a 4xx answer), a mail server at a non-public
 address, a DNS failure (SERVFAIL), an address already checked five times this
-hour, or a host without the DNS library. The stored submission carries
-`_email_unverified` with the reason - `timeout`, `temporary`, `accepts-all`,
-`rate-capped`, `servfail` or `no-resolver` - beside its other underscore fields
+hour or a mail server already asked recently, or a host without the DNS
+library. The stored submission carries `_email_unverified` with the reason -
+`timeout`, `temporary`, `private-address`, `rate-capped`, `servfail` or
+`no-resolver` - beside its other underscore fields
 (`_ip`, `_submitted`), so you can see which addresses were not verified.
 
 **Bounds.** The check runs only on a submission that is otherwise going to be
@@ -850,7 +853,19 @@ waits. Each answer, refused or accepted, is kept for 24 hours in the site's
 `lazysite/cache/email-check/`, a file per domain and, for the mailbox check, a
 file per address (named by a hash: no address is written down). An address is
 checked at most five times an hour; past that the submission is accepted
-unverified (`rate-capped`) and nothing is asked.
+unverified (`rate-capped`) and nothing is asked. A mail server is asked
+sparingly too: each mail host (by its MX name) gets at most one session in five
+minutes and twenty in a day from the site, counted in the same directory; over
+that the submission is accepted unverified (`rate-capped`) and the server is not
+connected to.
+
+**Non-public addresses.** The site never connects to a loopback, private
+(10/8, 172.16/12, 192.168/16, fc00::/7), link-local, shared (100.64/10),
+multicast, unspecified, documentation or other non-public address, IPv4 or IPv6
+(an IPv4 address written inside an IPv6 one included). The address checked is
+the one the mail server's name resolves to, just before connecting, so a
+domain whose MX points at the site's own network cannot be used to probe it.
+Such a mail server gives `private-address` and the next one is tried.
 
 **What leaves the site.** An address given on a form that checks addresses is
 looked up in DNS and, for `mailbox`, its own mail server is asked whether it
