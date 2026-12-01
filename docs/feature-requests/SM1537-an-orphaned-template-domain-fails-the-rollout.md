@@ -4,11 +4,11 @@ title: "SM1537: a domain left on the lazysite template after its site is deleted
 subtitle: "The Hestia updater takes every domain on the lazysite template as a site to update. A domain whose site was deleted, with its template not yet changed, is installed, fails, and the rollout reports FAILED."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "the developer agent, from the release manager's 0.17.10 edge rollout (2026-11-30); filed for 0.17.11 at the release manager's direction"
 area: hestia
-status-note: "BUILT on claude/n941-sm1537-build (0.17.11, pending). The updater asks `lazysite sites --registered` before any install; a template domain with no registered site is listed as orphaned, counted, one finding names the Hestia remedy, exit 0. An unreadable registry stops the run. t/tools/850."
+status-note: "SHIPPED (0.17.11): BUILT on claude/n941-sm1537-build (0.17.11, pending). The updater asks `lazysite sites --registered` before any install; a template domain with no registered site is listed as orphaned, counted, one finding names the Hestia remedy, exit 0. An unreadable registry stops the run. t/tools/850."
 ---
 
 # What was seen

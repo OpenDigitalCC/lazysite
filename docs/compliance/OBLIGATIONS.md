@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.10
+reviewed_at_version: 0.17.11
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-11-30
+reviewed_on:         2026-12-01
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.11: what a person must confirm
+
+Patch-walked on 2026-12-01 by tools/release-material.pl for 0.17.11, an **edge patch** of 0.17.10, against the
+diff alone (`git diff v0.17.10 HEAD`, 138 files). Runtime files it changes: `extensions/form-smtp.pl`, `extensions/odoo.pl`, `extensions/odoo/assets/lazysite-odoo.js`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Binding.pm`, `extensions/odoo/lib/Lazysite/Odoo/Check.pm`, `extensions/odoo/lib/Lazysite/Odoo/Daemon.pm`, `extensions/payments.pl`, `extensions/payments/lib/Lazysite/Payments/Actions.pm`, `extensions/payments/lib/Lazysite/Payments/Config.pm`, `extensions/payments/lib/Lazysite/Payments/Handoff.pm`, `extensions/payments/lib/Lazysite/Payments/Money.pm`, `extensions/payments/lib/Lazysite/Payments/Oom.pm`, `extensions/payments/lib/Lazysite/Payments/Provider.pm`, `extensions/payments/lib/Lazysite/Payments/Record.pm`, `extensions/payments/lib/Lazysite/Payments/Stripe.pm`, `install.pl`, `installers/docker/Dockerfile`, `installers/docker/README.md`, `installers/docker/compose.yaml`, `installers/docker/entrypoint.sh`, `installers/docker/lazysite-sites`, `installers/docker/lazysite-waker`, `installers/docker/nginx.conf`, `installers/hestia/INSTALL-RUNBOOK.md`, `installers/hestia/lazysite-fcgi.stpl`, `installers/hestia/lazysite-fcgi.tpl`, `installers/hestia/lazysite-hestia-deploy.sh`, `installers/hestia/lazysite-hestia-update-all.sh`, `lazysite-manager-api.pl`, `lazysite-odoo.pl`, `lazysite-pay.pl`, `lazysite-processor.pl`, `lazysite-processor/front-door.pm`, `lib/Lazysite/Capabilities.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/Daemon/Jobs.pm`, `lib/Lazysite/Daemon/Service/Scheduler.pm`, `lib/Lazysite/Manager/SiteBackup.pm`, `starter/lazysite/forms/smtp.conf.example`, `starter/lazysite/templates/docs/card-payments.md`, `starter/lazysite/templates/docs/forms-smtp.md`, `starter/lazysite/templates/docs/index.md`, `starter/lazysite/templates/docs/odoo.md`, `starter/lazysite/templates/docs/payment.md`, `starter/manager/backups.md`, `starter/manager/extension-config.md`, `starter/manager/files.md`, `starter/manager/remap.md`, `tools/lazysite-check.pl`, `tools/lazysited.pl`.
+Register entries it carries: 2026-11-30 - SM1532 (0.17.11, PENDING): the Odoo endpoint says when it could not check the site session, and still ends the Odoo session; 2026-11-30 - SM1477 (PENDING): a visitor's first request starts a site's instance in the shared container; 2026-11-30 - SM1158 (S5-S7) (0.17.11, PENDING): the payment start takes its order from Odoo, and the site tells Odoo what a customer paid; 2026-11-30 - SM1534 (0.17.11, PENDING): the auth wrapper's requests, the manager and every CGI surface of a pooled Hestia site run in the pool; 2026-12-01 - SM1538 (n950; 0.17.11, PENDING): the Odoo connection carries a service credential, for the operations that act for a person; 2026-12-01 - n951 (SM1539; 0.17.11, PENDING): an over-limit upload's body is read and dropped before the refusal, and the relay's 413 to the manager API is JSON. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.10.
 
 # Walked for 0.17.10: what a person must confirm
 

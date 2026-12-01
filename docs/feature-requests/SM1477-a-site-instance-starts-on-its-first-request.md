@@ -4,11 +4,11 @@ title: "SM1477: a site instance starts on its first request"
 subtitle: "An idle site costs a resident worker and a reinstall at every container start; a pool that starts a site when it is first asked for lets thousands of sites share one host."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-17
 raised-by: "the SM1361 build's scale test, split out by the release manager's ruling 275"
 area: performance
-status-note: "BUILT on n927 (0.17.11, pending). In the shared container an installed site is idle at start; its first request starts one instance through lazysite-waker, 15 minutes idle stops the pool, lazysited keeps scheduled jobs running, and lazysite-sites always-on keeps a site up. LAZYSITE_ON_DEMAND=0 starts every site as before. Hestia pools stay always on (ruling 346)."
+status-note: "SHIPPED (0.17.11): BUILT on n927 (0.17.11, pending). In the shared container an installed site is idle at start; its first request starts one instance through lazysite-waker, 15 minutes idle stops the pool, lazysited keeps scheduled jobs running, and lazysite-sites always-on keeps a site up. LAZYSITE_ON_DEMAND=0 starts every site as before. Hestia pools stay always on (ruling 346)."
 ---
 
 # What was measured

@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.10"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.11"
 brand: plain
 ---
 
@@ -2163,6 +2163,18 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.11** (2026-12-01, edge) - **Every dynamic request on a pooled Hestia
+  site goes through the pool, a site takes a card payment for an Odoo
+  quotation, and the shared container starts a site on its first request.** On
+  a pooled Hestia site the form handler, manager API, MCP and WebDAV run in the
+  pool as the site user; Apache runs no CGI (SM1534). A site takes a card
+  payment for an Odoo quotation and hands it to Odoo through OOM 0.48 (SM1158
+  S5-S7). The shared container starts a site on its first request and stops it
+  after 15 minutes idle (SM1477). The Odoo endpoint says when it could not
+  check the site session (SM1532). An orphaned template domain no longer fails
+  the rollout (SM1537). The Backups page lists site packages for a
+  manage_domains account, and the URL remapper page renders (edge 0.17.10 R1,
+  R4).
 - **0.17.10** (2026-11-30, edge) - **A pool stops in bounded time, lists page,
   a page with a non-ASCII letter is sent as UTF-8 under the pool, and the dev
   server can run on a pool.** A pool stops in bounded time (SM1530). Every list

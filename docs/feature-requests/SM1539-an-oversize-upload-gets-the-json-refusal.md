@@ -4,11 +4,11 @@ title: "SM1539: an upload over the size limit gets the engine's JSON refusal, no
 subtitle: "On edge 0.17.10 a 12 MB upload against the 10 MB default limit came back as nginx's HTML 502, and the Files page showed a JSON parse error instead of the limit."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-01
 raised-by: "the developer agent, from a united.explore editor's report and the sites agent's reproduction on edge (2026-12-01); ruled by the release manager (ruling 351)"
 area: manager
-status-note: "BUILT on claude/n951-sm1539 (0.17.11, pending). The `file-upload` gate reads and drops the body before its JSON `too-large` refusal (names manager_upload_max_mb); the relay's body-cap 413 to the manager API is JSON; the Files page names a non-JSON reply as a refusal by the server. t/integration/836, 837, t/unit/manager/993."
+status-note: "SHIPPED (0.17.11): BUILT on claude/n951-sm1539 (0.17.11, pending). The `file-upload` gate reads and drops the body before its JSON `too-large` refusal (names manager_upload_max_mb); the relay's body-cap 413 to the manager API is JSON; the Files page names a non-JSON reply as a refusal by the server. t/integration/836, 837, t/unit/manager/993."
 ---
 
 # What was seen

@@ -4,11 +4,11 @@ title: "SM1534: on a pooled Hestia site every dynamic request goes through the p
 subtitle: "The vhost sent only page renders to the pool, so a form post, a manager save and an agent write ran as www-data and left store files the site user cannot read; every dynamic request now goes to the pool, which writes as the site user."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "the sites agent's results on edge at 0.17.9 (inbox, 2026-11-30, P3 and P4); ruling 341"
 area: permissions
-status-note: "BUILT on n930 (0.17.11, PENDING). Ruling 341 built; ruling 345 built: pooled form mail defaults to SMTP at 127.0.0.1:25, a request over the relay cap waits up to 5 s before the 503, new pools get WORKERS=3. RELEASE CONDITION for 0.17.11: the HPS lab proof of the real lazysite-dav.pl and the form mail."
+status-note: "SHIPPED (0.17.11): BUILT on n930 (0.17.11, PENDING). Ruling 341 built; ruling 345 built: pooled form mail defaults to SMTP at 127.0.0.1:25, a request over the relay cap waits up to 5 s before the 503, new pools get WORKERS=3. RELEASE CONDITION for 0.17.11: the HPS lab proof of the real lazysite-dav.pl and the form mail."
 ---
 
 # What was seen

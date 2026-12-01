@@ -4,11 +4,11 @@ title: "SM1532: a pooled site refuses an authenticated Odoo write"
 subtitle: "On a pool with the Odoo site sign-in on, the first ?csrf=1 after a sign-in ended the person's Odoo session when the worker could not run the sign-in provider, and the write after it was refused signin-required."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "a site project agent (inbox 2026-11-30-pool-odoo-write-refused-signin-required.md and its follow-up); investigated as n923, n923b"
 area: odoo
-status-note: "BUILT in n923b (ruling 340): a failed site-session check still ends the Odoo session but is said - reply field, page message, ERROR log. The cause is a worker given LAZYSITE_EXTENSION_DIRS without LAZYSITE_DEV_SERVER; the site's to set."
+status-note: "SHIPPED (0.17.11): BUILT in n923b (ruling 340): a failed site-session check still ends the Odoo session but is said - reply field, page message, ERROR log. The cause is a worker given LAZYSITE_EXTENSION_DIRS without LAZYSITE_DEV_SERVER; the site's to set."
 ---
 
 # What was seen
