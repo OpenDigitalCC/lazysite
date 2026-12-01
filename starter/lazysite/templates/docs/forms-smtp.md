@@ -50,6 +50,20 @@ Keys:
 `lazysite/forms/smtp.conf` defines how email is actually sent. The
 installer provides `smtp.conf.example` as a starting point.
 
+The shipped file sets no `method`, and a fresh install copies it as it is. With no
+method set, form mail goes by SMTP to the host's own mail server at
+`127.0.0.1:25` when the site is served by a pool (the pool unit runs with
+`NoNewPrivileges`, which stops a setuid or setgid sendmail from sending), and
+through the local sendmail at `sendmail_path` when it is not. Set `method` only
+to choose differently; a `method` you set always wins.
+
+An upgrade replaces `smtp.conf` with the new example when the file is exactly the
+example an earlier release shipped (the old one said `method: sendmail`), keeping
+its mode, and the install summary lists it under `Updated:`. A file you have
+edited is never touched. If you edited it and the site is pooled, remove the
+`method: sendmail` line to take the pool default; `lazysite check` names the
+line while it is there.
+
 ### sendmail method
 
 Pipes the email to the local sendmail binary. Works on most Linux

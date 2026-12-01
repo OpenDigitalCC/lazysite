@@ -1949,6 +1949,29 @@ sub cmd_verify {
     return 0;
 }
 
+# n953 (ruling 354): THE SHIPPED VERSIONS OF A SEED THE ENGINE LATER STOPPED NEEDING, by manifest path,
+# as sha256 of the whole file. starter/lazysite/forms/smtp.conf.example said `method: sendmail` until
+# 0.17.11, and the installer copies it to lazysite/forms/smtp.conf, so every installed site said it
+# and the pool's SMTP default (SM1534) never applied. The one version that shipped, from
+# `git log --follow -- starter/lazysite/forms/smtp.conf.example`, is below; a site's file with exactly
+# these bytes is replaced on upgrade, and any other bytes are an edit and are left alone.
+# (A sub, not a file-scoped my: the main flow runs before this point of the file is reached.)
+sub _old_shipped_sha {
+    return (
+        'starter/lazysite/forms/smtp.conf.example' => {
+            '6e30b9dccc2554015b77a4ea46e11c837cbee09bb5864c2e64ae9f829b5f4f1b' => 1,
+        },
+    );
+}
+
+sub _is_old_shipped {
+    my ( $path, $dest ) = @_;
+    my %old   = _old_shipped_sha();
+    my $known = $old{ $path // '' } or return 0;
+    my $sha   = eval { sha256_of($dest) };
+    return defined $sha && $known->{$sha} ? 1 : 0;
+}
+
 sub compute_plan {
     my ( $manifest, $state, $subs ) = @_;
 
@@ -1975,6 +1998,24 @@ sub compute_plan {
             # SM1285: and the URL it would have served, so the seeded nav does
             # not link to it.
             $STARTER_SKIPPED_URL{"/$1"} = 1 if $entry->{path} =~ m{\Astarter/([^/]+)\.md\z};
+            next;
+        }
+
+# n953 (ruling 354): A SEED THAT NAMED A VALUE THE ENGINE NOW DEFAULTS. A file whose bytes are
+# exactly a version this project once shipped was never edited, whatever the state file says
+# (a site with no state entry, or one whose baseline a preserve moved to the newer sha), so it
+# is replaced by the shipped file and keeps its mode. An edited file never matches.
+        if ( -f $dest && !-l $dest && _is_old_shipped( $entry->{path}, $dest ) ) {
+            push @plan, {
+                action      => 'overwrite',
+                source      => $source,
+                dest        => $dest,
+                bucket      => $entry->{bucket},
+                sha256      => $entry->{sha256},
+                path        => $entry->{path},
+                old_shipped => 1,
+                keep_mode   => ( stat $dest )[2] & 07777,
+            };
             next;
         }
 
@@ -2170,6 +2211,9 @@ sub execute_plan {
                     defined $step->{sha256} ? "sha256:$step->{sha256}" : '';
                 next;
             }
+            # n953: a replaced pristine old seed keeps the mode it had.
+            chmod $step->{keep_mode}, $step->{dest} if defined $step->{keep_mode};
+            push @{ $stats{replaced_old} }, $step->{dest} if $step->{old_shipped};
             $state_files{ $step->{dest} } = _sha256_tag( $step->{dest} );
             $a eq 'install' ? $stats{installed}++ : $stats{overwrote}++;
         }
@@ -3732,6 +3776,12 @@ sub print_summary {
     print STDERR "\n";
     if ($pcount) {
         print STDERR "    - $_\n" for @{ $stats->{preserved} };
+    }
+    # n953: the log says what the upgrade rewrote of an unedited old seed.
+    if ( @{ $stats->{replaced_old} || [] } ) {
+        print STDERR "  Updated:    " . scalar( @{ $stats->{replaced_old} } )
+            . " unedited seed file(s) replaced by this release's version:\n";
+        print STDERR "    - $_\n" for @{ $stats->{replaced_old} };
     }
     print STDERR "  Removed:    $stats->{removed}\n";
     # SM939 E2: say it, so an empty site reads as a choice and not a failure.

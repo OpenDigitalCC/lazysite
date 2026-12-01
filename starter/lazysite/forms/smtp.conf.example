@@ -1,6 +1,14 @@
 # SMTP connection settings for form email delivery
+#
 # method: sendmail | smtp
-method: sendmail
+# No method is set here, on purpose. With no method the mailer chooses:
+#   - under a pool (a Hestia site served by lazysite-fcgi), SMTP to the host's own
+#     MTA at 127.0.0.1:25, because the pool unit runs with NoNewPrivileges, which
+#     stops a setuid or setgid sendmail from sending;
+#   - with no pool, the local sendmail at sendmail_path below.
+# Set `method: sendmail` or `method: smtp` only to choose differently. A site that
+# sets `method: sendmail` under a pool may find its form mail is not sent, and
+# `lazysite check` says so.
 sendmail_path: /usr/sbin/sendmail
 
 # Uncomment for SMTP delivery:
