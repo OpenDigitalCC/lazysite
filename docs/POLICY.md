@@ -71,6 +71,9 @@ Operators are the data controllers for their sites; lazysite is the software.
 `docs/compliance/OBLIGATIONS.md` accounts for web-push endpoints and phone
 numbers. The engine does not publish a privacy notice on an operator's behalf
 (`docs/OPERATOR.md`, the SM1010 principle).
+An address given on a form that checks addresses (`email_check`, SM1535) is looked
+up in DNS and, for the mailbox check, its own mail server is asked whether it
+accepts it; it goes nowhere else.
 
 ### Roles
 

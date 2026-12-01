@@ -791,6 +791,90 @@ subdomains - not a domain that merely ends with yours. The site's own domain com
 from `site_url` and from the host the request arrived on; if your site is on a
 subdomain (`shop.example.com`), only that name and its subdomains count.
 
+### Checking that an email address can be delivered to
+
+Spam and mistyped addresses pass the honeypot, the time token and the rate
+limit, and several use addresses that look made up. A form can check that the
+address it was given can receive mail, before it accepts the submission. Set
+`email_check` in the form's config (`lazysite/forms/NAME.conf`):
+
+```yaml
+targets:
+  - handler: local-storage
+email_check: mailbox
+```
+
+`email_check: domain`
+: Looks the address's domain up in DNS: its mail servers (MX records), or, with
+  none, its address records (A, then AAAA). The address is refused when the
+  domain does not exist, has no mail server and no address, or publishes a null
+  MX (RFC 7505: "this domain takes no mail"). It needs DNS and nothing else.
+
+`email_check: mailbox`
+: Does the domain check, then asks the address's own mail server whether it
+  accepts the recipient. The site connects to that server on port 25, says
+  `EHLO` with the site's domain, `MAIL FROM` the address the site's notify mail
+  is sent as (the From setting of the Form SMTP extension, or the default
+  derived from `site_url`), and `RCPT TO` the address. If the server accepts it,
+  the site also asks for a made-up address at the same domain, to tell a server
+  that accepts everything from one that knows its mailboxes. Then it says
+  `RSET` and `QUIT`. **It never sends `DATA`: no message is sent to anyone.**
+  The address is refused when the server answers 550, 551 or 553 for it. The
+  mail servers are tried in preference order, two at most.
+
+`email_check: off`
+: The default. A form with no `email_check` line checks nothing, so upgrading
+  changes nothing for a form that never asked.
+
+Every field the form declares as `email` that holds a value is checked.
+
+A refusal is a **definite answer only**. A visitor is refused when the domain or
+the mailbox is shown not to exist, and told only "That email address cannot
+receive mail. Please check it." - nothing about the check - with what they typed
+kept in the form. Anything that does not prove either way **accepts the
+submission** and marks it: a server that is slow or does not answer, a
+temporary failure or greylisting (a 4xx answer), a server that accepts every
+address, a DNS failure (SERVFAIL), an address already checked five times this
+hour, or a host without the DNS library. The stored submission carries
+`_email_unverified` with the reason - `timeout`, `temporary`, `accepts-all`,
+`rate-capped`, `servfail` or `no-resolver` - beside its other underscore fields
+(`_ip`, `_submitted`), so you can see which addresses were not verified.
+
+**Bounds.** The check runs only on a submission that is otherwise going to be
+accepted: after the honeypot, the time token, the rate limit and the spam
+controls, so a form cannot be used to make the server look up or connect to
+anything, and a submission held as suspect is not looked up. It takes six
+seconds at most for the whole submission, across every field, and the page
+says "Checking your email address..." and keeps the button disabled while it
+waits. Each answer, refused or accepted, is kept for 24 hours in the site's
+`lazysite/cache/email-check/`, a file per domain and, for the mailbox check, a
+file per address (named by a hash: no address is written down). An address is
+checked at most five times an hour; past that the submission is accepted
+unverified (`rate-capped`) and nothing is asked.
+
+**What leaves the site.** An address given on a form that checks addresses is
+looked up in DNS and, for `mailbox`, its own mail server is asked whether it
+accepts it. It goes nowhere else.
+
+**Port 25.** The mailbox check needs the site to reach port 25 of other hosts,
+and many hosts block that outbound (a cloud provider's default), and repeated
+probing can harm the reputation of the host that sends your mail - which is why
+`mailbox` is a choice and not the default. Where the port is blocked every
+mailbox check ends `timeout` and every submission is accepted unverified.
+`lazysite check` says so: for a site with any form set to `mailbox` it tries
+one connection to port 25 of the first mail server of the site's own domain
+(three seconds at most) and warns when it fails. `domain` needs only DNS.
+
+The check needs the Perl DNS library (`libnet-dns-perl` on Debian, a Recommends
+of the package and installed in the container image). Without it a form that
+asks for a check accepts every submission unverified (`no-resolver`) and logs an
+ERROR once.
+
+The page's "Checking..." message is drawn into the page when the page is
+rendered, so a form whose `email_check` was set after its page was cached shows
+it from the page's next render; the check itself runs from the first
+submission.
+
 ### Configuring chat delivery
 
 Chat delivery needs the `notify-xmpp` extension enabled (the Extensions
@@ -1052,6 +1136,10 @@ case there, and the refusal lands after the typing rather than before it. `off`
 disables the age check ONLY: the signature must still match, so a timestamp
 cannot be forged or lifted from another form, and a submission arriving within
 three seconds of render is still refused as automated.
+
+**Address check (opt-in)** - a form that sets `email_check` refuses an address
+that cannot receive mail, bounded by order, cache, per-address cap and a six
+second budget; see "Checking that an email address can be delivered to".
 
 **Header injection prevention** - CR/LF characters stripped from
 all fields.
