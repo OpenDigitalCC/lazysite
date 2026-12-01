@@ -81,6 +81,21 @@ subtest 'only one set, or the same login: no config is written at all' => sub {
     like( $why, qr/must differ from odoo_login/, 'and says so' );
 };
 
+subtest 'a key file under the docroot is left out of the oomd config' => sub {
+    my $in = "$d/served-credential";
+    open my $fh, '>', $in or die $!;
+    print {$fh} "$SECRET\n";
+    close $fh;
+    chmod 0600, $in;
+    write_conf( $d, %base, odoo_service_login => 'shop-service', odoo_service_key_file => $in );
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $d;
+    my ( $t, $why ) = Lazysite::Odoo::Daemon::render_conf($d);
+    is( $t, undef, 'no config at all: the connection refuses it at load' );
+    like( $why, qr/under the docroot/, 'saying why' );
+    like( Lazysite::Odoo::service_key_problem($in), qr/under the docroot/, 'and the file is not usable as a key' );
+};
+
 subtest 'the label is service unless that name is taken' => sub {
     is( Lazysite::Odoo::Daemon::service_label(),                      'service',  'nothing taken' );
     is( Lazysite::Odoo::Daemon::service_label(qw(conn grant-ab12)),   'service',  'others taken' );

@@ -133,6 +133,28 @@ subtest 'OOM itself finds the service credential in a call with the settings on,
     }
 };
 
+subtest 'a key file under the docroot is refused, by every route' => sub {
+    my $in = "$d/served-credential";
+    open my $fh, '>', $in or die $!;
+    print {$fh} "$SECRET\n";
+    close $fh;
+    chmod 0600, $in;
+    my $link = "$tmp/link-to-served";
+    symlink $in, $link or die $!;
+    for my $p ( $in, $link, "$d/not-yet-there" ) {
+        my ( $c, $why ) = conn_with( odoo_service_login => 'shop-service', odoo_service_key_file => $p );
+        ok( !$c, "load refuses $p" );
+        like( $why, qr/odoo_service_key_file '\Q$p\E' is under the docroot '[^']+'/, 'naming the key setting and the docroot' );
+        unlike( $why, qr/\Q$SECRET\E/, 'never the content' );
+    }
+    conn_with( odoo_service_login => 'shop-service', odoo_service_key_file => $in );
+    my @l = svc( $d, "$d/lazysite" );
+    ok( ( grep { $_->{level} eq 'FAIL' && $_->{text} =~ /under the docroot/ } @l ), 'check says FAIL' ) or diag explain \@l;
+    like( Lazysite::Odoo::service_key_problem($in), qr/under the docroot/, 'and it is not a usable key file' );
+    my ($ok) = conn_with(%both);
+    ok( $ok, 'a key outside the docroot still loads' );
+};
+
 subtest 'rewritten when the settings change' => sub {
     my ($c) = conn_with(%both);
     my $path = Lazysite::Odoo::service_conf($c);

@@ -269,6 +269,7 @@ sub connection {
             if length $slogin > 128 || $slogin =~ /[\x00-\x1f\x7f:,]/;
         return ( undef, 'odoo_service_key_file must be one line, a full path to the service login\'s key file, with no , in it' )
             if $skey =~ /[\x00-\x1f\x7f,]/ || $skey !~ m{\A/};
+        if ( my $root = service_key_under_docroot($skey) ) { return ( undef, service_key_docroot_why( $skey, $root ) ) }
         return ( undef, 'odoo_service_login must differ from odoo_login: an operation that acts for a person '
                 . 'is refused when it runs as the service login itself' )
             if $slogin eq $login;
@@ -363,9 +364,32 @@ sub connection {
 # connection's key is held to the same two things: OOM refuses a key file group or
 # other can read (api_key_file), and a key is the owner's alone. Only the path and the
 # mode are named; the file is never opened here.
+# The docroot when $path resolves (realpath, so a symlink into it counts) under it,
+# else ''. A key under the docroot is in the tree the web server serves. A file not
+# there yet is placed by resolving its directory.
+sub service_key_under_docroot {
+    my ($path) = @_;
+    return '' unless defined $path && length $path && length( $DOCROOT // '' );
+    require Cwd;
+    require File::Basename;
+    my $root = Cwd::abs_path($DOCROOT) // return '';
+    my $real = Cwd::abs_path($path);
+    if ( !defined $real ) {
+        my $dir = Cwd::abs_path( File::Basename::dirname($path) ) // return '';
+        $real = "$dir/" . File::Basename::basename($path);
+    }
+    return ( $real eq $root || index( $real, "$root/" ) == 0 ) ? $root : '';
+}
+
+sub service_key_docroot_why {
+    my ( $path, $root ) = @_;
+    return "odoo_service_key_file '$path' is under the docroot '$root': a key must not sit in the tree the web server serves - move it outside the docroot";
+}
+
 sub service_key_problem {
     my ($path) = @_;
     return 'odoo_service_key_file is not set' unless defined $path && length $path;
+    if ( my $root = service_key_under_docroot($path) ) { return service_key_docroot_why( $path, $root ) }
     my @st = stat $path;
     return "odoo_service_key_file '$path' is not there"  unless @st;
     return "odoo_service_key_file '$path' is not a file" unless -f _;

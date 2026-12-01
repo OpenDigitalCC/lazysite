@@ -83,7 +83,7 @@ page:
   `odoo_login`, or OOM refuses every such call as `no-person`; that too is refused when
   the connection loads, naming both settings. The key file is held to what the
   connection user's key is: a file only its owner can read (`chmod 600`), owned by the
-  user the site runs as. Only its path is a setting; the key is never in a setting, a
+  user the site runs as, and outside the docroot (a path that resolves under it is refused, naming the setting and the docroot). Only its path is a setting; the key is never in a setting, a
   log, an error, a report or an answer. **The service user is never an
   administrator.** In Odoo, give it Sales User, Contact Creation and Billing, and, for
   `pay.record`, the group that may read the payment providers (see
