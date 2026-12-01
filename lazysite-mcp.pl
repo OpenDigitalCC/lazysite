@@ -2365,19 +2365,20 @@ my %TOOLS = (
         run => sub { return Lazysite::Handlers::action_spam_keywords_site_save( $_[0]{words} ) },
     },
     set_form_spam_keywords => {
-        description => 'Set one form\'s own spam keywords and whether it uses the site list. site_spam_keywords off opts the form out of the site list (its own words still apply); on is the default. spam_keywords is the form\'s own list, added to the site list; [] removes it; a word cannot hold a comma. Either may be given alone. Writes the form\'s conf and keeps its bindings.',
+        description => 'Set one form\'s own spam keywords and whether it uses the site list. site_spam_keywords off opts the form out of the site list (its own words still apply); on is the default. spam_keywords is the form\'s own list, added to the site list; [] removes it; a word cannot hold a comma. Either may be given alone. spam_own_domain on quarantines a sender at the site\'s own domain (a new form has it on), off lets it through. Writes the form\'s conf and keeps its bindings.',
         cap         => 'manage_forms',
         inputSchema => { type => 'object',
             properties => {
                 form => { type => 'string', description => 'the form name (its front-matter form key)' },
                 site_spam_keywords => { type => 'string', enum => [qw(on off)], description => 'on (default) or off' },
                 spam_keywords => { type => 'array', items => { type => 'string' }, description => 'this form\'s own words; [] removes them' },
+                spam_own_domain => { type => 'string', enum => [qw(on off)], description => 'on quarantines a sender at the site\'s own domain; off lets it through. A form made from 0.17.12 has it on' },
             },
             required => ['form'], additionalProperties => JSON::PP::false },
         run => sub {
             my ($a) = @_;
             if ( my $no = _form_refusal( $_[2], $a->{form} ) ) { return $no }
-            return Lazysite::Handlers::action_form_spam_save( $a->{form}, $a->{site_spam_keywords}, $a->{spam_keywords} );
+            return Lazysite::Handlers::action_form_spam_save( $a->{form}, $a->{site_spam_keywords}, $a->{spam_keywords}, $a->{spam_own_domain} );
         },
     },
     audit_site => {

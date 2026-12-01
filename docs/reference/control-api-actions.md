@@ -157,7 +157,7 @@ tone: medium
 `form-delete` | manage_forms | form (query_or_body), confirm (body)
 `form-list` | read_submissions |  
 `form-notify-save` | manage_forms | form (query_or_body), notify (body)
-`form-spam-save` | manage_forms | form (query_or_body), site_spam_keywords (body), spam_keywords (body)
+`form-spam-save` | manage_forms | form (query_or_body), site_spam_keywords (body), spam_keywords (body), spam_own_domain (body)
 `form-submission` | read_submissions | file (query), id (query)
 `form-submission-approve` | cookie only | file (query_or_body), id (body)
 `form-submission-confirm` | cookie only | file (query_or_body), id (body)

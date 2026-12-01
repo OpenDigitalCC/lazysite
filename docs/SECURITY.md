@@ -8302,3 +8302,25 @@ ADR 0007 trigger
 
 verdict
 : accepted on the developer agent's reading, awaiting the release manager's confirmation.
+
+### 2026-12-01 - SM1536 (PENDING): a new form quarantines a sender at the site's own domain by default, and form-spam-save carries the switch
+
+Assessment drafted by the developer agent (n949); awaiting the release manager's confirmation (ruling 343). No ADR 0007 trigger fires on the developer agent's reading: no new door, input type or grant.
+
+what changed
+: The conf of a form that did not exist is written with `spam_own_domain: on` by the four writers that make one (`form-targets-save`, `form-notify-save`, `form-uploads-save`, `form-spam-save`). The SM930 check in `extensions/form-handler.pl` is unchanged: a submission whose sender field is an address at the site's own domain is quarantined with its reason, as it was for a form that turned the key on. An existing conf is not rewritten, and a conf without the key still reads as off. `form-spam-save` (MCP `set_form_spam_keywords`) takes one more optional body field, `spam_own_domain` (on or off), written as the key's own line; the Handlers page offers it as a checkbox.
+
+threat delta
+: Less spam reaches the owner's attention on a new form: the own-domain sender is the signal most spam on one contact form used. The cost is a false positive: a member of staff who tests a new public form from their own address has the submission quarantined. Quarantine is not refusal: it is stored, flagged, kept off the bell and shown under the Quarantine filter, so a wrong guess costs the message its announcement, not its delivery to the store. The new field is gated `manage_forms`, the capability that already writes this conf's other keys; it adds no write the caller could not make to the same file through `form-notify-save`.
+
+controls
+: t/unit/forms/153 posts through the real handler: a form made by each writer holds an own-domain sender, an existing conf without the key does not and is not changed by a save, `off` lets the sender through and `on` holds it again, a value that is not on or off is refused naming the field; it fails on main. t/unit/manager/991 drives the action as a signed-in account: refused without `manage_forms`, and the key round-trips with the state the Handlers page reads.
+
+residual risk
+: A site whose new form is for internal use sees its genuine submissions held until `spam_own_domain: off` is set, and the Quarantine filter holds them meanwhile. The docs (`docs/forms`) say a new form has it on and how to turn it off. The check matches the whole sender field against the site's own domain and its subdomains only, as SM930 does.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading: no new door, no new capability, an existing gated action with one more field.
+
+verdict
+: accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.

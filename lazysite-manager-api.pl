@@ -2972,7 +2972,7 @@ elsif ( $action eq 'form-spam-save' ) {    # SM1527
     my $req = _json_body();
     _refuse_unreachable_form( $req->{form} // $params{form} );
     $result = Lazysite::Handlers::action_form_spam_save( $req->{form} // $params{form},
-        $req->{site_spam_keywords}, $req->{spam_keywords} );
+        $req->{site_spam_keywords}, $req->{spam_keywords}, $req->{spam_own_domain} );
 }
 elsif ( $action eq 'file-upload' ) {
     # upload-budget (SM944 S34 finding F-1, built for review 2026-10-11): THE

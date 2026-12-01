@@ -777,13 +777,18 @@ you can see which control held it and tune the threshold rather than guess.
 ("quarantine on" or "quarantine off"), and the form's expanded view lists what
 holds a submission.
 
-**One control you have to ask for: `spam_own_domain: on`.** With it, a submission
+**The own-domain sender control: `spam_own_domain`.** With it on, a submission
 whose sender field holds an address at **this site's own domain** is quarantined -
 nobody outside an organisation fills in its public enquiry form as one of its own
 people, so the address is either forged or a member of staff testing the form, and
-neither needs announcing. It is **off unless you turn it on**, unlike the controls
-above, because a form that genuinely is for internal use would otherwise start
-holding back its real traffic.
+neither needs announcing. **A form made from 0.17.12 has it on**: its config is
+written with `spam_own_domain: on` the first time it is saved. A form that already
+had a config keeps what that config says, and a config without the line has it
+**off**, so an upgrade changes no existing form. A form that genuinely is for
+internal use turns it off with `spam_own_domain: off` in its config, or with the
+"Hold a sender at this site's own domain" box in the form's card on the Handlers
+page (the `form-spam-save` action, `spam_own_domain`; `set_form_spam_keywords` over
+MCP). A match is quarantined, with its reason, exactly as before.
 
 It reads the field's whole value, so a customer who merely *mentions* one of your
 addresses in their message is unaffected, and it matches your domain and its

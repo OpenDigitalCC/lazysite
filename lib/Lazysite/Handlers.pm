@@ -698,6 +698,24 @@ sub parse_form_conf {
     return ( \@ids, \@inline, \@other );
 }
 
+# SM1536 (ruling 343): A NEW FORM'S CONF IS BORN WITH `spam_own_domain: on`.
+#
+# A conf comes into being at exactly four writers - form-targets-save (bind_form,
+# lazysite-handlers.pl bind), form-notify-save, form-uploads-save and
+# form-spam-save - each of which makes the file when a form a page binds has none
+# yet. (create_form writes a page, not a conf; a form with no conf refuses every
+# submission.) Each asks this when it is about to write: a file that does not
+# exist is a new form, and gets the key unless the caller already set it. A conf
+# that exists is never touched here: a missing key keeps meaning off (R3).
+sub _new_form_defaults {
+    my ( $path, $rest ) = @_;
+    my @r = @{ $rest || [] };
+    return \@r if defined $path && -e $path;
+    return \@r if grep { /\A\s*spam_own_domain\s*:/ } @r;
+    push @r, 'spam_own_domain: on';
+    return \@r;
+}
+
 sub render_form_conf {
     my ( $ids, $other ) = @_;
     my $out = "targets:\n";
@@ -1546,7 +1564,7 @@ sub action_form_targets_save {
     return { ok => 0, error => _unreadable("$form.conf") . '; nothing was written' }
         unless defined $text;
     my ( undef, undef, $other ) = parse_form_conf($text);
-    my ( $ok, $err ) = _write_text( $path, render_form_conf( \@want, $other ) );
+    my ( $ok, $err ) = _write_text( $path, render_form_conf( \@want, _new_form_defaults( $path, $other ) ) );
     return { ok => 0, error => $err } unless $ok;
     log_event( 'INFO', 'handlers', 'form bound', form => $form, handlers => join( ',', @want ) );
     return { ok => 1, form => $form, handlers => \@want, path => "/lazysite/forms/$form.conf" };
@@ -1627,7 +1645,7 @@ sub action_form_uploads_save {
     my @rest = grep { !/\A\s*upload_(?:max_kb|max_files|accept)\s*:/ } @{ $other || [] };
     push @rest, map { "$_: $write{$_}" } sort keys %write;
 
-    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, \@rest ) );
+    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, _new_form_defaults( $path, \@rest ) ) );
     return { ok => 0, error => $err } unless $ok;
     log_event( 'INFO', 'handlers', ( $on ? 'form uploads enabled' : 'form uploads disabled' ),
         form => $form, %write );
@@ -1685,7 +1703,7 @@ sub action_form_notify_save {
     my @rest = grep { !/\Anotify\s*:/ } @{ $other || [] };
     push @rest, "notify: $mode";
 
-    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, \@rest ) );
+    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, _new_form_defaults( $path, \@rest ) ) );
     return { ok => 0, error => $err } unless $ok;
     log_event( 'INFO', 'handlers', 'form notify set', form => $form, notify => $mode );
 
@@ -1826,7 +1844,7 @@ sub action_spam_keywords_read {
 # removes the line (on is the default); off writes it. An empty own list removes
 # the spam_keywords line.
 sub action_form_spam_save {
-    my ( $form, $site, $own ) = @_;
+    my ( $form, $site, $own, $own_domain ) = @_;
     return { ok => 0, kind => 'invalid', field => 'form', error => 'form is required' }
         unless defined $form && length $form;
     return { ok => 0, kind => 'invalid', field => 'form',
@@ -1834,8 +1852,20 @@ sub action_form_spam_save {
             . ( $RESERVED_FORM{$form} ? " - $form.conf is not a form" : '' ) }
         unless valid_form_name($form);
     return { ok => 0, kind => 'invalid', field => 'site_spam_keywords',
-        error => 'give site_spam_keywords (on or off), spam_keywords (a list), or both' }
-        unless defined $site || defined $own;
+        error => 'give site_spam_keywords (on or off), spam_keywords (a list), spam_own_domain (on or off), or any of them' }
+        unless defined $site || defined $own || defined $own_domain;
+
+    # SM1536 R2: the own-domain sender check, on or off. The line is always
+    # written, in either state, so what a form says is what it does.
+    my $od;
+    if ( defined $own_domain ) {
+        $od = lc( ref $own_domain ? '' : "$own_domain" );
+        $od = 'on'  if $od =~ /\A(?:1|true|yes)\z/;
+        $od = 'off' if $od =~ /\A(?:0|false|no)\z/;
+        return { ok => 0, kind => 'invalid', field => 'spam_own_domain',
+            error => "spam_own_domain must be on or off, not '" . ( ref $own_domain ? '' : $own_domain ) . "'" }
+            unless $od =~ /\A(?:on|off)\z/;
+    }
 
     my $mode;
     if ( defined $site ) {
@@ -1872,13 +1902,19 @@ sub action_form_spam_save {
         @rest = grep { !/\A\s*spam_keywords\s*:/ } @rest;
         push @rest, 'spam_keywords: ' . join( ', ', @$words ) if @$words;
     }
-    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, \@rest ) );
+    if ( defined $od ) {
+        @rest = grep { !/\A\s*spam_own_domain\s*:/ } @rest;
+        push @rest, "spam_own_domain: $od";
+    }
+    my ( $ok, $err ) = _write_text( $path, render_form_conf( $ids, _new_form_defaults( $path, \@rest ) ) );
     return { ok => 0, error => $err } unless $ok;
     log_event( 'INFO', 'handlers', 'form spam keywords set', form => $form,
         ( defined $mode  ? ( site_spam_keywords => $mode )          : () ),
-        ( defined $words ? ( own                => scalar @$words ) : () ) );
+        ( defined $words ? ( own                => scalar @$words ) : () ),
+        ( defined $od    ? ( spam_own_domain    => $od )            : () ) );
     my $again = _slurp( $path, "forms/$form.conf" ) // '';
     return { ok => 1, form => $form, path => "/lazysite/forms/$form.conf",
+        spam_own_domain => ( form_quarantine_state($again)->{own_domain} ? 'on' : 'off' ),
         site_spam_keywords => ( form_site_keywords_on($again) ? 'on' : 'off' ),
         spam_keywords      => form_own_keywords($again) };
 }

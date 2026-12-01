@@ -628,6 +628,8 @@ function spamControl(n) {
   return '<div class="mg-section-label">Spam keywords</div>'
     + '<label class="mg-chk"><input type="checkbox" id="sp-site-f-' + escHtml(n) + '" data-was="' + (useSite ? '1' : '0') + '"'
     + (useSite ? ' checked' : '') + '> Use the site list</label>'
+    + '<label class="mg-chk"><input type="checkbox" id="sp-od-f-' + escHtml(n) + '" data-was="' + (q.own_domain ? '1' : '0') + '"'
+    + (q.own_domain ? ' checked' : '') + '> Hold a sender at this site\'s own domain (SM1536)</label>'
     + '<div class="mg-field"><label for="sp-own-f-' + escHtml(n) + '">This form\'s own words, one per line</label>'
     + '<textarea class="mg-inp" id="sp-own-f-' + escHtml(n) + '" rows="3" data-was="' + escHtml(own) + '">' + escHtml(own) + '</textarea></div>';
 }
@@ -745,10 +747,12 @@ function saveForm(form) {
       if (!d.ok) return d;
       var site = document.getElementById('sp-site-' + key);
       var own = document.getElementById('sp-own-' + key);
+      var od = document.getElementById('sp-od-' + key);
       var body = { form: form };
       var changed = false;
       if (site && (site.checked ? '1' : '0') !== site.getAttribute('data-was')) { body.site_spam_keywords = site.checked ? 'on' : 'off'; changed = true; }
       if (own && own.value !== own.getAttribute('data-was')) { body.spam_keywords = wordsOf(own.value); changed = true; }
+      if (od && (od.checked ? '1' : '0') !== od.getAttribute('data-was')) { body.spam_own_domain = od.checked ? 'on' : 'off'; changed = true; }    // SM1536
       return changed ? post('form-spam-save', body) : d;
     })
     .then(function(d) {

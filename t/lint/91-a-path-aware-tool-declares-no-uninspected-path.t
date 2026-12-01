@@ -63,8 +63,8 @@ $NOT_A_PATH{$_} = 1 for qw(ip pattern);
 # (SM1138), never a file or a page.
 $NOT_A_PATH{$_} = 1 for qw(addresses addresses_deny);
 # SM1527: set_site_spam_keywords' list of words and set_form_spam_keywords' opt-out and own words -
-# words matched against what a visitor typed, never a file or a page of the site.
-$NOT_A_PATH{$_} = 1 for qw(words site_spam_keywords spam_keywords);
+# words matched against what a visitor typed, never a file or a page of the site; SM1536: spam_own_domain is on or off.
+$NOT_A_PATH{$_} = 1 for qw(words site_spam_keywords spam_keywords spam_own_domain);
 # SM1291: install_theme's filename - the uploaded archive's name, for the record;
 # nothing is read or written at it.
 $NOT_A_PATH{filename} = 1;
