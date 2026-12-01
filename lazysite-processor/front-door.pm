@@ -290,6 +290,29 @@ sub _front_body_cap {
     return $mb * 1024 * 1024;
 }
 
+# SM1539: THE RELAY'S 413, in the register of the surface it refuses. The manager API's caller (the
+# Files page) reads JSON, and a 413 in text/plain was a JSON parse error on the page; a request
+# to it gets the engine's own `too-large` refusal, naming the limit and the setting that moves it.
+# Every other surface keeps the plain answer. The body it leaves unread is not a reset for the proxy:
+# the FastCGI library discards a request's unread input when the request ends (t/integration/836
+# sends 20 MB past a 1 MB cap and reads the whole answer), so nothing is read here.
+sub _front_too_big {
+    my ( $decision, $cap ) = @_;
+    return _front_fail( '413 Payload Too Large', 'lazysite: request body too large' )
+        unless ( $decision->{target} // '' ) eq 'lazysite-manager-api.pl';
+    my $mb = int( $cap / 1024 / 1024 );
+    $ACCESS_REC{s}  = 413;
+    $ACCESS_REC{ch} = 'front';
+    my $json = '{"ok":false,"kind":"too-large","error":"The request is larger than this site\'s front limit of '
+        . $mb . ' MB, so it was refused before it was read. Raise front_max_body_mb (and manager_upload_max_mb for an upload) to change it."}';
+    print "Status: 413 Payload Too Large\r\n";
+    print "Content-Type: application/json; charset=utf-8\r\n";
+    print "$_\r\n" for _security_headers();
+    print "\r\n";
+    print "$json\n";
+    return 1;
+}
+
 # The access record's status is the numeric code (the record writes it as a
 # number); the whole status line, "503 Service Unavailable", made a non-numeric
 # warning in the worker's log for every answer given here (n795, the restack).
@@ -468,7 +491,7 @@ sub _front_relay_run {
     # under `local $/`. Either one sizes this worker to the body, and the worker
     # PERSISTS: the memory does not come back when the request ends.
     my ( $body, $too_big ) = _read_request_body( _front_body_cap() );
-    return _front_fail( '413 Payload Too Large', 'lazysite: request body too large' )
+    return _front_too_big( $decision, _front_body_cap() )
         if $too_big;
 
     # SM1226: the Odoo endpoint is answered by its warm-fork parent when one is

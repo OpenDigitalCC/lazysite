@@ -847,11 +847,21 @@ if ( ( $ENV{REQUEST_METHOD} // '' ) eq 'POST' ) {
     if ( ( $params{action} // '' ) eq 'file-upload' ) {
         my $max = upload_limits()->{max_bytes};
         if ( $len > $max ) {
+            # SM1539: THE BODY IS READ AND DROPPED BEFORE THE REFUSAL.
+            # This exit came before the body was read, so under a web
+            # server's CGI handler the script ended with the upload
+            # unread in its stdin: the server's write broke and the proxy
+            # in front answered its own HTML 502 (the Files page read
+            # "<!doctype" as JSON). Read in chunks that keep nothing,
+            # bounded in size (64 MB, or the limit if higher) and in time
+            # (20 s), then the JSON answer goes out.
             log_event( 'WARN', 'file-upload', 'upload too large',
                 size => $len, max => $max, user => $auth_user );
+            _discard_unread_body( $len, $max );
             _bail( { ok => 0, kind => 'too-large',
                     error => "Upload exceeds limit of "
-                        . int( $max / 1024 / 1024 ) . " MB" } );
+                        . int( $max / 1024 / 1024 ) . " MB. "
+                        . "Raise manager_upload_max_mb to change it." } );
         }
     }
 
@@ -3692,6 +3702,26 @@ sub _refuse {
 
 # The same ending without an audit line: the pre-auth and parse-time refusals,
 # which have no established identity, action or path to record yet.
+# SM1539: read and discard an unread request body, up to the larger of 64 MB and the upload limit
+# and for at most 20 seconds, holding none of it. Whatever is left past either bound stays unread.
+sub _discard_unread_body {
+    my ( $len, $max ) = @_;
+    my $most = 64 * 1024 * 1024;
+    $most = $max if defined $max && $max > $most;
+    $most = $len if $len < $most;
+    require IO::Select;
+    my $sel  = IO::Select->new( \*STDIN );
+    my $stop = time + 20;
+    my $got  = 0;
+    while ( $got < $most && time < $stop ) {
+        next unless $sel->can_read(1);
+        my $n = sysread( STDIN, my $buf, 65_536 );
+        last if !defined $n || $n == 0;
+        $got += $n;
+    }
+    return $got;
+}
+
 sub _bail {
     my ($resp) = @_;
     respond($resp);

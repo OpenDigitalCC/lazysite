@@ -51,7 +51,11 @@ sub fcgi_request {
     my $nv  = join '', map { _nv_pair( $_, $params->{$_} // '' ) } sort keys %{$params};
     $req .= _record( $FCGI_PARAMS, $nv );
     $req .= _record( $FCGI_PARAMS, '' );
-    $req .= _record( $FCGI_STDIN,  $body ) if length $body;
+    # A record's length is 16 bits: a body over 65535 bytes goes as several records (SM1539's 12 MB
+    # upload; a body under it is the one record it always was).
+    for ( my $at = 0 ; $at < length $body ; $at += 65_528 ) {
+        $req .= _record( $FCGI_STDIN, substr( $body, $at, 65_528 ) );
+    }
     $req .= _record( $FCGI_STDIN,  '' );
     # syswrite, not print: a buffered print would sit unflushed while we
     # block in the read loop below - the worker would never see the request.

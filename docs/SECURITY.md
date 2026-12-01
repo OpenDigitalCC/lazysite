@@ -8259,3 +8259,24 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+### 2026-12-01 - n951 (SM1539; 0.17.11, PENDING): an over-limit upload's body is read and dropped before the refusal, and the relay's 413 to the manager API is JSON
+
+Assessment drafted by the developer agent (n951); awaiting the release manager's confirmation. Edge 0.17.10 showed a 12 MB upload against the 10 MB `manager_upload_max_mb` answered by the front's HTML 502 page, not the engine's `too-large` refusal.
+
+what changed
+: The manager API's `file-upload` size gate (SM019) answered before it read the body and exited, so a web server's CGI handler writing that body found the script gone. It now calls `_discard_unread_body` first, then answers as before (`too-large`, status 413, now naming `manager_upload_max_mb`). The discard reads in 64 KB chunks and keeps none of it, at most the larger of 64 MB and the upload limit, and for at most 20 seconds, whichever comes first; the gate's check, its log line and its refusal are unchanged and still run before any byte of the body is used. The pool's front door (`_front_relay_run`) answers a body over its cap (`front_max_body_mb`, 64 MB or the upload limit if higher) with the same 413 it always did; for a request to `lazysite-manager-api.pl` the body of that answer is now JSON (`kind: too-large`, naming the cap and `front_max_body_mb`), written by hand with no engine data in it, and every other surface keeps its text/plain answer. The Files page shows an upload reply that is not JSON as its HTTP status and "the upload was refused by the server (size limit?)".
+
+threat delta
+: Before, an over-limit upload ended the script with the body unread; now the script reads up to 64 MB (or the limit) of it, bounded in time, before it ends. That is a bounded amount of work for a caller who is signed in and has the manager's access (the gate sits where the size gate always sat: after the authentication and manager-access checks, before the CSRF check and the action's own capability check), sending a body the web server has already received; the discarded bytes are never parsed or kept. No new input is parsed, no new write, no new capability. A worker or child held by a slow sender is held for at most 20 seconds by the discard, and the pool's relay timeout (120 s) and relay cap still apply to the whole request.
+
+controls
+: t/integration/837 runs the manager API as a CGI with a pipe for stdin and writes a 12 MB upload: the script takes every byte and answers JSON `too-large`, nothing written (fails on main: the write breaks after 64 KB). t/integration/836 drives a real pool with its front door as the proxy does: an upload over the limit gets the JSON refusal naming the limit and the setting, a body over `front_max_body_mb` to the manager API gets a JSON 413, to another surface the plain 413, and the proxy reads a complete answer each time (20 MB past a 1 MB cap was measured on main: the FastCGI library already discards unread input, so the front door reads nothing). t/unit/manager/993 runs the page's own script in node. Existing: t/integration/05 (the 1 MB gate, "exceeds limit", nothing written), t/integration/833, 295.
+
+residual risk
+: Bytes past the discard's bound stay unread on the plain CGI path (a body over 64 MB that the front lets through; Hestia's nginx cap is 64 MB). A sender that stalls costs one process for 20 seconds, as a stalled reader of any upload already does.
+
+ADR 0007 trigger
+: Not fired on the developer agent's reading: no new capability, grant, trust boundary or stored data; a bounded read of a body the server already receives, and a refusal's register changed.
+
+verdict
+: accepted on the developer agent's reading, awaiting the release manager's confirmation. No ADR 0007 trigger fires.

@@ -1169,7 +1169,16 @@ function uploadFiles(files) {
   for (var i = 0; i < files.length; i++) fd.append('file', files[i], files[i].name);
   var url = API + '?action=file-upload&path=' + encodeURIComponent(dir);
   fetch(url, { method: 'POST', body: fd })
-    .then(function(r) { return r.json(); })
+    .then(function(r) {
+      // SM1539: a reply that is not JSON is the server in front (a proxy's 502, a 413 page) refusing
+      // the upload before the engine saw it - nearly always the size limit. Say that, with the
+      // status, instead of a JSON parse error about '<!doctype'.
+      var ct = ( r.headers && r.headers.get('content-type') ) || '';
+      if (ct.indexOf('json') === -1) {
+        throw new Error('HTTP ' + r.status + ' - the upload was refused by the server (size limit?)');
+      }
+      return r.json();
+    })
     .then(function(data) {
       if (!data.ok) { showStatus(data.error || 'Upload failed', true); return; }
       if (data.skipped && data.skipped.length) {
