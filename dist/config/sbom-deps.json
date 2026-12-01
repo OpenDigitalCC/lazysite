@@ -161,6 +161,11 @@
       "license": "Artistic-1.0-Perl",
       "used_by": "dev server listening socket"
     },
+    "IO::Socket::IP": {
+      "core": true,
+      "license": "Artistic-1.0-Perl",
+      "used_by": "the form handler's email-address check: one TCP connection to a mail server (SM1535); `lazysite check`'s port 25 probe"
+    },
     "IO::Socket::SSL": {
       "core": false,
       "license": "Artistic-1.0-Perl",
@@ -236,7 +241,7 @@
       "debian_pkg": "libnet-dns-perl",
       "rhel_pkg": "perl-Net-DNS",
       "alpine_pkg": "perl-net-dns",
-      "used_by": "XMPP endpoint from the domain's SRV record (SM925 X2; notify-xmpp extension, optional; lazy-required only when enabled)"
+      "used_by": "XMPP endpoint from the domain's SRV record (SM925 X2; notify-xmpp extension, optional; lazy-required only when enabled); a form's email-address check (`email_check: domain|mailbox`, SM1535): the address's MX, A and AAAA records, lazy-required only when a check runs - without it the form accepts every address unverified (no-resolver)"
     },
     "Net::XMPP": {
       "core": false,

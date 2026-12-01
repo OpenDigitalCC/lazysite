@@ -39,6 +39,7 @@ RUN apt-get update \
         libfcgi-perl \
         libfcgi-procmanager-perl \
         libio-socket-ssl-perl \
+        libnet-dns-perl \
         libtemplate-perl \
         libtext-multimarkdown-perl \
         liburi-perl \

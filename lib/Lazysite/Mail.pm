@@ -26,7 +26,7 @@ use strict;
 use warnings;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(one_address encode_header);
+our @EXPORT_OK = qw(one_address encode_header resolve_sender site_sender);
 
 my $ATOM = qr/[^\s\@,;<>"()\\\x00-\x1f\x7f]+/;
 
@@ -75,6 +75,60 @@ sub encode_header {
     }
     push @words, $buf if length $buf;
     return join "\n ", map { '=?UTF-8?B?' . MIME::Base64::encode_base64( $_, '' ) . '?=' } @words;
+}
+
+# SM1535 (moved from extensions/form-smtp.pl, where it was `resolve_from`): THE
+# ADDRESS THE SITE'S MAIL IS SENT AS, resolved once. The form-mail extension's own
+# send and the form handler's email-address check (Lazysite::EmailCheck, which
+# says this address in `MAIL FROM`) must name the same sender, so the chain lives
+# in one place. SM1109, ruled 2026-10-16 ("from default ok"):
+#
+#   1. the handler's own `from`,
+#   2. the Form SMTP extension's From setting (smtp.conf `from`),
+#   3. no-reply@<host of the site's site_url>, site_url expanded,
+#   4. webforms@localhost - only when site_url does not resolve to an absolute
+#      address (a daemon has no request to borrow a host from).
+#
+# Returns ( $address, $defaulted ): $defaulted is true for step 4, which a real
+# mail server refuses, so the caller that sends mail says so in its log.
+sub resolve_sender {
+    my ( $handler_from, $conf_from, $docroot ) = @_;
+    for my $v ( $handler_from, $conf_from ) {
+        next unless defined $v && !ref $v;
+        ( my $s = $v ) =~ s/^\s+|\s+$//g;
+        return ( $s, 0 ) if length $s;
+    }
+    my $base = '';
+    if ($docroot) {
+        $base = eval { require Lazysite::Notify; Lazysite::Notify::site_base($docroot) } // '';
+    }
+    return ( "no-reply\@$1",       0 ) if $base =~ m{\A\w+://(?:[^/@\s]*@)?([^/\s:]+)};
+    return ( 'webforms@localhost', 1 );
+}
+
+# SM1535: the sender the site's notify mail uses - smtp.conf's `from`, then the
+# chain above, with no handler of its own (a notice names none).
+sub site_sender {
+    my ($docroot) = @_;
+    my $conf_from;
+    if ($docroot) {
+        require Lazysite::Paths;
+        my $path = Lazysite::Paths::lazysite_dir($docroot) . '/forms/smtp.conf';
+        if ( open my $fh, '<:utf8', $path ) {
+            local $/;
+            my $text = <$fh>;
+            close $fh;
+            # The reader the mail extension uses (load_smtp_conf_from), for the one key.
+            while ( $text =~ /^([a-z_]+)\h*:\h*(.+)$/mg ) {
+                my ( $k, $v ) = ( $1, $2 );
+                $v =~ s/^\s+|\s+$//g;
+                next if $v =~ /^#/;
+                $conf_from = $v if $k eq 'from';
+            }
+        }
+    }
+    my ($addr) = resolve_sender( undef, $conf_from, $docroot );
+    return $addr;
 }
 
 1;

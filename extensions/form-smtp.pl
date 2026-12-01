@@ -270,22 +270,15 @@ sub load_smtp_conf {
 # claim link all pass through this script.
 sub resolve_from {
     my ( $handler_from, $conf_from, $docroot ) = @_;
-    for my $v ( $handler_from, $conf_from ) {
-        next unless defined $v && !ref $v;
-        ( my $s = $v ) =~ s/^\s+|\s+$//g;
-        return $s if length $s;
-    }
-    my $base = '';
-    if ($docroot) {
-        $base = eval { require Lazysite::Notify; Lazysite::Notify::site_base($docroot) } // '';
-    }
-    if ( $base =~ m{\A\w+://(?:[^/@\s]*@)?([^/\s:]+)} ) {
-        return "no-reply\@$1";
-    }
+    # SM1535: the chain itself is Lazysite::Mail::resolve_sender's, shared with the
+    # form handler's email-address check, which says this sender in MAIL FROM.
+    require Lazysite::Mail;
+    my ( $addr, $defaulted ) = Lazysite::Mail::resolve_sender( $handler_from, $conf_from, $docroot );
     log_event( 'WARN', '-', 'no sender configured and site_url does not resolve to an address; '
             . 'sending as webforms@localhost, which a real mail server refuses - set the From '
-            . 'address on the Form SMTP extension or pin Site URL' );
-    return 'webforms@localhost';
+            . 'address on the Form SMTP extension or pin Site URL' )
+        if $defaulted;
+    return $addr;
 }
 
 # --- Email ---
