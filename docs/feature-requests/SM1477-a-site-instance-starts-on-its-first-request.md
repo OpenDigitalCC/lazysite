@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-17
 raised-by: "the SM1361 build's scale test, split out by the release manager's ruling 275"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-17 (ruling 275). Nothing built. Ruling 332 (2026-11-30): SM1477 is built before SM1512, in 0.17.11; SM1512 moves to 0.17.11 with it. Ruling 333 (2026-11-30): an idle site's instance stops after 15 minutes; a per-site always-on flag keeps one running, and the shop sets it."
+status-note: "BUILT on n927 (0.17.11, pending). In the shared container an installed site is idle at start; its first request starts one instance through lazysite-waker, 15 minutes idle stops the pool, lazysited keeps scheduled jobs running, and lazysite-sites always-on keeps a site up. LAZYSITE_ON_DEMAND=0 starts every site as before. Hestia pools stay always on (ruling 346)."
 ---
 
 # What was measured

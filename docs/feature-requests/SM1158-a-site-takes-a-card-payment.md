@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 (start from an Odoo quotation, hand-off, sweep, postings, guide) are built on n928 to OOM pay-48, whose assumptions OOM confirmed (8bf607d); differences are in \"OOM pay-48 (2026-11-30)\". Prove on edge with test keys. O1-O5 settled by rulings 328, 332."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 (start from an Odoo quotation, hand-off, sweep, postings, guide) are built on n928, n931 and n944 to OOM 0.48 (pay pack 1.0.0): a config refusal is retried hourly for 7 days, a posting is watched for a day. To come: the shop18 end-to-end run (ruling 348) and the edge proof with test keys."
 ---
 
 # The request
