@@ -1,7 +1,7 @@
 ---
 id: SM1538
 title: "SM1538: an Odoo connection carries a service credential, for the operations that act for a person"
-subtitle: "OOM refuses the shop's writes, pay.payable and pay.record without one. The Odoo extension had no setting to give it."
+subtitle: "OOM refuses every shop operation (reads included), pay.payable and pay.record without one. The Odoo extension had no setting to give it."
 brand: plain
 standard-margins: true
 status: candidate
@@ -13,7 +13,8 @@ status-note: "BUILT on claude/n950-sm1538 (0.17.11, pending). odoo_service_login
 
 # What was seen
 
-OOM's shop pack (`shop.basket_from`, `shop.line`, `shop.address`, `shop.delivery`, `shop.confirm`) and its
+OOM's shop pack (every `shop.*` operation, the reads such as `shop.catalogue` and `shop.product` as much as the
+writes `shop.basket_from`, `shop.line`, `shop.address`, `shop.delivery` and `shop.confirm`) and its
 pay pack (`pay.payable`, `pay.record`) declare that they **act for a person**. Odoo's own shop works the
 same way: it reads and writes as the customer where Odoo lets it, and writes what the customer's own rights
 do not allow with a service login, scoped by code to the customer. OOM needs two things for such an
@@ -22,7 +23,7 @@ operation: the person, taken from the request's own session, and the service cre
 Without the service credential OOM refuses the call before it sends anything:
 `refused/no-service-credential`. The extension's settings had no key for one. `Payments::Oom` already told the
 operator to set `act_as_conf` "on the Odoo connection" for `pay.record`, a setting that did not exist. The
-demo shop stopped at its first write after sign-in.
+demo shop could not even browse as the visitor login, and stopped at its first write after sign-in.
 
 # What is asked
 

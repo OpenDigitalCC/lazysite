@@ -74,8 +74,9 @@ page:
 : Optional, and set together or not at all. The **service user** of an operation that
   **acts for a person**: a second Odoo login, with the full path of the file that holds
   its API key. OOM uses it only for an operation that declares it acts for a person, and
-  only to write what that person's own Odoo rights do not allow (the shop's writes,
-  `pay.payable` and `pay.record`); the person is always the one signed in, taken from
+  only for what that person's own Odoo rights do not allow (every `shop.*` operation, the
+  reads included, `pay.payable` and `pay.record`; without it OOM refuses them
+  `no-service-credential`, browsing the shop as the visitor too); the person is always the one signed in, taken from
   their own session and never from a parameter. Odoo's own shop does the same. A binding
   needs no setting of its own: the site has one service user, not one per binding.
   Neither set is off, which is how a site ran before. Only one set is refused when the
@@ -83,7 +84,7 @@ page:
   `odoo_login`, or OOM refuses every such call as `no-person`; that too is refused when
   the connection loads, naming both settings. The key file is held to what the
   connection user's key is: a file only its owner can read (`chmod 600`), owned by the
-  user the site runs as, and outside the docroot (a path that resolves under it is refused, naming the setting and the docroot). Only its path is a setting; the key is never in a setting, a
+  user the site runs as, and outside the docroot, or inside the site's `lazysite/` directory, which every front denies (best in `lazysite/odoo/keys/`, where the connection's own key is); any other path that resolves under the docroot is refused, naming the setting and the docroot. Only its path is a setting; the key is never in a setting, a
   log, an error, a report or an answer. **The service user is never an
   administrator.** In Odoo, give it Sales User, Contact Creation and Billing, and, for
   `pay.record`, the group that may read the payment providers (see

@@ -365,7 +365,8 @@ sub connection {
 # other can read (api_key_file), and a key is the owner's alone. Only the path and the
 # mode are named; the file is never opened here.
 # The docroot when $path resolves (realpath, so a symlink into it counts) under it,
-# else ''. A key under the docroot is in the tree the web server serves. A file not
+# else ''. A key under the docroot but outside the lazysite directory is in the tree
+# the web server serves. A file not
 # there yet is placed by resolving its directory.
 sub service_key_under_docroot {
     my ($path) = @_;
@@ -378,7 +379,14 @@ sub service_key_under_docroot {
         my $dir = Cwd::abs_path( File::Basename::dirname($path) ) // return '';
         $real = "$dir/" . File::Basename::basename($path);
     }
-    return ( $real eq $root || index( $real, "$root/" ) == 0 ) ? $root : '';
+    return '' unless $real eq $root || index( $real, "$root/" ) == 0;
+
+    # The lazysite directory is denied by every front the engine ships and holds the
+    # connection's own key, so a key inside it (resolved, so a symlink out of it
+    # does not count) is where a key belongs.
+    my $lz = Cwd::abs_path( _lz() );
+    return '' if defined $lz && index( $real, "$lz/" ) == 0;
+    return $root;
 }
 
 sub service_key_docroot_why {

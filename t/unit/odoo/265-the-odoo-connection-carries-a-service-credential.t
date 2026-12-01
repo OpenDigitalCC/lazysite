@@ -2,8 +2,8 @@
 # SM1538 (rulings 351, 352; 0.17.11): THE ODOO CONNECTION CARRIES A SERVICE
 # CREDENTIAL, FOR THE OPERATIONS THAT ACT FOR A PERSON.
 #
-# OOM refuses an operation that declares `acts_for` (the shop's writes, pay.payable,
-# pay.record) as `refused/no-service-credential` unless the config names an
+# OOM refuses an operation that declares `acts_for` (every shop.* operation, reads
+# included, pay.payable, pay.record) as `refused/no-service-credential` unless the config names an
 # `act_as_conf`. The extension had no setting for one. `odoo_service_login` and
 # `odoo_service_key_file` are it, one pair for the site's connection:
 #
@@ -153,6 +153,33 @@ subtest 'a key file under the docroot is refused, by every route' => sub {
     like( Lazysite::Odoo::service_key_problem($in), qr/under the docroot/, 'and it is not a usable key file' );
     my ($ok) = conn_with(%both);
     ok( $ok, 'a key outside the docroot still loads' );
+};
+
+subtest 'inside the lazysite directory is allowed, and a symlink out of it is not' => sub {
+    require File::Path;
+    my $kd = "$d/lazysite/odoo/keys";
+    File::Path::make_path($kd);
+    my $in = "$kd/service.key";
+    open my $fh, '>', $in or die $!;
+    print {$fh} "$SECRET\n";
+    close $fh;
+    chmod 0600, $in;
+    my ($c) = conn_with( odoo_service_login => 'shop-service', odoo_service_key_file => $in );
+    ok( $c, 'a key in lazysite/odoo/keys loads' );
+    is( Lazysite::Odoo::service_key_problem($in), '', 'and is usable' );
+    my $else = "$d/elsewhere-credential";
+    open $fh, '>', $else or die $!;
+    print {$fh} "$SECRET\n";
+    close $fh;
+    chmod 0600, $else;
+    my ( $bad, $why ) = conn_with( odoo_service_login => 'shop-service', odoo_service_key_file => $else );
+    ok( !$bad, 'a key elsewhere in the docroot is refused' );
+    like( $why, qr/under the docroot/, 'by name' );
+    my $link = "$kd/link-out";
+    symlink $else, $link or die $!;
+    ( $bad, $why ) = conn_with( odoo_service_login => 'shop-service', odoo_service_key_file => $link );
+    ok( !$bad, 'a symlink from inside lazysite/ to elsewhere in the docroot is refused' );
+    like( $why, qr/under the docroot/, 'by name' );
 };
 
 subtest 'rewritten when the settings change' => sub {
