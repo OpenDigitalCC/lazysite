@@ -18,6 +18,10 @@ BEGIN {
     }
     $Lazysite::EmailCheck::SMTP_PORT = $ENV{EMAILCHECK_TEST_SMTP_PORT}
         if $ENV{EMAILCHECK_TEST_SMTP_PORT};
+    # THE ONLY WAY the address guard is switched off, and the per-host interval: the
+    # stand-in servers are on 127.0.0.1 and one mail host is asked many times a minute.
+    $Lazysite::EmailCheck::ALLOW_PRIVATE     = 1;
+    $Lazysite::EmailCheck::HOST_MIN_INTERVAL = 0;
 }
 
 1;

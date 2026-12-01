@@ -7,11 +7,16 @@
 #
 #   - each REFUSAL: no such domain, no mail host, a null MX, and a 550, 551 or 553
 #     for the recipient;
-#   - each UNVERIFIED reason: timeout, temporary, accepts-all, rate-capped, servfail
-#     and no-resolver - and that none of them refuses;
-#   - the session is EHLO, MAIL FROM (the site's sender), RCPT TO, a random RCPT at
-#     the same domain, RSET, QUIT, and never DATA; the mail hosts are tried in
-#     preference order, two at most;
+#   - each UNVERIFIED reason: timeout, temporary, private-address, rate-capped,
+#     servfail and no-resolver - and that none of them refuses;
+#   - the session is an ordinary MTA's (ruling 350): EHLO, STARTTLS when offered and
+#     EHLO again, MAIL FROM (the site's sender), ONE RCPT TO (a 250 is verified), RSET,
+#     QUIT, and never DATA; port 25 only; the mail hosts are tried in preference
+#     order, two at most;
+#   - the ADDRESS GUARD: no connection to a loopback, private, link-local, CGNAT,
+#     multicast, unspecified or documentation address, v4 or v6, v4-mapped included,
+#     with the test seam off; and the per-host bound, one session in five minutes and
+#     twenty a day;
 #   - the BUDGET: a server that stalls holds the whole check to six seconds and a
 #     little, across every address;
 #   - the CACHE (a refused and an accepted answer for a day, an unverified one not)
@@ -49,6 +54,21 @@ my %zone = (
     'nullmx.test'    => { MX => [ [ 0, '.' ] ] },
     'servfail.test'  => { rcode => 'SERVFAIL' },
     'stall.test'     => { stall => 1 },
+    # Mail hosts the guard must refuse, each a different kind of non-public address.
+    'p-loop.test'    => { MX => [ [ 10, 'h-loop.test' ] ] },
+    'h-loop.test'    => { A => ['127.0.0.1'] },
+    'p-ten.test'     => { MX => [ [ 10, 'h-ten.test' ] ] },
+    'h-ten.test'     => { A => ['10.1.2.3'] },
+    'p-ll4.test'     => { MX => [ [ 10, 'h-ll4.test' ] ] },
+    'h-ll4.test'     => { A => ['169.254.10.20'] },
+    'p-loop6.test'   => { MX => [ [ 10, 'h-loop6.test' ] ] },
+    'h-loop6.test'   => { AAAA => ['::1'] },
+    'p-ll6.test'     => { MX => [ [ 10, 'h-ll6.test' ] ] },
+    'h-ll6.test'     => { AAAA => ['fe80::1'] },
+    'p-map.test'     => { MX => [ [ 10, 'h-map.test' ] ] },
+    'h-map.test'     => { AAAA => ['::ffff:127.0.0.1'] },
+    'p-two.test'     => { MX => [ [ 10, 'h-ten.test' ], [ 20, 'h-two.test' ] ] },
+    'h-two.test'     => { A => ['192.168.1.1'] },
 );
 
 my $dns  = EmailCheckStandIn::start_dns( \%zone );
@@ -56,6 +76,10 @@ my $smtp = EmailCheckStandIn::start_smtp( EmailCheckStandIn::default_rule() );
 
 %Lazysite::EmailCheck::RESOLVER_ARGS = ( nameservers => ['127.0.0.1'], port => $dns->port );
 $Lazysite::EmailCheck::SMTP_PORT     = $smtp->port;
+# The stand-ins are on 127.0.0.1, so the address guard is off for the file - the test
+# seam, the only way it is off - and switched on again where the guard is the subject.
+$Lazysite::EmailCheck::ALLOW_PRIVATE     = 1;
+$Lazysite::EmailCheck::HOST_MIN_INTERVAL = 0;
 # Short per-step timeouts, so a stalled step is quick; the budget test sets its own.
 $Lazysite::EmailCheck::DNS_TIMEOUT   = 0.6;
 $Lazysite::EmailCheck::STEP_TIMEOUT  = 0.6;
@@ -135,13 +159,12 @@ subtest 'the mailbox check: what refuses (550, 551, 553)' => sub {
 subtest 'the mailbox check: a real mailbox passes, in one polite session' => sub {
     fresh();
     my $r = chk( mailbox => 'alice@ok.test' );
-    is( $r->{result}, 'ok', 'the server accepts alice and refuses a random name: the address is good' );
+    is( $r->{result}, 'ok', 'a 250 for the recipient: the address is good' );
     my @l = $smtp->lines;
     is_deeply(
         [ map { s/\A\S+ //r } grep { !/\ACONNECT/ } @l ],
-        [ 'EHLO www.example.org', 'MAIL FROM:<no-reply@example.org>', 'RCPT TO:<alice@ok.test>',
-            ( grep { /RCPT TO:<lz[0-9a-f]{16}\@ok\.test>/ } map { s/\A\S+ //r } @l ), 'RSET', 'QUIT' ],
-        'EHLO with the site\'s name, MAIL FROM the sender, RCPT, a random RCPT at the same domain, RSET, QUIT',
+        [ 'EHLO www.example.org', 'MAIL FROM:<no-reply@example.org>', 'RCPT TO:<alice@ok.test>', 'RSET', 'QUIT' ],
+        'EHLO with the site\'s name, MAIL FROM the sender, ONE RCPT, RSET, QUIT',
     );
     is( scalar( grep { /\bDATA\b/ } @l ), 0, 'DATA is never sent' );
 };
@@ -159,9 +182,8 @@ subtest 'the mailbox check: unverified reasons' => sub {
 
     fresh();
     $r = chk( mailbox => 'anyone@catchall.test' );
-    is( $r->{result}, 'unverified', 'a server that accepts every address proves nothing' );
-    is( $r->{reason}, 'accepts-all', '...it gives accepts-all' );
-    is( scalar( grep { /RCPT TO/ } $smtp->lines ), 2, '...after asking about a random name too' );
+    is( $r->{result}, 'ok', 'a 250 is accepted as verified, even from a server that would say it to anyone' );
+    is( scalar( grep { /RCPT TO/ } $smtp->lines ), 1, '...and only one RCPT is asked (no random-name probe)' );
 
     fresh();
     $r = chk( mailbox => 'stallrcpt@ok.test' );
@@ -186,6 +208,102 @@ subtest 'the mail hosts: preference order, at most two' => sub {
     is( $r->{result}, 'unverified', 'two hosts that cannot be reached, a third that could: unverified' );
     is( $smtp->count(qr/\ACONNECT/), 0, 'only two hosts are tried, so the third was never connected to' );
     is( $dns->count(qr/\A(?:A|AAAA) dead[12]\.test\z/), 4, '...the two were looked up (A then AAAA each)' );
+    is( $dns->count(qr/\ASRV\b/), 0, 'no SRV record was asked for: this is delivery, not submission' );
+};
+
+# ---------------------------------------------------------------------------
+subtest 'the address guard: no connection to a non-public address' => sub {
+    local $Lazysite::EmailCheck::ALLOW_PRIVATE = 0;    # the seam OFF: the product's own behaviour
+    for my $c (
+        [ 'p-loop.test'  => '127.0.0.1' ],
+        [ 'p-ten.test'   => '10.1.2.3' ],
+        [ 'p-ll4.test'   => '169.254.10.20' ],
+        [ 'p-loop6.test' => '::1' ],
+        [ 'p-ll6.test'   => 'fe80::1' ],
+        [ 'p-map.test'   => '::ffff:127.0.0.1' ],
+        )
+    {
+        fresh();
+        my $r = chk( mailbox => "alice\@$c->[0]" );
+        is( $r->{result}, 'unverified',      "a mail host at $c->[1] is not connected to" );
+        is( $r->{reason}, 'private-address', '...the reason is private-address' );
+        is( $smtp->count, 0, '...no connection was made' );
+    }
+
+    fresh();
+    my $r = chk( mailbox => 'alice@p-two.test' );
+    is( $r->{reason}, 'private-address', 'two hosts, neither public: private-address' );
+    is( $dns->count(qr/\A(?:A|AAAA) h-two\.test\z/), 2, '...and the next mail host was tried (looked up) after the first' );
+    is( $smtp->count, 0, '...with no connection' );
+
+    for my $ip (qw(127.0.0.1 127.1.2.3 10.0.0.1 172.16.5.5 172.31.255.255 192.168.0.1 169.254.0.1 100.64.0.1
+        100.127.255.254 0.0.0.0 224.0.0.1 239.1.1.1 255.255.255.255 240.0.0.1 192.0.2.1 198.51.100.1 203.0.113.1
+        198.18.0.1 ::1 :: fe80::1 fc00::1 fd00::1 ff02::1 2001:db8::1 ::ffff:127.0.0.1 ::ffff:10.0.0.1
+        ::ffff:192.168.1.1 64:ff9b::7f00:1 2002:7f00:1::1 not-an-ip))
+    {
+        ok( !Lazysite::EmailCheck::public_address($ip), "$ip is not public" );
+    }
+    for my $ip (qw(8.8.8.8 93.184.216.34 172.32.0.1 100.128.0.1 ::ffff:8.8.8.8 2606:4700::1111 2001:4860:4860::8888)) {
+        ok( Lazysite::EmailCheck::public_address($ip), "$ip is public" );
+    }
+};
+
+# ---------------------------------------------------------------------------
+subtest 'an ordinary MTA: STARTTLS when offered, then EHLO again, with no certificate check' => sub {
+    my $d = tempdir( 'tls-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+    my $rc = run_child( [ 'openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', "$d/k.pem", '-out', "$d/c.pem",
+            '-days', '2', '-subj', '/CN=not-the-mail-host.invalid' ], stderr => 'discard' )->{status};
+    if ( $rc != 0 ) { ok( 1, 'skipped: no openssl to make a certificate' ); return }
+    my $tls = EmailCheckStandIn::start_smtp( EmailCheckStandIn::default_rule( starttls => 1 ),
+        starttls => 1, tls => { cert => "$d/c.pem", key => "$d/k.pem" } );
+    local $Lazysite::EmailCheck::SMTP_PORT = $tls->port;
+    fresh();
+    my $r = chk( mailbox => 'alice@ok.test' );
+    is( $r->{result}, 'ok', 'a self-signed certificate for another name does not stop the check' );
+    my @l = map { s/\A\S+ //r } grep { !/\ACONNECT/ } $tls->lines;
+    is_deeply(
+        \@l,
+        [ 'EHLO www.example.org', 'STARTTLS', 'TLS-STARTED', 'EHLO www.example.org',
+            'MAIL FROM:<no-reply@example.org>', 'RCPT TO:<alice@ok.test>', 'RSET', 'QUIT' ],
+        'EHLO, STARTTLS, the handshake, EHLO again, then the same session',
+    ) or diag explain \@l;
+
+    fresh();
+    $tls->forget;
+    $r = chk( mailbox => 'nobody@ok.test' );
+    is( $r->{result}, 'refused', 'a 550 over TLS refuses as it does in the clear' );
+    $tls->stop;
+};
+
+# ---------------------------------------------------------------------------
+subtest 'the per-host bound: one session in five minutes, twenty a day' => sub {
+    fresh();
+    local $Lazysite::EmailCheck::HOST_MIN_INTERVAL = 300;
+    is( chk( mailbox => 'alice@catchall.test' )->{result}, 'ok', 'the first session with a mail host' );
+    my $n = $smtp->count(qr/\ACONNECT/);
+    my $r = chk( mailbox => 'bob@catchall.test' );
+    is( $r->{result}, 'unverified',  'a second address at the same host within five minutes is not asked' );
+    is( $r->{reason}, 'rate-capped', '...it gives rate-capped' );
+    is( $smtp->count(qr/\ACONNECT/), $n, '...and no connection was made' );
+
+    # Five minutes on: the stamp is old, the host may be asked again.
+    for my $f ( glob("$cache/host-*.json") ) {
+        my $rec = JSON::PP::decode_json( do { local ( @ARGV, $/ ) = $f; <> } );
+        $rec->{sessions} = [ map { $_ - 301 } @{ $rec->{sessions} } ];
+        open my $o, '>', $f or die $!;
+        print {$o} JSON::PP::encode_json($rec);
+        close $o;
+    }
+    is( chk( mailbox => 'bob@catchall.test' )->{result}, 'ok', 'after five minutes it is asked again' );
+
+    fresh();
+    local $Lazysite::EmailCheck::HOST_MIN_INTERVAL = 0;
+    local $Lazysite::EmailCheck::HOST_PER_DAY      = 3;
+    my @got = map { chk( mailbox => "u$_\@catchall.test" )->{reason} } 1 .. 5;
+    is_deeply( \@got, [ '', '', '', 'rate-capped', 'rate-capped' ], 'three sessions a day, then rate-capped' );
+    is( $smtp->count(qr/\ACONNECT/), 3, '...and only three connections were made' );
+    my ($hf) = glob("$cache/host-*.json");
+    like( $hf, qr/host-[0-9a-f]{32}\.json\z/, 'counted in a file per mail host in the cache directory' );
 };
 
 # ---------------------------------------------------------------------------

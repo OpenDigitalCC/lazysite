@@ -152,7 +152,7 @@ subtest 'an address the check could not judge is accepted, flagged with the reas
 
     conf("email_check: mailbox\n");
     ( $a, $row ) = submit( { %GOOD, email => 'whoever@catchall.test' } );
-    is( $row->{_email_unverified}, 'accepts-all', 'a catch-all server: accepts-all' );
+    ok( $row && !exists $row->{_email_unverified}, 'a server that says yes to anyone: one RCPT, a 250, verified (ruling 350)' );
     ( $a, $row ) = submit( { %GOOD, email => 'greylist@ok.test' } );
     is( $row->{_email_unverified}, 'temporary', 'a 450: temporary' );
 };

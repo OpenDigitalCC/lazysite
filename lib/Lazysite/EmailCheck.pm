@@ -10,16 +10,26 @@ package Lazysite::EmailCheck;
 #   domain    the address's domain has a mail server: MX records, else A, else
 #             AAAA. Refused: the domain does not exist (NXDOMAIN), publishes no
 #             MX, A or AAAA, or publishes a null MX (RFC 7505).
-#   mailbox   the domain check, then the domain's own mail server is asked over
-#             plain SMTP on port 25: EHLO, MAIL FROM (the address the site's
-#             notify mail is sent as), RCPT TO the address. On 250 a second RCPT
-#             to a random local part at the same domain is asked, and a 250 for
-#             that means the server accepts everything (`accepts-all`: nothing
-#             was learned). Then RSET and QUIT. DATA is never sent. Refused: a
+#   mailbox   the domain check, then the domain's own mail server is asked, as an
+#             ordinary MTA delivering to it would (ruling 350): SMTP on port 25
+#             only (no SRV lookup, no 465 or 587: those are for authenticated
+#             submission), EHLO with the site's domain, STARTTLS whenever the
+#             server offers it (opportunistic: the certificate is not verified,
+#             as between MTAs) and EHLO again, MAIL FROM (the address the site's
+#             notify mail is sent as), ONE RCPT TO the address. A 250 is accepted
+#             as verified. Then RSET and QUIT. DATA is never sent. Refused: a
 #             550, 551 or 553 for the address.
 #
+#             NO CONNECTION IS MADE TO A NON-PUBLIC ADDRESS (loopback, private,
+#             link-local, CGNAT, multicast, unspecified, documentation and every
+#             other range that is not the public internet, v4 and v6, v4-mapped
+#             included), checked on the address the name resolved to immediately
+#             before connecting: a visitor who controls a domain's DNS must not be
+#             able to aim the server at its own network. Such a host gives
+#             `private-address` and the next mail host is tried.
+#
 # A REFUSAL IS A DEFINITE ANSWER ONLY. SERVFAIL, a timeout, a 4xx, a greylisting
-# server, a catch-all, a resolver that is not there, a refused connection: none
+# server, a resolver that is not there, a refused connection: none
 # is proof either way, so the submission is accepted and stored with
 # `_email_unverified` holding the reason, which the owner can read. The visitor is
 # told one thing only, that the address cannot receive mail, and nothing about
@@ -33,7 +43,11 @@ package Lazysite::EmailCheck;
 #     domain and per address (the address is hashed, never written), refused and
 #     accepted alike; an unverified answer is never cached;
 #   - at most 5 checks per address per hour, counted in the same directory; over
-#     the cap the answer is `rate-capped` and no network call is made.
+#     the cap the answer is `rate-capped` and no network call is made;
+#   - infrequent toward any one mail server (ruling 350): each mail host, by its
+#     MX name, gets at most one SMTP session per 5 minutes and 20 a day from the
+#     site, counted in the same directory; over that, `rate-capped` and no
+#     connection.
 #
 # Net::DNS is loaded only when a check runs (a form that asks for none costs no
 # module load). Without it the answer is `no-resolver`, logged once per process.
@@ -45,6 +59,7 @@ use Digest::SHA qw(sha256_hex);
 use Fcntl       qw(:flock O_RDWR O_CREAT);
 use File::Path  qw(make_path);
 use IO::Select  ();
+use Socket      qw(inet_pton AF_INET AF_INET6);
 
 # The tests' seams, in the manner of $Lazysite::Notify::MAIL_SENDER: package
 # variables a test sets before the first check, and nothing in the product reads
@@ -55,15 +70,22 @@ our %RESOLVER_ARGS;
 our $SMTP_PORT = 25;
 
 # The bounds, as package variables so the tests can read them and the docs name them.
-our $BUDGET          = 6;           # seconds, the whole call
-our $DNS_TIMEOUT     = 2;           # seconds, one query
-our $CONNECT_TIMEOUT = 3;           # seconds, one connection
-our $STEP_TIMEOUT    = 3;           # seconds, one SMTP command
-our $CACHE_SECONDS   = 24 * 3600;
-our $CAP_PER_HOUR    = 5;
-our $MAX_MX_HOSTS    = 2;
+our $BUDGET            = 6;           # seconds, the whole call
+our $DNS_TIMEOUT       = 2;           # seconds, one query
+our $CONNECT_TIMEOUT   = 3;           # seconds, one connection
+our $STEP_TIMEOUT      = 3;           # seconds, one SMTP command
+our $CACHE_SECONDS     = 24 * 3600;
+our $CAP_PER_HOUR      = 5;
+our $MAX_MX_HOSTS      = 2;
+our $HOST_MIN_INTERVAL = 300;         # seconds between two sessions with one mail host
+our $HOST_PER_DAY      = 20;          # sessions with one mail host in 24 hours
 
-my $LOGGED_NO_RESOLVER;             # once per process
+# THE TEST SEAM FOR THE ADDRESS GUARD, set only by t/lib/EmailCheckStandIn/Inject.pm
+# (the tests' stand-in servers are on 127.0.0.1). It is a package variable nothing in
+# the product sets: no config key and no environment variable a site can write reaches it.
+our $ALLOW_PRIVATE = 0;
+
+my $LOGGED_NO_RESOLVER;    # once per process
 
 # check( %a ) -> { result => 'ok'|'refused'|'unverified', reason => STRING, address => the
 # address that decided it }
@@ -75,7 +97,7 @@ my $LOGGED_NO_RESOLVER;             # once per process
 #   mail_from   the address MAIL FROM gives
 #   log         a code ref ( $level, $message ), optional
 #
-# The reason of `unverified` is one of: timeout temporary accepts-all rate-capped
+# The reason of `unverified` is one of: timeout temporary private-address rate-capped
 # servfail no-resolver. The reason of `refused` is for the log only: nxdomain
 # no-mail-host null-mx no-such-user.
 sub check {
@@ -366,7 +388,7 @@ sub _mailbox {
     for my $host ( @{ $hosts || [] } ) {
         last if $tried++ >= $MAX_MX_HOSTS;
         return { result => 'unverified', reason => 'timeout' } if _left($ctx) <= 0.05;
-        my $r = _ask_host( $ctx, $host, $addr, $domain );
+        my $r = _ask_host( $ctx, $host, $addr );
         if ( $r->{done} ) {
             _cache_put( $ctx, 'mailbox', $addr, { result => $r->{result}, reason => $r->{reason} } )
                 if $r->{result} eq 'ok' || $r->{result} eq 'refused';
@@ -377,22 +399,95 @@ sub _mailbox {
     return { result => 'unverified', reason => $last };
 }
 
+# Is this a public internet address? Anything else is never connected to (ruling 350).
+# Only global unicast is public: v4 outside 0/8, 10/8, 100.64/10, 127/8, 169.254/16,
+# 172.16/12, 192.0.0/24, 192.0.2/24, 192.88.99/24, 192.168/16, 198.18/15,
+# 198.51.100/24, 203.0.113/24 and 224/4 up (multicast, reserved, broadcast); v6 only
+# inside 2000::/3 and outside the documentation prefixes, with an address that
+# EMBEDS a v4 one (::ffff:a.b.c.d, 64:ff9b::/96, 2002::/16) judged by that v4 address.
+# What cannot be parsed is not public.
+sub public_address {
+    my ($ip) = @_;
+    return 0 unless defined $ip && !ref $ip;
+    if ( my $b = inet_pton( AF_INET, $ip ) ) { return _public_v4( unpack 'C4', $b ) }
+    my $b = inet_pton( AF_INET6, $ip ) or return 0;
+    my @w = unpack 'n8',  $b;
+    my @o = unpack 'C16', $b;
+    # ::ffff:0:0/96 (v4-mapped) and 64:ff9b::/96 (NAT64) carry a v4 address.
+    return _public_v4( @o[ 12 .. 15 ] )
+        if ( !( grep { $_ } @w[ 0 .. 4 ] ) && $w[5] == 0xffff )
+        || ( $w[0] == 0x64 && $w[1] == 0xff9b && !( grep { $_ } @w[ 2 .. 5 ] ) );
+    # 6to4 carries one too, in its second and third words.
+    return _public_v4( @o[ 2 .. 5 ] ) if $w[0] == 0x2002;
+    return 0 unless ( $w[0] & 0xe000 ) == 0x2000;                    # 2000::/3 only
+    return 0 if $w[0] == 0x2001 && $w[1] == 0x0db8;                  # documentation
+    return 0 if $w[0] == 0x2001 && $w[1] == 0x0002 && $w[2] == 0;    # benchmarking
+    return 0 if $w[0] == 0x2001 && $w[1] < 0x0200;    # 2001::/23 protocol assignments
+    return 0 if $w[0] == 0x3fff && ( $w[1] & 0xf000 ) == 0;    # documentation 3fff::/20
+    return 1;
+}
+
+sub _public_v4 {
+    my ( $a, $b, $c ) = @_;
+    return 0 if $a == 0 || $a == 10 || $a == 127 || $a >= 224;
+    return 0 if $a == 100 && ( $b & 0xc0 ) == 64;              # CGNAT
+    return 0 if $a == 169 && $b == 254;
+    return 0 if $a == 172 && ( $b & 0xf0 ) == 16;
+    return 0 if $a == 192 && $b == 168;
+    return 0 if $a == 192 && $b == 0  && ( $c == 0 || $c == 2 );
+    return 0 if $a == 192 && $b == 88 && $c == 99;
+    return 0 if $a == 198 && ( $b & 0xfe ) == 18;
+    return 0 if $a == 198 && $b == 51 && $c == 100;
+    return 0 if $a == 203 && $b == 0  && $c == 113;
+    return 1;
+}
+
+# THE PER-HOST BOUND: one SMTP session per five minutes and twenty a day to any one mail
+# host (by its MX name), counted per site in the cache directory. Takes the stamp when
+# it allows. A cache directory that cannot be written cannot count, and the check goes
+# on uncounted (logged once, as the per-address cap does).
+sub _host_take {
+    my ( $ctx, $host ) = @_;
+    return 1 unless _dir_ready($ctx);
+    my $path = _file( $ctx, 'host', $host )          or return 1;
+    sysopen( my $fh, $path, O_RDWR | O_CREAT, 0660 ) or return 1;
+    flock $fh, LOCK_EX or return 1;
+    my $raw    = do { local $/; <$fh> };
+    my $rec    = eval { JSON::PP::decode_json( $raw // '' ) };
+    my $now    = time();
+    my @stamps = grep { /\A\d+\z/ && $now - $_ < 86400 && $_ <= $now + 60 }
+        @{ ref $rec eq 'HASH' && ref $rec->{sessions} eq 'ARRAY' ? $rec->{sessions} : [] };
+    return 0 if @stamps >= $HOST_PER_DAY;
+    return 0 if $HOST_MIN_INTERVAL > 0 && grep { $now - $_ < $HOST_MIN_INTERVAL } @stamps;
+    push @stamps, $now;
+    seek $fh, 0, 0;
+    truncate $fh, 0;
+    print {$fh} JSON::PP::encode_json( { sessions => \@stamps, host => $host } );
+    close $fh;
+    return 1;
+}
+
 # One mail host. { done => 1, result, reason } when it gave an answer about the
 # recipient, { done => 0, reason } when it could not be asked (so the next host is).
 sub _ask_host {
-    my ( $ctx, $host, $addr, $domain ) = @_;
-    my $ip = $host;
-    unless ( $host =~ /\A[0-9.]+\z/ || $host =~ /:/ ) {
-        $ip = undef;
-        my $why = 'temporary';
+    my ( $ctx, $host, $addr ) = @_;
+    my @addrs;
+    my $why = 'temporary';
+    if ( $host =~ /\A[0-9.]+\z/ || $host =~ /:/ ) { @addrs = ($host) }
+    else {
         for my $type (qw(A AAAA)) {
             my ( $p, $w ) = _query( $ctx, $host, $type );
-            if ( !$p ) { $why = $w; last }
-            my ($rr) = grep { $_->type eq $type } $p->answer;
-            if ($rr) { $ip = $rr->address; last }
+            if ( !$p ) { $why = $w; next }
+            push @addrs, map { $_->address } grep { $_->type eq $type } $p->answer;
         }
-        return { done => 0, reason => $why } unless defined $ip;
     }
+    return { done => 0, reason => $why } unless @addrs;
+
+    # THE GUARD, on the address about to be connected to and not on the name.
+    my ($ip) = $ALLOW_PRIVATE ? @addrs : grep { public_address($_) } @addrs;
+    return { done => 0, reason => 'private-address' } unless defined $ip;
+
+    return { done => 0, reason => 'rate-capped' } unless _host_take( $ctx, $host );
 
     my $left = _left($ctx);
     return { done => 0, reason => 'timeout' } if $left <= 0.05;
@@ -404,14 +499,15 @@ sub _ask_host {
     );
     return { done => 0, reason => ( _left($ctx) <= 0.05 ? 'timeout' : 'temporary' ) } unless $sock;
 
-    my $s   = { sock => $sock, buf => '', ctx => $ctx };
-    my $out = eval { _dialogue( $s, $addr, $domain ) };
+    my $s   = { sock => $sock, buf => '', ctx => $ctx, host => $host };
+    my $out = eval { _dialogue( $s, $addr ) };
     my $err = $@;
     # Close politely when there is time; never wait on it.
     if ( $s->{open} && !$err ) {
         eval { _say( $s, 'RSET' ); _hear( $s, 1 ); _say( $s, 'QUIT' ); _hear( $s, 1 ); };
     }
-    close $sock;
+    eval { $s->{sock}->close( SSL_no_shutdown => 1 ) } if $s->{tls};
+    close $s->{sock} unless $s->{tls};
     unless ($out) {
         my $reason = $err =~ /timed out/ ? 'timeout' : 'temporary';
         # Past the recipient's answer the host HAS answered: another is not asked.
@@ -421,49 +517,75 @@ sub _ask_host {
 }
 
 sub _dialogue {
-    my ( $s, $addr, $domain ) = @_;
+    my ( $s, $addr ) = @_;
     my $ctx = $s->{ctx};
 
     my ($code) = _hear($s);
     return { done => 0, reason => 'temporary' } unless defined $code && $code == 220;
     _say( $s, "EHLO $ctx->{helo}" );
-    ($code) = _hear($s);
+    ( $code, my $caps ) = _hear($s);
     return { done => 0, reason => 'temporary' } unless defined $code && $code == 250;
+
+    # Opportunistic TLS, as between MTAs: whenever it is offered, with no check of the
+    # certificate (a self-signed or mismatched one is the ordinary case), then EHLO again.
+    if ( $caps =~ /^250[- ]STARTTLS\b/mi && eval { require IO::Socket::SSL; 1 } ) {
+        _say( $s, 'STARTTLS' );
+        ($code) = _hear($s);
+        if ( defined $code && $code == 220 ) {
+            my $left = _left($ctx);
+            die "timed out\n" if $left <= 0.05;
+            my $ok = IO::Socket::SSL->start_SSL(
+                $s->{sock},
+                SSL_verify_mode => IO::Socket::SSL::SSL_VERIFY_NONE(),
+                SSL_hostname    => $s->{host},
+                Timeout         => ( $left < $STEP_TIMEOUT ? $left : $STEP_TIMEOUT ),
+            );
+            die "tls failed\n" unless $ok;
+            $s->{tls} = 1;
+            $s->{buf} = '';
+            $s->{sock}->blocking(0);
+            _say( $s, "EHLO $ctx->{helo}" );
+            ($code) = _hear($s);
+            return { done => 0, reason => 'temporary' } unless defined $code && $code == 250;
+        }
+    }
     $s->{open} = 1;
     _say( $s, 'MAIL FROM:<' . $ctx->{mail_from} . '>' );
     ($code) = _hear($s);
     return { done => 1, result => 'unverified', reason => 'temporary' } unless defined $code && $code == 250;
 
+# ONE recipient, and its answer is the answer: a 250 is accepted as verified (ruling 350).
     _say( $s, "RCPT TO:<$addr>" );
     ($code) = _hear($s);
     $s->{answered} = 1;
     return { done => 1, result => 'unverified', reason => 'temporary' } unless defined $code;
     return { done => 1, result => 'refused', reason => 'no-such-user' } if $code == 550 || $code == 551 || $code == 553;
-    return { done => 1, result => 'unverified', reason => 'temporary' } unless $code == 250;
-
-    # A server that says yes to anything has told us nothing about this address.
-    my $probe = 'lz' . join( '', map { sprintf '%02x', int rand 256 } 1 .. 8 ) . "\@$domain";
-    _say( $s, "RCPT TO:<$probe>" );
-    ($code) = _hear($s);
-    return { done => 1, result => 'unverified', reason => 'accepts-all' } if defined $code && $code == 250;
-    return { done => 1, result => 'ok', reason => '' };
+    return { done => 1, result => 'ok',         reason => '' } if $code == 250;
+    return { done => 1, result => 'unverified', reason => 'temporary' };
 }
 
 sub _say {
     my ( $s, $line ) = @_;
     my $data = "$line\r\n";
-    my $left = _left( $s->{ctx} );
-    die "timed out\n" if $left <= 0;
-    my $sel = IO::Select->new( $s->{sock} );
-    die "timed out\n" unless $sel->can_write( $left < $STEP_TIMEOUT ? $left : $STEP_TIMEOUT );
-    my $n = syswrite( $s->{sock}, $data );
-    die "write failed\n" unless defined $n && $n == length $data;
+    my $off  = 0;
+    while ( $off < length $data ) {
+        my $left = _left( $s->{ctx} );
+        die "timed out\n" if $left <= 0;
+        my $sel = IO::Select->new( $s->{sock} );
+        die "timed out\n" unless $sel->can_write( $left < $STEP_TIMEOUT ? $left : $STEP_TIMEOUT );
+        my $n = syswrite( $s->{sock}, $data, length($data) - $off, $off );
+        if ( !defined $n ) {
+            next if $!{EAGAIN} || $!{EWOULDBLOCK} || $!{EINTR};
+            die "write failed\n";
+        }
+        $off += $n;
+    }
     return;
 }
 
-# The reply code of one SMTP reply (a multi-line reply is read to its last line),
-# bounded by the step timeout and by what is left of the budget. $short asks for
-# at most a second, for the goodbye.
+# The reply of one SMTP exchange: ( code, all its lines ), a multi-line reply read to its
+# last line, bounded by the step timeout and by what is left of the budget. $short asks
+# for at most a second, for the goodbye.
 sub _hear {
     my ( $s, $short ) = @_;
     my $ctx  = $s->{ctx};
@@ -471,17 +593,26 @@ sub _hear {
     my $stop = Time::HiRes::time() + $step;
     $stop = $ctx->{deadline} if $ctx->{deadline} < $stop;
     my $sel = IO::Select->new( $s->{sock} );
+    my $all = '';
     while (1) {
         while ( $s->{buf} =~ s/\A([^\n]*)\n// ) {
             my $l = $1;
             $l =~ s/\r\z//;
-            return $1 + 0 if $l =~ /\A(\d{3})(?: |\z)/;
+            $all .= "$l\n";
+            return ( $1 + 0, $all ) if $l =~ /\A(\d{3})(?: |\z)/;
             # a continuation line (nnn-text) is read past
         }
         my $left = $stop - Time::HiRes::time();
         die "timed out\n" if $left <= 0;
-        die "timed out\n" unless $sel->can_read($left);
+        # Bytes TLS has already taken off the wire are not visible to select.
+        unless ( $s->{tls} && $s->{sock}->pending ) {
+            die "timed out\n" unless $sel->can_read($left);
+        }
         my $n = sysread( $s->{sock}, my $chunk, 4096 );
+        if ( !defined $n ) {
+            next if $!{EAGAIN} || $!{EWOULDBLOCK} || $!{EINTR};
+            die "closed\n";
+        }
         die "closed\n" unless $n;
         $s->{buf} .= $chunk;
         die "reply too long\n" if length $s->{buf} > 65536;

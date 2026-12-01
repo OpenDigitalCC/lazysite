@@ -1,5 +1,5 @@
 /* SM1535: THE FORM'S SCRIPT, driven under node with a stand-in document. Loaded by
- * t/unit/forms/155 with starter/assets/lazysite-chrome.js; prints one JSON object of
+ * t/unit/forms/158 with starter/assets/lazysite-chrome.js; prints one JSON object of
  * facts for the Perl test.
  *
  * One form is bound and submitted; its fetch is held until the case says the reply

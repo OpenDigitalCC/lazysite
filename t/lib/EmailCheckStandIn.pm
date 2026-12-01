@@ -20,6 +20,7 @@ use warnings;
 use IO::Socket::INET;
 use IO::Select;
 use POSIX ();
+use IO::Socket::SSL ();
 use Time::HiRes ();
 
 # start_dns( \%zone ) -> a guard with ->port, ->log (the file) and ->queries.
@@ -79,7 +80,7 @@ sub start_dns {
 # $conn->{local} is the loopback address the client reached, which is how a test
 # tells one MX host from another.
 sub start_smtp {
-    my ($rule) = @_;
+    my ( $rule, %o ) = @_;
     my $lsn = IO::Socket::INET->new( Listen => 5, LocalAddr => '0.0.0.0', LocalPort => 0, ReuseAddr => 1 )
         or die "stand-in SMTP: $!";
     my $port = $lsn->sockport;
@@ -103,12 +104,30 @@ sub start_smtp {
                 }
                 my $conn = $c{ fileno $fh };
                 my $got  = sysread( $fh, my $chunk, 4096 );
+                if ( !defined $got && ( $!{EAGAIN} || $!{EWOULDBLOCK} ) ) { next }
                 if ( !$got ) { $sel->remove($fh); delete $c{ fileno $fh }; close $fh; next }
                 $conn->{buf} .= $chunk;
+                # What TLS has already taken off the wire is not seen by select.
+                while ( $conn->{tls} && $fh->pending ) {
+                    my $more = sysread( $fh, my $c2, 4096 );
+                    last unless $more;
+                    $conn->{buf} .= $c2;
+                }
                 while ( $conn->{buf} =~ s/\A([^\n]*)\n// ) {
                     ( my $line = $1 ) =~ s/\r\z//;
                     my ( $verb, $arg ) = $line =~ /\A(\S+)\s*(.*)\z/ ? ( uc $1, $2 ) : ( '', '' );
                     _append( $log, "$conn->{local} $line\n" );
+                    if ( $verb eq 'STARTTLS' && $o{tls} && !$conn->{tls} ) {
+                        _send( $fh, '220 go ahead' );
+                        $fh->blocking(1);
+                        my $up = IO::Socket::SSL->start_SSL( $fh, SSL_server => 1, SSL_verify_mode => 0,
+                            SSL_cert_file => $o{tls}{cert}, SSL_key_file => $o{tls}{key}, Timeout => 5 );
+                        $fh->blocking(0) if $up;
+                        $conn->{tls} = 1 if $up;
+                        $conn->{buf} = '';
+                        _append( $log, "$conn->{local} TLS-" . ( $up ? 'STARTED' : 'FAILED' ) . "\n" );
+                        last;
+                    }
                     my $reply = $rule->( $verb, $arg, $conn );
                     next unless defined $reply;
                     my $close = $reply =~ s/\0close\z//;
@@ -124,7 +143,7 @@ sub start_smtp {
 }
 
 # The usual mail server: by the local part it is asked to deliver to.
-#   alice, bob      accepted
+#   alice, bob      accepted (250); starttls => 1 offers STARTTLS
 #   nobody          550 (551 gone, 553 elsewhere)
 #   greylist        450
 #   stallrcpt       says nothing to RCPT
@@ -133,7 +152,8 @@ sub default_rule {
     my (%o) = @_;
     return sub {
         my ( $verb, $arg, $conn ) = @_;
-        return "250-stand-in\r\n250 PIPELINING" if $verb eq 'EHLO';
+        return "250-stand-in\r\n" . ( $o{starttls} && !$conn->{tls} ? "250-STARTTLS\r\n" : '' ) . '250 PIPELINING'
+            if $verb eq 'EHLO';
         return '250 ok'                         if $verb eq 'MAIL' || $verb eq 'RSET';
         return "221 bye\0close"                 if $verb eq 'QUIT';
         return '354 no'                         if $verb eq 'DATA';
