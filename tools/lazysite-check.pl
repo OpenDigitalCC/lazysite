@@ -1553,6 +1553,7 @@ sub run_checks {
     report_old_address_template_calls();
     report_widened_rules();             # SM1313
     report_rules_without_an_owner();    # SM1401
+    report_email_check_port();          # SM1535
 
     # --- 8d. is any protected content ALSO sitting in the docroot? (SM286) ------
     report_stray_public();
@@ -2895,6 +2896,87 @@ sub report_widened_rules {
             last if ++$n >= 50;
         }
         last if $n >= 50;
+    }
+    return;
+}
+
+# SM1535 (ruling 342): CAN THIS SITE REACH A MAIL SERVER ON PORT 25?
+#
+# A form with `email_check: mailbox` asks the address's own mail server whether it
+# accepts the recipient, over SMTP on port 25. Many hosts block OUTBOUND port 25 (a
+# cloud provider's default), and then every such question times out and every
+# submission is accepted unverified (`_email_unverified`: timeout) - quietly, which is
+# why this says so. It is a WARN, never a FAIL: the site works, the check does less
+# than the form asked.
+#
+# The probe is one TCP connect, three seconds at most, to port 25 of the first mail
+# server of the site's own domain - a server the site's mail already reaches. A site
+# with no form set to `mailbox` makes no connection at all. LAZYSITE_CHECK_SMTP_TARGET
+# (host:port) replaces the lookup and the port so the tests use no real network, as
+# LAZYSITE_CHECK_SINK_READ does for the sinks.
+sub report_email_check_port {
+    my $forms = "$LZ/forms";
+    my @asking;
+    if ( opendir my $dh, $forms ) {
+        for my $f ( sort grep { /\A[A-Za-z0-9_-]+\.conf\z/ } readdir $dh ) {
+            next if $f =~ /\A(?:smtp|schedule|handlers)\.conf\z/;
+            open my $cf, '<:utf8', "$forms/$f" or next;
+            my $text = do { local $/; <$cf> };
+            close $cf;
+            push @asking, $f =~ s/\.conf\z//r if $text =~ /^\s*email_check\h*:\h*mailbox\h*$/mi;
+        }
+        closedir $dh;
+    }
+    return unless @asking;
+    my $names = join ', ', @asking;
+
+    my ( $host, $port ) = ( undef, 25 );
+    if ( length( $ENV{LAZYSITE_CHECK_SMTP_TARGET} // '' ) ) {
+        ( $host, $port ) = split /:/, $ENV{LAZYSITE_CHECK_SMTP_TARGET}, 2;
+        $port = 25 unless defined $port && $port =~ /\A\d+\z/;
+    }
+    else {
+        require Lazysite::Notify;
+        my $base = Lazysite::Notify::site_base($DOC);
+        my ($domain) = $base =~ m{\A\w+://(?:[^/@\s]*@)?([^/\s:]+)};
+        if ( !defined $domain ) {
+            report( 'INFO',
+                "email_check: mailbox ($names) is set, but the site's own domain is not known, so "
+                    . 'whether outbound port 25 is open was not tried',
+                'pin Site URL (site_url in lazysite.conf) to an address' );
+            return;
+        }
+        require Lazysite::EmailCheck;
+        my ( $mx, $why ) = Lazysite::EmailCheck::first_mx($domain);
+        if ( !defined $mx ) {
+            if ( ( $why // '' ) eq 'no-resolver' ) {
+                report( 'WARN',
+                    "email_check: mailbox ($names) needs Net::DNS, which is not installed, so every "
+                        . 'address on that form is accepted unverified (no-resolver)',
+                    'install libnet-dns-perl (apt install libnet-dns-perl)' );
+            }
+            else {
+                report( 'INFO',
+                    "email_check: mailbox ($names) is set; no mail server was found for $domain "
+                        . "($why), so whether outbound port 25 is open was not tried" );
+            }
+            return;
+        }
+        $host = $mx;
+    }
+
+    require IO::Socket::IP;
+    my $sock = IO::Socket::IP->new( PeerHost => $host, PeerPort => $port, Timeout => 3 );
+    if ($sock) {
+        close $sock;
+        report( 'OK', "email_check: outbound port $port is open (connected to $host)" );
+    }
+    else {
+        report( 'WARN',
+            "email_check: outbound port $port looks blocked - no connection to $host within 3 seconds, "
+                . "so the mailbox check will give unverified for: $names",
+            'ask the host to allow outbound port 25, or set email_check: domain on those forms (the '
+                . 'domain check needs DNS only)' );
     }
     return;
 }
