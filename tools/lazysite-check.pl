@@ -2940,7 +2940,7 @@ sub report_email_check_port {
         my $base = Lazysite::Notify::site_base($DOC);
         my ($domain) = $base =~ m{\A\w+://(?:[^/@\s]*@)?([^/\s:]+)};
         if ( !defined $domain ) {
-            report( 'INFO',
+            report( 'WARN',
                 "email_check: mailbox ($names) is set, but the site's own domain is not known, so "
                     . 'whether outbound port 25 is open was not tried',
                 'pin Site URL (site_url in lazysite.conf) to an address' );
@@ -2956,7 +2956,7 @@ sub report_email_check_port {
                     'install libnet-dns-perl (apt install libnet-dns-perl)' );
             }
             else {
-                report( 'INFO',
+                report( 'WARN',
                     "email_check: mailbox ($names) is set; no mail server was found for $domain "
                         . "($why), so whether outbound port 25 is open was not tried" );
             }
