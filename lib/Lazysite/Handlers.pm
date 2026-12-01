@@ -2059,6 +2059,8 @@ sub action_schedule_delete {
 #            account for the timer
 #   files    uploads, from a form only
 #   quarantined, spam_reason   SM216's flag, carried onto the stored copy
+#   email_unverified           SM1535: why a form's email-address check could not say
+#                              (timeout, temporary, ...), carried onto the stored copy
 #   handlers a list already read, so a form with three targets reads the file once
 #
 # Returns { ok, handler, type, why }. Every call is one audit line naming the
@@ -2209,6 +2211,10 @@ sub _to_file {
         $rec{_quarantined} = JSON::PP::true;
         $rec{_spam_reason} = $ctx->{spam_reason} // '';
     }
+    # SM1535: an address the form could not check, and why. Engine-owned: parse_post
+    # strips every underscore key a visitor sends, so only the check sets this.
+    $rec{_email_unverified} = $ctx->{email_unverified}
+        if defined $ctx->{email_unverified} && length $ctx->{email_unverified};
     $rec{_row_refused} = JSON::PP::true if $extra && $extra->{row_refused};
     # SM905 U4: a table handler pointing its row at the files has to save them
     # BEFORE the row is written, so it hands the result in rather than having

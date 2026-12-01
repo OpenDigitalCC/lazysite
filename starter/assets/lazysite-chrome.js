@@ -83,7 +83,12 @@
       var btn = form.querySelector('button[type=submit]');
       var status = form.querySelector('.form-status');
       if (btn) { btn.disabled = true; }
-      if (status) { status.textContent = 'Sending...'; }
+      /* SM1535: a form that checks its email addresses may take a few seconds to answer; say
+       * what it is doing, and the button stays disabled until the reply comes back. */
+      if (status) {
+        status.textContent = form.hasAttribute('data-email-check')
+          ? 'Checking your email address\u2026' : 'Sending...';
+      }
       /* SM415: declare JSON so the handler keeps answering this path JSON;
        * a browser's native post says text/html and gets the redirect-back
        * pattern instead. */

@@ -155,6 +155,7 @@ our %REFUSAL_SAID = (
     'field-min'        => 'The \'{field}\' field must be {n} or more.',
     'field-pattern'    => 'The \'{field}\' field is not in the expected format.',
     'field-option'     => 'The \'{field}\' field must be one of the choices offered.',
+    'email-undeliverable' => 'That email address cannot receive mail. Please check it.',
     'error'            => 'An error occurred - please try again.',
 );
 # What the redirect may carry besides the code, and the shape each must have; the
@@ -363,6 +364,30 @@ eval {
         $form{_spam_reason} = $spam_reason;
     }
 
+    # SM1535 (ruling 342): CAN THE ADDRESS BE DELIVERED TO? Only on a submission that is
+    # otherwise going to be accepted - after the honeypot, the time token and the rate
+    # limit (above, which refuse before anything here runs) and after the spam checks - so
+    # a form cannot be used to make this server look up or connect to anything. A
+    # quarantined submission is held for the owner and is not looked up either. Only a
+    # form that sets `email_check` asks, and the module that does it is not loaded for
+    # one that does not.
+    if ( !$quarantined && $conf->{email_check} ne 'off' ) {
+        my @addresses = _email_typed_values( $name, \%form );
+        if (@addresses) {
+            my $c = _check_email_addresses( $name, $conf, \@addresses );
+            if ( $c->{result} eq 'refused' ) {
+                log_event( 'INFO', $name, 'an email address was refused as undeliverable',
+                    why => $c->{reason}, ip => ( _request_ip() || 'unknown' ) );
+                reject_invalid( 'email_undeliverable', 'email-undeliverable' );
+            }
+            if ( $c->{result} eq 'unverified' ) {
+                $form{_email_unverified} = $c->{reason};
+                log_event( 'INFO', $name, 'an email address could not be verified; accepted',
+                    why => $c->{reason}, ip => ( _request_ip() || 'unknown' ) );
+            }
+        }
+    }
+
     # SM761: A CONFIRMED OPT-IN FORM DOES NOT DELIVER YET. The submission is held,
     # the address in verify_field is mailed a link, and the handlers run when the
     # link is followed (handle_verify) - so the confirm link is the only path to
@@ -465,6 +490,7 @@ sub _deliver_targets {
             files       => $form{_files},
             quarantined => $form{_quarantined},
             spam_reason => $form{_spam_reason},
+            email_unverified => $form{_email_unverified},    # SM1535
             ( defined $handlers ? ( handlers => $handlers ) : () ),
         );
         $delivered++             if $r->{ok};
@@ -751,6 +777,17 @@ sub load_form_conf {
     # already does without being asked.
     my ($od) = $text =~ /^\s*spam_own_domain\h*:\h*(\S+)/m;
 
+    # SM1535: `email_check: domain | mailbox | off`. A missing key is off, so a form that
+    # never asked is unchanged by an upgrade. A spelling this does not know is read as off
+    # and said in the log: the check is not made, and the owner should know that.
+    my ($ec) = $text =~ /^\s*email_check\h*:\h*(\S+)/m;
+    $ec = defined $ec ? lc $ec : 'off';
+    if ( $ec !~ /\A(?:domain|mailbox|off)\z/ ) {
+        log_event( 'WARN', $name, "email_check: '$ec' is not domain, mailbox or off - read as off, "
+                . 'so this form does not check its email addresses' );
+        $ec = 'off';
+    }
+
     return {
         targets            => \@targets,
         upload             => $upload,
@@ -761,6 +798,7 @@ sub load_form_conf {
         site_spam_keywords => Lazysite::Handlers::form_site_keywords_on($text) ? 'on' : 'off',
         spam_url_threshold => ( defined $ut ? $ut + 0 : 2 ),
         spam_own_domain    => ( defined $od ? $od     : 'off' ),    # SM930
+        email_check        => $ec,            # SM1535
         rate_limit         => $rate_limit,    # SM401; undef = default
         timestamp_window   => $ts_window,     # SM501; undef = default, 0 = off
         acknowledge        => Lazysite::Handlers::form_acknowledgement($text),    # SM1362
@@ -830,6 +868,63 @@ sub _site_spam_keywords {
             . 'fix or remove the file (the site keyword list is not applied)' )
         if length $problem;
     return @$words;
+}
+
+# SM1535: THE EMAIL ADDRESSES A FORM ASKED TO HAVE CHECKED - every field the form
+# declares as type `email` that holds a value, read from the same sidecar the field
+# rules are enforced from (see validate_fields). A field that is an address by its name
+# or by what it holds, and is not declared one, is not looked up: the declaration is
+# what the owner said, and validate_fields has already held these to the address shape.
+# The sidecar's declared fields (the file validate_fields enforces, read the same way:
+# as bytes, and no file or an unreadable one is no fields). Kept apart from
+# validate_fields, which the tests lift whole.
+sub _form_rules {
+    my ($form_name) = @_;
+    return [] unless defined $FORMS_DIR;
+    my $path = "$FORMS_DIR/$form_name.rules";
+    return [] unless -f $path;
+    open my $fh, '<:raw', $path or return [];
+    my $raw = do { local $/; <$fh> };
+    close $fh;
+    my $spec = eval { JSON::PP::decode_json($raw) };
+    return [] unless ref $spec eq 'HASH' && ref $spec->{fields} eq 'ARRAY';
+    return $spec->{fields};
+}
+
+sub _email_typed_values {
+    my ( $form_name, $form ) = @_;
+    my @out;
+    for my $f ( @{ _form_rules($form_name) } ) {
+        next unless ref $f eq 'HASH' && ( $f->{type} // '' ) eq 'email';
+        my $v = $form->{ $f->{name} // '' };
+        next if !defined $v || ref $v;
+        $v =~ s/\A\s+//;
+        $v =~ s/\s+\z//;
+        push @out, $v if length $v;
+    }
+    return @out;
+}
+
+# SM1535: the check itself, in Lazysite::EmailCheck, loaded only now that a check runs.
+# The site's own domain is EHLO's name, and the sender MAIL FROM gives is the one the
+# site's notify mail goes out as (Lazysite::Mail::site_sender, the mailer's own chain).
+sub _check_email_addresses {
+    my ( $form_name, $conf, $addresses ) = @_;
+    require Lazysite::EmailCheck;
+    require Lazysite::Mail;
+    require Lazysite::Util;
+    my $host = Lazysite::Util::request_host();
+    $host = '' unless defined $host;
+    $host =~ s/:\d+\z//;
+    unless ( length $host ) { ($host) = _site_own_domains() }
+    return Lazysite::EmailCheck::check(
+        addresses => $addresses,
+        level     => $conf->{email_check},
+        cache_dir => "$LAZYSITE_DIR/cache/email-check",
+        helo      => $host,
+        mail_from => Lazysite::Mail::site_sender($DOCROOT),
+        log       => sub { log_event( $_[0], $form_name, $_[1] ) },
+    );
 }
 
 # SM930, RULED 2026-10-01: A SENDER ON THE SITE'S OWN DOMAIN IS A FORGERY SIGNAL,

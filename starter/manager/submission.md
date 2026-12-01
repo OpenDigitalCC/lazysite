@@ -58,6 +58,8 @@ function render(d) {
   if (r._submitted) meta.push('Received ' + r._submitted);
   if (r._ip) meta.push('from ' + r._ip);
   if (r._quarantined) meta.push('held as suspect' + (r._spam_reason ? ' (' + r._spam_reason + ')' : ''));
+  /* SM1535: the form checks its email addresses and could not say whether this one is good. */
+  if (r._email_unverified) meta.push('email address not verified (' + r._email_unverified + ')');
   if (meta.length) body.appendChild(node('p', 'mg-muted', meta.join(' ')));
 
   var dir = d.file.replace(/\/[^\/]*$/, '');

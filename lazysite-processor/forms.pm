@@ -21,7 +21,7 @@ package main;
 # OWNS    the form's markup and the rules file derived from it; which class
 #         names a fenced div may carry.
 # CALLS   convert_md, _tt_inert, _esc_html, _lazysite_version, _draft_requested,
-#         log_event (the script and its parts); make_path, encode_json (imported by the
+#         log_event, _cannot_read (the script and its parts); make_path, encode_json (imported by the
 #         script's `use`, before its parts load).
 # READS   $LAZYSITE_DIR, %RENDER_QUERY, $FORM_TS_PLACEHOLDER,
 #         $FORM_TK_PLACEHOLDER (the script's, declared `our` there; the two
@@ -716,7 +716,8 @@ sub _form_outcome_banner {
             'field-min'        => 'The \'{field}\' field must be {n} or more.',
             'field-pattern'    => 'The \'{field}\' field is not in the expected format.',
             'field-option' => 'The \'{field}\' field must be one of the choices offered.',
-            'error'            => 'An error occurred - please try again.',
+            'email-undeliverable' => 'That email address cannot receive mail. Please check it.',
+            'error'               => 'An error occurred - please try again.',
         );
         my %SHAPE = (
             retry => qr/\A\d{1,6}\z/,
@@ -1010,12 +1011,13 @@ sub _render_form {
     $page = '' unless $page =~ m{\A/} && $page !~ m{\A//} && $page !~ /[\r\n<>"]/;
     my $page_esc = $page;
     $page_esc =~ s/&/&amp;/g;
+    my $email_check_attr = _form_email_check_attr($form_name);    # SM1535
     my $banner = _form_outcome_banner( $form_name, [ map { $_->{name} } grep { ref $_ eq 'HASH' && defined $_->{name} } @server_rules ] ); # SM1012 S6
     return <<"END_FORM";
 $banner<form method="POST"
       action="/cgi-bin/form-handler.pl"$enctype
       class="lazysite-form"
-      data-form="$form_name"$multistep_attr>
+      data-form="$form_name"$multistep_attr$email_check_attr>
 $step_css  <input type="hidden" name="_form" value="$form_name">
   <input type="hidden" name="_page" value="$page_esc">
   <input type="hidden" name="_ts" value="$ts">
@@ -1030,6 +1032,23 @@ $fields_html  <div class="form-status" aria-live="polite"></div>
 </form>
 $extra_script
 END_FORM
+}
+
+# SM1535: A FORM THAT CHECKS ITS EMAIL ADDRESSES SAYS SO TO ITS PAGE. The check takes up to
+# six seconds, so the page's script (lazysite-chrome.js) shows "Checking your email
+# address..." and holds the button while the reply comes. It can know only from the markup,
+# and the markup is drawn here, without the engine's modules (ADR 0001), so the one conf key
+# is read with a pattern, as the sidecar of field rules is written beside it. Not a security
+# control: the check itself is the handler's and runs whatever the page says. A key changed
+# after the page was cached shows on the page's next render.
+sub _form_email_check_attr {
+    my ($form_name) = @_;
+    return '' unless defined $LAZYSITE_DIR && $form_name =~ /\A[A-Za-z0-9_-]+\z/;
+    my $conf = "$LAZYSITE_DIR/forms/$form_name.conf";
+    open my $fh, '<:utf8', $conf or do { _cannot_read( 'the form config', $conf ); return '' };
+    my $text = do { local $/; <$fh> };
+    close $fh;
+    return $text =~ /^\s*email_check\h*:\h*(?:domain|mailbox)\h*$/mi ? ' data-email-check="1"' : '';
 }
 
 # SM098: inline CSS for a multi-step form. Without the JS-added `lsf-js` class,
