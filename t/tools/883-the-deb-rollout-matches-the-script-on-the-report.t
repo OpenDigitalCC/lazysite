@@ -57,4 +57,13 @@ subtest 'table_head: the header of the candidates table' => sub {
     my $r = $fx->parity( 'table_head', fn => 'table_head' );
     is( $r->{perl}{out}, sprintf( "  %-42s %-12s %-9s %-9s %-8s %-8s %s\n", qw(DOMAIN USER VERSION CHANNEL ENGINE VHOST SCOPE) ), 'the header' );
 };
+
+subtest 'table_row: a candidate\'s row' => sub {
+    my $r = $fx->parity( 'table_row', fn => 'table_row', args => [ 'example.test', 'siteuser', '0.17.11', 'edge', 'inside', 'current', 'in scope' ] );
+    is( $r->{perl}{out}, sprintf( "  %-42s %-12s %-9s %-9s %-8s %-8s %s\n", 'example.test', 'siteuser', '0.17.11', 'edge', 'inside', 'current', 'in scope' ), 'a row' );
+    $r = $fx->parity( 'table_row: a long domain is not cut', fn => 'table_row', args => [ 'a-very-long-domain-name-that-is-longer-than-the-column.example.test', 'u', '1', 'c', 'e', 'v', 's' ] );
+    like( $r->{perl}{out}, qr/^  a-very-long-domain-name-that-is-longer-than-the-column\.example\.test u /, 'the column stretches' );
+    $r = $fx->parity( 'table_row: a percent sign in a field is text', fn => 'table_row', args => [ '100%', '%s', '-', '-', '-', '-', '%d done' ] );
+    like( $r->{perl}{out}, qr/100%.*%s.*%d done\n\z/, 'it is printed, not read as a format' );
+};
 done_testing();

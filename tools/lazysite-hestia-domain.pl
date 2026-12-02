@@ -2597,6 +2597,16 @@ use constant TBL_FMT => "  %-42s %-12s %-9s %-9s %-8s %-8s %s\n";
 # port of lazysite-hestia-update-all.sh table_head (line 497)
 sub table_head { printf( TBL_FMT(), qw(DOMAIN USER VERSION CHANNEL ENGINE VHOST SCOPE) ); return 1 }
 
+# port of lazysite-hestia-update-all.sh table_row (line 498)
+# table_row DOMAIN USER VERSION CHANNEL ENGINE VHOST SCOPE. The script stops on a call with fewer
+# than seven fields (its `set -u` meets the unbound argument) and no caller makes one; this pads a
+# short call with empty fields, which the parity test leaves alone.
+sub table_row {
+    my @f = ( @_, ('') x 7 );
+    printf( TBL_FMT(), @f[ 0 .. 6 ] );
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
