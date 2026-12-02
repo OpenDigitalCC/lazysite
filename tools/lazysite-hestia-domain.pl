@@ -3098,6 +3098,36 @@ sub record_xff_exposure {
     return 1;
 }
 
+# The sites `--rebuild-exposed` rebuilt (the script's AUTO_REBUILT).
+our @AUTO_REBUILT;
+
+# port of lazysite-hestia-update-all.sh rebuild_exposed (line 1026)
+# SM1265: for --rebuild-exposed: v-rebuild-web-domain each in-scope site whose vhost passes
+# X-Forwarded-For through to a site that trusts forwarded addresses (xff_exposure), and no other.
+# Called before the deploy, so the deploy's permission pass and the health phase's repair follow,
+# as they do for --rebuild (SM270). Each is logged as auto-rebuilt, on the transcript and among the
+# findings. @AUTO_REBUILT lists them.
+sub rebuild_exposed {
+    @AUTO_REBUILT = ();
+    for my $i ( 0 .. $#DOMAINS ) {
+        my ( $d, $u ) = ( $DOMAINS[$i], $USERS[$i] );
+        my $exposed = xff_exposure( $u, $d, $DOCS[$i] // '' );
+        next unless defined $exposed && length $exposed;
+        if ( sh_status_quiet( "$HESTIA/bin/v-rebuild-web-domain", $u, $d ) == 0 ) {
+            print "    auto-rebuilt: $d (its front end passed the client's X-Forwarded-For through; the deploy and the repair follow)\n";
+            push @AUTO_REBUILT, $d;
+            if ( length( $FINDINGS_FILE // '' ) && open my $fh, '>>', $FINDINGS_FILE ) {
+                print {$fh} "$d\tNOTE: auto-rebuilt by --rebuild-exposed: its front end passed the client's X-Forwarded-For through to a site that trusts forwarded addresses\n";
+                close $fh;
+            }
+        }
+        else {
+            print {*STDERR} "    REBUILD FAILED: $d (user $u) - still exposed; the deploy will still run\n";
+        }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__

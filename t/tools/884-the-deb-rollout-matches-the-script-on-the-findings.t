@@ -239,4 +239,42 @@ subtest 'record_xff_exposure: an exposure is a finding, and says it was one' => 
     ok( !exists $r->{perl}{files}{'findings.tsv'} || $r->{perl}{files}{'findings.tsv'} =~ /\Afile 06\d\d\n\z/, 'no finding' );
     is( $r->{perl}{out}, '', 'nothing printed' );
 };
+
+# rebuild_exposed: v-rebuild-web-domain for the in-scope sites that are exposed, and no other.
+subtest 'rebuild_exposed: only the exposed vhosts are rebuilt' => sub {
+    my $mark = "# lazysite-template-rev: PROXY\n";
+    my $pass = $mark . "    proxy_set_header X-Forwarded-For \$http_x_forwarded_for;\n";
+    my $good = $mark . "    proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\n";
+    my @sites = ( [ 'bad.test', $pass, "update_channel: edge\n" ], [ 'trusting-none.test', $pass, "trusted_proxies: none\n" ], [ 'good.test', $good, "update_channel: edge\n" ], [ 'worse.test', $pass, "trusted_proxies: 10.0.0.0/8\n" ] );
+    my $run = sub {
+        my (%o) = @_;
+        my @docs = map { $fx->path("home/siteuser/web/$_->[0]/public_html") } @sites;
+        my @names = map { $_->[0] } @sites;
+        return (
+            shell     => 'DOMAINS=( ' . join( ' ', @names ) . ' ); USERS=( ' . join( ' ', ('siteuser') x @names ) . ' ); DOCS=( ' . join( ' ', @docs ) . " ); rebuild_exposed; _rc=\$?; AUTO=\"\${AUTO_REBUILT[*]:-}\"; (exit \$_rc)",
+            perl      => '@main::DOMAINS = qw(' . join( ' ', @names ) . '); @main::USERS = (' . join( ', ', ("'siteuser'") x @names ) . '); @main::DOCS = qw(' . join( ' ', @docs ) . '); my $ok = main::rebuild_exposed(); $main::AUTO = join(" ", @main::AUTO_REBUILT); $ok',
+            vars      => { FINDINGS_FILE => ff(), DO_REBUILD_EXPOSED => 1, LZS => '/rel/tools/lazysite-cli.pl', AUTO => '' },
+            outvars   => ['AUTO'],
+            setup     => sub {
+                my $x = shift;
+                for my $s (@sites) {
+                    my ( $d, $nginx, $conf ) = @$s;
+                    my $v = $x->path("home/siteuser/conf/web/$d");
+                    File::Path::make_path( $v, $x->path("home/siteuser/web/$d/public_html/lazysite") );
+                    spit( "$v/nginx.conf", $nginx );
+                    spit( $x->path("home/siteuser/web/$d/public_html/lazysite/lazysite.conf"), $conf );
+                }
+                $x->flag('refuse-rebuild') if $o{refuse};
+            },
+        );
+    };
+    my $r = $fx->parity( 'the exposed sites are rebuilt, one each', $run->() );
+    is( $r->{perl}{vars}{AUTO}, 'bad.test worse.test', 'the two that trust forwarded addresses behind a passing front end' );
+    like( $r->{perl}{out}, qr/\A    auto-rebuilt: bad\.test \(its front end passed the client's X-Forwarded-For through; the deploy and the repair follow\)\n    auto-rebuilt: worse\.test /, 'each is logged' );
+    is( join( "\n", grep {/^v-rebuild/} split /\n/, $r->{perl}{calls} ), "v-rebuild-web-domain siteuser bad.test\nv-rebuild-web-domain siteuser worse.test", 'and Hestia was asked for those two' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/^bad\.test\tNOTE: auto-rebuilt by --rebuild-exposed: /m, 'a note among the findings' );
+    $r = $fx->parity( 'Hestia refuses the rebuild: said, and not counted', $run->( refuse => 1 ) );
+    is( $r->{perl}{vars}{AUTO}, '', 'none rebuilt' );
+    like( $r->{perl}{err}, qr/^    REBUILD FAILED: bad\.test \(user siteuser\) - still exposed; the deploy will still run$/m, 'named on stderr' );
+};
 done_testing();
