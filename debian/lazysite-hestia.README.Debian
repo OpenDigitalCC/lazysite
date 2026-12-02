@@ -37,6 +37,34 @@ a FAIL line that names the cause (a missing perl module with its package, or
 the unit's last journal lines). `man lazysite-hestia-domain` has the rest. The
 steps below are the manual flow that `add` leaves to you.
 
+Installing over a host the tarball flow installed (SM1540)
+-----------------------------------------------------------
+
+Installing this package on a host with the tarball Hestia flow takes the host over
+without interrupting it. The postinst finds the tarball install (its pool launcher
+in /usr/local/lib/lazysite/tools, its lazysite@ and lazysited@ units in
+/etc/systemd/system), records it in /var/lib/lazysite/install-origin
+(origin=deb, adopted-from=tarball, and what it found), and for each of those files
+that is an unedited copy of one a release shipped: keeps it under
+/var/lib/lazysite/adopted, removes the unit or replaces the launcher by a link to
+this package's, and runs one systemctl daemon-reload. A file that was edited stays
+where it is and is named. No pool or runtime is stopped, started or restarted.
+
+The one step left is the next
+
+    lazysite-hestia-domain rollout
+
+which restarts each pool and proves it through Apache, now on this package's launcher
+and units. Installing the package again (an upgrade) changes nothing.
+
+Rollback: `apt remove lazysite-hestia` puts the kept units and the launcher back at
+the paths they came from, byte for byte, and the marker back to what it was. A file
+somebody put at one of those paths since is never overwritten: it is named, left, and
+its kept copy stays in /var/lib/lazysite/adopted, which `apt purge` removes only once
+everything in it is restored. Then run the tarball deploy again if the host is to
+stay on the tarball flow. The tarball's own updater, run on a host this package has
+taken over, puts its units and launcher back and so undoes the takeover.
+
 One-off host setup
 ------------------
 

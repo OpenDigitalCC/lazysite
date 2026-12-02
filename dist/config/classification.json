@@ -329,6 +329,7 @@
     "^tools/bench-surfaces\\.(?:pl|sh)$",
     "^tools/coverage\\.sh$",
     "^tools/gen-host-deps\\.pl$",
+    "^tools/gen-tarball-shipped\\.pl$",
     "^tools/gen-capability-docs\\.pl$",
     "^tools/import-field-practice\\.pl$",
     "^tools/gen-manpages\\.pl$",

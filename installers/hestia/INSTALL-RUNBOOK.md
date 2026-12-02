@@ -55,6 +55,26 @@ them. A pool that does not start (a perl module the site's processor lacks is na
 with its Debian package, or the unit's last journal lines are quoted) leaves the site
 on `lazysite-app`, serving, and ends the deploy with a `FAIL: pool:` line and exit 6.
 
+### A host the tarball flow installed (SM1540)
+
+Installing `lazysite-common` and `lazysite-hestia` over a tarball host takes it over
+without interrupting it. The postinst (`lazysite-hestia-domain takeover`) records the
+host in `/var/lib/lazysite/install-origin` (`origin=deb`, `adopted-from=tarball`, what it
+found), keeps each unit in `/etc/systemd/system` and the launcher in
+`/usr/local/lib/lazysite/tools` that is an unedited copy of one a release shipped under
+`/var/lib/lazysite/adopted`, removes the unit or links the launcher to the package's, and
+runs one `daemon-reload`. An edited file stays and is named. Nothing is stopped or
+restarted: the one step left is `lazysite-hestia-domain rollout`, which moves each pool
+to the package's launcher and units and proves it. An upgrade of the package changes
+nothing.
+
+Rollback: `apt remove lazysite-hestia` puts the kept files back, byte for byte, and
+the marker as it was; a file put at one of those paths since is left and named, and
+`apt purge` keeps `/var/lib/lazysite/adopted` until everything in it is restored. Then
+run the tarball deploy if the host is to stay on the tarball flow. (The tarball's own
+updater, run on a taken-over host, reinstalls its units and launcher and so undoes the
+takeover.)
+
 The rest of this runbook is the **packaged** flow. lazysite on Hestia can also be
 installed from the **debs** — `lazysite-common` (engine payload + `lazysite` CLI)
 and `lazysite-hestia` (web templates + `lazysite-hestia-domain`). The
