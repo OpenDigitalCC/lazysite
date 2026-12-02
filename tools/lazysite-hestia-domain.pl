@@ -3610,6 +3610,33 @@ sub rollout_host {
     return 1;
 }
 
+# The process that owns the findings file (the children the deploy runs in must not remove it).
+our $ROLLOUT_PID;
+
+# port of lazysite-hestia-update-all.sh (lines 558-569)
+# Findings are collected and reported TOGETHER at the end, grouped by what they say, rather than
+# printed as they occur: the 0.14.2 run printed the same ~45-word probe warning 21 times and the same
+# ~90-word ACL paragraph 8 times. Those are not 29 findings; they are two conditions with a set of
+# sites each. The collection is a temporary file; it is removed when the run ends (the script's EXIT
+# trap), and an empty name (no temporary file could be made) turns the collecting off.
+sub rollout_findings_file {
+    require File::Temp;
+    my ( $fh, $path ) = eval { File::Temp::tempfile( 'lzs-findings.XXXXXX', TMPDIR => 1 ) };
+    if ( defined $fh ) {
+        close $fh;
+        $FINDINGS_FILE = $path;
+        $ROLLOUT_PID   = $$;
+    }
+    else {
+        $FINDINGS_FILE = '';
+    }
+    return 1;
+}
+
+END {
+    unlink $FINDINGS_FILE if defined $ROLLOUT_PID && $$ == $ROLLOUT_PID && length( $FINDINGS_FILE // '' );
+}
+
 # (the rollout ports end here)
 
 __END__
