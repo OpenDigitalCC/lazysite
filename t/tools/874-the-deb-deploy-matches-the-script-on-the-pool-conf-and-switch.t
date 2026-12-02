@@ -355,4 +355,67 @@ subtest 'pool_off: the opt-out is recorded, lazysite-app restored, the pool stop
     like( $r->{perl}{files}{$reg}, qr/\npool=off\n\z/, 'one is made to hold the opt-out' );
 };
 
+subtest 'pool_sync: what a deploy does about the pool, by the template, the registry and --pool' => sub {
+    my $reg   = 'etc/lazysite/sites.d/example.test';
+    my $web   = 'hestia/data/users/siteuser/web.conf';
+    my $unit  = 'lazysite@example.test.service';
+    my $base  = "docroot=/d\ncgibin=/c\nowner=siteuser\nchannel=edge\npolicy=manual\n";
+    my %o     = ( fn => 'pool_sync', outvars => [qw(POOL_HANDLED POOL_WHY)], standin => 'ok', file_diffs => $HDR );
+    my $tpl   = sub { $_[0]{perl}{files}{$web} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' };
+    my %host  = ( hestia_tpl => 'all' );
+
+    my $r = $fx->parity( 'a lazysite-app site is put on the pool by default', %o, fixture => { %host, registry => $base } );
+    is( $r->{perl}{rc}, 0, 'on' );
+    is( $tpl->($r), 'lazysite-fcgi', 'the site is on lazysite-fcgi' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\n    pool: switched on: lazysite-fcgi, socket /, 'the announcement, then the switch' );
+    is( $r->{perl}{vars}{POOL_HANDLED}, '1', 'handled' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'and recorded' );
+
+    $r = $fx->parity( 'registry pool=off: the opt-out holds on every upgrade', %o, fixture => { %host, registry => $base . "pool=off\n", pool_conf => "x=1\n" } );
+    is( $tpl->($r), 'lazysite-app', 'the site stays on lazysite-app' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(off\)\n/, 'the announcement says off' );
+    unlike( $r->{perl}{calls}, qr/systemctl (?:enable|restart|disable)|v-change-web-domain-tpl/, 'and nothing on the host changes' );
+
+    $r = $fx->parity( '--pool on clears the opt-out', %o, fixture => { %host, registry => $base . "pool=off\n" }, vars => { POOL_REQ => 'on' } );
+    is( $tpl->($r), 'lazysite-fcgi', 'the site is on the pool' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'pool=on replaces pool=off' );
+    unlike( $r->{perl}{files}{$reg}, qr/pool=off/, 'once' );
+
+    $r = $fx->parity( '--pool off on a pooled site', %o, fixture => { %host, tpl => 'lazysite-fcgi', registry => $base . "pool=on\n", pool_conf => "x=1\n" },
+        vars => { POOL_REQ => 'off' }, setup => sub { $_[0]->set_active($unit) } );
+    is( $tpl->($r), 'lazysite-app', 'lazysite-app is back' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=off\n\z/, 'the opt-out is recorded' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(off\)\n    pool: switched off/, 'announced' );
+
+    $r = $fx->parity( 'a pooled site (lazysite-fcgi with pool= in the registry) is kept on and restarted', %o,
+        fixture => { %host, tpl => 'lazysite-fcgi', registry => $base . "pool=on\n" }, setup => sub { $_[0]->set_active($unit) } );
+    is( $r->{perl}{vars}{POOL_HANDLED}, '1', 'handled' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\n    FastCGI pool restarted on the new release\n\z/, 'restarted' );
+
+    $r = $fx->parity( 'a pool that cannot be prepared is the pool_on failure, returned', %o, fixture => { %host, registry => $base }, setup => sub { $_[0]->flag('no-fcgi') } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{POOL_HANDLED}, '1', 'though handled' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\nWARN: pool: example\.test: the perl FCGI module is not installed/, 'with the WARN' );
+
+    for my $other (qw(lazysite-cgi default lazysite)) {
+        $r = $fx->parity( "a site on $other is left alone", %o, fixture => { %host, tpl => $other, registry => $base } );
+        is( $r->{perl}{rc}, 0, "$other: success" );
+        is( $tpl->($r), $other, "$other: the template is not changed" );
+        is( $r->{perl}{calls}, '', "$other: no host command runs" );
+        is( $r->{perl}{out}, '', "$other: and nothing is said" );
+        is( $r->{perl}{vars}{POOL_HANDLED}, '0', "$other: not handled" );
+    }
+
+    $r = $fx->parity( 'lazysite-fcgi with no pool= is the deb flow\'s hand-built pool: not this deploy\'s', %o, fixture => { %host, tpl => 'lazysite-fcgi', registry => $base } );
+    is( $tpl->($r), 'lazysite-fcgi', 'left as it is' );
+    is( $r->{perl}{calls}, '', 'nothing runs' );
+
+    $r = $fx->parity( '--pool on on another template says it is ignored', %o, fixture => { %host, tpl => 'lazysite-cgi', registry => $base }, vars => { POOL_REQ => 'on' } );
+    is( $r->{perl}{out}, "==> --pool on ignored: example.test is not on the lazysite-app template, and the pool is only managed there\n", 'the one line' );
+    is( $tpl->($r), 'lazysite-cgi', 'and changes nothing' );
+
+    $r = $fx->parity( 'a site with no web.conf line is not on any template', %o, fixture => { %host, registry => $base }, vars => { POOL_REQ => 'off' }, setup => sub { unlink $_[0]->path($web) } );
+    like( $r->{perl}{out}, qr/--pool off ignored/, 'ignored' );
+};
+
 done_testing();

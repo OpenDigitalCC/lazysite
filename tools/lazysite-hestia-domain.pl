@@ -1651,6 +1651,30 @@ sub pool_off {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_sync (line 682)
+# What a deploy does about the pool. In scope: a site on lazysite-app, or on lazysite-fcgi with
+# pool= in its registry entry (the deploy put it there). Any other template is not this deploy's
+# to change. The pool is on unless the registry says off; --pool (POOL_REQ) overrides either.
+sub pool_sync {
+    $POOL_HANDLED = 0;
+    my $tpl = domain_web_tpl() // '';
+    my $reg = registry_pool_get() // '';
+    if ( $tpl eq 'lazysite-app' ) { }
+    elsif ( $tpl eq 'lazysite-fcgi' ) { $tpl = 'other' unless length $reg }
+    else                              { $tpl = 'other' }
+    if ( $tpl eq 'other' ) {
+        print "==> --pool $POOL_REQ ignored: $DOMAIN is not on the lazysite-app template, and the pool is only managed there\n"
+            if length( $POOL_REQ // '' );
+        return 1;
+    }
+    my $want = 'on';
+    $want = 'off' if $reg eq 'off';
+    $want = $POOL_REQ if length( $POOL_REQ // '' );
+    $POOL_HANDLED = 1;
+    print "==> FastCGI pool ($want)\n";
+    return $want eq 'on' ? pool_on() : pool_off();
+}
+
 # (the deploy ports end here)
 
 __END__
