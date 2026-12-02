@@ -169,8 +169,12 @@ keeps max-age 0 with its ETag, and so does a static whose `?v=` is not its hash 
 one included). One helper decides the hash rule (`Lazysite::StaticVersion::hash_matches`)
 and the processor, the pool, the CGI and auth wrapper (which run the processor) and the dev
 server's own static path all ask it. The hash is of the content, never the time stamp, and
-is kept by the file's size, mtime and inode, in the process and in
-`lazysite/cache/static-hash.json`, so it is not computed per request. A path the access
+is kept by the file's identity (device, inode, size, mtime and ctime at the clock's own
+resolution, as the pooled worker keeps its parsed conf; a file stamped in the last quarter
+second is not kept), in the process and in `lazysite/cache/static-hash.json`, so it is not
+computed per request. SM1541 traced it on every shipped vhost: an installed site has an ACL
+store, every vhost sends its statics to the engine, and the rule holds on all of them; a site
+with no store is answered by the web server, whose own caching applies. A path the access
 rules protect, or an address limit governs, is `no-store` before the token is looked at and
 never `public`. A site with no `.install-state.json` (the dev server) links the engine's
 assets with `?v=dev-<12 hex>`, a hash over the five core assets' own bytes, so the engine's

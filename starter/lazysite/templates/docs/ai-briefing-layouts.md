@@ -660,6 +660,15 @@ this way, whatever the link says. The engine's own scripts and style sheets carr
 `?v=[% lazysite_version %]`; on a site with no installed version that is `dev-` and 12 hex
 of their own bytes, never empty.
 
+**Where the year applies (SM1541).** An installed site has an access-rule store
+(`lazysite/auth/acls.json`, laid by the installer), and every shipped front end then hands
+each existing static file to the engine, so the hash rule above holds on every one of them:
+the pool, the CGI, the auth wrapper and the dev server. Copying files under
+`/lazysite-assets/` is not needed to get a long cache. The engine on the site must be 0.17.10
+or later. A site with no store at all is answered by the web server itself, which cannot
+compare a hash: its own caching applies, and an operator who wants a year there sets it in
+the web server for that location (`expires 1y;` in nginx, `mod_expires` in Apache).
+
 ## Opening hours and structured data (SM1356, SM1357)
 
 **Opening hours are a schedule table, and a layout renders its blocks.** A page
