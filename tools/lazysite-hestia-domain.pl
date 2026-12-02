@@ -1546,6 +1546,22 @@ sub pool_prepare {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_fail (line 604)
+# A pool that cannot serve: the site is put (back) on lazysite-app, the pool stopped so it does
+# not restart-loop, and ONE line says why. Never a switch to a pool that is not serving.
+sub pool_fail {
+    my $tpl = domain_web_tpl() // '';
+    if ( $tpl eq 'lazysite-fcgi' ) {
+        sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-app', 'yes' ) == 0
+            or print "  (could not put lazysite-app back - run: $HESTIA/bin/v-change-web-domain-tpl $U $DOMAIN lazysite-app yes)\n";
+    }
+    registry_pool_set('');
+    sh_status_quiet( 'systemctl', 'disable', '--now', "lazysite\@$DOMAIN.service" );
+    print "WARN: pool: $DOMAIN: " . ( length( $POOL_WHY // '' ) ? $POOL_WHY : 'the pool could not be started' )
+        . "; the site stays on lazysite-app (plain CGI). Fix that and run this deploy again.\n";
+    return 0;
+}
+
 # (the deploy ports end here)
 
 __END__

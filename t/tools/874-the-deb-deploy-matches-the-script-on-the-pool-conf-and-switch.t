@@ -181,4 +181,40 @@ subtest 'pool_prepare: what the pool needs on the host - its conf and the Hestia
     ok( !exists $p->{files}{$launcher} && !exists $p->{files}{$unit}, 'and installs neither' );
 };
 
+subtest 'pool_fail: the site goes back on lazysite-app, the pool is stopped, and one line says why' => sub {
+    my $reg  = 'etc/lazysite/sites.d/example.test';
+    my $web  = 'hestia/data/users/siteuser/web.conf';
+    my $base = "docroot=/d\ncgibin=/c\nowner=siteuser\nchannel=edge\npolicy=manual\n";
+    my %o    = ( fn => 'pool_fail' );
+    my $unit = 'lazysite@example.test.service';
+
+    my $r = $fx->parity( 'a site on the pool', %o, fixture => { tpl => 'lazysite-fcgi', registry => $base . "pool=on\n" }, vars => { POOL_WHY => 'the pool did not answer on /run/x.sock' },
+        setup => sub { $_[0]->set_active($unit) } );
+    is( $r->{perl}{rc}, 1, 'fails, always' );
+    is( $r->{perl}{calls}, "v-change-web-domain-tpl siteuser example.test lazysite-app yes\nsystemctl disable --now $unit\n", 'lazysite-app is put back, then the pool is stopped' );
+    like( $r->{perl}{files}{$web}, qr/DOMAIN='example\.test' .* TPL='lazysite-app'/, 'Hestia records lazysite-app' );
+    is( $r->{perl}{files}{$reg}, "file 0644\n$base", 'the pool= key is cleared, so the next run tries again' );
+    ok( !exists $r->{perl}{files}{"state/active/$unit"}, 'the unit is not running' );
+    is( $r->{perl}{out}, "WARN: pool: example.test: the pool did not answer on /run/x.sock; the site stays on lazysite-app (plain CGI). Fix that and run this deploy again.\n", 'one WARN line, with the reason' );
+
+    $r = $fx->parity( 'a site on lazysite-app', %o, vars => { POOL_WHY => 'x' }, fixture => { registry => $base . "pool=off\n" } );
+    is( $r->{perl}{calls}, "systemctl disable --now $unit\n", 'the template is not asked for again' );
+    is( $r->{perl}{files}{$reg}, "file 0644\n$base", 'the key is cleared (an opt-out too: the script does)' );
+
+    $r = $fx->parity( 'no reason given', %o, fixture => { tpl => 'lazysite-cgi' } );
+    like( $r->{perl}{out}, qr/\AWARN: pool: example\.test: the pool could not be started; the site stays on lazysite-app/, 'a default reason' );
+    unlike( $r->{perl}{calls}, qr/v-change-web-domain-tpl/, 'a site on another template is not changed' );
+
+    $r = $fx->parity( 'Hestia refuses to put lazysite-app back', %o, fixture => { tpl => 'lazysite-fcgi' }, vars => { POOL_WHY => 'x' }, setup => sub { $_[0]->flag('refuse-tpl') } );
+    like( $r->{perl}{out}, qr{\A  \(could not put lazysite-app back - run: \S+/v-change-web-domain-tpl siteuser example\.test lazysite-app yes\)\nWARN: pool: }, 'the command is named, and the WARN follows' );
+    like( $r->{perl}{files}{$web}, qr/DOMAIN='example\.test' .* TPL='lazysite-fcgi'/, 'the template is as it was' );
+
+    $r = $fx->parity( 'no entry in the registry and no web.conf line', %o, fixture => { registry => '' }, vars => { POOL_WHY => 'x' }, setup => sub { unlink $_[0]->path($web) } );
+    ok( !exists $r->{perl}{files}{$reg}, 'no entry is made for the key it clears' );
+    is( $r->{perl}{calls}, "systemctl disable --now $unit\n", 'only the stop' );
+
+    $r = $fx->parity( 'systemctl failing to disable is no matter', %o, vars => { POOL_WHY => 'x' }, setup => sub { $_[0]->flag('systemctl-fail-disable') } );
+    is( $r->{perl}{rc}, 1, 'still the one line and the failure' );
+};
+
 done_testing();
