@@ -1460,6 +1460,42 @@ sub _rewrite_conf {
     return;
 }
 
+# port of lazysite-hestia-deploy.sh pool_conf_front_door (line 541)
+# SM1534 (ruling 341): THE POOL ROUTES EVERY REQUEST. The lazysite-fcgi template sends the pool
+# every dynamic request, the form handler, the manager API, MCP and DAV among them, and it is the
+# pool's front door (FRONT_DOOR=1) that tells them apart. A conf written by an older deploy has no
+# FRONT_DOOR= line (the pool then renders pages and nothing else), so it gets one; a line that
+# says no is changed too, since the template cannot work with it and the site would answer every
+# form post with a page-not-found. Done before the pool is restarted, and so before the vhost is
+# rebuilt: a front door answers pages exactly as the old pool did, so a vhost still on the old
+# template is served meanwhile. A second run finds FRONT_DOOR=1 there and changes nothing. A
+# line is added to the end of the file as the script adds it, with no check that the last line
+# ends in a newline.
+sub pool_conf_front_door {
+    my ($conf) = @_;
+    my ( $cur, $has ) = ( '', 0 );
+    if ( open my $fh, '<', $conf ) {
+        while ( my $line = <$fh> ) {
+            chomp $line;
+            next unless $line =~ /^FRONT_DOOR=(.*)\z/s;
+            $has = 1;
+            $cur = lc $1;
+        }
+        close $fh;
+    }
+    return 1 if $cur =~ /\A(?:1|true|yes|on)\z/;
+    if ($has) {
+        _rewrite_conf( $conf, sub { s/^FRONT_DOOR=.*$/FRONT_DOOR=1/ } );
+    }
+    else {
+        open my $fh, '>>', $conf or fail("append to $conf: $!");
+        print {$fh} "FRONT_DOOR=1\n";
+        close $fh or fail("close $conf: $!");
+    }
+    pool_note("now routes every request itself (FRONT_DOOR=1; ruling 341)");
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

@@ -64,4 +64,42 @@ subtest 'pool_conf_migrate_user: the old default USER=www-data moves to the site
     like( $r->{perl}{files}{$conf}, qr/\nDOCROOT=\/d\nUSER=siteuser\z/, 'it is moved and left unterminated, as sed leaves it' );
 };
 
+subtest 'pool_conf_front_door: a conf that does not say FRONT_DOOR=1 gets it, so the pool routes every request' => sub {
+    my $conf  = 'etc/lazysite/pools/example.test.conf';
+    my $cpath = $fx->path($conf);
+    my %o     = ( fn => 'pool_conf_front_door', args => [$cpath] );
+    my $with  = sub { my ( $text, $mode ) = @_; return ( fixture => { pool_conf => $text }, setup => sub { chmod $mode, $_[0]->path($conf) if $mode } ) };
+    my $note  = "    pool: now routes every request itself (FRONT_DOOR=1; ruling 341)\n";
+
+    my $r = $fx->parity( 'no FRONT_DOOR= line', %o, $with->("DOCROOT=/d\nWORKERS=3\n") );
+    is( $r->{perl}{files}{$conf}, "file 0644\nDOCROOT=/d\nWORKERS=3\nFRONT_DOOR=1\n", 'one is added at the end' );
+    is( $r->{perl}{out}, $note, 'and the console says so' );
+    like( $r->{perl}{files}{findings}, qr/\nexample\.test\tNOTE: pool now routes every request itself \(FRONT_DOOR=1; ruling 341\)\n\z/, 'and the quiet report gets the NOTE' );
+
+    for my $yes (qw(1 true yes on TRUE Yes ON)) {
+        $r = $fx->parity( "FRONT_DOOR=$yes", %o, $with->("FRONT_DOOR=$yes\nWORKERS=3\n") );
+        is( $r->{perl}{files}{$conf}, "file 0644\nFRONT_DOOR=$yes\nWORKERS=3\n", "$yes is yes: unchanged" );
+        is( $r->{perl}{out}, '', 'and silent' );
+    }
+    for my $no ( '0', 'no', 'off', 'false', '', '2', ' 1' ) {
+        $r = $fx->parity( "FRONT_DOOR=$no", %o, $with->("DOCROOT=/d\nFRONT_DOOR=$no\nWORKERS=3\n") );
+        is( $r->{perl}{files}{$conf}, "file 0644\nDOCROOT=/d\nFRONT_DOOR=1\nWORKERS=3\n", "'$no' is not yes: set to 1, in place" );
+        is( $r->{perl}{out}, $note, 'with the note' );
+    }
+
+    $r = $fx->parity( 'two lines, the last says yes', %o, $with->("FRONT_DOOR=0\nFRONT_DOOR=1\n") );
+    is( $r->{perl}{files}{$conf}, "file 0644\nFRONT_DOOR=0\nFRONT_DOOR=1\n", 'the last decides: unchanged' );
+    $r = $fx->parity( 'two lines, the last says no', %o, $with->("FRONT_DOOR=1\nFRONT_DOOR=0\n") );
+    is( $r->{perl}{files}{$conf}, "file 0644\nFRONT_DOOR=1\nFRONT_DOOR=1\n", 'every FRONT_DOOR= line is set to 1' );
+
+    $r = $fx->parity( 'the mode is kept when a line is changed', %o, $with->( "FRONT_DOOR=0\n", 0640 ) );
+    like( $r->{perl}{files}{$conf}, qr/\Afile 0640\nFRONT_DOOR=1\n\z/, '0640 stays 0640' );
+
+    $r = $fx->parity( 'a key that only ends in FRONT_DOOR=', %o, $with->("X_FRONT_DOOR=1\n") );
+    like( $r->{perl}{files}{$conf}, qr/\nX_FRONT_DOOR=1\nFRONT_DOOR=1\n\z/, 'is not it' );
+
+    $r = $fx->parity( 'the last line has no newline: the line is appended to it, as the script does', %o, $with->("WORKERS=3") );
+    is( $r->{perl}{files}{$conf}, "file 0644\nWORKERS=3FRONT_DOOR=1\n", 'a quirk of the script, kept' );
+};
+
 done_testing();
