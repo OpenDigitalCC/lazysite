@@ -176,8 +176,10 @@ from the record as soon as it is no longer needed (when Odoo has posted the paym
 the hand-off is held for a person or given up). An attempt with no stored token is not sent to
 `pay.settle`: it is held with the reason `no-access-token`, and a person records the payment in
 Odoo by hand. That is every attempt made before this release, and any start that came without
-a token (a basket the visitor's own key found, with no order token). Such an attempt is
-named in the log as flagged for a person.
+a token (a basket the visitor's own key found, with no order token, on a boom older than
+0.54). A basket payment's token comes from boom 0.54 and later: `pay.payable` returns the
+found order's token, and the start keeps it. A token the request names is the one kept.
+Such an attempt is named in the log as flagged for a person.
 
 - A retry with the same Stripe payment answers the payment's current state, whatever the
   token: that is how Odoo's posting is followed. An apply that Odoo may have made and whose

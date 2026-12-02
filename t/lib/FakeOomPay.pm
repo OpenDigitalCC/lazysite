@@ -142,6 +142,9 @@ sub payable {
     my %rep = ( order => $o->{name}, payable => ( defined $why ? JSON::PP::false() : JSON::PP::true() ), state => $o->{state} );
     if ( defined $why ) { $rep{refusal} = $why; return { ok => 1, report => \%rep } }
     @rep{qw(amount currency partner_name version)} = ( $o->{amount}, $o->{currency}, $o->{partner_name}, $self->version_of($o) );
+    # boom 0.54: the basket path (no order named) adds the found order's token. Off unless the stand-in
+    # is made with basket_token => 1 (the order's own token) or => any other value, sent as given.
+    $rep{access_token} = ( $self->{basket_token} eq '1' ? $o->{token} : $self->{basket_token} ) if !defined $input->{order} && defined $self->{basket_token};
     return { ok => 1, report => \%rep };
 }
 
