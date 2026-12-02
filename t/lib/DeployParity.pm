@@ -580,6 +580,7 @@ sub _apply {
 #   perl_only   => [ PATH ... ]   and the other way
 #   rc_differs  => [ shell_rc, perl_rc, why ]   an exit status that is meant to differ
 #   vars_differ => { NAME => [ shell_value, perl_value, why ] }   a global that is meant to differ
+#   tmp_pid_normalised => 1  `.tmp.PID` in a printed line is `.tmp.PID` whatever the process id
 #   repeats_collapsed => 1   runs of one identical call line count as one, on both sides: for
 #                            a wait loop, whose number of tries depends on the clock
 sub compare {
@@ -589,6 +590,13 @@ sub compare {
         for my $side (qw(shell perl)) {
             $r->{$side} = { %{ $r->{$side} } };
             $r->{$side}{calls} =~ s/^(.*\n)\1+/$1/mg;
+        }
+    }
+    if ( $o{tmp_pid_normalised} ) {
+        $r = { %$r };
+        for my $side (qw(shell perl)) {
+            $r->{$side} = { %{ $r->{$side} } };
+            s/\.tmp\.\d+/.tmp.PID/g for @{ $r->{$side} }{qw(out err calls)};
         }
     }
     my ( $s, $p ) = @{$r}{qw(shell perl)};
