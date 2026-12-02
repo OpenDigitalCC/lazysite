@@ -45,6 +45,28 @@ put_back() {
     return 0
 }
 
+# n970: the way back to the tarball's code is one command the operator runs. This only says
+# so; it runs nothing. The sites keep the code they have (the package's), which is fine; the
+# command is for an operator who wants the tarball's version back. The release folder is looked
+# for among the folders the tarball is unpacked to (override for the tests:
+# LAZYSITE_RELEASE_GLOB): the newest one that holds the updater.
+way_back() {
+    wb_glob="${LAZYSITE_RELEASE_GLOB:-/opt/lazysite-*}"
+    wb_best=""
+    for wb_d in $wb_glob; do
+        [ -f "$wb_d/installers/hestia/lazysite-hestia-update-all.sh" ] || continue
+        if [ -z "$wb_best" ] || [ "$(printf '%s\n%s\n' "$wb_best" "$wb_d" | sort -V | tail -n 1)" = "$wb_d" ]; then
+            wb_best="$wb_d"
+        fi
+    done
+    echo "lazysite-hestia: the sites keep the code they have, which is fine. Only an operator who wants the tarball's version back needs the tarball's updater, which this removal does not run:"
+    if [ -n "$wb_best" ]; then
+        echo "lazysite-hestia:   cd $wb_best && bash installers/hestia/lazysite-hestia-update-all.sh $wb_best"
+    else
+        echo "lazysite-hestia:   no release folder found under $wb_glob; look for the unpacked tarball (a folder holding installers/hestia/lazysite-hestia-update-all.sh) and run: cd FOLDER && bash installers/hestia/lazysite-hestia-update-all.sh FOLDER"
+    fi
+}
+
 restore() {
     [ -f "$MANIFEST" ] || return 0
     left="$ADOPTED/manifest.left.$$"
@@ -131,6 +153,10 @@ restore() {
         rm -f "$MANIFEST"
     fi
     rm -f "$left"
+
+    if [ "$unresolved" -eq 0 ]; then
+        way_back
+    fi
 
     if [ "$units_back" = 1 ]; then
         run="${LAZYSITE_SYSTEMD_RUN_DIR:-/run/systemd/system}"

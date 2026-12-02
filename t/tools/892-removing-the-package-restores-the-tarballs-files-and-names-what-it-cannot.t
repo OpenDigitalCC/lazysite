@@ -66,6 +66,31 @@ subtest 'remove: everything is back, byte for byte, with its mode' => sub {
     is( log_of($h), "daemon-reload\n", 'no second reload' );
 };
 
+subtest 'n970: the way back is named, with the release folder when it is found, and run by no one' => sub {
+    my ( $h, $before ) = adopted_host();
+    my $rel = "$h->{t}/opt";
+    for my $v (qw(0.17.9 0.17.11)) {
+        make_path("$rel/lazysite-$v/installers/hestia");
+        spit( "$rel/lazysite-$v/installers/hestia/lazysite-hestia-update-all.sh", "#!/bin/bash\ntouch $h->{t}/RAN\n", 0755 );
+    }
+    make_path("$rel/lazysite-0.17.99");    # no updater in it: not a release folder
+    my $r = run_postrm( $h, 'remove', env => { LAZYSITE_RELEASE_GLOB => "$rel/lazysite-*" } );
+    is( $r->{status}, 0, 'exit 0' );
+    like( $r->{out}, qr/the sites keep the code they have, which is fine/, 'the sites keep their code, and that is fine' );
+    like( $r->{out}, qr{^lazysite-hestia:\s+cd \Q$rel\E/lazysite-0\.17\.11 && bash installers/hestia/lazysite-hestia-update-all\.sh \Q$rel\E/lazysite-0\.17\.11$}m, 'the exact command, with the newest release folder that holds the updater' );
+    ok( !-e "$h->{t}/RAN", 'and nothing was run' );
+
+    ( $h, $before ) = adopted_host();
+    $r = run_postrm( $h, 'remove', env => { LAZYSITE_RELEASE_GLOB => "$h->{t}/nowhere/lazysite-*" } );
+    like( $r->{out}, qr/no release folder found under \Q$h->{t}\E\/nowhere\/lazysite-\*; look for the unpacked tarball \(a folder holding installers\/hestia\/lazysite-hestia-update-all\.sh\)/, 'no folder: it says so and names what to look for' );
+    unlike( $r->{out}, qr/\bcd (?!FOLDER)\S+ && bash/, 'and gives no made-up path' );
+
+    ( $h, $before ) = adopted_host();
+    spit( "$h->{units}/lazysite\@.service", "[Service]\n# theirs\n", 0644 );
+    $r = run_postrm( $h, 'remove', env => { LAZYSITE_RELEASE_GLOB => "$rel/lazysite-*" } );
+    unlike( $r->{out}, qr/which is fine|update-all/, 'a restore that left something prints no way back' );
+};
+
 subtest 'the marker the host had before is put back' => sub {
     my ( $h, $before ) = adopted_host( marker => "origin=tarball\nversion=0.17.11\n" );
     like( slurp( $h->{marker} ), qr/^adopted-from=tarball$/m, 'the takeover rewrote it' );

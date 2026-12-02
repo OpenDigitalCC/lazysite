@@ -75,6 +75,28 @@ run the tarball deploy if the host is to stay on the tarball flow. (The tarball'
 updater, run on a taken-over host, reinstalls its units and launcher and so undoes the
 takeover.)
 
+#### Going back to the tarball
+
+`apt remove lazysite-hestia` does this much: it puts the tarball's launcher and units
+back and restarts nothing (the pools move to them the next time each is restarted).
+It does not lay the tarball's code into the sites. The sites keep the code they have,
+which is the package's last, and that is fine: it is not a fault and needs no step. A
+removal that restored everything prints this and runs nothing.
+
+An operator who wants the tarball's version in the sites runs the tarball's updater from
+its release folder, once. This downgrades the sites and restarts each pool, which is why
+the removal does not do it:
+
+```
+cd /opt/lazysite-0.17.11 && bash installers/hestia/lazysite-hestia-update-all.sh /opt/lazysite-0.17.11
+```
+
+The removal names the release folder it finds under `/opt/lazysite-*` (the newest one that
+holds the updater); when it finds none it says so and names what to look for. The updater
+works by each site's own `update_channel`: a site on a channel that refuses the release's
+(a `stable` site and an `edge` build) is listed `not in scope (untouched)` and keeps its
+code, as it does on a host that was only ever on the tarball.
+
 The rest of this runbook is the **packaged** flow. lazysite on Hestia can also be
 installed from the **debs** — `lazysite-common` (engine payload + `lazysite` CLI)
 and `lazysite-hestia` (web templates + `lazysite-hestia-domain`). The
@@ -360,12 +382,33 @@ to the API with the contract written from that value; Apache still unsets the
 ## Taking a domain off lazysite
 
 ```bash
-lazysite-hestia-domain remove <domain>       # stops pool, deregisters
-v-change-web-domain-tpl <user> <domain> default
+lazysite-hestia-domain remove <domain>
 ```
 
-`remove` never deletes the docroot: the lazysite files left in place
-are inert without the template.
+`remove` takes the domain off lazysite completely (n970): it stops the pool and
+the runtime, deregisters the site, and puts the domain back on the Hestia web
+template (and the nginx proxy template) it had before its first deploy. The
+first deploy recorded them in the site's registry entry,
+`/etc/lazysite/sites.d/<domain>`, as `prior_template=` and `prior_proxy=`; a
+later deploy never replaces a recorded value, and a domain that was already on a
+lazysite template at its first deploy records none. `remove` sets them back with
+Hestia's own commands and prints what it ran:
+
+```
+v-change-web-domain-tpl       <user> <domain> <template> yes
+v-change-web-domain-proxy-tpl <user> <domain> <template>
+```
+
+With nothing recorded (a site deployed before this was kept) `remove` changes no
+template, says so, and names the command; `default` is the usual choice:
+
+```bash
+v-change-web-domain-tpl <user> <domain> default yes
+```
+
+If a Hestia command fails, `remove` says which, prints the command to run by
+hand, and finishes the rest of the removal. It never deletes the docroot: the
+lazysite files left in place are inert without the template.
 
 ## Appendix: legacy hand-run flow (superseded)
 

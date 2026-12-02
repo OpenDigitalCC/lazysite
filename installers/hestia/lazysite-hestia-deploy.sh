@@ -199,6 +199,56 @@ set_site_channel() {
     || echo "  (could not set the channel - run: sudo -u $U perl $STAGE/install.pl --channel $CHANNEL --docroot $DOC)"
 }
 
+# n970: the Hestia web template and nginx proxy template the domain had BEFORE the first deploy
+# put it on lazysite's, kept in the registry entry as prior_template= and prior_proxy= so that
+# `lazysite-hestia-domain remove` can put them back. PRIOR_TPL and PRIOR_PROXY hold what is to be
+# (or already is) in the entry. The keys are read from Hestia's own record (USER's web.conf,
+# TPL='...' and PROXY='...'; PROXY_TPL is read too, as the lister does); a proxy value of yes or
+# no is a switch, not a template name. A value already in the entry is never replaced, and a
+# domain already on a lazysite template has nothing to put back.
+# (The Perl twin is note_prior_templates in tools/lazysite-hestia-domain.pl.)
+note_prior_templates() {
+  local dir="${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}" reg wc l line web proxy tmp new=""
+  reg="$dir/$DOMAIN"
+  wc="$HESTIA/data/users/$U/web.conf"
+  PRIOR_TPL=""; PRIOR_PROXY=""
+  if [ -f "$reg" ]; then
+    PRIOR_TPL="$(sed -n 's/^[[:space:]]*prior_template[[:space:]]*=[[:space:]]*//p' "$reg" | head -n 1)"
+    PRIOR_PROXY="$(sed -n 's/^[[:space:]]*prior_proxy[[:space:]]*=[[:space:]]*//p' "$reg" | head -n 1)"
+  fi
+  line=""
+  if [ -f "$wc" ]; then
+    while IFS= read -r l || [ -n "$l" ]; do
+      case "$l" in "DOMAIN='$DOMAIN' "*) line="$l"; break ;; esac
+    done < "$wc"
+  fi
+  web="$(printf ' %s\n' "$line" | sed -n "s/^.* TPL='\([^']*\)'.*/\1/p" | head -n 1)"
+  proxy="$(printf ' %s\n' "$line" | sed -n "s/^.* PROXY='\([^']*\)'.*/\1/p" | head -n 1)"
+  case "$proxy" in ''|yes|no)
+    proxy="$(printf ' %s\n' "$line" | sed -n "s/^.* PROXY_TPL='\([^']*\)'.*/\1/p" | head -n 1)" ;; esac
+  case "$proxy" in yes|no) proxy="" ;; esac
+  if [ -z "$PRIOR_TPL" ] && [ -n "$web" ]; then
+    case "$web" in
+      lazysite|lazysite-app|lazysite-cgi|lazysite-fcgi) ;;
+      *) PRIOR_TPL="$web"; new="$new prior_template=$web" ;;
+    esac
+  fi
+  if [ -z "$PRIOR_PROXY" ] && [ -n "$proxy" ] && [ "$proxy" != lazysite-proxy ]; then
+    PRIOR_PROXY="$proxy"; new="$new prior_proxy=$proxy"
+  fi
+  [ -n "$new" ] || return 0
+  echo "==> recorded the templates the domain had, for remove to put back:$new"
+  [ -e "$reg" ] || return 0   # write_registry makes the entry and carries them
+  tmp="$reg.tmp.$$"
+  {
+    cat "$reg"
+    [ -z "$(tail -c1 "$reg")" ] || echo
+    case "$new" in *prior_template=*) echo "prior_template=$web" ;; esac
+    case "$new" in *prior_proxy=*) echo "prior_proxy=$proxy" ;; esac
+  } > "$tmp" && chmod 0644 "$tmp" && mv -f "$tmp" "$reg" || rm -f "$tmp"
+  return 0
+}
+
 # The registry entry `lazysite provision` writes (registry_record in
 # tools/lazysite-cli.pl: docroot, cgibin, owner, channel, policy, in that order).
 # That verb refuses root and this script is root, so the five lines are written here;
@@ -218,6 +268,8 @@ write_registry() {
     echo "owner=$U"
     echo "channel=${CHANNEL:-edge}"
     echo "policy=manual"
+    if [ -n "${PRIOR_TPL:-}" ]; then echo "prior_template=$PRIOR_TPL"; fi
+    if [ -n "${PRIOR_PROXY:-}" ]; then echo "prior_proxy=$PRIOR_PROXY"; fi
   } > "$tmp"
   chmod 0644 "$tmp"
   mv -n "$tmp" "$REGISTRY_PATH"
@@ -823,6 +875,7 @@ fi
 STATE_FILE="$LZ/.install-state.json"
 if [ -n "${LAZYSITE_APPLY_TEMPLATE:-}" ] || [ ! -f "$STATE_FILE" ]; then
   echo "==> applying lazysite-app web template (first-time setup)"
+  note_prior_templates
   "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-app yes
   apply_proxy_template
 else

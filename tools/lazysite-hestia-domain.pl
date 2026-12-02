@@ -227,9 +227,18 @@ Verbs:
   remove DOMAIN
         Stop and disable the lazysite@DOMAIN pool and the lazysited@DOMAIN
         runtime (whichever exist), remove their configs and the registry
-        entry. NEVER deletes the docroot -
-        the site files stay; switch the domain's web template back in
-        Hestia to take it off lazysite.
+        entry, and takes the domain off lazysite completely: it puts back
+        the Hestia web template (and the nginx proxy template) the domain
+        had before its first `deploy`, which the deploy recorded in the
+        registry entry as prior_template= and prior_proxy=:
+          v-change-web-domain-tpl       USER DOMAIN TEMPLATE yes
+          v-change-web-domain-proxy-tpl USER DOMAIN TEMPLATE
+        and says what it set. A domain with no recorded template (deployed
+        before this was kept, or already on a lazysite template at its first
+        deploy) keeps its template: remove says so and names the command to
+        run (default is the usual choice). A Hestia command that fails is
+        reported with the command to run by hand, and the rest of the removal
+        goes on. NEVER deletes the docroot - the site files stay.
   list
         List registered lazysite sites (alias for `lazysite sites`).
   help
@@ -846,21 +855,73 @@ sub cmd_remove {
         $did++;
     }
     my $entry = "$REGISTRY_DIR/$domain";
+    my %held  = map { $_->[0] => $_->[1] } read_kv_pairs($entry);
+    if ( !$did && !-f $entry ) {
+        fail( "nothing registered for '$domain' (no $entry, no pool or "
+                . 'daemon config) - nothing removed' );
+    }
+
+    # n970: the domain goes back to the Hestia templates it had before the first deploy, from what
+    # the entry recorded; read before the entry goes. A failed command is said, with the command to
+    # run by hand, and the rest of the removal goes on.
+    remove_put_back_templates( $domain, \%held );
+
     if ( -f $entry ) {
         unlink $entry or fail("unlink $entry: $!");
         print "==> deregistered: $entry\n";
         $did++;
     }
-    if ( !$did ) {
-        fail( "nothing registered for '$domain' (no $entry, no pool or "
-                . 'daemon config) - nothing removed' );
-    }
+
     # The docroot is deliberately untouched: removal takes the domain off
     # lazysite's fleet tooling, it does not destroy the sysop's site.
-    print "\nSite files under the docroot were NOT touched. To take the domain\n"
-        . "off lazysite entirely, switch its web template back in Hestia:\n"
-        . "    v-change-web-domain-tpl USER $domain default\n";
+    print "\nSite files under the docroot were NOT touched.\n";
     return 0;
+}
+
+# n970: put back the web template (and the nginx proxy template) the domain had before the first
+# deploy switched it, through Hestia's own commands:
+#   v-change-web-domain-tpl       USER DOMAIN TEMPLATE yes
+#   v-change-web-domain-proxy-tpl USER DOMAIN TEMPLATE
+# (the two the deploy uses to switch it). With no template recorded (a site deployed before this
+# was kept, or one that was already on a lazysite template at its first deploy) nothing is changed
+# and the command is named, with Hestia's `default` as the usual choice.
+sub remove_put_back_templates {
+    my ( $domain, $held ) = @_;
+    my $hestia = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
+    my $user   = $held->{owner} // '';
+    my $web    = $held->{prior_template} // '';
+    my $proxy  = $held->{prior_proxy} // '';
+    my $who    = length $user ? $user : 'USER';
+    if ( !length $web && !length $proxy ) {
+        print "==> web template: none recorded for $domain, so none was changed (it was deployed before\n"
+            . "    the template was kept, or it was already on a lazysite template). To take the domain off\n"
+            . "    lazysite completely, switch it in Hestia (default is the usual choice):\n"
+            . "    $hestia/bin/v-change-web-domain-tpl $who $domain default yes\n";
+        return 0;
+    }
+    if ( !length $user ) {
+        print "==> web template: the entry has no owner=, so Hestia cannot be asked. Run, with the domain's user:\n";
+        print "    $hestia/bin/v-change-web-domain-tpl USER $domain $web yes\n"       if length $web;
+        print "    $hestia/bin/v-change-web-domain-proxy-tpl USER $domain $proxy\n" if length $proxy;
+        return 0;
+    }
+    my @steps;
+    push @steps, [ 'web template',   "$hestia/bin/v-change-web-domain-tpl",       $web,   'yes' ] if length $web;
+    push @steps, [ 'proxy template', "$hestia/bin/v-change-web-domain-proxy-tpl", $proxy ]        if length $proxy;
+    my $failed = 0;
+    for my $s (@steps) {
+        my ( $what, $cmd, $tpl, @extra ) = @$s;
+        my @cmd = ( $cmd, $user, $domain, $tpl, @extra );
+        if ( sh_status(@cmd) == 0 ) {
+            print "==> $what: set back to '$tpl' ($cmd $user $domain $tpl" . ( @extra ? " @extra" : '' ) . ")\n";
+        }
+        else {
+            $failed++;
+            print "==> $what: could NOT be set back to '$tpl'; the removal goes on. Run by hand:\n"
+                . "    $cmd $user $domain $tpl" . ( @extra ? " @extra" : '' ) . "\n";
+        }
+    }
+    return $failed ? 1 : 0;
 }
 
 # ---------- list ----------
@@ -1301,6 +1362,67 @@ sub set_site_channel {
 
 our ( $REGISTRY_PATH, $REGISTRY_NOTE );
 
+# n970: the Hestia web template and nginx proxy template a domain had BEFORE the first deploy put it
+# on lazysite's, kept in the registry entry as prior_template= and prior_proxy= so `remove` can put
+# them back. $PRIOR_TPL and $PRIOR_PROXY hold what is to be (or already is) in the entry.
+# (The shell script has the same pair: note_prior_templates in lazysite-hestia-deploy.sh.)
+our ( $PRIOR_TPL, $PRIOR_PROXY ) = ( '', '' );
+
+# The templates Hestia's own record (USER's web.conf, one DOMAIN='...' line per domain, keys
+# TPL='...' and PROXY='...') holds for DOMAIN: ( web template, proxy template ), '' for what is
+# not there. The proxy key is read as PROXY, which Hestia's own panel reads, and as PROXY_TPL, the
+# spelling the lister reads; a value of yes or no is a switch, not a template name.
+sub hestia_domain_templates {
+    my ( $user, $domain ) = @_;
+    my $wc = "$HESTIA/data/users/$user/web.conf";
+    open my $fh, '<', $wc or return ( '', '' );
+    while ( my $line = <$fh> ) {
+        chomp $line;
+        next unless index( $line, "DOMAIN='$domain' " ) == 0;
+        close $fh;
+        my $proxy = _list_field( $line, 'PROXY' );
+        $proxy = _list_field( $line, 'PROXY_TPL' ) unless length $proxy && $proxy !~ /\A(?:yes|no)\z/;
+        $proxy = '' if $proxy =~ /\A(?:yes|no)\z/;
+        return ( _list_field( $line, 'TPL' ), $proxy );
+    }
+    close $fh;
+    return ( '', '' );
+}
+
+# n970: before the first deploy switches the domain, keep the templates it had. A value already in
+# the entry is never replaced; a domain already on a lazysite template has nothing to put back.
+sub note_prior_templates {
+    my $path = "$REGISTRY_DIR/$DOMAIN";
+    my %held = map { $_->[0] => $_->[1] } read_kv_pairs($path);
+    ( $PRIOR_TPL, $PRIOR_PROXY ) = ( $held{prior_template} // '', $held{prior_proxy} // '' );
+    my ( $web, $proxy ) = hestia_domain_templates( $U, $DOMAIN );
+    my @new;
+    if ( !length $PRIOR_TPL && length $web && !grep { $web eq $_ } qw(lazysite lazysite-app lazysite-cgi lazysite-fcgi) ) {
+        $PRIOR_TPL = $web;
+        push @new, [ prior_template => $web ];
+    }
+    if ( !length $PRIOR_PROXY && length $proxy && $proxy ne 'lazysite-proxy' ) {
+        $PRIOR_PROXY = $proxy;
+        push @new, [ prior_proxy => $proxy ];
+    }
+    return 1 unless @new;
+    print "==> recorded the templates the domain had, for remove to put back:" . join( '', map { " $_->[0]=$_->[1]" } @new ) . "\n";
+    return 1 unless -e $path;    # write_registry makes the entry and carries them
+    open my $in, '<', $path or return 1;
+    local $/;
+    my $body = <$in>;
+    close $in;
+    $body .= "\n" if length $body && $body !~ /\n\z/;
+    $body .= "$_->[0]=$_->[1]\n" for @new;
+    my $tmp = "$path.tmp.$$";
+    open my $fh, '>', $tmp or return 1;
+    print {$fh} $body;
+    close $fh;
+    chmod 0644, $tmp;
+    rename $tmp, $path or unlink $tmp;
+    return 1;
+}
+
 # port of lazysite-hestia-deploy.sh write_registry (line 198)
 # The registry entry `lazysite provision` writes (registry_record in tools/lazysite-cli.pl:
 # docroot, cgibin, owner, channel, policy, in that order). That verb refuses root and this
@@ -1322,6 +1444,8 @@ sub write_registry {
     print {$fh} "owner=$U\n";
     print {$fh} 'channel=' . ( length( $CHANNEL // '' ) ? $CHANNEL : 'edge' ) . "\n";
     print {$fh} "policy=manual\n";
+    print {$fh} "prior_template=$PRIOR_TPL\n" if length( $PRIOR_TPL // '' );
+    print {$fh} "prior_proxy=$PRIOR_PROXY\n"  if length( $PRIOR_PROXY // '' );
     close $fh or fail("close $tmp: $!");
     chmod 0644, $tmp;
     rename $tmp, $REGISTRY_PATH unless -e $REGISTRY_PATH;    # mv -n
@@ -2259,6 +2383,7 @@ sub deploy_template {
      # root, go into Hestia first; without them Hestia refuses the change, or applies a
      # template that does none of its work.
         deploy_refresh_templates( "$TPL_BASE/apache2/php-fpm", 'lazysite-app', qw(tpl stpl sh) ) or exit 1;
+        note_prior_templates();
         _need( sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-app', 'yes' ) );
         apply_proxy_template();
     }
@@ -4833,9 +4958,19 @@ none. The package's postrm puts the kept files back when the package is removed.
 
 Stop and disable the C<lazysite@DOMAIN> pool and the C<lazysited@DOMAIN>
 runtime, whichever are configured, delete their configs and the
-registry entry. The docroot is B<never>
-deleted - the site's files stay in place and become inert once the
-domain's web template is switched back in Hestia.
+registry entry, and put the domain back on the Hestia web template and
+nginx proxy template it had before its first C<deploy> (n970). The deploy
+records them in the registry entry as C<prior_template=> and
+C<prior_proxy=> (the first time only: a recorded value is never replaced,
+and a domain already on a lazysite template at its first deploy records
+none); C<remove> sets them back with
+C<v-change-web-domain-tpl USER DOMAIN TEMPLATE yes> and
+C<v-change-web-domain-proxy-tpl USER DOMAIN TEMPLATE>, and says what it
+set. With nothing recorded it changes no template, says so, and names
+C<v-change-web-domain-tpl USER DOMAIN default yes> as the usual choice. A
+failing Hestia command is reported with the command to run by hand, and the
+removal goes on. The docroot is B<never> deleted - the site's files stay in
+place and become inert once the domain is off lazysite's template.
 
 =item B<list>
 
