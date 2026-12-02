@@ -4,7 +4,7 @@ title: "SM1543: lazysite in Hestia's Quick Install App list"
 subtitle: "A lazysite entry in the panel's app list for a web domain, as a thin layer over the deb. Declined: the deb's own command is the way (ruling 364)."
 brand: plain
 standard-margins: true
-status: declined
+status: parked
 raised: 2026-12-02
 raised-by: "the release manager, 2 December 2026"
 area: hestia

@@ -861,9 +861,10 @@ sub cmd_remove {
                 . 'daemon config) - nothing removed' );
     }
 
-    # n970: the domain goes back to the Hestia templates it had before the first deploy, from what
-    # the entry recorded; read before the entry goes. A failed command is said, with the command to
-    # run by hand, and the rest of the removal goes on.
+    # n970: the domain goes back to the Hestia templates it had before
+    # the first deploy, from what the entry recorded; read before the
+    # entry goes. A failed command is said, with the command to run by
+    # hand, and the rest of the removal goes on.
     remove_put_back_templates( $domain, \%held );
 
     if ( -f $entry ) {
@@ -888,10 +889,10 @@ sub cmd_remove {
 sub remove_put_back_templates {
     my ( $domain, $held ) = @_;
     my $hestia = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
-    my $user   = $held->{owner} // '';
-    my $web    = $held->{prior_template} // '';
-    my $proxy  = $held->{prior_proxy} // '';
-    my $who    = length $user ? $user : 'USER';
+    my $user  = $held->{owner}          // '';
+    my $web   = $held->{prior_template} // '';
+    my $proxy = $held->{prior_proxy}    // '';
+    my $who   = length $user ? $user : 'USER';
     if ( !length $web && !length $proxy ) {
         print "==> web template: none recorded for $domain, so none was changed (it was deployed before\n"
             . "    the template was kept, or it was already on a lazysite template). To take the domain off\n"
@@ -901,13 +902,13 @@ sub remove_put_back_templates {
     }
     if ( !length $user ) {
         print "==> web template: the entry has no owner=, so Hestia cannot be asked. Run, with the domain's user:\n";
-        print "    $hestia/bin/v-change-web-domain-tpl USER $domain $web yes\n"       if length $web;
+        print "    $hestia/bin/v-change-web-domain-tpl USER $domain $web yes\n" if length $web;
         print "    $hestia/bin/v-change-web-domain-proxy-tpl USER $domain $proxy\n" if length $proxy;
         return 0;
     }
     my @steps;
-    push @steps, [ 'web template',   "$hestia/bin/v-change-web-domain-tpl",       $web,   'yes' ] if length $web;
-    push @steps, [ 'proxy template', "$hestia/bin/v-change-web-domain-proxy-tpl", $proxy ]        if length $proxy;
+    push @steps, [ 'web template', "$hestia/bin/v-change-web-domain-tpl", $web, 'yes' ] if length $web;
+    push @steps, [ 'proxy template', "$hestia/bin/v-change-web-domain-proxy-tpl", $proxy ] if length $proxy;
     my $failed = 0;
     for my $s (@steps) {
         my ( $what, $cmd, $tpl, @extra ) = @$s;
@@ -1444,7 +1445,7 @@ sub write_registry {
     print {$fh} "owner=$U\n";
     print {$fh} 'channel=' . ( length( $CHANNEL // '' ) ? $CHANNEL : 'edge' ) . "\n";
     print {$fh} "policy=manual\n";
-    print {$fh} "prior_template=$PRIOR_TPL\n" if length( $PRIOR_TPL // '' );
+    print {$fh} "prior_template=$PRIOR_TPL\n" if length( $PRIOR_TPL   // '' );
     print {$fh} "prior_proxy=$PRIOR_PROXY\n"  if length( $PRIOR_PROXY // '' );
     close $fh or fail("close $tmp: $!");
     chmod 0644, $tmp;
