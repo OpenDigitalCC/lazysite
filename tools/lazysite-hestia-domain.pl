@@ -17,6 +17,8 @@
 #   add USER DOMAIN [--channel edge|beta|stable|certified] [--policy auto|manual] [--fcgi]
 #                   [--workers N] [--max-requests N] [--daemon] [--starter]
 #   deploy USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]
+#   rollout [--list] [--verbose|-v] [--templates] [--rebuild] [--rebuild-exposed] [--proxy]
+#           [--reapply-acls] [--reapply-acls-dry-run] [--force-security]
 #   remove DOMAIN
 #   list
 #
@@ -96,7 +98,8 @@ unless (caller) {
     elsif ( $verb eq 'help' || $verb =~ /^-{0,2}help$|^-h$/ ) { usage(0) }
     elsif ( $verb eq 'add' )                                  { exit cmd_add() }
     elsif ( $verb eq 'deploy' )                               { exit cmd_deploy() }
-    elsif ( $verb eq 'remove' )                               { exit cmd_remove() }
+    elsif ( $verb eq 'rollout' )                              { exit cmd_rollout() }
+    elsif ( $verb eq 'remove' )                              { exit cmd_remove() }
     elsif ( $verb eq 'list' )                                 { exit cmd_list() }
     else {
         print {*STDERR} "lazysite-hestia-domain: unknown verb '$verb'\n\n";
@@ -170,6 +173,25 @@ Verbs:
         channel), LAZYSITE_APPLY_TEMPLATE=1 (re-apply lazysite-app),
         LAZYSITE_STARTER=1 (the starter pages on a new site),
         LAZYSITE_RELOAD_NGINX=1 (reload nginx after an upgrade).
+  rollout [--list] [--verbose|-v] [--templates] [--rebuild] [--rebuild-exposed] [--proxy]
+          [--reapply-acls] [--reapply-acls-dry-run] [--force-security]
+        Update every lazysite site on the host from the release this package
+        ships (/usr/share/lazysite): the deb host's replacement for the
+        tarball's lazysite-hestia-update-all.sh, with the same options, table,
+        summary and exit statuses. Each site's update is the deploy above.
+        --list shows the table and changes nothing; --templates refreshes
+        Hestia's lazysite templates; --rebuild (implies --templates) rebuilds
+        the vhosts; --rebuild-exposed rebuilds only the vhosts that pass
+        X-Forwarded-For through; --proxy (implies --templates) moves each site
+        onto the lazysite-proxy nginx template; --reapply-acls and
+        --reapply-acls-dry-run re-apply or only check the stored access rules;
+        --force-security passes a release that declares itself
+        security-critical past the sites' update channels.
+        Exit status: 0 every site updated and nothing found; 1 the rollout
+        failed (a site's install, a proxy move or a template refresh) and a
+        retry is meaningful; 2 it succeeded and the fleet has findings, or a
+        site is installed and not serviceable, and a human is needed (or a
+        mistake in the invocation); 3 the proxy template is not staged.
   remove DOMAIN
         Stop and disable the lazysite@DOMAIN pool and the lazysited@DOMAIN
         runtime (whichever exist), remove their configs and the registry
@@ -4297,6 +4319,33 @@ sub rollout_verdict {
     return 0;
 }
 
+# port of lazysite-hestia-update-all.sh (lines 145-1947): the rollout, composed in the script's
+# order. Returns the exit status (0 every site updated and nothing found; 1 the rollout failed, a
+# site's install, a proxy move or a template refresh, and a retry is meaningful; 2 it succeeded and
+# the fleet has findings, or a site is installed and not serviceable, and a human is needed); the
+# steps exit for the others as the script does (2 a mistake in the invocation, 1 not root, 3 the
+# proxy template not staged, 0 nothing to do or --list).
+sub cmd_rollout {
+    $| = 1;
+    rollout_args(@ARGV);
+    rollout_require_root();
+    rollout_host();
+    rollout_findings_file();
+    rollout_discover();
+    rollout_scope();
+    rollout_table();
+    rollout_in_scope();
+    rollout_templates();
+    rollout_proxy();
+    rollout_rebuild();
+    rollout_deploy();
+    rollout_reapply();
+    rollout_acl_dry_run();
+    rollout_health();
+    rollout_summary();
+    return rollout_verdict();
+}
+
 # (the rollout ports end here)
 
 __END__
@@ -4312,6 +4361,9 @@ lazysite-hestia-domain - HestiaCP panel-side provisioning for lazysite domains
                              [--workers N] [--max-requests N] [--daemon] [--starter]
   lazysite-hestia-domain deploy USER DOMAIN [--sysop NAME]
                              [--channel edge|beta|stable|certified] [--pool on|off]
+  lazysite-hestia-domain rollout [--list] [--verbose|-v] [--templates] [--rebuild]
+                             [--rebuild-exposed] [--proxy] [--reapply-acls]
+                             [--reapply-acls-dry-run] [--force-security]
   lazysite-hestia-domain remove DOMAIN
   lazysite-hestia-domain list
 
@@ -4412,6 +4464,31 @@ C<LAZYSITE_FORCE_SECURITY=1> passes a
 security release past the channel, C<LAZYSITE_APPLY_TEMPLATE=1> re-applies
 C<lazysite-app> on an existing site, C<LAZYSITE_STARTER=1> adds the starter pages to a new
 one, and C<LAZYSITE_RELOAD_NGINX=1> reloads nginx afterwards.
+
+=item B<rollout> [--list] [--verbose|-v] [--templates] [--rebuild] [--rebuild-exposed] [--proxy] [--reapply-acls] [--reapply-acls-dry-run] [--force-security]
+
+Update every lazysite site on the host from the release this package ships
+(F</usr/share/lazysite>): the deb host's replacement for the tarball's
+C<lazysite-hestia-update-all.sh>, with its options, its table and summary
+and its exit statuses. It finds the sites Hestia puts on the lazysite
+template (and names the ones with an install marker and no template, and
+the ones with no registered site, which it leaves alone), says which of
+them this release is for (the update channel decides; C<--force-security>
+passes a security-critical release past it), and runs the B<deploy> verb
+for each, then C<lazysite repair> and C<lazysite probe> per site, and ends
+with one summary and the findings grouped by what they say.
+C<--list> shows the table and changes nothing; C<--templates> refreshes
+Hestia's lazysite templates (a shared file, so it cannot be scoped);
+C<--rebuild> (which implies C<--templates>) rebuilds the vhosts before the
+deploy; C<--rebuild-exposed> rebuilds only the vhosts that pass
+X-Forwarded-For through; C<--proxy> (which implies C<--templates>) puts each
+site on the C<lazysite-proxy> nginx template; C<--reapply-acls> and
+C<--reapply-acls-dry-run> re-apply, or only check, the stored access rules.
+Exit status: 0 every site updated and nothing found; 1 the rollout failed (a
+site's install, a proxy move or a template refresh) and a retry is
+meaningful; 2 it succeeded and the fleet has findings, or a site is installed
+and not serviceable, and a human is needed (also a mistake in the
+invocation); 3 the proxy template is not staged.
 
 =item B<remove> DOMAIN
 
