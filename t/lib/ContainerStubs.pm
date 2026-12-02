@@ -32,6 +32,9 @@ sub nginx_stub {
     my $s   = "#!/bin/bash\ntrap $hup HUP\ntrap 'exit 0' TERM\n";
     $s .= "[ \"\${1:-}\" = -t ] && exit 0\n";
     $s .= "[ -n \"\${LAZYSITE_STUB_NGINX_DELAY:-}\" ] && sleep \"\$LAZYSITE_STUB_NGINX_DELAY\"\n";
+    # n971: nginx writes its pid file only once it can take a signal, which is after the
+    # delay here; the supervisor reloads only an nginx that has written it.
+    $s .= "[ -n \"\${LAZYSITE_NGINX_PIDFILE:-}\" ] && echo \$\$ > \"\$LAZYSITE_NGINX_PIDFILE\"\n";
     $s .= "echo \$\$ > '$o{started}'\n" if $o{started};
     $s .= "echo \$\$ >> '$o{starts}'\n" if $o{starts};
     $s .= "while :; do sleep 0.2; done\n";
@@ -71,6 +74,9 @@ SH
         LAZYSITE_SETPRIV  => "$dir/setpriv",
         LAZYSITE_CHOWN    => "$dir/chown",
         LAZYSITE_STUB_LOG => "$dir/priv.log",
+
+        # n971: where the stub nginx says it is ready (the supervisor's `pid` file of nginx).
+        LAZYSITE_NGINX_PIDFILE => "$dir/nginx.ready.pid",
         LAZYSITE_SPAWN    => $spawn,
 
      # The group a test's files really have: the stubs cannot give a file another one, and

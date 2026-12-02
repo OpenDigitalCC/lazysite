@@ -92,6 +92,13 @@ CRASH_WINDOW=${LAZYSITE_CRASH_WINDOW:-600}
 POOL_WAIT=${LAZYSITE_POOL_WAIT:-60}
 CURL=${LAZYSITE_CURL:-curl}
 TIMEOUT=${LAZYSITE_TIMEOUT:-timeout}
+# nginx's own pid file (the `pid` of nginx.conf): written once nginx can take a signal.
+NGINX_PIDFILE=${LAZYSITE_NGINX_PIDFILE:-/tmp/nginx/nginx.pid}
+NGINX_READY_WAIT=${LAZYSITE_NGINX_READY_WAIT:-30}
+RELOAD_WANTED=0
+RELOAD_LOGGED=0
+RELOAD_SINCE=0
+NGINX_READY_PID=0
 ON_DEMAND=${LAZYSITE_ON_DEMAND:-1}
 IDLE_SECONDS=${LAZYSITE_IDLE_SECONDS:-900}
 MAX_STARTS=${LAZYSITE_MAX_STARTS:-4}
@@ -361,9 +368,55 @@ vhost_default() {
 # So the configuration is tested first; a refusal is logged with nginx's own
 # words, kept in run/nginx-config for `lazysite-sites status` to name, and the
 # running configuration is left as it was.
+#
+# n971: and a reload is only ever signalled to an nginx that can take it. nginx installs its
+# signal handlers after it has read its configuration, and only then writes its pid file
+# (NGINX_PIDFILE, the `pid` of nginx.conf); a HUP before that kills it with the default
+# action, and the container stops every site. So the signal goes to the pid read from that
+# file, once the file names nginx's own process (the one started here, or a child of it); a
+# reload asked for earlier is kept, and sent by the main loop as soon as the file appears.
+#
+# Sets NGINX_READY_PID and returns 0 once nginx's pid file names nginx's own process.
+nginx_ready() {
+    local p stat
+    [ "$NGINX_PID" -gt 0 ] || return 1
+    p=$(cat "$NGINX_PIDFILE" 2> /dev/null) || return 1
+    case "$p" in '' | *[!0-9]*) return 1 ;; esac
+    kill -0 "$p" 2> /dev/null || return 1
+    if [ "$p" -ne "$NGINX_PID" ]; then
+        stat=$(cat "/proc/$p/stat" 2> /dev/null) || return 1
+        stat=${stat##*) }
+        # shellcheck disable=SC2086
+        set -- $stat
+        [ "${2:-}" = "$NGINX_PID" ] || return 1
+    fi
+    NGINX_READY_PID=$p
+    return 0
+}
+
+# Sends the HUP that was asked for, if nginx is ready for it. Otherwise it is kept, and said
+# once, by name, if nginx is still not ready after NGINX_READY_WAIT seconds. Never signals a
+# pid nginx has not named itself.
+nginx_signal() {
+    [ "$RELOAD_WANTED" -eq 1 ] || return 0
+    if nginx_ready; then
+        RELOAD_WANTED=0
+        RELOAD_LOGGED=0
+        kill -HUP "$NGINX_READY_PID" 2> /dev/null || true
+        return 0
+    fi
+    if [ "$RELOAD_LOGGED" -eq 0 ] && [ $((SECONDS - RELOAD_SINCE)) -ge "$NGINX_READY_WAIT" ]; then
+        RELOAD_LOGGED=1
+        log "nginx has not written its pid file $NGINX_PIDFILE in ${NGINX_READY_WAIT}s; the reload waits for it and nothing is signalled"
+    fi
+    return 0
+}
+
 nginx_reload() {
-    local pid out
-    pid=$(cat "$RUN/nginx.pid" 2> /dev/null) || return 0
+    local out
+    # $RUN/nginx.pid is the pid of the nginx this supervisor started (no reader but this one);
+    # without it no nginx was started, and there is nothing to reload.
+    [ -s "$RUN/nginx.pid" ] || return 0
     # `nginx -t` makes the temp directories nginx then uses, so it is run as nginx is.
     if ! out=$("$TIMEOUT" 30 "${SPAWNER[@]}" front -- "$NGINX" -t -q 2>&1); then
         out=$(printf '%s' "$out" | tr '\n' ' ')
@@ -372,7 +425,9 @@ nginx_reload() {
         return 1
     fi
     rm -f "$RUN/nginx-config"
-    kill -HUP "$pid" 2> /dev/null || true
+    [ "$RELOAD_WANTED" -eq 1 ] || RELOAD_SINCE=$SECONDS
+    RELOAD_WANTED=1
+    nginx_signal
 }
 
 # nginx's own address, for probing it from inside the container.
@@ -955,6 +1010,8 @@ run_all() {
         # more than the default.
         ulimit -n "$(ulimit -Hn)" 2> /dev/null || true
     fi
+    # Whatever an earlier nginx left is not this one's word that it is ready.
+    rm -f "$NGINX_PIDFILE"
     "${SPAWNER[@]}" front -- "$NGINX" -g 'daemon off;' &
     NGINX_PID=$!
     echo "$NGINX_PID" > "$RUN/nginx.pid"
@@ -979,6 +1036,7 @@ run_all() {
             scan
         fi
         [ "$STOPPING" -eq 1 ] && break
+        nginx_signal
         if ! kill -0 "$NGINX_PID" 2> /dev/null; then
             wait "$NGINX_PID"
             rc=$?
