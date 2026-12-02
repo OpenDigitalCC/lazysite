@@ -116,4 +116,30 @@ subtest 'acl_dry_run_site: the stored rules that still have their files in the d
     $r = $fx->parity( '--verbose, the tool failing: no block', $run->( "boom\n", 2, vars => { VERBOSE => 1 } ) );
     is( $r->{perl}{out}, "boom\n", 'only the output' );
 };
+
+# ver_of FILE.
+subtest 'ver_of: the version of an install-state.json' => sub {
+    my $f    = $fx->path('state.json');
+    my $with = sub { my $t = shift; return ( setup => sub { spit( $f, $t ) } ) };
+    my @c    = (
+        [ 'a version',               qq({"version": "0.17.11"}\n),       '0.17.11' ],
+        [ 'among other keys',        qq({"installed_at":"x","version":"0.16.0","files":[1]}\n), '0.16.0' ],
+        [ 'no version key',          qq({"installed_at":"x"}\n),          '?' ],
+        [ 'an empty version',        qq({"version": ""}\n),               '?' ],
+        [ 'a version of 0',          qq({"version": 0}\n),                '?' ],
+        [ 'a number',                qq({"version": 1.5}\n),              '1.5' ],
+        [ 'not JSON',                "not json\n",                        '?' ],
+        [ 'a list',                  qq([1,2]\n),                         '?' ],
+        [ 'a string',                qq("abc"\n),                         '?' ],
+        [ 'null',                    qq(null\n),                          '?' ],
+        [ 'an empty file',           '',                                  '?' ],
+    );
+    for my $c (@c) {
+        my ( $what, $text, $want ) = @$c;
+        my $r = $fx->parity( "ver_of: $what", captured( 'ver_of', $f ), $with->($text) );
+        is( $r->{perl}{out}, "$want\n", "$what: '$want'" );
+    }
+    my $r = $fx->parity( 'ver_of: no such file', captured( 'ver_of', $fx->path('nope.json') ) );
+    is( $r->{perl}{out}, "?\n", 'is ?' );
+};
 done_testing();

@@ -3358,6 +3358,24 @@ sub acl_dry_run_site {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh ver_of (line 1257)
+# ver_of FILE - the "version" of an install-state.json, or "?" (a file that is not there, one that
+# is not JSON, or has no version; a file with nothing in it is not JSON either). Returns the answer.
+sub ver_of {
+    my ($f) = @_;
+    return '?' unless -f $f;
+    my $v = eval {
+        open my $fh, '<', $f or die "cannot read $f\n";
+        local $/;
+        my $text = <$fh>;
+        close $fh;
+        require JSON::PP;
+        my $d = eval { JSON::PP::decode_json( $text // '' ) };
+        return ( $d && $d->{version} ) ? $d->{version} : '?';
+    };
+    return defined $v ? $v : '?';
+}
+
 # (the rollout ports end here)
 
 __END__
