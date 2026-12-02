@@ -167,7 +167,7 @@ sub hand_off {
                 my $n     = ( $h->{attempts} // 0 ) + 1;
                 if ( $now - $since > $RETRY_WINDOW ) {
                     $result = 'flagged';
-                    delete $r->{access_token};    # never retried again: the secret is no longer needed
+                    delete $r->{access_token}; # never retried again: the secret is no longer needed
                     return { %{ $clear->($h) }, state => 'flagged', since => $since, attempts => $n, reason => 'retries-exhausted', last => $reason, at => $now };
                 }
                 $result = 'retried';
@@ -177,7 +177,7 @@ sub hand_off {
         );
         return { result => $result // 'held', reason => $reason };
     };
-    my $flag = sub {    # for a person: never retried. $o{message}: what the person is told; $o{bug}: ours, at ERROR
+    my $flag = sub { # for a person: never retried. $o{message}: what the person is told; $o{bug}: ours, at ERROR
         my ( $reason, %o ) = @_;
         my $msg = defined $o{message} && !ref $o{message} && length $o{message} ? $o{message} : undef;
         if ( $poll && $o{bug} ) {
@@ -188,7 +188,7 @@ sub hand_off {
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
                 my ( $h, $r ) = @_;
-                delete $r->{access_token};    # never retried: the secret is no longer needed
+                delete $r->{access_token}; # never retried: the secret is no longer needed
                 return { %{ $clear->($h) }, state => 'flagged', attempts => ( $h->{attempts} // 0 ) + 1, reason => $reason, at => $now,
                     ( defined $msg ? ( message => $msg ) : () ) };
             },
@@ -228,8 +228,8 @@ sub hand_off {
     return $fail->( 'no-' . $miss->[0] ) if @$miss;
     return $flag->('no-payment-id') unless defined $att->{payment_id};
 
-    # Ruling 353: pay.settle needs the order's access token, which is kept with the attempt. One made
-    # under 0.17.11 has none and is not sent: it is recorded in Odoo by hand.
+# Ruling 353: pay.settle needs the order's access token, which is kept with the attempt. One made
+# under 0.17.11 has none and is not sent: it is recorded in Odoo by hand.
     return $flag->( 'no-access-token', message => 'this attempt holds no access token for the order (made before the token was kept), so pay.settle cannot take it: record the payment in Odoo by hand' )
         unless Lazysite::Payments::Record::valid_token( $att->{access_token} );
 
@@ -257,11 +257,11 @@ sub hand_off {
         provider_id => $cfg->{payments_provider_id} + 0,
         postings => { journal_id => $cfg->{payments_journal_id} + 0, payment_method_line_id => $cfg->{payments_payment_method_line_id} + 0 } );
 
-    $fields->{access_token} = $att->{access_token};    # a secret: in this call's request alone, never a line or a message
+    $fields->{access_token} = $att->{access_token}; # a secret: in this call's request alone, never a line or a message
     my $r = Lazysite::Payments::Oom::record( $docroot, $cfg->{payments_handoff_binding}, $fields, mode => 'scheduled' );
     undef $fields;
     if ( $r->{ok} ) {
-        my $pp = $r->{post_processed};    # undef: the answer did not say
+        my $pp = $r->{post_processed};              # undef: the answer did not say
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
                 my ( $h, $rec ) = @_;
@@ -283,7 +283,7 @@ sub hand_off {
                     else { $h{post_next} = $now + post_poll( ( $h{post_tries} // 0 ) + 1 ) }
                 }
 
-                # The token is asked for again only while the posting is followed (each ask is a call of pay.settle).
+# The token is asked for again only while the posting is followed (each ask is a call of pay.settle).
                 delete $rec->{access_token} unless defined $pp && !$pp && !$h{post_gave_up};
                 return \%h;
             },

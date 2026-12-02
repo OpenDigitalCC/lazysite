@@ -58,26 +58,26 @@ our $CALLER;
 #   unavailable  not a pay.record refusal (no-website belongs to the basket of pay.payable): anything of
 #                this kind that reaches pay.record is a retry.
 my %PERSON_SAY = (
-    'changed'         => 'the order was changed after the customer was shown it, so Odoo will not record the payment against it: record the payment in Odoo by hand',
-    'conflict'        => 'Odoo already holds this payment for another amount, currency or order: a person must settle which is right in Odoo',
+    'changed' => 'the order was changed after the customer was shown it, so Odoo will not record the payment against it: record the payment in Odoo by hand',
+    'conflict' => 'Odoo already holds this payment for another amount, currency or order: a person must settle which is right in Odoo',
     'amount-mismatch' => 'the amount or currency paid is not the order\'s in Odoo: a person must decide in Odoo what to do with the payment',
-    'not-found'       => 'Odoo has no order that answers to the stored access token (the order is gone, or its token was changed): record the payment in Odoo by hand',
-    'cancelled'       => 'the order was cancelled in Odoo and cannot take the payment: a person decides in Odoo what to do with it',
-    'already-paid'    => 'Odoo says the order is already paid: a person decides in Odoo what to do with this second payment',
-    'expired'         => 'the quotation expired in Odoo and cannot take the payment: a person decides in Odoo what to do with it',
-    'nothing-to-pay'  => 'the order has nothing to pay in Odoo: a person decides in Odoo what to do with the payment',
+    'not-found' => 'Odoo has no order that answers to the stored access token (the order is gone, or its token was changed): record the payment in Odoo by hand',
+    'cancelled' => 'the order was cancelled in Odoo and cannot take the payment: a person decides in Odoo what to do with it',
+    'already-paid' => 'Odoo says the order is already paid: a person decides in Odoo what to do with this second payment',
+    'expired' => 'the quotation expired in Odoo and cannot take the payment: a person decides in Odoo what to do with it',
+    'nothing-to-pay' => 'the order has nothing to pay in Odoo: a person decides in Odoo what to do with the payment',
     'not-a-quotation' => 'the order is no longer a quotation in Odoo: a person decides in Odoo what to do with the payment',
-    'usage'           => 'a bug in the hand-off: pay.settle refused the parameters it was sent; it is logged at ERROR and the payment must be recorded in Odoo by hand',
+    'usage' => 'a bug in the hand-off: pay.settle refused the parameters it was sent; it is logged at ERROR and the payment must be recorded in Odoo by hand',
 );
 my %REFUSAL = (
     ( map { $_ => { kind => 'person', say => $PERSON_SAY{$_} } } sort keys %PERSON_SAY ),
     'not-permitted' => { kind => 'config', setting => "Odoo: the service login's group on payment.provider",
         fix => 'the service login cannot read payment.provider: in Odoo make a group with read-only access to payment.provider and add the service login to it '
             . '(if Odoo\'s message names pay_settle, the cause is pay_settle = off: see the pay_settle refusal)' },
-    # `not-permitted` with pay_settle = off: the message names the key (boom 0.51), so classify() picks this one
+# `not-permitted` with pay_settle = off: the message names the key (boom 0.51), so classify() picks this one
     'not-permitted/pay_settle' => { kind => 'config', setting => 'pay_settle (the Odoo ops config of this instance)',
         fix => 'pay.settle is switched off on this Odoo instance (pay_settle = off): set pay_settle on in the ops config, then the held payments are tried again' },
-    # the binding runs another operation (pay.record, before 0.17.12): the hand-off needs pay.settle
+# the binding runs another operation (pay.record, before 0.17.12): the hand-off needs pay.settle
     'wrong-operation' => { kind => 'config', setting => 'payments_handoff_binding',
         fix => 'payments_handoff_binding names a binding for an operation other than pay.settle: the hand-off needs boom 0.51 and the pay pack 1.1.0, and a binding for pay.settle with apply immediate and the scheduled mode' },
     'no-provider' => { kind => 'config', setting => 'payments_provider_id',
@@ -92,7 +92,7 @@ my %REFUSAL = (
         fix => 'the Odoo behind this binding is not Odoo 18.0, or lacks the payment, sale, account_payment or website_sale module: the pay pack runs on Odoo 18.0 only' },
     'no-service-credential' => { kind => 'config', setting => 'odoo_service_login and odoo_service_key_file',
         fix => 'the Odoo connection names no service credential: set odoo_service_login and odoo_service_key_file on the Odoo page (the Odoo extension guide says which groups that login holds; it is never an administrator)' },
-    # pay.settle never gives no-person (boom 0.51); it stays mapped for an older pack that does
+# pay.settle never gives no-person (boom 0.51); it stays mapped for an older pack that does
     'no-person' => { kind => 'config', setting => "the pay.record binding's credential",
         fix => 'pay.record needs a signed-in customer and the scheduled hand-off runs with none: record the payment in Odoo by hand until OOM supports a pay.record with no signed-in customer' },
     'no-website' => { kind => 'unavailable' },
@@ -120,8 +120,8 @@ sub _send {
     my ( $b, $why ) = Lazysite::Odoo::find_binding($binding);
     return { ok => 0, kind => 'no-binding', error => $why } unless $b;
 
-    # ruling 353: the hand-off runs pay.settle. A binding for any other operation (pay.record, which
-    # takes no access token) is the site's to change; nothing is sent to it.
+# ruling 353: the hand-off runs pay.settle. A binding for any other operation (pay.record, which
+# takes no access token) is the site's to change; nothing is sent to it.
     return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the hand-off binding does not run pay.settle' }
         if $role eq 'record' && ( $b->{operation} // '' ) ne 'pay.settle';
     return Lazysite::Odoo::call( $b, $input, %ctx, ( %$engine ? ( engine_params => $engine ) : () ) );
@@ -246,14 +246,14 @@ sub record {
     my $code = $r->{code} // '';
     return { ok => 1, outcome => 'recorded', repeat => 1 } if $kind eq 'applied';
 
-    # A change that was sent and whose answer never came: not known to have failed, and not made twice.
+# A change that was sent and whose answer never came: not known to have failed, and not made twice.
     return { ok => 0, kind => 'retry', reason => 'unknown-change' } if $kind eq 'apply-incomplete' && $r->{unknown};
     if ( $kind eq 'refused' ) {
         my $msg = defined $r->{message} && !ref $r->{message} && length $r->{message} ? $scrub->( $r->{message} ) : undef;
-        my $c   = classify( $code, $msg );
+        my $c = classify( $code, $msg );
         if ( $c->{kind} eq 'person' ) {
             my %p = ( ok => 0, kind => 'person', reason => $code, message => $c->{say} );
-            if ( $code eq 'usage' ) {    # our bug: the hand-off sent something OOM would not take
+            if ( $code eq 'usage' ) { # our bug: the hand-off sent something OOM would not take
                 $p{bug} = 1;
                 my $d = $scrub->( $r->{error} );
                 $p{detail} = $d if defined $d && !ref $d;

@@ -133,7 +133,7 @@ sub new_attempt {
         state  => 'started', events => [], flags => [], created => $now, updated => $now,
        # SM1158 S5 (ruling 332): the version of the quotation this attempt was started on.
         ( defined $a{version} ? ( order_version => $a{version} ) : () ),
-       # ruling 353: the order's access token, for pay.settle; none when the start had none
+      # ruling 353: the order's access token, for pay.settle; none when the start had none
         ( valid_token( $a{access_token} ) ? ( access_token => $a{access_token} ) : () ),
     );
     my ( $ok, $why ) = _write( $lz, \%rec );

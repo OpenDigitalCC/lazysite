@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 (start from an Odoo quotation, hand-off, sweep, postings, guide) are built on n928, n931 and n944 to OOM 0.48 (pay pack 1.0.0): a config refusal is retried hourly for 7 days, a posting is watched for a day. n962 (ruling 353, 0.17.12 pending): the hand-off runs pay.settle (boom 0.51, pay pack 1.1.0) as the service credential alone, with the order's access token stored in the attempt; an attempt with no token is held to be recorded in Odoo by hand. To come: the shop18 end-to-end run (ruling 348) and the edge proof with test keys."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 are built (n928, n931, n944). n962 (ruling 353, pending): the hand-off runs pay.settle (boom 0.51, pay pack 1.1.0) as the service credential, with the order's token kept in the attempt; no token means held for hand recording. To come: the shop18 run (ruling 348), the edge proof with test keys."
 ---
 
 # The request

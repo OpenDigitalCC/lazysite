@@ -601,9 +601,9 @@ sub fault {
                 $extra{message} = $m if defined $m;
             }
 
-            # n962: `not-permitted` is two refusals (boom 0.51): the service login cannot read
-            # payment.provider, and pay_settle = off, whose message names the key. The extension
-            # tells them apart by that name, so the one sentence travels, through the same filter.
+    # n962: `not-permitted` is two refusals (boom 0.51): the service login cannot read
+    # payment.provider, and pay_settle = off, whose message names the key. The extension
+    # tells them apart by that name, so the one sentence travels, through the same filter.
             if ( ( $err->code // '' ) eq 'not-permitted' ) {
                 my $m = _usage_text( $err->message );
                 $extra{message} = $m if defined $m;
@@ -1754,14 +1754,14 @@ sub _redact_spent_plan {
     my ( $b, $pid ) = @_;
     return 0 unless ref $b eq 'HASH';
 
-    # n962 (ruling 353): a binding that is not anonymous still keeps no SECRET the engine gave its
-    # operation (pay.settle's access_token): those parameters, and only those, are nulled.
+# n962 (ruling 353): a binding that is not anonymous still keeps no SECRET the engine gave its
+# operation (pay.settle's access_token): those parameters, and only those, are nulled.
     require Lazysite::Odoo::Binding;
     no warnings 'once';
     my %only = map { $_ => 1 } @{ $Lazysite::Odoo::Binding::ENGINE_SECRET{ $b->{operation} // '' } || [] };
     return 0 unless $b->{anonymous} || %only;
     my $only = $b->{anonymous} ? undef : \%only;
-    return 0 unless defined $pid     && $pid =~ /\A[0-9a-f]{32}\z/;
+    return 0 unless defined $pid && $pid =~ /\A[0-9a-f]{32}\z/;
     my $meta = _read_json_file( plans_dir() . "/$pid/meta.json" );
     my @dirs = ( plans_dir() . "/$pid" );
     my $run  = ref $meta eq 'HASH' ? ( $meta->{run_id} // '' ) : '';

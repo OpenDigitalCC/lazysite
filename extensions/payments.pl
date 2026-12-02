@@ -195,8 +195,8 @@ sub hooks {
         # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
         endpoints => [ { script => 'lazysite-pay.pl' } ],
 
-        # SM1369 X6 (H-6), n962: what `lazysite check` says of the extension - one line, whether the
-        # hand-off can run (the Odoo service credential is set). It asks Odoo nothing.
+# SM1369 X6 (H-6), n962: what `lazysite check` says of the extension - one line, whether the
+# hand-off can run (the Odoo service credential is set). It asks Odoo nothing.
         checks => ['Lazysite::Payments::Check::run'],
 
         # The payments-config kind: the configured provider is not one this

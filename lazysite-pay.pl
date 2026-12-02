@@ -293,7 +293,7 @@ sub _start {
     # The order is the configured one and no other. THE AMOUNT IS NEVER READ FROM
     # THE REQUEST (T11).
     my $named = $req->{order};
-    my $token;    # ruling 353: the order's access token, kept with the attempt for pay.settle
+    my $token; # ruling 353: the order's access token, kept with the attempt for pay.settle
     if ($from_odoo) {
 
         # THE ORDER, THE AMOUNT, THE CURRENCY AND THE VERSION come from Odoo's pay.payable
@@ -306,7 +306,7 @@ sub _start {
         for my $f (qw(order access_token)) {
             $input{$f} = $req->{$f} if defined $req->{$f} && !ref $req->{$f} && length $req->{$f};
         }
-        $token = $input{access_token};    # it is the one pay.payable has just accepted for this order: a wrong one never reaches the attempt
+        $token = $input{access_token}; # it is the one pay.payable has just accepted for this order: a wrong one never reaches the attempt
         require Lazysite::Odoo::Visitor;
         no warnings 'once';
         local $Lazysite::Odoo::Visitor::DOCROOT = $docroot;
@@ -375,7 +375,7 @@ sub _start {
         if ( $open->{amount} == $amount && uc $open->{currency} eq uc $currency && defined $open->{url} && $class->redirect_ok( $open->{url} )
             && ( !defined $version || ( $open->{order_version} // '' ) eq $version ) )
         {
-            # An attempt made before the token was kept gets it now: this start has just proved it to Odoo.
+# An attempt made before the token was kept gets it now: this start has just proved it to Odoo.
             Lazysite::Payments::Record::set_token( $lz, $open->{id}, $token ) if defined $token && !defined $open->{access_token};
             $note->( 'start', phase => 'reuse', outcome => 'ok', attempt => $open->{id} );
             return _go( $open->{url} );
