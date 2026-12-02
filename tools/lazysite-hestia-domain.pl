@@ -2489,6 +2489,20 @@ sub xff_fix_words {
         . ' repair --domain DOMAIN, which puts back the permissions a rebuild resets)';
 }
 
+# port of lazysite-hestia-update-all.sh xff_reason (line 336)
+# The words of the failure, without the site (the findings report groups by message and lists the
+# sites itself). Argument: the trust kind. Returns the words.
+sub xff_reason {
+    my ($kind) = @_;
+    my $why =
+        $kind eq 'default'
+        ? 'trusted_proxies is not set, so the private ranges are trusted by default'
+        : 'trusted_proxies is set to a list';
+    return "the front end passes the client's X-Forwarded-For through, so trusted_proxies lets any visitor choose their address ($why); fix: "
+        . xff_fix_words()
+        . ', then probe: a request with X-Forwarded-For: 192.0.2.55 must not be seen as 192.0.2.55; until then set trusted_proxies: none (do not remove the line - removing it restores the default trust)';
+}
+
 # (the rollout ports end here)
 
 __END__

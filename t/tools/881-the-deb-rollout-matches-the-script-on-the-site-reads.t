@@ -226,4 +226,14 @@ subtest 'xff_fix_words: how the finding says to fix it' => sub {
     $r = $fx->parity( 'xff_fix_words: with the CLI on PATH', $fix->( 0, fixture => { lazysite => 1 } ) );
     like( $r->{perl}{out}, qr/and then lazysite repair --domain DOMAIN,/, 'it says lazysite' );
 };
+
+subtest 'xff_reason: what the finding says, without the site' => sub {
+    my $r;
+    for my $kind (qw(default list)) {
+        for my $rebuild ( 0, 1 ) {
+            $r = $fx->parity( "xff_reason: $kind, rebuild-exposed $rebuild", says( 'xff_reason', $kind ), vars => { DO_REBUILD_EXPOSED => $rebuild, LZS => '/rel/tools/lazysite-cli.pl' } );
+            like( $r->{perl}{out}, $kind eq 'default' ? qr/\(trusted_proxies is not set, so the private ranges are trusted by default\)/ : qr/\(trusted_proxies is set to a list\)/, "the $kind reason" );
+        }
+    }
+};
 done_testing();
