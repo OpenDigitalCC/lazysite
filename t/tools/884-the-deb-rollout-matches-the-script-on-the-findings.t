@@ -339,4 +339,30 @@ subtest 'settle_after_repair: a site the repair passes is updated, whatever its 
     $r = $fx->parity( 'no findings file: no note', $run->( 1, FINDINGS_FILE => '' ) );
     ok( !exists $r->{perl}{files}{'findings.tsv'}, 'none written' );
 };
+
+# run_quiet LABEL COMMAND...
+subtest 'run_quiet: a command\'s output is kept, its findings collected, a failure printed whole' => sub {
+    my $run = sub {
+        my ( $script, %v ) = @_;
+        my $q = $script =~ s/'/'\\''/gr;
+        return ( shell => "run_quiet lbl.test sh -c '$q'", perl => "exit( main::run_quiet('lbl.test', 'sh', '-c', '" . ( $script =~ s/'/\\'/gr ) . "') )", vars => { FINDINGS_FILE => ff(), VERBOSE => 0, %v } );
+    };
+    my $r = $fx->parity( 'success: only the findings, collected', $run->( 'echo fine; echo "WARN: x"; echo "cannot find y"; exit 0' ) );
+    is( $r->{perl}{out}, '', 'nothing printed' );
+    is( body( $r, 'findings.tsv' ), "lbl.test\tWARN: x\n", 'the finding' );
+    is( $r->{perl}{rc}, 0, 'status 0' );
+    $r = $fx->parity( 'failure: everything, and the status', $run->( 'echo out; echo "err line" >&2; exit 3' ) );
+    is( $r->{perl}{out}, "\n--- lbl.test: FAILED (status 3), full output ---\nout\nerr line\n--- end lbl.test ---\n", 'the whole output, stderr with it' );
+    is( $r->{perl}{rc}, 3, 'status 3' );
+    is( body( $r, 'findings.tsv' ), '', 'and collects nothing' );
+    $r = $fx->parity( 'a failure with no output', $run->('exit 2') );
+    is( $r->{perl}{out}, "\n--- lbl.test: FAILED (status 2), full output ---\n\n--- end lbl.test ---\n", 'an empty line between' );
+    $r = $fx->parity( '--verbose: the command runs as it is', $run->( 'echo seen; echo "WARN: y"; exit 4', VERBOSE => 1 ) );
+    is( $r->{perl}{out}, "seen\nWARN: y\n", 'its output, as it came' );
+    is( $r->{perl}{rc}, 4, 'its status' );
+    ok( !exists $r->{perl}{files}{'findings.tsv'}, 'nothing collected' );
+    $r = $fx->parity( 'a command that is not there: 127, printed whole', ( shell => 'run_quiet lbl.test no-such-command-here', perl => "exit( main::run_quiet('lbl.test', 'no-such-command-here') )", vars => { FINDINGS_FILE => ff(), VERBOSE => 0 },
+        diffs => { out => [ [ qr{^\S+update-all\.sh: line \d+: no-such-command-here: command not found\n}m, "\n", 'bash names the script and line of a missing command (the line is the captured output); the tool captures nothing for it' ] ] } ) );
+    is( $r->{perl}{rc}, 127, 'status 127' );
+};
 done_testing();

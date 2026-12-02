@@ -3219,6 +3219,50 @@ sub settle_after_repair {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh run_quiet (line 1130)
+# run_quiet LABEL COMMAND... - runs the command with its output captured. On success, prints only
+# the lines that look like a warning or a failure, each tagged with the site it came from so a
+# filtered line is still attributable. On FAILURE, prints everything it captured - the detail of a
+# failure is the one thing never worth suppressing, and a summary that says "failed" without
+# saying why just moves the operator's work to a second run. With --verbose the command runs as it
+# is and its output is not captured. Returns the command's own exit status, unchanged (0 is
+# success): every caller here branches on it. COMMAND is a command and its arguments, or a code
+# reference (the deploy, run in a child so that its exits are its status).
+sub run_quiet {
+    my ( $label, @cmd ) = @_;
+    if ( ( $VERBOSE // 0 ) eq '1' ) {
+        return _run_status(@cmd);
+    }
+    my ( $out, $rc ) = sh_capture(@cmd);
+    if ( $rc != 0 ) {
+        printf "\n--- %s: FAILED (status %s), full output ---\n", $label, $rc;
+        print "$out\n";
+        print "--- end $label ---\n";
+    }
+    else {
+        collect_findings( $label, $out );
+    }
+    return $rc;
+}
+
+# A command (or a code reference run in a child), its output where it was, and its status as a
+# shell would see it.
+sub _run_status {
+    my (@cmd) = @_;
+    return sh_status(@cmd) unless ref $cmd[0] eq 'CODE';
+    local $| = 1;
+    my $pid = fork;
+    return 127 unless defined $pid;
+    if ( !$pid ) {
+        my $rc = $cmd[0]->();
+        STDOUT->flush;
+        STDERR->flush;
+        POSIX::_exit( ( $rc // 0 ) & 255 );
+    }
+    waitpid $pid, 0;
+    return $? & 127 ? 128 + ( $? & 127 ) : $? >> 8;
+}
+
 # (the rollout ports end here)
 
 __END__
