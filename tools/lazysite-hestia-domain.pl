@@ -760,6 +760,35 @@ sub cmd_list {
     return $rc >> 8;
 }
 
+# ---------- deploy (SM1540 step 2, ruling 358) ----------
+#
+# A port of installers/hestia/lazysite-hestia-deploy.sh, function by function: each sub has
+# the shell function's name and a comment naming the function and its line, takes the same
+# inputs (the globals below are the script's variables, with the script's names), makes the
+# same decisions and prints the same lines, in the same order. Behaviour differs only where
+# the deb differs from the tarball (the release is /usr/share/lazysite and the templates
+# /usr/share/lazysite-hestia/templates; the deb package ships the launcher and the units) and
+# where a ruling says so (F1, ruling 356); each such difference is stated in the sub and held
+# by t/tools/87x, which runs the shell function and this sub against one fixture
+# (t/lib/DeployParity.pm).
+#
+# A shell function that answers on stdout (lazysite_dir, domain_web_tpl ...) is a sub that
+# returns the value; one that returns a status is a sub that returns true for 0.
+
+our ( $U, $DOMAIN, $DOM, $DOC, $CGI, $LZ, $STAGE, $STAGE_ARG, $HESTIA, $CHANNEL, $SYSOP, $POOL_REQ, $LZS_CLI );
+our $DEPLOY_PROG = 'lazysite-hestia-domain deploy';
+
+# port of lazysite-hestia-deploy.sh lazysite_dir (line 74)
+# SM850: where a site's engine tree is - <docroot>-lazysite once it has been moved out of the
+# document root (SM293), <docroot>/lazysite before. Returns the path.
+sub lazysite_dir {
+    my ($d) = @_;
+    $d =~ s{/+\z}{};
+    return -d "$d-lazysite" ? "$d-lazysite" : "$d/lazysite";
+}
+
+# (the deploy ports end here)
+
 __END__
 
 =head1 NAME
