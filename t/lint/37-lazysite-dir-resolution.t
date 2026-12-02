@@ -183,6 +183,11 @@ subtest 'nothing derives the engine dir behind the resolver' => sub {
             # lint holds to the resolver for the shell: see below), and the CLI binary on PATH.
             qr{return -d "\$d-lazysite" \? "\$d-lazysite" : "\$d/lazysite"},
             qr{-x "\$_/lazysite"},
+
+            # SM1540 step 3: the rollout's port of lazysite-hestia-update-all.sh engine_state
+            # (the shell's `[ -d "$d/lazysite" ] && i=1`, allowed below). It looks in BOTH places
+            # on purpose, to report a half-finished migration; the resolver answers one.
+            qr{my \$in  = -d "\$d/lazysite" \? 1 : 0;},
         ],
 
         # Builds its own fixture site in a tempdir, unmigrated by construction,
