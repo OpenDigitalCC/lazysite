@@ -3376,6 +3376,79 @@ sub ver_of {
     return defined $v ? $v : '?';
 }
 
+# port of lazysite-hestia-list.sh (the --plain listing, lines 84-189)
+# The tarball's updater asks lazysite-hestia-list.sh which domains are lazysite sites; the deb does
+# not ship that script, so its answer is made here. hestia_list( TEMPLATE_ONLY, TPL ) returns one
+# [ USER, DOMAIN, DOCROOT ] per site, in the script's order: the domains Hestia's own record
+# (USERS_DIR/*/web.conf: TPL='...' and PROXY_TPL='...') puts on a lazysite template - a web
+# template lazysite, lazysite-app, lazysite-cgi or lazysite-fcgi, or the lazysite-proxy nginx
+# template, or with TPL the template of that name as a web or a proxy template - then, unless
+# TEMPLATE_ONLY, the trees that carry an install marker (public_html/lazysite/.install-state.json,
+# or public_html-lazysite/ once the engine tree has moved out, SM850) that no template names. The
+# docroot is HOME_BASE/USER/web/DOMAIN/public_html. The home base is $HOME_BASE (the script reads
+# LAZYSITE_HOME_BASE); a last line of a web.conf with no newline is not read, as the script's
+# `while read` does not read it.
+sub hestia_list {
+    my ( $tpl_only, $tpl ) = @_;
+    $tpl //= '';
+    require File::Glob;
+    my ( @tpl_keys, %seen_tpl );
+    for my $wc ( sort( File::Glob::bsd_glob( "$USERS_DIR/*/web.conf", File::Glob::GLOB_NOSORT() ) ) ) {
+        ( my $u = $wc ) =~ s{/web\.conf\z}{};
+        $u =~ s{.*/}{};
+        open my $fh, '<', $wc or next;
+        while ( my $line = <$fh> ) {
+            last unless $line =~ s/\n\z//;
+            my ( $wt, $pt ) = ( _list_field( $line, 'TPL' ), _list_field( $line, 'PROXY_TPL' ) );
+            next unless _is_lazysite_tpl( $wt, $pt, $tpl );
+            ( my $d = $line ) =~ s/\ADOMAIN='//;
+            $d =~ s/'.*//s;
+            next unless length $d;
+            push @tpl_keys, "$u/$d";
+            $seen_tpl{"$u/$d"} = 1;
+        }
+        close $fh;
+    }
+    my ( @mark_keys, %seen_mark );
+    for my $state (
+        sort( File::Glob::bsd_glob( "$HOME_BASE/*/web/*/public_html/lazysite/.install-state.json",  File::Glob::GLOB_NOSORT() ) ),
+        sort( File::Glob::bsd_glob( "$HOME_BASE/*/web/*/public_html-lazysite/.install-state.json", File::Glob::GLOB_NOSORT() ) )
+        )
+    {
+        ( my $rel = $state ) =~ s{\A\Q$HOME_BASE\E/}{};
+        ( my $u = $rel ) =~ s{/.*}{}s;
+        ( my $d = $rel ) =~ s{\A.*?/web/}{}s;
+        $d =~ s{/.*}{}s;
+        next if $seen_mark{"$u/$d"};
+        push @mark_keys, "$u/$d";
+        $seen_mark{"$u/$d"} = 1;
+    }
+    my @all = @tpl_keys;
+    push @all, grep { !$seen_tpl{$_} } @mark_keys unless $tpl_only;
+    return map { my ( $u, $d ) = split m{/}, $_, 2; [ $u, $d, "$HOME_BASE/$u/web/$d/public_html" ] } @all;
+}
+
+# The value of KEY='...' in a web.conf line, or ''. The space before KEY is load-bearing: TPL= is
+# also the tail of PROXY_TPL= and BACKEND_TPL=, and matching the bare substring read a proxy
+# template as the web template. (The lister's `field`.)
+sub _list_field {
+    my ( $line, $key ) = @_;
+    my $v = " $line";
+    return '' unless $v =~ s/\A.*? \Q$key\E='//s;
+    $v =~ s/'.*//s;
+    return $v;
+}
+
+# Does this domain use a template that is matched? With TPL, the template of that name as a web or
+# a proxy template; without, any lazysite template. (The lister's `is_lazysite_tpl`.)
+sub _is_lazysite_tpl {
+    my ( $web, $proxy, $tpl ) = @_;
+    return ( $web eq $tpl || $proxy eq $tpl ) ? 1 : 0 if length $tpl;
+    return 1 if grep { $web eq $_ } qw(lazysite lazysite-app lazysite-cgi lazysite-fcgi);
+    return 1 if $proxy eq 'lazysite-proxy';
+    return 0;
+}
+
 # (the rollout ports end here)
 
 __END__

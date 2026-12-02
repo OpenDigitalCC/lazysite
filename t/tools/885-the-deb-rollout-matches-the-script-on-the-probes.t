@@ -142,4 +142,47 @@ subtest 'ver_of: the version of an install-state.json' => sub {
     my $r = $fx->parity( 'ver_of: no such file', captured( 'ver_of', $fx->path('nope.json') ) );
     is( $r->{perl}{out}, "?\n", 'is ?' );
 };
+
+# hestia_list: the lister's --plain listing (lazysite-hestia-list.sh), run as the script and as the sub.
+subtest 'hestia_list: the sites Hestia puts on a lazysite template, and the trees with an install marker' => sub {
+    my $lister = $fx->repo . '/installers/hestia/lazysite-hestia-list.sh';
+    my $users  = sub {
+        my %u = @_;
+        return sub { my $x = shift; File::Path::remove_tree( $x->path('hestia/data/users') ); spit( $x->path("hestia/data/users/$_/web.conf"), $u{$_} ) for keys %u };
+    };
+    my $marks = sub {
+        my @m = @_;
+        return sub { my $x = shift; for my $p (@m) { spit( $x->path("home/$p/.install-state.json"), "{}\n" ) } };
+    };
+    my $run = sub {
+        my ( $only, $tpl, %o ) = @_;
+        my @a = ( '--plain', ( $only ? ('--template-only') : () ), ( length $tpl ? ( '--tpl', $tpl ) : () ) );
+        return (
+            shell => "bash '$lister' " . join( ' ', @a ),
+            perl  => 'print join( "\t", @$_ ), "\n" for main::hestia_list( ' . ( $only ? 1 : 0 ) . ", '$tpl' ); 1",
+            vars  => { USERS_DIR => $fx->path('hestia/data/users') },
+            %o,
+        );
+    };
+    my $web = join '', "DOMAIN='a.test' IP='1' TPL='lazysite-app' PROXY_TPL='lazysite-proxy'\n", "DOMAIN='b.test' IP='1' TPL='lazysite-fcgi'\n", "DOMAIN='c.test' IP='1' TPL='default' PROXY_TPL='lazysite-proxy' SUSPENDED='yes'\n",
+        "DOMAIN='d.test' IP='1' TPL='lazysite-cgi'\n", "DOMAIN='e.test' IP='1' TPL='default' PROXY_TPL='default'\n", "DOMAIN='lazysite' IP='1' TPL='lazysite'\n", "TPL='lazysite-app' no domain\n", "DOMAIN='' TPL='lazysite-app'\n", "DOMAIN='z.test' TPL='lazysite-app'";
+    my $setup = sub { my $x = shift; $users->( zed => $web, abe => "DOMAIN='m.test' TPL='lazysite-app'\n" )->($x); $marks->( 'zed/web/a.test/public_html/lazysite', 'zed/web/f.test/public_html/lazysite', 'abe/web/g.test/public_html-lazysite', 'abe/web/m.test/public_html/lazysite' )->($x) };
+
+    my $r = $fx->parity( 'the web template lazysite-app, template-only', $run->( 1, 'lazysite-app', setup => $setup ) );
+    like( $r->{perl}{out}, qr/\Aabe\tm\.test\t\S+\/home\/abe\/web\/m\.test\/public_html\nzed\ta\.test\t\S+\/home\/zed\/web\/a\.test\/public_html\nzed\tTPL=\t/, 'a domain per matching line, in the order of the users' ) or diag $r->{perl}{out};
+    $r = $fx->parity( 'the pooled template lazysite-fcgi, template-only', $run->( 1, 'lazysite-fcgi', setup => $setup ) );
+    like( $r->{perl}{out}, qr/\Azed\tb\.test\t/, 'the one' );
+    $r = $fx->parity( 'the proxy template counts as a template: --tpl lazysite-proxy', $run->( 1, 'lazysite-proxy', setup => $setup ) );
+    like( $r->{perl}{out}, qr/\Azed\ta\.test\t.*\nzed\tc\.test\t/s, 'a and c' );
+    $r = $fx->parity( 'every lazysite template, template-only', $run->( 1, '', setup => $setup ) );
+    like( $r->{perl}{out}, qr/\tm\.test\t.*\ta\.test\t.*\tb\.test\t.*\tc\.test\t.*\td\.test\t.*\tlazysite\t/s, 'the web templates and the proxy one' );
+    unlike( $r->{perl}{out}, qr/\te\.test\t/, 'a domain on stock templates is not one' );
+    $r = $fx->parity( 'the union with the install markers', $run->( 0, 'lazysite-app', setup => $setup ) );
+    like( $r->{perl}{out}, qr/\tf\.test\t/, 'a marker-only tree, f.test, is listed after' );
+    like( $r->{perl}{out}, qr/\tg\.test\t/, 'one whose engine tree has moved out (public_html-lazysite), g.test, too' );
+    $r = $fx->parity( 'the union with every template', $run->( 0, '', setup => $setup ) );
+    like( $r->{perl}{out}, qr/\tf\.test\t.*\tg\.test\t/s, 'the markers after the template ones' );
+    $r = $fx->parity( 'no users', $run->( 1, 'lazysite-app', setup => sub { File::Path::remove_tree( $_[0]->path('hestia/data/users') ); File::Path::make_path( $_[0]->path('hestia/data/users') ) } ) );
+    is( $r->{perl}{out}, '', 'nothing' );
+};
 done_testing();
