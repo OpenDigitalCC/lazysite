@@ -3128,6 +3128,15 @@ sub rebuild_exposed {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh xff_summary_line (line 1044)
+# The summary line for N exposed sites; silent for none.
+sub xff_summary_line {
+    my ($n) = @_;
+    return 1 unless ( $n // 0 ) > 0;
+    printf "  vhost:  %d site(s) FAILURE: a front end that passes the client's X-Forwarded-For through trusts it by default (trusted_proxies is not \"none\") - any visitor can choose their address (see findings)\n", $n;
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__

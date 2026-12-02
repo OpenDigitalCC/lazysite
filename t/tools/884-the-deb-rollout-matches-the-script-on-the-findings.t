@@ -277,4 +277,13 @@ subtest 'rebuild_exposed: only the exposed vhosts are rebuilt' => sub {
     is( $r->{perl}{vars}{AUTO}, '', 'none rebuilt' );
     like( $r->{perl}{err}, qr/^    REBUILD FAILED: bad\.test \(user siteuser\) - still exposed; the deploy will still run$/m, 'named on stderr' );
 };
+
+subtest 'xff_summary_line: the line for the sites a front end exposes' => sub {
+    my $r = $fx->parity( 'two', fn => 'xff_summary_line', args => [2] );
+    like( $r->{perl}{out}, qr/\A  vhost:  2 site\(s\) FAILURE: a front end that passes the client's X-Forwarded-For through trusts it by default \(trusted_proxies is not "none"\) - any visitor can choose their address \(see findings\)\n\z/, 'the line' );
+    $r = $fx->parity( 'none: silent', fn => 'xff_summary_line', args => [0] );
+    is( $r->{perl}{out}, '', 'nothing' );
+    $r = $fx->parity( 'no argument: silent', fn => 'xff_summary_line' );
+    is( $r->{perl}{out}, '', 'nothing' );
+};
 done_testing();
