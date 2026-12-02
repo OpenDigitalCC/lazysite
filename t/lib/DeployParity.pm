@@ -287,6 +287,33 @@ SH
             . qq{prev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/nginx/lazysite-proxy.stpl' 2>/dev/null | head -1)\n}
             . qq{[ -e '$sc/no-nginx' ] || for n in nginx.conf nginx.ssl.conf; do printf '# lazysite-template-rev: %s\\nserver {}\\n' "\${prev:-none}" > "$vh/\$n"; done\n} );
 
+    if ( $self->{rollout} ) {
+
+        # A rollout rebuilds the vhosts of several domains, so the commands render the one they are
+        # given (not the fixture's own domain), from the template that domain is on in Hestia's
+        # record, as Hestia does.
+        spit( "$sc/render-vhost", <<"SH", 0755 );
+#!/bin/bash
+vh="$R/home/\$1/conf/web/\$2"
+mkdir -p "\$vh"
+t=\$(sed -n "s/^DOMAIN='\$2' .* TPL='\\([^']*\\)'.*/\\1/p" "$H/data/users/\$1/web.conf" | head -1)
+rev=\$(sed -n 's/^# lazysite-template-rev: //p' "$H/data/templates/web/apache2/php-fpm/\$t.stpl" 2>/dev/null | head -1)
+[ -e '$sc/no-render' ] || printf '# lazysite-template-rev: %s\\n<VirtualHost 192.0.2.1:8443>\\n' "\${rev:-none}" > "\$vh/apache2.ssl.conf"
+if [ "\$3" = nginx ]; then
+  prev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/nginx/lazysite-proxy.stpl' 2>/dev/null | head -1)
+  [ -e '$sc/no-nginx' ] || for n in nginx.conf nginx.ssl.conf; do printf '# lazysite-template-rev: %s\\nserver {}\\n' "\${prev:-none}" > "\$vh/\$n"; done
+fi
+exit 0
+SH
+        $stub->( "$H/bin", 'v-change-web-domain-tpl',
+                  qq{echo "v-change-web-domain-tpl \$*" >> '$log'\n[ -e '$sc/refuse-tpl' ] && exit 1\n}
+                . qq{sed -i "/^DOMAIN='\$2' /s/ TPL='[^']*'/ TPL='\$3'/" "$H/data/users/\$1/web.conf"\n}
+                . qq{'$sc/render-vhost' "\$1" "\$2"\n} );
+        $stub->( "$H/bin", 'v-rebuild-web-domain',
+                  qq{echo "v-rebuild-web-domain \$*" >> '$log'\n[ -e '$sc/refuse-rebuild' ] && exit 1\n}
+                . qq{'$sc/render-vhost' "\$1" "\$2" nginx\n} );
+    }
+
     # ---- what Hestia holds of the release's templates, and what it rendered
     my $rel_tpl = "$repo/installers/hestia";
     my $rev     = sub { slurp("$rel_tpl/$_[0]") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' };

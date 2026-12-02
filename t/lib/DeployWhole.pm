@@ -89,6 +89,27 @@ sub deb_rollout {
     if ( $f{hint} ) {
         push @{ $d{out} }, [ qr/\(bash \S*lazysite-hestia-list\.sh\)\./, '(lazysite-hestia-domain rollout --list shows each).', 'the verb has no lister to name; it names its own --list' ];
     }
+    if ( $f{deploy} ) {
+
+        # Each site's deploy is the verb's own, in process. What step 2 declares for the deploy shows
+        # per site: the marker (the first deploy writes it and says so; a later one finds it), the
+        # runtime units (the package ships them), the conf headers (the flow's name); and what the
+        # script says of itself: the line that says how to rerun it.
+        # (A quiet run prints nothing of a deploy that worked: the two lines below show only where
+        # run_quiet prints the whole output, `printed => 1`.)
+        my $first = 0;
+        if ( $f{printed} ) {
+            push @{ $d{out} }, [ qr/^(VERIFY OK: [^\n]*\n)/m, sub { $first++ ? $1 : $1 . '==> install origin: ' . $FX->path($MARK) . " (deb)\n" }, 'the first deploy writes the marker and says so; the script is silent' ];
+            push @{ $d{out} }, [ qr{\S+/installers/hestia/lazysite-hestia-deploy\.sh (\S+) (\S+) \S+/h/stage }, sub { "lazysite-hestia-domain deploy $1 $2 " }, 'the deb says to rerun the verb, not the script' ];
+        }
+        $fd{$MARK} = [ [ qr/^origin=tarball$/m, 'origin=deb', 'the marker names the flow that wrote it' ] ];
+        push @so, 'etc/systemd/system/lazysited@.service', 'etc/systemd/system/lazysited@.timer';
+        push @{ $d{calls} }, [ qr/^systemctl daemon-reload\n(?=systemctl enable --now lazysited\@)/m, '', 'the script installs the runtime units and tells systemd; the deb package ships them' ];
+        for my $dom ( @{ $f{deploy} } ) {
+            $fd{"etc/lazysite/daemon/$dom.conf"} = [ $FLOW->('daemon conf') ];
+        }
+        for my $dom ( @{ $f{pool_conf} // [] } ) { $fd{"etc/lazysite/pools/$dom.conf"} = [ $FLOW->('pool conf') ] }
+    }
     return ( diffs => \%d, shell_only => \@so, file_diffs => \%fd );
 }
 sub web_tpl { my $r = shift; return $r->{files}{'hestia/data/users/siteuser/web.conf'} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' }
