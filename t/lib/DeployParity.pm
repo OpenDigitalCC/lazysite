@@ -301,7 +301,7 @@ rev=\$(sed -n 's/^# lazysite-template-rev: //p' "$H/data/templates/web/apache2/p
 [ -e '$sc/no-render' ] || printf '# lazysite-template-rev: %s\\n<VirtualHost 192.0.2.1:8443>\\n' "\${rev:-none}" > "\$vh/apache2.ssl.conf"
 if [ "\$3" = nginx ]; then
   prev=\$(sed -n 's/^# lazysite-template-rev: //p' '$H/data/templates/web/nginx/lazysite-proxy.stpl' 2>/dev/null | head -1)
-  [ -e '$sc/no-nginx' ] || for n in nginx.conf nginx.ssl.conf; do printf '# lazysite-template-rev: %s\\nserver {}\\n' "\${prev:-none}" > "\$vh/\$n"; done
+  [ -e '$sc/no-nginx' ] || for n in nginx.conf nginx.ssl.conf; do printf '# lazysite-template-rev: %s\\nserver {\\n  proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;\\n}\\n' "\${prev:-none}" > "\$vh/\$n"; done
 fi
 exit 0
 SH
@@ -825,7 +825,8 @@ sub make_stage {
     symlink "$repo/installers/$_", "$st/installers/$_" for grep { !/\A\.\.?\z/ && $_ ne 'hestia' } readdir $id;
     closedir $id;
     opendir my $hd, "$repo/installers/hestia" or die "$repo/installers/hestia: $!";
-    my @hestia = grep { !/\A\.\.?\z/ && $_ ne 'lazysite-hestia-deploy.sh' } readdir $hd;
+    my %drop   = map { $_ => 1 } 'lazysite-hestia-deploy.sh', @{ $o{drop} // [] };    # drop => [FILE ...]: a release without them
+    my @hestia = grep { !/\A\.\.?\z/ && !$drop{$_} } readdir $hd;
     closedir $hd;
     symlink "$repo/installers/hestia/$_", "$st/installers/hestia/$_" for @hestia;
     spit( "$st/installers/hestia/lazysite-hestia-deploy.sh", $self->script_text, 0755 );
