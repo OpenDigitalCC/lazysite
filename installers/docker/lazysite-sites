@@ -33,6 +33,9 @@
 #   move NAME NEWDOMAIN         the site's main host becomes NEWDOMAIN; the old one 301s to it
 #   redirects                   the hosts that 301, and where to
 #   redirect-remove HOST        stop a host's 301
+#   chown-back NAME|--all       the rollback to the image before this one (SM1361 R1): stop
+#                               the site (held, and left held), give its folder back to
+#                               www-data, take the markers away. Then start the old image
 #
 # It talks to the supervisor (the entrypoint) by SIGHUP: the entrypoint re-reads
 # sites.conf and brings the running set to it. The paths are variables only so
@@ -41,7 +44,7 @@
 # Each site is its own Unix user (SM1361 R1): whatever runs inside a site's folder
 # (install.pl, the check, the account tool, a brief, an export, an import) is run as
 # that site's user, through lazysite-spawn. Run this as root in the container
-# (docker compose exec -u root, which is what the compose file's user is).
+# (the compose file's user is root: docker compose exec lazysite lazysite-sites ...).
 set -u
 
 # What this makes is the web server's group's: the run directory is shared with the
@@ -72,7 +75,7 @@ site_run() {    # NAME COMMAND...
 }
 
 usage() {
-    sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -215,6 +218,8 @@ cmd_restart() {
         sleep 1
     fi
     rm -f "$RUN/status/$1"
+    # A site held for a rollback (chown-back) is let go: this is how to go forward again.
+    rm -f "$RUN/hold/$1"
     # SM1477: a site starts on demand, so trying it again is asked for.
     mkdir -p "$RUN/wake"
     : > "$RUN/wake/$1"
@@ -488,6 +493,46 @@ cmd_redirect_remove() {
     poke
 }
 
+
+# ---- SM1361 R1 (ruling 361): the rollback to the image before this one ----
+
+# A site held, and waited for until its supervisor is gone (up to 60 s): it must not run while
+# its folder changes hands.
+stop_for_rollback() {    # NAME
+    local i pid
+    mkdir -p "$RUN/hold"
+    : > "$RUN/hold/$1"
+    if pid=$(cat "$RUN/supervisor.pid" 2> /dev/null); then kill -HUP "$pid" 2> /dev/null || true; fi
+    for ((i = 0; i < 600; i++)); do
+        [ -e "$RUN/sites/$1.pid" ] || return 0
+        sleep 0.1
+    done
+    fail "$1 did not stop in 60 s; it is held, and its folder is not changed"
+}
+
+# The image before this one runs every site as www-data and cannot read a folder that is a uid
+# it does not know. This stops the site (held, and left held: this image would move its folder
+# again the moment it started), gives its folder back to www-data, and takes the markers away.
+cmd_chown_back() {
+    [ $# -eq 1 ] || fail 'chown-back needs NAME or --all'
+    local n
+    local -a names=()
+    if [ "$1" = --all ]; then
+        while read -r n _; do
+            case "$n" in '' | '#'*) continue ;; esac
+            names+=("$n")
+        done < <(cat "$CONF" 2> /dev/null)
+    else
+        valid_name "$1" || fail "'$1' is not a site name (a-z, 0-9 and -, up to 63)"
+        listed "$1" && names+=("$1")
+    fi
+    for n in "${names[@]}"; do stop_for_rollback "$n"; done
+    "$PERL" "$SPAWN" chown-back "$1" || return $?
+    printf 'held, stopped: %s\n' "${names[*]:-(none was running here)}"
+    printf 'Their folders are www-data'"'"'s again. Now start the previous image (set its tag, docker compose up -d);\n'
+    printf 'this image moves a folder to its own uid again as soon as the site starts, so release a site (lazysite-sites restart NAME) only to go forward.\n'
+}
+
 verb=${1:-}
 [ -n "$verb" ] || usage 2
 shift
@@ -507,6 +552,7 @@ case "$verb" in
     move) cmd_move "$@" ;;
     redirects) cmd_redirects ;;
     redirect-remove) cmd_redirect_remove "$@" ;;
+    chown-back) cmd_chown_back "$@" ;;
     -h | --help | help) usage 0 ;;
     *) fail "unknown verb '$verb' (lazysite-sites help)" ;;
 esac

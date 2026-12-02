@@ -116,6 +116,8 @@ subtest 'a folder that was the previous owner\'s is given to the site, in the si
             "chown -R -h 20000:20000 $a/html-lazysite",
             "chown -R -h 20000:20000 $a/html-lazysite-private",
             "chown 20000:20000 $a",
+            "chown 20000:20000 $a/.pre-r1-owner",
+            "chown 20000:20000 $a/.owner-migrated",
         ],
         'every tree is given to 20000 and the folder last, so a run that stops half way is still the old owner\'s'
     );
@@ -139,6 +141,7 @@ subtest 'a fresh site: the folder and its three trees, the site\'s and nobody el
             "chown 20000:20000 $s/beta/html",
             "chown 20000:20000 $s/beta/html-lazysite",
             "chown 20000:20000 $s/beta/html-lazysite-private",
+            "chown 20000:20000 $s/beta/.owner-migrated",
         ],
         'the folder is given to the uid first, and each tree made in it is the uid\'s'
     );

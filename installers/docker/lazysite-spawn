@@ -10,6 +10,7 @@
 # a site's folder only through the site's group), and send every step that touches a
 # site, or runs its code, through here:
 #
+#   chown-back NAME|--all   the rollback: give a folder back to the previous owner (root's)
 #   init                     make the volume's own files root's, and its directory one a
 #                            site can pass through and nobody can list
 #   uid NAME                 print NAME's uid; allocate one first when it has none
@@ -42,17 +43,33 @@
 # directory, and chown is given -h. A folder that belongs to anyone else is refused. The
 # work is done by `tree`, below, started as root with the folder's own group only.
 #
+# MIGRATION (ruling 361) is that, once per site, lazily: the first prepare of a site whose
+# folder is the previous owner's, at the site's first start after the upgrade. It ends by
+# writing two files in the folder, after the folder itself is the site's:
+#
+#   .owner-migrated   the uid. A folder that holds it (as a plain file, not a link, saying the
+#                     site's uid) is not walked again: prepare is then cheap and idempotent.
+#   .pre-r1-owner     uid:gid the folder belonged to before, for the operator.
+#
+# They are made as new files (a link left in their place is removed, never written through)
+# and given to the site. `chown-back NAME|--all` is the rollback: it gives each folder back
+# to the previous owner and takes the markers away, so the next start of this image moves it
+# again. The image before this one cannot read a uid it does not know. It is root's, and
+# `lazysite-sites chown-back` stops the sites first.
+#
 # The paths and programs are variables only so that the test can run this against a
 # fixture, with setpriv(1) and chown(1) stood in for; the defaults are the image's.
-# LAZYSITE_LEGACY_UID is the previous owner's uid (33, www-data) and the same.
+# LAZYSITE_LEGACY_UID and LAZYSITE_LEGACY_GID are the previous owner's (33, www-data): the
+# test's own user stands in for it.
 use strict;
 use warnings;
-use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT);
+use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT O_WRONLY O_EXCL);
 
 my $SITES   = $ENV{LAZYSITE_SITES} // '/srv/sites';
 my $SETPRIV = length( $ENV{LAZYSITE_SETPRIV} // '' ) ? $ENV{LAZYSITE_SETPRIV} : 'setpriv';
 my $CHOWN   = length( $ENV{LAZYSITE_CHOWN}   // '' ) ? $ENV{LAZYSITE_CHOWN}   : 'chown';
 my $LEGACY = ( $ENV{LAZYSITE_LEGACY_UID} // '' ) =~ /\A[0-9]+\z/ ? $ENV{LAZYSITE_LEGACY_UID} + 0 : 33;
+my $LEGACY_GID = ( $ENV{LAZYSITE_LEGACY_GID} // '' ) =~ /\A[0-9]+\z/ ? $ENV{LAZYSITE_LEGACY_GID} + 0 : 33;
 my $UIDS = "$SITES/uids.conf";
 
 # The web server's user and group (nginx, the waker): one fixed uid and gid, made in the
@@ -190,9 +207,13 @@ sub tree {
     my ( $name, $uid, $prev ) = @_;
     fail("tree: '$prev' is not uid:gid or -") unless defined $prev && $prev =~ /\A(?:-|[0-9]+:[0-9]+)\z/;
     fail("tree: $name is not ${uid}'s") unless uid_known($name) == $uid;
-    my $how = $prev eq '-' || $prev eq "$uid:$uid" ? 'ensure' : 'own';
     my $dir = "$SITES/$name";
     fail("$dir is a symbolic link") if -l $dir;
+
+  # A new folder is only marked; a folder that is marked as moved to this uid has only the
+  # trees it must have made; any other is the previous owner's, or is the site's and was
+  # never marked, and is walked.
+    my $how = $prev eq '-' ? 'fresh' : moved( $dir, $uid ) ? 'ensure' : 'own';
     if ( $how eq 'own' ) {
         fix_modes($dir);
         opendir( my $dh, $dir ) or fail("cannot read $dir: $!");
@@ -214,8 +235,95 @@ sub tree {
      # is done again from the top.
         ran_ok( $CHOWN, "$uid:$uid", $dir ) or fail("cannot give $dir to $uid:$uid");
         chmod 02770, $dir or fail("cannot make $dir 2770: $!");
+
+     # The folder is the site's now: this is its group, and the markers are written in it.
+        into_group($uid);
+        write_new( "$dir/.pre-r1-owner", "$prev\n", $uid ) unless $prev eq "$uid:$uid";
     }
+    write_new( "$dir/.owner-migrated", "$uid\n", $uid ) if $how ne 'ensure';
     return;
+}
+
+# Does the folder hold a plain file that says it was moved to this uid?
+sub moved {
+    my ( $dir, $uid ) = @_;
+    my $p  = "$dir/.owner-migrated";
+    my @st = lstat $p or return 0;
+    return 0 if -l _ || !-f _;
+    open( my $fh, '<', $p ) or return 0;
+    my $v = <$fh>;
+    close $fh;
+    return defined $v && $v =~ /\A\Q$uid\E\n?\z/ ? 1 : 0;
+}
+
+# A new file with this text, the site's. What was there (a file, or a link the site left in its
+# place) is taken away first and never written through; O_EXCL refuses anything put there in
+# between.
+sub write_new {
+    my ( $path, $text, $uid ) = @_;
+    unlink $path;
+    sysopen( my $fh, $path, O_WRONLY | O_CREAT | O_EXCL, 0640 ) or fail("cannot make $path: $!");
+    print {$fh} $text;
+    close $fh or fail("cannot write $path: $!");
+    chmod 0640, $path;
+    ran_ok( $CHOWN, "$uid:$uid", $path ) or fail("cannot give $path to $uid:$uid");
+    return;
+}
+
+# This process's group becomes the site's (it holds SETGID). Nothing says that a group
+# assignment worked but reading it back; a root that is still in another group refuses.
+sub into_group {
+    my ($gid) = @_;
+    $) = "$gid $gid";
+    my $got = ( split ' ', "$)" )[0];
+    fail("cannot take group $gid (the effective group is $got)") if $> == 0 && $got != $gid;
+    return;
+}
+
+# The rollback: each folder given back to the previous owner, its markers taken away first
+# (so a run that stops half way is done again, and this image moves the folder again).
+# Run as root in the folder's group, by chown_back.
+sub tree_back {
+    my ( $name, $uid ) = @_;
+    fail("tree-back: $name is not ${uid}'s") unless uid_known($name) == $uid;
+    my $dir = "$SITES/$name";
+    fail("$dir is a symbolic link") if -l $dir;
+    unlink "$dir/.owner-migrated", "$dir/.pre-r1-owner";
+    my $own = "$LEGACY:$LEGACY_GID";
+    opendir( my $dh, $dir ) or fail("cannot read $dir: $!");
+    my @entries = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+    closedir $dh;
+    for my $e ( sort @entries ) {
+        ran_ok( $CHOWN, '-R', '-h', $own, "$dir/$e" ) or fail("cannot give $dir/$e back to $own");
+    }
+    ran_ok( $CHOWN, $own, $dir ) or fail("cannot give $dir back to $own");
+    return;
+}
+
+# Every name in uids.conf, retired ones too: a folder that is still there is given back.
+sub all_names {
+    sysopen( my $fh, $UIDS, O_RDONLY ) or fail("cannot read $UIDS: $!");
+    flock( $fh, LOCK_SH )              or fail("cannot lock $UIDS: $!");
+    my ($uid) = parse_uids($fh);
+    close $fh;
+    return sort keys %$uid;
+}
+
+# One site's folder back to the previous owner. Returns a line to print.
+sub chown_back {
+    my ($name) = @_;
+    my $uid    = uid_known($name);
+    my $dir    = "$SITES/$name";
+    fail("$dir is a symbolic link") if -l $dir;
+    my @st = lstat $dir or return "$name: no folder, nothing to give back";
+    fail("$dir is not a directory") unless -d _;
+    my $group
+        = $st[4] == $uid    ? $uid
+        : $st[4] == $LEGACY ? $st[5]
+        :   fail("$dir belongs to uid $st[4]:$st[5], which is neither $uid:$uid nor the previous owner's ($LEGACY): it is not touched");
+    ran_ok( $SETPRIV, '--regid', $group, '--groups', $group, '--', $^X, $0, 'tree-back', $name, $uid )
+        or fail("cannot give $dir back");
+    return "$name: given back to $LEGACY:$LEGACY_GID, and its markers taken away";
 }
 
 # A site's folder, its own. A fresh site is made here; one that was the previous owner's
@@ -292,6 +400,22 @@ if ( $verb eq 'tree' ) {
     # Internal: prepare starts this, as root in the folder's group.
     fail('tree needs NAME UID PREV') unless @args == 3 && $args[1] =~ /\A[0-9]+\z/;
     tree(@args);
+    exit 0;
+}
+if ( $verb eq 'tree-back' ) {
+
+    # Internal: chown-back starts this, as root in the folder's group.
+    fail('tree-back needs NAME UID') unless @args == 2 && $args[1] =~ /\A[0-9]+\z/;
+    tree_back(@args);
+    exit 0;
+}
+if ( $verb eq 'chown-back' ) {
+
+    # Root's, whatever is asked: a test stands in for root by naming its own setpriv.
+    fail('chown-back is root\'s') unless $> == 0 || length( $ENV{LAZYSITE_SETPRIV} // '' );
+    fail('chown-back needs NAME or --all') unless @args == 1;
+    my @names = $args[0] eq '--all' ? all_names() : ( $args[0] );
+    print chown_back($_), "\n" for @names;
     exit 0;
 }
 if ( $verb eq 'run' ) {
