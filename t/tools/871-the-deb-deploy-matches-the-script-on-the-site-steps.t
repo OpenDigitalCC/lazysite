@@ -134,4 +134,32 @@ subtest 'set_site_channel: the channel is set through install.pl only when one w
     like( $r->{perl}{out}, qr{^  \(could not set the channel - run: sudo -u siteuser perl \S+/install\.pl --channel edge --docroot \S+/no-such-docroot\)\n\z}m, 'the command to run by hand' );
 };
 
+subtest 'write_registry: the five-line entry, written once, never over an existing one' => sub {
+    my $reg = 'etc/lazysite/sites.d/example.test';
+    my %o = ( outvars => [qw(REGISTRY_PATH REGISTRY_NOTE)], fixture => { registry => '' } );
+    my $dom = $fx->dom;
+
+    my $r = $fx->parity( 'a new site, channel given', fn => 'write_registry', %o, vars => { CHANNEL => 'stable' } );
+    is( $r->{perl}{files}{$reg}, "file 0644\ndocroot=$dom/public_html\ncgibin=$dom/cgi-bin\nowner=siteuser\nchannel=stable\npolicy=manual\n",
+        'docroot, cgibin, owner, channel and policy=manual, mode 0644' );
+    is( $r->{perl}{vars}{REGISTRY_NOTE}, 'written', 'noted as written' );
+    is( $r->{perl}{vars}{REGISTRY_PATH}, $fx->path($reg), 'and its path kept' );
+    my ($keys) = DeployParity::slurp( $fx->repo . '/tools/lazysite-cli.pl' ) =~ /qw\((docroot cgibin owner channel policy)\);/;
+    is( join( ' ', map { /^(\w+)=/ ? $1 : () } split /\n/, $r->{perl}{files}{$reg} ), $keys, 'in the order of the CLI\'s registry_record' );
+    is( $r->{perl}{out} . $r->{perl}{err} . $r->{perl}{calls}, '', 'silently' );
+
+    $r = $fx->parity( 'a new site, no channel: edge', fn => 'write_registry', %o );
+    like( $r->{perl}{files}{$reg}, qr/^channel=edge$/m, 'the channel defaults to edge' );
+
+    $r = $fx->parity( 'a site that has an entry', fn => 'write_registry', outvars => [qw(REGISTRY_PATH REGISTRY_NOTE)],
+        fixture => { registry => "docroot=/elsewhere\npool=on\n" }, vars => { CHANNEL => 'beta' } );
+    is( $r->{perl}{files}{$reg}, "file 0644\ndocroot=/elsewhere\npool=on\n", 'it is not overwritten' ) or diag $r->{perl}{files}{$reg};
+    is( $r->{perl}{vars}{REGISTRY_NOTE}, 'already present, left unchanged', 'and the note says so' );
+
+    $r = $fx->parity( 'a registry directory that does not exist is made', fn => 'write_registry', %o,
+        setup => sub { rmdir $_[0]->path('etc/lazysite/sites.d') or die "rmdir: $!" } );
+    like( $r->{perl}{files}{$reg}, qr/^docroot=/m, 'and the entry written in it' );
+    ok( exists $r->{perl}{files}{'etc/lazysite/sites.d/'}, 'the directory exists after' );
+};
+
 done_testing();

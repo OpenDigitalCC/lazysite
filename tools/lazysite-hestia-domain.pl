@@ -880,6 +880,37 @@ sub set_site_channel {
     return 1;
 }
 
+our ( $REGISTRY_PATH, $REGISTRY_NOTE );
+
+# port of lazysite-hestia-deploy.sh write_registry (line 198)
+# The registry entry `lazysite provision` writes (registry_record in tools/lazysite-cli.pl:
+# docroot, cgibin, owner, channel, policy, in that order). That verb refuses root and this
+# runs as root, so the five lines are written here. An existing entry is never overwritten
+# (`add` merges into one; the deploy leaves it). Sets $REGISTRY_PATH and $REGISTRY_NOTE.
+sub write_registry {
+    my $dir = $REGISTRY_DIR;
+    $REGISTRY_PATH = "$dir/$DOMAIN";
+    if ( -e $REGISTRY_PATH ) {
+        $REGISTRY_NOTE = 'already present, left unchanged';
+        return 1;
+    }
+    require File::Path;
+    File::Path::make_path($dir);
+    my $tmp = "$REGISTRY_PATH.tmp.$$";
+    open my $fh, '>', $tmp or fail("write $tmp: $!");
+    print {$fh} "docroot=$DOC\n";
+    print {$fh} "cgibin=$CGI\n";
+    print {$fh} "owner=$U\n";
+    print {$fh} 'channel=' . ( length( $CHANNEL // '' ) ? $CHANNEL : 'edge' ) . "\n";
+    print {$fh} "policy=manual\n";
+    close $fh or fail("close $tmp: $!");
+    chmod 0644, $tmp;
+    rename $tmp, $REGISTRY_PATH unless -e $REGISTRY_PATH;    # mv -n
+    unlink $tmp;
+    $REGISTRY_NOTE = 'written';
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
