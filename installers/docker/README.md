@@ -6,10 +6,11 @@ site has its own FastCGI pool and its own persistent runtime (`lazysited`), and
 nginx in front routes each request by its `Host`. Built on your machine from the
 release tarball - there is no registry image and nothing is pushed.
 
-The container belongs to one operator. Every site runs as `www-data`, and only
-the image's own extensions run (a site's own extension file is refused, and
-`lazysite check` names it). A site whose end user takes it over moves to a
-dedicated service: Hestia, or a container of its own.
+The container belongs to one operator. Each site runs as its own Unix user (a
+numeric uid, made for it the first time it starts), and only the image's own
+extensions run (a site's own extension file is refused, and `lazysite check`
+names it). A site whose end user takes it over moves to a dedicated service:
+Hestia, or a container of its own.
 
 ## Build and start
 
@@ -55,6 +56,7 @@ environment or a `.env` file beside `compose.yaml`).
 | `sysop NAME USER` | the site's first account: a single-use link for that person to set a password |
 | `restore NAME BACKUP` | puts the site back to a backup the upgrade took (rollback, below) |
 | `rollback-plan` | each site's backups, and the restore commands |
+| `chown-back NAME\|--all` | the rollback to the image before this one: stops the site (held), gives its folder back to `www-data`, and leaves it held (below) |
 | `create [--dry-run] NAME DOMAIN BRIEF [ALIAS...]` | adds the site, then fills it from a brief (below). Repeatable. |
 | `export [--dry-run] NAME FILE [NEWDOMAIN]` | packs the whole site into FILE (below) |
 | `import [--dry-run] NAME DOMAIN FILE [ALIAS...]` | lays a package as the new site NAME and starts it |
@@ -67,7 +69,8 @@ A fresh site has **no accounts**, by design: `sysop` makes the first.
 
 | Path in `lazysite-sites` (mounted at `/srv/sites`) | Holds |
 |---|---|
-| `sites.conf` | one line per site: `NAME DOMAIN [ALIAS...]`. Aliases share the site. |
+| `sites.conf` | one line per site: `NAME DOMAIN [ALIAS...]`. Aliases share the site. Root's, with `always-on.conf`, `redirects.conf` and `uids.conf`. |
+| `uids.conf` | one line per site: `NAME UID`. A site's uid, from 20000 to 59999, its gid the same. Kept for ever: a removed site's line stays, so its uid is never given to another and is its own again if it comes back. Back it up with the volume; do not edit it. |
 | `NAME/html` | the site's docroot: its pages and assets, and the manager's pages and assets, copied in at every start |
 | `NAME/html-lazysite` | its settings, accounts, stores, keys, logs, backups and install state, and the engine's templates, copied in at every start |
 | `NAME/html-lazysite-private` | its protected content |
@@ -126,7 +129,8 @@ tables, the form submissions, the private store and the settings; the render cac
 backups are left out. It is as secret as the site itself: keep it as you keep the volume.
 The dry run lists the size of each tree and what the site carries. `export` refuses, and
 writes nothing, for a tree that holds a symlink, or an install state that cannot be read
-(`lazysite-sites check NAME` names it).
+(`lazysite-sites check NAME` names it). The package is written, and read by `import`, as
+the site's own user: name a path that user can write (`/tmp` is), and one it can read.
 
 To a domain of its own, in the same container: `lazysite-sites move cafe cafe.example.com`.
 The site's main host becomes the new one (also in its `site_name` and `site_url`, where they
@@ -196,6 +200,7 @@ From the SM1361 scale run (4 vCPU, 8 GiB, up to 160 sites):
 | 160 running sites | 6.87 GB, 809 processes | |
 | Reinstall of 160 sites at a container start (before this release) | about 5.2 s each, 827 s, later sites 503 | about 3.6 hours |
 | First request to a stopped site | the pool start, plus the install the first time since the container started | |
+| A site's first start after the upgrade to its own uid (`www-data` before) | one walk of its folder: modes, then a chown of each file (about 250 files for a small site). Not measured: the 1000-site run on the lab (SM1516) measures it. | |
 
 Memory is bounded by the sites that have had a request in the last idle time, plus the always-on sites,
 plus the runtimes of sites with the daemon extension on. Set a memory limit on the container: a visitor's
@@ -217,6 +222,15 @@ an always-on site), the site is brought to the image on its own, decided by its 
 (`LAZYSITE_IMAGE=lazysite:X.Y.Z docker compose build`), set `LAZYSITE_IMAGE`
 to it in `.env`, then run `docker compose up -d`. Every site moves with the image, at its next start.
 
+**Each site's uid.** A site that was `www-data`'s (every site before this image) is moved to
+its own uid at its first start after the upgrade, once, and not before it is served: the
+container starts the site, and its folder (`/srv/sites/NAME`) is walked, its modes are
+made 2770 with nothing for the world, and each file is given to the new uid. It then holds
+two files, `.owner-migrated` (the uid) and `.pre-r1-owner` (whose it was). A site that
+has the first is not walked again; a start after that changes nothing. The upgrade itself
+is the same one command. A site whose folder is neither its uid's nor `www-data`'s is
+refused, with nothing changed.
+
 **Canary.** A one-site canary needs a second container: a second compose
 project, its own volume holding that one site, on the new tag. Once it has run
 well, move the main container's tag.
@@ -226,6 +240,16 @@ backup its upgrade took. `lazysite-sites rollback-plan` lists each site's
 backups. For each upgraded site run `lazysite-sites restore NAME BACKUP`, then
 set the old tag and run `docker compose up -d`. A site left unrestored is
 refused by the old image, and is named.
+
+**Rolling back from the uid image.** The image before this one runs every site as `www-data`
+and cannot read a folder that belongs to a uid it does not know. So, before you set the old
+tag, run `lazysite-sites chown-back --all` (or `NAME`): it stops each site and leaves it held
+(this image would move the folder again as soon as the site started), gives its folder back
+to `www-data`, and takes the two markers away. Then restore each site's backup as above, set
+the old tag, and `docker compose up -d`. To go forward again instead, `lazysite-sites
+restart NAME` lets a held site go. `uids.conf` is kept, so a site has the same uid the next
+time. Modes are not put back to what the old image made: a folder stays 2770, which the old
+image's `www-data` (its owner) reads and writes.
 
 ## Content history
 
@@ -290,9 +314,10 @@ are until you remove them, and are the way back. The steps use the site name
    ```
 
 5. Copy the three old volumes into the folder `example` of the new volume,
-   running as `www-data` from the new image (the image's own user; do not add
-   `--user root`). `www-data` owns what it extracts, which is what the site
-   needs, and `tar -p` keeps every file's mode. The docroot's own `lazysite/`
+   running as `www-data` (`--user www-data`: this image's own user is root, and
+   a folder that root owns is refused). `www-data` owns what it extracts, which
+   is what the site's first start expects: the container moves it to the site's
+   own uid then. `tar -p` keeps every file's mode. The docroot's own `lazysite/`
    (where the settings volume was mounted) is left out, because the settings
    go to `example/html-lazysite`:
 
@@ -386,8 +411,9 @@ keeps serving the last configuration it loaded.
 
 The container refuses to start when it cannot write its run directory,
 `/run/lazysite`, and the log names the path. Keep the `tmpfs` lines in
-`compose.yaml` as they are: compose mounts a bare entry root-owned, and the
-container runs as `www-data`.
+`compose.yaml` as they are: compose mounts a bare entry root-owned with no
+write for the web server's group, which the waker and nginx need
+(`uid=0,gid=19000,mode=2770`).
 
 The container is unhealthy, and exits, only when nginx or its supervisor is
 down. One bad site never marks it unhealthy: watch `lazysite-sites status`
@@ -400,13 +426,35 @@ extension on in the manager is picked up.
 
 ## Security
 
-Every process runs as `www-data`. The root filesystem is read-only, the
-container drops all capabilities and sets `no-new-privileges`, and the engine is
-root-owned in the image. Sites share one user, so the separation between them
-is the engine's confinement of each request to its own site, not the operating
-system's. That is why the container is one operator's. The engine's trust
-headers are cleared in each vhost, as in the other templates. Behind your
-proxy, set each site's `trusted_proxies` (the note in `docs/OPERATOR.md`).
+Each site runs as its own Unix user: a numeric uid from `uids.conf` (20000 to 59999, the
+gid the same, no entry in the passwd file: the root filesystem is read-only), made the
+first time the site starts and kept for ever. A site's folder is that uid's, mode 2770,
+with nothing for the world; its pool, its runtime, and everything it runs (the installer,
+the check, an export, an import) are that uid and no other group. So a flaw that gives
+code execution in one site's pool does not reach another site's stores, accounts, keys or
+secrets, nor the root-owned `sites.conf`, `always-on.conf`, `redirects.conf` and `uids.conf`.
+nginx and the waker run as one more user, `lazysite-front` (uid and gid 19000); a site's
+socket is its uid's, in that group, 0660, and no site joins that group.
+
+One process is root: the supervisor, and `lazysite-spawn`, which it goes through for
+everything that touches a site. It starts each pool and runtime as root so that they bind
+their socket and drop themselves to the site's uid; it gives a site its folder; it runs a
+site's own code as the site. The container keeps four capabilities for it (`SETUID`,
+`SETGID`, `CHOWN`, `FOWNER`), and no `DAC_OVERRIDE`, so root reads a site's folder only
+through the site's own group and reads nothing inside it. The root filesystem is read-only,
+`no-new-privileges` is set, and the engine is root-owned in the image. Run
+`docker compose exec lazysite lazysite-sites ...` as the compose file's user (root); it is
+the same program.
+
+What the sites still share, so the container is still one operator's: CPU, memory and inodes
+(a site's workers are capped, and nothing else is: no quota), `/tmp`, the container's
+network, and the kernel (no user-namespace remapping, no per-site `/tmp` or network
+namespace). The engine's trust headers are cleared in each vhost, as in the other templates.
+Behind your proxy, set each site's `trusted_proxies` (the note in `docs/OPERATOR.md`).
+
+A tool that asks the system for a site's user by name (`git` and mail, and the Odoo
+extension, may) finds none: there is no passwd entry. Each site's `HOME` is its folder. Whether
+each of them works that way is a check for the first container run, not one made without it.
 
 Odoo: the image carries the Odoo extension, but not OOM (`libodoo-oom-perl` is
 not in Debian's archive). A site that switches Odoo on is told the package is

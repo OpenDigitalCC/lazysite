@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-06
 raised-by: "release manager (SM1350 discussion)"
 area: platform
-status-note: "PARTIAL: shared engine and container (0.16.9); create from a brief, move to a domain with a 301, and a 160-site scale run on the HPS lab (0.17.3, n858). Paging is built for 0.17.10 (n919). Remaining: the shared layout catalogue, and R1 (ruling 332): each site in the shared container runs as its own Unix user."
+status-note: "PARTIAL: shared engine and container (0.16.9); create from a brief, move with a 301, a 160-site scale run (0.17.3); paging (0.17.10). R1 (ruling 332, each site its own Unix user) is built on n959 for 0.17.12, PENDING, its lab items open. Remaining: the shared layout catalogue, and R2's 1000-site figure (SM1516)."
 ---
 
 # Proposed
@@ -179,3 +179,70 @@ R2
 
 The scale run's size is 1000 sites on the HPS lab (see SM1516). Its budgets come from this filing's
 figures.
+
+# R1 built (n959, 2026-12-02): each site in the shared container runs as its own Unix user
+
+Rulings 359-362 settle the design; this is what was built, in the order it was built, each step with
+the tests that failed before it. Branch `claude/n959-sm1361-site-users`, on the 0.17.12 integration
+branch. Nothing here needed Docker or root; what does is listed under the lab.
+
+Ruling 362: the uid
+: A site's uid is a number from `/srv/sites/uids.conf` (`NAME UID` a line), 20000-59999, gid = uid, no
+  passwd entry, never reused (a removed site's line stays, so its uid stays retired and is its own again
+  if the site comes back). `lazysite-spawn uid NAME` allocates it under a lock, and refuses a line it
+  cannot read rather than guess. `lazysite-pool.pl` (`USER=`) and `lazysited.pl` (`--user`) take
+  `uid:gid` beside a name, never root by uid or by gid. t/tools/860, t/unit/daemon/18.
+
+Ruling 359: the web server
+: nginx and the waker run as `lazysite-front`, uid and gid 19000, made in the Dockerfile; each site's socket
+  is the site's uid's, group `lazysite-front`, 0660, and no site joins that group. The pool's drop keeps the
+  site's own group alone in the container (`KEEP_SOCKET_GROUP=0`, a new pool setting whose default is ruling
+  311's two groups, as on Hestia): a pool that kept the socket's group would be in the group of every
+  site's socket, and could connect to every other site's pool. t/tools/861, t/unit/daemon/18.
+
+Ruling 360: the spawner
+: `installers/docker/lazysite-spawn`, one small root program, and the supervisor that goes through it:
+  `prepare` (a site's uid and folder, 2770, the uid's, no world bit; a folder that was `www-data`'s is
+  given to the uid by one walk, modes first, the trees one after another and the folder last, never
+  through a symbolic link), `run` (a command as the site's uid, its own group only), `pool` and `daemon`
+  (the program as root, told its identity, so that it binds and drops itself, and refused for a name with
+  no uid), `front` (nginx, the waker), `init` (the volume's own files are root's). Compose:
+  `cap_drop: ALL`, `cap_add: SETUID, SETGID, CHOWN, FOWNER`, `no-new-privileges`, `read_only`; no
+  `DAC_OVERRIDE`. t/tools/861, 862, 210; t/lint/673 (no pool or runtime starts without a uid; the drop is
+  never given root), t/lint/563 (`setpriv`, from util-linux).
+
+Ruling 361: migration and rollback
+: A `www-data` site moves lazily, at its first start after the upgrade, once: `.owner-migrated` (the uid)
+  and `.pre-r1-owner` are written last, as new files that follow no link the site left; a folder that holds
+  the first is not walked again. Every installed site starts idle (no uid, no chown) until its first
+  request. `lazysite-sites chown-back NAME|--all` stops the sites, holds them, gives each folder back to
+  `www-data` and takes the markers away. t/tools/864.
+
+What the plan had wrong or did not decide
+: The plan read `lazysite-check.pl` as taking a group by name; it takes a name only, so install.pl's health
+  check held every path of a uid-and-gid site to "group -1" until it read digits as a number (t/tools/863).
+  The plan did not say that the supervisor, as root without `DAC_OVERRIDE`, cannot read inside a 2770 folder:
+  it reads a site only through the site's group (as root in that group, for the walk), and reads nothing
+  inside one otherwise. Where it needed to know whether a site was installed (reconcile at the container's
+  start) it now keeps a file of its own, `/srv/sites/.installed/NAME`, and uses the site's install state
+  only while the folder is still `www-data`'s. The plan's "socket group, 0660" would have put every pool
+  in every other pool's socket group; see ruling 359 above. The `docker exec` user is the compose file's
+  (root, in the web server's group), so `lazysite-sites` is run as it is; whether it can enter as root
+  under `cap_drop: ALL` is a lab question.
+
+Not built, named in the threat model as residual risk (docs/SECURITY.md, the SM1361 R1 entry)
+: Quotas (CPU, memory, inodes), per-site `/tmp`, network namespaces, user-namespace remapping.
+
+The lab (HPS; not proven here, not claimed)
+: Real separation (a site's pool cannot read another's tree, nor `uids.conf`); the capability set the
+  container really has (and that `docker exec` enters as root with it); numeric uids on a read-only root;
+  nginx and the waker reaching each socket through the group; uids kept across an image rebuild; a real
+  `www-data` container migrated, and rolled back; the walk's time at scale (SM1516); what `git`, mail and
+  the Odoo extension do with no passwd entry; the real drop (`setpriv`, and the pool's own drop to a numeric
+  uid, which a test without root cannot run).
+
+R2
+: The sizing figures are in `installers/docker/README.md` (Sizing): the idle cost of a site (about 43 MB, 5
+  processes, 251 inodes, 3.4 MB of disk), the restart time (5.2 s a site, 827 s at 160 sites, later sites
+  503), as SM1477 wrote them; this adds the row for the walk at a site's first start after the upgrade,
+  not measured. The figure from the 1000-site run is not there: that run is SM1516.

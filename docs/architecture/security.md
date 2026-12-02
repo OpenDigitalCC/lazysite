@@ -1598,8 +1598,19 @@ Walked on 2026-11-10 (SM1419); the register entries are confirmed by the release
   extension is the engine's own copy, anything in a site's extensions directory is
   refused by name and named by the check, and a site payload module that an engine
   extension's lib holds is refused. The marker is read from the engine's root, never a
-  site's. Every process runs as www-data (ruling 210), so the separation between sites
-  is the engine's confinement of a request to its docroot. A site that fails is refused
+  site's. Each site runs as its own Unix user (SM1361 R1, n959; rulings 359-362, which
+  replace ruling 210's one `www-data`): a numeric uid from `/srv/sites/uids.conf`
+  (20000-59999, gid = uid, never reused, no passwd entry), its folder that uid's and
+  2770, its pool and runtime dropped to it, and its socket the uid's in the web server's
+  group (0660). The engine's confinement of a request to its docroot is now backed by an
+  operating-system boundary: code in one site's pool cannot read another's stores,
+  accounts, keys or secrets, nor the root's `sites.conf` and `uids.conf`. One small root
+  program (`lazysite-spawn`, with the four capabilities SETUID, SETGID, CHOWN, FOWNER and
+  no DAC_OVERRIDE) starts every pool and runtime so that they bind and drop, runs a site's
+  own code as its uid, and reads nothing inside a site. Still shared, and named as
+  residual risk (docs/SECURITY.md, the SM1361 R1 entry): CPU, memory and inodes (no
+  quota), `/tmp`, the container's network, and the kernel (no user-namespace remapping,
+  per-site `/tmp` or network namespace). A site that fails is refused
   and answers 503 while the others serve. Odoo ships in its own package, and an upgrade
   from a payload without it refuses a site that has it on. The FastCGI pool runs the
   site's own engine, not the package's (SM1416, ruling 203). On a docroot with its
