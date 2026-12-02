@@ -1017,6 +1017,27 @@ sub pool_registry { return "$REGISTRY_DIR/$DOMAIN" }
 sub pool_conf     { return "$POOLS_DIR/$DOMAIN.conf" }
 sub pool_sock     { return "$RUN_DIR/$DOMAIN.sock" }
 
+# port of lazysite-hestia-deploy.sh domain_web_tpl (line 290)
+# The site's web template as Hestia records it (web.conf, TPL=). Returns the name; undef when
+# the shell prints nothing (no web.conf, no line for the domain, a line with no TPL=). Like
+# the shell's `while read`, a last line with no newline is not read.
+sub domain_web_tpl {
+    my $users = length( $ENV{LAZYSITE_HESTIA_USERS} // '' ) ? $ENV{LAZYSITE_HESTIA_USERS} : "$HESTIA/data/users";
+    my $wc    = "$users/$U/web.conf";
+    return undef unless -f $wc;
+    open my $fh, '<', $wc or return undef;
+    while ( my $line = <$fh> ) {
+        last unless $line =~ s/\n\z//;
+        next unless index( $line, "DOMAIN='$DOMAIN' " ) == 0;
+        my $at = index( " $line", " TPL='" );
+        return undef if $at < 0;
+        my $v = substr( " $line", $at + length " TPL='" );
+        $v =~ s/'.*//s;
+        return $v;
+    }
+    return undef;
+}
+
 # (the deploy ports end here)
 
 __END__

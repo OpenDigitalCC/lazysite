@@ -46,4 +46,42 @@ subtest 'pool_registry, pool_conf, pool_sock: where the pool\'s files are' => su
     is( $r->{perl}{out}, "/run/lazysite/example.test.sock\n", 'the default' );
 };
 
+subtest 'domain_web_tpl: the template Hestia records for the domain' => sub {
+    my $wc = 'hestia/data/users/siteuser/web.conf';
+    my $with = sub {
+        my $text = shift;
+        return ( setup => sub { spit( $_[0]->path($wc), $text ) } );
+    };
+
+    my $r = $fx->parity( 'the domain\'s line', says('domain_web_tpl'), fixture => { tpl => 'lazysite-fcgi' } );
+    is( $r->{perl}{out}, "lazysite-fcgi\n", 'its TPL=' );
+
+    $r = $fx->parity( 'the right domain among several', says('domain_web_tpl'),
+        $with->("DOMAIN='other.test' IP='1' TPL='default'\nDOMAIN='example.test' IP='1' TPL='lazysite-cgi' PROXY_TPL='x'\nDOMAIN='example.test' IP='1' TPL='second'\n") );
+    is( $r->{perl}{out}, "lazysite-cgi\n", 'the first line for it, not the other domain\'s' );
+
+    $r = $fx->parity( 'a domain whose name starts with this one\'s', says('domain_web_tpl'),
+        $with->("DOMAIN='example.test.other' IP='1' TPL='nope'\n") );
+    is( $r->{perl}{out}, '', 'is not it (the quote and the space end the name)' );
+
+    $r = $fx->parity( 'no web.conf', says('domain_web_tpl'), setup => sub { unlink $_[0]->path($wc) or die } );
+    is( $r->{perl}{out} . $r->{perl}{rc}, '0', 'nothing printed, success' );
+
+    $r = $fx->parity( 'the domain has no line', says('domain_web_tpl'), $with->("DOMAIN='other.test' IP='1' TPL='x'\n") );
+    is( $r->{perl}{out}, '', 'nothing printed' );
+
+    $r = $fx->parity( 'a line with no TPL=', says('domain_web_tpl'), $with->("DOMAIN='example.test' IP='1' PROXY_TPL='x'\nDOMAIN='example.test' TPL='later'\n") );
+    is( $r->{perl}{out}, '', 'ends the search with nothing (the shell returns at that line)' );
+
+    $r = $fx->parity( 'an empty TPL', says('domain_web_tpl'), $with->("DOMAIN='example.test' TPL='' PROXY_TPL='x'\n") );
+    is( $r->{perl}{out}, "\n", 'is a printed empty line' );
+
+    $r = $fx->parity( 'a last line with no newline is not read', says('domain_web_tpl'), $with->("DOMAIN='example.test' IP='1' TPL='lazysite-fcgi'") );
+    is( $r->{perl}{out}, '', 'as the shell\'s read loop leaves it' );
+
+    $r = $fx->parity( 'the users directory from LAZYSITE_HESTIA_USERS, else under HESTIA', says('domain_web_tpl'),
+        env => { LAZYSITE_HESTIA_USERS => '' }, fixture => { tpl => 'lazysite-app' } );
+    is( $r->{perl}{out}, "lazysite-app\n", 'with the knob empty it is $HESTIA/data/users' );
+};
+
 done_testing();
