@@ -3575,6 +3575,41 @@ sub rollout_args {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh (line 187)
+# Its own sub so the tests, which are not root, can stand in for it where they run the whole verb.
+sub rollout_require_root {
+    return 1 if $> == 0;
+    print {*STDERR} "$ROLLOUT_PROG: must run as root\n";
+    exit 1;
+}
+
+# Where Hestia keeps the web templates the rollout refreshes (the script's TPLDIR, PROXYTPLDIR and
+# PROXY_TPL).
+our ( $TPLDIR, $PROXYTPLDIR, $PROXY_TPL );
+
+# port of lazysite-hestia-update-all.sh (lines 188-209 and 1264-1265)
+# The release is the package's, $STAGE; its own CLI is the health phase's and every hint's
+# (SM1236). The script's three refusals - no deploy script, no vhost library, no lister under STAGE
+# - are one here, that there is no release (no install.pl), since the deploy, the one definition of
+# a stale vhost and the lister are this tool's own subs. Hestia is $HESTIA (LAZYSITE_HESTIA) and
+# its template directories the tool's ($TPL_BASE); the users' registry is LAZYSITE_HESTIA_USERS or
+# under Hestia. The child tools are told the CLI's spelling through LAZYSITE_CLI, so their hints
+# agree with this run's.
+sub rollout_host {
+    if ( !-f "$STAGE/install.pl" ) {
+        print {*STDERR} "$ROLLOUT_PROG: no install.pl under STAGE '$STAGE'\n";
+        exit 2;
+    }
+    $LZS         = "$STAGE/tools/lazysite-cli.pl";
+    $HESTIA      = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
+    $TPLDIR      = "$TPL_BASE/apache2/php-fpm";
+    $PROXYTPLDIR = "$TPL_BASE/nginx";
+    $PROXY_TPL   = 'lazysite-proxy';
+    $USERS_DIR   = length( $ENV{LAZYSITE_HESTIA_USERS} // '' ) ? $ENV{LAZYSITE_HESTIA_USERS} : "$HESTIA/data/users";
+    $ENV{LAZYSITE_CLI} = cli_cmd() unless length( $ENV{LAZYSITE_CLI} // '' );
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
