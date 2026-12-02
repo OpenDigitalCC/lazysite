@@ -117,7 +117,9 @@ fi
 if ! printf '%s' "$U" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]*$'; then
   echo "$0: USER must be a Hestia user name: letters, digits, '.', '_' and '-', no slash or space, no leading dot or hyphen (got '$U')" >&2; exit 2
 fi
-[ "$(id -u)" = 0 ] || { echo "$0: must run as root (it sets ownership/perms)" >&2; exit 1; }
+# n958: LAZYSITE_DEPLOY_FUNCTIONS_ONLY=1 is for the parity tests that source this file for
+# its functions (see "functions end" below); a real run never sets it.
+[ -n "${LAZYSITE_DEPLOY_FUNCTIONS_ONLY:-}" ] || [ "$(id -u)" = 0 ] || { echo "$0: must run as root (it sets ownership/perms)" >&2; exit 1; }
 # SM892 D4: install.sh is now a signpost that refuses everything, so this
 # script drives install.pl - the implementation - directly, with an explicit
 # --mode. Going through the wrapper would hit the refusal; going through it
@@ -720,6 +722,9 @@ write_install_origin() {
 }
 
 # n807: functions end
+
+# n958: sourced for the functions only (the parity tests): stop before anything runs.
+[ -z "${LAZYSITE_DEPLOY_FUNCTIONS_ONLY:-}" ] || return 0
 
 # n808: the user is Hestia's, asked before the docroot is looked for or anything is touched.
 check_hestia_user
