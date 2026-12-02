@@ -5851,6 +5851,29 @@ sub _run_as_remedy {
 # the file, and neither must it hide a leak.
 sub _probe_get { return _curl( '-sS', $_[0], qr/\n(\d{3})\z/ ) }
 
+# n968: when a probe got no answer, does the site's name resolve from this host? Returns ''
+# when it does (or the URL names an address), else the finding's words. The probe is never
+# sent to a guessed address: the only fix is the message. LAZYSITE_CHECK_RESOLVE is the
+# tests' stand-in for DNS: when it is set, it lists (comma separated) the only names that
+# resolve and no lookup is made.
+sub _unresolved_name {
+    my ($url) = @_;
+    my ($host) = $url =~ m{^https?://(?:[^/@]*@)?(\[[^\]]+\]|[^:/\s]+)};
+    return '' unless defined $host && length $host;
+    return '' if $host =~ /^\[/ || $host =~ /^\d+(?:\.\d+){3}$/;
+    my $ok;
+    if ( defined $ENV{LAZYSITE_CHECK_RESOLVE} ) {
+        $ok = grep { lc $_ eq lc $host } split /\s*,\s*/, $ENV{LAZYSITE_CHECK_RESOLVE};
+    }
+    else {
+        require Socket;
+        my ( $err, @res ) = Socket::getaddrinfo( $host, '', { socktype => Socket::SOCK_STREAM() } );
+        $ok = !$err && @res;
+    }
+    return '' if $ok;
+    return "the site's name does not resolve from this host ($host), so the probe could not reach it; it was not tried at an address";
+}
+
 # The one curl invocation both probes make. $mode is the only difference in the
 # command line, and $tail the only difference in how the status code is peeled
 # off the end of the output.
@@ -6071,7 +6094,12 @@ sub report_engine_sees_statics {
 
     my ( $pcode, $phead ) = _probe_head("$url/");
     unless ( ( $pcode // '' ) =~ /^[23]/ ) {
-        report( 'WARN', 'ROUTING CHECK SKIPPED: the site root did not answer' );
+        # n968: a name this host cannot resolve is said by name; no address is tried.
+        my $why = _unresolved_name($url);
+        report( 'WARN',
+            length $why
+            ? "ROUTING CHECK SKIPPED: $why"
+            : 'ROUTING CHECK SKIPPED: the site root did not answer' );
         return;
     }
     my $page_has = scalar grep { $phead =~ /^\Q$_\E:/mi } @markers;
@@ -6407,6 +6435,12 @@ sub run_acl_probe {
             'no bytes leaked, so this is not an exposure - but the public '
                 . 'control was not served for those types either, so a refusal '
                 . 'there proves nothing' );
+    }
+    elsif ( length( my $unresolved = _unresolved_name($url) ) ) {
+        report( 'WARN',
+            "the ACL probe got no usable answer: $unresolved (" . join( ', ', @blind ) . ')',
+            'no bytes leaked, and nothing is confirmed. Make the name resolve on '
+                . 'this host (an entry in /etc/hosts is enough) and run the check again' );
     }
     else {
         report( 'WARN',
