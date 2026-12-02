@@ -1,0 +1,78 @@
+#!/usr/bin/perl
+#
+# n960 / SM1540 step 3 (ruling 358): THE DEB'S ROLLOUT DOES WHAT THE UPDATER DOES, THE PROBE, THE
+# DRY RUN AND THE DISCOVERY.
+#
+# What the rollout asks of a site's own tools - the outside-in probe, the SM296 dry run - and how
+# it finds its sites and the ones with no site behind them run here as the shell function of
+# lazysite-hestia-update-all.sh (and, for the list of Hestia's domains, the lister script it
+# calls) and the Perl sub of the same name in lazysite-hestia-domain against one fixture
+# (t/lib/DeployParity.pm, `rollout => 1`): the same files, calls, lines, status and globals for
+# each branch the function has.
+use strict;
+use warnings;
+use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use File::Path ();
+use DeployParity qw(spit slurp says captured);
+
+plan skip_all => 'running as root - the stubs and the site tree would be real' if $> == 0;
+
+my $fx = DeployParity->new( rollout => 1 );
+
+sub ff { return $fx->path('findings.tsv') }
+
+# probe_site DOMAIN: `lazysite probe` for one site, as the script's scripted stand-in answers.
+subtest 'probe_site: what the probe found, and why when it could not run' => sub {
+    my $run = sub {
+        my ( $text, $rc, %o ) = @_;
+        return (
+            fn      => 'probe_site',
+            args    => ['example.test'],
+            vars    => { FINDINGS_FILE => ff(), VERBOSE => 0, PROBE_VERDICT => '', PROBE_RESIDUE => '', PROBE_TOOL_FAILED => '', %{ $o{vars} // {} } },
+            outvars => [qw(PROBE_VERDICT PROBE_RESIDUE PROBE_TOOL_FAILED)],
+            setup   => sub { $_[0]->cli_stub( probe => $text, rc => $rc ) },
+        );
+    };
+    my $r = $fx->parity( 'a clean probe', $run->( "  example.test: nothing served that the engine refuses\n", 0 ) );
+    is_deeply( $r->{perl}{vars}, { PROBE_VERDICT => 'ok', PROBE_RESIDUE => '', PROBE_TOOL_FAILED => '' }, 'ok, no residue' );
+    is( $r->{perl}{out}, '', 'quiet' );
+    like( $r->{perl}{calls}, qr/^perl \S+\/lazysite-cli\.pl probe --domain example\.test\n\z/, 'the call' );
+
+    $r = $fx->parity( 'a clean probe that found only the front end\'s cache holding files it refuses', $run->( "  example.test: ok (cache residue, clears itself)\n", 0 ) );
+    is( $r->{perl}{vars}{PROBE_RESIDUE}, 1, 'said apart' );
+    is( $r->{perl}{vars}{PROBE_VERDICT}, 'ok', 'and still clean' );
+
+    $r = $fx->parity( 'content served anonymously', $run->( "  example.test: SERVED ANONYMOUSLY: /members/x.pdf\n", 1 ) );
+    is( $r->{perl}{vars}{PROBE_VERDICT}, 'exposed', 'exposed' );
+    like( $r->{perl}{out}, qr/\A\n--- probe example\.test: status 1, full output ---\n  example\.test: SERVED ANONYMOUSLY: \/members\/x\.pdf\n--- end probe example\.test ---\n\z/, 'its whole output is printed' );
+
+    $r = $fx->parity( 'a probe that could not run, and says why', $run->( "  example.test: NOT CONFIRMED: the gate folder cannot be made\n", 3 ) );
+    is( $r->{perl}{vars}{PROBE_VERDICT}, 'none', 'none' );
+    is( $r->{perl}{vars}{PROBE_TOOL_FAILED}, '', 'the tool did not fail' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\nexample\.test\tprobe could not run: the gate folder cannot be made\n\z/, 'its reason is a finding' );
+
+    $r = $fx->parity( 'exit 3 with no reason given: the command did not finish', $run->( "something odd\n  last words  \n", 3 ) );
+    is( $r->{perl}{vars}{PROBE_TOOL_FAILED}, 1, 'the tool failed' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/example\.test\tprobe could not run: the probe command did not finish \(status 3\): last words {2}\n/, 'with its last line as the reason' );
+    like( $r->{perl}{out}, qr/--- probe example\.test: status 3, full output ---/, 'and the whole output' );
+
+    $r = $fx->parity( 'the CLI refused (exit 1, no exposure)', $run->( "usage: no such site\n", 1 ) );
+    is( $r->{perl}{vars}{PROBE_VERDICT}, 'none', 'none' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/did not finish \(status 1\): usage: no such site/, 'a failure of the command' );
+
+    $r = $fx->parity( 'no output at all, exit 2', $run->( '', 2 ) );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/did not finish \(status 2\)\n/, 'no last line to quote' );
+
+    $r = $fx->parity( 'a finding line in a clean probe is collected', $run->( "  [ warn ] a site-level warning\n", 0 ) );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\ncheck example\.test\t\[ warn \] a site-level warning\n\z/, 'labelled as the check\'s' );
+
+    $r = $fx->parity( 'with no findings file: the reason is printed', $run->( "  example.test: NOT CONFIRMED: why\n", 3, vars => { FINDINGS_FILE => '' } ) );
+    like( $r->{perl}{out}, qr/^  \[probe example\.test\] probe could not run: why$/m, 'with the label' );
+
+    $r = $fx->parity( '--verbose: the output as it came', $run->( "  example.test: NOT CONFIRMED: why\n", 3, vars => { VERBOSE => 1 } ) );
+    like( $r->{perl}{out}, qr/\A  example\.test: NOT CONFIRMED: why\n/, 'printed' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/example\.test\tprobe could not run: why\n/, 'and the reason still a finding' );
+};
+done_testing();

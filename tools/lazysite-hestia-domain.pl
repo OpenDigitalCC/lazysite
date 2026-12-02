@@ -3263,6 +3263,65 @@ sub _run_status {
     return $? & 127 ? 128 + ( $? & 127 ) : $? >> 8;
 }
 
+# What the last probe said (the script's PROBE_VERDICT, PROBE_RESIDUE, PROBE_TOOL_FAILED).
+our ( $PROBE_VERDICT, $PROBE_RESIDUE, $PROBE_TOOL_FAILED );
+
+# port of lazysite-hestia-update-all.sh probe_site (line 1175)
+# SM1237: probe_site DOMAIN - run `lazysite probe` for one site and say what it found:
+# $PROBE_VERDICT is ok, exposed or none, and for none the reason is a finding of its own ("probe
+# could not run: <why>"), grouped with the others. The reason the probe gives (`<site>: NOT
+# CONFIRMED: <reason>`) is what the report carries, and a probe that could not run is filtered like
+# a success: its reason is the finding. The other non-pass is a probe COMMAND that did not finish
+# (the CLI refused, exit 1 with no exposure, or died): counted as could-not-run, with its last line
+# as the reason and its whole output printed, and it still marks the fleet for a human
+# ($PROBE_TOOL_FAILED). SM1453: the probe ran and found only the front end's cache holding files
+# it refuses - a verdict, counted clean and said apart ($PROBE_RESIDUE).
+sub probe_site {
+    my ($d) = @_;
+    my ( $out, $rc ) = sh_capture( 'perl', $LZS, 'probe', '--domain', $d );
+    print "$out\n" if ( $VERBOSE // 0 ) eq '1';
+    $PROBE_VERDICT = 'none';
+    $PROBE_RESIDUE = '';
+    my $failed = 0;
+    if ( $rc == 0 ) {
+        $PROBE_VERDICT = 'ok';
+        $PROBE_RESIDUE = 1 if grep { index( $_, 'cache residue, clears itself' ) >= 0 } split /\n/, $out;
+    }
+    elsif ( $rc == 1 && grep { index( $_, 'SERVED ANONYMOUSLY' ) >= 0 } split /\n/, $out ) {
+        $PROBE_VERDICT = 'exposed';
+    }
+    my $why = '';
+    if ( $PROBE_VERDICT eq 'none' ) {
+        ($why) = map { /\A {2}[^ ]*: NOT CONFIRMED: (.*)\z/s ? $1 : () } split /\n/, $out;
+        $why //= '';
+        if ( $rc != 3 || !length $why ) {
+            my @nonblank = grep { !/\A\s*\z/ } split /\n/, $out;
+            my $last     = @nonblank ? $nonblank[-1] : '';
+            $last =~ s/\A\s+//;
+            $why = "the probe command did not finish (status $rc)" . ( length $last ? ": $last" : '' );
+            $PROBE_TOOL_FAILED = 1;
+            $failed            = 1;
+        }
+    }
+    if ( ( $VERBOSE // 0 ) ne '1' ) {
+        if ( $PROBE_VERDICT eq 'exposed' || $failed ) {
+            printf "\n--- probe %s: status %s, full output ---\n%s\n--- end probe %s ---\n", $d, $rc, $out, $d;
+        }
+        else {
+            collect_findings( "probe $d", $out );
+        }
+    }
+    if ( length $why ) {
+        if ( length( $FINDINGS_FILE // '' ) ) {
+            if ( open my $fh, '>>', $FINDINGS_FILE ) { print {$fh} "$d\tprobe could not run: $why\n"; close $fh }
+        }
+        else {
+            print "  [probe $d] probe could not run: $why\n";
+        }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
