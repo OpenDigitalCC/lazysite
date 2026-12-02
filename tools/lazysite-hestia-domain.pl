@@ -843,7 +843,8 @@ BEGIN {
     $POOL_JOURNAL = '';
 }
 
-# port of lazysite-hestia-deploy.sh lazysite_dir (line 74)
+# port of lazysite-hestia-deploy.sh lazysite_dir (line 74), and of lazysite-hestia-update-all.sh
+# lazysite_dir (line 238), which states the same rule (t/lint/37 holds the copies to it)
 # SM850: where a site's engine tree is - <docroot>-lazysite once it has been moved out of the
 # document root (SM293), <docroot>/lazysite before. Returns the path.
 sub lazysite_dir {

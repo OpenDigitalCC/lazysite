@@ -38,4 +38,18 @@ subtest 'in_list: a word in a list' => sub {
         is( $r->{perl}{rc}, $want ? 0 : 1, "$what: " . ( $want ? 'found' : 'not found' ) );
     }
 };
+
+subtest 'lazysite_dir: where the engine tree is (the updater\'s copy of the deploy\'s rule)' => sub {
+    my $doc = sub { $_[0]->doc };
+    my $r   = $fx->parity( 'inside the docroot', says( 'lazysite_dir', $fx->doc ) );
+    is( $r->{perl}{out}, $fx->doc . "/lazysite\n", 'the docroot\'s lazysite' );
+    $r = $fx->parity( 'a trailing slash is dropped', says( 'lazysite_dir', $fx->doc . '/' ) );
+    is( $r->{perl}{out}, $fx->doc . "/lazysite\n", 'one slash' );
+    $r = $fx->parity( 'many trailing slashes are dropped', says( 'lazysite_dir', $fx->doc . '///' ) );
+    is( $r->{perl}{out}, $fx->doc . "/lazysite\n", 'all of them' );
+    $r = $fx->parity( 'moved out of the docroot (SM293)', says( 'lazysite_dir', $fx->doc ), setup => sub { spit( $_[0]->doc . '-lazysite/x', "x\n" ) } );
+    is( $r->{perl}{out}, $fx->doc . "-lazysite\n", 'the sibling' );
+    $r = $fx->parity( 'moved, with a trailing slash', says( 'lazysite_dir', $fx->doc . '/' ), setup => sub { spit( $_[0]->doc . '-lazysite/x', "x\n" ) } );
+    is( $r->{perl}{out}, $fx->doc . "-lazysite\n", 'the sibling again' );
+};
 done_testing();
