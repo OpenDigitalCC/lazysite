@@ -111,4 +111,81 @@ subtest 'pool_tpl_rev: the revision a template file carries' => sub {
     is( $r->{perl}{rc}, 0, 'and success' );
 };
 
+# A release of its own, to vary what the release holds (the script reads $STAGE/installers/hestia,
+# the tool $TPL_SRC_DIR; both are this directory).
+sub fake_release {
+    my ( $fx, %files ) = @_;
+    my $d = $fx->path('rel/installers/hestia');
+    for my $f ( keys %files ) { spit( "$d/$f", $files{$f} ) }
+    return $d;
+}
+
+subtest 'pool_install_templates: lazysite-fcgi into Hestia when it is missing or older, a backup kept' => sub {
+    my $dir  = 'hestia/data/templates/web/apache2/php-fpm';
+    my $hdir = $fx->path($dir);
+    my $rel  = $fx->repo . '/installers/hestia';
+    my %o    = ( fn => 'pool_install_templates', outvars => ['POOL_WHY'] );
+    my $rev  = sub { slurp("$rel/$_[0]") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' };
+    my $mode = sub { sprintf 'file %04o', $_[0] };
+
+    my $r = $fx->parity( 'Hestia has none of it', %o );
+    is( $r->{perl}{rc}, 0, 'installed' );
+    is( $r->{perl}{out}, join( '', map {"    installed: $hdir/lazysite-fcgi.$_\n"} qw(tpl stpl sh) ), 'one line per file, in order' );
+    is( $r->{perl}{files}{"$dir/lazysite-fcgi.tpl"},  $mode->(0644) . "\n" . slurp("$rel/lazysite-fcgi.tpl"),  'the .tpl, mode 0644' );
+    is( $r->{perl}{files}{"$dir/lazysite-fcgi.stpl"}, $mode->(0644) . "\n" . slurp("$rel/lazysite-fcgi.stpl"), 'the .stpl, mode 0644' );
+    is( $r->{perl}{files}{"$dir/lazysite-fcgi.sh"},   $mode->(0755) . "\n" . slurp("$rel/lazysite-fcgi.sh"),   'the hook, mode 0755' );
+    is( scalar( grep {/\.bak-/} keys %{ $r->{perl}{files} } ), 0, 'no backup (there was nothing to keep)' );
+
+    $r = $fx->parity( 'Hestia holds the release\'s copies', %o, fixture => { hestia_tpl => 'all' } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    is( $r->{perl}{out}, '', 'nothing is installed' );
+
+    my $old = sub { my $body = shift; return ( fixture => { hestia_tpl => 'all' }, setup => sub { spit( $_[0]->path("$dir/lazysite-fcgi.stpl"), $body ) } ) };
+    $r = $fx->parity( 'Hestia holds an older revision', %o, $old->("# lazysite-template-rev: 2026-01-01\nold body\n") );
+    is( $r->{perl}{out}, "    installed: $hdir/lazysite-fcgi.stpl\n", 'that file alone is installed' );
+    is( $r->{perl}{files}{"$dir/lazysite-fcgi.stpl"}, $mode->(0644) . "\n" . slurp("$rel/lazysite-fcgi.stpl"), 'with the release\'s content' );
+    my ($bak) = grep {/lazysite-fcgi\.stpl\.bak-\d{14}\z/} keys %{ $r->{perl}{files} };
+    ok( $bak, 'and the old copy kept as NAME.EXT.bak-STAMP' ) and like( $r->{perl}{files}{$bak}, qr/\n# lazysite-template-rev: 2026-01-01\nold body\n\z/, 'with its own content' );
+
+    $r = $fx->parity( 'Hestia holds a newer revision that differs', %o, $old->("# lazysite-template-rev: 2099-01-01\nnewer body\n") );
+    is( $r->{perl}{out}, '', 'it is kept: nothing installed' );
+    is( scalar( grep {/\.bak-/} keys %{ $r->{perl}{files} } ), 0, 'and no backup' );
+
+    $r = $fx->parity( 'Hestia holds the same revision with other text', %o, $old->( "# lazysite-template-rev: " . $rev->('lazysite-fcgi.stpl') . "\nedited\n" ) );
+    is( $r->{perl}{out}, '', 'a revision that is not older is kept' );
+
+    $r = $fx->parity( 'Hestia holds a copy with no revision', %o, $old->("edited, no marker\n") );
+    is( $r->{perl}{out}, "    installed: $hdir/lazysite-fcgi.stpl\n", 'no revision counts as older: replaced' );
+    ok( scalar( grep {/\.stpl\.bak-/} keys %{ $r->{perl}{files} } ), 'with a backup' );
+
+    $r = $fx->parity( 'the release\'s copy has no revision', %o,
+        fixture => { hestia_tpl => 'all' },
+        vars    => { STAGE => $fx->path('rel') },
+        env     => { LAZYSITE_TEMPLATE_SRC => $fx->path('rel/installers/hestia') },
+        setup   => sub {
+            my $d = fake_release( $_[0], map { ( "lazysite-fcgi.$_" => "no marker in $_\n" ) } qw(tpl stpl sh) );
+            spit( $_[0]->path("$dir/lazysite-fcgi.tpl"), "# lazysite-template-rev: 2099-01-01\nnewer\n" );
+        } );
+    like( $r->{perl}{out}, qr/installed: \S+lazysite-fcgi\.tpl\n/, 'a release copy with no revision replaces whatever differs' );
+
+    $r = $fx->parity( 'the release lacks the hook', %o, vars => { STAGE => $fx->path('rel') }, env => { LAZYSITE_TEMPLATE_SRC => $fx->path('rel/installers/hestia') },
+        setup => sub { fake_release( $_[0], 'lazysite-fcgi.tpl' => "x\n", 'lazysite-fcgi.stpl' => "x\n" ) } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{POOL_WHY}, 'the release has no ' . $fx->path('rel/installers/hestia/lazysite-fcgi.sh'), 'naming the file' );
+    like( $r->{perl}{out}, qr/lazysite-fcgi\.tpl\n.*lazysite-fcgi\.stpl\n\z/s, 'after the two it could install' );
+
+    $r = $fx->parity( 'Hestia has no template directory for it', %o, setup => sub { rmdir $_[0]->path($dir) or die } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{POOL_WHY}, "Hestia has no $hdir to put the lazysite-fcgi template in", 'naming it' );
+
+    $r = $fx->parity( 'the directory cannot be written', %o, setup => sub { chmod 0555, $_[0]->path($dir) } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{POOL_WHY}, "could not write $hdir/lazysite-fcgi.tpl", 'at the first file' );
+
+    $r = $fx->parity( 'the old copy cannot be backed up', %o, fixture => { hestia_tpl => 'all' },
+        setup => sub { spit( $_[0]->path("$dir/lazysite-fcgi.tpl"), "# lazysite-template-rev: 2026-01-01\nold\n" ); chmod 0555, $_[0]->path($dir) } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{POOL_WHY}, "could not back up $hdir/lazysite-fcgi.tpl", 'before it replaces anything' );
+};
+
 done_testing();

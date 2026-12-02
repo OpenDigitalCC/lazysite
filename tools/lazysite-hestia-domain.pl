@@ -1220,6 +1220,46 @@ sub pool_tpl_rev {
     return '';
 }
 
+# port of lazysite-hestia-deploy.sh pool_install_templates (line 404)
+# lazysite-fcgi.tpl/.stpl and its rebuild hook into Hestia's apache2/php-fpm templates:
+# missing, or older than the release's (no revision counts as older). The old copy is kept as
+# NAME.EXT.bak-STAMP, as the updater keeps it (SM1196). The release's copies are read from
+# $TPL_SRC_DIR (the script reads them from the unpacked release, installers/hestia). Revisions
+# are compared as strings, byte by byte.
+sub pool_install_templates {
+    my $dir = "$TPL_BASE/apache2/php-fpm";
+    require POSIX;
+    my $stamp = POSIX::strftime( '%Y%m%d%H%M%S', localtime );
+    if ( !-d $dir ) {
+        $POOL_WHY = "Hestia has no $dir to put the lazysite-fcgi template in";
+        return 0;
+    }
+    for my $ext (qw(tpl stpl sh)) {
+        my $s = "$TPL_SRC_DIR/lazysite-fcgi.$ext";
+        my $t = "$dir/lazysite-fcgi.$ext";
+        if ( !-f $s ) {
+            $POOL_WHY = "the release has no $s";
+            return 0;
+        }
+        if ( -f $t ) {
+            next if File::Compare::compare( $s, $t ) == 0;
+            my ( $sr, $tr ) = ( pool_tpl_rev($s), pool_tpl_rev($t) );
+            next if length $tr && length $sr && !( $tr lt $sr );
+            if ( sh_status( 'cp', '-p', $t, "$t.bak-$stamp" ) != 0 ) {
+                $POOL_WHY = "could not back up $t";
+                return 0;
+            }
+        }
+        my $mode = $ext eq 'sh' ? '755' : '644';
+        if ( sh_status( 'install', '-m', $mode, $s, $t ) != 0 ) {
+            $POOL_WHY = "could not write $t";
+            return 0;
+        }
+        print "    installed: $t\n";
+    }
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

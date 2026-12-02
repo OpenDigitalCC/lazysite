@@ -407,7 +407,7 @@ sub run_shell {
     unlink $vars_out;
     my $script = join "\n",
         'export LAZYSITE_DEPLOY_FUNCTIONS_ONLY=1',
-        'source "$DP_DEPLOY" "$DP_V_U" "$DP_V_DOMAIN" "$DP_V_STAGE" || exit 97',
+        'source "$DP_DEPLOY" "$DP_V_U" "$DP_V_DOMAIN" "$DP_REPO" || exit 97',
         'set +e',
         'for n in $DP_VARNAMES; do v="DP_V_$n"; printf -v "$n" "%s" "${!v}"; done',
         ( defined $o{pre_shell} ? $o{pre_shell} : () ),
@@ -420,6 +420,7 @@ sub run_shell {
         $self->env,
         %{ $o{env} // {} },
         DP_DEPLOY   => $self->{deploy},
+        DP_REPO     => $self->{repo},    # the script is sourced with the real release; STAGE is then set to the test's
         DP_VARNAMES => join( ' ', sort keys %$v ),
         DP_OUTVARS  => join( ' ', @{ $o{outvars} // [] } ),
         DP_VARS_OUT => $vars_out,
