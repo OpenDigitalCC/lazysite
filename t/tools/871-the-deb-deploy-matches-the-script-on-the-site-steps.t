@@ -114,4 +114,24 @@ subtest 'set_site_url: an absolute address is set through install.pl, an existin
         'the command to run by hand' );
 };
 
+subtest 'set_site_channel: the channel is set through install.pl only when one was given' => sub {
+    my $conf = 'home/siteuser/web/example.test/public_html/lazysite/lazysite.conf';
+    my $r = $fx->parity( 'no --channel: nothing happens', fn => 'set_site_channel' );
+    is( $r->{perl}{rc}, 0, 'success' );
+    is( $r->{perl}{out} . $r->{perl}{calls}, '', 'silently, with no host command' );
+    unlike( $r->{perl}{files}{$conf}, qr/update_channel: (?:edge|beta)/, 'and the conf is as it was' );
+
+    for my $ch (qw(edge beta stable certified)) {
+        $r = $fx->parity( "--channel $ch", fn => 'set_site_channel', vars => { CHANNEL => $ch } );
+        like( $r->{perl}{files}{$conf}, qr/^update_channel: $ch$/m, "the conf says $ch" );
+        is( $r->{perl}{out}, "==> update channel: $ch\n", 'and the run says so' );
+        like( $r->{perl}{calls}, qr{^sudo -u siteuser perl \S+/install\.pl --channel $ch --docroot \S+/public_html$}m, 'through install.pl, as the site user' );
+    }
+
+    $r = $fx->parity( 'install.pl refusing is a line naming the command', fn => 'set_site_channel',
+        vars => { CHANNEL => 'edge', DOC => $fx->R . '/no-such-docroot' } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    like( $r->{perl}{out}, qr{^  \(could not set the channel - run: sudo -u siteuser perl \S+/install\.pl --channel edge --docroot \S+/no-such-docroot\)\n\z}m, 'the command to run by hand' );
+};
+
 done_testing();

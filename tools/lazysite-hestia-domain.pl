@@ -869,6 +869,17 @@ sub set_site_url {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh set_site_channel (line 187)
+# --channel C is the site's update channel; `lazysite provision` sets the conf key only when
+# it is given, and so does this.
+sub set_site_channel {
+    return 1 unless length( $CHANNEL // '' );
+    print "==> update channel: $CHANNEL\n";
+    sh_status( 'sudo', '-u', $U, 'perl', "$STAGE/install.pl", '--channel', $CHANNEL, '--docroot', $DOC ) == 0
+        or print "  (could not set the channel - run: sudo -u $U perl $STAGE/install.pl --channel $CHANNEL --docroot $DOC)\n";
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
