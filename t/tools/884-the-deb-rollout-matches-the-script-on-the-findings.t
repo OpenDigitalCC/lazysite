@@ -317,4 +317,26 @@ subtest 'collect_findings: the lines of a run that look like findings, tagged by
     $r = $fx->parity( 'nothing in it', $run->( 'a.test', '' ) );
     is( body( $r, 'findings.tsv' ), '', 'nothing written' );
 };
+
+# settle_after_repair INDEX: the repair left no failure, so the deploy's NOT SERVICEABLE is not the verdict.
+subtest 'settle_after_repair: a site the repair passes is updated, whatever its deploy\'s check said' => sub {
+    my $run = sub {
+        my ( $i, %v ) = @_;
+        return (
+            shell => "ok=3; DOMAINS=( a.test b.test c.test ); RESULTS=( updated 'NOT SERVICEABLE' 'FAILED (status 6)' ); UNSERVICEABLE=( b.test d.test ); settle_after_repair $i; _rc=\$?; OUT=\"\$ok|\${RESULTS[*]}|\${UNSERVICEABLE[*]:-}\"; (exit \$_rc)",
+            perl  => "\@main::DOMAINS = qw(a.test b.test c.test); \@main::RESULTS = ('updated', 'NOT SERVICEABLE', 'FAILED (status 6)'); \@main::UNSERVICEABLE = qw(b.test d.test); \$main::OK = 3; my \$r = main::settle_after_repair($i); \$main::OUT = \"\$main::OK|\@main::RESULTS|\@main::UNSERVICEABLE\"; \$r",
+            vars  => { FINDINGS_FILE => ff(), OUT => '', %v },
+            outvars => ['OUT'],
+        );
+    };
+    my $r = $fx->parity( 'a NOT SERVICEABLE site: updated (repaired), counted, taken off the list, with a finding', $run->(1) );
+    is( $r->{perl}{vars}{OUT}, '4|updated updated (repaired) FAILED (status 6)|d.test', 'the list, the count, the result' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\nb\.test\tNOTE: the deploy's final check named a failure \(its output is above\) and the repair after it left none - the site is serviceable\n\z/, 'and a note' );
+    $r = $fx->parity( 'a site that was updated: nothing changes', $run->(0) );
+    is( $r->{perl}{vars}{OUT}, '3|updated NOT SERVICEABLE FAILED (status 6)|b.test d.test', 'as it was' );
+    $r = $fx->parity( 'a site that failed: nothing changes', $run->(2) );
+    is( $r->{perl}{vars}{OUT}, '3|updated NOT SERVICEABLE FAILED (status 6)|b.test d.test', 'as it was' );
+    $r = $fx->parity( 'no findings file: no note', $run->( 1, FINDINGS_FILE => '' ) );
+    ok( !exists $r->{perl}{files}{'findings.tsv'}, 'none written' );
+};
 done_testing();

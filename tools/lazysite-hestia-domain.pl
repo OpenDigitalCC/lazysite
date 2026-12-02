@@ -3191,6 +3191,34 @@ sub collect_findings {
     return 1;
 }
 
+# The per-site results of this run: how many sites updated (the script's `ok`), what each site's
+# result was (RESULTS, by the site's place in DOMAINS), and the sites that were skipped by their
+# channel, failed, or were installed and not serviceable.
+our ( $OK, @RESULTS, @SKIPPED, @FAILED, @UNSERVICEABLE );
+
+# port of lazysite-hestia-update-all.sh settle_after_repair (line 1104)
+# SM1239: settle_after_repair INDEX - the repair of site INDEX left no failure, so a NOT
+# SERVICEABLE from its deploy is not the site's verdict. The 0.16.0 rollout reported two sites NOT
+# SERVICEABLE and, in the same run, "repair: 32 clean, 0 need a human"; a later repair of each
+# found no failure. NOT SERVICEABLE was the deploy's exit 5 - its own final check, run by the
+# deploy straight after the install and its restarts - and the summary kept it whatever the repair,
+# run later on every in-scope site, then found. The verdict is now the LAST check's: a site whose
+# repair exits 0 is updated, with a finding saying the deploy's check failed and the repair after
+# it passed (the deploy's output, printed whole above, says what failed). A site whose repair does
+# not pass stays NOT SERVICEABLE.
+sub settle_after_repair {
+    my ($i) = @_;
+    return 1 unless ( $RESULTS[$i] // '' ) eq 'NOT SERVICEABLE';
+    $RESULTS[$i] = 'updated (repaired)';
+    $OK = ( $OK // 0 ) + 1;
+    @UNSERVICEABLE = grep { $_ ne $DOMAINS[$i] } @UNSERVICEABLE;
+    if ( length( $FINDINGS_FILE // '' ) && open my $fh, '>>', $FINDINGS_FILE ) {
+        print {$fh} "$DOMAINS[$i]\tNOTE: the deploy's final check named a failure (its output is above) and the repair after it left none - the site is serviceable\n";
+        close $fh;
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
