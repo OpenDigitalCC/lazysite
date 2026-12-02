@@ -920,7 +920,7 @@ sub takeover_shipped {
 
 # What the tarball flow left: the launcher (unless it already links to the deb's) and each
 # unit that names /usr/local/lib/lazysite or is a copy a release shipped. Each is a hash of
-# kind, name and path. A unit of ours in /etc/systemd/system that is neither (an edited runtime
+# what (unit or launcher), name and path. A unit of ours in /etc/systemd/system that is neither (an edited runtime
 # unit names no path of the tarball's) does not make the host a tarball host, but on one it
 # overrides the package's unit all the same, so it is found as well, to be named.
 sub takeover_find {
@@ -928,11 +928,11 @@ sub takeover_find {
     my @found;
     my $launcher = "$TARBALL_LAUNCHER_DIR/lazysite-pool.pl";
     if ( -l $launcher ) {
-        push @found, { kind => 'launcher', name => 'lazysite-pool.pl', path => $launcher }
+        push @found, { what => 'launcher', name => 'lazysite-pool.pl', path => $launcher }
             if readlink($launcher) ne $DEB_LAUNCHER;
     }
     elsif ( -e $launcher ) {
-        push @found, { kind => 'launcher', name => 'lazysite-pool.pl', path => $launcher };
+        push @found, { what => 'launcher', name => 'lazysite-pool.pl', path => $launcher };
     }
     my @others;
     for my $name (qw(lazysite@.service lazysited@.service lazysited@.timer)) {
@@ -946,7 +946,7 @@ sub takeover_find {
             }
             close $fh;
         }
-        my $it = { kind => 'unit', name => $name, path => $path };
+        my $it = { what => 'unit', name => $name, path => $path };
         my $is_tarballs = $names_tarball || ( defined $sha && $shipped && $shipped->{$name}{$sha} );
         push @{ $is_tarballs ? \@found : \@others }, $it;
     }
@@ -996,7 +996,7 @@ sub takeover_keep {
 # launcher linked, and the line says what was done or why it was left.
 sub takeover_one {
     my ( $it, $shipped ) = @_;
-    my ( $kind, $name, $path ) = @$it{qw(kind name path)};
+    my ( $kind, $name, $path ) = @$it{qw(what name path)};
     if ( $path =~ /[|\n]/ ) {
         return ( 0, "$path has a '|' or a newline in its name: left in place" );
     }
@@ -1109,7 +1109,7 @@ sub cmd_takeover {
         push @lines, "==> takeover: $line";
         next unless $took;
         $changed++;
-        $units_removed++ if $it->{kind} eq 'unit';
+        $units_removed++ if $it->{what} eq 'unit';
     }
 
     my $body = takeover_marker_body( map { $_->{path} } @found );
