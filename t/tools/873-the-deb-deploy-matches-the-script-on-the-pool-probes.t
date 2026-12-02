@@ -316,4 +316,22 @@ subtest 'pool_vhost_stale: is the rendered vhost older than the release\'s templ
     cmp_ok( length $prox, '>', 0, 'both' );
 };
 
+subtest 'pool_rebuild_vhost: every file the updater checks is rendered again from the templates Hestia holds' => sub {
+    my %o = ( fn => 'pool_rebuild_vhost', outvars => ['POOL_WHY'] );
+    my $vh = 'home/siteuser/conf/web/example.test';
+
+    my $r = $fx->parity( 'Hestia rebuilds', %o, fixture => { vhost => 'stale', nginx => 'stale', hestia_tpl => 'all' } );
+    is( $r->{perl}{rc}, 0, 'rebuilt' );
+    is( $r->{perl}{calls}, "v-rebuild-web-domain siteuser example.test yes\n", 'through v-rebuild-web-domain, on the template the domain has' );
+    is( $r->{perl}{out}, "    pool: vhost rebuilt from the release's templates\n", 'and says so' );
+    like( $r->{perl}{files}{'findings'}, qr/\nexample\.test\tNOTE: pool vhost rebuilt from the release's templates\n\z/, 'and the quiet report gets the NOTE' );
+    like( $r->{perl}{files}{"$vh/apache2.ssl.conf"}, qr/lazysite-template-rev: (?!2026-10-20)/, 'the Apache file is rendered again' );
+    like( $r->{perl}{files}{"$vh/nginx.conf"}, qr/lazysite-template-rev: (?!2026-10-20)/, 'and the nginx files too' );
+
+    $r = $fx->parity( 'Hestia refuses', %o, setup => sub { $_[0]->flag('refuse-rebuild') } );
+    is( $r->{perl}{rc}, 1, 'not rebuilt' );
+    is( $r->{perl}{vars}{POOL_WHY}, "Hestia refused to rebuild the vhost from the release's templates", 'POOL_WHY says why' );
+    is( $r->{perl}{out}, '', 'with no note' );
+};
+
 done_testing();

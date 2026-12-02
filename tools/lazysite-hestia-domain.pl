@@ -1336,6 +1336,21 @@ sub pool_vhost_stale {
     return lzs_vhost_verdict( pool_vhost_dir(), $web, $proxy ) eq 'rebuild' ? 1 : 0;
 }
 
+# port of lazysite-hestia-deploy.sh pool_rebuild_vhost (line 462)
+# SM1510: bring every file the updater checks onto the release's templates. Hestia's
+# v-change-web-domain-tpl renders the Apache files only, so a site already on the pool kept its
+# nginx files (lazysite-proxy) and the rollout still said "rebuild" for it; v-rebuild-web-domain
+# renders the Apache and the nginx files from the templates Hestia holds, on the template the
+# domain already has.
+sub pool_rebuild_vhost {
+    if ( sh_status( "$HESTIA/bin/v-rebuild-web-domain", $U, $DOMAIN, 'yes' ) != 0 ) {
+        $POOL_WHY = "Hestia refused to rebuild the vhost from the release's templates";
+        return 0;
+    }
+    pool_note("vhost rebuilt from the release's templates");
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
