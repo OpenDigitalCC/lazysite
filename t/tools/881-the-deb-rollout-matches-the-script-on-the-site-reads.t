@@ -216,4 +216,14 @@ subtest 'cli_cmd: the command that runs on this host' => sub {
     $r = $fx->parity( 'it is not, and the CLI is not set: the default', says('cli_cmd'), vars => { LZS => '' } );
     is( $r->{perl}{out}, "perl tools/lazysite-cli.pl\n", 'the relative path' );
 };
+
+subtest 'xff_fix_words: how the finding says to fix it' => sub {
+    my $fix = sub { my ( $rebuild, %o ) = @_; return captured('xff_fix_words'), vars => { DO_REBUILD_EXPOSED => $rebuild, LZS => '/rel/tools/lazysite-cli.pl' }, %o };
+    my $r   = $fx->parity( 'xff_fix_words: without --rebuild-exposed', $fix->(0) );
+    like( $r->{perl}{out}, qr/^re-run with --rebuild-exposed, which rebuilds only the exposed sites .* \(or --rebuild for every site, or v-rebuild-web-domain USER DOMAIN and then perl \/rel\/tools\/lazysite-cli\.pl repair --domain DOMAIN,/, 'it names the flag first, and the CLI this host runs' );
+    $r = $fx->parity( 'xff_fix_words: with it (the site was rebuilt and still passes it)', $fix->(1) );
+    like( $r->{perl}{out}, qr/^this run rebuilt the vhost \(--rebuild-exposed\) and it still passes the header through/, 'it says the template is old' );
+    $r = $fx->parity( 'xff_fix_words: with the CLI on PATH', $fix->( 0, fixture => { lazysite => 1 } ) );
+    like( $r->{perl}{out}, qr/and then lazysite repair --domain DOMAIN,/, 'it says lazysite' );
+};
 done_testing();

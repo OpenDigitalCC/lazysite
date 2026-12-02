@@ -2472,6 +2472,23 @@ sub cli_cmd {
     return 'perl ' . ( length( $LZS // '' ) ? $LZS : 'tools/lazysite-cli.pl' );
 }
 
+# Whether this run was given --rebuild-exposed, which changes what a finding says to do.
+our $DO_REBUILD_EXPOSED = 0;
+
+# port of lazysite-hestia-update-all.sh xff_fix_words (line 349)
+# SM1265: how the FAILURE says to fix it. Without --rebuild-exposed it names that flag first -
+# the one that rebuilds only these sites, inside the run. With it, the site was rebuilt and still
+# passes the header through, so the rebuild rendered an old template: the line says to look at
+# Hestia's copy. Returns the words. (Ported ahead of xff_reason, which uses it.)
+sub xff_fix_words {
+    if ( ( $DO_REBUILD_EXPOSED // 0 ) eq '1' ) {
+        return "this run rebuilt the vhost (--rebuild-exposed) and it still passes the header through, so Hestia's copy of lazysite-proxy is not the release's - compare it with the release's and rebuild again";
+    }
+    return 're-run with --rebuild-exposed, which rebuilds only the exposed sites before the deploy and repairs them (or --rebuild for every site, or v-rebuild-web-domain USER DOMAIN and then '
+        . cli_cmd()
+        . ' repair --domain DOMAIN, which puts back the permissions a rebuild resets)';
+}
+
 # (the rollout ports end here)
 
 __END__
