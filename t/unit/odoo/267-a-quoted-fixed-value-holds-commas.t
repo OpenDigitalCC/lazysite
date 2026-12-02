@@ -44,8 +44,8 @@ subtest 'what is refused' => sub {
     my %bad = (
         'an unterminated quote'              => [ 'fields="name,street',           qr/no closing quote/ ],
         'a backslash that is not an escape'  => [ 'fields="na\me"',               qr/backslash/ ],
-        'a trailing backslash'               => [ 'fields="name\\',                qr/backslash|closing quote/ ],
-        'text after the closing quote'       => [ 'fields="a"b,model=x',           qr/after the closing quote/ ],
+        'a trailing backslash'               => [ 'fields="name\\',                qr/backslash/ ],
+        'text after the closing quote'       => [ 'fields="a"b,model=x',           qr/text after its closing quote/ ],
         'an empty quoted value'              => [ 'fields=""',                     qr/is not name=value/ ],
     );
     for my $what ( sort keys %bad ) {

@@ -176,28 +176,27 @@ sub json_budget {
 sub _split_pairs {
     my ($text) = @_;
     my @out;
-    my $first = 1;
     pos($text) = 0;
     while ( pos($text) < length $text ) {
         if ( $text =~ /\G([^,=]*?)\s*=\s*"/gc ) {
-            my $k = $1;
-            my $v = '';
-            my $closed;
-            while ( !$closed ) {
+            my ( $k, $v, $bad ) = ( $1, '' );
+            while ( !$bad ) {
                 if    ( $text =~ /\G\\(["\\])/gc ) { $v .= $1 }
-                elsif ( $text =~ /\G\\/gc )        { return ( undef, "'$k' has a backslash that is not \\\" or \\\\ in its quoted value" ) }
-                elsif ( $text =~ /\G"/gc )         { $closed = 1 }
+                elsif ( $text =~ /\G\\/gc )        { $bad = 'has a stray backslash' }
+                elsif ( $text =~ /\G"/gc )         { last }
                 elsif ( $text =~ /\G([^"\\]+)/gc ) { $v .= $1 }
-                else                               { return ( undef, "'$k' has a quoted value with no closing quote" ) }
+                else                               { $bad = 'has no closing quote' }
             }
-            return ( undef, "'$k' has text after the closing quote of its value" )
+            $bad ||= 'has text after its closing quote'
                 unless $text =~ /\G\s*(?:,\s*|\z)/gc;
+            return ( undef, "'$k' $bad in its quoted value" ) if $bad;
             push @out, [ $k, $v, 1 ];
             next;
         }
         $text =~ /\G([^,]*)/gc;
         my $piece = $1;
-        $piece =~ s/\s+\z// if $text =~ /\G,\s*/gc;    # the separator takes the blanks before it, as split did
+        my $comma = $text =~ /\G,\s*/gc;    # it takes the blanks before it
+        $piece =~ s/\s+\z// if $comma;
         push @out, [ $piece, undef, 0 ] if length $piece;
     }
     return ( \@out, '' );
