@@ -16,12 +16,34 @@ Hestia's app framework, works from scripts and cron, and proves the
 provisioning model. A panel-native app wrapping the same command is a
 possible future addition.
 
+One command per domain (SM1540)
+-------------------------------
+
+On a host with the debs installed, a new domain, or an existing one from
+either flow (the tarball's included), is one command, as root:
+
+    lazysite-hestia-domain deploy <panel-user> <domain> [--sysop NAME]
+                           [--channel edge|beta|stable|certified] [--pool on|off]
+
+It does what the three steps below do and more: it copies the templates it
+applies (lazysite-app, lazysite-proxy) into Hestia itself, refreshing a copy
+that differs and keeping the old one as NAME.EXT.bak-STAMP, so the hand copy
+of steps 2 and 3 is not needed for them; installs or upgrades the site as the
+panel user; sets the permissions; registers it; puts a lazysite-app site on the
+FastCGI pool; provisions the runtime; runs the health check; and, with
+--sysop, prints the first operator's claim link. A pool that does not start
+leaves the site on lazysite-app, serving, and ends the deploy with exit 6 and
+a FAIL line that names the cause (a missing perl module with its package, or
+the unit's last journal lines). `man lazysite-hestia-domain` has the rest. The
+steps below are the manual flow that `add` leaves to you.
+
 One-off host setup
 ------------------
 
 1. Install lazysite-common and lazysite-hestia (this package).
 
-2. Copy the web templates into Hestia. Hestia scans templates per
+2. Copy the web templates into Hestia. (`lazysite-hestia-domain deploy` does
+   this for the ones it applies.) Hestia scans templates per
    configured backend - for the standard apache2 + php-fpm setup that
    is /usr/local/hestia/data/templates/web/apache2/php-fpm/ (one level
    deeper than .../apache2/; a template placed too high never appears

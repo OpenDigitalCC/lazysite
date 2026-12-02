@@ -37,6 +37,24 @@ permission pass as root. A site already installed that way, or by `provision`,
 is repaired by the same command, or by a root
 `perl tools/lazysite-cli.pl repair --docroot <docroot>`.
 
+## From the debs: one command
+
+With `lazysite-common` and `lazysite-hestia` installed, the same one command is
+`lazysite-hestia-domain deploy` (SM1540), run as root:
+
+```bash
+lazysite-hestia-domain deploy <user> <domain> --sysop <name>
+```
+
+It takes the options of the tarball script (`--sysop`, `--channel`, `--pool on|off`),
+does what it does, and adopts a site the tarball flow installed instead of refusing
+it. It runs from `/usr/share/lazysite` and copies the Hestia templates it applies
+(`lazysite-app`, `lazysite-proxy`) into Hestia itself, keeping the old copy of one that
+differs as `.bak-STAMP`, so the copy in "One-off host setup" below is not needed for
+them. A pool that does not start (a perl module the site's processor lacks is named
+with its Debian package, or the unit's last journal lines are quoted) leaves the site
+on `lazysite-app`, serving, and ends the deploy with a `FAIL: pool:` line and exit 6.
+
 The rest of this runbook is the **packaged** flow. lazysite on Hestia can also be
 installed from the **debs** — `lazysite-common` (engine payload + `lazysite` CLI)
 and `lazysite-hestia` (web templates + `lazysite-hestia-domain`). The
@@ -245,8 +263,11 @@ to the API with the contract written from that value; Apache still unsets the
   put every site on the `lazysite-app` template on the FastCGI pool: launcher and
   unit installed from the release, pool conf written, `lazysite-fcgi` template
   installed into Hestia, the pool started and checked, and only then the template
-  changed. No step to run. A pool that does not answer leaves the site on
-  `lazysite-app` with one `WARN: pool:` line. To opt one site out, and back in:
+  changed. No step to run. A pool that does not start leaves the site on
+  `lazysite-app`, serving, with one `FAIL: pool:` line that names the cause (a perl
+  module the site's processor lacks, with its Debian package, or the unit's last
+  journal lines), and the deploy ends with exit 6 (SM1540, ruling 356). To opt one
+  site out, and back in:
 
   ```bash
   lazysite-hestia-deploy.sh <user> <domain> --pool off

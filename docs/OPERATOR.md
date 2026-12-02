@@ -416,8 +416,10 @@ any is older it runs `v-rebuild-web-domain <user> <domain> yes`, which renders t
 nginx files from the templates Hestia holds (`v-change-web-domain-tpl` renders the Apache files only),
 and says so in one line. A site whose rendered files are current is not rebuilt.
 
-A pool that does not answer leaves the site on lazysite-app (plain CGI) and prints
-one `WARN: pool: <domain>: ...` line saying why; the next deploy tries again. A
+A pool that does not start leaves the site on lazysite-app (plain CGI), still serving,
+and prints one `FAIL: pool: <domain>: ...` line saying why - a perl module the site's
+processor lacks, named with its Debian package, or the unit's last journal lines - and
+the deploy ends with exit 6 (SM1540, ruling 356); the next deploy tries again. A
 site on any other template is left alone. The switch is recorded as `pool=on` in
 the site's `/etc/lazysite/sites.d/<domain>` entry, which is how the updater keeps
 a pooled site in its rollouts. `v-rebuild-web-domain` keeps the template (Hestia
