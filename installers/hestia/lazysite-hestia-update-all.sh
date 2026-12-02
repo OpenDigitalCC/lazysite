@@ -1363,6 +1363,9 @@ split_orphans() {
     fi
     return 0
 }
+# n960: LAZYSITE_UPDATE_FUNCTIONS_ONLY=1 is for the parity tests that source this file for its
+# functions (SM1540 step 3); a real run never sets it. Stop before anything is decided or changed.
+[ -z "${LAZYSITE_UPDATE_FUNCTIONS_ONLY:-}" ] || return 0
 split_orphans
 
 n=${#DOMAINS[@]}
