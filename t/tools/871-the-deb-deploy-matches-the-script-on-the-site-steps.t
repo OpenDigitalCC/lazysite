@@ -162,4 +162,35 @@ subtest 'write_registry: the five-line entry, written once, never over an existi
     ok( exists $r->{perl}{files}{'etc/lazysite/sites.d/'}, 'the directory exists after' );
 };
 
+# setup-sysop mints a random single-use token, so the tool is a stand-in that prints what the
+# test scripts (t/lib/DeployParity.pm, users_tool); the call and its arguments are the point.
+subtest 'run_setup_sysop: the claim link is a full URL, a site with accounts is told, a failure is named' => sub {
+    my %o = ( fn => 'run_setup_sysop', outvars => ['CLAIM_URL'], vars => { SYSOP => 'sjm' } );
+    my $say = "Created operator 'sjm'.\nOne-time link (valid 24 hours):\n  /claim?u=sjm&c=abc123def\nDone.\n";
+
+    my $r = $fx->parity( 'a new site: the link is made whole', %o, fixture => { users_tool => { out => $say } } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    is( $r->{perl}{vars}{CLAIM_URL}, 'https://example.test/claim?u=sjm&c=abc123def', 'CLAIM_URL is https://DOMAIN/claim?...' );
+    like( $r->{perl}{out}, qr/\A==> setup-sysop for 'sjm' \(as siteuser\)\nCreated operator 'sjm'\.\n/, 'it says what it is doing, then prints the tool\'s output' );
+    like( $r->{perl}{calls}, qr{^sudo -u siteuser perl \S+/tools/lazysite-users\.pl --docroot \S+/public_html setup-sysop --user sjm$}m, 'as the site user' );
+
+    $r = $fx->parity( 'a site that already has accounts', %o, fixture => { users_tool => { out => $say }, users => "someone:x\n" } );
+    like( $r->{perl}{out}, qr/\A==> this site already has accounts\. setup-sysop makes 'sjm' an operator here too\n    and issues a new single-use link; if 'sjm' already exists, their password is\n    cleared until they follow it\.\n/,
+        'it says what setup-sysop does there' );
+
+    $r = $fx->parity( 'the tool fails', %o, fixture => { users_tool => { out => "partial\n", err => "boom\n", rc => 3 } } );
+    is( $r->{perl}{rc}, 1, 'returns failure' );
+    is( $r->{perl}{vars}{CLAIM_URL}, '', 'with no link' );
+    like( $r->{perl}{err}, qr{^ERROR: setup-sysop for 'sjm' failed \(exit 3\)\. The site is deployed; run it by hand:\n  sudo -u siteuser perl \S+/tools/lazysite-users\.pl --docroot \S+/public_html setup-sysop --user sjm\n\z},
+        'and names the command to run by hand, on stderr' );
+    like( $r->{perl}{out}, qr/(?:partial\nboom|boom\npartial)\n/, 'the tool\'s own output (stderr too) was printed first, on stdout' );
+
+    $r = $fx->parity( 'the tool succeeds and prints no link', %o, fixture => { users_tool => { out => "nothing to see\n" } } );
+    is( $r->{perl}{rc}, 0, 'still success' );
+    is( $r->{perl}{vars}{CLAIM_URL}, '', 'with no link' );
+
+    $r = $fx->parity( 'two links: the first is taken', %o, fixture => { users_tool => { out => "a /claim?u=sjm&c=one\nb /claim?u=sjm&c=two\n" } } );
+    is( $r->{perl}{vars}{CLAIM_URL}, 'https://example.test/claim?u=sjm&c=one', 'the first' );
+};
+
 done_testing();

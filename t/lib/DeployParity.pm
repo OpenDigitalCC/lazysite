@@ -119,7 +119,9 @@ sub lz  { $_[0]->doc . '/lazysite' }
 #   hestia_tpl   'none' (default) | 'proxy' | 'all': what Hestia already holds of the release's templates
 #   site         1 (default): the domain's tree exists; 0: only /home/USER/web
 #   state        1: lazysite.conf-less 'install state' (the .install-state.json marker) present
-#   users        text of data/users/USER/auth/users  (accounts)
+#   users        text of the site's lazysite/auth/users  (accounts)
+#   users_tool   { out, err, rc }: the domain's tools/ holds a stand-in lazysite-users.pl that
+#                prints out and err and exits rc (default: tools/ is the repository's)
 sub reset {
     my ( $self, %o ) = @_;
     my $R = $self->{R};
@@ -225,7 +227,24 @@ SH
     # ---- the site
     if ( $o{site} // 1 ) {
         make_path( $self->lz . '/auth', $self->lz . '/logs', "$dom/cgi-bin" );
-        symlink "$repo/tools", "$dom/tools";
+        if ( my $ut = $o{users_tool} ) {
+
+            # setup-sysop mints a random single-use token, so two runs cannot be compared byte
+            # for byte; this stand-in for tools/lazysite-users.pl prints what the test scripts.
+            make_path("$dom/tools");
+            spit( "$dom/tools/lazysite-users.pl", <<'PL', 0755 );
+my $b = $0;
+if ( open my $o, '<', "$b.out" ) { local $/; print STDOUT scalar <$o> }
+if ( open my $e, '<', "$b.err" ) { local $/; print STDERR scalar <$e> }
+my $rc = 0;
+if ( open my $r, '<', "$b.rc" ) { $rc = ( <$r> // 0 ) + 0 }
+exit $rc;
+PL
+            spit( "$dom/tools/lazysite-users.pl.out", $ut->{out} // '' );
+            spit( "$dom/tools/lazysite-users.pl.err", $ut->{err} // '' ) if length( $ut->{err} // '' );
+            spit( "$dom/tools/lazysite-users.pl.rc",  $ut->{rc} )        if $ut->{rc};
+        }
+        else { symlink "$repo/tools", "$dom/tools" }
         spit( $self->lz . '/lazysite.conf', $o{conf} // "update_channel: stable\n" );
         spit( $self->lz . '/.install-state.json', "{}\n" ) if $o{state};
         spit( $self->lz . '/auth/users', $o{users} ) if defined $o{users};

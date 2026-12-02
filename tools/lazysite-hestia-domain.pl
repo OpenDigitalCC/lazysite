@@ -911,6 +911,59 @@ sub write_registry {
     return 1;
 }
 
+# `out="$(cmd 2>&1)"`: a command's stdout and stderr together, trailing newlines dropped, and
+# its status. Returns ( $out, $rc ).
+sub sh_capture {
+    my (@cmd) = @_;
+    local $| = 1;
+    pipe( my $r, my $w ) or fail("pipe: $!");
+    my $pid = fork;
+    fail("fork: $!") unless defined $pid;
+    if ( !$pid ) {
+        close $r;
+        open STDOUT, '>&', $w or exit 127;
+        open STDERR, '>&', $w or exit 127;
+        { no warnings 'exec'; exec @cmd; }
+        exit 127;
+    }
+    close $w;
+    my $out = do { local $/; <$r> };
+    close $r;
+    waitpid $pid, 0;
+    my $rc = $? & 127 ? 128 + ( $? & 127 ) : $? >> 8;
+    $out = '' unless defined $out;
+    $out =~ s/\n+\z//;
+    return ( $out, $rc );
+}
+
+our $CLAIM_URL;
+
+# port of lazysite-hestia-deploy.sh run_setup_sysop (line 223)
+# setup-sysop NAME as the site user, after the health check passed. Sets $CLAIM_URL to the
+# full https://DOMAIN/claim?... link. On a site that already has accounts it does what
+# setup-sysop does there and says so.
+sub run_setup_sysop {
+    $CLAIM_URL = '';
+    if ( -s "$LZ/auth/users" ) {
+        print "==> this site already has accounts. setup-sysop makes '$SYSOP' an operator here too\n";
+        print "    and issues a new single-use link; if '$SYSOP' already exists, their password is\n";
+        print "    cleared until they follow it.\n";
+    }
+    else {
+        print "==> setup-sysop for '$SYSOP' (as $U)\n";
+    }
+    my ( $out, $rc ) = sh_capture( 'sudo', '-u', $U, 'perl', "$DOM/tools/lazysite-users.pl", '--docroot', $DOC, 'setup-sysop', '--user', $SYSOP );
+    print "$out\n";
+    if ( $rc != 0 ) {
+        print {*STDERR} "ERROR: setup-sysop for '$SYSOP' failed (exit $rc). The site is deployed; run it by hand:\n";
+        print {*STDERR} "  sudo -u $U perl $DOM/tools/lazysite-users.pl --docroot $DOC setup-sysop --user $SYSOP\n";
+        return 0;
+    }
+    my ($path) = $out =~ m{(/claim\?\S*)};
+    $CLAIM_URL = "https://$DOMAIN$path" if defined $path && length $path;
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
