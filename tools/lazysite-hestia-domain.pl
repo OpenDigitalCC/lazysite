@@ -1111,6 +1111,87 @@ sub pool_note {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_answers (line 347)
+# Does the socket serve? A real request, as a front end sends one: HEAD / with the params
+# Apache's mod_proxy_fcgi passes, and the house agent User-Agent so the engine's own visitor
+# log records it as bot traffic, not a visit. It passes on an answer that starts with a Status:
+# or Content-type: header, is not a 5xx, and ends in END_REQUEST. A management record is not a
+# test: the launcher's FCGI workers never answer GET_VALUES (found on the first real host),
+# and a socket file alone proves nothing (the launcher binds it before it execs the worker and
+# leaves it behind). On failure $PROBE_WHY says what came back (a Status line, or the first
+# bytes). (The shell runs this as a child perl; here it runs in this process, with the
+# same requests, reads and checks.)
+sub pool_answers {
+    my ($sock) = @_;
+    require Socket;
+    $PROBE_WHY = '';
+    my $why = sub {
+        my ($m) = @_;
+        $m =~ s/[^\x20-\x7e]/?/g;
+        $PROBE_WHY = substr( $m, 0, 80 );
+        return 0;
+    };
+    my $rec = sub { my ( $t, $c ) = @_; return pack( 'CCnnCC', 1, $t, 1, length $c, 0, 0 ) . $c };
+    my $len = sub { return length( $_[0] ) < 128 ? chr( length $_[0] ) : pack( 'N', length( $_[0] ) | 0x80000000 ) };
+    my $nv  = sub { my ( $n, $v ) = @_; return $len->($n) . $len->($v) . $n . $v };
+    my %p   = (
+        REQUEST_METHOD    => 'HEAD',
+        REQUEST_URI       => '/',
+        SCRIPT_NAME       => '/lazysite-pool',
+        SCRIPT_FILENAME   => "$DOC/lazysite-pool",
+        DOCUMENT_ROOT     => $DOC,
+        SERVER_NAME       => $DOMAIN,
+        HTTP_HOST         => $DOMAIN,
+        SERVER_PORT       => 80,
+        SERVER_PROTOCOL   => 'HTTP/1.1',
+        REMOTE_ADDR       => '127.0.0.1',
+        GATEWAY_INTERFACE => 'CGI/1.1',
+        HTTP_USER_AGENT   => 'lazysite-agent/deploy-probe',
+    );
+    my $s;
+    socket( $s, Socket::AF_UNIX(), Socket::SOCK_STREAM(), 0 ) or return $why->("no socket: $!");
+    connect( $s, Socket::sockaddr_un($sock) ) or return $why->("cannot connect: $!");
+    local $SIG{PIPE} = 'IGNORE';
+    my ( $buf, $out, $end ) = ( '', '', 0 );
+    my $timed_out = 0;
+    {
+        local $SIG{ALRM} = sub { $timed_out = 1; die "alarm\n" };
+        my $ok = eval {
+            alarm 3;
+            my $req = $rec->( 1, pack( 'nCx5', 1, 0 ) ) . $rec->( 4, join '', map { $nv->( $_, $p{$_} ) } sort keys %p ) . $rec->( 4, '' ) . $rec->( 5, '' );
+            syswrite( $s, $req ) or die "cannot write: $!\n";
+            while ( !$end ) {
+                my $n = sysread( $s, $buf, 65536, length $buf );
+                defined $n && $n > 0 or last;
+                while ( length $buf >= 8 ) {
+                    my ( undef, $t, undef, $l, $pad ) = unpack( 'CCnnC', $buf );
+                    last if length $buf < 8 + $l + $pad;
+                    my $c = substr( $buf, 8, $l );
+                    $buf = substr( $buf, 8 + $l + $pad );
+                    $out .= $c if $t == 6;
+                    if ( $t == 3 ) { $end = 1; last }
+                }
+            }
+            1;
+        };
+        my $err = $@;
+        alarm 0;
+        close $s;
+        return $why->('no answer within 3 seconds') if $timed_out;
+        if ( !$ok ) {
+            $err =~ s/\n\z//;
+            return $why->($err);
+        }
+    }
+    if ( $out !~ /\A(?:Status:\s*(\d+)[^\r\n]*|Content-type:)/i ) {
+        return $why->( 'answered ' . ( length $out ? $out : length $buf ? $buf : 'nothing' ) );
+    }
+    my $st = $1;
+    return $why->( 'answered ' . ( $out =~ /\A([^\r\n]*)/ )[0] ) if defined $st && $st >= 500;
+    return $why->('no END_REQUEST') unless $end;
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
