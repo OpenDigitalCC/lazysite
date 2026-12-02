@@ -334,4 +334,74 @@ subtest 'pool_rebuild_vhost: every file the updater checks is rendered again fro
     is( $r->{perl}{out}, '', 'with no note' );
 };
 
+subtest 'pool_routes: Apache itself is asked for / at the address its rendered vhost listens on' => sub {
+    my %o  = ( fn => 'pool_routes', outvars => ['ROUTE_WHY'] );
+    my $vh = 'home/siteuser/conf/web/example.test';
+    my $vd = sub { $_[0]->path($vh) };
+    my $ssl   = sub { my $line = shift; return sub { spit( $vd->( $_[0] ) . '/apache2.ssl.conf', "# lazysite-template-rev: x\n$line\n" ) } };
+    my $plain = sub { my $line = shift; return sub { spit( $vd->( $_[0] ) . '/apache2.conf', "# lazysite-template-rev: x\n$line\n" ) } };
+    my $answer = sub { my ( $code, $body ) = @_; return sub { $_[0]->curl_answer( $code, $body ) } };
+    my $both = sub { my @s = @_; return ( setup => sub { $_->(@_) for @s } ) };
+
+    my $r = $fx->parity( 'a vhost that sends pages to the pool: 200', %o );
+    is( $r->{perl}{rc}, 0, 'routes' );
+    is( $r->{perl}{calls}, "curl -sk --max-time 10 -A lazysite-agent/deploy-probe --resolve example.test:8443:192.0.2.1 -w \\n%{http_code} https://example.test:8443/\n",
+        'one request, at the address and SSL port of the rendered vhost, over https' );
+    is( $r->{perl}{vars}{ROUTE_WHY}, '', 'no reason' );
+
+    $r = $fx->parity( 'only a plain vhost', %o, fixture => { vhost => 'none' }, $both->( $plain->('<VirtualHost 192.0.2.1:8080>') ) );
+    like( $r->{perl}{calls}, qr{--resolve example\.test:8080:192\.0\.2\.1 .* http://example\.test:8080/$}m, 'over http at its own port' );
+
+    $r = $fx->parity( 'an SSL vhost and a plain one: the SSL one is the one question', %o, $both->( $plain->('<VirtualHost 192.0.2.1:8080>') ) );
+    is( scalar( () = $r->{perl}{calls} =~ /^curl /mg ), 1, 'one request' );
+    like( $r->{perl}{calls}, qr{:8443/\n\z}, 'to the SSL one' );
+
+    $r = $fx->parity( 'a vhost listening on *', %o, $both->( $ssl->('  <VirtualHost *:443>') ) );
+    like( $r->{perl}{calls}, qr{--resolve example\.test:443:127\.0\.0\.1 }, '* is 127.0.0.1' );
+
+    $r = $fx->parity( 'an SSL file with no VirtualHost line, a plain one that has', %o, $both->( $ssl->('nothing here'), $plain->('<VirtualHost 192.0.2.1:8080>') ) );
+    like( $r->{perl}{calls}, qr{http://example\.test:8080/}, 'the plain one is asked' );
+
+    $r = $fx->parity( 'an IPv6 address', %o, $both->( $ssl->('<VirtualHost [2001:db8::1]:8443>') ) );
+    like( $r->{perl}{calls}, qr{--resolve example\.test:8443:\[2001:db8::1\] }, 'the whole address, brackets and all' );
+
+    $r = $fx->parity( 'a redirect is an answer', %o, $both->( $answer->( 302, '' ) ) );
+    is( $r->{perl}{rc}, 0, 'passes' );
+
+    my @bad = (
+        [ 'a stock 403',                403, "<html><head><title>403 Forbidden</title></head></html>\n", qr/\AApache answered 403 for https:\/\/example\.test:8443\/, so its vhost does not send pages to the pool\z/ ],
+        [ 'a 404',                      404, "<html><head><title>404 Not Found</title></head></html>\n", qr/\AApache answered 404 / ],
+        [ 'a 503',                      503, "unavailable\n",                                              qr/\AApache answered 503 / ],
+        [ 'a 200 that is a stock page', 200, "<html><head><title>403 Forbidden</title></head></html>\n", qr/\AApache answered 200 for \S+ with an error page, so its vhost does not send pages to the pool\z/ ],
+        [ 'a 200 index listing',        200, "<html><head><title>Index of /</title></head></html>\n",    qr/with an error page/ ],
+        [ 'a 200 Not Found title',      200, "<title>  not found</title>\n",                               qr/with an error page/ ],
+    );
+    for my $b (@bad) {
+        my ( $label, $code, $body, $why ) = @$b;
+        $r = $fx->parity( $label, %o, $both->( $answer->( $code, $body ) ) );
+        is( $r->{perl}{rc}, 1, "$label: fails" );
+        like( $r->{perl}{vars}{ROUTE_WHY}, $why, "$label: and says why" );
+    }
+
+    $r = $fx->parity( 'a page whose title only begins with a number', %o, $both->( $answer->( 200, "<title>404 reasons to visit</title>\n" ) ) );
+    is( $r->{perl}{rc}, 1, '404 followed by a space is an error title (word boundary)' );
+    $r = $fx->parity( 'a title that merely contains digits', %o, $both->( $answer->( 200, "<title>4040 reasons</title>\n" ) ) );
+    is( $r->{perl}{rc}, 0, 'a longer number is not a status' );
+
+    $r = $fx->parity( 'curl cannot reach Apache', %o, setup => sub { $_[0]->flag('curl-fail') } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{ROUTE_WHY}, 'Apache did not answer at https://example.test:8443/ (address 192.0.2.1, curl exit 7)', 'and says so' );
+
+    $r = $fx->parity( 'a status that is not three digits', %o, $both->( $answer->( 'abc', '' ) ) );
+    like( $r->{perl}{vars}{ROUTE_WHY}, qr/\AApache did not answer at /, 'is no answer' );
+
+    $r = $fx->parity( 'no rendered vhost', %o, fixture => { vhost => 'none' } );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    is( $r->{perl}{vars}{ROUTE_WHY}, 'no rendered Apache vhost with a <VirtualHost IP:PORT> line under ' . $fx->path($vh) . ' to ask', 'a probe that could not run is not a pass' );
+    is( $r->{perl}{calls}, '', 'curl is not run' );
+
+    $r = $fx->parity( 'a vhost file with no VirtualHost line', %o, fixture => { vhost => 'none' }, $both->( $ssl->('no address here') ) );
+    like( $r->{perl}{vars}{ROUTE_WHY}, qr/\Ano rendered Apache vhost with a /, 'the same' );
+};
+
 done_testing();

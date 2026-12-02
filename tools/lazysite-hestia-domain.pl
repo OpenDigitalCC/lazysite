@@ -917,9 +917,12 @@ sub write_registry {
 }
 
 # `out="$(cmd 2>&1)"`: a command's stdout and stderr together, trailing newlines dropped, and
-# its status. Returns ( $out, $rc ).
-sub sh_capture {
-    my (@cmd) = @_;
+# its status. Returns ( $out, $rc ). sh_capture_stdout is `out="$(cmd 2>/dev/null)"`.
+sub sh_capture        { return _sh_capture( 1, @_ ) }
+sub sh_capture_stdout { return _sh_capture( 0, @_ ) }
+
+sub _sh_capture {
+    my ( $merge, @cmd ) = @_;
     local $| = 1;
     pipe( my $r, my $w ) or fail("pipe: $!");
     my $pid = fork;
@@ -927,7 +930,8 @@ sub sh_capture {
     if ( !$pid ) {
         close $r;
         open STDOUT, '>&', $w or exit 127;
-        open STDERR, '>&', $w or exit 127;
+        if   ($merge) { open STDERR, '>&', $w         or exit 127 }
+        else          { open STDERR, '>',  '/dev/null' or exit 127 }
         { no warnings 'exec'; exec @cmd; }
         exit 127;
     }
@@ -1348,6 +1352,65 @@ sub pool_rebuild_vhost {
         return 0;
     }
     pool_note("vhost rebuilt from the release's templates");
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh pool_routes (line 478)
+# Does Apache, asked for / the way nginx asks it, send the page to the pool? The pool answering
+# on its socket (pool_answers) proves nothing about the vhost: on the first real host every page
+# got Apache's stock 403 or 404 while the pool answered 200 over its socket. So the request is
+# made of Apache itself, at the address and port its rendered vhost listens on (the
+# <VirtualHost IP:PORT> line, SSL first), with the house probe User-Agent and a short timeout.
+# It passes on a 2xx or 3xx whose body is not an error page (a <title> that is a status or an
+# 's and Hestia's stock pages). Anything else - 403, 404, a 5xx, no answer, no vhost to read -
+# fails, and $ROUTE_WHY says which. A probe that could not run is not a pass.
+sub pool_routes {
+    my $dir = pool_vhost_dir();
+    $ROUTE_WHY = '';
+    my $tried = 0;
+    for my $file ( "$dir/apache2.ssl.conf", "$dir/apache2.conf" ) {
+        next unless -f $file;
+        my $scheme = $file =~ /\.ssl\.conf\z/ ? 'https' : 'http';
+        my ( $ip, $port ) = ( '', '' );
+        if ( open my $fh, '<', $file ) {
+            while ( my $line = <$fh> ) {
+                chomp $line;
+                next unless $line =~ /^\s*<VirtualHost\s+(.*):([0-9]+)>/;
+                ( $ip, $port ) = ( $1, $2 );
+                last;
+            }
+            close $fh;
+        }
+        next unless length $ip && length $port;
+        $ip    = '127.0.0.1' if $ip eq '*';
+        $tried = 1;
+        my ( $out, $rc ) = sh_capture_stdout(
+            'curl', '-sk', '--max-time', '10', '-A', 'lazysite-agent/deploy-probe',
+            '--resolve', "$DOMAIN:$port:$ip", '-w', '\n%{http_code}', "$scheme://$DOMAIN:$port/"
+        );
+        my ( $code, $body ) = ( $out, $out );
+        if ( ( my $i = rindex( $out, "\n" ) ) >= 0 ) {
+            $code = substr( $out, $i + 1 );
+            $body = substr( $out, 0, $i );
+        }
+        if ( $rc != 0 || $code !~ /\A[0-9]{3}\z/ || $code eq '000' ) {
+            $ROUTE_WHY = "Apache did not answer at $scheme://$DOMAIN:$port/ (address $ip, curl exit $rc)";
+            return 0;
+        }
+        if ( $code !~ /\A[23]/ ) {
+            $ROUTE_WHY = "Apache answered $code for $scheme://$DOMAIN:$port/, so its vhost does not send pages to the pool";
+            return 0;
+        }
+        if ( grep { /<title>\s*(?:[45][0-9]{2}\b|forbidden|not found|index of)/i } split /\n/, $body ) {
+            $ROUTE_WHY = "Apache answered $code for $scheme://$DOMAIN:$port/ with an error page, so its vhost does not send pages to the pool";
+            return 0;
+        }
+        last;    # the SSL vhost when there is one, else the plain one: one question
+    }
+    if ( !$tried ) {
+        $ROUTE_WHY = "no rendered Apache vhost with a <VirtualHost IP:PORT> line under $dir to ask";
+        return 0;
+    }
     return 1;
 }
 
