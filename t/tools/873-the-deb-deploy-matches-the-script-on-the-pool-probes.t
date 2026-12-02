@@ -283,4 +283,37 @@ subtest 'lzs_vhost_rev, lzs_vhost_verdict: is the rendered vhost made from the r
     is( $r->{perl}{out}, "X9\n", 'the revision of a file' );
 };
 
+subtest 'pool_vhost_stale: is the rendered vhost older than the release\'s templates' => sub {
+    my $rel  = $fx->repo . '/installers/hestia';
+    my $web  = slurp("$rel/lazysite-fcgi.stpl")  =~ /^# lazysite-template-rev: (\S+)/m ? $1 : die 'no revision';
+    my $prox = slurp("$rel/lazysite-proxy.stpl") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : die 'no revision';
+    my %o    = ( fn => 'pool_vhost_stale' );
+
+    my $r = $fx->parity( 'a vhost rendered from the release\'s web template', %o, fixture => { vhost => 'current' } );
+    is( $r->{perl}{rc}, 1, 'not stale (the shell\'s status is false)' );
+    $r = $fx->parity( 'a vhost rendered from an older one', %o, fixture => { vhost => 'stale' } );
+    is( $r->{perl}{rc}, 0, 'stale (true)' );
+    $r = $fx->parity( 'no rendered vhost', %o, fixture => { vhost => 'none' } );
+    is( $r->{perl}{rc}, 1, 'not judged stale' );
+    $r = $fx->parity( 'a current Apache vhost and current nginx files', %o, fixture => { vhost => 'current', nginx => 'current' } );
+    is( $r->{perl}{rc}, 1, 'not stale' );
+    $r = $fx->parity( 'a current Apache vhost and old nginx files (SM1510)', %o, fixture => { vhost => 'current', nginx => 'stale' } );
+    is( $r->{perl}{rc}, 0, 'stale: the rebuild is what brings the nginx files level' );
+    $r = $fx->parity( 'the vhost directory moved with the knob', %o, fixture => { vhost => 'none' },
+        setup => sub { spit( $_[0]->path('vh/apache2.ssl.conf'), "# lazysite-template-rev: older\n" ) }, env => { LAZYSITE_VHOST_DIR => $fx->path('vh') } );
+    is( $r->{perl}{rc}, 0, 'it reads that directory' );
+
+    $r = $fx->parity( 'the release\'s revisions come from its own templates', %o, fixture => { vhost => 'none' },
+        vars  => { STAGE => $fx->path('rel') },
+        env   => { LAZYSITE_TEMPLATE_SRC => $fx->path('rel/installers/hestia') },
+        setup => sub {
+            fake_release( $_[0], 'lazysite-fcgi.stpl' => "# lazysite-template-rev: R-WEB\n", 'lazysite-proxy.stpl' => "# lazysite-template-rev: R-PROXY\n",
+                'lazysite-hestia-vhost.sh' => slurp("$rel/lazysite-hestia-vhost.sh") );    # the script sources its definition from its release
+            spit( $_[0]->path('home/siteuser/conf/web/example.test/apache2.ssl.conf'), "# lazysite-template-rev: R-WEB\n" );
+        } );
+    is( $r->{perl}{rc}, 1, 'a vhost of the release\'s revision is not stale' );
+    cmp_ok( length $web, '>', 0, 'the repository\'s own revisions exist' );
+    cmp_ok( length $prox, '>', 0, 'both' );
+};
+
 done_testing();

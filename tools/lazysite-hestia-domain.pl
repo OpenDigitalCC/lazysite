@@ -1322,6 +1322,20 @@ sub lzs_vhost_verdict {
     return $stale ? 'rebuild' : 'current';
 }
 
+# port of lazysite-hestia-deploy.sh pool_vhost_stale (line 447)
+# Is the vhost Hestia rendered for this site made from older templates than the release's?
+# Hestia keeps a rendered vhost until a rebuild, so a template installed over the old one
+# reaches no site by itself (and edge's was patched by hand). The definition of "older" is
+# the updater's VHOST column's (lzs_vhost_verdict, SM1510): the Apache files are read against
+# lazysite-fcgi's revision, the nginx files against lazysite-proxy's. A site with no rendered
+# file to read is not judged stale here; the routing check is what tells. The release's
+# revisions are those of $TPL_SRC_DIR.
+sub pool_vhost_stale {
+    my $web   = pool_tpl_rev("$TPL_SRC_DIR/lazysite-fcgi.stpl");
+    my $proxy = pool_tpl_rev("$TPL_SRC_DIR/lazysite-proxy.stpl");
+    return lzs_vhost_verdict( pool_vhost_dir(), $web, $proxy ) eq 'rebuild' ? 1 : 0;
+}
+
 # (the deploy ports end here)
 
 __END__
