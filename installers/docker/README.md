@@ -40,6 +40,9 @@ environment or a `.env` file beside `compose.yaml`).
 | `LAZYSITE_BIND` | `127.0.0.1` | The host address the port is published on. |
 | `LAZYSITE_PORT` | `8080` | The host port. |
 | `LAZYSITE_WORKERS` | `2` | Each site's pool size: the per-site load limit. The container's own memory limit bounds the total. |
+| `LAZYSITE_RELAY_NICE` | unset | `0` to `19`: the nice value the work of a relayed request runs at (the manager, forms, signed-in pages, MCP, DAV), so each site's cached pages outrank it. Unset changes nothing. A suggestion for a shop's container is `10`. |
+
+`LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` (the per-site `CPU_QUOTA` and `MEMORY_MAX` of a Hestia pool) are ignored here: the container has no systemd to apply them, the pool says so in its log and `lazysite-sites check NAME` warns. Bound the container itself (`cpus` and `mem_limit`), or give a site that needs its own limit a systemd host. Worker recycling and `LAZYSITE_WORKERS` stay the per-site limits here.
 
 ## The sites
 

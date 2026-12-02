@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. R1 built (relay cap, 503 + Retry-After) on n930 with SM1534 (0.17.11); R3 built on n956 (PENDING: the worker holds the parsed lazysite.conf, t/integration/838); R2 and R4 not built; SM1477 first (ruling 332). The lane's order of degradation is still to prove in the lab (SM1516)."
+status-note: "CANDIDATE, filed 2026-11-28. R1 built (relay cap, 503 + Retry-After) on n930 with SM1534 (0.17.11); R3 built on n956 (PENDING: the worker holds the parsed lazysite.conf, t/integration/838); R2 built on n969 (PENDING: CPU_QUOTA, MEMORY_MAX and RELAY_NICE in the pool conf, a per-instance drop-in, t/tools/894-896, t/integration/839); R4 not built; SM1477 first (ruling 332). The lane's order of degradation is still to prove in the lab (SM1516)."
 ---
 
 # What was seen
@@ -150,3 +150,47 @@ the filing estimated. What is left of `config` on a large conf is the per-reques
 keeps per request: `resolve_site_vars` copies its memo about thirteen times a request, and
 `resolve_tt_vars` re-derives every setting (about 0.9 ms of 4.8 on the large conf). Those are the next
 saving if the figure is wanted, and not part of R3.
+
+# R2 built (n969)
+
+Three optional keys in the site's pool conf, read where `WORKERS=` and `RELAY_MAX=` are: `CPU_QUOTA` (a
+percentage such as `150%`, systemd's `CPUQuota=`), `MEMORY_MAX` (a size such as `768M`, `MemoryMax=`) and
+`RELAY_NICE` (0 to 19). Unset is no limit and no change from today, for all three; the defaults are the
+release manager's to set later, and `docs/OPERATOR.md` gives suggestions marked as suggestions.
+
+Where each lives. The limits are in `tools/lazysite-pool.pl` (validation, and `RELAY_NICE` handed to the
+processor as `LAZYSITE_RELAY_NICE`) and in the deploys: both write
+`/etc/systemd/system/lazysite@DOMAIN.service.d/50-limits.conf` for the site's instance only (`CPUQuota=`,
+`MemoryMax=`), then `daemon-reload`, and remove it, and its directory when empty, when neither key is set.
+`installers/hestia/lazysite-hestia-deploy.sh` (`pool_limits`) and `tools/lazysite-hestia-domain.pl`
+(`pool_limits`) are twins under the parity harness, which shows the drop-in on both sides (t/tools/894). The
+drop-in directory is `LAZYSITE_DROPIN_DIR` (default `/etc/systemd/system`), not the deb's unit directory.
+A bad value is refused by name by the launcher at start, by both deploys (the site stays on plain CGI with the
+reason, as for any pool fault) and by `lazysite check` (a FAIL). The limit takes effect at the pool's next
+restart, which is the restart the deploy already does; the deploy says so. Nothing is added to nginx or Apache.
+`MAX_REQUESTS` is unchanged.
+
+Priority. A relayed request runs in a child the worker forks (`_front_relay_run`), never in the worker. The nice
+value is applied in that child between fork and exec (`_front_relay_renice`), so the worker, which answers the
+cached pages, is not touched and nothing has to be restored (an unprivileged process cannot raise its priority
+again, so lowering a worker per relay would have been wrong; no change of shape was needed). The value is
+absolute, as systemd's `Nice=`: a child already at or beyond it is left, and it is only ever raised. The
+manager API, forms, MCP, DAV and signed-in pages are all relays, so all are niced; the Odoo endpoint, the
+shop's own path, is not (the same exemption as the relay cap). t/integration/839 reads `getpriority` of the
+relay's child (a probe reports its own) and of the pool's workers; no CPU load.
+
+The container. It has no systemd, so `CPU_QUOTA` and `MEMORY_MAX` (`LAZYSITE_CPU_QUOTA`,
+`LAZYSITE_MEMORY_MAX`) are ignored there: the launcher says so in its log and `lazysite check` warns.
+`LAZYSITE_RELAY_NICE` applies (`installers/docker/entrypoint.sh`, `compose.yaml`, `README.md`).
+
+`lazysite check`. One line, `pool limits: ...`: what is set, and on a systemd host whether the drop-in on disk
+matches the conf; a WARN naming the deploy when they differ (t/tools/896).
+
+The takeover (SM1540) adopts only the three unit templates and the launcher; a per-instance drop-in directory is
+never adopted, removed or restored by it or by the postrm (t/tools/895).
+
+What it does not do. It does not prove that the limits change the order in which surfaces degrade: that is
+SM1516's lab test on an HPS node, and the suggested values are not measured. A suite run under `nice -n 19`
+cannot show a relay rising above its worker (everything starts at 19); the raise is asserted where there is room,
+and the decision is held apart (`_relay_nice_target`). A hand edit of the conf is seen by the check, not applied,
+until the deploy runs; `lazysite-hestia-domain remove` does not remove a drop-in.

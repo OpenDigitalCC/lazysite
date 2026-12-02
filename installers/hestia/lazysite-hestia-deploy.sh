@@ -618,6 +618,85 @@ pool_conf_front_door() {
   return 0
 }
 
+# SM1512 R2 (n969): THE POOL'S CPU AND MEMORY LIMITS. CPU_QUOTA= (a percentage such as 150%)
+# and MEMORY_MAX= (a size such as 768M) in the site's pool conf become CPUQuota= and MemoryMax= in
+# a drop-in for THAT INSTANCE ONLY, $LAZYSITE_DROPIN_DIR (default /etc/systemd/system)
+# /lazysite@DOMAIN.service.d/50-limits.conf, and daemon-reload follows (POOL_UNIT_CHANGED). With
+# neither set the file is removed, and the directory when it is then empty; another drop-in an
+# operator keeps there is never touched. Unset is no limit and no drop-in, as before. A value that
+# is not a percentage or a size is refused by name (POOL_WHY, so pool_fail says it), before
+# anything is written. RELAY_NICE= is the launcher's, not the unit's, and is only checked here.
+# The limit applies when the pool next starts: pool_on restarts it right after.
+# lazysite-hestia-domain.pl pool_limits is the deb's twin; t/tools/894 holds the two to each other.
+pool_dropin_dir()  { printf '%s\n' "${LAZYSITE_DROPIN_DIR:-/etc/systemd/system}/lazysite@$DOMAIN.service.d"; }
+pool_dropin_file() { printf '%s\n' "$(pool_dropin_dir)/50-limits.conf"; }
+
+# The last KEY= line's value in a pool conf (systemd's EnvironmentFile: the last wins), with the
+# whitespace round it and one pair of quotes taken off.
+pool_conf_value() {
+  local v
+  v="$(sed -n "s/^$2=//p" "$1" | tail -1)"
+  v="${v#"${v%%[![:space:]]*}"}"
+  v="${v%"${v##*[![:space:]]}"}"
+  case "$v" in
+    \"*\") v="${v#\"}"; v="${v%\"}" ;;
+    \'*\') v="${v#\'}"; v="${v%\'}" ;;
+  esac
+  printf '%s\n' "$v"
+}
+
+# pool_limits CONF - validate the three keys and bring the drop-in to the conf. Sets POOL_WHY and
+# returns 1 on a bad value; sets POOL_UNIT_CHANGED=1 when the drop-in was written or removed.
+pool_limits() {
+  local conf="$1" cpu mem nice dir file body="" old="" what=""
+  cpu="$(pool_conf_value "$conf" CPU_QUOTA)"
+  mem="$(pool_conf_value "$conf" MEMORY_MAX)"
+  nice="$(pool_conf_value "$conf" RELAY_NICE)"
+  if [ -n "$cpu" ] && ! [[ "$cpu" =~ ^[1-9][0-9]{0,4}%$ ]]; then
+    POOL_WHY="CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (unset = no limit)"; return 1
+  fi
+  if [ -n "$mem" ] && ! [[ "$mem" =~ ^[1-9][0-9]{0,14}[KMGT]?$ ]]; then
+    POOL_WHY="MEMORY_MAX=$mem in $conf is not a size such as 768M (a whole number, then K, M, G or T; unset = no limit)"; return 1
+  fi
+  if [ -n "$nice" ] && ! [[ "$nice" =~ ^([0-9]|1[0-9])$ ]]; then
+    POOL_WHY="RELAY_NICE=$nice in $conf is not a whole number from 0 to 19 (unset = no change)"; return 1
+  fi
+  dir="$(pool_dropin_dir)"; file="$(pool_dropin_file)"
+  if [ -z "$cpu" ] && [ -z "$mem" ]; then
+    [ -f "$file" ] || return 0
+    rm -f "$file" || { POOL_WHY="could not remove $file"; return 1; }
+    rmdir "$dir" 2>/dev/null || true
+    POOL_UNIT_CHANGED=1
+    pool_note "limits removed ($file); the pool runs without them from its next restart"
+    return 0
+  fi
+  body="# lazysite pool limits for $DOMAIN: written by the Hestia deploy from CPU_QUOTA= and MEMORY_MAX= in $conf."$'\n'
+  body+="# Change them there and deploy again; this file is rewritten."$'\n'
+  body+="[Service]"$'\n'
+  [ -z "$cpu" ] || { body+="CPUQuota=$cpu"$'\n'; what="CPUQuota=$cpu"; }
+  [ -z "$mem" ] || { body+="MemoryMax=$mem"$'\n'; what="${what:+$what, }MemoryMax=$mem"; }
+  [ ! -f "$file" ] || old="$(cat "$file"; printf x)"
+  [ "$old" != "$body"x ] || return 0
+  mkdir -p "$dir" || { POOL_WHY="could not create $dir"; return 1; }
+  printf '%s' "$body" > "$file.tmp.$$" || { POOL_WHY="could not write $file"; return 1; }
+  chmod 0644 "$file.tmp.$$"
+  mv -f "$file.tmp.$$" "$file" || { POOL_WHY="could not write $file"; return 1; }
+  POOL_UNIT_CHANGED=1
+  pool_note "limits set ($what) in $file; they take effect at the pool's next restart"
+  return 0
+}
+
+# --pool off, and a site taken off the pool: the instance's drop-in goes with its conf.
+pool_limits_off() {
+  local file dir
+  file="$(pool_dropin_file)"; dir="$(pool_dropin_dir)"
+  [ -f "$file" ] || return 0
+  rm -f "$file"
+  rmdir "$dir" 2>/dev/null || true
+  systemctl daemon-reload >/dev/null 2>&1 || true
+  return 0
+}
+
 # SM1540 (ruling 356): THE DEBIAN PACKAGE OF A PERL MODULE, by the Debian convention
 # (Foo::Bar is libfoo-bar-perl), with the few names that do not follow it. A name apt does not
 # know is for the operator to look up (apt-file search Foo/Bar.pm).
@@ -703,6 +782,7 @@ pool_prepare() {
     pool_conf_migrate_user "$conf"
     pool_conf_front_door "$conf"
   fi
+  pool_limits "$conf" || return 1
   pool_install_templates || return 1
   return 0
 }
@@ -787,6 +867,7 @@ pool_off() {
     was=1
   fi
   rm -f "$(pool_conf)" "$(pool_sock)"
+  pool_limits_off
   if [ "$was" = 1 ]; then pool_note "switched off: lazysite-app restored (opt-out kept in the registry; --pool on clears it)"; fi
   return 0
 }

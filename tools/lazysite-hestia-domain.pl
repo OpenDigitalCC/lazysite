@@ -2045,6 +2045,102 @@ sub pool_conf_front_door {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_dropin_dir, pool_dropin_file, pool_conf_value,
+# pool_limits and pool_limits_off
+# SM1512 R2 (n969): THE POOL'S CPU AND MEMORY LIMITS. CPU_QUOTA= (a percentage such as 150%) and
+# MEMORY_MAX= (a size such as 768M) in the site's pool conf become CPUQuota= and MemoryMax= in a
+# drop-in for THAT INSTANCE ONLY, $LAZYSITE_DROPIN_DIR (default /etc/systemd/system - NOT the
+# unit directory above, which on a deb host is the package's /usr/lib/systemd/system)
+# /lazysite@DOMAIN.service.d/50-limits.conf, and daemon-reload follows ($POOL_UNIT_CHANGED).
+# With neither set the file is removed, and its directory when that is empty; another drop-in an
+# operator keeps there is never touched. Unset is no limit and no drop-in. A value that is not a
+# percentage or a size is refused by name ($POOL_WHY) before anything is written. RELAY_NICE= is
+# the launcher's, and only checked here. The deb and the script write the same file, byte for
+# byte: t/tools/894 runs both against one fixture.
+sub pool_dropin_dir  { return ( length( $ENV{LAZYSITE_DROPIN_DIR} // '' ) ? $ENV{LAZYSITE_DROPIN_DIR} : '/etc/systemd/system' ) . "/lazysite\@$DOMAIN.service.d" }
+sub pool_dropin_file { return pool_dropin_dir() . '/50-limits.conf' }
+
+# The last KEY= line's value in a pool conf (systemd's EnvironmentFile: the last wins), the
+# whitespace round it and one pair of quotes taken off.
+sub pool_conf_value {
+    my ( $conf, $key ) = @_;
+    my $v = '';
+    if ( open my $fh, '<', $conf ) {
+        while ( my $line = <$fh> ) {
+            chomp $line;
+            $v = $1 if $line =~ /^\Q$key\E=(.*)\z/s;
+        }
+        close $fh;
+    }
+    $v =~ s/\A\s+//;
+    $v =~ s/\s+\z//;
+    if    ( $v =~ /\A"(.*)"\z/s ) { $v = $1 }
+    elsif ( $v =~ /\A'(.*)'\z/s ) { $v = $1 }
+    return $v;
+}
+
+sub pool_limits {
+    my ($conf) = @_;
+    my $cpu  = pool_conf_value( $conf, 'CPU_QUOTA' );
+    my $mem  = pool_conf_value( $conf, 'MEMORY_MAX' );
+    my $nice = pool_conf_value( $conf, 'RELAY_NICE' );
+    if ( length $cpu && $cpu !~ /\A[1-9][0-9]{0,4}%\z/ ) {
+        $POOL_WHY = "CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (unset = no limit)";
+        return 0;
+    }
+    if ( length $mem && $mem !~ /\A[1-9][0-9]{0,14}[KMGT]?\z/ ) {
+        $POOL_WHY = "MEMORY_MAX=$mem in $conf is not a size such as 768M (a whole number, then K, M, G or T; unset = no limit)";
+        return 0;
+    }
+    if ( length $nice && $nice !~ /\A(?:[0-9]|1[0-9])\z/ ) {
+        $POOL_WHY = "RELAY_NICE=$nice in $conf is not a whole number from 0 to 19 (unset = no change)";
+        return 0;
+    }
+    my ( $dir, $file ) = ( pool_dropin_dir(), pool_dropin_file() );
+    if ( !length $cpu && !length $mem ) {
+        return 1 unless -f $file;
+        if ( !unlink $file ) { $POOL_WHY = "could not remove $file"; return 0 }
+        rmdir $dir;
+        $POOL_UNIT_CHANGED = 1;
+        pool_note("limits removed ($file); the pool runs without them from its next restart");
+        return 1;
+    }
+    my ( $body, $what ) = ( "# lazysite pool limits for $DOMAIN: written by the Hestia deploy from CPU_QUOTA= and MEMORY_MAX= in $conf.\n"
+            . "# Change them there and deploy again; this file is rewritten.\n[Service]\n", '' );
+    if ( length $cpu ) { $body .= "CPUQuota=$cpu\n"; $what = "CPUQuota=$cpu" }
+    if ( length $mem ) { $body .= "MemoryMax=$mem\n"; $what .= ( length $what ? ', ' : '' ) . "MemoryMax=$mem" }
+    if ( -f $file && open my $in, '<', $file ) {
+        local $/;
+        my $old = <$in>;
+        close $in;
+        return 1 if defined $old && $old eq $body;
+    }
+    require File::Path;
+    File::Path::make_path($dir);
+    if ( !-d $dir ) { $POOL_WHY = "could not create $dir"; return 0 }
+    my $tmp = "$file.tmp.$$";
+    if ( !open my $out, '>', $tmp ) { $POOL_WHY = "could not write $file"; return 0 }
+    else {
+        print {$out} $body;
+        close $out or do { $POOL_WHY = "could not write $file"; return 0 };
+    }
+    chmod 0644, $tmp;
+    if ( !rename $tmp, $file ) { $POOL_WHY = "could not write $file"; return 0 }
+    $POOL_UNIT_CHANGED = 1;
+    pool_note("limits set ($what) in $file; they take effect at the pool's next restart");
+    return 1;
+}
+
+# --pool off: the instance's drop-in goes with its conf.
+sub pool_limits_off {
+    my ( $dir, $file ) = ( pool_dropin_dir(), pool_dropin_file() );
+    return 1 unless -f $file;
+    unlink $file;
+    rmdir $dir;
+    sh_status_quiet( 'systemctl', 'daemon-reload' );
+    return 1;
+}
+
 # port of lazysite-hestia-deploy.sh pool_prepare (line 560)
 # Everything the pool needs on the host, from the release: the pool conf (written once; a conf
 # already there keeps what an operator tuned, apart from the two migrations) and the Hestia
@@ -2092,6 +2188,7 @@ sub pool_prepare {
         pool_conf_migrate_user($conf);
         pool_conf_front_door($conf);
     }
+    return 0 unless pool_limits($conf);
     return 0 unless pool_install_templates();
     return 1;
 }
@@ -2202,6 +2299,7 @@ sub pool_off {
         $was = 1;
     }
     unlink pool_conf(), pool_sock();
+    pool_limits_off();
     pool_note('switched off: lazysite-app restored (opt-out kept in the registry; --pool on clears it)') if $was;
     return 1;
 }
@@ -4850,6 +4948,14 @@ With C<--fcgi> it also writes F</etc/lazysite/pools/DOMAIN.conf>
 keys C<lazysite-pool.pl> consumes) and runs
 C<systemctl enable --now lazysite@DOMAIN>, giving the domain a
 persistent FastCGI pool on F</run/lazysite/DOMAIN.sock>.
+
+A pool conf may also set C<CPU_QUOTA=> (a percentage such as C<150%>),
+C<MEMORY_MAX=> (a size such as C<768M>) and C<RELAY_NICE=> (0 to 19). The
+C<deploy> verb checks them, writes C<CPUQuota=> and C<MemoryMax=> into
+F</etc/systemd/system/lazysite@DOMAIN.service.d/50-limits.conf> (and removes
+that file when neither is set), and runs C<systemctl daemon-reload>; the
+limits take effect when the pool next restarts. C<RELAY_NICE=> is the
+launcher's. Unset is no limit.
 
 With C<--daemon> it also writes F</etc/lazysite/daemon/DOMAIN.conf>
 (C<DOCROOT=>, C<USER=> - the keys C<lazysited@.service> consumes) and

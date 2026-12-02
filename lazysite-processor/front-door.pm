@@ -33,7 +33,7 @@ package main;
 #         write_identity_env, and Lazysite::Timing::handover, in the relay's
 #         child (S4); Lazysite::WarmFork::Wire (socket_for, request) through
 #         _lazy_lib, preloaded by the pool's parent (SM1226).
-# READS   $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $TIMING; SETS
+# READS   $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $RELAY_NICE, $TIMING; SETS
 #         $REQUEST_IDENT and %ACCESS_REC (the script's, declared `our` there).
 #         Whether the front door is on ($FRONT_DOOR) is the script's own decision,
 #         read where it calls _front_door.
@@ -46,7 +46,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
+our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $RELAY_NICE, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
 
 # --- Preload before fork (SM1169, SM1082 C1) ---
 
@@ -430,6 +430,35 @@ sub _front_relay {
     return $done;
 }
 
+# SM1512 R2 (n969): THE PRIORITY OF THE WORK A RELAY RUNS. A relayed request runs in a CHILD
+# the worker forks (below), never in the worker, so the worker, which answers the shop's cached
+# pages, keeps its own priority, and only this child is lowered. An unprivileged process can
+# lower its priority but never raise it again; the child is lowered once and exits, so nothing
+# needs to be restored and the worker is never touched. RELAY_NICE= in the pool conf is the
+# value the child runs at (0-19), an absolute nice value as systemd's Nice= is: a child already
+# at that value or above is left, and a worker that is itself niced (by the unit) is never
+# raised. Not applied to the Odoo endpoint, which is the shop's own path and is answered by
+# its warm-fork parent when one is listening (_front_relay_slot leaves it uncounted too).
+# Called in the child between fork and exec. A refusal by the kernel is not fatal: the relay
+# runs at the priority it has.
+sub _front_relay_renice {
+    my ($decision) = @_;
+    return unless defined $RELAY_NICE;
+    return if !$decision->{wrapped} && _warm_endpoint( $decision->{target} );
+    my $to = _relay_nice_target( getpriority( 0, 0 ), $RELAY_NICE );
+    setpriority( 0, 0, $to ) if defined $to;
+    return;
+}
+
+# The decision, apart from the process it is made in (t/integration/839): the value to set, or
+# undef to leave the priority as it is - when none is asked for, or the process is already at or
+# beyond it. Only ever up.
+sub _relay_nice_target {
+    my ( $cur, $want ) = @_;
+    return undef unless defined $want && defined $cur;
+    return $want > $cur ? $want : undef;
+}
+
 # How long a relayed surface may take before the worker gives up on it. A worker
 # blocked forever on a wedged child serves NOTHING else - one hung request would
 # take the site down, which is the failure mode the dev server already taught
@@ -519,6 +548,7 @@ sub _front_relay_run {
         unless defined $kid;
 
     if ( $kid == 0 ) {
+        _front_relay_renice($decision);
         close $from_kid;
         close $to_kid;
         POSIX::dup2( fileno($kid_in),  0 );

@@ -199,6 +199,9 @@ our $RELAY_TIMEOUT  = ( $ENV{LAZYSITE_RELAY_TIMEOUT} || 120 ) + 0;
 our $RELAY_MAX = ( $ENV{LAZYSITE_RELAY_MAX} || 0 ) + 0;
 # Ruling 345: how long a request over the cap waits for a slot before the 503 (seconds; launcher default 5).
 our $RELAY_WAIT     = ( $ENV{LAZYSITE_RELAY_WAIT} // 0 ) + 0;
+# SM1512 R2 (n969): the nice value a relay's child runs at (RELAY_NICE= in the pool conf, 0-19);
+# undef is no change, so a processor not started by the launcher renices nothing.
+our $RELAY_NICE = ( defined $ENV{LAZYSITE_RELAY_NICE} && $ENV{LAZYSITE_RELAY_NICE} =~ /\A(?:[0-9]|1[0-9])\z/ ) ? $ENV{LAZYSITE_RELAY_NICE} + 0 : undef;
 our $PREVIEW_COOKIE = 'lzs_preview';    # SM071: theme/layout preview cookie
 
 # SM201: engine-required system pages (auth + error) are served with a fallback so

@@ -342,6 +342,36 @@ Form mail under a pool: the pool's unit runs with `NoNewPrivileges=yes`, which s
 `method`, `host` and `port` in `lazysite/forms/smtp.conf` win; `lazysite check` notes a pooled site that says
 `method: sendmail` (it may not send).
 
+**Limits for a site's pool: CPU, memory and priority (SM1512 R2, n969).** Three optional keys in the pool
+conf keep a shop's cached pages ahead of an operator's work when the host is busy. Unset (the default) is no
+limit and no change from before.
+
+| Key | What it does | Where it applies |
+|---|---|---|
+| `CPU_QUOTA=150%` | the pool's `CPUQuota=`: at most this share of one CPU (150% is a CPU and a half) across the manager and its workers | systemd hosts (Hestia, tarball and deb); ignored in the container |
+| `MEMORY_MAX=768M` | the pool's `MemoryMax=`: a whole number, then `K`, `M`, `G` or `T` (or none, bytes) | systemd hosts; ignored in the container |
+| `RELAY_NICE=10` | `0` to `19`: the nice value the work of a relayed request runs at (a form, the manager API, MCP, DAV and signed-in pages: whatever is not a page rendered in the worker), so the worker's cached pages outrank it. The worker itself is never lowered | systemd hosts and the container |
+
+Suggested starting values for an ecommerce site on two or three workers, marked as suggestions and to be set
+from the lab test (SM1516) rather than taken as measured: `CPU_QUOTA=200%`, `MEMORY_MAX=1G`, `RELAY_NICE=10`.
+`RELAY_NICE` is a nice value as systemd's `Nice=` is: a relay already at or beyond it is left, and a nice value
+cannot be raised back by an unprivileged process, which is why only the relay's child is lowered, never a worker.
+The Odoo endpoint (the shop's own path) is not niced. `MAX_REQUESTS` (worker recycling) is unchanged.
+
+On a systemd host the deploy (`lazysite-hestia-deploy.sh`, or `lazysite-hestia-domain deploy` on the deb) reads the
+three keys, refuses a bad one by name (the site stays on plain CGI with the reason, as for any pool fault), and
+writes `/etc/systemd/system/lazysite@<domain>.service.d/50-limits.conf` for that site's instance only, holding
+`CPUQuota=` and `MemoryMax=`, then runs `systemctl daemon-reload`. With neither key set it removes that file and
+its directory when empty (another drop-in you keep there is left). **A limit takes effect when the pool next
+starts**: the deploy restarts a pool as it always did; editing the conf by hand needs the deploy again and
+`systemctl restart lazysite@<domain>`. `lazysite check` has one line, `pool limits: ...`, saying what is set and
+whether the drop-in on disk matches the conf, and a WARN naming the deploy when they differ. Nothing is added to
+nginx or Apache. The package takeover and the restore never touch a drop-in directory.
+
+In the container (`installers/docker`, no systemd) only `RELAY_NICE` applies, as `LAZYSITE_RELAY_NICE` on the container;
+`LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` are ignored, the pool says so in its log and `lazysite check` warns. Bound
+the container itself instead. The lab proof that these limits change the order in which surfaces degrade is SM1516's.
+
 A pool stops in seconds. `systemctl stop lazysite@<domain>` and `systemctl restart lazysite@<domain>`
 send TERM to the whole pool (the manager and its workers). The manager reaps its workers and
 exits at once, normally in well under a second. The unit also carries `TimeoutStopSec=5`, so a

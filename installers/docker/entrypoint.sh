@@ -514,7 +514,10 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         [ "$stopping" -eq 1 ] && break
         # The spawner makes USER (the site's uid:gid) and GROUP (the web server's) the
         # pool's: a pool is started no other way, and never for a name with no uid.
-        ( export DOCROOT="$docroot" FRONT_DOOR=1 CGIBIN="$ENGINE" WORKERS="$WORKERS"
+        # SM1512 R2 (n969): RELAY_NICE reaches the launcher and is applied to a relay's child. CPU_QUOTA and
+        # MEMORY_MAX are passed so the launcher can check them and say they are ignored: there is no systemd here.
+        ( export DOCROOT="$docroot" FRONT_DOOR=1 CGIBIN="$ENGINE" WORKERS="$WORKERS" \
+            RELAY_NICE="${LAZYSITE_RELAY_NICE:-}" CPU_QUOTA="${LAZYSITE_CPU_QUOTA:-}" MEMORY_MAX="${LAZYSITE_MEMORY_MAX:-}"
           exec "${SPAWNER[@]}" pool "$name" -- "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$POOL_RUN" ) &
         pool=$!
         [ "$stopping" -eq 0 ] || kill -TERM "$pool" 2> /dev/null

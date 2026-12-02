@@ -72,6 +72,15 @@ environment (systemd EnvironmentFile=/etc/lazysite/pools/NAME.conf):
                  a worker is always free for pages; 0 = no cap)
   RELAY_WAIT=    seconds a request over the cap waits for a free slot before
                  the 503 (default 5; 0 = answer 503 at once)
+  RELAY_NICE=    0 to 19: the nice value the work a relay runs (the manager,
+                 forms, signed-in pages, MCP, DAV) is run at, so the shop's
+                 cached pages outrank it (default: unset, no change)
+  CPU_QUOTA=     a percentage such as 150%: the systemd CPUQuota= of the site's
+                 pool (a systemd host; the deploy writes the unit's drop-in and
+                 the limit takes effect at the pool's next restart; default:
+                 unset, no limit)
+  MEMORY_MAX=    a size such as 768M: the systemd MemoryMax= of the site's pool
+                 (as CPU_QUOTA; default: unset, no limit)
 USAGE
     exit( $rc // 0 );
 }
@@ -295,6 +304,42 @@ $ENV{LAZYSITE_RELAY_TIMEOUT} = $ENV{RELAY_TIMEOUT}
     $ENV{LAZYSITE_RELAY_WAIT} = $wait > 30 ? 30 : $wait;
 }
 
+# SM1512 R2 (n969): THE PRIORITY OF THE WORK A RELAY RUNS. RELAY_NICE=0..19 is the nice value
+# the child of a relayed request (the manager, a form, a signed-in page, MCP, DAV) is run at,
+# so on a loaded host the shop's cached pages, answered by the worker itself and never niced,
+# outrank an operator's page. Unset is no change from today. It applies wherever the pool runs
+# (systemd and the container). CPU_QUOTA= and MEMORY_MAX= are the unit's limits, not the
+# launcher's: the deploy writes them into the instance's drop-in and systemd applies them. They
+# are validated here too, so a conf with a bad value stops the pool at start naming it, never
+# half-applied; and under the shared container, which has no systemd, they are said to be
+# ignored. The rules are the deploys' and `lazysite check`'s (t/tools/894 holds the four to one).
+{
+    my $nice = $ENV{RELAY_NICE};
+    if ( defined $nice && $nice =~ /\S/ ) {
+        ( my $n = $nice ) =~ s/\A\s+|\s+\z//g;
+        bail("RELAY_NICE=$nice is not a whole number from 0 to 19 (unset = no change)") unless $n =~ /\A(?:[0-9]|1[0-9])\z/;
+        $ENV{LAZYSITE_RELAY_NICE} = $n + 0;
+    }
+    my $cpu = $ENV{CPU_QUOTA};
+    if ( defined $cpu && $cpu =~ /\S/ ) {
+        ( my $c = $cpu ) =~ s/\A\s+|\s+\z//g;
+        bail("CPU_QUOTA=$cpu is not a percentage such as 150% (unset = no limit)") unless $c =~ /\A[1-9][0-9]{0,4}%\z/;
+    }
+    my $mem = $ENV{MEMORY_MAX};
+    if ( defined $mem && $mem =~ /\S/ ) {
+        ( my $m = $mem ) =~ s/\A\s+|\s+\z//g;
+        bail("MEMORY_MAX=$mem is not a size such as 768M (a whole number, then K, M, G or T; unset = no limit)")
+            unless $m =~ /\A[1-9][0-9]{0,14}[KMGT]?\z/;
+    }
+    my $own_root = dirname( dirname( abs_path($0) ) );
+    if ( -f "$own_root/SHARED-ENGINE" && !-l "$own_root/SHARED-ENGINE" ) {
+        for my $k (qw(CPU_QUOTA MEMORY_MAX)) {
+            print {*STDERR} "lazysite-pool: $opt{instance}: $k is set but this pool runs in the container, which has no systemd to apply it: ignored\n"
+                if defined $ENV{$k} && $ENV{$k} =~ /\S/;
+        }
+    }
+}
+
 # --- which engine serves this site (ruling 203) ---
 #
 # The pool runs THE SITE'S OWN ENGINE: the processor in its cgi-bin (the same
@@ -407,7 +452,11 @@ C<uid:gid> for a user with no passwd entry), C<GROUP>
 (socket group, default C<www-data>), C<KEEP_SOCKET_GROUP> (default 1; 0 keeps
 the pool's own group only), C<WORKERS> (default 2),
 C<MAX_REQUESTS> (default 500), C<SOCKET> (socket path, default
-RUNDIR/NAME.sock; C<--socket> wins over it), all normally from
+RUNDIR/NAME.sock; C<--socket> wins over it), C<RELAY_NICE> (0 to 19, the
+nice value of a relayed request's work; unset is no change), and
+C<CPU_QUOTA> and C<MEMORY_MAX> (the unit's C<CPUQuota=> and C<MemoryMax=>,
+which the Hestia deploys write into the instance's drop-in; checked here and
+ignored under the container), all normally from
 F</etc/lazysite/pools/E<lt>instanceE<gt>.conf> via the unit's
 C<EnvironmentFile=>.
 

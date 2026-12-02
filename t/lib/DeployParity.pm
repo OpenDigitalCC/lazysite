@@ -469,6 +469,7 @@ sub env {
         LAZYSITE_DAEMON_DIR            => "$R/etc/lazysite/daemon",
         LAZYSITE_HESTIA_USERS          => "$R/hestia/data/users",
         LAZYSITE_UNIT_DIR              => "$R/etc/systemd/system",
+        LAZYSITE_DROPIN_DIR            => "$R/etc/systemd/system",
         LAZYSITE_POOL_LAUNCHER_DIR     => "$R/lib/lazysite/tools",
         LAZYSITE_RUN_DIR               => "$R/run",
         LAZYSITE_APACHE_DIR            => "$R/apache",

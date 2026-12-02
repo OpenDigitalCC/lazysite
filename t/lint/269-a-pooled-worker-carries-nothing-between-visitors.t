@@ -231,6 +231,7 @@ my %T = (
         '$FRONT_CGIBIN'          => [ exempt => 'the pool\'s surfaces directory, read once from its environment at start' ],
         '$RELAY_TIMEOUT'         => [ exempt => 'the pool\'s relay timeout, read once from its environment at start' ],
         '$RELAY_WAIT'            => [ exempt => 'the pool\'s wait for a relay slot, read once from its environment at start (SM1534, ruling 345)' ],
+        '$RELAY_NICE'            => [ exempt => 'the nice value a relay\'s child runs at, read once from the pool\'s environment at start (SM1512 R2); the worker itself is never reniced' ],
         '$RELAY_MAX'             => [ exempt => 'the pool\'s cap on concurrent relayed requests, read once from its environment at start (SM1534)' ],
         '$CONF_OVERRIDE'         => [ exempt => 'the --conf command-line argument, absent in a pool' ],
         '$CONF_FILE'             => [ exempt => 'the path of this site\'s lazysite.conf, derived from the docroot once' ],
