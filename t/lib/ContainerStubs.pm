@@ -53,6 +53,12 @@ SH
      # install.pl's own health check reads the group the files are in. (t/tools/861 says
      # '' and sees what the container passes: the site's own gid.)
         LAZYSITE_SERVING_GROUP => scalar( getgrgid( ( split ' ', $( )[0] ) ),
+
+        # The chown stub changes no owner, so a folder the spawner made is still the test
+        # user's the next time it is looked at: the test user stands in for the previous
+        # owner (www-data), whose folders are given to the site's uid.
+        LAZYSITE_LEGACY_UID => $<,
+        LAZYSITE_LEGACY_GID => ( split ' ', $( )[0],
     );
 }
 

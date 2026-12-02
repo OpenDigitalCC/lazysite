@@ -223,8 +223,8 @@ subtest 'two sites: two uids, each started through the spawner' => sub {
         'beta\'s as uid 20001' );
     is_deeply( [ grep { /install\.pl/ && !/^setpriv --reuid 2000[01] / } @c ], [], 'and install.pl never runs any other way' );
     like( slurp("$t/install.args"), qr/--serving-group 20000/, 'alpha\'s serving group is its own gid' );
-    ok( ( grep { $_ eq "chown -R -h 20000:20000 $s2/alpha" } @c ), 'alpha\'s folder is given to 20000' );
-    ok( ( grep { $_ eq "chown -R -h 20001:20001 $s2/beta" } @c ), 'beta\'s to 20001' );
+    ok( ( grep { $_ eq "chown 20000:20000 $s2/alpha" } @c ), 'alpha\'s folder is given to 20000' );
+    ok( ( grep { $_ eq "chown 20001:20001 $s2/beta" } @c ), 'beta\'s to 20001' );
 
     my @nginx = grep { index( $_, "$t/nginx" ) >= 0 } @c;
     ok( scalar @nginx, 'nginx is run through the spawner' );

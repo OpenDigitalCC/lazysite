@@ -907,6 +907,12 @@ children_go() {
 
 run_all() {
     prepare_run || return 2
+    # The volume's own files are root's and its directory is one a site passes through and
+    # nobody lists (a volume made by the previous image is www-data's): before any site starts.
+    if ! spawn init; then
+        log "not starting: the volume $SITES could not be made root's (lazysite-spawn init)"
+        return 2
+    fi
     vhost_default
     [ -f "$CONF" ] || log "no sites yet: add one with  lazysite-sites add NAME DOMAIN"
 

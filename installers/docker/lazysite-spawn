@@ -6,12 +6,16 @@
 # /srv/sites/uids.conf, gid = uid, no passwd entry. This is the only place that
 # gives a uid out and the only one that becomes a site's user. The supervisor
 # (entrypoint.sh) and `lazysite-sites` run as root with no capability but SETUID,
-# SETGID, CHOWN and FOWNER, and send every step that touches a site, or runs its
-# code, through here:
+# SETGID, CHOWN and FOWNER (no DAC_OVERRIDE: root here is an ordinary owner, and reads
+# a site's folder only through the site's group), and send every step that touches a
+# site, or runs its code, through here:
 #
+#   init                     make the volume's own files root's, and its directory one a
+#                            site can pass through and nobody can list
 #   uid NAME                 print NAME's uid; allocate one first when it has none
-#   prepare [--bare] NAME    give NAME a uid and a folder that is its own; print the uid
-#                            (--bare: the folder alone, with none of its trees)
+#   prepare [--bare] NAME    give NAME a uid and a folder that is its own, in modes that
+#                            are its own; print the uid (--bare: the folder alone, with
+#                            none of its trees)
 #   run NAME -- CMD...       run CMD as NAME's user (uid, gid = uid, no other group)
 #   pool NAME -- CMD...      run CMD as root with USER=uid:gid for lazysite-pool.pl,
 #                            which binds its socket, chowns it to the web server's group
@@ -30,8 +34,17 @@
 # answered from a file that cannot be told, because a guess here is a site given
 # another site's files.
 #
+# A SITE'S FOLDER (prepare). Site folders are mode 2770, the site's uid and gid, with no
+# world bit anywhere in them. A folder that is the previous owner's (www-data's, before
+# this image) is given to the site's uid, the trees one after another and the folder last,
+# so a run that stops half way still looks like the previous owner's and is done again.
+# Nothing follows a symbolic link: modes are set on what lstat says is a file or a
+# directory, and chown is given -h. A folder that belongs to anyone else is refused. The
+# work is done by `tree`, below, started as root with the folder's own group only.
+#
 # The paths and programs are variables only so that the test can run this against a
 # fixture, with setpriv(1) and chown(1) stood in for; the defaults are the image's.
+# LAZYSITE_LEGACY_UID is the previous owner's uid (33, www-data) and the same.
 use strict;
 use warnings;
 use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT);
@@ -39,11 +52,16 @@ use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT);
 my $SITES   = $ENV{LAZYSITE_SITES} // '/srv/sites';
 my $SETPRIV = length( $ENV{LAZYSITE_SETPRIV} // '' ) ? $ENV{LAZYSITE_SETPRIV} : 'setpriv';
 my $CHOWN   = length( $ENV{LAZYSITE_CHOWN}   // '' ) ? $ENV{LAZYSITE_CHOWN}   : 'chown';
-my $UIDS    = "$SITES/uids.conf";
+my $LEGACY = ( $ENV{LAZYSITE_LEGACY_UID} // '' ) =~ /\A[0-9]+\z/ ? $ENV{LAZYSITE_LEGACY_UID} + 0 : 33;
+my $UIDS = "$SITES/uids.conf";
 
 # The web server's user and group (nginx, the waker): one fixed uid and gid, made in the
 # image (Dockerfile). It is below the sites' range, and a site never has it.
 use constant { UID_MIN => 20000, UID_MAX => 59999, FRONT => 19000 };
+
+# The trees of a site, and the files the volume holds that are root's.
+my @TREES      = qw(html html-lazysite html-lazysite-private);
+my @ROOT_FILES = qw(sites.conf always-on.conf redirects.conf uids.conf);
 
 sub fail {
     print {*STDERR} 'lazysite-spawn: ', @_, "\n";
@@ -137,33 +155,127 @@ sub site_and_command {
     return ( $name, @cmd );
 }
 
-# A site's folder, its own. A fresh site is made here; one that is not yet this uid's is
-# given to it. Whatever else is there is the site's, and is not read.
+# ---- the folder ----
+
+# Every directory below PATH (and PATH) is made 2770, and every regular file keeps its
+# owner's and its group's bits and loses the world's and any setuid or setgid bit (the
+# owner can always read and write it). A directory is made so BEFORE it is read: this is
+# run as root in the folder's group, which holds no DAC_OVERRIDE, and chmod needs only
+# the right to name the directory (FOWNER), not to enter it. Nothing that is a symbolic
+# link is looked at past its own entry, and a socket, a pipe or a device is left alone.
+sub fix_modes {
+    my ($path) = @_;
+    my @st = lstat $path or return;
+    return if -l _;
+    if ( -d _ ) {
+        chmod 02770, $path or fail("cannot make $path 2770: $!") if ( $st[2] & 07777 ) != 02770;
+        opendir( my $dh, $path ) or fail("cannot read $path: $!");
+        my @entries = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+        closedir $dh;
+        fix_modes("$path/$_") for sort @entries;
+    }
+    elsif ( -f _ ) {
+        my $want = ( $st[2] & 0770 ) | 0600;
+        chmod $want, $path or fail("cannot change the mode of $path: $!") if ( $st[2] & 07777 ) != $want;
+    }
+    return;
+}
+
+# The inside of a site's folder, as root in the folder's group (started by prepare, through
+# setpriv, and by nothing else). PREV is whose the folder was when prepare found it, as
+# uid:gid, or - when prepare has just made it: a folder that was another's is given to the
+# site (`own`); one that is the site's already, or new, has only the trees a site must
+# have made (`ensure`).
+sub tree {
+    my ( $name, $uid, $prev ) = @_;
+    fail("tree: '$prev' is not uid:gid or -") unless defined $prev && $prev =~ /\A(?:-|[0-9]+:[0-9]+)\z/;
+    fail("tree: $name is not ${uid}'s") unless uid_known($name) == $uid;
+    my $how = $prev eq '-' || $prev eq "$uid:$uid" ? 'ensure' : 'own';
+    my $dir = "$SITES/$name";
+    fail("$dir is a symbolic link") if -l $dir;
+    if ( $how eq 'own' ) {
+        fix_modes($dir);
+        opendir( my $dh, $dir ) or fail("cannot read $dir: $!");
+        my @entries = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+        closedir $dh;
+        for my $e ( sort @entries ) {
+            ran_ok( $CHOWN, '-R', '-h', "$uid:$uid", "$dir/$e" ) or fail("cannot give $dir/$e to $uid:$uid");
+        }
+    }
+    for my $t (@TREES) {
+        next if -e "$dir/$t" || -l "$dir/$t";
+        mkdir "$dir/$t", 0770 or fail("cannot make $dir/$t: $!");
+        chmod 02770, "$dir/$t" or fail("cannot make $dir/$t 2770: $!");
+        ran_ok( $CHOWN, "$uid:$uid", "$dir/$t" ) or fail("cannot give $dir/$t to $uid:$uid");
+    }
+    if ( $how eq 'own' ) {
+
+     # The folder itself last: a run that stopped before this is the previous owner's, and
+     # is done again from the top.
+        ran_ok( $CHOWN, "$uid:$uid", $dir ) or fail("cannot give $dir to $uid:$uid");
+        chmod 02770, $dir or fail("cannot make $dir 2770: $!");
+    }
+    return;
+}
+
+# A site's folder, its own. A fresh site is made here; one that was the previous owner's
+# is given to the uid; one that is already the uid's has what it lacks made. Whatever else
+# is there is the site's, and is not read.
 sub prepare {    # NAME [BARE]
     my ( $name, $bare ) = @_;
     my $uid = uid_of($name);
     my $dir = "$SITES/$name";
     fail("$dir is a symbolic link") if -l $dir;
     my @st = lstat $dir;
+    my ( $group, $prev );
     if (@st) {
         fail("$dir is not a directory") unless -d _;
-        return $uid if $st[4] == $uid && $st[5] == $uid;
+        $prev = "$st[4]:$st[5]";
+        if    ( $st[4] == $uid && $st[5] == $uid ) { $group = $uid }
+        elsif ( $st[4] == $LEGACY )                { $group = $st[5] }
+        else {
+            fail("$dir belongs to uid $st[4]:$st[5], which is neither $uid:$uid nor the previous owner's ($LEGACY): it is not touched");
+        }
     }
     else {
         mkdir $dir, 0770 or fail("cannot make $dir: $!");
-
-        # --bare: the folder alone, for a package that lays its own trees (import).
-        for my $d ( $bare ? () : qw(html html-lazysite html-lazysite-private) ) {
-            mkdir "$dir/$d", 0770 or fail("cannot make $dir/$d: $!");
-        }
+        chmod 02770, $dir or fail("cannot make $dir 2770: $!");
+        ran_ok( $CHOWN, "$uid:$uid", $dir ) or fail("cannot give $dir to $uid:$uid");
+        return $uid if $bare; # --bare: the folder alone, for a package that lays its own trees (import)
+        ( $group, $prev ) = ( $uid, '-' );
     }
-    ran_ok( $CHOWN, '-R', '-h', "$uid:$uid", $dir ) or fail("cannot give $dir to $uid:$uid");
+
+    # As root in the folder's group and no other: this has no DAC_OVERRIDE.
+    ran_ok( $SETPRIV, '--regid', $group, '--groups', $group, '--', $^X, $0, 'tree', $name, $uid, $prev )
+        or fail("cannot make ready $dir");
     return $uid;
 }
 
-my ( $verb, @args ) = @ARGV;
-fail('a verb is needed: uid, prepare, run, pool, daemon or front') unless defined $verb;
+# The volume (/srv/sites): its directory is root's, a site passes through it and nobody
+# lists it; the files that name the sites are root's, and the web server's group reads them.
+sub init {
+    fail("$SITES is a symbolic link") if -l $SITES;
+    -d $SITES                              or fail("$SITES is not a directory");
+    ran_ok( $CHOWN, '0:' . FRONT, $SITES ) or fail("cannot give $SITES to root");
+    chmod 0711, $SITES or fail("cannot make $SITES 0711: $!");
+    for my $f (@ROOT_FILES) {
+        my $p = "$SITES/$f";
+        next unless -e $p || -l $p;
+        fail("$p is a symbolic link") if -l $p;
+        ran_ok( $CHOWN, '0:' . FRONT, $p ) or fail("cannot give $p to root");
+        chmod 0640, $p or fail("cannot make $p 0640: $!");
+    }
+    return;
+}
 
+my ( $verb, @args ) = @ARGV;
+fail('a verb is needed: init, uid, prepare, run, pool, daemon or front') unless defined $verb;
+
+if ( $verb eq 'init' ) {
+    fail('init takes no argument') if @args;
+    init();
+    exit 0;
+}
 if ( $verb eq 'uid' ) {
     fail('uid needs NAME') unless @args == 1;
     printf "%d\n", uid_of( $args[0] );
@@ -173,6 +285,13 @@ if ( $verb eq 'prepare' ) {
     my $bare = @args && $args[0] eq '--bare' ? shift @args : 0;
     fail('prepare needs [--bare] NAME') unless @args == 1;
     printf "%d\n", prepare( $args[0], $bare );
+    exit 0;
+}
+if ( $verb eq 'tree' ) {
+
+    # Internal: prepare starts this, as root in the folder's group.
+    fail('tree needs NAME UID PREV') unless @args == 3 && $args[1] =~ /\A[0-9]+\z/;
+    tree(@args);
     exit 0;
 }
 if ( $verb eq 'run' ) {

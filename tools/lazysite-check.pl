@@ -215,12 +215,19 @@ unless ( -d $LZ ) {
 
 # --- expected owner / group (default: derived from the docroot itself) -------
 my @ds      = stat $DOC;
-my $exp_uid = defined $opt{owner} ? ( ( getpwnam $opt{owner} )[2] // -1 ) : $ds[4];
+# SM1361 R1: all digits are a number (a site in the shared container is a uid and a gid with no
+# passwd or group entry, and install.pl is told --serving-group GID); anything else is a name.
+my $exp_uid
+    = defined $opt{owner}
+    ? ( $opt{owner} =~ /\A[0-9]+\z/ ? $opt{owner} + 0 : ( ( getpwnam $opt{owner} )[2] // -1 ) )
+    : $ds[4];
 # Expected GROUP defaults to the CGI's group (www-data), NOT the docroot's group:
 # the no-suexec CGI runs as www-data and must keep group access to the tree.
 # Falling back to the docroot group only if there is no www-data group.
-my $exp_gid = defined $opt{group} ? ( ( getgrnam $opt{group} )[2] // -1 )
-    :   ( ( getgrnam 'www-data' )[2] // $ds[5] );
+my $exp_gid
+    = defined $opt{group}
+    ? ( $opt{group} =~ /\A[0-9]+\z/ ? $opt{group} + 0 : ( ( getgrnam $opt{group} )[2] // -1 ) )
+    : ( ( getgrnam 'www-data' )[2] // $ds[5] );
 my $exp_user = ( getpwuid $exp_uid )[0] // $exp_uid;
 my $exp_grp  = ( getgrgid $exp_gid )[0] // $exp_gid;
 # The CGI (www-data) legitimately OWNS the files it creates at runtime - locks,
