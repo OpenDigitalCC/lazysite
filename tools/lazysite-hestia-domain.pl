@@ -2731,6 +2731,23 @@ sub group_findings {
     return 1;
 }
 
+# SM1457: THE ROLLOUT'S RECORD of each site's check findings, written and read in the site's own
+# engine tree, beside .install-state.json (where install state lives; no other location), as the
+# site's own user - never root, which would leave a root-owned file in a tree the CGI writes
+# (SM139). (The script's ROLLOUT_RECORD, set above as_owner.)
+use constant ROLLOUT_RECORD => '.rollout-check-findings';
+
+# port of lazysite-hestia-update-all.sh as_owner (line 729)
+# as_owner USER COMMAND... - run as the site's user (the SM139 principle): the command itself when
+# it is that user already, `sudo -n -u USER` otherwise. Returns the command's status, as a shell
+# would see it (0 is success).
+sub as_owner {
+    my ( $u, @cmd ) = @_;
+    my $me = ( getpwuid($>) )[0];
+    return sh_status(@cmd) if defined $me && $u eq $me;
+    return sh_status( 'sudo', '-n', '-u', $u, @cmd );
+}
+
 # (the rollout ports end here)
 
 __END__

@@ -169,7 +169,7 @@ sub reset {
     make_path( map {"$R/$_"} qw(bin script state/active state/enabled etc/lazysite/sites.d etc/lazysite/pools
             etc/lazysite/daemon etc/systemd/system lib/lazysite/tools run apache/mods-enabled
             hestia/bin hestia/data/templates/web/apache2/php-fpm hestia/data/templates/web/nginx
-            var/lib/lazysite) );
+            var/lib/lazysite), ( $self->{rollout} ? 'out' : () ) );
     my ( $u, $d, $repo ) = @{$self}{qw(user domain repo)};
     my $dom = $self->dom;
     my $log = "$R/calls.log";
@@ -437,7 +437,7 @@ sub env {
         LAZYSITE_DEPLOY_FUNCTIONS_ONLY => '',
         LAZYSITE_UPDATE_FUNCTIONS_ONLY => '',
         LAZYSITE_HOME_BASE             => "$R/home",
-        ( $self->{tmpdir} ? ( TMPDIR => $self->{tmpdir}, LAZYSITE_FINDINGS_DIR => $self->{tmpdir} ) : () ),
+        ( $self->{tmpdir} ? ( TMPDIR => $self->{tmpdir}, LAZYSITE_FINDINGS_DIR => "$R/out" ) : () ),
     );
 }
 
@@ -460,6 +460,8 @@ sub vars {
             HOME_BASE    => "$self->{R}/home",
             LZS          => "$self->{repo}/tools/lazysite-cli.pl",
             VERBOSE      => 0,
+            FINDINGS_FILE => '',
+            FINDINGS_FULL => '',
             TPL_SRC      => "$self->{repo}/installers/hestia",
             TPL_STAMP    => '20261202030405',
             TPL_FAILURES => 0,
@@ -559,6 +561,10 @@ sub run_shell {
     my $script = join "\n",
         ( $self->{guard} ? "export $self->{guard}=1" : 'export LAZYSITE_DEPLOY_FUNCTIONS_ONLY=1' ),
         ( $self->{rollout} ? 'source "$DP_DEPLOY" "$DP_REPO" || exit 97' : 'source "$DP_DEPLOY" "$DP_V_U" "$DP_V_DOMAIN" "$DP_REPO" || exit 97' ),
+
+        # The updater made a findings file of its own and removes it when the shell ends; a test names
+        # its own (the variable FINDINGS_FILE), in the fixture, so the one made is gone at once.
+        ( $self->{rollout} ? 'rm -f "$FINDINGS_FILE"; trap - EXIT' : () ),
         'set +e',
         'for n in $DP_VARNAMES; do v="DP_V_$n"; printf -v "$n" "%s" "${!v}"; done',
         ( defined $o{pre_shell} ? $o{pre_shell} : () ),
@@ -768,7 +774,14 @@ sub standin_stop {
 
 # ---------------------------------------------------------------- the comparison
 
-sub _norm { my $t = shift; $t =~ s/\.bak-\d{14}/.bak-STAMP/g; return $t }
+sub _norm {
+    my $t = shift;
+    $t =~ s/\.bak-\d{14}/.bak-STAMP/g;
+
+    # The file the rollout keeps the full list of its findings in is named by the time and the process.
+    $t =~ s/(lazysite-rollout-findings-)\d{14}-\d+/${1}STAMP-PID/g;
+    return $t;
+}
 
 # What a printed line carries that is the process's, not the run's: the process id in the name
 # of a temporary file (`.tmp.PID`) and in install.pl's temporary manifest.
