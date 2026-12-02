@@ -1,0 +1,160 @@
+#!/bin/sh
+# lazysite-hestia.postrm - SM1540 step 4: the restore, the pair of the takeover.
+#
+# On a host the tarball flow installed, the postinst ran `lazysite-hestia-domain takeover`: it
+# kept the tarball's systemd units and pool launcher under /var/lib/lazysite/adopted and put
+# the package's own in their place. `apt remove` returns the host to the tarball flow, so the
+# kept files go back to the paths the manifest records (rollback, SM1540: after that, the
+# tarball deploy if wanted).
+#
+# WHY HERE, IN POSIX SHELL, AND NOT IN prerm. postrm runs after the package's files are gone, so
+# it cannot call lazysite-hestia-domain or any Perl tool of the package: this is self-contained
+# sh and coreutils, which is all it needs. prerm would still have the tools, but it does not run
+# at all on `purge` of an already removed package, so a restore that left something (a file an
+# operator had put in place) could never be finished by the purge, and a failed removal after
+# prerm would leave the units already back. postrm is called for both, every time, and the
+# restore below is idempotent: a second run restores what is left and drops what is done.
+#
+# The rules: a kept file goes back only to a path that is free, or (the launcher) holds the link
+# the takeover made, or already holds the same bytes; anything else an operator put there since
+# is never overwritten: it is named and left, the kept copy stays in adopted/, and `purge` does
+# not remove adopted/ while anything in it is unrestored. No pool or runtime is touched; one
+# daemon-reload follows when a unit came back.
+#
+# The manifest, adopted/manifest, has one line per kept file: KIND|NAME|PATH|SHA256|LINK.
+# Environment overrides, for the tests: LAZYSITE_ADOPTED_DIR, LAZYSITE_SYSTEMD_RUN_DIR.
+set -e
+
+ADOPTED="${LAZYSITE_ADOPTED_DIR:-/var/lib/lazysite/adopted}"
+MANIFEST="$ADOPTED/manifest"
+
+# Put the kept copy of NAME at PATH, byte for byte, by a rename so a reader sees the old or
+# the new file and never half of one.
+put_back() {
+    pb_kept="$1"
+    pb_path="$2"
+    pb_dir=$(dirname "$pb_path")
+    [ -d "$pb_dir" ] || mkdir -p "$pb_dir" || return 1
+    pb_tmp="$pb_path.lazysite-restore.$$"
+    cp -p "$pb_kept" "$pb_tmp" || return 1
+    if ! cmp -s "$pb_kept" "$pb_tmp"; then
+        rm -f "$pb_tmp"
+        return 1
+    fi
+    mv -f "$pb_tmp" "$pb_path" || { rm -f "$pb_tmp"; return 1; }
+    return 0
+}
+
+restore() {
+    [ -f "$MANIFEST" ] || return 0
+    left="$ADOPTED/manifest.left.$$"
+    : > "$left"
+    unresolved=0
+    units_back=0
+
+    # Units and the launcher first.
+    while IFS='|' read -r kind name path sha link; do
+        case "$kind" in
+            unit | launcher) ;;
+            '' | '#'*) continue ;;
+            *) continue ;;
+        esac
+        kept="$ADOPTED/$name"
+        line="$kind|$name|$path|$sha|$link"
+        if [ ! -f "$kept" ]; then
+            echo "lazysite-hestia: $path not restored: the kept copy $kept is missing"
+            echo "$line" >> "$left"
+            unresolved=$((unresolved + 1))
+            continue
+        fi
+        if [ -L "$path" ]; then
+            if [ "$kind" = launcher ] && [ "$(readlink "$path")" = "$link" ]; then
+                if put_back "$kept" "$path"; then
+                    rm -f "$kept"
+                    echo "lazysite-hestia: restored $path (the link to the package's launcher is replaced by the tarball's)"
+                else
+                    echo "lazysite-hestia: $path not restored: could not write it"
+                    echo "$line" >> "$left"
+                    unresolved=$((unresolved + 1))
+                fi
+            else
+                echo "lazysite-hestia: $path is a link that was put there since: left in place; the tarball's copy is kept in $kept"
+                echo "$line" >> "$left"
+                unresolved=$((unresolved + 1))
+            fi
+        elif [ -e "$path" ]; then
+            if [ -f "$path" ] && cmp -s "$kept" "$path"; then
+                rm -f "$kept"
+                echo "lazysite-hestia: $path is already the tarball's copy"
+            else
+                echo "lazysite-hestia: $path was put there since and differs from the tarball's copy: left in place; the tarball's copy is kept in $kept"
+                echo "$line" >> "$left"
+                unresolved=$((unresolved + 1))
+            fi
+        elif put_back "$kept" "$path"; then
+            rm -f "$kept"
+            [ "$kind" = unit ] && units_back=1
+            echo "lazysite-hestia: restored $path"
+        else
+            echo "lazysite-hestia: $path not restored: could not write it"
+            echo "$line" >> "$left"
+            unresolved=$((unresolved + 1))
+        fi
+    done < "$MANIFEST"
+
+    # The install-origin marker goes back only when everything else has, and only when it is
+    # still the one the takeover wrote.
+    while IFS='|' read -r kind name path sha link; do
+        [ "$kind" = marker ] || continue
+        line="$kind|$name|$path|$sha|$link"
+        if [ "$unresolved" -gt 0 ]; then
+            echo "$line" >> "$left"
+            continue
+        fi
+        if [ -f "$path" ] && grep -q '^adopted-from=tarball$' "$path"; then
+            if [ "$sha" = "-" ]; then
+                rm -f "$path"
+            elif [ -f "$ADOPTED/$name" ]; then
+                put_back "$ADOPTED/$name" "$path" || echo "lazysite-hestia: could not restore $path"
+            fi
+        fi
+        rm -f "$ADOPTED/$name"
+    done < "$MANIFEST"
+
+    if [ -s "$left" ]; then
+        {
+            echo "# KIND|NAME|PATH|SHA256|LINK - what lazysite-hestia-domain takeover kept (SM1540)"
+            cat "$left"
+        } > "$MANIFEST.new.$$"
+        mv -f "$MANIFEST.new.$$" "$MANIFEST"
+    else
+        rm -f "$MANIFEST"
+    fi
+    rm -f "$left"
+
+    if [ "$units_back" = 1 ]; then
+        run="${LAZYSITE_SYSTEMD_RUN_DIR:-/run/systemd/system}"
+        if [ -d "$run" ] && command -v systemctl >/dev/null 2>&1; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+        fi
+    fi
+    return 0
+}
+
+case "$1" in
+    remove | purge)
+        restore
+        if [ -f "$MANIFEST" ]; then
+            echo "lazysite-hestia: $ADOPTED still holds what could not be restored (see above); it is kept"
+        elif [ "$1" = purge ]; then
+            # Everything in it has been restored: it goes with the purge.
+            rm -rf "$ADOPTED"
+        else
+            rmdir "$ADOPTED" 2>/dev/null || true
+        fi
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

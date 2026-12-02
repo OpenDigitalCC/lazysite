@@ -1,0 +1,31 @@
+#!/bin/sh
+# lazysite-hestia.postinst - SM1540 step 4: the takeover of a tarball Hestia host.
+#
+# `lazysite-hestia-domain takeover` finds out how the host was installed. On a host the
+# tarball flow installed it keeps the tarball's systemd units and pool launcher under
+# /var/lib/lazysite/adopted (each only when it is an unedited copy of one a release shipped),
+# replaces them with the package's, daemon-reloads, and records the adoption in
+# /var/lib/lazysite/install-origin. It does ONLY what cannot interrupt serving: no pool and no
+# runtime is stopped, started or restarted; they move to the package's launcher at the next
+# `lazysite-hestia-domain rollout`. On any other host it writes origin=deb when there is no
+# marker. A second configure (an upgrade) changes nothing and prints nothing about it. The
+# postrm puts everything back on `apt remove`.
+#
+# A takeover that fails must not leave the package unconfigured: a tarball host that keeps
+# running as it is is no worse off, and the verb can be run again by hand.
+set -e
+
+case "$1" in
+    configure)
+        if [ -x /usr/bin/lazysite-hestia-domain ]; then
+            if ! /usr/bin/lazysite-hestia-domain takeover; then
+                echo "lazysite-hestia: the takeover of the tarball install failed (see above); the host keeps running as it was." >&2
+                echo "lazysite-hestia: run: lazysite-hestia-domain takeover" >&2
+            fi
+        fi
+        ;;
+esac
+
+#DEBHELPER#
+
+exit 0

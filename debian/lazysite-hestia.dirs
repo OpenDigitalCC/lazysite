@@ -1,3 +1,7 @@
 # The install-origin marker's directory (SM1540): lazysite-hestia-domain add writes
 # /var/lib/lazysite/install-origin when it is absent (origin=deb).
 var/lib/lazysite
+# What the takeover of a tarball host kept (SM1540 step 4): the tarball's units and pool
+# launcher, with a manifest the postrm restores from. The postrm removes it on purge once
+# everything in it is back.
+var/lib/lazysite/adopted
