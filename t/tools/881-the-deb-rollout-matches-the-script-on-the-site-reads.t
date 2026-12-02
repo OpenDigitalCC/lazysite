@@ -1,0 +1,41 @@
+#!/usr/bin/perl
+#
+# n960 / SM1540 step 3 (ruling 358): THE DEB'S ROLLOUT DOES WHAT THE UPDATER DOES, THE READS FIRST.
+#
+# The updater's small functions that read a site or its vhost - the list helper, where a site's
+# engine tree is, which template revision a file carries, whether the rendered vhost is current,
+# whether the front end passes X-Forwarded-For through, and what that says - run here as the
+# shell function of lazysite-hestia-update-all.sh (sourced with LAZYSITE_UPDATE_FUNCTIONS_ONLY=1)
+# and the Perl sub of the same name in lazysite-hestia-domain, against one fixture
+# (t/lib/DeployParity.pm, `rollout => 1`), for each branch the function has: the same files,
+# calls, lines, status and globals.
+use strict;
+use warnings;
+use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use File::Path ();
+use DeployParity qw(spit slurp says captured);
+
+plan skip_all => 'running as root - the stubs and the site tree would be real' if $> == 0;
+
+my $fx = DeployParity->new( rollout => 1 );
+
+sub vhost_dir { my $s = shift; return $s->path('home/siteuser/conf/web/example.test') }
+
+subtest 'in_list: a word in a list' => sub {
+    for my $c (
+        [ 'the first',                  [qw(a a b c)],    1 ],
+        [ 'the last',                   [qw(c a b c)],    1 ],
+        [ 'not in it',                  [qw(z a b c)],    0 ],
+        [ 'an empty list',              ['a'],            0 ],
+        [ 'an empty word and an empty element', [ '', '' ], 1 ],
+        [ 'a word is not a prefix match', [ 'ab', 'a', 'b' ], 0 ],
+        [ 'a word with a space',        [ 'a b', 'x', 'a b' ], 1 ],
+    ) {
+        my ( $what, $args, $want ) = @$c;
+        my $r = $fx->parity( "in_list: $what", fn => 'in_list', args => $args );
+        is( $r->{perl}{rc}, $want ? 0 : 1, "$what: " . ( $want ? 'found' : 'not found' ) );
+    }
+};
+done_testing();

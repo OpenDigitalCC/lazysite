@@ -2332,6 +2332,23 @@ sub pool_journal {
 
 # (the deploy ports end here)
 
+# ---------- rollout: the port of lazysite-hestia-update-all.sh (n960, SM1540 step 3) ----------
+#
+# `rollout` is the host-wide update: every lazysite site on the host, from the release this
+# package ships. Each sub below has the name of the shell function it ports, the same inputs,
+# the same decisions and the same output lines (ruling 358); t/tools/881-889 run each against
+# the script's own function on one fixture.
+
+# port of lazysite-hestia-update-all.sh in_list (line 231)
+# in_list WORD LIST... - succeeds (true) when WORD is one of LIST.
+sub in_list {
+    my ( $x, @list ) = @_;
+    for my $e (@list) { return 1 if $e eq $x }
+    return 0;
+}
+
+# (the rollout ports end here)
+
 __END__
 
 =head1 NAME
