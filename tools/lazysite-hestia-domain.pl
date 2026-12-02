@@ -3514,6 +3514,67 @@ sub split_orphans {
     return 1;
 }
 
+# What this run was asked for (the script's LIST, VERBOSE, DO_TPL, DO_REBUILD, DO_REBUILD_EXPOSED,
+# DO_PROXY, FORCE_SECURITY, DO_REAPPLY and DO_REAPPLY_DRY), the usage line, and the release.
+our ( $LIST, $DO_TPL, $DO_REBUILD, $DO_PROXY, $FORCE_SECURITY, $DO_REAPPLY, $DO_REAPPLY_DRY, $ROLLOUT_USAGE );
+BEGIN { $ROLLOUT_USAGE = "usage: $ROLLOUT_PROG [--list] [--verbose|-v] [--templates] [--rebuild] [--rebuild-exposed] [--proxy] [--reapply-acls] [--reapply-acls-dry-run] [--force-security]" }
+
+# port of lazysite-hestia-update-all.sh (lines 145-185, the arguments and what is refused before
+# anything is looked at)
+# Sets the switches above ($DO_REBUILD and $DO_PROXY imply --templates, as in the script); exits 2
+# with a message on a refusal. There is no STAGE_DIR: the release is the package's
+# ($RELEASE_DIR), so a word that is not an option is a usage error, where the script takes it for
+# the release's directory (and a word that only looks like an option is that too).
+sub rollout_args {
+    my (@argv) = @_;
+    ( $LIST, $VERBOSE, $DO_TPL, $DO_REBUILD, $DO_REBUILD_EXPOSED, $DO_PROXY, $FORCE_SECURITY, $DO_REAPPLY, $DO_REAPPLY_DRY ) = (0) x 9;
+    my @args;
+    for my $a (@argv) {
+        if    ( $a eq '--list' )                         { $LIST               = 1 }
+        elsif ( $a eq '--verbose' || $a eq '-v' )        { $VERBOSE            = 1 }
+        elsif ( $a eq '--templates' )                    { $DO_TPL             = 1 }
+        elsif ( $a eq '--rebuild' )                      { $DO_REBUILD         = 1; $DO_TPL = 1 }
+        elsif ( $a eq '--rebuild-exposed' )              { $DO_REBUILD_EXPOSED = 1 }
+        elsif ( $a eq '--proxy' )                        { $DO_PROXY           = 1; $DO_TPL = 1 }
+        elsif ( $a eq '--reapply-acls' )                 { $DO_REAPPLY         = 1 }
+        elsif ( $a eq '--reapply-acls-dry-run' )         { $DO_REAPPLY_DRY     = 1 }
+        elsif ( $a eq '--force-security' )               { $FORCE_SECURITY     = 1 }
+        else                                             { push @args, $a }
+    }
+    if (@args) {
+        print {*STDERR} "$ROLLOUT_PROG: unknown argument '$args[0]'\n$ROLLOUT_USAGE\n";
+        exit 2;
+    }
+    $STAGE = $RELEASE_DIR;
+
+    # SM1265: --list promises to change nothing, and --rebuild-exposed changes vhosts.
+    if ( $LIST && $DO_REBUILD_EXPOSED ) {
+        print {*STDERR} "$ROLLOUT_PROG: --rebuild-exposed rebuilds vhosts and --list changes nothing - give one or the other\n";
+        exit 2;
+    }
+
+    # SM1307: --force-security is refused before anything else for a payload that does not
+    # declare itself security-critical. Read from the manifest the per-site deploy installs, so
+    # the refusal and install.pl's agree.
+    if ($FORCE_SECURITY) {
+        my $critical = eval {
+            require JSON::PP;
+            open my $fh, '<', "$STAGE/release-manifest.json" or die "no manifest\n";
+            local $/;
+            my $m = JSON::PP->new->decode(<$fh>);
+            close $fh;
+            $m->{security_critical} ? 1 : 0;
+        };
+        if ( !$critical ) {
+            print {*STDERR} "$ROLLOUT_PROG: --force-security refused: $STAGE/release-manifest.json does not declare\n";
+            print {*STDERR} "$ROLLOUT_PROG: \"security_critical\": true. The override is only as strong as the release's\n";
+            print {*STDERR} "$ROLLOUT_PROG: own declaration; nothing was touched.\n";
+            exit 2;
+        }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
