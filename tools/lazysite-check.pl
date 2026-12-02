@@ -5857,7 +5857,7 @@ sub _probe_get { return _curl( '-sS', $_[0], qr/\n(\d{3})\z/ ) }
 # tests' stand-in for DNS: when it is set, it lists (comma separated) the only names that
 # resolve and no lookup is made.
 sub _unresolved_name {
-    my ($url) = @_;
+    my ($url)  = @_;
     my ($host) = $url =~ m{^https?://(?:[^/@]*@)?(\[[^\]]+\]|[^:/\s]+)};
     return '' unless defined $host && length $host;
     return '' if $host =~ /^\[/ || $host =~ /^\d+(?:\.\d+){3}$/;

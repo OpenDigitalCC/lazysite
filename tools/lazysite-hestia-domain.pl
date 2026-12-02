@@ -1135,8 +1135,8 @@ sub origin_follow_version {
     my $had = do { local $/; <$in> };
     close $in;
     return 0 unless defined $had && $had =~ /^origin=deb$/m;
-    my $ver  = payload_version();
-    my $body = $had;
+    my $ver   = payload_version();
+    my $body  = $had;
     my ($old) = $body =~ /^version=(.*)$/m;
     my $added = 0;
     if ( $body =~ /^adopted-from=tarball$/m && $body !~ /^adopted-version=/m ) {
@@ -1145,8 +1145,8 @@ sub origin_follow_version {
         $added = 1;
     }
     if ( length $ver ) {
-        if ( defined $old ) { $body =~ s/^version=.*$/version=$ver/m }
-        else                { $body =~ s/^(origin=deb\n)/${1}version=$ver\n/ }
+        if   ( defined $old ) { $body =~ s/^version=.*$/version=$ver/m }
+        else                  { $body =~ s/^(origin=deb\n)/${1}version=$ver\n/ }
     }
     return 0 if $body eq $had;
     my $tmp = "$ORIGIN_FILE.tmp.$$";
@@ -1168,7 +1168,7 @@ sub origin_follow_line {
     my ($r) = @_;
     return () unless $r;
     return ( "==> install origin: $ORIGIN_FILE: version " . ( length $r->[0] ? $r->[0] : '(none)' ) . " -> $r->[1]" ) if ref $r;
-    return ( "==> install origin: $ORIGIN_FILE: adopted-version recorded" );
+    return ("==> install origin: $ORIGIN_FILE: adopted-version recorded");
 }
 
 # The one place the marker is rewritten over an existing one. The marker it replaces is kept
