@@ -40,8 +40,11 @@ ok( !LauncherUnderTest::group_set_ok( 1001, 33, '1001 1001 33 100' ), 'a further
 ok( !LauncherUnderTest::group_set_ok( 1001, 33, '0 0 1001 33' ), 'a root group is refused' );
 ok( !LauncherUnderTest::group_set_ok( 1001, 33, '33 1001 33' ), 'the wrong effective gid is refused' );
 
-like( $src, qr/\$\) = drop_group_list\( \$gid, \$sock_gid \);/, 'the drop assigns that list' );
-like( $src, qr/group_set_ok\( \$gid, \$sock_gid, "\$\)" \)/, 'and checks the result after the drop' );
+# n959 (ruling 362): the group kept is $drop_group - the socket's group, unless
+# KEEP_SOCKET_GROUP=0 (the shared container) keeps the primary group alone.
+like( $src, qr/^my \$drop_group = \$keep_socket_group \? \$sock_gid : \$gid;/m, 'the group kept is the socket\'s, by default' );
+like( $src, qr/\$\) = drop_group_list\( \$gid, \$drop_group \);/, 'the drop assigns that list' );
+like( $src, qr/group_set_ok\( \$gid, \$drop_group, "\$\)" \)/, 'and checks the result after the drop' );
 unlike( $src, qr/initgroups\s*\(|POSIX::setgroups/, 'no initgroups: the site user\'s other groups are not carried over' );
 unlike( $src, qr/\$\) = "\$gid \$gid";/, 'the old collapsed assignment is gone' );
 

@@ -81,10 +81,24 @@ unless ( defined $docroot && length $docroot && -d $docroot ) {
 # running the site's jobs as the wrong account is exactly the confusion the
 # capability model is trying to prevent one layer up.
 if ( defined $opt{user} && length $opt{user} ) {
-    my ( $uid, $gid ) = ( getpwnam $opt{user} )[ 2, 3 ];
-    unless ( defined $uid ) {
-        print STDERR "lazysited: USER $opt{user} does not exist\n";
-        exit 2;
+
+    # Ruling 362: `uid:gid` (two numbers) names a user with no passwd entry, as a site in
+    # the shared container is. Never root, by uid or by gid; anything else that is not a
+    # name is looked for as one.
+    my ( $uid, $gid );
+    if ( $opt{user} =~ /\A([0-9]{1,10}):([0-9]{1,10})\z/ ) {
+        ( $uid, $gid ) = ( $1 + 0, $2 + 0 );
+        if ( $uid == 0 || $gid == 0 ) {
+            print STDERR "lazysited: USER $opt{user} refused: a job must not run with root's privileges\n";
+            exit 2;
+        }
+    }
+    else {
+        ( $uid, $gid ) = ( getpwnam $opt{user} )[ 2, 3 ];
+        unless ( defined $uid ) {
+            print STDERR "lazysited: USER $opt{user} does not exist\n";
+            exit 2;
+        }
     }
 
     if ( $> == 0 ) {

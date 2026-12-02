@@ -52,8 +52,13 @@ processor with the socket on fd 0. Pool identity comes from the
 environment (systemd EnvironmentFile=/etc/lazysite/pools/NAME.conf):
 
   DOCROOT=       site public_html (required)
-  USER=          account the pool runs as (required)
-  GROUP=         group that may connect to the socket (default www-data)
+  USER=          account the pool runs as (required): a name, or uid:gid
+                 (numbers, for a user with no passwd entry; never 0)
+  GROUP=         group that may connect to the socket (default www-data):
+                 a name or a gid
+  KEEP_SOCKET_GROUP=
+                 1 (default) = the pool keeps GROUP as a supplementary group
+                 beside its own; 0 = its own group only (the shared container)
   WORKERS=       FCGI::ProcManager prefork size (default 2)
   MAX_REQUESTS=  worker recycles after N requests (default 500)
   SOCKET=        socket path (default RUNDIR/NAME.sock)
@@ -153,10 +158,28 @@ sub pool_bool {
 
 my $front_door = pool_bool( 'FRONT_DOOR', $ENV{FRONT_DOOR} );
 
-my ( $uid, $gid ) = ( getpwnam $user )[ 2, 3 ];
-bail("USER $user does not exist") unless defined $uid;
-my $sock_gid = getgrnam($group);
+# KEEP_SOCKET_GROUP (default 1, ruling 311): the drop keeps the pool conf's GROUP as a
+# supplementary group, beside the site's own. The shared container sets it to 0 (ruling
+# 362): its sockets are all in one group (the web server's), and a pool that kept that group
+# could connect to every other site's socket. The socket is chowned to GROUP either way.
+my $keep_socket_group = length( $ENV{KEEP_SOCKET_GROUP} // '' ) ? pool_bool( 'KEEP_SOCKET_GROUP', $ENV{KEEP_SOCKET_GROUP} ) : 1;
+
+# Ruling 362: a numeric identity, `uid:gid`, for a user with no passwd entry (a site in the
+# shared container: its root filesystem is read-only and holds no account for it). Never
+# root, by uid or by gid. Anything that is not exactly two numbers is looked for as a name.
+my ( $uid, $gid, $numeric );
+if ( $user =~ /\A([0-9]{1,10}):([0-9]{1,10})\z/ ) {
+    ( $uid, $gid, $numeric ) = ( $1 + 0, $2 + 0, 1 );
+    bail("USER=$user refused: lazysite pools never run as root (uid or gid 0)")
+        if $uid == 0 || $gid == 0;
+}
+else {
+    ( $uid, $gid ) = ( getpwnam $user )[ 2, 3 ];
+    bail("USER $user does not exist") unless defined $uid;
+}
+my $sock_gid = $group =~ /\A[0-9]+\z/ ? $group + 0 : getgrnam($group);
 $sock_gid = $gid unless defined $sock_gid;
+my $drop_group = $keep_socket_group ? $sock_gid : $gid;
 
 # --socket wins, then the pool conf's SOCKET= (documented in the unit and
 # in usage above - it was advertised but never read before SM139 i4), then
@@ -197,19 +220,23 @@ if ( $> == 0 ) {
     # write it. No initgroups: the site user's other groups are not carried over.
     # Real+effective gid first, then uid; verify the drop stuck and the group set
     # is exactly that.
-    $) = drop_group_list( $gid, $sock_gid );
+    #
+    # Ruling 362: the shared container's pools keep the primary group alone
+    # (KEEP_SOCKET_GROUP=0): $drop_group is then the primary group again.
+    $) = drop_group_list( $gid, $drop_group );
     $( = $gid;
     POSIX::setuid($uid) or bail("setuid $uid: $!");
     bail('privilege drop failed (still root after setuid)') if $> == 0 || $< == 0;
-    bail("group drop failed: groups are '$)', not the primary group $gid and group $sock_gid only")
-        unless group_set_ok( $gid, $sock_gid, "$)" );
+    bail("group drop failed: groups are '$)', not the primary group $gid and group $drop_group only")
+        unless group_set_ok( $gid, $drop_group, "$)" );
 }
 else {
     my $me = getpwuid($>);
+    my $ok = $numeric ? $> == $uid : defined $me && $me eq $user;
     bail( 'started as '
             . ( defined $me ? $me : "uid$>" )
             . " but USER=$user; start as root (the unit does) or as $user" )
-        if !defined $me || $me ne $user;
+        unless $ok;
 }
 
 # --- environment for the worker (SM142 knobs) ---
@@ -375,8 +402,10 @@ package.
 
 =head1 ENVIRONMENT
 
-C<DOCROOT> (required), C<USER> (required, never C<root>), C<GROUP>
-(socket group, default C<www-data>), C<WORKERS> (default 2),
+C<DOCROOT> (required), C<USER> (required, never C<root>: a name, or
+C<uid:gid> for a user with no passwd entry), C<GROUP>
+(socket group, default C<www-data>), C<KEEP_SOCKET_GROUP> (default 1; 0 keeps
+the pool's own group only), C<WORKERS> (default 2),
 C<MAX_REQUESTS> (default 500), C<SOCKET> (socket path, default
 RUNDIR/NAME.sock; C<--socket> wins over it), all normally from
 F</etc/lazysite/pools/E<lt>instanceE<gt>.conf> via the unit's
