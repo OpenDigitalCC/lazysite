@@ -188,4 +188,32 @@ subtest 'pool_install_templates: lazysite-fcgi into Hestia when it is missing or
     is( $r->{perl}{vars}{POOL_WHY}, "could not back up $hdir/lazysite-fcgi.tpl", 'before it replaces anything' );
 };
 
+subtest 'pool_apache_ready: mod_proxy and mod_proxy_fcgi are enabled before the template is applied' => sub {
+    my %o = ( fn => 'pool_apache_ready', outvars => ['POOL_WHY'] );
+
+    my $r = $fx->parity( 'both modules enabled', %o );
+    is( $r->{perl}{rc}, 0, 'ready' );
+    is( $r->{perl}{calls}, '', 'a2enmod is not run' );
+
+    $r = $fx->parity( 'neither enabled, a2enmod enables them', %o, fixture => { apache => 0 } );
+    is( $r->{perl}{rc}, 0, 'ready' );
+    is( $r->{perl}{calls}, "a2enmod -q proxy\na2enmod -q proxy_fcgi\n", 'by a2enmod, one at a time, in order' );
+
+    $r = $fx->parity( 'only proxy_fcgi missing', %o, setup => sub { unlink $_[0]->path('apache/mods-enabled/proxy_fcgi.load') or die } );
+    is( $r->{perl}{calls}, "a2enmod -q proxy_fcgi\n", 'only that one is enabled' );
+
+    $r = $fx->parity( 'a2enmod cannot enable proxy', %o, fixture => { apache => 0 }, setup => sub { $_[0]->flag('a2enmod-fails') } );
+    is( $r->{perl}{rc}, 1, 'not ready' );
+    is( $r->{perl}{vars}{POOL_WHY}, 'Apache module proxy is not enabled and a2enmod could not enable it (run: a2enmod proxy proxy_fcgi)', 'proxy is named, and the command' );
+    is( $r->{perl}{calls}, "a2enmod -q proxy\n", 'and the second is not tried' );
+
+    $r = $fx->parity( 'a2enmod cannot enable proxy_fcgi', %o, setup => sub { unlink $_[0]->path('apache/mods-enabled/proxy_fcgi.load') or die; $_[0]->flag('a2enmod-fails') } );
+    like( $r->{perl}{vars}{POOL_WHY}, qr/^Apache module proxy_fcgi is not enabled /, 'proxy_fcgi is named' );
+
+    $r = $fx->parity( 'the default Apache directory when the knob is not set', %o, unset_env => ['LAZYSITE_APACHE_DIR'] );
+    is( $r->{perl}{rc}, $r->{shell}{rc}, 'the same status on this host, whatever its Apache holds' );
+    $r = $fx->parity( 'and when the knob is empty', %o, env => { LAZYSITE_APACHE_DIR => '' } );
+    is( $r->{perl}{rc}, $r->{shell}{rc}, 'the same status' );
+};
+
 done_testing();

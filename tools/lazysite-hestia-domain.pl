@@ -1260,6 +1260,22 @@ sub pool_install_templates {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_apache_ready (line 427)
+# Apache must have mod_proxy and mod_proxy_fcgi BEFORE the template is applied: a vhost that
+# names proxy:unix: on an Apache without them fails its configuration test and the whole
+# host's Apache stays down. A module that is not enabled is enabled with a2enmod; one that
+# cannot be is named in $POOL_WHY.
+sub pool_apache_ready {
+    my $dir = length( $ENV{LAZYSITE_APACHE_DIR} // '' ) ? $ENV{LAZYSITE_APACHE_DIR} : '/etc/apache2';
+    for my $m (qw(proxy proxy_fcgi)) {
+        next if -e "$dir/mods-enabled/$m.load";
+        next if sh_status_quiet( 'a2enmod', '-q', $m ) == 0;
+        $POOL_WHY = "Apache module $m is not enabled and a2enmod could not enable it (run: a2enmod proxy proxy_fcgi)";
+        return 0;
+    }
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
