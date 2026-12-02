@@ -61,7 +61,10 @@ and `lazysite-hestia` (web templates + `lazysite-hestia-domain`). The
 hand-run scripts `install-hestia.sh` and the `lazysite-app` template are
 **superseded** by the packages; `lazysite-hestia-deploy.sh` and
 `lazysite-hestia-update-all.sh` are the tarball flow above and stay current —
-see the appendix.
+see the appendix. On a deb host `lazysite-hestia-domain deploy` replaces the
+first and `lazysite-hestia-domain rollout` the second (the same options, table,
+summary and exit statuses; the release is `/usr/share/lazysite`, so there is no
+`STAGE_DIR`).
 
 ## Model
 
@@ -198,7 +201,8 @@ domain cannot route `/cgi-bin/` or `/dav`.
    2026-10-19: the installed `lazysite-proxy` predated SM929 and the
    vhost still passed the client's `X-Forwarded-For` through). The
    packages deliberately do not write into `/usr/local/hestia`. Either
-   run `lazysite-hestia-update-all.sh --rebuild` from the release (it
+   run `lazysite-hestia-update-all.sh --rebuild` from the release (on a deb host,
+   `lazysite-hestia-domain rollout --rebuild`; it
    compares every lazysite template in Hestia's directories with the
    release's, replaces one that differs, keeps the old copy beside it
    as `NAME.EXT.bak-TIMESTAMP`, rebuilds the domains on it, and fails

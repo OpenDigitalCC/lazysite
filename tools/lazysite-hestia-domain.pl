@@ -99,7 +99,7 @@ unless (caller) {
     elsif ( $verb eq 'add' )                                  { exit cmd_add() }
     elsif ( $verb eq 'deploy' )                               { exit cmd_deploy() }
     elsif ( $verb eq 'rollout' )                              { exit cmd_rollout() }
-    elsif ( $verb eq 'remove' )                              { exit cmd_remove() }
+    elsif ( $verb eq 'remove' )                               { exit cmd_remove() }
     elsif ( $verb eq 'list' )                                 { exit cmd_list() }
     else {
         print {*STDERR} "lazysite-hestia-domain: unknown verb '$verb'\n\n";
@@ -923,8 +923,8 @@ sub check_hestia_user {
 # $TPL_SRC_DIR, which on a deb host is /usr/share/lazysite-hestia/templates.)
 sub apply_proxy_template {
 
-    # F1: the template goes into Hestia first, so that it is there to be applied (the deploy wants
-    # it installed, which the updater's rule only does when told to).
+# F1: the template goes into Hestia first, so that it is there to be applied (the deploy wants
+# it installed, which the updater's rule only does when told to).
     if ( -d "$TPL_BASE/nginx" ) {
         local $TPL_NEW = 1;
         refresh_template( "$TPL_BASE/nginx", 'lazysite-proxy', qw(tpl stpl) );
@@ -2606,8 +2606,8 @@ sub domains_on_template {
 # the last "N ok, N warning(s), N failure(s)" at the start of a line; its three numbers are read as
 # the shell's `read -r ok w f` reads them, so a line with a count left empty reads as the shell does.
 sub check_verdict {
-    my ($d) = @_;
-    my ($out) = sh_capture( 'perl', $LZS, 'check', '--domain', $d );
+    my ($d)    = @_;
+    my ($out)  = sh_capture( 'perl', $LZS, 'check', '--domain', $d );
     my $counts = '';
     for my $line ( split /\n/, $out ) {
         $counts = "$1 $2 $3" if $line =~ /^([0-9]*) ok, ([0-9]*) warning\(s\), ([0-9]*) failure\(s\)/;
@@ -2615,10 +2615,12 @@ sub check_verdict {
     my @read = split ' ', $counts, 3;
     my ( $ok, $w, $f ) = map { $_ // '' } @read[ 0 .. 2 ];
     return '?' unless length $ok;
-    return 'clean' if $f eq '0' && $w eq '0';
+    return 'clean'   if $f eq '0' && $w eq '0';
     return "$w warn" if $f eq '0';
     return "$f FAIL, $w warn";
 }
+
+## no critic (ProhibitConstantPragma, RequireExtendedFormatting) - the rollout's constants (the verb is dispatched before a file-level initialiser runs) and its long regexes, ported as the script has them
 
 # ENGINE and VHOST (N13-41, N13-43): where each site's engine tree is, and whether its rendered
 # vhost carries this release's template. CHECK (N13-42): what `lazysite check` says of each site
@@ -2712,9 +2714,9 @@ sub group_findings {
         return $c;
     };
     for my $key ( sort keys %group ) {
-        my @rows   = sort { $a->[0] cmp $b->[0] || $a->[1] cmp $b->[1] } @{ $group{$key} };
-        my @names  = sort keys %{ $sites{$key} };
-        my $n      = scalar @names;
+        my @rows  = sort { $a->[0] cmp $b->[0] || $a->[1] cmp $b->[1] } @{ $group{$key} };
+        my @names = sort keys %{ $sites{$key} };
+        my $n     = scalar @names;
         my %ptuple = map { join( "\0", @{ $_->[2] } ) => 1 } @rows;
         my %ctuple = map { join( "\0", @{ $_->[3] } ) => 1 } @rows;
         if ( keys(%ptuple) == 1 ) {
@@ -2836,7 +2838,7 @@ sub _split_findings {
         my $is_check = $label =~ /\Acheck / ? 1 : 0;
         next if $seen{"$is_check\t$site\t$msg"}++;
         if ($is_check) {
-            push @check_order, $site unless $check{$site};
+            push @check_order,       $site unless $check{$site};
             push @{ $check{$site} }, $msg;
         }
         else {
@@ -2852,7 +2854,7 @@ sub _split_findings {
         if ($err) {
             push @reported,
                 [ $site,
-                    "the rollout's record of this site's check findings is damaged ($err) - its check findings are shown in full this time; remove the file and the next rollout starts a new baseline"
+                "the rollout's record of this site's check findings is damaged ($err) - its check findings are shown in full this time; remove the file and the next rollout starts a new baseline"
                 ];
             for my $m (@msgs) {
                 push @reported, [ "check $site", $m ];
@@ -2864,7 +2866,7 @@ sub _split_findings {
             if ( !$base || $base->{$m} ) {
                 $standing++;
                 $standing_site{$site} = 1;
-                $norecord{$site} = 1 unless $base;
+                $norecord{$site}      = 1 unless $base;
                 push @all, [ $site, 'standing', $m ];
             }
             else {
@@ -2884,10 +2886,10 @@ sub _split_findings {
         close $fh;
     }
 
-    # ONE CAUSE, ONE FINDING (R2). A directory the upgrade could not read is named by several
-    # walks, each in its own words - the check's walks, the installer's address-profile walk, a
-    # move beneath it - and each is a line. They are one cause: the directory, its owner and the
-    # way out. The full list keeps every original line.
+# ONE CAUSE, ONE FINDING (R2). A directory the upgrade could not read is named by several
+# walks, each in its own words - the check's walks, the installer's address-profile walk, a
+# move beneath it - and each is a line. They are one cause: the directory, its owner and the
+# way out. The full list keeps every original line.
     my $dirs_named = sub {
         my ($msg) = @_;
         my @d;
@@ -2899,14 +2901,14 @@ sub _split_findings {
         return @d;
     };
 
-    # SM1478: A SITE'S OWN CONTENT WARNINGS ARE NOT THE UPGRADE'S RESULT. The check's findings about
-    # a site's pages, accounts and settings - the same kind whether or not this rollout changed
-    # them - fold into ONE line naming the sites (lazysite check --domain D shows each). WHAT STAYS
-    # LISTED is declared, not guessed: UPGRADE_RE is what an upgrade finds (a refused or unreadable
-    # path, a probe result, a root that did not answer, a content history that failed, a failure)
-    # and always stays; CONTENT_RE is the known content warnings. A check line in neither is
-    # UNKNOWN and stays listed: a new kind of finding is never hidden by this. The full list keeps
-    # every line.
+# SM1478: A SITE'S OWN CONTENT WARNINGS ARE NOT THE UPGRADE'S RESULT. The check's findings about
+# a site's pages, accounts and settings - the same kind whether or not this rollout changed
+# them - fold into ONE line naming the sites (lazysite check --domain D shows each). WHAT STAYS
+# LISTED is declared, not guessed: UPGRADE_RE is what an upgrade finds (a refused or unreadable
+# path, a probe result, a root that did not answer, a content history that failed, a failure)
+# and always stays; CONTENT_RE is the known content warnings. A check line in neither is
+# UNKNOWN and stays listed: a new kind of finding is never hidden by this. The full list keeps
+# every line.
     my $UPGRADE_RE = qr/Permission denied|could not (?:read|move|run|write)|not writable|\brefus|\bNOT CONFIRMED|\bEXPOSED|SERVED ANONYMOUSLY|still being served|probe could not run|ACL PROBE|did not answer|ROUTING CHECK SKIPPED|content history|commit(?:s|ted)? (?:failed|did not)|\bFAIL(?:URE|ED)?\b|\[ *fail *\]|\bERROR\b|\[ *error *\]/i;
     my $CONTENT_RE = qr/have no description|have no title|share a title|account called|trusted_proxies|is not declared|names no domain|\| html|shadows? |names no icons/;
     my ( %content_site, @unfolded );
@@ -2968,11 +2970,11 @@ sub _split_findings {
             }
             push @rest,
                 [ $site,
-                    $d
-                        . ( defined $owner ? " is owned by $owner and" : '' )
-                        . ' the upgrade could not read or move under it (Permission denied) - run the upgrade again as root or as '
-                        . ( defined $owner ? $owner : 'the user that owns it' )
-                        . ( %w ? '; checks that could not look: ' . join( ', ', sort keys %w ) : '' ) ];
+                $d
+                    . ( defined $owner ? " is owned by $owner and" : '' )
+                    . ' the upgrade could not read or move under it (Permission denied) - run the upgrade again as root or as '
+                    . ( defined $owner ? $owner : 'the user that owns it' )
+                    . ( %w ? '; checks that could not look: ' . join( ', ', sort keys %w ) : '' ) ];
         }
     }
     open my $o, '>', "$work/reported.tsv" or die $!;
@@ -3027,8 +3029,8 @@ sub report_findings {
                 ( $n_standing, $n_sites, $n_norec ) = map { $_ // '' } split ' ', $l // '', 3;
             }
 
-            # Each site's record, written as the site's own user. A record that cannot be written
-            # is a fault with its remedy, not a silent skip.
+     # Each site's record, written as the site's own user. A record that cannot be written
+     # is a fault with its remedy, not a silent skip.
             for my $i ( 0 .. $#DOMAINS ) {
                 my $d = $DOMAINS[$i];
                 next unless -f "$work/rec/$d";
@@ -3049,8 +3051,8 @@ sub report_findings {
         }
     }
 
-    # SM1235: where a finding that collapsed many paths keeps the full list. It outlives the run
-    # (the findings file does not), and the finding names it.
+# SM1235: where a finding that collapsed many paths keeps the full list. It outlives the run
+# (the findings file does not), and the finding names it.
     if ( !length( $FINDINGS_FULL // '' ) ) {
         my $dir = length( $ENV{LAZYSITE_FINDINGS_DIR} // '' ) ? $ENV{LAZYSITE_FINDINGS_DIR} : length( $ENV{TMPDIR} // '' ) ? $ENV{TMPDIR} : '/tmp';
         $FINDINGS_FULL = "$dir/lazysite-rollout-findings-" . POSIX::strftime( '%Y%m%d%H%M%S', localtime ) . "-$$.txt";
@@ -3074,8 +3076,8 @@ sub report_findings {
             ( $n_norec > 0 ? sprintf( ' (%d site%s with no earlier rollout record: counted as standing)', $n_norec, ( $n_norec == 1 ? '' : 's' ) ) : '' );
     }
 
-    # SM1478: the sites whose own content the check has things to say about, as one line. Not the
-    # upgrade's result; the check shows each.
+# SM1478: the sites whose own content the check has things to say about, as one line. Not the
+# upgrade's result; the check shows each.
     if ( length $work && -s "$work/content" ) {
         my @content;
         if ( open my $cf, '<', "$work/content" ) { chomp( @content = <$cf> ); close $cf }
@@ -3093,9 +3095,9 @@ sub report_findings {
 # commands going to the caller's capture; its status is the first failure's.
 sub _write_record_as_owner {
     my ( $u, $src, $rp ) = @_;
-    open STDIN, '<', $src or return 1;
-    open my $so, '>&', \*STDOUT or return 1;
-    open STDOUT, '>', '/dev/null' or return 1;
+    open STDIN,  '<',  $src        or return 1;
+    open my $so, '>&', \*STDOUT    or return 1;
+    open STDOUT, '>',  '/dev/null' or return 1;
     my $rc = as_owner( $u, 'tee', "$rp.new" );
     open STDOUT, '>&', $so or return 1;
     return $rc if $rc != 0;
@@ -3187,16 +3189,16 @@ sub collect_findings {
     @lines = ('') unless @lines;
     if ( length( $FINDINGS_FILE // '' ) ) {
         my ($site) = $label =~ /([^ ]*)\z/;
-        my $first = $label =~ /\A(?:repair|probe) / ? 'check' : 'step';
-        my $mark = 0;
+        my $first  = $label =~ /\A(?:repair|probe) / ? 'check' : 'step';
+        my $mark   = 0;
         for my $n ( 1 .. @lines ) {
             if ( $lines[ $n - 1 ] eq '==> verifying install (permissions + health, auto-repair)' ) { $mark = $n; last }
         }
         for my $n ( 1 .. @lines ) {
             my $line = $lines[ $n - 1 ];
             next unless $line =~ NOISE_RE();
-            $line =~ s/\A\s+//;
-            $line =~ s/\s+\z//;
+            $line             =~ s/\A\s+//;
+            $line             =~ s/\s+\z//;
             next unless length $line;
             my $kind = $first;
             $kind = 'check' if $mark && $n > $mark;
@@ -3231,8 +3233,8 @@ our ( $OK, @RESULTS, @SKIPPED, @FAILED, @UNSERVICEABLE );
 sub settle_after_repair {
     my ($i) = @_;
     return 1 unless ( $RESULTS[$i] // '' ) eq 'NOT SERVICEABLE';
-    $RESULTS[$i] = 'updated (repaired)';
-    $OK = ( $OK // 0 ) + 1;
+    $RESULTS[$i]   = 'updated (repaired)';
+    $OK            = ( $OK // 0 ) + 1;
     @UNSERVICEABLE = grep { $_ ne $DOMAINS[$i] } @UNSERVICEABLE;
     if ( length( $FINDINGS_FILE // '' ) && open my $fh, '>>', $FINDINGS_FILE ) {
         print {$fh} "$DOMAINS[$i]\tNOTE: the deploy's final check named a failure (its output is above) and the repair after it left none - the site is serviceable\n";
@@ -3433,13 +3435,13 @@ sub hestia_list {
     }
     my ( @mark_keys, %seen_mark );
     for my $state (
-        sort( File::Glob::bsd_glob( "$HOME_BASE/*/web/*/public_html/lazysite/.install-state.json",  File::Glob::GLOB_NOSORT() ) ),
+        sort( File::Glob::bsd_glob( "$HOME_BASE/*/web/*/public_html/lazysite/.install-state.json", File::Glob::GLOB_NOSORT() ) ),
         sort( File::Glob::bsd_glob( "$HOME_BASE/*/web/*/public_html-lazysite/.install-state.json", File::Glob::GLOB_NOSORT() ) )
         )
     {
         ( my $rel = $state ) =~ s{\A\Q$HOME_BASE\E/}{};
-        ( my $u = $rel ) =~ s{/.*}{}s;
-        ( my $d = $rel ) =~ s{\A.*?/web/}{}s;
+        ( my $u   = $rel )   =~ s{/.*}{}s;
+        ( my $d   = $rel )   =~ s{\A.*?/web/}{}s;
         $d =~ s{/.*}{}s;
         next if $seen_mark{"$u/$d"};
         push @mark_keys, "$u/$d";
@@ -3496,8 +3498,8 @@ sub split_orphans {
     require File::Temp;
     my %registered;
     my ( $efh, $err ) = eval { File::Temp::tempfile( 'lzs-registry.XXXXXX', TMPDIR => 1 ) };
-    if ( defined $efh ) { close $efh }
-    else                { $err = '/dev/null' }
+    if   ( defined $efh ) { close $efh }
+    else                  { $err = '/dev/null' }
     my ( $out, $rc ) = _sh_capture( $err, 'perl', $LZS, 'sites', '--registered' );
     if ( $rc != 0 ) {
         print {*STDERR} "$ROLLOUT_PROG: the site registry cannot be read, so no domain can be told from an orphan - nothing was installed:\n";
@@ -3506,7 +3508,7 @@ sub split_orphans {
         exit 1;
     }
     unlink $err unless $err eq '/dev/null';
-    return 1 unless length $out;
+    return 1    unless length $out;
     for my $i ( split /\n/, $out ) { $registered{$i} = 1 if length $i }
     my ( @ku, @kd, @kdoc, @kv );
     for my $i ( 0 .. $#DOMAINS ) {
@@ -3552,16 +3554,16 @@ sub rollout_args {
     ( $LIST, $VERBOSE, $DO_TPL, $DO_REBUILD, $DO_REBUILD_EXPOSED, $DO_PROXY, $FORCE_SECURITY, $DO_REAPPLY, $DO_REAPPLY_DRY ) = (0) x 9;
     my @args;
     for my $a (@argv) {
-        if    ( $a eq '--list' )                         { $LIST               = 1 }
-        elsif ( $a eq '--verbose' || $a eq '-v' )        { $VERBOSE            = 1 }
-        elsif ( $a eq '--templates' )                    { $DO_TPL             = 1 }
-        elsif ( $a eq '--rebuild' )                      { $DO_REBUILD         = 1; $DO_TPL = 1 }
-        elsif ( $a eq '--rebuild-exposed' )              { $DO_REBUILD_EXPOSED = 1 }
-        elsif ( $a eq '--proxy' )                        { $DO_PROXY           = 1; $DO_TPL = 1 }
-        elsif ( $a eq '--reapply-acls' )                 { $DO_REAPPLY         = 1 }
-        elsif ( $a eq '--reapply-acls-dry-run' )         { $DO_REAPPLY_DRY     = 1 }
-        elsif ( $a eq '--force-security' )               { $FORCE_SECURITY     = 1 }
-        else                                             { push @args, $a }
+        if    ( $a eq '--list' )                  { $LIST               = 1 }
+        elsif ( $a eq '--verbose' || $a eq '-v' ) { $VERBOSE            = 1 }
+        elsif ( $a eq '--templates' )             { $DO_TPL             = 1 }
+        elsif ( $a eq '--rebuild' )               { $DO_REBUILD         = 1; $DO_TPL = 1 }
+        elsif ( $a eq '--rebuild-exposed' )       { $DO_REBUILD_EXPOSED = 1 }
+        elsif ( $a eq '--proxy' )                 { $DO_PROXY           = 1; $DO_TPL = 1 }
+        elsif ( $a eq '--reapply-acls' )          { $DO_REAPPLY         = 1 }
+        elsif ( $a eq '--reapply-acls-dry-run' )  { $DO_REAPPLY_DRY     = 1 }
+        elsif ( $a eq '--force-security' )        { $FORCE_SECURITY     = 1 }
+        else                                      { push @args, $a }
     }
     if (@args) {
         print {*STDERR} "$ROLLOUT_PROG: unknown argument '$args[0]'\n$ROLLOUT_USAGE\n";
@@ -3575,9 +3577,9 @@ sub rollout_args {
         exit 2;
     }
 
-    # SM1307: --force-security is refused before anything else for a payload that does not
-    # declare itself security-critical. Read from the manifest the per-site deploy installs, so
-    # the refusal and install.pl's agree.
+# SM1307: --force-security is refused before anything else for a payload that does not
+# declare itself security-critical. Read from the manifest the per-site deploy installs, so
+# the refusal and install.pl's agree.
     if ($FORCE_SECURITY) {
         my $critical = eval {
             require JSON::PP;
@@ -3622,12 +3624,12 @@ sub rollout_host {
         print {*STDERR} "$ROLLOUT_PROG: no install.pl under STAGE '$STAGE'\n";
         exit 2;
     }
-    $LZS         = "$STAGE/tools/lazysite-cli.pl";
-    $HESTIA      = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
+    $LZS = "$STAGE/tools/lazysite-cli.pl";
+    $HESTIA = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
     $TPLDIR      = "$TPL_BASE/apache2/php-fpm";
     $PROXYTPLDIR = "$TPL_BASE/nginx";
     $PROXY_TPL   = 'lazysite-proxy';
-    $USERS_DIR   = length( $ENV{LAZYSITE_HESTIA_USERS} // '' ) ? $ENV{LAZYSITE_HESTIA_USERS} : "$HESTIA/data/users";
+    $USERS_DIR = length( $ENV{LAZYSITE_HESTIA_USERS} // '' ) ? $ENV{LAZYSITE_HESTIA_USERS} : "$HESTIA/data/users";
     $ENV{LAZYSITE_CLI} = cli_cmd() unless length( $ENV{LAZYSITE_CLI} // '' );
     return 1;
 }
@@ -3693,10 +3695,10 @@ sub rollout_discover {
         push @VERS,    ver_of( lazysite_dir($doc) . '/.install-state.json' );
     }
 
-    # Marker-only domains = the union minus the template set: excluded from the update, but
-    # surfaced so the operator can reconcile template vs marker. SM1249: the union is every
-    # lazysite template and the markers, so a domain on lazysite-cgi, lazysite-fcgi or
-    # lazysite-proxy alone - a site this deploy does not manage - is listed as excluded too.
+  # Marker-only domains = the union minus the template set: excluded from the update, but
+  # surfaced so the operator can reconcile template vs marker. SM1249: the union is every
+  # lazysite template and the markers, so a domain on lazysite-cgi, lazysite-fcgi or
+  # lazysite-proxy alone - a site this deploy does not manage - is listed as excluded too.
     my %in_tpl = map { ( "$USERS[$_]/$DOMAINS[$_]" => 1 ) } 0 .. $#DOMAINS;
     for my $s ( hestia_list( 0, '' ) ) {
         my ( $u, $d, $doc ) = @$s;
@@ -3721,8 +3723,8 @@ sub rollout_discover {
         }
     }
 
-    # The table is rendered ONCE, after the channel check has run - so a candidate appears on
-    # exactly one line carrying everything known about it.
+ # The table is rendered ONCE, after the channel check has run - so a candidate appears on
+ # exactly one line carrying everything known about it.
     if ( !@DOMAINS && !@EXCLUDED && !@ORPH_D ) {
         print "No lazysite site found on this host.\n";
         exit 0;
@@ -3772,8 +3774,8 @@ sub rollout_scope {
         push @VHOSTS,  vhost_state( $u, $d );
         if ( !-d $dr ) {
 
-            # No docroot: leave it to the deploy loop to report properly rather than silently
-            # dropping it here. Its row still gets a channel and a scope.
+         # No docroot: leave it to the deploy loop to report properly rather than silently
+         # dropping it here. Its row still gets a channel and a scope.
             push @IN_USERS,   $u;
             push @IN_DOMAINS, $d;
             push @IN_DOCS,    $dr;
@@ -3782,7 +3784,7 @@ sub rollout_scope {
             push @SCOPES,     'in scope (no docroot)';
             next;
         }
-        my $cc     = sh_status_quiet( 'perl', "$STAGE/install.pl", '--channel-check', '--docroot', $dr );
+        my $cc = sh_status_quiet( 'perl', "$STAGE/install.pl", '--channel-check', '--docroot', $dr );
         my $forced = 0;
         if ( $cc == 3 && $FORCE_SECURITY && sh_status_quiet( 'perl', "$STAGE/install.pl", '--channel-check', '--force-security', '--docroot', $dr ) == 0 ) {
             $forced = 1;
@@ -3912,8 +3914,8 @@ sub rollout_templates {
         }
         refresh_template( $TPLDIR, 'lazysite-app', qw(tpl stpl sh) );
 
-        # The Apache cgi/fcgi templates (the deb flow) are refreshed where they were copied and
-        # never installed by a rollout.
+   # The Apache cgi/fcgi templates (the deb flow) are refreshed where they were copied and
+   # never installed by a rollout.
         local $TPL_NEW = 0;
         refresh_template( $TPLDIR, 'lazysite-cgi',  qw(tpl stpl) );
         refresh_template( $TPLDIR, 'lazysite-fcgi', qw(tpl stpl sh) );
@@ -4080,7 +4082,7 @@ our ( $REAPPLIED, @REAPPLY_FAILED, @DRY_FOUND, @DRY_FAILED, $DRY_SETTLED );
 # collected, a failure still prints its whole output, and the one aggregate line says how many
 # were re-applied.
 sub rollout_reapply {
-    $REAPPLIED = 0;
+    $REAPPLIED      = 0;
     @REAPPLY_FAILED = ();
     if ($DO_REAPPLY) {
         $ACLTOOL = "$STAGE/tools/lazysite-acl.pl";
@@ -4143,7 +4145,7 @@ sub rollout_acl_dry_run {
             next;
         }
         acl_dry_run_site( $d, $u, $dr );
-        if    ( $DRY_VERDICT eq 'found' )  { push @DRY_FOUND,  $d }
+        if    ( $DRY_VERDICT eq 'found' )  { push @DRY_FOUND, $d }
         elsif ( $DRY_VERDICT eq 'failed' ) { push @DRY_FAILED, $d }
         else                               { $DRY_SETTLED++ }
     }
@@ -4246,12 +4248,12 @@ sub rollout_summary {
         my $res = $RESULTS[$i] // '';
         if ( -f $LZS && ( $res eq 'updated' || $res eq 'updated (repaired)' || $res eq 'NOT SERVICEABLE' ) ) {
             $chk = check_verdict( $DOMAINS[$i] );
-            if ( $chk eq 'clean' ) { $CHK_CLEAN++ }
-            else                   { $CHK_WARN++ }
+            if   ( $chk eq 'clean' ) { $CHK_CLEAN++ }
+            else                     { $CHK_WARN++ }
         }
         my $vh = vhost_state( $USERS[$i], $DOMAINS[$i] );
         $VH_REBUILD++ if $vh eq 'rebuild';
-        $XFF_BAD++ if record_xff_exposure( $USERS[$i], $DOMAINS[$i], $DOCS[$i] // '' );
+        $XFF_BAD++    if record_xff_exposure( $USERS[$i], $DOMAINS[$i], $DOCS[$i] // '' );
         sum_row( $DOMAINS[$i], ( length( $VERS[$i] // '' ) ? $VERS[$i] : '?' ), $NEWVER, $chk, $vh, ( length $res ? $res : '?' ) );
     }
     sum_row( $_, '-', '-', '-', '-', 'not in scope (untouched)' ) for @OUT_OF_SCOPE;
@@ -4345,6 +4347,8 @@ sub cmd_rollout {
     rollout_summary();
     return rollout_verdict();
 }
+
+## use critic
 
 # (the rollout ports end here)
 

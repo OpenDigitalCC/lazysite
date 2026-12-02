@@ -77,8 +77,10 @@ One-off host setup
    package, repeat steps 2 and 3, then rebuild each domain
    (v-rebuild-web-domain USER DOMAIN). lazysite-hestia-domain says
    "STALE" when the copy in Hestia differs from the package's, and
-   lazysite-hestia-update-all.sh (tarball hosts) does the refresh, the
-   backup and the rebuild itself. Probe the result:
+   `lazysite-hestia-domain rollout --rebuild` does the refresh, the
+   backup and the rebuild itself (on a deb host it replaces the
+   tarball's lazysite-hestia-update-all.sh, with the same options).
+   Probe the result:
 
        grep -n "X-Forwarded-For" \
            /usr/local/hestia/data/templates/web/nginx/lazysite-proxy.*tpl
@@ -143,7 +145,8 @@ Per-domain onboarding (3 steps)
    No header means the domain is still on a stock proxy template and
    any protected section's static files are public. `lazysite-hestia-
    list.sh` flags such domains across the whole host, and
-   `lazysite-hestia-update-all.sh --proxy` moves all of them at once.
+   `lazysite-hestia-domain rollout --proxy` moves all of them at once
+   (`rollout --list` shows each site, changing nothing).
 
 First-run site steps: create the first sysop with
 `sudo -u <user> lazysite users --docroot <docroot> setup-sysop --user <name>`,
