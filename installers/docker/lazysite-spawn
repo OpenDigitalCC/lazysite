@@ -1,0 +1,95 @@
+#!/usr/bin/perl
+# lazysite-spawn - the one small root program of the shared container (SM1361 R1;
+# rulings 359-362). Core-only Perl.
+#
+# Each site in the container runs as its own Unix user: a numeric uid from
+# /srv/sites/uids.conf, gid = uid, no passwd entry. This is the only place that
+# gives one out, and (in later verbs) the only one that becomes a site's user.
+#
+#   lazysite-spawn uid NAME     print NAME's uid; allocate one first when it has none
+#
+# uids.conf is `NAME UID`, a line a site, kept for ever: the range is 20000-59999,
+# a uid is never given to a second name, and the line of a site that was removed
+# stays, so its uid stays retired and the site, if it returns, has it back. A line
+# this cannot read is refused with its number: nothing is allocated, and nobody is
+# answered from a file that cannot be told, because a guess here is a site given
+# another site's files.
+#
+# The paths are variables only so that the test can run this against a fixture; the
+# defaults are the image's.
+use strict;
+use warnings;
+use Fcntl qw(:flock O_RDWR O_CREAT);
+
+my $SITES = $ENV{LAZYSITE_SITES} // '/srv/sites';
+my $UIDS  = "$SITES/uids.conf";
+
+use constant { UID_MIN => 20000, UID_MAX => 59999 };
+
+sub fail {
+    print {*STDERR} 'lazysite-spawn: ', @_, "\n";
+    exit 2;
+}
+
+sub valid_name { return defined $_[0] && $_[0] =~ /\A[a-z0-9][a-z0-9-]{0,62}\z/ }
+
+# The allocation, read from an open handle: ( \%uid_of_name, \%name_of_uid ). A line
+# that is not `NAME UID` (blank and # lines aside), a uid outside the range, or a
+# name or uid that appears twice, is a failure naming the line.
+sub parse_uids {
+    my ($fh) = @_;
+    my ( %uid, %name );
+    seek $fh, 0, 0 or fail("cannot read $UIDS: $!");
+    my $n = 0;
+    while ( my $line = <$fh> ) {
+        $n++;
+        chomp $line;
+        next if $line =~ /\A\s*(?:#.*)?\z/;
+        my ( $name, $id, @more ) = split ' ', $line;
+        fail( "$UIDS line $n is not NAME UID (a site name and a number from " . UID_MIN . '-' . UID_MAX . "): '$line'" )
+            unless !@more && valid_name($name) && defined $id && $id =~ /\A[0-9]{5}\z/ && $id >= UID_MIN && $id <= UID_MAX;
+        fail("$UIDS line $n names $name twice") if exists $uid{$name};
+        fail("$UIDS line $n gives uid $id to $name, and it is already $name{$id}'s") if exists $name{$id};
+        $uid{$name} = $id + 0;
+        $name{$id}  = $name;
+    }
+    return ( \%uid, \%name );
+}
+
+# NAME's uid, allocated when it has none. The file is locked while it is read and
+# extended, so two allocations at once cannot be given the same number; the new
+# line is on disk before the number is returned.
+sub uid_of {
+    my ($name) = @_;
+    valid_name($name) or fail( "'" . ( $name // '' ) . "' is not a site name (a-z, 0-9 and -, up to 63)" );
+    sysopen( my $fh, $UIDS, O_RDWR | O_CREAT, 0640 ) or fail("cannot open $UIDS: $!");
+    flock( $fh, LOCK_EX )                            or fail("cannot lock $UIDS: $!");
+    my ( $uid, $taken ) = parse_uids($fh);
+    return $uid->{$name} if exists $uid->{$name};
+    my ($top) = sort { $b <=> $a } keys %$taken;
+    my $next = defined $top ? $top + 1 : UID_MIN;
+    fail( 'no uid is left in ' . UID_MIN . '-' . UID_MAX . " for $name; a uid is never reused" ) if $next > UID_MAX;
+    seek $fh, 0, 2 or fail("cannot extend $UIDS: $!");
+    my $size = tell $fh;
+    my $lead = '';
+    if ( $size > 0 ) {
+        seek $fh, $size - 1, 0;
+        read $fh, my $last, 1;
+        $lead = "\n" if $last ne "\n";
+        seek $fh, 0, 2;
+    }
+    print {$fh} "$lead$name $next\n" or fail("cannot write $UIDS: $!");
+    $fh->flush;
+    close $fh or fail("cannot write $UIDS: $!");
+    return $next;
+}
+
+my ( $verb, @args ) = @ARGV;
+fail('a verb is needed: uid') unless defined $verb;
+
+if ( $verb eq 'uid' ) {
+    fail('uid needs NAME') unless @args == 1;
+    printf "%d\n", uid_of( $args[0] );
+    exit 0;
+}
+fail("unknown verb '$verb'");
