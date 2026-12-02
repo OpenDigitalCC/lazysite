@@ -1038,6 +1038,22 @@ sub domain_web_tpl {
     return undef;
 }
 
+# port of lazysite-hestia-deploy.sh registry_pool_get (line 305)
+# pool= in the site's registry entry: on (the deploy switched it on), off (the operator's
+# opt-out), or nothing. Returns the last pool= value; undef where the shell prints nothing.
+sub registry_pool_get {
+    my $f = pool_registry();
+    return undef unless -f $f;
+    open my $fh, '<', $f or return undef;
+    my $last;
+    while ( my $line = <$fh> ) {
+        chomp $line;
+        $last = $1 if $line =~ /^pool=(.*)\z/s;
+    }
+    close $fh;
+    return $last;
+}
+
 # (the deploy ports end here)
 
 __END__

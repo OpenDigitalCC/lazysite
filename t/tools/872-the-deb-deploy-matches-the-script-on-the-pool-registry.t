@@ -27,6 +27,15 @@ sub says {
     return ( shell => "$fn $q", perl => "my \$v = main::$fn($q); print qq(\$v\\n) if defined \$v; 1" );
 }
 
+# The same, as the script uses it: `v="$(fn)"`. Command substitution drops trailing newlines,
+# which is what sed's output of a last line with no newline needs (GNU sed prints it without
+# one), so the comparison is of the value the caller sees.
+sub captured {
+    my ( $fn, @a ) = @_;
+    my $q = join( ' ', map {"'$_'"} @a );
+    return ( shell => qq{v="\$($fn $q)"; printf '%s\\n' "\$v"}, perl => "my \$v = main::$fn($q); print( ( \$v // '' ) . qq(\\n) ); 1" );
+}
+
 subtest 'pool_registry, pool_conf, pool_sock: where the pool\'s files are' => sub {
     my $R = $fx->R;
     for my $c ( [ pool_registry => "$R/etc/lazysite/sites.d/example.test" ],
@@ -82,6 +91,29 @@ subtest 'domain_web_tpl: the template Hestia records for the domain' => sub {
     $r = $fx->parity( 'the users directory from LAZYSITE_HESTIA_USERS, else under HESTIA', says('domain_web_tpl'),
         env => { LAZYSITE_HESTIA_USERS => '' }, fixture => { tpl => 'lazysite-app' } );
     is( $r->{perl}{out}, "lazysite-app\n", 'with the knob empty it is $HESTIA/data/users' );
+};
+
+subtest 'registry_pool_get: the pool= key of the registry entry' => sub {
+    my $with = sub { my $text = shift; return ( fixture => { registry => $text } ) };
+    my $base = "docroot=/d\ncgibin=/c\nowner=siteuser\nchannel=edge\npolicy=manual\n";
+
+    my $r = $fx->parity( 'an entry with pool=on', captured('registry_pool_get'), $with->( $base . "pool=on\n" ) );
+    is( $r->{perl}{out}, "on\n", 'on' );
+    $r = $fx->parity( 'pool=off, the opt-out', captured('registry_pool_get'), $with->( $base . "pool=off\n" ) );
+    is( $r->{perl}{out}, "off\n", 'off' );
+    $r = $fx->parity( 'an entry with no pool key', captured('registry_pool_get'), $with->($base) );
+    is( $r->{perl}{out}, "\n", 'an empty value' );
+    $r = $fx->parity( 'no entry', captured('registry_pool_get'), $with->('') );
+    is( $r->{perl}{out}, "\n", 'an empty value' );
+    is( $r->{perl}{rc}, 0, 'success' );
+    $r = $fx->parity( 'two pool lines: the last', captured('registry_pool_get'), $with->( $base . "pool=on\npool=off\n" ) );
+    is( $r->{perl}{out}, "off\n", 'off' );
+    $r = $fx->parity( 'an empty value', captured('registry_pool_get'), $with->( $base . "pool=\n" ) );
+    is( $r->{perl}{out}, "\n", 'is a printed empty line' );
+    $r = $fx->parity( 'a last line with no newline is read (sed reads it)', captured('registry_pool_get'), $with->( $base . 'pool=on' ) );
+    is( $r->{perl}{out}, "on\n", 'on' );
+    $r = $fx->parity( 'a key that only ends in pool= is not it', captured('registry_pool_get'), $with->( $base . "xpool=on\n  pool=on\n" ) );
+    is( $r->{perl}{out}, "\n", 'only a line that starts with it counts' );
 };
 
 done_testing();
