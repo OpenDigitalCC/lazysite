@@ -75,7 +75,8 @@ page:
   **acts for a person**: a second Odoo login, with the full path of the file that holds
   its API key. OOM uses it only for an operation that declares it acts for a person, and
   only for what that person's own Odoo rights do not allow (every `shop.*` operation, the
-  reads included, `pay.payable` and `pay.record`; without it OOM refuses them
+  reads included, `pay.payable` and `pay.settle`, which the payments hand-off runs as this
+  login alone, for no person; without it OOM refuses them
   `no-service-credential`, browsing the shop as the visitor too); the person is always the one signed in, taken from
   their own session and never from a parameter. Odoo's own shop does the same. A binding
   needs no setting of its own: the site has one service user, not one per binding.
@@ -87,7 +88,7 @@ page:
   user the site runs as, and outside the docroot, or inside the site's `lazysite/` directory, which every front denies (best in `lazysite/odoo/keys/`, where the connection's own key is); any other path that resolves under the docroot is refused, naming the setting and the docroot. Only its path is a setting; the key is never in a setting, a
   log, an error, a report or an answer. **The service user is never an
   administrator.** In Odoo, give it Sales User, Contact Creation and Billing, and, for
-  `pay.record`, the group that may read the payment providers (see
+  `pay.settle`, the group that may read the payment providers (see
   [Card payments](/docs/card-payments)). lazysite cannot see Odoo's groups, so keeping
   it to those is the person who administers Odoo's job. `lazysite check` reports, when
   these are set, that both are there, that the key file's mode is right and that the

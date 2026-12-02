@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 (start from an Odoo quotation, hand-off, sweep, postings, guide) are built on n928, n931 and n944 to OOM 0.48 (pay pack 1.0.0): a config refusal is retried hourly for 7 days, a posting is watched for a day. To come: the shop18 end-to-end run (ruling 348) and the edge proof with test keys."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 (start from an Odoo quotation, hand-off, sweep, postings, guide) are built on n928, n931 and n944 to OOM 0.48 (pay pack 1.0.0): a config refusal is retried hourly for 7 days, a posting is watched for a day. n962 (ruling 353, 0.17.12 pending): the hand-off runs pay.settle (boom 0.51, pay pack 1.1.0) as the service credential alone, with the order's access token stored in the attempt; an attempt with no token is held to be recorded in Odoo by hand. To come: the shop18 end-to-end run (ruling 348) and the edge proof with test keys."
 ---
 
 # The request
@@ -657,6 +657,23 @@ this filing words them, **OOM's spec wins on the wire**. Every difference, and w
   connection now carries it (`odoo_service_login` and `odoo_service_key_file`), and the `no-service-credential` fix names
   both. The scheduled hand-off runs with no signed-in customer, so `pay.record` from it stays `no-person` until OOM ships
   a no-person mode; the flagged attempt says to record the payment in Odoo by hand, and nothing in the hand-off changed.
+- **`pay.settle` (n962, ruling 353; boom 0.51, pay pack 1.1.0).** The hand-off calls `pay.settle`, which takes
+  `pay.record`'s parameters plus the order's `access_token` and runs as the service credential alone, planned and
+  applied in one call; the answer is read as `custom[0].returned`. The token is the one `pay.payable` accepted at the
+  start (`POST ?start=1`'s `access_token`), kept in the attempt's own file (`lazysite/payments/attempts/<id>.json`, mode
+  0660) and dropped from it when the hand-off no longer needs it; it is never in a log line, a message, a reason, a
+  call record, a plan record of the spent call (the Odoo extension nulls `access_token` there, as it does an anonymous
+  binding's parameters) or a page. A reused open attempt that has none takes the reusing start's token. An attempt
+  with no token (made under 0.17.11, or a basket start that had none) is not sent: `flagged`, reason `no-access-token`,
+  to be recorded in Odoo by hand (ruling 353). `recorded`, `created` 1 or 0, is `done`; an apply that lists a change as
+  unknown is retried as the same call (reason `unknown-change`) on the hand-off's schedule, so it ends after three days
+  and never makes a second transaction; every refusal of the list is mapped (`Lazysite::Payments::Oom`, t/unit/payments/100):
+  a person's (`conflict`, `not-found`, `changed`, `amount-mismatch`, `cancelled`, `already-paid`, `not-a-quotation`,
+  `expired`, `nothing-to-pay`) is held with a sentence, a configuration fault (`no-service-credential`, both
+  `not-permitted`s, `no-provider`, `provider-disabled`, `no-payment-method`, `postings-mismatch`, `not-applicable`)
+  names its setting, and `usage` is a bug of ours logged at ERROR. A binding for another operation is refused
+  (`wrong-operation`). `lazysite check` has one payments line: whether the service credential is set (it asks Odoo
+  nothing). Tests: t/unit/payments/100, 93 to 99, t/unit/odoo/262 and 263, t/integration/835.
 
 **What S5 to S7 built (n928):**
 

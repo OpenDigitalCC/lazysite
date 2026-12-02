@@ -44,12 +44,14 @@ Four rules shape it:
 4. Make three things in Odoo, once (the next section). OOM, which carries the calls to
    Odoo, makes none of them.
    Then give the Odoo extension a **service credential**: `odoo_service_login` and
-   `odoo_service_key_file`, a second Odoo login and the path of its key file. `pay.payable`
-   and `pay.record` act for a signed-in customer, and OOM writes what they need through
-   that login. Without it OOM refuses them `no-service-credential`. See
-   [The Odoo extension](/docs/odoo).
+   `odoo_service_key_file`, a second Odoo login and the path of its key file. The hand-off
+   runs `pay.settle` as that login alone, for no person, and `pay.payable` acts for a
+   signed-in customer through it. Without it OOM refuses them `no-service-credential`, and
+   `lazysite check` says the hand-off cannot run. See [The Odoo extension](/docs/odoo).
+   **The hand-off needs boom 0.51 and the pay pack 1.1.0.** An older boom has no
+   `pay.settle`.
 5. Make three Odoo bindings (handlers of type `odoo`) for the operations `pay.payable`,
-   `pay.choices` and `pay.record`, and name them in the settings (below).
+   `pay.choices` and `pay.settle`, and name them in the settings (below).
 6. Choose the postings, with the three numbers below.
 7. Set the site's address (`site_url`), so Stripe can send the visitor back.
 
@@ -91,9 +93,12 @@ refusal names the first setting missing.
   fixed order below.
 
 `payments_handoff_binding`
-: The binding that runs `pay.record`. Give it `apply: immediate` and the `scheduled`
-  mode. It maps and fixes nothing: the extension gives the operation every parameter
-  itself, and a binding that tries to set one is refused when it is saved.
+: The binding that runs `pay.settle` (boom 0.51, pay pack 1.1.0). Give it `apply: immediate`
+  and the `scheduled` mode. It maps and fixes nothing: the extension gives the operation
+  every parameter itself, the order's access token among them, and a binding that tries to
+  set one is refused when it is saved. A binding for any other operation, `pay.record`
+  included, is refused at the hand-off as a configuration fault naming this setting, and
+  nothing is sent to it.
 
 `payments_choices_binding`
 : The binding that runs `pay.choices`, used by the settings to offer the three numbers.
@@ -154,16 +159,40 @@ after a full test payment has reached Odoo.
 ## What lands in Odoo
 
 Within five minutes of a paid notice the daemon's `payments-handoff` job reads the
-payment from Stripe (the amount, the fees, the charge) and calls `pay.record` with the
+payment from Stripe (the amount, the fees, the charge) and calls `pay.settle` with the
 order and the version of the quotation it was started on, the payment's Stripe id, the
-postings and the provider you chose. Odoo records a payment transaction under its Stripe
-provider, so Odoo's own refund works from the back office.
+postings and the provider you chose, and the order's access token. Odoo records a payment
+transaction under its Stripe provider, so Odoo's own refund works from the back office.
 
+`pay.settle` runs as the Odoo service credential alone, planned and applied in one call, and
+needs boom 0.51 and the pay pack 1.1.0.
+
+**The order's access token is kept with the attempt.** When a visitor starts a payment for an
+Odoo order, the order's access token (the one Odoo has just accepted for that order) is stored
+in the attempt's record, in `lazysite/payments/attempts/`, with the same file modes as the
+record. It grants payment of that one order and nothing else. It is never in a log line, a
+command line, a message or a page; the hand-off sends it in the request to Odoo, and drops it
+from the record as soon as it is no longer needed (when Odoo has posted the payment, or when
+the hand-off is held for a person or given up). An attempt with no stored token is not sent to
+`pay.settle`: it is held with the reason `no-access-token`, and a person records the payment in
+Odoo by hand. That is every attempt made before this release, and any start that came without
+a token (a basket the visitor's own key found, with no order token). Such an attempt is
+named in the log as flagged for a person.
+
+- A retry with the same Stripe payment answers the payment's current state, whatever the
+  token: that is how Odoo's posting is followed. An apply that Odoo may have made and whose
+  answer never came is retried as the same call, on the schedule below: it never makes a
+  second transaction.
 - A quotation that changed after the payment started is refused by Odoo (`changed`).
   So are a different payment already recorded for the same Stripe payment
   (`conflict`) and an amount that is not the order's (`amount-mismatch`). These are
   never retried. The attempt is flagged for a person with the reason, and the money
-  Stripe took waits for someone to decide what to do with it.
+  Stripe took waits for someone to decide what to do with it. The same goes for an order
+  Odoo no longer holds for the stored token (`not-found`: the order is gone or its token was
+  changed) and for an order that cannot take a payment (`cancelled`, `already-paid`,
+  `expired`, `nothing-to-pay`, `not-a-quotation`).
+- `usage` is a bug on our side: Odoo refused a parameter the hand-off sent. The attempt is
+  held for a person, and the log carries an ERROR that names it.
 - A setting that is wrong for every payment is not retried on the schedule below, because
   only a change of setting cures it. The attempt is flagged as a configuration fault, with the reason and the setting to fix
   in its hand-off record, and the log names the setting at ERROR each time a payment meets
@@ -171,7 +200,10 @@ provider, so Odoo's own refund works from the back office.
 
   `not-permitted`
   : The service login cannot read `payment.provider`. Make the group and its read-only
-    access row, and add the service login to it (the first item above).
+    access row, and add the service login to it (the first item above). When Odoo's message
+    names `pay_settle`, the cause is the switch: `pay_settle = off` in the ops config of that
+    Odoo instance, which turns `pay.settle` off. Set it on, and the next try records the
+    payment.
 
   `no-provider`
   : `payments_provider_id` is not a Stripe provider of this Odoo. Choose the Stripe method
@@ -191,15 +223,18 @@ provider, so Odoo's own refund works from the back office.
     6`. Choose the Stripe method line again with `payments-postings-set`; the site never
     overrides what Odoo holds.
 
-  `not-applicable`, `no-service-credential`, `no-person`
-  : The Odoo is not 18.0 or lacks a module, or the Odoo connection has no service credential
-    (`odoo_service_login` and `odoo_service_key_file`), or Odoo does not accept the credential it
-    runs as.
+  `no-service-credential`
+  : The Odoo connection has no service credential. Set `odoo_service_login` and
+    `odoo_service_key_file` on the Odoo page. `pay.settle` runs as that credential alone.
 
-    **The hand-off has a limit.** `pay.record` acts for a signed-in customer, and the
-    scheduled hand-off runs with none, so a payment it records is refused `no-person` until
-    OOM ships a `pay.record` that takes no person. It is flagged as above, and a person
-    records the payment in Odoo by hand. The service credential does not change this.
+  `not-applicable`
+  : The Odoo is not 18.0 or lacks a module.
+
+  `wrong-operation`
+  : `payments_handoff_binding` names a binding for another operation than `pay.settle`
+    (before this release it ran `pay.record`, which a scheduled hand-off could never
+    complete, because it acts for a signed-in customer). Make a binding for `pay.settle`
+    and name it.
 
   The money Stripe took is not left unrecorded. A payment flagged this way is tried
   again every hour, one call a try, for seven days, and each refusal logs the ERROR that

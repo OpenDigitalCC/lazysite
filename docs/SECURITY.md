@@ -8355,3 +8355,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-02 - SM1158 (n962; ruling 353; 0.17.12, PENDING): the payment hand-off keeps each order's access token with the attempt and runs `pay.settle` as the service credential
+
+Assessment drafted by the developer agent (n962); awaiting the release manager's confirmation. Ruling 353. Boom 0.51 and the pay pack 1.1.0.
+
+what changed
+: When a visitor starts a payment for an Odoo order, the order's `access_token` (the portal token that `pay.payable` has just accepted for that order, sent in the request body to the start route) is stored in the attempt's own file, `lazysite/payments/attempts/<id>.json`, which until now held no secret. The payments hand-off sends it to `pay.settle`, which replaces `pay.record` and runs as the Odoo service credential (SM1538) alone, for no person. The token is dropped from the attempt when the hand-off no longer needs it: once Odoo has posted the payment (it is needed until then, because each poll for `post_processed` is a call of `pay.settle`), when the attempt is held for a person, and when the hand-off is given up. An attempt with no token is not sent and is held to be recorded in Odoo by hand.
+
+threat delta
+: What an attacker who can read the attempt store now gets: the access token of each order that has a payment attempt not yet finished, with the order's name beside it (`order_ref`). The token grants payment of that one order (the portal link to view and pay it) and nothing else: it opens no other order, no account, no write to the books other than a payment Odoo's own portal would take, and the service credential is not in the store. Before this, the same reader had the order names, amounts, provider session ids and the hosted-payment URLs. The attempt store was already private state of the site (the shared-store group, not the docroot), and the secret is no wider than the store's other contents. A payment is taken from the customer's own card at the provider, so the token cannot move money from anyone. The Odoo plan records of the hand-off's call also held the parameters of the spent call; the token is now nulled there (see controls).
+
+controls
+: Stored in the attempt's file only, written through the same atomic private write as the rest of the record: mode 0660, group the site's, in `lazysite/payments/`, never under the docroot and never in a site package (the descriptor declares no `storage`). It is not in the call record (a field list that refuses any other key), the audit trail, an event marker, the status route's answer (a code only), a log line, a command line, an error or a `lazysite check` finding. It travels in the body of the call to OOM as an engine-given parameter (never a binding's, never a request's: `Binding::ENGINE_PARAMS` names it, and a binding that tries to set it is refused when it is saved). The Odoo extension nulls it in the plan, run and journal records of the spent call (`Binding::ENGINE_SECRET`, `_redact_spent_plan`), scrubs it from the text of a fault it logs, and the payments extension scrubs it from every text it keeps or logs; Odoo's `not-found` and `usage` answers are held, never echoed. It is dropped from the attempt as above, and the daily prune removes the finished attempt after `payments_keep_days`. Tests with a sentinel token: t/unit/payments/100 (the one file that holds it, the mode, the call shape, the log, the hand-off record and the answers), t/unit/odoo/262 (no file of the Odoo state holds it after the call), t/integration/835 (not in the answer to the visitor, the status route, the call record or the provider's requests).
+
+residual risk
+: While a payment is recorded and not yet posted by Odoo's cron (usually ten minutes, at most a day), and while a hand-off is being retried (at most three days; a configuration fault, seven), the token is in the attempt file. A plan the hand-off leaves unknown (the answer never came) keeps its parameters until a person settles or dismisses the run on the Odoo page, so the token stays in that run's records until then. An operator who has the store's group can read it. The token is the order's, and an order that has been paid can no longer be paid with it.
+
+ADR 0007 trigger
+: May fire: a new secret held by the site. The developer agent reads it as a stored token of narrow reach, in a store that already held the payer's order and session, and leaves the verdict to the release manager.
+
+verdict
+: awaiting the release manager's confirmation.
