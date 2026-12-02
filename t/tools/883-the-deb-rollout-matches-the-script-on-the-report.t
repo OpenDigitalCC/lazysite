@@ -78,4 +78,11 @@ subtest 'sum_row: a site\'s row of the summary' => sub {
     $r = $fx->parity( 'sum_row: a percent sign in a field is text', fn => 'sum_row', args => [ '100%', '-', '-', '-', '-', '%s done' ] );
     like( $r->{perl}{out}, qr/100%.*%s done\n\z/, 'it is printed, not read as a format' );
 };
+
+subtest 'rebuild_hint: the line that sends an operator to a rebuild names the repair after it' => sub {
+    my $r = $fx->parity( 'the CLI on PATH', says( 'rebuild_hint', '    rebuild them: --rebuild, or for each' ), fixture => { lazysite => 1 } );
+    is( $r->{perl}{out}, "    rebuild them: --rebuild, or for each: v-rebuild-web-domain USER DOMAIN, then lazysite repair --domain DOMAIN (a rebuild resets the docroot permissions, SM270)\n", 'lazysite' );
+    $r = $fx->parity( 'the CLI by path', says( 'rebuild_hint', 'lead' ), vars => { LZS => '/rel/tools/lazysite-cli.pl' } );
+    like( $r->{perl}{out}, qr/^lead: v-rebuild-web-domain USER DOMAIN, then perl \/rel\/tools\/lazysite-cli\.pl repair --domain DOMAIN /, 'perl and the path' );
+};
 done_testing();

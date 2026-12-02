@@ -2619,6 +2619,15 @@ sub sum_row {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh rebuild_hint (line 521)
+# SM1236: A REBUILD IS FOLLOWED BY A REPAIR. v-rebuild-web-domain re-applies Hestia's own
+# permissions (docroot 2751, lazysite/git 2775 - SM270), so a hint that sends an operator to it
+# names the repair that puts them back. Argument: the lead-in. Returns the line (no newline).
+sub rebuild_hint {
+    my ($lead) = @_;
+    return "$lead: v-rebuild-web-domain USER DOMAIN, then " . cli_cmd() . ' repair --domain DOMAIN (a rebuild resets the docroot permissions, SM270)';
+}
+
 # (the rollout ports end here)
 
 __END__
