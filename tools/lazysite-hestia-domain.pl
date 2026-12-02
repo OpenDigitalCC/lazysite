@@ -155,10 +155,16 @@ Verbs:
         site, with no option; --pool off is the per-site opt-out and --pool on
         clears it), provisions the persistent runtime, runs the health check
         with --fix, and with --sysop NAME makes that person the first operator
-        and prints their claim link. It ends with one summary. Exit status:
-        0 installed and serviceable; 1 the install or its verification
-        failed; 2 a mistake in the invocation; 4 skipped by the site's update
-        channel; 5 installed, and the health check still names a failure.
+        and prints their claim link. It ends with one summary. Before a pool
+        is started the site's own processor is compiled as USER, and a perl
+        module it lacks is named with its Debian package; a pool that does not
+        start leaves the site on lazysite-app, serving, with a FAIL line that
+        names the cause (the unit's last journal lines when it did not answer).
+        Exit status: 0 installed and serviceable; 1 the install or its
+        verification failed; 2 a mistake in the invocation; 4 skipped by the
+        site's update channel; 5 installed, and the health check still names a
+        failure; 6 installed and serving on lazysite-app, but the pool did not
+        start.
         Environment: LAZYSITE_FORCE_SECURITY=1 (a security release past the
         channel), LAZYSITE_APPLY_TEMPLATE=1 (re-apply lazysite-app),
         LAZYSITE_STARTER=1 (the starter pages on a new site),
@@ -2416,7 +2422,10 @@ and the registry entry. It sets the directory modes the CGI needs, puts a
 C<lazysite-app> site on the FastCGI pool (no option is needed; the pool conf, the
 templates, a pool that answers on its socket and an Apache that sends pages to it are
 all checked before the site is moved, and a pool that fails leaves the site on
-C<lazysite-app> with one line saying why), provisions the persistent runtime, runs the
+C<lazysite-app> with one line saying why: before a pool is started the site's own
+processor is compiled as the site user and a perl module it lacks is named with its Debian
+package, and when the pool does not answer the unit's last journal lines are quoted),
+provisions the persistent runtime, runs the
 health check with C<--fix>, and with C<--sysop NAME> makes that person the first
 operator and prints a full C<https://DOMAIN/claim?...> link. C<--pool off> is the
 per-site opt-out, kept in the registry entry; C<--pool on> clears it.
@@ -2424,7 +2433,9 @@ per-site opt-out, kept in the registry entry; C<--pool on> clears it.
 Exit status: 0 installed and serviceable; 1 the install or its verification failed;
 2 a mistake in the invocation (or the user is not a Hestia user); 4 skipped by the
 site's update channel, nothing touched; 5 installed, and the health check still names
-a failure after its repair (a human is needed). C<LAZYSITE_FORCE_SECURITY=1> passes a
+a failure after its repair (a human is needed); 6 installed and serving on C<lazysite-app>,
+but the FastCGI pool did not start (the summary says FAIL and why; ruling 356).
+C<LAZYSITE_FORCE_SECURITY=1> passes a
 security release past the channel, C<LAZYSITE_APPLY_TEMPLATE=1> re-applies
 C<lazysite-app> on an existing site, C<LAZYSITE_STARTER=1> adds the starter pages to a new
 one, and C<LAZYSITE_RELOAD_NGINX=1> reloads nginx afterwards.

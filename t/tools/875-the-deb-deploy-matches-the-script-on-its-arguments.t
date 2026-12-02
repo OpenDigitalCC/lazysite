@@ -154,6 +154,7 @@ subtest 'the verb is wired: it is in the usage, and run as the program it meets 
     is( $r->{status}, 0, 'help runs' );
     like( $r->{out}, qr/^  deploy USER DOMAIN \[--sysop NAME\] \[--channel edge\|beta\|stable\|certified\] \[--pool on\|off\]$/m, 'and lists deploy with the script\'s options' );
     like( $r->{out}, qr/LAZYSITE_RELEASE_DIR/, 'and the knob for the release' );
+    like( $r->{out}, qr/6 installed and serving on lazysite-app, but the pool did not\n        start\./, 'and exit 6, the status of a pool that does not start (ruling 356)' );
 
     $r = TestHelper::run_child( [ $^X, $tool, 'deploy', 'u', 'd' ] );
     is( $r->{status} >> 8, 1, 'deploy, not root: exit 1' );
