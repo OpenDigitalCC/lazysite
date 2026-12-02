@@ -236,4 +236,35 @@ subtest 'xff_reason: what the finding says, without the site' => sub {
         }
     }
 };
+
+subtest 'xff_exposure: a finding when a site trusts forwarded addresses behind a front end that passes them' => sub {
+    my $mark = "# lazysite-template-rev: PROXY\n";
+    my $hdr  = sub { "    proxy_set_header X-Forwarded-For $_[0];\n" };
+    my $set  = sub {
+        my ( $nginx, $conf ) = @_;
+        return sub {
+            my $x = shift;
+            my $d = vhost_dir($x);
+            File::Path::remove_tree($d);
+            File::Path::make_path($d);
+            spit( "$d/nginx.conf", $nginx ) if defined $nginx;
+            spit( $x->lz . '/lazysite.conf', $conf ) if defined $conf;
+            unlink $x->lz . '/lazysite.conf' unless defined $conf;
+        };
+    };
+    my %vars = ( vars => { DO_REBUILD_EXPOSED => 0, LZS => '/rel/tools/lazysite-cli.pl' } );
+    my $ask  = sub { return says( 'xff_exposure', 'siteuser', 'example.test', $fx->doc ) };
+    my $r    = $fx->parity( 'a passing front end and no trusted_proxies: the default trust', $ask->(), %vars, setup => $set->( $mark . $hdr->('$http_x_forwarded_for'), "update_channel: stable\n" ) );
+    like( $r->{perl}{out}, qr/^FAILURE: example\.test: the front end passes the client's X-Forwarded-For through, so trusted_proxies lets any visitor choose their address \(trusted_proxies is not set, so the private ranges are trusted by default\); fix: /, 'a FAILURE for the domain' );
+    $r = $fx->parity( 'a passing front end and a list', $ask->(), %vars, setup => $set->( $mark . $hdr->('$http_x_forwarded_for'), "trusted_proxies: 10.0.0.0/8\n" ) );
+    like( $r->{perl}{out}, qr/\(trusted_proxies is set to a list\)/, 'the list reason' );
+    $r = $fx->parity( 'a passing front end and trusted_proxies: none', $ask->(), %vars, setup => $set->( $mark . $hdr->('$http_x_forwarded_for'), "trusted_proxies: none\n" ) );
+    is( $r->{perl}{out}, '', 'nothing: it trusts nothing' );
+    $r = $fx->parity( 'a front end that appends', $ask->(), %vars, setup => $set->( $mark . $hdr->('$proxy_add_x_forwarded_for'), "update_channel: stable\n" ) );
+    is( $r->{perl}{out}, '', 'nothing' );
+    $r = $fx->parity( 'no nginx file', $ask->(), %vars, setup => $set->( undef, "update_channel: stable\n" ) );
+    is( $r->{perl}{out}, '', 'nothing' );
+    $r = $fx->parity( 'no lazysite.conf: the default trust', $ask->(), %vars, setup => $set->( $mark . $hdr->('$http_x_forwarded_for'), undef ) );
+    like( $r->{perl}{out}, qr/^FAILURE: example\.test: /, 'a FAILURE' );
+};
 done_testing();

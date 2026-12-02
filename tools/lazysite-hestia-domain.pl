@@ -2503,6 +2503,19 @@ sub xff_reason {
         . ', then probe: a request with X-Forwarded-For: 192.0.2.55 must not be seen as 192.0.2.55; until then set trusted_proxies: none (do not remove the line - removing it restores the default trust)';
 }
 
+# port of lazysite-hestia-update-all.sh xff_exposure (line 362)
+# xff_exposure USER DOMAIN DOCROOT - returns the FAILURE line (no newline) when this site trusts
+# forwarded addresses behind a front end that passes them through, and undef otherwise (the
+# shell prints nothing). Only `none` trusts nothing; absent and empty mean the private ranges
+# (Lazysite::Util parse_trusted_proxies), which include the address of an ordinary front end.
+sub xff_exposure {
+    my ( $u, $d, $doc ) = @_;
+    return undef unless vhost_xff_state( $u, $d ) eq 'passes';
+    my $kind = site_trust_kind($doc);
+    return undef if $kind eq 'none';
+    return "FAILURE: $d: " . xff_reason($kind);
+}
+
 # (the rollout ports end here)
 
 __END__
