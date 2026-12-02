@@ -1788,12 +1788,347 @@ sub deploy_release {
     return 1;
 }
 
-# The beginning of cmd_deploy: the script's first hundred and thirty lines. The rest follows.
+our ( $MODE, $INSTALL_UNSERVICEABLE, $OLD_EXT, @FORCE_ARGS );
+
+# `command -v NAME`: is there an executable of that name on PATH.
+sub _command_v {
+    my ($name) = @_;
+    return scalar grep { length $_ && -x "$_/$name" } split /:/, $ENV{PATH} // '';
+}
+
+# A command the script runs under `set -e`: its failure ends the script with that status.
+sub _need {
+    my ($rc) = @_;
+    exit $rc if $rc != 0;
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 729-750)
+# Update-channel pre-check, BEFORE we touch anything. If this site is on the 'stable' channel
+# and the build is 'edge', the upgrade will be skipped - so bail now, before applying the
+# template or normalising ownership. A skip MUST be a true no-op: doing the pre-install chown
+# but then exiting on the skip (before the corrective permission pass) left skipped sites
+# half-configured and 500ing. Read-only (lazysite.conf + manifest); run as root so it can
+# always read them. SM1307: install.pl refuses --force-security (exit 2) for a payload that
+# does not declare security_critical; nothing has been touched, so stop here.
+sub deploy_channel_check {
+    @FORCE_ARGS = ( ( $ENV{LAZYSITE_FORCE_SECURITY} // '' ) eq '1' ) ? ('--force-security') : ();
+    my $cc = sh_status( 'perl', "$STAGE/install.pl", '--channel-check', '--docroot', $DOC, @FORCE_ARGS );
+    if ( @FORCE_ARGS && $cc != 0 && $cc != 3 ) {
+        print {*STDERR} "==> --force-security refused by install.pl (exit $cc). Nothing touched.\n";
+        exit 2;
+    }
+    if ( $cc == 3 ) {
+        print "==> upgrade SKIPPED: stable channel, edge build. Nothing touched.\n";
+        exit 4;
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 752-765)
+# Apply the web template on FIRST-TIME setup only. An upgrade (the site already has a lazysite
+# install marker) must NOT touch the Hestia web template - that would change Hestia state,
+# force a vhost rebuild, and re-assert lazysite-app on a domain whose template was
+# deliberately changed (e.g. reverted to keep an original static/SSI/PHP site working). Set
+# LAZYSITE_APPLY_TEMPLATE=1 to force.
+sub deploy_template {
+    if ( length( $ENV{LAZYSITE_APPLY_TEMPLATE} // '' ) || !-f "$LZ/.install-state.json" ) {
+        print "==> applying lazysite-app web template (first-time setup)\n";
+        _need( sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-app', 'yes' ) );
+        apply_proxy_template();
+    }
+    else {
+        print "==> existing lazysite install - leaving the Hestia web template unchanged\n";
+        print "    (set LAZYSITE_APPLY_TEMPLATE=1 to re-apply lazysite-app + rebuild the vhost)\n";
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 767-788)
+# A previous install.pl run directly as root can leave the install targets owned by root, which
+# the user-run install.pl below then cannot overwrite ("Permission denied", failed upgrade).
+# This runs as root, so make the domain user own everything install.pl writes BEFORE running
+# it: the docroot, the cgi-bin, and the sibling lib/ extensions/ tools/ trees. SM1142 (R4):
+# extensions/ is made HERE, on every run - an existing site never has the web template
+# re-applied, and the 0551 domain root stops the site user creating it. A moved engine tree is
+# written by install.pl too, so it is on the list; and the old plugins/ directory, which
+# install.pl's extensions-rename moves the files out of, must be the site user's to move them.
+sub deploy_ownership {
+    print "==> normalising ownership to $U:$WEB_GROUP (so the user-run install can write)\n";
+    _need( sh_status( 'mkdir', '-p', "$DOM/extensions" ) );
+    for my $tgt ( $DOC, $LZ, $CGI, "$DOM/lib", "$DOM/extensions", "$DOM/tools" ) {
+        sh_status_quiet( 'chown', '-R', "$U:$WEB_GROUP", $tgt ) if -e $tgt;
+    }
+    $OLD_EXT = "$DOM/plugins";
+    sh_status_quiet( 'chown', '-R', "$U:$WEB_GROUP", $OLD_EXT ) if -d $OLD_EXT;
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 790-855)
+# SM892: DECLARE WHICH OF THE TWO THIS IS. install.pl no longer infers it, and this already
+# knows the answer - the state file is the same fact the installer used to read for itself.
+# SM1220 (#356): install.pl's own health check is left out (--health-check-by-caller): as the
+# site user it cannot read the web server group's private store, so the final check below,
+# which runs as root after the permission pass, is the deploy's one verdict. SM1285 (ruling
+# 33): a new site gets no starter pages unless LAZYSITE_STARTER=1 asks. Exit 3 from install.pl
+# is the site's update channel refusing the build (a deliberate no-op, this exits 4); its 4 is
+# "installed, and not serviceable" (SM933), which is not this deploy's 4 - the files ARE
+# installed, so the rest runs, and the final check decides (exit 5 if it still fails).
+sub deploy_install {
+    $MODE = -f "$LZ/.install-state.json" ? 'upgrade' : 'provision';
+    print "==> install.pl --mode $MODE (as $U)\n";
+    my @starter = ( $MODE eq 'provision' && ( $ENV{LAZYSITE_STARTER} // '' ) eq '1' ) ? ('--starter') : ();
+    my $irc = sh_status( 'sudo', '-u', $U, 'perl', "$STAGE/install.pl", '--mode', $MODE, '--docroot', $DOC, '--cgibin', $CGI,
+        '--health-check-by-caller', @FORCE_ARGS, @starter );
+    if ( $irc == 3 ) {
+        print "==> upgrade SKIPPED: this site is on the 'stable' update channel and this\n";
+        print "    release is an 'edge' build. Nothing changed (logged in the site audit).\n";
+        exit 4;
+    }
+    elsif ( $irc == 4 ) {
+
+        # SM1205: A PROGRESS LINE, NOT A FINDING (the updater's findings report keys on lines
+        # that begin WARN). One line, no level marker; the final check below says what became of it.
+        $INSTALL_UNSERVICEABLE = 1;
+        print "==> install.pl's own health check named a failure before the permission pass and the repair (exit 4); the final check below decides\n";
+    }
+    elsif ( $irc != 0 ) {
+        print {*STDERR} "ERROR: install failed (exit $irc)\n";
+        exit $irc;
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 846-866)
+# SM1142: the old directory, emptied by the install's extensions-rename, is removed only when
+# empty. Then verify the installed code actually matches the release before trusting the
+# stamped version: it catches a partial/stale deploy instead of letting it pass silently.
+sub deploy_verify {
+    if ( -d $OLD_EXT ) {
+        if ( rmdir $OLD_EXT ) {
+            print "==> removed the emptied $OLD_EXT (SM1142)\n";
+        }
+        else {
+            print "==> $OLD_EXT is not empty - left in place; nothing reads it (see the install summary above)\n";
+        }
+    }
+    print "==> verifying installed code matches the release manifest\n";
+    if ( sh_status( 'sudo', '-u', $U, 'perl', "$STAGE/install.pl", '--verify', '--docroot', $DOC, '--cgibin', $CGI ) != 0 ) {
+        print {*STDERR} "ERROR: post-deploy verification FAILED - installed code does not match the\n";
+        print {*STDERR} "       release, so the reported version would not reflect the running code.\n";
+        print {*STDERR} "       Check permissions / a stale cgi-bin copy, then re-run the deploy.\n";
+        exit 1;
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 878-911)
+# The permission pass. The compiled-template cache is regenerated on demand and mirrors
+# absolute paths in deeply-nested directories, so it is dropped first to keep the sweep fast.
+# chown -RP recurses without following symlinks; the batched `find -exec ... +` is one chmod
+# per many paths, not one per file. A moved engine tree is not under $DOC, so it gets the same
+# pass on its own. SM1518: below auth/ and forms/ a directory is the site's and the pool's, and
+# no one else's; secrets are 660, readable by the web server group only.
+sub deploy_permissions {
+    print "==> permissions (CGI runs as www-data)\n";
+    sh_status_quiet( 'rm', '-rf', "$LZ/cache/tt" );
+    for my $tree ( $DOC, ( $LZ eq "$DOC-lazysite" ? ($LZ) : () ) ) {
+        _need( sh_status( 'chown', '-RP', "$U:$WEB_GROUP", $tree ) );
+        _need( sh_status( 'find', $tree, '-type', 'd', '-exec', 'chmod', '2775', '{}', '+' ) );
+        _need( sh_status( 'find', $tree, '-type', 'f', '-exec', 'chmod', '664',  '{}', '+' ) );
+    }
+    print "    permissions set\n";
+    _need( sh_status( 'chmod', '2770', "$LZ/auth" ) )  if -d "$LZ/auth";
+    _need( sh_status( 'chmod', '2770', "$LZ/forms" ) ) if -d "$LZ/forms";
+    for my $sd ( "$LZ/auth", "$LZ/forms" ) {
+        _need( sh_status( 'find', $sd, '-type', 'd', '-exec', 'chmod', '2770', '{}', '+' ) ) if -d $sd;
+    }
+    for my $sec (qw(auth/.secret forms/.secret manager/.csrf-secret auth/oauth.json auth/user-settings.json)) {
+        _need( sh_status( 'chmod', '660', "$LZ/$sec" ) ) if -f "$LZ/$sec";
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 913-926)
+# Optional: reload nginx after an upgrade. nginx serves the static manager assets directly and,
+# IF open_file_cache is enabled, can briefly serve a stale size for a just-rewritten file. It is
+# off by default in nginx and self-heals when on, so this is opt-in (LAZYSITE_RELOAD_NGINX=1).
+sub deploy_reload_nginx {
+    return 1 unless length( $ENV{LAZYSITE_RELOAD_NGINX} // '' ) && _command_v('systemctl');
+    print "==> reloading nginx (LAZYSITE_RELOAD_NGINX set)\n";
+    sh_status_quiet( 'systemctl', 'reload', 'nginx' ) == 0
+        or sh_status_quiet( 'systemctl', 'reload-or-restart', 'nginx' ) == 0
+        or print "  (could not reload nginx automatically - run: systemctl reload nginx)\n";
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 928-975)
+# index.html is handled by the template hook: it clears only an index.html that was rendered
+# from a PRE-EXISTING index.md - never real content - so lazysite can overlay an existing
+# static site safely. A site with no accounts is a coherent state, not a half-built one (SM864):
+# the deploy says so and prints the command; it runs no bootstrap, because setup-sysop REQUIRES
+# a username and a deploy cannot know who the first person is.
+sub deploy_notes {
+    print "\n";
+    print "Deployed lazysite to $DOMAIN.\n";
+    if ( -f "$DOC/index.html" && -f "$DOC/index.md" ) {
+        print "Note: the homepage ('/') must route through the processor so the manager\n";
+        print "bar shows on it. The current lazysite web template does this (index.html\n";
+        print "is no longer a DirectoryIndex). If '/' shows no manager bar while other\n";
+        print "pages do, this vhost is on an OLDER template - re-apply it:\n";
+        print "    v-rebuild-web-domain $U $DOMAIN\n";
+
+        # SM1236: a rebuild resets the docroot permissions (SM270); the repair puts them back.
+        print "    $LZS_CLI repair --domain $DOMAIN\n";
+    }
+    if ( !-f "$LZ/auth/groups-settings.json" && !length $SYSOP ) {
+        print "==> no accounts on this site yet - that is expected on a first deploy\n";
+        print "    Create the first sysop when the person is ready to collect their link:\n";
+        print "      sudo -u $U perl $DOM/tools/lazysite-users.pl \\\n";
+        print "           --docroot $DOC setup-sysop --user <name>\n";
+        print "    It issues a single-use link for them to set their own password, so no\n";
+        print "    password is chosen for them or sent to them. There is no default login.\n";
+        print "    Or rerun this deploy with --sysop NAME, which does the same and prints the link:\n";
+        print "      $DEPLOY_PROG $U $DOMAIN" . ( length( $STAGE_ARG // '' ) ? " $STAGE_ARG" : '' ) . " --sysop <name>\n";
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 977-1080)
+# SM757: THE PERSISTENT RUNTIME, PROVISIONED HERE, EVERY TIME. The host half of the daemon's two
+# switches is done on every deploy and upgrade, automatically, and never by hand:
+#   - /etc/lazysite/daemon/<domain>.conf names the docroot, the unix user the request path
+#     writes as (SM760: the pool's USER=, else the CGI's) and ENGINE=<domain root>, so the
+#     runtime runs the SITE's own tools/ and lib/;
+#   - the TIMER is enabled: it starts the service every five minutes while the service is not
+#     running, so a sysop enabling the extension in the manager - which has no root - is
+#     picked up within five minutes;
+#   - a runtime that is RUNNING is restarted, so an upgrade takes effect the way a pool
+#     restart does, without anybody remembering to.
+# The extension stays the site's switch. Nothing here writes into the site tree. THE DEB DIFFERS
+# in one respect: the script installs the lazysited@ service and timer units into
+# /etc/systemd/system from the release; the deb package ships them in /usr/lib/systemd/system,
+# so none is installed here and no daemon-reload follows. The pool is settled FIRST, so the
+# runtime conf reads the pool conf's USER= as it now stands; a pool that cannot serve is a WARN
+# line and the site stays on lazysite-app (until ruling 356's commit, it is never a failed deploy).
+# N141-05: a pool this deploy does not manage (a site on another template) is restarted here
+# when it is running, since a pooled worker holds the engine it loaded at start.
+sub deploy_runtime {
+    my $run = length( $ENV{LAZYSITE_SYSTEMD_RUN_DIR} // '' ) ? $ENV{LAZYSITE_SYSTEMD_RUN_DIR} : '/run/systemd/system';
+    if ( !( _command_v('systemctl') && -d $run ) ) {
+        print "==> persistent runtime: no systemd on this host - not provisioned (the daemon extension will report it)\n";
+        return 1;
+    }
+    pool_sync();
+    print "==> persistent runtime (SM757): conf, unit, timer\n";
+    require File::Path;
+    File::Path::make_path($DAEMON_DIR);
+    my $dconf = daemon_conf_path($DOMAIN);
+    my $dtmp  = "$dconf.tmp.$$";
+    my $runtime_user = length( $ENV{LAZYSITE_CGI_USER} // '' ) ? $ENV{LAZYSITE_CGI_USER} : $WEB_USER;
+    my $pconf = pool_conf();
+    if ( -f $pconf && open my $pf, '<', $pconf ) {
+        while ( my $line = <$pf> ) {
+            chomp $line;
+            next unless $line =~ s/^USER=//;
+            $runtime_user = $line if length $line;
+            last;
+        }
+        close $pf;
+    }
+    open my $fh, '>', $dtmp or fail("write $dtmp: $!");
+    print {$fh} "# lazysite persistent runtime for $DOMAIN - written by $DEPLOY_PROG\n";
+    print {$fh} "# (deb flow) on every deploy; consumed by lazysited\@.service.\n";
+    print {$fh} "DOCROOT=$DOC\n";
+    print {$fh} "USER=$runtime_user\n";
+    print {$fh} "ENGINE=$DOM\n";
+    close $fh or fail("close $dtmp: $!");
+    rename $dtmp, $dconf or fail("rename $dtmp -> $dconf: $!");
+    sh_status_quiet( 'systemctl', 'enable', '--now', "lazysited\@$DOMAIN.timer" ) == 0
+        or print "  (could not enable lazysited\@$DOMAIN.timer - run: systemctl enable --now lazysited\@$DOMAIN.timer)\n";
+    if ( sh_status( 'systemctl', 'is-active', '--quiet', "lazysited\@$DOMAIN.service" ) == 0 ) {
+        if ( sh_status( 'systemctl', 'restart', "lazysited\@$DOMAIN.service" ) == 0 ) { print "    runtime restarted on the new release\n" }
+        else { print "  (could not restart lazysited\@$DOMAIN - run: systemctl restart lazysited\@$DOMAIN)\n" }
+    }
+    else {
+        print "    runtime provisioned; it starts within five minutes of the daemon extension being enabled\n";
+    }
+    if (   $POOL_HANDLED != 1
+        && sh_status_quiet( 'systemctl', 'list-unit-files', 'lazysite@*.service' ) == 0
+        && sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 )
+    {
+        if ( sh_status( 'systemctl', 'restart', "lazysite\@$DOMAIN.service" ) == 0 ) { print "    FastCGI pool restarted on the new release\n" }
+        else { print "  (could not restart lazysite\@$DOMAIN - run: systemctl restart lazysite\@$DOMAIN)\n" }
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 1082-1104)
+# Run as root with --fix so it can repair both modes and ownership if anything is still off.
+# Q16f: ITS VERDICT IS THIS DEPLOY'S. The check exits non-zero only on a FAIL left in the
+# post-fix tree - SM933's "not serviceable" - and that is exit 5, distinct from the channel
+# skip (4) and a failed install (anything else), so the updater reports it as a site that
+# needs a human.
+sub deploy_check {
+    print "==> verifying install (permissions + health, auto-repair)\n";
+    my $chk = sh_status( 'perl', "$DOM/tools/lazysite-check.pl", '--docroot', $DOC, '--cgibin', $CGI, '--fix' );
+    if ( $chk != 0 ) {
+        print {*STDERR} "NOT SERVICEABLE: $DOMAIN installed, and its health check still names a failure\n";
+        print {*STDERR} "  after the repair (see above). Run: " . ( length( $LZS_CLI // '' ) ? $LZS_CLI : 'lazysite' ) . " check --domain $DOMAIN\n";
+        exit 5;
+    }
+    if ($INSTALL_UNSERVICEABLE) {
+        print "==> the install-time health check failure was cleared by the permission pass and the repair; the final check passes\n";
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 724-1112): the deploy, composed in the script's order.
+# Returns the exit status (0 installed and serviceable; 1 the install or its verification
+# failed; 2 a mistake in the invocation; 4 skipped by the site's update channel; 5 installed
+# and not serviceable, a human is needed); the steps exit for the others as the script does.
 sub cmd_deploy {
+    $| = 1;
     deploy_args(@ARGV);
     deploy_require_root();
     deploy_release();
-    return 0;
+    $HESTIA = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
+    $DOM    = "$HOME_BASE/$U/web/$DOMAIN";
+    $DOC    = "$DOM/public_html";
+    $CGI    = "$DOM/cgi-bin";
+
+    # n808: the user is Hestia's, asked before the docroot is looked for or anything is touched.
+    check_hestia_user();
+    if ( !-d $DOC ) {
+        print {*STDERR} "$DEPLOY_PROG: no docroot at $DOC\n";
+        exit 1;
+    }
+    $LZ = lazysite_dir($DOC);
+    deploy_channel_check();
+    deploy_template();
+    deploy_ownership();
+    deploy_install();
+    deploy_verify();
+    write_install_origin();
+
+    # n807: a first-time deploy finishes a working site: its address, its channel, its
+    # registry entry. Before the permission pass, so the pass covers what they wrote.
+    if ( $MODE eq 'provision' ) {
+        set_site_url();
+        set_site_channel();
+        write_registry();
+    }
+    deploy_permissions();
+    deploy_reload_nginx();
+    deploy_notes();
+    deploy_runtime();
+    deploy_check();
+
+    # n807: the first operator, once the site is known to be serviceable.
+    my $sysop_rc = 0;
+    if ( length $SYSOP ) { run_setup_sysop() or $sysop_rc = 1 }
+    print_summary();
+    return $sysop_rc;
 }
 
 # (the deploy ports end here)

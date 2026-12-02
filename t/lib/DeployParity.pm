@@ -18,9 +18,13 @@ package DeployParity;
 # and /usr/share in the deb, a launcher the deb package ships and the script installs) is
 # declared in the test, as a named substitution applied to the shell side; a declared
 # difference that does not occur is itself a failure, so a declaration cannot go stale or
-# loosen the comparison unseen. The only normalisation done for every test is of time: the
-# stamp in a backup name (`.bak-20261202021500` becomes `.bak-STAMP`) and the time at the head
-# of each line install.pl writes to the site's audit log (`TIMESTAMP`), which no fixture can fix.
+# loosen the comparison unseen. The only normalisation done for every test is of the clock and
+# the process, which no fixture can fix: the stamp in a backup name (`.bak-20261202021500`
+# becomes `.bak-STAMP`); the time at the head of each line install.pl writes to the site's audit
+# log, the time of the install in the state file, and the modification times the extension
+# cache records (`TIMESTAMP`, `EPOCH`); and the process id in the name of a temporary file or of
+# install.pl's temporary manifest in a printed line (`.tmp.PID`). t/tools/870 holds each, and
+# that none reaches another file.
 #
 # THE FIXTURE (one tree, rebuilt before each side so both start from the same state):
 #   etc/lazysite/{sites.d,pools,daemon}   the registry, the pool confs, the daemon confs
@@ -137,6 +141,8 @@ sub lz  { $_[0]->doc . '/lazysite' }
 #   hestia_tpl   'none' (default) | 'proxy' | 'all': what Hestia already holds of the release's templates
 #   site         1 (default): the domain's tree exists; 0: only /home/USER/web
 #   state        1: lazysite.conf-less 'install state' (the .install-state.json marker) present
+#   site         'new': a domain Hestia has just made (a docroot with its stock page, an empty
+#                cgi-bin); 0: only /home/USER/web
 #   users        text of the site's lazysite/auth/users  (accounts)
 #   users_tool   { out, err, rc }: the domain's tools/ holds a stand-in lazysite-users.pl that
 #                prints out and err and exits rc (default: tools/ is the repository's)
@@ -180,6 +186,19 @@ SH
     $stub->( $bin, 'id', qq{[ -z "\$DP_REAL_ID" ] && [ "\$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "\$@"\n} );
     $stub->( $bin, 'chown', qq{echo "chown \$*" >> '$log'\n[ -e '$sc/chown-fails' ] && exit 1\nexit 0\n} );
     $stub->( $bin, 'perl', <<"SH");
+case "\$1" in
+  */lazysite-check.pl)
+    if [ -e '$sc/check-stub' ]; then echo "perl \$*" >> '$log'; cat '$sc/check-stub'; exit "\$(cat '$sc/check-rc' 2>/dev/null || echo 0)"; fi ;;
+  */lazysite-users.pl)
+    if [ -e '$sc/users-stub' ]; then echo "perl \$*" >> '$log'; cat '$sc/users-stub'; exit "\$(cat '$sc/users-rc' 2>/dev/null || echo 0)"; fi ;;
+  */install.pl)
+    case " \$* " in *" --channel-check "*) if [ -e '$sc/channel-check-rc' ]; then echo "perl \$*" >> '$log'; exit "\$(cat '$sc/channel-check-rc')"; fi ;; esac
+    case " \$* " in *" --mode "*) if [ -e '$sc/install-rc' ]; then
+      echo "perl \$*" >> '$log'
+      if [ -e '$sc/install-real' ]; then $^X "\$@" >/dev/null 2>&1; else echo "install.pl (stand-in)"; fi
+      exit "\$(cat '$sc/install-rc')"
+    fi ;; esac ;;
+esac
 if [ "\$1" = -MFCGI ]; then echo "perl \$*" >> '$log'; [ -e '$sc/no-fcgi' ] && exit 1; exit 0; fi
 exec $^X "\$@"
 SH
@@ -244,7 +263,13 @@ SH
     spit( "$R/etc/lazysite/daemon/$d.conf", $o{daemon_conf} ) if defined $o{daemon_conf};
 
     # ---- the site
-    if ( $o{site} // 1 ) {
+    if ( ( $o{site} // 1 ) eq 'new' ) {
+
+        # A domain Hestia has just made: a document root with its stock page, an empty cgi-bin.
+        make_path( $self->doc, "$dom/cgi-bin" );
+        spit( $self->doc . '/index.html', "<html><body>Hestia placeholder</body></html>\n" );
+    }
+    elsif ( $o{site} // 1 ) {
         make_path( $self->lz . '/auth', $self->lz . '/logs', "$dom/cgi-bin" );
         if ( my $ut = $o{users_tool} ) {
 
@@ -279,6 +304,38 @@ PL
 # refuse-v-list-user, no-fcgi, a2enmod-fails, curl-fail, no-render, no-nginx, chown-fails,
 # systemctl-fail-VERB.
 sub flag { my ( $self, $n ) = @_; spit( "$self->{R}/script/$n", "1\n" ); return }
+
+# A site as either flow leaves it: install.pl run for real in provision mode, as the site user
+# does, on the domain reset( site => 'new' ) made. Its output is thrown away.
+sub provision_site {
+    my ( $self, %o ) = @_;
+    my $dom = $self->dom;
+    make_path("$dom/extensions");
+    my $log = "$self->{H}/provision.out";
+    my %env = $self->env;
+    local @ENV{ keys %env } = values %env;
+    my $r = run_child( [ $^X, "$self->{repo}/install.pl", '--mode', 'provision', '--docroot', $self->doc, '--cgibin', "$dom/cgi-bin", '--health-check-by-caller' ], timeout => 120 );
+    die "provision_site: install.pl exited " . ( $r->{status} >> 8 ) . "\n$r->{err}" if $r->{status};
+    return;
+}
+
+# The site's health check (tools/lazysite-check.pl) as a stand-in that prints TEXT and exits RC,
+# logging its call. The real one needs root to make the www-data group right (the fixture's
+# chown is a stub), so without this a whole run ends in "NOT SERVICEABLE".
+sub check_stub { my ( $self, $rc, $text ) = @_; spit( "$self->{R}/script/check-stub", $text // "check (stand-in): ok\n" ); spit( "$self->{R}/script/check-rc", "$rc\n" ); return }
+
+# The same for setup-sysop (it mints a random token, so two runs differ), and for install.pl's
+# install step (--mode ...), which then exits RC without installing: to reach the script's
+# handling of its exit codes 3 and 4.
+sub users_stub   { my ( $self, $rc, $text ) = @_; spit( "$self->{R}/script/users-stub", $text // '' ); spit( "$self->{R}/script/users-rc", "$rc\n" ); return }
+sub channel_check_stub { my ( $self, $rc ) = @_; spit( "$self->{R}/script/channel-check-rc", "$rc\n" ); return }    # install.pl --channel-check exits RC
+
+sub install_stub {
+    my ( $self, $rc, %o ) = @_;
+    spit( "$self->{R}/script/install-rc", "$rc\n" );
+    spit( "$self->{R}/script/install-real", "1\n" ) if $o{real};    # install for real, then exit RC (the script's "4")
+    return;
+}
 sub curl_answer { my ( $self, $code, $body ) = @_; spit( "$self->{R}/script/curl-code", "$code\n" ); spit( "$self->{R}/script/curl-body", $body // '' ); return }
 sub set_active { my ( $self, $unit ) = @_; spit( "$self->{R}/state/active/$unit", '' ); return }
 sub calls { my $s = shift; return -f "$s->{R}/calls.log" ? slurp("$s->{R}/calls.log") : '' }
@@ -620,11 +677,31 @@ sub standin_stop {
 
 sub _norm { my $t = shift; $t =~ s/\.bak-\d{14}/.bak-STAMP/g; return $t }
 
-# The second normalisation: the time install.pl writes at the head of each line of the site's
-# audit log (lazysite/logs/audit.log), which differs between two runs a second apart.
+# What a printed line carries that is the process's, not the run's: the process id in the name
+# of a temporary file (`.tmp.PID`) and in install.pl's temporary manifest.
+sub _norm_text {
+    my $t = _norm(shift);
+    $t =~ s/\.tmp\.\d+/.tmp.PID/g;
+    $t =~ s/(lazysite-manifest-)\d+(\.json)/${1}PID$2/g;
+    return $t;
+}
+
+# What a file carries that is the clock's: the time install.pl writes at the head of each line
+# of the site's audit log, the time of the install in its state file, and the modification times
+# the extension list cache records for the files it lists (and the order of its keys, which a
+# process's hash gives it). Two runs a second apart differ there.
 sub _norm_file {
     my ( $path, $text ) = @_;
     $text =~ s/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ /TIMESTAMP /mg if $path =~ m{/logs/audit\.log\z};
+    $text =~ s/("installed_at" : )"[^"]*"/${1}"TIMESTAMP"/g     if $path =~ m{/\.install-state\.json\z};
+    if ( $path =~ m{/cache/extension-list\.cache\z} ) {
+
+        # The cache is JSON a hash wrote, so its keys come in the order that process had them.
+        require JSON::PP;
+        my $json = JSON::PP->new->canonical;
+        $text = join "\n", map { /\A[\[{]/ ? eval { $json->encode( $json->decode($_) ) } // $_ : $_ } split /\n/, $text, -1;
+        $text =~ s/:1[0-9]{9}\b/:EPOCH/g;
+    }
     return $text;
 }
 
@@ -632,7 +709,7 @@ sub _apply {
     my ( $text, $decls, $what, $diffs ) = @_;
     for my $d (@$decls) {
         my ( $re, $rep, $why ) = @$d;
-        my $n = ( $text =~ s/$re/$rep/g );
+        my $n = ref $rep eq 'CODE' ? ( $text =~ s/$re/$rep->()/ge ) : ( $text =~ s/$re/$rep/g );
         push @$diffs, "the declared difference ($why) did not occur in the shell's $what" unless $n;
     }
     return $text;
@@ -640,12 +717,12 @@ sub _apply {
 
 # compare( \%res, %o ) -> a list of differences (empty: the two sides agree)
 #   diffs       => { out|err|calls => [ [ qr, replacement, why ] ] }  applied to the SHELL side
+#                  (the replacement is a string, or a code ref that returns one)
 #   file_diffs  => { PATH => [ [ qr, replacement, why ] ] }           the same, on a file's text
 #   shell_only  => [ PATH ... ]   files only the shell run leaves (they must exist there, not in Perl)
 #   perl_only   => [ PATH ... ]   and the other way
 #   rc_differs  => [ shell_rc, perl_rc, why ]   an exit status that is meant to differ
 #   vars_differ => { NAME => [ shell_value, perl_value, why ] }   a global that is meant to differ
-#   tmp_pid_normalised => 1  `.tmp.PID` in a printed line is `.tmp.PID` whatever the process id
 #   repeats_collapsed => 1   runs of one identical call line count as one, on both sides: for
 #                            a wait loop, whose number of tries depends on the clock
 sub compare {
@@ -655,13 +732,6 @@ sub compare {
         for my $side (qw(shell perl)) {
             $r->{$side} = { %{ $r->{$side} } };
             $r->{$side}{calls} =~ s/^(.*\n)\1+/$1/mg;
-        }
-    }
-    if ( $o{tmp_pid_normalised} ) {
-        $r = { %$r };
-        for my $side (qw(shell perl)) {
-            $r->{$side} = { %{ $r->{$side} } };
-            s/\.tmp\.\d+/.tmp.PID/g for @{ $r->{$side} }{qw(out err calls)};
         }
     }
     my ( $s, $p ) = @{$r}{qw(shell perl)};
@@ -677,8 +747,8 @@ sub compare {
         push @d, "rc: shell $src, perl $prc" unless $src == $prc;
     }
     for my $stream (qw(out err calls)) {
-        my $st = _norm( $s->{$stream} );
-        my $pt = _norm( $p->{$stream} );
+        my $st = _norm_text( $s->{$stream} );
+        my $pt = _norm_text( $p->{$stream} );
         $st = _apply( $st, $o{diffs}{$stream} // [], $stream, \@d );
         push @d, "$stream differs:\n" . _diff( $st, $pt ) unless $st eq $pt;
     }

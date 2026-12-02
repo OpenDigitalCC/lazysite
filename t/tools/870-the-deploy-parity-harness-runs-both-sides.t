@@ -186,6 +186,28 @@ subtest 'compare reports a difference, an undeclared file, a stale declaration, 
     like( join( "\n", DeployParity::compare( \%r ) ), qr/file x\/other\.log differs/, 'in no other file' );
 
     %r = ( shell => $base->(), perl => $base->() );
+    $r{shell}{files}{'x/.install-state.json'} = qq({\n  "installed_at" : "2026-12-02T03:09:42Z",\n  "version" : "0.17.11"\n}\n);
+    $r{perl}{files}{'x/.install-state.json'}  = qq({\n  "installed_at" : "2026-12-02T03:09:52Z",\n  "version" : "0.17.11"\n}\n);
+    $r{shell}{files}{'x/cache/extension-list.cache'} = qq({"state":"dir:1796180981|extensions/a.pl:3135:1796180981"}\n);
+    $r{perl}{files}{'x/cache/extension-list.cache'}  = qq({"state":"dir:1796180991|extensions/a.pl:3135:1796180991"}\n);
+    is_deeply( [ DeployParity::compare( \%r ) ], [], 'the time of the install, and the mtimes the extension cache records' );
+    $r{shell}{files}{'x/cache/extension-list.cache'} = qq({"ok":1,"state":"dir:1796180981","extensions":[{"id":"a"}]}\n);
+    $r{perl}{files}{'x/cache/extension-list.cache'}  = qq({"extensions":[{"id":"a"}],"ok":1,"state":"dir:1796180991"}\n);
+    is_deeply( [ DeployParity::compare( \%r ) ], [], 'and the order its keys came in' );
+    $r{perl}{files}{'x/cache/extension-list.cache'} = qq({"extensions":[{"id":"b"}],"ok":1,"state":"dir:1796180991"}\n);
+    like( join( "\n", DeployParity::compare( \%r ) ), qr/extension-list\.cache differs/, 'not what it lists' );
+    $r{perl}{files}{'x/cache/extension-list.cache'} = $r{shell}{files}{'x/cache/extension-list.cache'};
+    $r{perl}{files}{'x/.install-state.json'} =~ s/0.17.11/0.17.12/;
+    like( join( "\n", DeployParity::compare( \%r ) ), qr/file x\/\.install-state\.json differs/, 'though not the version beside it' );
+
+    %r = ( shell => $base->(), perl => $base->() );
+    $r{shell}{err} = "build-manifest: wrote /tmp/lazysite-manifest-3561244.json (453 files)\nlazysite-hestia-domain: could not write /x/install-origin.tmp.311\n";
+    $r{perl}{err}  = "build-manifest: wrote /tmp/lazysite-manifest-3562365.json (453 files)\nlazysite-hestia-domain: could not write /x/install-origin.tmp.9\n";
+    is_deeply( [ DeployParity::compare( \%r ) ], [], 'the process id in a temporary file\'s name, and in install.pl\'s temporary manifest, in a printed line' );
+    $r{perl}{err} =~ s/453 files/454 files/;
+    like( join( "\n", DeployParity::compare( \%r ) ), qr/err differs/, 'though not what else the line says' );
+
+    %r = ( shell => $base->(), perl => $base->() );
     $r{perl}{files}{'f.tmp.1234'} = "file 0644\nx\n";
     like( join( "\n", DeployParity::compare( \%r ) ), qr/perl leaves a '\.tmp\.PID' file/, 'a temporary file left behind is a failure' );
 
