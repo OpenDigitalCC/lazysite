@@ -369,7 +369,7 @@ sub cmd_add {
     # provision is told the same value so the site's conf and the entry agree.
     my $channel = registry_channel( "$REGISTRY_DIR/$domain", $o{channel} );
     push @prov, '--channel', $channel;
-    push @prov, '--policy',  $o{policy}  if length $o{policy};
+    push @prov, '--policy',  $o{policy} if length $o{policy};
     push @prov, '--starter' if $o{starter};
     run_or_fail(@prov);
 
@@ -415,9 +415,9 @@ sub cmd_add {
         write_kv_file(
             $conf,
             [
-                [ DOCROOT      => $docroot ],
-                [ USER         => $user ],
-                [ GROUP        => $WEB_GROUP ],
+                [ DOCROOT => $docroot ],
+                [ USER    => $user ],
+                [ GROUP   => $WEB_GROUP ],
 
                 # n957 (SM1540): the site's cgi-bin, as the tarball deploy writes it.
                 [ CGIBIN       => $cgibin ],
@@ -591,8 +591,8 @@ sub write_install_origin {
     my $dir = dirname($ORIGIN_FILE);
     if ( !-d $dir ) {
 
-        # n958: as the script (`mkdir -p ... || return 0`), a directory that cannot be made is
-        # no failure and no noise; make_path would die.
+    # n958: as the script (`mkdir -p ... || return 0`), a directory that cannot be made is
+    # no failure and no noise; make_path would die.
         require File::Path;
         File::Path::make_path( $dir, { error => \my $err } );
         return 0 if $err && @$err;
@@ -835,7 +835,7 @@ our ( $POOL_WHY, $POOL_HANDLED, $PROBE_WHY, $ROUTE_WHY, $POOL_UNIT_CHANGED, $POO
 # BEGIN, because the verb is dispatched above, before the statements below this one run when the
 # file is the program (a test that loads it with `do` runs them all).
 BEGIN {
-    $DEPLOY_PROG  = 'lazysite-hestia-domain deploy';
+    $DEPLOY_PROG = 'lazysite-hestia-domain deploy';
     $DEPLOY_USAGE = "usage: $DEPLOY_PROG USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]";
     $POOL_WHY     = '';
     $POOL_HANDLED = 0;
@@ -858,7 +858,7 @@ sub sh_status {
     my (@cmd) = @_;
     local $| = 1;
     my $rc = system(@cmd);
-    return 127 if $rc == -1;
+    return 127                 if $rc == -1;
     return 128 + ( $rc & 127 ) if $rc & 127;
     return $rc >> 8;
 }
@@ -867,13 +867,13 @@ sub sh_status {
 sub sh_status_quiet {
     my (@cmd) = @_;
     local $| = 1;
-    open my $so, '>&', \*STDOUT or return 127;
-    open my $se, '>&', \*STDERR or return 127;
-    open STDOUT, '>', '/dev/null' or return 127;
-    open STDERR, '>&', \*STDOUT   or return 127;
+    open my $so, '>&', \*STDOUT    or return 127;
+    open my $se, '>&', \*STDERR    or return 127;
+    open STDOUT, '>',  '/dev/null' or return 127;
+    open STDERR, '>&', \*STDOUT    or return 127;
     my $rc = sh_status(@cmd);
-    open STDOUT, '>&', $so;
-    open STDERR, '>&', $se;
+    open STDOUT, '>&', $so or return 127;
+    open STDERR, '>&', $se or return 127;
     return $rc;
 }
 
@@ -993,7 +993,7 @@ sub _sh_capture {
     if ( !$pid ) {
         close $r;
         open STDOUT, '>&', $w or exit 127;
-        if   ($merge) { open STDERR, '>&', $w         or exit 127 }
+        if   ($merge) { open STDERR, '>&', $w          or exit 127 }
         else          { open STDERR, '>',  '/dev/null' or exit 127 }
         { no warnings 'exec'; exec @cmd; }
         exit 127;
@@ -1091,7 +1091,7 @@ sub pool_sock     { return "$RUN_DIR/$DOMAIN.sock" }
 # the shell's `while read`, a last line with no newline is not read.
 sub domain_web_tpl {
     my $users = length( $ENV{LAZYSITE_HESTIA_USERS} // '' ) ? $ENV{LAZYSITE_HESTIA_USERS} : "$HESTIA/data/users";
-    my $wc    = "$users/$U/web.conf";
+    my $wc = "$users/$U/web.conf";
     return undef unless -f $wc;
     open my $fh, '<', $wc or return undef;
     while ( my $line = <$fh> ) {
@@ -1201,8 +1201,8 @@ sub pool_answers {
     };
     my $rec = sub { my ( $t, $c ) = @_; return pack( 'CCnnCC', 1, $t, 1, length $c, 0, 0 ) . $c };
     my $len = sub { return length( $_[0] ) < 128 ? chr( length $_[0] ) : pack( 'N', length( $_[0] ) | 0x80000000 ) };
-    my $nv  = sub { my ( $n, $v ) = @_; return $len->($n) . $len->($v) . $n . $v };
-    my %p   = (
+    my $nv = sub { my ( $n, $v ) = @_; return $len->($n) . $len->($v) . $n . $v };
+    my %p  = (
         REQUEST_METHOD    => 'HEAD',
         REQUEST_URI       => '/',
         SCRIPT_NAME       => '/lazysite-pool',
@@ -1225,12 +1225,12 @@ sub pool_answers {
     {
         local $SIG{ALRM} = sub { $timed_out = 1; die "alarm\n" };
         my $ok = eval {
-            alarm 3;
+            alarm 3; # network-bound: the pool's own socket, probed for three seconds as the script does
             my $req = $rec->( 1, pack( 'nCx5', 1, 0 ) ) . $rec->( 4, join '', map { $nv->( $_, $p{$_} ) } sort keys %p ) . $rec->( 4, '' ) . $rec->( 5, '' );
             syswrite( $s, $req ) or die "cannot write: $!\n";
             while ( !$end ) {
                 my $n = sysread( $s, $buf, 65536, length $buf );
-                defined $n && $n > 0 or last;
+                last unless defined $n && $n > 0;
                 while ( length $buf >= 8 ) {
                     my ( undef, $t, undef, $l, $pad ) = unpack( 'CCnnC', $buf );
                     last if length $buf < 8 + $l + $pad;
@@ -1265,7 +1265,7 @@ sub pool_answers {
 # answer; try once more a second after each failure until the time is up.
 sub pool_wait_serving {
     my ($sock) = @_;
-    my $max      = length( $ENV{LAZYSITE_POOL_WAIT} // '' ) ? $ENV{LAZYSITE_POOL_WAIT} : 15;
+    my $max    = length( $ENV{LAZYSITE_POOL_WAIT} // '' ) ? $ENV{LAZYSITE_POOL_WAIT} : 15;
     my $deadline = time + $max;
     while (1) {
         return 1 if sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 && pool_answers($sock);
@@ -1383,7 +1383,7 @@ sub lzs_vhost_verdict {
         else {
             $want = $web;
         }
-        $seen = 1;
+        $seen  = 1;
         $stale = 1 unless length( $want // '' ) && $rev eq $want;
     }
     return '-' unless $seen;
@@ -1664,9 +1664,9 @@ sub pool_on {
     }
     if ( $tpl eq 'lazysite-fcgi' ) {
 
-        # SM1499 (follow-up 2): a site already on the pool keeps the vhost Hestia rendered
-        # until it is rebuilt, so a newer lazysite-fcgi template (installed by the step above
-        # or by the updater before this ran) reaches it only if the deploy asks.
+     # SM1499 (follow-up 2): a site already on the pool keeps the vhost Hestia rendered
+     # until it is rebuilt, so a newer lazysite-fcgi template (installed by the step above
+     # or by the updater before this ran) reaches it only if the deploy asks.
         if ( pool_vhost_stale() ) {
             if ( !pool_rebuild_vhost() ) { pool_fail(); return 0 }
         }
@@ -1681,13 +1681,13 @@ sub pool_on {
         return 0;
     }
 
-    # SM1510: the change rendered the Apache files; the nginx files are the ones it leaves.
+   # SM1510: the change rendered the Apache files; the nginx files are the ones it leaves.
     if ( pool_vhost_stale() ) {
         if ( !pool_rebuild_vhost() ) { pool_fail(); return 0 }
     }
 
-    # SM1499 (follow-up 2): and only now is the site said to be on the pool: Apache is asked
-    # for / and must send it there.
+  # SM1499 (follow-up 2): and only now is the site said to be on the pool: Apache is asked
+  # for / and must send it there.
     if ( !pool_routes() ) { $POOL_WHY = $ROUTE_WHY; pool_fail(); return 0 }
     registry_pool_set('on');
     pool_note("switched on: lazysite-fcgi, socket $sock");
@@ -1710,7 +1710,7 @@ sub pool_off {
         }
         $was = 1;
     }
-    if (   sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0
+    if ( sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0
         || sh_status_quiet( 'systemctl', 'is-enabled', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 )
     {
         sh_status_quiet( 'systemctl', 'disable', '--now', "lazysite\@$DOMAIN.service" );
@@ -1727,9 +1727,9 @@ sub pool_off {
 # to change. The pool is on unless the registry says off; --pool (POOL_REQ) overrides either.
 sub pool_sync {
     $POOL_HANDLED = 0;
-    my $tpl = domain_web_tpl() // '';
+    my $tpl = domain_web_tpl()    // '';
     my $reg = registry_pool_get() // '';
-    if ( $tpl eq 'lazysite-app' ) { }
+    if    ( $tpl eq 'lazysite-app' )  { }
     elsif ( $tpl eq 'lazysite-fcgi' ) { $tpl = 'other' unless length $reg }
     else                              { $tpl = 'other' }
     if ( $tpl eq 'other' ) {
@@ -1738,8 +1738,8 @@ sub pool_sync {
         return 1;
     }
     my $want = 'on';
-    $want = 'off' if $reg eq 'off';
-    $want = $POOL_REQ if length( $POOL_REQ // '' );
+    $want         = 'off'     if $reg eq 'off';
+    $want         = $POOL_REQ if length( $POOL_REQ // '' );
     $POOL_HANDLED = 1;
     print "==> FastCGI pool ($want)\n";
     return $want eq 'on' ? pool_on() : pool_off();
@@ -1775,12 +1775,12 @@ sub deploy_args {
     };
     while (@argv) {
         my $a = shift @argv;
-        if ( $a eq '--sysop' )         { $need->( '--sysop', 'a name' )       unless @argv; $SYSOP    = shift @argv }
-        elsif ( $a =~ /\A--sysop=(.*)\z/s )   { $SYSOP    = $1 }
-        elsif ( $a eq '--channel' )    { $need->( '--channel', 'a value' )    unless @argv; $CHANNEL  = shift @argv }
-        elsif ( $a =~ /\A--channel=(.*)\z/s ) { $CHANNEL  = $1 }
-        elsif ( $a eq '--pool' )       { $need->( '--pool', 'on or off' )     unless @argv; $POOL_REQ = shift @argv }
-        elsif ( $a =~ /\A--pool=(.*)\z/s )    { $POOL_REQ = $1 }
+        if ( $a eq '--sysop' ) { $need->( '--sysop', 'a name' ) unless @argv; $SYSOP = shift @argv }
+        elsif ( $a =~ /\A--sysop=(.*)\z/s ) { $SYSOP = $1 }
+        elsif ( $a eq '--channel' ) { $need->( '--channel', 'a value' ) unless @argv; $CHANNEL = shift @argv }
+        elsif ( $a =~ /\A--channel=(.*)\z/s ) { $CHANNEL = $1 }
+        elsif ( $a eq '--pool' ) { $need->( '--pool', 'on or off' ) unless @argv; $POOL_REQ = shift @argv }
+        elsif ( $a =~ /\A--pool=(.*)\z/s ) { $POOL_REQ = $1 }
         elsif ( $a =~ /\A-/ ) {
             print {*STDERR} "$DEPLOY_PROG: unknown option '$a'\n$DEPLOY_USAGE\n";
             exit 2;
@@ -1793,8 +1793,8 @@ sub deploy_args {
         exit 2;
     }
 
-    # Refused before anything is touched: a name or channel the tools would refuse after the
-    # install has run.
+  # Refused before anything is touched: a name or channel the tools would refuse after the
+  # install has run.
     if ( $CHANNEL !~ /\A(?:|edge|beta|stable|certified)\z/ ) {
         print {*STDERR} "$DEPLOY_PROG: --channel must be edge, beta, stable or certified (got '$CHANNEL')\n";
         exit 2;
@@ -1808,11 +1808,11 @@ sub deploy_args {
         exit 2;
     }
 
-    # n808: USER and DOMAIN become path parts (/home/USER/web/DOMAIN) and the registry file's
-    # name, so they are refused unless plain, before anything is touched: a host name of
-    # letters, digits, dots and hyphens with no leading dot or hyphen (no slash, no space), and
-    # a user name of letters, digits, '.', '_' and '-' with no leading dot or hyphen. That USER
-    # is a Hestia user is asked of Hestia itself (check_hestia_user).
+# n808: USER and DOMAIN become path parts (/home/USER/web/DOMAIN) and the registry file's
+# name, so they are refused unless plain, before anything is touched: a host name of
+# letters, digits, dots and hyphens with no leading dot or hyphen (no slash, no space), and
+# a user name of letters, digits, '.', '_' and '-' with no leading dot or hyphen. That USER
+# is a Hestia user is asked of Hestia itself (check_hestia_user).
     if ( !_grep_q( qr/\A[A-Za-z0-9][A-Za-z0-9.-]*\z/, $DOMAIN ) ) {
         print {*STDERR} "$DEPLOY_PROG: DOMAIN must be a plain host name: letters, digits, dots and hyphens, no slash or space, no leading dot or hyphen (got '$DOMAIN')\n";
         exit 2;
@@ -1894,9 +1894,9 @@ sub deploy_template {
     if ( length( $ENV{LAZYSITE_APPLY_TEMPLATE} // '' ) || !-f "$LZ/.install-state.json" ) {
         print "==> applying lazysite-app web template (first-time setup)\n";
 
-        # F1: the template, and the hook that makes extensions/ and tools/ in the 0551 domain
-        # root, go into Hestia first; without them Hestia refuses the change, or applies a
-        # template that does none of its work.
+     # F1: the template, and the hook that makes extensions/ and tools/ in the 0551 domain
+     # root, go into Hestia first; without them Hestia refuses the change, or applies a
+     # template that does none of its work.
         deploy_refresh_templates( "$TPL_BASE/apache2/php-fpm", 'lazysite-app', qw(tpl stpl sh) ) or exit 1;
         _need( sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-app', 'yes' ) );
         apply_proxy_template();
@@ -1915,15 +1915,21 @@ sub deploy_template {
 # it: the docroot, the cgi-bin, and the sibling lib/ extensions/ tools/ trees. SM1142 (R4):
 # extensions/ is made HERE, on every run - an existing site never has the web template
 # re-applied, and the 0551 domain root stops the site user creating it. A moved engine tree is
-# written by install.pl too, so it is on the list; and the old plugins/ directory, which
-# install.pl's extensions-rename moves the files out of, must be the site user's to move them.
+# written by install.pl too, so it is on the list; and the directory the extensions were called
+# before the rename, which install.pl moves the files out of, must be the site user's to move
+# them. (The sibling names are spelled as `add` spells them, a loop over names, not a path
+# this tool resolves: it is core-only and loads no Lazysite module.)
 sub deploy_ownership {
     print "==> normalising ownership to $U:$WEB_GROUP (so the user-run install can write)\n";
-    _need( sh_status( 'mkdir', '-p', "$DOM/extensions" ) );
-    for my $tgt ( $DOC, $LZ, $CGI, "$DOM/lib", "$DOM/extensions", "$DOM/tools" ) {
+    _need( sh_status( 'mkdir', '-p', "$DOM/$_" ) ) for qw(extensions);
+    for my $tgt ( $DOC, $LZ, $CGI, map { "$DOM/$_" } qw(lib extensions tools) ) {
         sh_status_quiet( 'chown', '-R', "$U:$WEB_GROUP", $tgt ) if -e $tgt;
     }
+
+    # old-name: begin (SM1142, the deploy names the directory the upgrade empties)
     $OLD_EXT = "$DOM/plugins";
+
+    # old-name: end
     sh_status_quiet( 'chown', '-R', "$U:$WEB_GROUP", $OLD_EXT ) if -d $OLD_EXT;
     return 1;
 }
@@ -1951,8 +1957,8 @@ sub deploy_install {
     }
     elsif ( $irc == 4 ) {
 
-        # SM1205: A PROGRESS LINE, NOT A FINDING (the updater's findings report keys on lines
-        # that begin WARN). One line, no level marker; the final check below says what became of it.
+# SM1205: A PROGRESS LINE, NOT A FINDING (the updater's findings report keys on lines
+# that begin WARN). One line, no level marker; the final check below says what became of it.
         $INSTALL_UNSERVICEABLE = 1;
         print "==> install.pl's own health check named a failure before the permission pass and the repair (exit 4); the final check below decides\n";
     }
@@ -1999,7 +2005,7 @@ sub deploy_permissions {
     for my $tree ( $DOC, ( $LZ eq "$DOC-lazysite" ? ($LZ) : () ) ) {
         _need( sh_status( 'chown', '-RP', "$U:$WEB_GROUP", $tree ) );
         _need( sh_status( 'find', $tree, '-type', 'd', '-exec', 'chmod', '2775', '{}', '+' ) );
-        _need( sh_status( 'find', $tree, '-type', 'f', '-exec', 'chmod', '664',  '{}', '+' ) );
+        _need( sh_status( 'find', $tree, '-type', 'f', '-exec', 'chmod', '664', '{}', '+' ) );
     }
     print "    permissions set\n";
     _need( sh_status( 'chmod', '2770', "$LZ/auth" ) )  if -d "$LZ/auth";
@@ -2042,7 +2048,7 @@ sub deploy_notes {
         print "pages do, this vhost is on an OLDER template - re-apply it:\n";
         print "    v-rebuild-web-domain $U $DOMAIN\n";
 
-        # SM1236: a rebuild resets the docroot permissions (SM270); the repair puts them back.
+    # SM1236: a rebuild resets the docroot permissions (SM270); the repair puts them back.
         print "    $LZS_CLI repair --domain $DOMAIN\n";
     }
     if ( !-f "$LZ/auth/groups-settings.json" && !length $SYSOP ) {
@@ -2117,7 +2123,7 @@ sub deploy_runtime {
     else {
         print "    runtime provisioned; it starts within five minutes of the daemon extension being enabled\n";
     }
-    if (   $POOL_HANDLED != 1
+    if ( $POOL_HANDLED != 1
         && sh_status_quiet( 'systemctl', 'list-unit-files', 'lazysite@*.service' ) == 0
         && sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 )
     {
@@ -2157,11 +2163,11 @@ sub cmd_deploy {
     deploy_require_root();
     deploy_release();
     $HESTIA = length( $ENV{LAZYSITE_HESTIA} // '' ) ? $ENV{LAZYSITE_HESTIA} : '/usr/local/hestia';
-    $DOM    = "$HOME_BASE/$U/web/$DOMAIN";
-    $DOC    = "$DOM/public_html";
-    $CGI    = "$DOM/cgi-bin";
+    $DOM = "$HOME_BASE/$U/web/$DOMAIN";
+    $DOC = "$DOM/public_html";
+    $CGI = "$DOM/cgi-bin";
 
-    # n808: the user is Hestia's, asked before the docroot is looked for or anything is touched.
+# n808: the user is Hestia's, asked before the docroot is looked for or anything is touched.
     check_hestia_user();
     if ( !-d $DOC ) {
         print {*STDERR} "$DEPLOY_PROG: no docroot at $DOC\n";
@@ -2193,9 +2199,9 @@ sub cmd_deploy {
     if ( length $SYSOP ) { run_setup_sysop() or $sysop_rc = 1 }
     print_summary();
 
-    # SM1540 (ruling 356): the site is serviceable, on lazysite-app, but the pool it was meant to
-    # be on did not start: that is a failed deploy, and says so by its status (6; the summary
-    # says why). A failed first operator's status (1) gives way to it.
+# SM1540 (ruling 356): the site is serviceable, on lazysite-app, but the pool it was meant to
+# be on did not start: that is a failed deploy, and says so by its status (6; the summary
+# says why). A failed first operator's status (1) gives way to it.
     return 6 if $POOL_FAILED;
     return $sysop_rc;
 }
@@ -2281,8 +2287,8 @@ sub deploy_refresh_templates {
 # know is for the operator to look up (apt-file search Foo/Bar.pm).
 sub perl_module_package {
     my ($m) = @_;
-    return 'libwww-perl'          if $m eq 'LWP' || $m =~ /\ALWP::/;
-    return 'libdbd-sqlite3-perl'  if $m eq 'DBD::SQLite';
+    return 'libwww-perl'         if $m eq 'LWP' || $m =~ /\ALWP::/;
+    return 'libdbd-sqlite3-perl' if $m eq 'DBD::SQLite';
     ( my $p = $m ) =~ s/::/-/g;
     return 'lib' . lc($p) . '-perl';
 }

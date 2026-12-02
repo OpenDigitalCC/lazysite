@@ -178,6 +178,11 @@ subtest 'nothing derives the engine dir behind the resolver' => sub {
         'tools/lazysite-hestia-domain.pl' => [
             qr{"\$docroot/lazysite/auth", "\$docroot/lazysite/forms"},
             qr{"\$bin/lazysite"},
+
+            # SM1540: the deploy's port of lazysite-hestia-deploy.sh lazysite_dir (which this
+            # lint holds to the resolver for the shell: see below), and the CLI binary on PATH.
+            qr{return -d "\$d-lazysite" \? "\$d-lazysite" : "\$d/lazysite"},
+            qr{-x "\$_/lazysite"},
         ],
 
         # Builds its own fixture site in a tempdir, unmigrated by construction,

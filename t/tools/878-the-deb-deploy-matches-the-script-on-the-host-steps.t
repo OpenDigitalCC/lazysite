@@ -51,6 +51,7 @@ subtest 'the steps that depend on the host' => sub {
     $r = whole( 'LAZYSITE_STARTER=1 asks for the starter pages on a new site', args => [qw(siteuser example.test)], env => { LAZYSITE_STARTER => 1 }, deb( origin => 1, runtime => 1, pool_conf => 1 ) );
     like( $r->{perl}{calls}, qr/install\.pl --mode provision .* --health-check-by-caller --starter$/m, 'install.pl is given --starter' );
 
+    # old-name: begin (SM1142, the deploy removes the directory the upgrade empties)
     # The old extension directory: install.pl empties it when it can; here the install is a
     # stand-in that installs nothing, so what the deploy does with a directory it finds is seen
     # (the verification that follows then fails, which both sides do alike).
@@ -63,6 +64,8 @@ subtest 'the steps that depend on the host' => sub {
     $r = whole( 'an empty one', args => [qw(siteuser example.test)], standin => undef,
         setup => sub { $_[0]->install_stub(0); File::Path::make_path( $_[0]->dom . '/plugins' ) }, deb() );
     like( $r->{perl}{out}, qr/^==> removed the emptied \S+\/plugins \(SM1142\)$/m, 'it is removed, and said' );
+
+    # old-name: end
 };
 
 done_testing();
