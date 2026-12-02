@@ -166,4 +166,21 @@ subtest 'registry_pool_set: the key is set or removed, an entry is made when the
     like( $r->{perl}{files}{$reg}, qr/^channel=edge$/m, 'edge' );
 };
 
+subtest 'pool_note: one line for the console, one NOTE for the updater\'s quiet report' => sub {
+    my $r = $fx->parity( 'with a findings file', fn => 'pool_note', args => ['switched on: lazysite-fcgi, socket /run/x.sock'] );
+    is( $r->{perl}{out}, "    pool: switched on: lazysite-fcgi, socket /run/x.sock\n", 'the console line' );
+    is( $r->{perl}{files}{findings}, "file " . sprintf( '%04o', 0666 & ~umask ) . "\nexample.test\tNOTE: pool switched on: lazysite-fcgi, socket /run/x.sock\n", 'and the NOTE: domain, a tab, the text' );
+
+    $r = $fx->parity( 'a second note is appended', shell => "pool_note 'one'; pool_note 'two'", perl => "main::pool_note('one'); main::pool_note('two')" );
+    like( $r->{perl}{files}{findings}, qr/\nexample\.test\tNOTE: pool one\nexample\.test\tNOTE: pool two\n\z/, 'in order' );
+
+    $r = $fx->parity( 'without one (the knob empty)', fn => 'pool_note', args => ['x'], env => { LAZYSITE_FINDINGS_FILE => '' } );
+    is( $r->{perl}{out}, "    pool: x\n", 'the console line only' );
+    ok( !exists $r->{perl}{files}{findings}, 'no file' );
+
+    $r = $fx->parity( 'without one (the knob not set)', fn => 'pool_note', args => ['x'], unset_env => ['LAZYSITE_FINDINGS_FILE'] );
+    ok( !exists $r->{perl}{files}{findings}, 'no file' );
+    is( $r->{perl}{rc}, 0, 'success' );
+};
+
 done_testing();

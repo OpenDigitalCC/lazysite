@@ -1096,6 +1096,21 @@ sub registry_pool_set {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_note (line 332)
+# One line for the console and, when the updater gave a findings file
+# (LAZYSITE_FINDINGS_FILE), one NOTE for its quiet report.
+sub pool_note {
+    my ($msg) = @_;
+    print "    pool: $msg\n";
+    if ( length( $ENV{LAZYSITE_FINDINGS_FILE} // '' ) ) {
+        if ( open my $fh, '>>', $ENV{LAZYSITE_FINDINGS_FILE} ) {
+            print {$fh} "$DOMAIN\tNOTE: pool $msg\n";
+            close $fh;
+        }
+    }
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
