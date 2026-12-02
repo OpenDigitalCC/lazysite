@@ -185,4 +185,38 @@ subtest 'hestia_list: the sites Hestia puts on a lazysite template, and the tree
     $r = $fx->parity( 'no users', $run->( 1, 'lazysite-app', setup => sub { File::Path::remove_tree( $_[0]->path('hestia/data/users') ); File::Path::make_path( $_[0]->path('hestia/data/users') ) } ) );
     is( $r->{perl}{out}, '', 'nothing' );
 };
+
+# split_orphans: the registry's own read of which sites are registered; a domain with none is an
+# orphan, left alone and named in one finding. A registry that cannot be read ends the run (exit 1).
+subtest 'split_orphans: a domain on the template with no registered site is not a site to update' => sub {
+    my @all = ( [ a => 'a.test', '1.0' ], [ b => 'b.test', '2.0' ], [ c => 'c.test', '3.0' ] );
+    my $run = sub {
+        my ( $registered, $rc, %o ) = @_;
+        my $users = join ' ', map { $_->[0] } @all;
+        my $doms  = join ' ', map { $_->[1] } @all;
+        my $docs  = join ' ', map {"/h/$_->[0]/public_html"} @all;
+        my $vers  = join ' ', map { $_->[2] } @all;
+        return (
+            shell => "USERS=( $users ); DOMAINS=( $doms ); DOCS=( $docs ); VERS=( $vers ); split_orphans; _rc=\$?; OUT=\"\${USERS[*]:-}|\${DOMAINS[*]:-}|\${DOCS[*]:-}|\${VERS[*]:-}|\${ORPH_U[*]:-}|\${ORPH_D[*]:-}|\${ORPH_DOC[*]:-}|\${ORPH_V[*]:-}\"; (exit \$_rc)",
+            perl  => "\@main::USERS = qw($users); \@main::DOMAINS = qw($doms); \@main::DOCS = qw($docs); \@main::VERS = qw($vers); my \$ok = main::split_orphans(); \$main::OUT = join('|', map { join(' ', \@\$_) } [\@main::USERS], [\@main::DOMAINS], [\@main::DOCS], [\@main::VERS], [\@main::ORPH_U], [\@main::ORPH_D], [\@main::ORPH_DOC], [\@main::ORPH_V]); \$ok",
+            vars  => { FINDINGS_FILE => ff(), OUT => '', LZS => $fx->repo . '/tools/lazysite-cli.pl', %{ $o{vars} // {} } },
+            outvars => ['OUT'],
+            setup => sub { $_[0]->cli_stub( sites => $registered, rc => $rc, err => $o{err} ) },
+        );
+    };
+    my $r = $fx->parity( 'one registered, two orphans', $run->( "b.test\n", 0 ) );
+    is( $r->{perl}{vars}{OUT}, 'b|b.test|/h/b/public_html|2.0|a c|a.test c.test|/h/a/public_html /h/c/public_html|1.0 3.0', 'the registered site is kept, the others are orphans' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\na\.test\torphaned \(on the lazysite template, no registered site\) - its site was deleted and its web domain was not; change the domain's web template in Hestia \(v-change-web-domain-tpl USER DOMAIN default\) or delete the domain \(v-delete-web-domain USER DOMAIN\)\. This rollout changes neither\nc\.test\torphaned/, 'one finding each, with the Hestia remedy' );
+    $r = $fx->parity( 'all registered', $run->( "a.test\nb.test\nc.test\n", 0 ) );
+    is( $r->{perl}{vars}{OUT}, 'a b c|a.test b.test c.test|/h/a/public_html /h/b/public_html /h/c/public_html|1.0 2.0 3.0||||', 'no orphan' );
+    $r = $fx->parity( 'a readable registry with no entry decides nothing', $run->( '', 0 ) );
+    is( $r->{perl}{vars}{OUT}, 'a b c|a.test b.test c.test|/h/a/public_html /h/b/public_html /h/c/public_html|1.0 2.0 3.0||||', 'no domain is an orphan' );
+    is( $r->{perl}{rc}, 0, 'success' );
+    $r = $fx->parity( 'no findings file: no finding', $run->( "b.test\n", 0, vars => { FINDINGS_FILE => '' } ) );
+    ok( !exists $r->{perl}{files}{'findings.tsv'}, 'none written' );
+    $r = $fx->parity( 'the registry cannot be read: the run ends, before anything is installed', $run->( '', 1, err => "cannot read the site registry /x: not a directory\n" ) );
+    is( $r->{perl}{rc}, 1, 'exit 1' );
+    like( $r->{perl}{err}, qr/\Alazysite-hestia-domain rollout: the site registry cannot be read, so no domain can be told from an orphan - nothing was installed:\n    cannot read the site registry \/x: not a directory\n\z/, 'named, with the cause indented' );
+    is( $r->{perl}{out}, '', 'and nothing printed' );
+};
 done_testing();

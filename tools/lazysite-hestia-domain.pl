@@ -3449,6 +3449,71 @@ sub _is_lazysite_tpl {
     return 0;
 }
 
+# What this verb is called in the messages that quote it (the script's $0).
+our $ROLLOUT_PROG;
+BEGIN { $ROLLOUT_PROG = 'lazysite-hestia-domain rollout' }
+
+# The domains on the lazysite template with no registered site (SM1537): their user, docroot and
+# version, kept in step as DOMAINS, USERS, DOCS and VERS are.
+our ( @ORPH_D, @ORPH_U, @ORPH_DOC, @ORPH_V );
+use constant ORPH_NOTE => 'orphaned (on the lazysite template, no registered site)';
+
+# port of lazysite-hestia-update-all.sh split_orphans (line 1336)
+# SM1537: A DOMAIN ON THE TEMPLATE WITH NO REGISTERED SITE IS NOT A SITE TO UPDATE. A site that
+# was deleted while its Hestia domain stayed on the lazysite template was installed, probed and
+# failed ("no registered site named ..."), and its failure failed the whole rollout. Each
+# candidate is checked against the site registry - the CLI's own read of it (`sites
+# --registered`), not a second one here - before anything is installed. An orphan is listed
+# apart, counted, named in one finding with the Hestia remedy, and left alone: no template is
+# changed and nothing is deleted. Decided by the registry ONLY (R4): a registered site whose
+# install fails still fails the rollout. A registry that cannot be read is no answer, and "every
+# domain is an orphan" is the wrong one: the run stops here (exit 1), before any install. A
+# registry that is readable and holds no entry (a host whose sites were never registered) decides
+# nothing either, so no domain is called an orphan then.
+sub split_orphans {
+    require File::Temp;
+    my %registered;
+    my ( $efh, $err ) = eval { File::Temp::tempfile( 'lzs-registry.XXXXXX', TMPDIR => 1 ) };
+    if ( defined $efh ) { close $efh }
+    else                { $err = '/dev/null' }
+    my ( $out, $rc ) = _sh_capture( $err, 'perl', $LZS, 'sites', '--registered' );
+    if ( $rc != 0 ) {
+        print {*STDERR} "$ROLLOUT_PROG: the site registry cannot be read, so no domain can be told from an orphan - nothing was installed:\n";
+        if ( open my $ef, '<', $err ) { print {*STDERR} "    $_" while <$ef>; close $ef }
+        unlink $err unless $err eq '/dev/null';
+        exit 1;
+    }
+    unlink $err unless $err eq '/dev/null';
+    return 1 unless length $out;
+    for my $i ( split /\n/, $out ) { $registered{$i} = 1 if length $i }
+    my ( @ku, @kd, @kdoc, @kv );
+    for my $i ( 0 .. $#DOMAINS ) {
+        if ( $registered{ $DOMAINS[$i] } ) {
+            push @ku,   $USERS[$i];
+            push @kd,   $DOMAINS[$i];
+            push @kdoc, $DOCS[$i];
+            push @kv,   $VERS[$i];
+        }
+        else {
+            push @ORPH_U,   $USERS[$i];
+            push @ORPH_D,   $DOMAINS[$i];
+            push @ORPH_DOC, $DOCS[$i];
+            push @ORPH_V,   $VERS[$i];
+        }
+    }
+    @USERS   = @ku;
+    @DOMAINS = @kd;
+    @DOCS    = @kdoc;
+    @VERS    = @kv;
+    if ( @ORPH_D && length( $FINDINGS_FILE // '' ) && open my $fh, '>>', $FINDINGS_FILE ) {
+        for my $i ( 0 .. $#ORPH_D ) {
+            print {$fh} "$ORPH_D[$i]\t" . ORPH_NOTE() . " - its site was deleted and its web domain was not; change the domain's web template in Hestia (v-change-web-domain-tpl USER DOMAIN default) or delete the domain (v-delete-web-domain USER DOMAIN). This rollout changes neither\n";
+        }
+        close $fh;
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
