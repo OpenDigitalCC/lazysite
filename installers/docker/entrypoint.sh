@@ -461,7 +461,11 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
     local pool=0 daemon=0 stopping=0 idling=0 resume=0 rc now
     local -a crashes=()
     rm -f "$RUN/runtime/$name"
-    trap 'stopping=1; [ "$pool" -gt 0 ] && kill -TERM "$pool" 2>/dev/null; [ "$daemon" -gt 0 ] && kill -TERM "$daemon" 2>/dev/null' TERM INT
+    # TERM stops every job this process has started, by the job table and not by $pool and
+    # $daemon: a signal that arrives between `&` and the `pool=$!` that follows would find
+    # the variable still 0, and the pool and the runtime would outlive this process (n966).
+    # shellcheck disable=SC2064,SC2016
+    trap 'stopping=1; kill -TERM $(jobs -p) 2>/dev/null' TERM INT
     trap 'idling=1; [ "$pool" -gt 0 ] && kill -TERM "$pool" 2>/dev/null' USR1
     trap 'resume=1' USR2
 
@@ -476,10 +480,11 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         : > "$RUN/installed/$name"
         [ "$stopping" -eq 1 ] && return 0
     fi
+    [ "$stopping" -eq 1 ] && return 0
 
     (
-        trap 'kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
-        child=0
+        # shellcheck disable=SC2016
+        trap 'kill -TERM $(jobs -p) 2>/dev/null; exit 0' TERM INT
         while :; do
             "${SPAWNER[@]}" daemon "$name" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$docroot" &
             child=$!
@@ -505,11 +510,14 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
 
     local delay=$BACKOFF
     while :; do
+        # Told to stop before this pool was started (or while the last one was): none starts.
+        [ "$stopping" -eq 1 ] && break
         # The spawner makes USER (the site's uid:gid) and GROUP (the web server's) the
         # pool's: a pool is started no other way, and never for a name with no uid.
         ( export DOCROOT="$docroot" FRONT_DOOR=1 CGIBIN="$ENGINE" WORKERS="$WORKERS"
           exec "${SPAWNER[@]}" pool "$name" -- "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$POOL_RUN" ) &
         pool=$!
+        [ "$stopping" -eq 0 ] || kill -TERM "$pool" 2> /dev/null
         # Ruling 208 Q-E: `serving` is the truth or it is not written. The
         # site is `starting` until its pool accepts on its socket AND nginx has
         # loaded the block that serves it; a pool that never accepts, or a
@@ -710,6 +718,8 @@ count_starts() {
 wake_site() {    # NAME
     local name=$1 st domains
     [ -e "$RUN/starting/$name" ] && return 0
+    # A TERM that arrives while scan is running ends here: nothing starts after stop_all.
+    [ "$STOPPING" -eq 0 ] || return 0
     st=$(cut -f1 "$STATUS/$name" 2> /dev/null)
     case "$st" in
         refused | crashed | held | restarting)
@@ -804,6 +814,7 @@ reconcile() {
             continue
         fi
         site_running "$name" && continue
+        [ "$STOPPING" -eq 0 ] || continue    # told to stop meanwhile: nothing more starts
         if [ "$ON_DEMAND" = 1 ]; then
             # shellcheck disable=SC2086
             reconcile_idle "$name" $domains
@@ -855,6 +866,10 @@ stop_all() {
     done
     [ "$WAKER_PID" -gt 0 ] && kill -TERM "$WAKER_PID" 2> /dev/null
     [ "$NGINX_PID" -gt 0 ] && kill -TERM "$NGINX_PID" 2> /dev/null
+    # A site supervisor whose pid file was not written yet (a TERM between its `&` and the
+    # `echo $! >`) is in no list above: every job still running is told, from the job table.
+    # shellcheck disable=SC2046
+    kill -TERM $(jobs -rp) 2> /dev/null || true
 }
 
 refuse_start() {    # PATH
@@ -900,13 +915,18 @@ prepare_run() {
     return 0
 }
 
-# What is left (the waker, nginx) was told to stop: up to 10 s for it to go.
+# What is left (the waker, nginx, a site supervisor) was told to stop: up to 10 s for it
+# to go, told again each second, and then ended. Nothing outlives this process.
 children_go() {
     local i
     for ((i = 0; i < 100; i++)); do
         [ -n "$(jobs -rp)" ] || break
+        # shellcheck disable=SC2046
+        if [ $((i % 10)) -eq 9 ]; then kill -TERM $(jobs -rp) 2> /dev/null || true; fi
         sleep 0.1
     done
+    # shellcheck disable=SC2046
+    [ -z "$(jobs -rp)" ] || kill -KILL $(jobs -rp) 2> /dev/null || true
 }
 
 run_all() {

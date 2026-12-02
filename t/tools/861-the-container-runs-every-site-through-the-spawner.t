@@ -155,39 +155,37 @@ my %ENVS = (
 my $ENTRY;
 $SIG{ALRM} = sub { die "t/tools/861: over its 300 s deadline\n" };
 alarm 300;
+# n966: the container is its own process group, and whatever the test leaves is swept by it
+# (TERM, a bounded wait, KILL), here and in END: a supervisor that ended and left a pool or a
+# runtime behind used to leave it running for ever.
+my $LEAKED = 0;
 END {
     local $?;
-    if ( $ENTRY && kill 0, $ENTRY ) {
-        kill 'TERM', $ENTRY;
-        for ( 1 .. 100 ) { last if waitpid( $ENTRY, POSIX::WNOHANG() ) == $ENTRY; select undef, undef, undef, 0.1 }
-        kill 'KILL', $ENTRY if kill 0, $ENTRY;
-    }
+    ContainerStubs::group_sweep($ENTRY) if $ENTRY;
 }
 
 sub start_container {
     my (%extra) = @_;
     unlink "$t/run.log";
-    my $pid = fork() // die;
-    if ( !$pid ) {
-        delete $ENV{PERL5LIB};
-        @ENV{ keys %ENVS }  = values %ENVS;
-        @ENV{ keys %extra } = values %extra;
-        open STDOUT, '>',  "$t/run.log";
-        open STDERR, '>&', \*STDOUT;
-        exec 'bash', "$pkg/entrypoint.sh", 'run';
-        exit 127;
-    }
-    return $ENTRY = $pid;
+    return $ENTRY = ContainerStubs::group_start(
+        sub {
+            delete $ENV{PERL5LIB};
+            @ENV{ keys %ENVS }  = values %ENVS;
+            @ENV{ keys %extra } = values %extra;
+            open STDOUT, '>',  "$t/run.log";
+            open STDERR, '>&', \*STDOUT;
+        },
+        'bash', "$pkg/entrypoint.sh", 'run'
+    );
 }
 
+# The supervisor's exit status; $LEAKED is how many of its processes outlived it.
 sub stop_container {
-    kill 'TERM', $ENTRY;
-    for ( 1 .. 300 ) {
-        if ( waitpid( $ENTRY, POSIX::WNOHANG() ) == $ENTRY ) { undef $ENTRY; return $? >> 8 }
-        select undef, undef, undef, 0.1;
-    }
-    kill 'KILL', $ENTRY;
-    return -1;
+    my ( $exit, $leaked ) = ContainerStubs::group_stop( $ENTRY, 30 );
+    $LEAKED = $leaked;
+    ContainerStubs::group_sweep($ENTRY);
+    undef $ENTRY;
+    return $exit;
 }
 
 sub state_of { my ($n) = @_; return ( split /\t/, slurp("$run/status/$n") // '' )[0] // '' }
@@ -235,6 +233,7 @@ subtest 'two sites: two uids, each started through the spawner' => sub {
 
     is_deeply( [ grep { m{lazysite-pool\.pl|lazysited\.pl} } @c ], [], 'the pool and the runtime are not started under a drop: they bind, then drop themselves' );
     is( stop_container(), 0, 'SIGTERM ends the container cleanly' );
+    is( $LEAKED, 0, 'and with nothing of it left running' );
 };
 
 subtest 'the waker is started as the web server\'s user' => sub {
@@ -250,7 +249,36 @@ subtest 'the waker is started as the web server\'s user' => sub {
     ok( wait_for( 'the waker to be started', sub { grep { index( $_, "$t/waker" ) >= 0 } calls() } ), 'it is started' );
     my ($w) = grep { index( $_, "$t/waker" ) >= 0 } calls();
     like( $w, qr{^setpriv --reuid 19000 --regid 19000 --groups 19000 --inh-caps -all -- \S+ \Q$t\E/waker --run-dir \Q$t\E/run3 }, 'as uid 19000' );
-    is( stop_container(), 0, 'stopped' );
+    is( stop_container(), 0, 'stopped' ) or diag slurp("$t/run.log");
+    is( $LEAKED, 0, 'and with nothing of it left running' );
 };
+
+# n966: a TERM that arrives while a site is being started on demand stops that site too. The
+# stop lands at a different moment each time (the supervisor's `&` and the pid it records are
+# not one step), and none of what the supervisor started may outlive it.
+subtest 'a TERM at any moment of an on-demand start leaves nothing running' => sub {
+    my $s4 = "$t/sites4";
+    make_path($s4);
+    spit( "$s4/sites.conf", "delta delta.example.test\nepsilon epsilon.example.test\n" );
+    local $ENVS{LAZYSITE_SITES}     = $s4;
+    local $ENVS{LAZYSITE_ON_DEMAND} = 1;
+    local $ENVS{LAZYSITE_RUN_DIR}   = "$t/run4";
+    $run = "$t/run4";
+    my @leaks;
+    for my $delay ( 0, 0.02, 0.05, 0.1, 0.2, 0.35 ) {
+        start_container();
+        wait_for( 'the waker to be started', sub { grep { index( $_, "$t/waker" ) >= 0 } calls() } );
+        select undef, undef, undef, $delay;
+        my $e = stop_container();
+        push @leaks, "after ${delay}s: exit $e, $LEAKED left\n" . ( slurp("$t/run.log") // '' ) if $LEAKED || $e != 0;
+        unlink $log;
+    }
+    is_deeply( \@leaks, [], 'six stops, each at its own moment: no process left behind' );
+};
+
+# Whatever the container started, none of it is left: nothing holds this test's directory.
+my @held = ContainerStubs::holding($t);
+is_deeply( \@held, [], 'no process is left holding the test\'s directory' )
+    or diag "left running: @held";
 
 done_testing();

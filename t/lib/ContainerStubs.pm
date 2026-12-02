@@ -12,7 +12,7 @@ package ContainerStubs;
 use strict;
 use warnings;
 use Exporter 'import';
-our @EXPORT_OK = qw(env calls);
+our @EXPORT_OK = qw(env calls group_start group_stop group_sweep group_members holding);
 
 sub _spit {
     my ( $p, $s ) = @_;
@@ -68,6 +68,100 @@ sub calls {
     chomp( my @l = <$fh> );
     close $fh;
     return @l;
+}
+
+# ---- n966: a container a test starts is its own process group, and never outlives the test ----
+#
+# The entrypoint is started as the leader of its own group, so that the whole of what it
+# starts (pools, runtimes, nginx, the waker, the sites' supervisors) can be told to stop, and
+# counted, by the group. A supervisor that leaves a child behind when it ends used to leave
+# it running for ever, holding every descriptor it had inherited (the heavy-job lock).
+#
+#   my $pid = ContainerStubs::group_start( sub { ...set up env and stdio... }, @command );
+#   my ( $exit, $leaked ) = ContainerStubs::group_stop($pid);  # TERM the leader, wait, sweep
+#   ContainerStubs::group_sweep($pid);                         # END: the group, TERM then KILL
+#   ContainerStubs::holding($dir)                              # pids whose command line or
+#                                                              #   environment names $dir
+
+# Pids of the live (not zombie) members of process group PGID.
+sub group_members {
+    my ($pgid) = @_;
+    my @m;
+    opendir my $dh, '/proc' or return @m;
+    for my $p ( grep { /\A\d+\z/ } readdir $dh ) {
+        open my $fh, '<', "/proc/$p/stat" or next;
+        my $s = <$fh>;
+        close $fh;
+        next unless defined $s && $s =~ /\A.*\) (\S) (-?\d+) (-?\d+) /s;
+        push @m, $p if $3 == $pgid && $1 ne 'Z';
+    }
+    closedir $dh;
+    return @m;
+}
+
+sub group_start {
+    my ( $setup, @cmd ) = @_;
+    my $pid = fork() // die "fork: $!";
+    if ( !$pid ) {
+        setpgrp( 0, 0 );
+        $setup->();
+        exec @cmd;
+        exit 127;
+    }
+    setpgrp( $pid, $pid );    # whichever of us gets there first; the group exists before a signal
+    return $pid;
+}
+
+# TERM the leader (it stops its own children), wait up to SECS for it, then count what it
+# left and clear the group: TERM, a bounded wait, KILL. Returns ( exit status or -1, number
+# of group members that outlived the leader ).
+sub group_stop {
+    my ( $pid, $secs ) = @_;
+    $secs //= 30;
+    require POSIX;
+    my $exit = -1;
+    kill 'TERM', $pid;
+    for ( 1 .. $secs * 10 ) {
+        if ( waitpid( $pid, POSIX::WNOHANG() ) == $pid ) { $exit = $? >> 8; last }
+        select undef, undef, undef, 0.1;
+    }
+    my $leaked = scalar( () = group_members($pid) );
+    group_sweep($pid);
+    return ( $exit, $leaked );
+}
+
+sub group_sweep {
+    my ($pgid) = @_;
+    local $?;    # waitpid sets it, and an END block that calls this must not change the exit status
+    require POSIX;
+    return unless $pgid;
+    for my $sig ( 'TERM', 'KILL' ) {
+        last unless group_members($pgid);
+        kill $sig, -$pgid;
+        for ( 1 .. 30 ) {
+            last unless group_members($pgid);
+            select undef, undef, undef, 0.1;
+        }
+    }
+    waitpid( $pgid, POSIX::WNOHANG() );
+    return;
+}
+
+sub holding {
+    my ($dir) = @_;
+    my @h;
+    opendir my $dh, '/proc' or return @h;
+    for my $p ( grep { /\A\d+\z/ && $_ != $$ } readdir $dh ) {
+        for my $f ( 'cmdline', 'environ' ) {
+            open my $fh, '<', "/proc/$p/$f" or next;
+            local $/;
+            my $s = <$fh>;
+            close $fh;
+            if ( defined $s && index( $s, $dir ) >= 0 ) { push @h, $p; last }
+        }
+    }
+    closedir $dh;
+    return @h;
 }
 
 1;
