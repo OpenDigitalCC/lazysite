@@ -120,4 +120,35 @@ subtest 'domain_uses_template: Hestia\'s registry has the domain on a template (
     $r = $fx->parity( 'a user with no directory', fn => 'domain_uses_template', args => [ 'nobody', 'example.test', 'lazysite-app' ] );
     is( $r->{perl}{rc}, 1, 'is no' );
 };
+
+subtest 'vhost_state: is the vhost Hestia rendered from the revision this release ships' => sub {
+    my %v = ( STAGED_REV => 'APP', STAGED_REV_FCGI => 'FCGI', STAGED_REV_PROXY => 'PROXY' );
+    my $files = sub {
+        my %f = @_;
+        return sub { my $fx = shift; my $d = vhost_dir($fx); File::Path::remove_tree($d); File::Path::make_path($d); spit( "$d/$_", $f{$_} ) for keys %f };
+    };
+    my %set = ( vars => \%v );
+    my @c   = (
+        [ 'the app revision, a lazysite-app site',          'lazysite-app',  { 'apache2.ssl.conf' => "# lazysite-template-rev: APP\n" }, 'current' ],
+        [ 'the fcgi revision, a pooled site',               'lazysite-fcgi', { 'apache2.ssl.conf' => "# lazysite-template-rev: FCGI\n" }, 'current' ],
+        [ 'the app revision on a pooled site',              'lazysite-fcgi', { 'apache2.ssl.conf' => "# lazysite-template-rev: APP\n" }, 'rebuild' ],
+        [ 'the fcgi revision on an app site',               'lazysite-app',  { 'apache2.ssl.conf' => "# lazysite-template-rev: FCGI\n" }, 'rebuild' ],
+        [ 'no revision in the file',                        'lazysite-app',  { 'apache2.conf' => "<VirtualHost>\n" }, 'rebuild' ],
+        [ 'no rendered file',                               'lazysite-app',  {}, '-' ],
+        [ 'both Apache files, one old',                     'lazysite-app',  { 'apache2.ssl.conf' => "# lazysite-template-rev: APP\n", 'apache2.conf' => "# lazysite-template-rev: OLD\n" }, 'rebuild' ],
+        [ 'the nginx files read against the proxy revision', 'lazysite-app', { 'apache2.ssl.conf' => "# lazysite-template-rev: APP\n", 'nginx.conf' => "# lazysite-template-rev: PROXY\n" }, 'current' ],
+        [ 'an old nginx file',                              'lazysite-app',  { 'apache2.ssl.conf' => "# lazysite-template-rev: APP\n", 'nginx.conf' => "# lazysite-template-rev: OLDPROXY\n" }, 'rebuild' ],
+        [ 'a stock nginx file (no marker) is not lazysite\'s', 'lazysite-app', { 'apache2.ssl.conf' => "# lazysite-template-rev: APP\n", 'nginx.conf' => "server {}\n" }, 'current' ],
+        [ 'only a stock nginx file',                        'lazysite-app',  { 'nginx.conf' => "server {}\n" }, '-' ],
+    );
+    for my $c (@c) {
+        my ( $what, $tpl, $f, $want ) = @$c;
+        my $r = $fx->parity( "vhost_state: $what", says( 'vhost_state', 'siteuser', 'example.test' ), %set,
+            fixture => { tpl => $tpl, vhost => 'none' }, setup => $files->(%$f) );
+        is( $r->{perl}{out}, "$want\n", "$what: $want" );
+    }
+    my $r = $fx->parity( 'a domain with no line in the registry is judged as a lazysite-app site', says( 'vhost_state', 'siteuser', 'unknown.test' ), %set,
+        setup => sub { my $d = $_[0]->path('home/siteuser/conf/web/unknown.test'); spit( "$d/apache2.ssl.conf", "# lazysite-template-rev: APP\n" ) } );
+    is( $r->{perl}{out}, "current\n", 'by the app revision' );
+};
 done_testing();

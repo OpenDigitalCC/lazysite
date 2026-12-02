@@ -2388,6 +2388,22 @@ sub domain_uses_template {
     return 0;
 }
 
+# The revisions of the release's templates, read once by `rollout` (the web template, the
+# pooled site's, the nginx proxy's).
+our ( $STAGED_REV, $STAGED_REV_FCGI, $STAGED_REV_PROXY );
+
+# port of lazysite-hestia-update-all.sh vhost_state (line 280)
+# The VHOST column: is the vhost Hestia RENDERED for this domain from the template revision this
+# release ships? current | rebuild | - (SM1510: the definition is lzs_vhost_verdict). A site on
+# lazysite-fcgi (Hestia's registry, read each time) has Apache files from lazysite-fcgi,
+# another site's from lazysite-app; its nginx files are lazysite-proxy's.
+sub vhost_state {
+    my ( $u, $d ) = @_;
+    my $web = $STAGED_REV;
+    $web = $STAGED_REV_FCGI if domain_uses_template( $u, $d, 'lazysite-fcgi' );
+    return lzs_vhost_verdict( "$HOME_BASE/$u/conf/web/$d", $web, $STAGED_REV_PROXY );
+}
+
 # (the rollout ports end here)
 
 __END__

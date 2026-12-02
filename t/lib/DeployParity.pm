@@ -66,14 +66,16 @@ our @EXPORT_OK = qw(spit slurp says captured);
 # takes.
 sub says {
     my ( $fn, @a ) = @_;
-    my $q = join( ' ', map {"'$_'"} @a );
-    return ( fn => $fn, args => \@a, shell => "$fn $q", perl => "my \$v = main::$fn($q); print qq(\$v\\n) if defined \$v; 1" );
+    my $q = join( ' ',  map {"'$_'"} @a );
+    my $p = join( ', ', map {"'$_'"} @a );
+    return ( fn => $fn, args => \@a, shell => "$fn $q", perl => "my \$v = main::$fn($p); print qq(\$v\\n) if defined \$v; 1" );
 }
 
 sub captured {
     my ( $fn, @a ) = @_;
-    my $q = join( ' ', map {"'$_'"} @a );
-    return ( fn => $fn, args => \@a, shell => qq{v="\$($fn $q)"; printf '%s\\n' "\$v"}, perl => "my \$v = main::$fn($q); print( ( \$v // '' ) . qq(\\n) ); 1" );
+    my $q = join( ' ',  map {"'$_'"} @a );
+    my $p = join( ', ', map {"'$_'"} @a );
+    return ( fn => $fn, args => \@a, shell => qq{v="\$($fn $q)"; printf '%s\\n' "\$v"}, perl => "my \$v = main::$fn($p); print( ( \$v // '' ) . qq(\\n) ); 1" );
 }
 
 sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; my $s = <$fh>; close $fh; return $s }
