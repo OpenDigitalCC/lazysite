@@ -418,4 +418,51 @@ subtest 'pool_sync: what a deploy does about the pool, by the template, the regi
     like( $r->{perl}{out}, qr/--pool off ignored/, 'ignored' );
 };
 
+subtest 'write_install_origin: the marker that records which flow installed the host' => sub {
+    my $mark = 'var/lib/lazysite/install-origin';
+    # The tool's sub returns whether it wrote the marker; the script's function always succeeds.
+    my %o    = ( shell => 'write_install_origin', perl => 'main::write_install_origin(); 1' );
+    my $ver  = DeployParity::slurp( $fx->repo . '/VERSION' );
+    $ver =~ s/\s+\z//;
+    my $line = "==> install origin: " . $fx->path($mark) . " (deb)\n";
+
+    # THE DEB DIFFERS in the value, and says that it wrote it (the script is silent): the
+    # marker holds the flow that wrote it, tarball or deb, so a later deb sees a tarball host.
+    my %diff = ( diffs => { out => [ [ qr/\A\z/, $line, 'the tool says it wrote the marker; the script is silent' ] ] },
+                 file_diffs => { $mark => [ [ qr/^origin=tarball$/m, 'origin=deb', 'the marker names the flow that wrote it' ] ] } );
+
+    my $r = $fx->parity( 'no marker: written', %o, %diff );
+    is( $r->{perl}{rc}, 0, 'success' );
+    is( $r->{perl}{files}{$mark}, "file 0644\norigin=deb\nversion=$ver\n", 'origin and the release\'s version, mode 0644' );
+    is( $r->{shell}{files}{$mark}, "file 0644\norigin=tarball\nversion=$ver\n", 'the script writes origin=tarball' );
+    is( $r->{perl}{out}, $line, 'the tool says so' );
+
+    $r = $fx->parity( 'a marker from either flow is never overwritten', %o, setup => sub { spit( $_[0]->path($mark), "origin=tarball\nversion=0.17.11\n" ) } );
+    is( $r->{perl}{files}{$mark}, "file 0644\norigin=tarball\nversion=0.17.11\n", 'untouched' );
+    is( $r->{perl}{out}, '', 'and silent' );
+
+    $r = $fx->parity( 'the directory is made', %o, %diff, setup => sub { rmdir $_[0]->path('var/lib/lazysite') or die; } );
+    like( $r->{perl}{files}{$mark}, qr/\Afile 0644\norigin=deb\n/, 'the marker is written' );
+
+    # A failure to write it never fails a deploy. The script says nothing; the tool says why.
+    my $said = "lazysite-hestia-domain: could not write " . $fx->path($mark) . ": Permission denied\n";
+    $r = $fx->parity( 'a directory that cannot be written: no failure',
+        %o,
+        setup => sub { chmod 0555, $_[0]->path('var/lib/lazysite') },
+        tmp_pid_normalised => 1,
+        diffs => { err => [ [ qr/\A\S+lazysite-hestia-deploy\.sh: line \d+: \Q@{[ $fx->path("$mark.tmp.PID") ]}\E: Permission denied\n\z/, $said,
+            'the script\'s own redirection error names the temporary file (bash prints it before the 2>/dev/null applies); the tool names the marker' ] ] } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    ok( !exists $r->{perl}{files}{$mark}, 'no marker' );
+    is( $r->{perl}{err}, $said, 'the tool names the file it could not write' );
+    like( $r->{shell}{err}, qr/Permission denied/, 'the script, through bash, says so too' );
+
+    $r = $fx->parity( 'a directory that cannot be made: no failure',
+        %o,
+        setup => sub { rmdir $_[0]->path('var/lib/lazysite') or die; chmod 0555, $_[0]->path('var/lib') },
+        diffs => { err => [ [ qr/\A\z/, '', 'the script is silent' ] ] } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    ok( !exists $r->{perl}{files}{$mark}, 'no marker' );
+};
+
 done_testing();

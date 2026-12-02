@@ -550,8 +550,12 @@ sub write_install_origin {
     return 0 if -e $ORIGIN_FILE;
     my $dir = dirname($ORIGIN_FILE);
     if ( !-d $dir ) {
+
+        # n958: as the script (`mkdir -p ... || return 0`), a directory that cannot be made is
+        # no failure and no noise; make_path would die.
         require File::Path;
-        File::Path::make_path($dir);
+        File::Path::make_path( $dir, { error => \my $err } );
+        return 0 if $err && @$err;
     }
     my $ver = payload_version();
     my $tmp = "$ORIGIN_FILE.tmp.$$";
