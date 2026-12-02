@@ -71,6 +71,11 @@ my $ORIGIN_FILE = length( $ENV{LAZYSITE_INSTALL_ORIGIN} // '' )
     ? $ENV{LAZYSITE_INSTALL_ORIGIN}
     : '/var/lib/lazysite/install-origin';
 
+# n958 (SM1540 step 2): the release `deploy` installs from (the deb's payload).
+my $RELEASE_DIR = length( $ENV{LAZYSITE_RELEASE_DIR} // '' )
+    ? $ENV{LAZYSITE_RELEASE_DIR}
+    : '/usr/share/lazysite';
+
 # n958 (SM1540 step 2): where the pool sockets are (the pool's own default, /run/lazysite).
 my $RUN_DIR = length( $ENV{LAZYSITE_RUN_DIR} // '' )
     ? $ENV{LAZYSITE_RUN_DIR}
@@ -1677,6 +1682,118 @@ sub pool_sync {
     $POOL_HANDLED = 1;
     print "==> FastCGI pool ($want)\n";
     return $want eq 'on' ? pool_on() : pool_off();
+}
+
+# ---- the verb: `lazysite-hestia-domain deploy USER DOMAIN [options]`
+#
+# The script's steps that are not functions - its arguments, the channel check, the template,
+# the install, the permission pass, the runtime, the check - are ported below, in the script's
+# order, each under a comment naming the lines it comes from; cmd_deploy composes them. The
+# deb differs from the tarball here in what is given, not in what is done: the release is the
+# package's (/usr/share/lazysite, $RELEASE_DIR, LAZYSITE_RELEASE_DIR for the tests), so there
+# is no STAGE_DIR argument.
+
+our $DEPLOY_USAGE = "usage: $DEPLOY_PROG USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]";
+
+# `printf '%s' "$value" | grep -Eq PATTERN`: grep matches by line, so a value with a line that
+# matches passes. The script's checks are made this way; the port keeps it.
+sub _grep_q {
+    my ( $re, $value ) = @_;
+    return scalar( grep { $_ =~ $re } split /\n/, $value ) ? 1 : 0;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 80-119, the arguments and what is refused before
+# anything is touched). Sets $U $DOMAIN $SYSOP $CHANNEL $POOL_REQ; exits 2 with a message on
+# a refusal. There is no STAGE_DIR: a third word is a usage error.
+sub deploy_args {
+    my (@argv) = @_;
+    ( $SYSOP, $CHANNEL, $POOL_REQ, $STAGE_ARG ) = ( '', '', '', '' );
+    my @pos;
+    my $need = sub {
+        my ( $opt, $what ) = @_;
+        print {*STDERR} "$DEPLOY_PROG: $opt needs $what\n$DEPLOY_USAGE\n";
+        exit 2;
+    };
+    while (@argv) {
+        my $a = shift @argv;
+        if ( $a eq '--sysop' )         { $need->( '--sysop', 'a name' )       unless @argv; $SYSOP    = shift @argv }
+        elsif ( $a =~ /\A--sysop=(.*)\z/s )   { $SYSOP    = $1 }
+        elsif ( $a eq '--channel' )    { $need->( '--channel', 'a value' )    unless @argv; $CHANNEL  = shift @argv }
+        elsif ( $a =~ /\A--channel=(.*)\z/s ) { $CHANNEL  = $1 }
+        elsif ( $a eq '--pool' )       { $need->( '--pool', 'on or off' )     unless @argv; $POOL_REQ = shift @argv }
+        elsif ( $a =~ /\A--pool=(.*)\z/s )    { $POOL_REQ = $1 }
+        elsif ( $a =~ /\A-/ ) {
+            print {*STDERR} "$DEPLOY_PROG: unknown option '$a'\n$DEPLOY_USAGE\n";
+            exit 2;
+        }
+        else { push @pos, $a }
+    }
+    ( $U, $DOMAIN ) = ( $pos[0] // '', $pos[1] // '' );
+    if ( !( length $U && length $DOMAIN && @pos <= 2 ) ) {
+        print {*STDERR} "$DEPLOY_USAGE\n";
+        exit 2;
+    }
+
+    # Refused before anything is touched: a name or channel the tools would refuse after the
+    # install has run.
+    if ( $CHANNEL !~ /\A(?:|edge|beta|stable|certified)\z/ ) {
+        print {*STDERR} "$DEPLOY_PROG: --channel must be edge, beta, stable or certified (got '$CHANNEL')\n";
+        exit 2;
+    }
+    if ( $POOL_REQ !~ /\A(?:|on|off)\z/ ) {
+        print {*STDERR} "$DEPLOY_PROG: --pool must be on or off (got '$POOL_REQ')\n";
+        exit 2;
+    }
+    if ( length $SYSOP && !_grep_q( qr/\A[A-Za-z0-9_.-]+\z/, $SYSOP ) ) {
+        print {*STDERR} "$DEPLOY_PROG: --sysop NAME may hold letters, digits, '.', '_' and '-' only (got '$SYSOP')\n";
+        exit 2;
+    }
+
+    # n808: USER and DOMAIN become path parts (/home/USER/web/DOMAIN) and the registry file's
+    # name, so they are refused unless plain, before anything is touched: a host name of
+    # letters, digits, dots and hyphens with no leading dot or hyphen (no slash, no space), and
+    # a user name of letters, digits, '.', '_' and '-' with no leading dot or hyphen. That USER
+    # is a Hestia user is asked of Hestia itself (check_hestia_user).
+    if ( !_grep_q( qr/\A[A-Za-z0-9][A-Za-z0-9.-]*\z/, $DOMAIN ) ) {
+        print {*STDERR} "$DEPLOY_PROG: DOMAIN must be a plain host name: letters, digits, dots and hyphens, no slash or space, no leading dot or hyphen (got '$DOMAIN')\n";
+        exit 2;
+    }
+    if ( !_grep_q( qr/\A[A-Za-z0-9_][A-Za-z0-9_.-]*\z/, $U ) ) {
+        print {*STDERR} "$DEPLOY_PROG: USER must be a Hestia user name: letters, digits, '.', '_' and '-', no slash or space, no leading dot or hyphen (got '$U')\n";
+        exit 2;
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-deploy.sh (line 120)
+# Its own sub so the tests, which are not root, can stand in for it where they run the whole verb.
+sub deploy_require_root {
+    return 1 if $> == 0;
+    print {*STDERR} "$DEPLOY_PROG: must run as root (it sets ownership/perms)\n";
+    exit 1;
+}
+
+# port of lazysite-hestia-deploy.sh (lines 121-135)
+# SM892 D4: the release is where install.pl is, and the script drives it directly with an
+# explicit --mode. SM1236: the CLI as this host runs it, for the hints below.
+sub deploy_release {
+    $STAGE = $RELEASE_DIR;
+    if ( !-f "$STAGE/install.pl" ) {
+        print {*STDERR} "$DEPLOY_PROG: no install.pl under STAGE '$STAGE'\n";
+        exit 2;
+    }
+    if ( length( $ENV{LAZYSITE_CLI} // '' ) ) { $LZS_CLI = $ENV{LAZYSITE_CLI} }
+    elsif ( grep { length $_ && -x "$_/lazysite" } split /:/, $ENV{PATH} // '' ) { $LZS_CLI = 'lazysite' }
+    else { $LZS_CLI = "perl $STAGE/tools/lazysite-cli.pl" }
+    return 1;
+}
+
+# The beginning of cmd_deploy: the script's first hundred and thirty lines. The rest follows.
+sub cmd_deploy {
+    deploy_args(@ARGV);
+    deploy_require_root();
+    deploy_release();
+    return 0;
 }
 
 # (the deploy ports end here)

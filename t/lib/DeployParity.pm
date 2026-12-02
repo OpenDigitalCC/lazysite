@@ -177,7 +177,7 @@ cat '$sc/curl-body' 2>/dev/null
 printf '\\n%s' "\$(cat '$sc/curl-code' 2>/dev/null || echo 200)"
 SH
     $stub->( $bin, 'sudo', qq{echo "sudo \$*" >> '$log'\n[ "\$1" = -u ] && shift 2\nexec "\$@"\n} );
-    $stub->( $bin, 'id', qq{[ "\$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "\$@"\n} );
+    $stub->( $bin, 'id', qq{[ -z "\$DP_REAL_ID" ] && [ "\$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "\$@"\n} );
     $stub->( $bin, 'chown', qq{echo "chown \$*" >> '$log'\n[ -e '$sc/chown-fails' ] && exit 1\nexit 0\n} );
     $stub->( $bin, 'perl', <<"SH");
 if [ "\$1" = -MFCGI ]; then echo "perl \$*" >> '$log'; [ -e '$sc/no-fcgi' ] && exit 1; exit 0; fi
@@ -456,6 +456,71 @@ sub run_perl {
     return $self->_result( $r, $vars_out );
 }
 
+# ---------------------------------------------------------------- whole runs: the script, and the verb
+
+# The deploy script as the fixture runs it. It is root's and names the host's own paths, so a
+# copy is made with exactly these substitutions, each of which must apply once (a change to the
+# script that moves one is a failure here, not a silent run against the real /etc): where
+# Hestia is, where /home is, the release it defaults to, the systemd directory it tests for,
+# and the three /etc places the runtime block writes.
+sub script_text {
+    my ($self) = @_;
+    my $R      = $self->{R};
+    my $t      = slurp( $self->{deploy} );
+    my @sub    = (
+        [ 'HESTIA=/usr/local/hestia'                            => "HESTIA=$R/hestia" ],
+        [ 'DOM="/home/$U/web/$DOMAIN"'                          => qq{DOM="$R/home/\$U/web/\$DOMAIN"} ],
+        [ 'STAGE="${STAGE_ARG:-$(cd "$(dirname "$0")/../.." && pwd)}"' => qq{STAGE="\${STAGE_ARG:-$self->{repo}}"} ],
+        [ '&& [ -d /run/systemd/system ]'                       => "&& [ -d $R/run ]" ],
+        [ 'DAEMON_ETC=/etc/lazysite/daemon'                     => "DAEMON_ETC=$R/etc/lazysite/daemon" ],
+        [ 'POOL_CONF="/etc/lazysite/pools/$DOMAIN.conf"'        => qq{POOL_CONF="$R/etc/lazysite/pools/\$DOMAIN.conf"} ],
+        [ 'dst=/etc/systemd/system/$unit'                       => qq{dst=$R/etc/systemd/system/\$unit} ],
+    );
+    for my $s (@sub) {
+        my ( $from, $to ) = @$s;
+        my $n = () = $t =~ /\Q$from\E/g;
+        die "the deploy script has $n copies of '$from' (the parity harness rewrites exactly one)\n" unless $n == 1;
+        $t =~ s/\Q$from\E/$to/;
+    }
+    return $t;
+}
+
+# run_script( args => [ USER DOMAIN OPTIONS ... ], env, unset_env, real_id ) runs the whole
+# script (the copy above) with `$0` the verb's name, so a message that quotes it reads the same.
+# real_id: the stub `id` answers as the real one (the refusal of a non-root run is the test).
+sub run_script {
+    my ( $self, %o ) = @_;
+    my $text = $self->script_text;
+    my %env = ( $self->env, %{ $o{env} // {} }, %{ $o{shell_env} // {} }, DP_REAL_ID => ( $o{real_id} ? 1 : '' ) );
+    local @ENV{ keys %env } = values %env;
+    delete local @ENV{ @{ $o{unset_env} // [] } };
+    my $r = run_child( [ 'bash', '-c', $text, $self->{prog}, @{ $o{shell_args} // $o{args} // [] } ], timeout => 240 );
+    return $self->_result( $r, "$self->{H}/none" );
+}
+
+# run_verb( the same ) runs `cmd_deploy` of the tool as the verb would (the tool loaded with
+# `do`, @ARGV the arguments, the exit status its own). The root check is the one thing a test
+# cannot satisfy, so unless real_id the sub that makes it is replaced by one that passes.
+sub run_verb {
+    my ( $self, %o ) = @_;
+    my %env = (
+        $self->env,
+        %{ $o{env} // {} },
+        %{ $o{perl_env} // {} },
+        DP_TOOL     => $self->{tool},
+        DP_PERL     => 'local @ARGV = split /\x1f/, $ENV{DP_ARGV}, -1; exit( main::cmd_deploy() )',
+        DP_PRE      => ( $o{real_id} ? '' : 'no warnings "redefine"; *main::deploy_require_root = sub { 1 };' ),
+        DP_ARGV     => join( "\x1f", @{ $o{perl_args} // $o{args} // [] } ),
+        DP_VARNAMES => '',
+        DP_OUTVARS  => '',
+        DP_VARS_OUT => "$self->{H}/none",
+    );
+    local @ENV{ keys %env } = values %env;
+    delete local @ENV{ @{ $o{unset_env} // [] } };
+    my $r = run_child( [ $^X, "$self->{H}/perl-run.pl" ], timeout => 240 );
+    return $self->_result( $r, "$self->{H}/none" );
+}
+
 # ---------------------------------------------------------------- what a run left behind
 
 sub snapshot {
@@ -669,14 +734,16 @@ sub _diff {
 # %o: fn args shell perl vars outvars pre_shell pre_perl (the runners'), fixture (reset's
 # options), setup (a code ref called after each reset with the fixture and 'shell'|'perl'),
 # standin (a stand-in mode, up for the run), and compare's options. Returns { shell, perl }.
+# With whole => 1 the runs are of the whole script and the whole verb (args, real_id).
 sub parity {
     my ( $self, $label, %o ) = @_;
     my %res;
+    my ( $run_shell, $run_perl ) = $o{whole} ? qw(run_script run_verb) : qw(run_shell run_perl);
     for my $side (qw(shell perl)) {
         $self->reset( %{ $o{fixture} // {} } );
         $o{setup}->( $self, $side ) if $o{setup};
         my $pid = $o{standin} ? $self->standin_start( $o{standin} ) : undef;
-        $res{$side} = $side eq 'shell' ? $self->run_shell(%o) : $self->run_perl(%o);
+        $res{$side} = $side eq 'shell' ? $self->$run_shell(%o) : $self->$run_perl(%o);
         $self->standin_stop($pid) if $pid;
     }
     my @d = compare( \%res, %o );
