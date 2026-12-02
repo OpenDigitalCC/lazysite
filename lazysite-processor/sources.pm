@@ -127,11 +127,11 @@ sub _resolve_content_path {
 sub _language_set {
     my ( $cur_host, $cur_group, $req_path ) = @_;
     return () unless defined $cur_group && length $cur_group;
-    my $text = eval { read_file($CONF_FILE) } // '';
-
-    my ( %base, %alias );
-    while ( $text =~ /^(\w+)\h*:\h*(.+)$/mg ) { $base{$1} = $2 }
-    while ( $text =~ /^alias\.(\S+)\.(\w+)\h*:\h*(.+)$/mg ) { $alias{ lc $1 }{$2} = $3 }
+    # SM1512 R3: the worker's held parse of the file (copies); unreadable is no conf.
+    my ( $base_ref, $alias_rows ) = _conf_parsed( $CONF_FILE, ':utf8' );
+    my %base = $base_ref ? %$base_ref : ();
+    my %alias;
+    $alias{ $_->[0] }{ $_->[1] } = $_->[2] for @{ $alias_rows || [] };
 
     my @members;
     push @members, { host => '', %base }
@@ -178,19 +178,40 @@ sub _language_set {
 # $text is lazysite.conf; $cur is the request's alias host ('' on the primary).
 # Returns ( canonical host - '' for the primary, the canonical domain's raw
 # site_url ), the current host's own when it is the first with its root.
+{
+    # SM1512 R3: the split of the text below is held for as long as the text is the
+    # same string (the worker's held copy of the file gives the same one each time),
+    # keyed on the text itself, so no other key can be stale. Read-only: nothing
+    # outside _canonical_of sees either hash. No initialisers (the SM944 note).
+    my ( $CANON_TEXT, %CANON_BASE, %CANON_OV );
+
+    sub _canonical_split {
+        my ($text) = @_;
+        $text //= '';
+        if ( !defined $CANON_TEXT || $CANON_TEXT ne $text ) {
+            my ( %base, %ov );
+            for my $line ( split /\n/, $text ) {
+                if ( $line =~ /^alias\.(\S+?)\.(\w+)\s*:\s*(.*?)\s*$/ ) { $ov{ lc $1 }{$2} = $3 }
+                elsif ( $line =~ /^(\w+)\s*:\s*(.*?)\s*$/ )             { $base{$1} = $2 }
+            }
+            %CANON_BASE = %base;
+            %CANON_OV   = %ov;
+            $CANON_TEXT = $text;
+        }
+        return ( \%CANON_BASE, \%CANON_OV );
+    }
+}
+
 sub _canonical_of {
     my ( $text, $cur ) = @_;
     $cur = lc( $cur // '' );
-    my ( %base, %ov );
-    for my $line ( split /\n/, ( $text // '' ) ) {
-        if ( $line =~ /^alias\.(\S+?)\.(\w+)\s*:\s*(.*?)\s*$/ ) { $ov{ lc $1 }{$2} = $3 }
-        elsif ( $line =~ /^(\w+)\s*:\s*(.*?)\s*$/ )             { $base{$1} = $2 }
-    }
-    my @hosts = grep { length } map { s/^\s+|\s+$//gr } split /,/, ( $base{alias_hosts} // '' );
+    my ( $base, $ov ) = _canonical_split($text);
+    my @hosts = grep { length } map { s/^\s+|\s+$//gr } split /,/, ( $base->{alias_hosts} // '' );
     my $val = sub {
         my ( $h, $k ) = @_;
-        return $base{$k} // '' if $h eq '';
-        return defined $ov{ lc $h }{$k} ? $ov{ lc $h }{$k} : ( $base{$k} // '' );
+        return $base->{$k} // '' if $h eq '';
+        my $o = $ov->{ lc $h };    # no autovivification: the split is held, and read-only
+        return $o && defined $o->{$k} ? $o->{$k} : ( $base->{$k} // '' );
     };
     my $root = $val->( $cur, 'content_root' );
     for my $h ( '', @hosts ) {
@@ -1323,14 +1344,13 @@ sub peek_search_default {
 sub peek_conf_key {
     my ($key) = @_;
     return '' unless -f $CONF_FILE;
-    open my $fh, '<:utf8', $CONF_FILE or return '';
+    my $lines = _conf_lines( $CONF_FILE, ':utf8' ) or return '';    # SM1512 R3
     my $val = '';
-    while ( my $line = <$fh> ) {
+    for my $line (@$lines) {
         next unless $line =~ /^\Q$key\E\s*:\s*(\S+)/;
         $val = $1;
         last;
     }
-    close $fh;
     return $val;
 }
 

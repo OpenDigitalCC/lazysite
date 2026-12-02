@@ -101,14 +101,13 @@ sub _request_host {
 # different states and t/unit/processor/84 holds the two readers to the same four.
 sub _trusted_proxy_spec {
     return undef unless -f $CONF_FILE;
-    open my $fh, '<:utf8', $CONF_FILE or return undef;
+    my $lines = _conf_lines( $CONF_FILE, ':utf8' ) or return undef;    # SM1512 R3
     my $spec;
-    while ( my $l = <$fh> ) {
+    for my $l (@$lines) {
         next unless $l =~ /^trusted_proxies\s*:\s*(.*?)\s*$/;
         $spec = $1;
         last;
     }
-    close $fh;
     return $spec;
 }
 
@@ -218,13 +217,12 @@ sub _proxy_identity {
         peer => ( $ENV{REMOTE_ADDR} // '' ),
     );
     return \%r unless -f $CONF_FILE;
-    open my $fh, '<:utf8', $CONF_FILE or return \%r;
+    my $lines = _conf_lines( $CONF_FILE, ':utf8' ) or return \%r;    # SM1512 R3
     my ( $flag, $from ) = ( '', '' );
-    while ( my $l = <$fh> ) {
+    for my $l (@$lines) {
         if    ( $l =~ /^auth_proxy_trusted\s*:\s*(.*?)\s*$/ )      { $flag = $1 }
         elsif ( $l =~ /^auth_proxy_trusted_from\s*:\s*(.*?)\s*$/ ) { $from = $1 }
     }
-    close $fh;
     $r{from} = $from;
     $r{flag} = lc($flag) eq 'true' ? 1 : 0;
     return \%r unless $r{flag};

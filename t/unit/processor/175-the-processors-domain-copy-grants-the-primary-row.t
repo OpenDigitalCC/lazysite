@@ -34,6 +34,9 @@ my $code = join "\n", map { lift( $src, $_ ) } qw(_read_domain_access _domain_ef
     package ProcCopy;
     our $LAZYSITE_DIR;
     sub _group_closure { return @_ }    # the walk is SM1140's test; here the groups are given
+    # SM1512 R3: the processor reads the conf through the worker's held copy; the lifted
+    # subs stand alone, so this reads the file fresh (the held copy is t/integration/838's).
+    sub _conf_lines { my ($p) = @_; open my $fh, '<', $p or return undef; my @l = <$fh>; close $fh; return \@l }
 }
 ## no critic (ProhibitStringyEval)
 eval "package ProcCopy; use strict; use warnings; our \$LAZYSITE_DIR; $code; 1" or die "lifting the copy: $@";

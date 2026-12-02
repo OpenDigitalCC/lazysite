@@ -1094,8 +1094,8 @@ sub _group_closure {
 sub _read_domain_access {
     my $f   = "$LAZYSITE_DIR/lazysite.conf";
     my %dom = ( '' => { content_root => '', allowed_groups => [], locked_users => [], locked_groups => [] } );
-    open my $fh, '<:utf8', $f or return %dom;
-    while ( my $l = <$fh> ) {
+    my $conf_lines = _conf_lines( $f, ':utf8' ) or return %dom;    # SM1512 R3
+    for my $l (@$conf_lines) {
         chomp $l;
         $l =~ s/^\s+|\s+$//g;
         next if $l =~ /^#/ || !length $l;
@@ -1114,7 +1114,6 @@ sub _read_domain_access {
             else { $dom{$h}{$k} = [ grep { length } map { s/^\s+|\s+$//gr } split /,/, $v ] }
         }
     }
-    close $fh;
     return %dom;
 }
 

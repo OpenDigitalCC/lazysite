@@ -62,7 +62,8 @@ sub _maintenance_gate {
 
     _lazy_lib('Lazysite::Maintenance');
     my $st = Lazysite::Maintenance::status(
-        conf_text => ( -f $CONF_FILE ? read_file($CONF_FILE) : '' ),
+        # SM1512 R3: the worker's held copy of the file.
+        conf_text => ( -f $CONF_FILE ? ( _conf_text( $CONF_FILE, ':utf8' ) // die "Cannot read $CONF_FILE: $!\n" ) : '' ),
         host      => _request_host() );
     return 0 unless $st->{on};
     %MAINT = ( on => 1, state => $st );

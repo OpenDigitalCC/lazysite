@@ -831,9 +831,9 @@ sub _enabled_extensions {
     local $_;    # SM420: while(<>) assigns the GLOBAL $_
     my %en;
     my $conf = "$LAZYSITE_DIR/lazysite.conf";
-    open my $fh, '<:utf8', $conf or return \%en;
+    my $held = _conf_lines( $conf, ':utf8' ) or return \%en;    # SM1512 R3
     my $in = 0;
-    while (<$fh>) {
+    for (@$held) {
         chomp;
         # SM1142: the one header; the upgrade rewrote the old one.
         if (/^extensions\s*:\s*$/) { $in = 1; next }
@@ -847,7 +847,6 @@ sub _enabled_extensions {
         }
         elsif ( $in && /^\S/ ) { $in = 0 }
     }
-    close $fh;
     return \%en;
 }
 
@@ -864,13 +863,12 @@ sub _manager_style {
     my %SHIPPED = map { $_ => 1 } qw(classic accessible modern);
     my $want    = '';
     my $conf    = "$LAZYSITE_DIR/lazysite.conf";
-    if ( -f $conf && open my $fh, '<', $conf ) {
-        while ( my $line = <$fh> ) {
+    if ( -f $conf and my $held = _conf_lines( $conf, '' ) ) {    # SM1512 R3
+        for my $line (@$held) {
             next unless $line =~ /\A\s*manager_style\s*:\s*(\S+)/;
             $want = lc $1;
             last;
         }
-        close $fh;
     }
     return $SHIPPED{$want} ? $want : 'classic';
 }

@@ -596,10 +596,10 @@ sub _pp_page_may_ask {
 # never per domain; t/lint/55 holds the two to one answer. A name that is no feature
 # a page may ask for is left out, so a typo narrows and never widens.
 sub _pp_ceiling {
-    open my $fh, '<', "$LAZYSITE_DIR/lazysite.conf" or return undef;
+    # SM1512 R3: the worker's held copy of the file.
+    my $lines = _conf_lines( "$LAZYSITE_DIR/lazysite.conf", '' ) or return undef;
     my $raw;
-    while ( my $l = <$fh> ) { $raw = $1 if $l =~ /^permissions_policy_allow[ \t]*:[ \t]*(.*?)\s*$/ }
-    close $fh;
+    for my $l (@$lines) { $raw = $1 if $l =~ /^permissions_policy_allow[ \t]*:[ \t]*(.*?)\s*$/ }
     return undef unless defined $raw && $raw =~ /\S/;
     my %listed = map { lc($_) => 1 } grep { length } split /[\s,]+/, $raw;
     return [ grep { $listed{$_} } _pp_page_may_ask() ];
@@ -721,13 +721,12 @@ sub _csp_mode {
 # answers "what did they write", which a three-way setting needs.
 sub _conf_value {
     my ($key) = @_;
-    open my $fh, '<', "$LAZYSITE_DIR/lazysite.conf" or return undef;
-    while ( my $l = <$fh> ) {
+    # SM1512 R3: the worker's held copy of the file.
+    my $lines = _conf_lines( "$LAZYSITE_DIR/lazysite.conf", '' ) or return undef;
+    for my $l (@$lines) {
         next unless $l =~ /^\Q$key\E\s*:\s*(\S+)/;
-        close $fh;
         return $1;
     }
-    close $fh;
     return undef;
 }
 
@@ -736,16 +735,15 @@ sub _conf_value {
 # default OFF; enabled / true / yes / on / 1 = on.
 sub _conf_flag_enabled {
     my ($key) = @_;
-    open my $fh, '<', "$LAZYSITE_DIR/lazysite.conf" or return 0;
-    while ( my $l = <$fh> ) {
+    # SM1512 R3: the worker's held copy of the file.
+    my $lines = _conf_lines( "$LAZYSITE_DIR/lazysite.conf", '' ) or return 0;
+    for my $l (@$lines) {
         next unless $l =~ /^\Q$key\E\s*:\s*(\S+)/;
-        close $fh;
         my $v = lc $1;
         return ( $v eq 'enabled' || $v eq 'true' || $v eq 'yes' || $v eq 'on' || $v eq '1' )
             ? 1
             : 0;
     }
-    close $fh;
     return 0;
 }
 

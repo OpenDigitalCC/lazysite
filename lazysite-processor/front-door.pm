@@ -704,9 +704,9 @@ sub _front_bad_url {
     my ($uri) = @_;
     _lazy_lib('Lazysite::BadUrl');
     my @lines;
-    if ( open my $fh, '<:utf8', "$LAZYSITE_DIR/lazysite.conf" ) {
-        @lines = <$fh>;
-        close $fh;
+    # SM1512 R3: the worker's held copy of the file.
+    if ( my $held = _conf_lines( "$LAZYSITE_DIR/lazysite.conf", ':utf8' ) ) {
+        @lines = @$held;
     }
     return 0
         unless Lazysite::BadUrl::guard( docroot => $DOCROOT, path => $uri,

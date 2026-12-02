@@ -102,9 +102,10 @@ sub _timing_header {
         my ($entry) = @_;
         if ( !$_UNITS ) {
             $_UNITS = {};
-            if ( open my $fh, '<:utf8', "$LAZYSITE_DIR/lazysite.conf" ) {
+            # SM1512 R3: the worker's held copy of the file.
+            if ( my $conf_lines = _conf_lines( "$LAZYSITE_DIR/lazysite.conf", ':utf8' ) ) {
                 my $in_extensions = 0;
-                while ( my $l = <$fh> ) {
+                for my $l (@$conf_lines) {
                     chomp $l;
                     # SM1142: the one header; the upgrade rewrote the old one.
                     if ( $l =~ /^extensions\s*:\s*$/ ) {
@@ -117,7 +118,6 @@ sub _timing_header {
                     }
                     $in_extensions = 0 if $in_extensions && $l !~ /^\s/;
                 }
-                close $fh;
             }
         }
         return $_UNITS->{$entry} ? 1 : 0;

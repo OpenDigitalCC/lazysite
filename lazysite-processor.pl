@@ -336,14 +336,15 @@ our $CONF_FILE = $CONF_OVERRIDE
 # Lazysite::Util::account_page_enabled - ADR 0001: the render path loads no
 # modules - and t/unit/account/01 holds the two to one answer for every value.
 sub _account_page_enabled {
-    open my $fh, '<', $CONF_FILE or return 1;
+    # SM1512 R3: the worker's held copy of the file.
+    my $lines = _conf_lines( $CONF_FILE, '' ) or return 1;
+
     my $on = 1;
-    while ( my $l = <$fh> ) {
+    for my $l (@$lines) {
         next unless $l =~ /^\s*account_page\s*:\s*(\S+)\s*$/;
         $on = ( $1 =~ /\A(?:disabled|off|no|false|0)\z/i ) ? 0 : 1;
         last;
     }
-    close $fh;
     return $on;
 }
 
@@ -2087,12 +2088,14 @@ sub main {
     my $_droots_loaded = 0;
 
     sub _declared_content_roots {
-        my $sig = -f $CONF_FILE ? ( ( stat $CONF_FILE )[9] // 0 ) : -1;
+        # SM1512 R3: the signature is the file's identity (device, inode, size, mtime,
+        # ctime), not the mtime alone, and the text is the worker's held copy.
+        my $sig = -f $CONF_FILE ? _conf_sig($CONF_FILE) : -1;
         return {%_droots_cache} if $_droots_loaded && $sig eq $_droots_sig;
 
         my %roots;
         if ( -f $CONF_FILE ) {
-            my $text = read_file($CONF_FILE);
+            my $text = _conf_text( $CONF_FILE, ':utf8' );
             if ( defined $text ) {
                 while ( $text =~ /^(?:alias\.\S+\.)?content_root\h*:\h*(.+?)\h*$/mg ) {
                     ( my $rel = $1 ) =~ s{^/+|/+$}{}g;
@@ -2189,11 +2192,12 @@ sub _lazy_lib {
         return %_site_vars_cache if $_site_vars_loaded && $sig eq $_site_vars_sig;
         $_site_vars_sig = $sig;
 
-        my $text = read_file($CONF_FILE);
-        my %defs;
-        while ( $text =~ /^(\w+)\h*:\h*(.+)$/mg ) {
-            $defs{$1} = $2;
-        }
+        # SM1512 R3: the worker's held read and split of the file (copies, so nothing
+        # this request does to them reaches the next). An unreadable file dies here as
+        # read_file did, and the callers' evals and 500 path are what they were.
+        my ( $defs_ref, $alias_rows, $text ) = _conf_parsed( $CONF_FILE, ':utf8' );
+        die "Cannot read $CONF_FILE: $!\n" unless defined $text;
+        my %defs = %$defs_ref;
 
         # SM110: domain aliases. When the request's (sanitised) Host header
         # matches a host declared in alias_hosts, overlay that host's
@@ -2242,8 +2246,8 @@ sub _lazy_lib {
                 # Greedy (\S+) so a host whose label collides with a conf
                 # key (alias.theme.example.com.theme) still splits at the
                 # LAST dot; keys never contain dots.
-                while ( $text =~ /^alias\.(\S+)\.(\w+)\h*:\h*(.+)$/mg ) {
-                    my ( $host, $key, $val ) = ( lc $1, $2, $3 );
+                for my $row (@$alias_rows) {
+                    my ( $host, $key, $val ) = @$row;
                     next unless $host eq $alias_host;
                     if ( $ALIAS_OVERRIDE_KEYS{$key} ) {
                         $defs{$key} = $val;
@@ -2374,6 +2378,134 @@ sub read_file {
     my $content = <$fh>;
     close $fh;
     return $content;
+}
+
+# SM1512 R3 (n956): A WORKER HOLDS THE PARSED lazysite.conf, KEYED BY THE FILE'S IDENTITY.
+#
+# Under the pool a worker answers many requests, and each one used to open and
+# re-read lazysite.conf from half a dozen places (the site vars, the proxy
+# identity, the security-header settings, the maintenance gate's text ...): 7-8 ms of
+# a 9.5 ms anonymous page was this `config` phase under load (SM1512). Now the
+# file is read and split once per identity, and every reader asks here.
+#
+# THE KEY is the file's device, inode, size, mtime and ctime, the times as
+# Time::HiRes::stat gives them (a double, so microseconds in practice; whole seconds
+# where HiRes is unavailable). Never mtime alone: a save inside the same second
+# changes the size or the HiRes time, a replaced file (rename over) has a new inode,
+# and a chmod/chown/ACL change moves the ctime, so a file that has become unreadable
+# is looked at again and is not served from here. The stat is taken BEFORE the read:
+# a file that changes between the two is cached under the older key and re-read on the
+# next ask, never the reverse. A file stamped within the last quarter second is not held
+# at all (see "racily clean" below): its stamp cannot yet tell two writes apart.
+#
+# NOT CACHED: a file that cannot be statted or opened. The entry is dropped and the
+# caller gets undef, which every reader already treats as it treated a failed open.
+#
+# PER PROCESS, in memory only, never shared and never on disk. Under CGI (one request
+# per process) it is filled once and used once: nothing changes. The derived values
+# (the request's host, the environment, the alias a host matches) stay per request in
+# their callers; only the read and the split of the file are held.
+#
+# READ-ONLY BY CONSTRUCTION: every accessor hands out a COPY (a new array or hash of
+# copied strings), so a request that edits what it was given edits its own copy and the
+# next request starts from the file's parse again. t/integration/837 holds that.
+#
+# The `my` below has no initialiser on purpose: file-scoped initialisers run after
+# the main flow (see the SM944 note on resolve_site_vars).
+{
+    # "layer\0path" => { id, text, lines, defs, alias }
+    my %SNAP;
+
+    # How many reads-and-parses this worker has done (the tests count them).
+    our $CONF_PARSES;
+
+    # 1 when Time::HiRes::stat is available, 0 when not, undef: not asked yet.
+    my $HIRES;
+
+    # The key, and (in list context) the newer of the file's two times.
+    sub _conf_stat_id {
+        my ($path) = @_;
+        $HIRES //= eval { require Time::HiRes; defined &Time::HiRes::stat ? 1 : 0 } || 0;
+        my @st = $HIRES ? Time::HiRes::stat($path) : stat $path;
+        return undef unless @st;
+        my $id = join ':', $st[0], $st[1], $st[7], sprintf( '%.9f', $st[9] ), sprintf( '%.9f', $st[10] );
+        return wantarray ? ( $id, $st[9] > $st[10] ? $st[9] : $st[10] ) : $id;
+    }
+
+    sub _conf_snapshot {
+        my ( $path, $layer ) = @_;
+        return undef unless defined $path && length $path;
+        $layer //= '';
+        my $k = "$layer\0$path";
+        my ( $id, $newest ) = _conf_stat_id($path);
+        if ( !defined $id ) { delete $SNAP{$k}; return undef }
+        my $s = $SNAP{$k};
+        return $s if $s && $s->{id} eq $id && !$s->{racy};
+        delete $SNAP{$k};
+        open( my $fh, "<$layer", $path ) or return undef;
+        local $/;
+        my $text = <$fh>;
+        close $fh;
+        $text //= '';
+        $CONF_PARSES++;
+
+        # RACILY CLEAN (as git calls it). The kernel stamps a file with a clock that
+        # moves in ticks of several milliseconds, so a second write of the SAME SIZE
+        # inside the tick of the first leaves the key exactly as it was, and a copy
+        # taken between the two would be held for ever. A file whose newest time is
+        # within the last quarter second (two seconds where there is no HiRes) is
+        # therefore read again on every ask, as before the hold, until the stamp is
+        # old enough that a later write must move it. A stamp in the future counts as
+        # recent. t/integration/838 rewrites a file at one size in a tight loop.
+        my $racy = 0;
+        if   ($HIRES) { $racy = 1 if Time::HiRes::time() - $newest < 0.25 }
+        else          { $racy = 1 if time - $newest < 2 }
+        return $SNAP{$k} = { id => $id, text => $text, racy => $racy };
+    }
+
+    # The file's text, or undef when it cannot be read.
+    sub _conf_text {
+        my ( $path, $layer ) = @_;
+        my $s = _conf_snapshot( $path, $layer ) or return undef;
+        return $s->{text};
+    }
+
+    # The file's lines (each with its newline), as a NEW array ref, or undef.
+    sub _conf_lines {
+        my ( $path, $layer ) = @_;
+        my $s = _conf_snapshot( $path, $layer ) or return undef;
+        $s->{lines} //= [ split /^/m, $s->{text} ];
+        return [ @{ $s->{lines} } ];
+    }
+
+    # The base `key: value` pairs ( ^(\w+)\h*:\h*(.+)$, the last of a key wins )
+    # and the `alias.<host>.<key>: value` triples ( lower-cased host, in file order ),
+    # as a NEW hash ref and a NEW array ref of new triples, then the text they came from
+    # (one snapshot, so the three agree). An empty list when unreadable.
+    sub _conf_parsed {
+        my ( $path, $layer ) = @_;
+        my $s = _conf_snapshot( $path, $layer ) or return ();
+        if ( !$s->{defs} ) {
+            my ( %defs, @alias );
+            my $text = $s->{text};
+            while ( $text =~ /^(\w+)\h*:\h*(.+)$/mg ) {
+                $defs{$1} = $2;
+            }
+            while ( $text =~ /^alias\.(\S+)\.(\w+)\h*:\h*(.+)$/mg ) {
+                push @alias, [ lc $1, $2, $3 ];
+            }
+            $s->{defs}  = \%defs;
+            $s->{alias} = \@alias;
+        }
+        return ( { %{ $s->{defs} } }, [ map { [@$_] } @{ $s->{alias} } ], $s->{text} );
+    }
+
+    # The identity string of the file as it is now ( -1 when it is not there ),
+    # for a caller that memoises something derived from it.
+    sub _conf_sig { my $id = _conf_stat_id( $_[0] ); return defined $id ? $id : -1 }
+
+    # Tests only: forget what is held, as a fresh worker.
+    sub _conf_forget { %SNAP = (); return }
 }
 
 # SM917: the processor's own copy of Lazysite::Util::cannot_read.

@@ -234,6 +234,9 @@ my %T = (
         '$RELAY_MAX'             => [ exempt => 'the pool\'s cap on concurrent relayed requests, read once from its environment at start (SM1534)' ],
         '$CONF_OVERRIDE'         => [ exempt => 'the --conf command-line argument, absent in a pool' ],
         '$CONF_FILE'             => [ exempt => 'the path of this site\'s lazysite.conf, derived from the docroot once' ],
+        '%SNAP'                  => [ exempt => 'SM1512 R3: the worker\'s held read of lazysite.conf, the site\'s own file and the same for every visitor, keyed by its device, inode, size, mtime and ctime and dropped when the file is gone or unreadable (t/integration/838)' ],
+        '$CONF_PARSES'           => [ exempt => 'SM1512 R3: a count of the reads of lazysite.conf this worker has made, for the tests; it holds nothing about a request' ],
+        '$HIRES'                 => [ exempt => 'SM1512 R3: whether Time::HiRes::stat is available to this process, a property of the install' ],
         '$LAYOUT_DIR'            => [ exempt => 'a path derived from the docroot once' ],
         '$REGISTRY_DIR'          => [ exempt => 'a path derived from the docroot once' ],
         '$MANAGER_LAYOUT'        => [ exempt => 'a path derived from the docroot once' ],
@@ -315,6 +318,9 @@ my %T = (
         '$_scan_id_done' => [ reset => '_reset_scan_identity' ],
         '$_scan_user'    => [ reset => '_reset_scan_identity' ],
         '@_scan_groups'  => [ reset => '_reset_scan_identity' ],
+        '$CANON_TEXT' => [ exempt => 'SM1512 R3: the text of lazysite.conf the canonical-host split was made from, compared whole with the next ask; the same for every visitor' ],
+        '%CANON_BASE' => [ exempt => 'SM1512 R3: the split of that text (the base settings), held while the text is the same string; the same for every visitor' ],
+        '%CANON_OV'   => [ exempt => 'SM1512 R3: the split of that text (the alias overrides), held while the text is the same string; the same for every visitor' ],
     },
     # SM1369 X3: the handler catalogue is core's types plus the types the enabled
     # extensions declare, read from the hook index of the site $DOCROOT names (one

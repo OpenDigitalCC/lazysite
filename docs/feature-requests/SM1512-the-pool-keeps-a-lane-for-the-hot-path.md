@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. R1 built (relay cap, 503 + Retry-After) on n930 with SM1534 (0.17.11, PENDING); R2-R4 not built; SM1477 first (ruling 332). The lane's order of degradation is still to prove in the lab (SM1516)."
+status-note: "CANDIDATE, filed 2026-11-28. R1 built (relay cap, 503 + Retry-After) on n930 with SM1534 (0.17.11); R3 built on n956 (PENDING: the worker holds the parsed lazysite.conf, t/integration/838); R2 and R4 not built; SM1477 first (ruling 332). The lane's order of degradation is still to prove in the lab (SM1516)."
 ---
 
 # What was seen
@@ -109,3 +109,44 @@ the parsed `lazysite.conf` (R3) or hold a site running (R4), and it counts a rel
 behind a busy pool. The default answers the first question under "To find out first" as proposed: one
 worker of two. SM1534 moved forms, MCP, DAV and the manager API into the pool, so the cap now bounds them
 too. t/integration/833 holds it.
+
+# R3 built (n956)
+
+A pooled worker holds the parsed `lazysite.conf` (`_conf_snapshot` and its accessors in
+`lazysite-processor.pl`). The file is read and split once per identity and every reader of it in the
+render path asks the held copy.
+
+Where it was read. Seven opens of the file per anonymous page in a pooled worker (nine under the front
+door), from `resolve_site_vars` (read and split, once a request), `_proxy_identity` (three times),
+`_trusted_proxy_spec`, `_pp_ceiling` and `_conf_value` (the security headers), `_front_bad_url` and, on
+other pages, `_account_page_enabled`, `_enabled_extensions`, `_manager_style`, `_read_domain_access`,
+`_unit_enabled`, `peek_conf_key`, `_language_set`, the maintenance gate's text and
+`_declared_content_roots`. All of them now ask the held copy; `_canonical_of`'s split of the text is held
+by the text.
+
+The key. Device, inode, size, mtime and ctime, the two times as `Time::HiRes::stat` gives them (a double:
+microseconds, not nanoseconds), never the mtime alone. A replaced file has a new inode; a chmod or a new ACL
+moves the ctime, so a file that has become unreadable is looked at again; a file that cannot be statted or
+opened is dropped from the hold and the caller gets what it got from a failed open. A file whose newest
+stamp is within the last quarter second is not held at all (as git treats a "racily clean" file): the
+kernel stamps in ticks of several milliseconds, so a second write of the same size inside the first's tick
+leaves every part of the key as it was (t/lint/125 rewrites one file at one size in a tight loop and
+found it). The hold is per process, in memory, never shared and never on disk; under CGI it is read once
+and used once. What a reader is handed is a copy (a new array or hash of copied strings).
+
+What it is checked by. t/integration/838 counts reads of the file, not time: N requests in one worker read
+it 0 times once the stamp has aged (7 per request before). It also holds a same-second same-size edit, a
+rename over, a removed and an unreadable file, a request that scribbles on what it was handed, and 300
+same-size rewrites each followed at once by a request.
+
+What it moved, and what it did not. All figures are from the shared dev host (load average 2-3), not the
+lab, one worker, taken with the bench's constraints. `tools/bench-surfaces.sh --with-pool --surface page
+--n 60`, on the bench's own few-line conf: `config` 5.1-5.7 ms median before and after, no difference
+beyond run-to-run noise (the file is 56 bytes; what the phase spends there is not the file). Reads of the
+file per request: 7 before, 0 after (9 and 0 under the front door). On a conf of 8.8 KB (150 settings, two
+aliases, an extensions list), one in-process worker under the front door answered an anonymous page in
+5.9-6.8 ms before and 4.8-5.3 ms after (two runs each), so about 1-2 ms of the page, which is the order
+the filing estimated. What is left of `config` on a large conf is the per-request derivation this filing
+keeps per request: `resolve_site_vars` copies its memo about thirteen times a request, and
+`resolve_tt_vars` re-derives every setting (about 0.9 ms of 4.8 on the large conf). Those are the next
+saving if the figure is wanted, and not part of R3.

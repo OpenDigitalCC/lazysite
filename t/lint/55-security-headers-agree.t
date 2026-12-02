@@ -74,6 +74,12 @@ HTML
 
 subtest 'the processor carries the copy, and it agrees' => sub {
     my $pkg = 'ProcessorHeadersUnderTest';
+    # SM1512 R3: the processor's readers ask the worker's held copy of the conf
+    # (_conf_lines); the extracted copies stand alone, so they get a plain reader
+    # that opens the file fresh each time. The held copy has its own tests
+    # (t/integration/837), and what is compared here is the DECISION.
+    eval "package $pkg; sub _conf_lines { my (\$p) = \@_; open my \$fh, '<', \$p or return undef; my \@l = <\$fh>; close \$fh; return \\\@l } 1;"
+        or do { fail("could not define the conf reader stub: $@"); return };
     for my $name (
         qw(_security_headers _inline_script_hashes _content_security_policy _csp_mode _conf_value _is_manager_request
         _csp_allow _csp_origin_ok _pp_denied _pp_page_may_ask _pp_ceiling)
