@@ -4044,6 +4044,93 @@ sub rollout_deploy {
     return 1;
 }
 
+# What the re-apply and the dry run did (the script's REAPPLIED, REAPPLY_FAILED, DRY_FOUND,
+# DRY_FAILED, DRY_SETTLED).
+our ( $REAPPLIED, @REAPPLY_FAILED, @DRY_FOUND, @DRY_FAILED, $DRY_SETTLED );
+
+# port of lazysite-hestia-update-all.sh (lines 1679-1727)
+# Re-apply access rules so protected content leaves the docroot - the upgrade step that no package
+# can perform (--reapply-acls). Runs only on sites that ACTUALLY UPGRADED: a site skipped by its
+# update channel is still on its old version, where the private store may not exist at all, and one
+# that failed to upgrade is no better. Each site is swept AS ITS OWN USER (the SM139 principle:
+# root would leave root-owned files in a tree the CGI must write). SM889 residue: THROUGH
+# run_quiet, like every other per-site phase - a genuine refusal still matches NOISE_RE and is
+# collected, a failure still prints its whole output, and the one aggregate line says how many
+# were re-applied.
+sub rollout_reapply {
+    $REAPPLIED = 0;
+    @REAPPLY_FAILED = ();
+    if ($DO_REAPPLY) {
+        $ACLTOOL = "$STAGE/tools/lazysite-acl.pl";
+        if ( !-f $ACLTOOL ) {
+            print {*STDERR} "==> re-apply: $ACLTOOL missing in the staged release; skipping.\n";
+        }
+        else {
+            print "\n";
+            print "==> re-applying access rules (moves protected content out of the docroot)\n";
+            for my $i ( 0 .. $#DOMAINS ) {
+                my ( $d, $u ) = ( $DOMAINS[$i], $USERS[$i] );
+                next if in_list( $d, @SKIPPED );
+                next if in_list( $d, @FAILED );
+
+                # The list's docroot for this site, carried from discovery.
+                my $dr = $DOCS[$i];
+                if ( !-d $dr ) {
+                    print {*STDERR} "    no docroot at $dr; skipping $d\n";
+                    next;
+                }
+                if ( run_quiet( $d, 'sudo', '-u', $u, 'perl', $ACLTOOL, 'reapply', '--docroot', $dr, '--actor', 'local', '--apply' ) == 0 ) {
+                    $REAPPLIED++;
+                }
+                else {
+                    push @REAPPLY_FAILED, $d;
+                }
+            }
+            printf "==> re-applied on %d site(s).  Failed %d.\n", $REAPPLIED, scalar @REAPPLY_FAILED;
+            print 'REAPPLY FAILED: ' . join( ' ', @REAPPLY_FAILED ) . "\n" if @REAPPLY_FAILED;
+        }
+    }
+    else {
+        print "==> access rules: not re-applied (no --reapply-acls); content protected before 0.10.9 keeps its files in the docroot.\n";
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-update-all.sh (lines 1729-1758)
+# SM1238: the SM296 dry run, per site. The same sites and the same user as the apply above; it
+# moves nothing. A NOT MOVED line is a finding, and the run exits 2 if there is one.
+sub rollout_acl_dry_run {
+    @DRY_FOUND   = ();
+    @DRY_FAILED  = ();
+    $DRY_SETTLED = 0;
+    return 1 unless $DO_REAPPLY_DRY;
+    $ACLTOOL = "$STAGE/tools/lazysite-acl.pl";
+    if ( !-f $ACLTOOL ) {
+        print {*STDERR} "==> acl dry run: $ACLTOOL missing in the staged release; skipping.\n";
+        return 1;
+    }
+    print "\n";
+    print "==> acl dry run (SM296): which stored rules still have their files in the document root\n";
+    for my $i ( 0 .. $#DOMAINS ) {
+        my ( $d, $u ) = ( $DOMAINS[$i], $USERS[$i] );
+        next if in_list( $d, @SKIPPED );
+        next if in_list( $d, @FAILED );
+        my $dr = $DOCS[$i];
+        if ( !-d $dr ) {
+            print {*STDERR} "    no docroot at $dr; skipping $d\n";
+            next;
+        }
+        acl_dry_run_site( $d, $u, $dr );
+        if    ( $DRY_VERDICT eq 'found' )  { push @DRY_FOUND,  $d }
+        elsif ( $DRY_VERDICT eq 'failed' ) { push @DRY_FAILED, $d }
+        else                               { $DRY_SETTLED++ }
+    }
+    printf "==> acl dry run: %d site(s) with content not moved, %d settled, %d could not run.\n", scalar @DRY_FOUND, $DRY_SETTLED, scalar @DRY_FAILED;
+    printf "  NOT MOVED on: %s (each path is under findings; --reapply-acls moves them)\n", join( ' ', @DRY_FOUND ) if @DRY_FOUND;
+    printf "  DRY RUN FAILED: %s\n", join( ' ', @DRY_FAILED ) if @DRY_FAILED;
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
