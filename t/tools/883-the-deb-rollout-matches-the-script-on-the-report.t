@@ -66,4 +66,9 @@ subtest 'table_row: a candidate\'s row' => sub {
     $r = $fx->parity( 'table_row: a percent sign in a field is text', fn => 'table_row', args => [ '100%', '%s', '-', '-', '-', '-', '%d done' ] );
     like( $r->{perl}{out}, qr/100%.*%s.*%d done\n\z/, 'it is printed, not read as a format' );
 };
+
+subtest 'sum_head: the header of the summary table' => sub {
+    my $r = $fx->parity( 'sum_head', fn => 'sum_head' );
+    is( $r->{perl}{out}, sprintf( "  %-42s %-9s %-9s %-16s %-8s %s\n", qw(DOMAIN FROM TO CHECK VHOST RESULT) ), 'the header' );
+};
 done_testing();
