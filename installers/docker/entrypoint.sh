@@ -576,11 +576,15 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         done
         crashes=("${recent[@]}")
         if [ "${#crashes[@]}" -ge "$CRASH_LIMIT" ]; then
-            status_set "$name" crashed "its pool exited $rc, ${#crashes[@]} times in ${CRASH_WINDOW}s - run: lazysite-sites check $name, then lazysite-sites restart $name"
+            # The 503 block is in place and loaded BEFORE the status says crashed: the
+            # status is what `lazysite-sites status` and its readers trust, and until the
+            # reload the site's block still passes requests to the dead pool.
+            local why="its pool exited $rc, ${#crashes[@]} times in ${CRASH_WINDOW}s - run: lazysite-sites check $name, then lazysite-sites restart $name"
             shift
             rm -f "$RUN/guard/$name"
             vhost_refuse "$name" "$@"
             nginx_reload
+            status_set "$name" crashed "$why"
             break
         fi
         status_set "$name" restarting "its pool exited $rc; starting it again in ${delay}s"
