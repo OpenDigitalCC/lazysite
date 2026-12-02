@@ -1285,6 +1285,43 @@ sub pool_vhost_dir {
     return length( $ENV{LAZYSITE_VHOST_DIR} // '' ) ? $ENV{LAZYSITE_VHOST_DIR} : "$HOME_BASE/$U/conf/web/$DOMAIN";
 }
 
+# port of lazysite-hestia-vhost.sh lzs_vhost_rev (line 29)
+# SM1510: the one definition of a stale Hestia vhost lives in installers/hestia/lazysite-hestia-vhost.sh,
+# which the updater and the deploy both source. The tool has no such file to source, so it is
+# ported here, once, for the deploy and the rollout. The template revision a file carries, or
+# '': the same rule as pool_tpl_rev (the shell states it in two files).
+sub lzs_vhost_rev { return pool_tpl_rev(@_) }
+
+# port of lazysite-hestia-vhost.sh lzs_vhost_verdict (line 38)
+# lzs_vhost_verdict VHOSTDIR WEBREV PROXYREV
+#   current  every lazysite-rendered file carries the revision of its template
+#   rebuild  one carries another revision, or none (rendered before the marker)
+#   -        no rendered vhost found in VHOSTDIR
+# The Apache files are read against the web template's revision, the nginx files against the
+# proxy template's, and an nginx file with no marker is not lazysite's and is skipped. As in
+# the shell, "an nginx file" is judged by `*/nginx*` on the WHOLE path, so a vhost directory
+# whose own path has a component beginning nginx has its Apache files judged as nginx ones.
+sub lzs_vhost_verdict {
+    my ( $dir, $web, $proxy ) = @_;
+    my ( $seen, $stale ) = ( 0, 0 );
+    for my $f ( "$dir/apache2.ssl.conf", "$dir/apache2.conf", "$dir/nginx.ssl.conf", "$dir/nginx.conf" ) {
+        next unless -f $f;
+        my $rev = lzs_vhost_rev($f);
+        my $want;
+        if ( $f =~ m{/nginx} ) {
+            next unless length $rev;
+            $want = $proxy;
+        }
+        else {
+            $want = $web;
+        }
+        $seen = 1;
+        $stale = 1 unless length( $want // '' ) && $rev eq $want;
+    }
+    return '-' unless $seen;
+    return $stale ? 'rebuild' : 'current';
+}
+
 # (the deploy ports end here)
 
 __END__

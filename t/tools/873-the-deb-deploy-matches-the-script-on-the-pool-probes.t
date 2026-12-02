@@ -235,4 +235,52 @@ subtest 'pool_vhost_dir: where Hestia keeps the vhosts it rendered for the domai
     is( $r->{shell}{out}, "/home/siteuser/conf/web/example.test\n", 'the script does not' );
 };
 
+subtest 'lzs_vhost_rev, lzs_vhost_verdict: is the rendered vhost made from the release\'s templates' => sub {
+    my $vd   = $fx->path('vh');
+    my $lib  = '. "$STAGE/installers/hestia/lazysite-hestia-vhost.sh"';
+    my $rev  = sub { return "# lazysite-template-rev: $_[0]\n<VirtualHost 192.0.2.1:8443>\n" };
+    my $with = sub { my %f = @_; return ( setup => sub { spit( $_[0]->path("vh/$_"), $f{$_} ) for keys %f } ) };
+    my $ask  = sub {
+        my ( $label, $dir, $web, $proxy, %extra ) = @_;
+        return $fx->parity( $label, shell => "lzs_vhost_verdict '$dir' '$web' '$proxy'", perl => "print main::lzs_vhost_verdict('$dir', '$web', '$proxy'), qq(\\n); 1",
+            pre_shell => $lib, %extra );
+    };
+
+    my $r = $ask->( 'an Apache file of the web revision', $vd, 'W1', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W1') ) );
+    is( $r->{perl}{out}, "current\n", 'current' );
+    $r = $ask->( 'an Apache file of another revision', $vd, 'W1', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W0') ) );
+    is( $r->{perl}{out}, "rebuild\n", 'rebuild' );
+    $r = $ask->( 'an Apache file with no marker (rendered before it)', $vd, 'W1', 'P1', $with->( 'apache2.conf' => "<VirtualHost 1.2.3.4:80>\n" ) );
+    is( $r->{perl}{out}, "rebuild\n", 'rebuild' );
+    $r = $ask->( 'no rendered file', $vd, 'W1', 'P1' );
+    is( $r->{perl}{out}, "-\n", 'the dash' );
+    $r = $ask->( 'both Apache files, one stale', $vd, 'W1', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W1'), 'apache2.conf' => $rev->('W0') ) );
+    is( $r->{perl}{out}, "rebuild\n", 'one stale file is enough' );
+
+    $r = $ask->( 'Apache and nginx files, each of its own revision', $vd, 'W1', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W1'), 'nginx.ssl.conf' => $rev->('P1'), 'nginx.conf' => $rev->('P1') ) );
+    is( $r->{perl}{out}, "current\n", 'current' );
+    $r = $ask->( 'an nginx file of another revision', $vd, 'W1', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W1'), 'nginx.conf' => $rev->('P0') ) );
+    is( $r->{perl}{out}, "rebuild\n", 'rebuild' );
+    $r = $ask->( 'an nginx file with no marker is not lazysite\'s', $vd, 'W1', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W1'), 'nginx.conf' => "server {}\n" ) );
+    is( $r->{perl}{out}, "current\n", 'skipped' );
+    $r = $ask->( 'only an nginx file with no marker', $vd, 'W1', 'P1', $with->( 'nginx.conf' => "server {}\n" ) );
+    is( $r->{perl}{out}, "-\n", 'nothing seen' );
+
+    $r = $ask->( 'no web revision to compare', $vd, '', 'P1', $with->( 'apache2.ssl.conf' => $rev->('W1') ) );
+    is( $r->{perl}{out}, "rebuild\n", 'an empty wanted revision is never current' );
+    $r = $ask->( 'no proxy revision to compare', $vd, 'W1', '', $with->( 'apache2.ssl.conf' => $rev->('W1'), 'nginx.conf' => $rev->('P1') ) );
+    is( $r->{perl}{out}, "rebuild\n", 'likewise' );
+
+    # The script judges "nginx" by `*/nginx*` on the whole path; ported as it is.
+    my $odd = $fx->path('nginx-sites/one');
+    $r = $fx->parity( 'a vhost directory whose path has a component beginning nginx', pre_shell => $lib,
+        shell => "lzs_vhost_verdict '$odd' 'W1' 'P1'", perl => "print main::lzs_vhost_verdict('$odd', 'W1', 'P1'), qq(\\n); 1",
+        setup => sub { spit( "$odd/apache2.conf", $rev->('W1') ) } );
+    is( $r->{perl}{out}, "rebuild\n", 'its Apache file is judged against the proxy revision (the script\'s quirk, kept)' );
+
+    $r = $fx->parity( 'lzs_vhost_rev', pre_shell => $lib, shell => "lzs_vhost_rev '$vd/a.conf'", perl => "print main::lzs_vhost_rev('$vd/a.conf'), qq(\\n); 1",
+        setup => sub { spit( "$vd/a.conf", $rev->('X9') ) } );
+    is( $r->{perl}{out}, "X9\n", 'the revision of a file' );
+};
+
 done_testing();
