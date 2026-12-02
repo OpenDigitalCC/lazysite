@@ -232,6 +232,7 @@ SH
     spit( "$R/apache/mods-enabled/$_.load", "x\n" ) for ( ( $o{apache} // 1 ) ? qw(proxy proxy_fcgi) : () );
 
     # ---- the host: launcher, unit, registry, confs
+    chmod 0755, "$R/lib/lazysite/tools";    # as `install -d -m 0755` (the script) or the package leaves it
     if ( $o{host_files} // 1 ) {
         spit( "$R/lib/lazysite/tools/lazysite-pool.pl", slurp("$repo/tools/lazysite-pool.pl"), 0755 );
         spit( "$R/etc/systemd/system/lazysite\@.service", slurp("$repo/installers/systemd/lazysite\@.service") );
@@ -578,6 +579,7 @@ sub _apply {
 #   shell_only  => [ PATH ... ]   files only the shell run leaves (they must exist there, not in Perl)
 #   perl_only   => [ PATH ... ]   and the other way
 #   rc_differs  => [ shell_rc, perl_rc, why ]   an exit status that is meant to differ
+#   vars_differ => { NAME => [ shell_value, perl_value, why ] }   a global that is meant to differ
 #   repeats_collapsed => 1   runs of one identical call line count as one, on both sides: for
 #                            a wait loop, whose number of tries depends on the clock
 sub compare {
@@ -632,7 +634,14 @@ sub compare {
     }
     for my $n ( sort keys %{ { %{ $s->{vars} }, %{ $p->{vars} } } } ) {
         my ( $sv, $pv ) = ( $s->{vars}{$n} // '', $p->{vars}{$n} // '' );
+        if ( my $x = $o{vars_differ}{$n} ) {
+            push @d, "variable $n: expected shell '$x->[0]' and perl '$x->[1]' ($x->[2]), got '$sv' and '$pv'" unless $sv eq $x->[0] && $pv eq $x->[1];
+            next;
+        }
         push @d, "variable $n: shell '$sv', perl '$pv'" unless $sv eq $pv;
+    }
+    for my $n ( sort keys %{ $o{vars_differ} // {} } ) {
+        push @d, "vars_differ names $n, which neither side read back" unless exists $s->{vars}{$n} || exists $p->{vars}{$n};
     }
     return @d;
 }

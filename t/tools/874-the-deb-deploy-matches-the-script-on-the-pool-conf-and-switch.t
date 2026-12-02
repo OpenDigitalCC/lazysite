@@ -102,4 +102,83 @@ subtest 'pool_conf_front_door: a conf that does not say FRONT_DOOR=1 gets it, so
     is( $r->{perl}{files}{$conf}, "file 0644\nWORKERS=3FRONT_DOOR=1\n", 'a quirk of the script, kept' );
 };
 
+subtest 'pool_prepare: what the pool needs on the host - its conf and the Hestia template' => sub {
+    my $conf  = 'etc/lazysite/pools/example.test.conf';
+    my $dom   = $fx->dom;
+    my $hdir  = $fx->path('hestia/data/templates/web/apache2/php-fpm');
+    my %o     = ( fn => 'pool_prepare', outvars => [qw(POOL_WHY POOL_UNIT_CHANGED)] );
+    # The conf's two header lines name the flow that wrote it.
+    my $hdr   = { $conf => [ [ qr/written by lazysite-hestia-deploy\.sh\n# \(tarball flow\)/, "written by lazysite-hestia-domain deploy\n# (deb flow)", 'the header names the flow' ] ] };
+    my $fresh = "# lazysite FastCGI pool for example.test - written by lazysite-hestia-domain deploy\n# (deb flow); consumed by lazysite\@.service. WORKERS=3 (ruling 345): the relay cap is two, one worker stays for pages.\n"
+              . "DOCROOT=$dom/public_html\nUSER=siteuser\nGROUP=www-data\nCGIBIN=$dom/cgi-bin\nFRONT_DOOR=1\nWORKERS=3\n";
+    my $umode = sprintf 'file %04o', 0666 & ~umask;
+
+    my $r = $fx->parity( 'a first pool: the conf is written and the templates installed', %o, fixture => { pool_conf => undef }, file_diffs => $hdr );
+    is( $r->{perl}{rc}, 0, 'prepared' );
+    is( $r->{perl}{files}{$conf}, "$umode\n$fresh", 'the conf: DOCROOT, USER (the site\'s own), GROUP, CGIBIN, FRONT_DOOR=1, WORKERS=3' );
+    is( $r->{perl}{out}, join( '', map {"    installed: $hdir/lazysite-fcgi.$_\n"} qw(tpl stpl sh) ), 'and the template files go in, one line each' );
+    is( $r->{perl}{calls}, "perl -MFCGI -e1\n", 'the FCGI module was asked for, and Apache needed no a2enmod' );
+    is( $r->{perl}{vars}{POOL_UNIT_CHANGED}, '0', 'no unit changed' );
+
+    $r = $fx->parity( 'a conf that is already there keeps what an operator tuned', %o, fixture => { pool_conf => "DOCROOT=/d\nUSER=siteuser\nFRONT_DOOR=1\nWORKERS=5\n", hestia_tpl => 'all' } );
+    is( $r->{perl}{files}{$conf}, "file 0644\nDOCROOT=/d\nUSER=siteuser\nFRONT_DOOR=1\nWORKERS=5\n", 'untouched' ) or diag $r->{perl}{files}{$conf};
+    is( $r->{perl}{out}, '', 'silent' );
+
+    $r = $fx->parity( 'an old conf gets both migrations, the user first', %o, fixture => { pool_conf => "USER=www-data\nWORKERS=3\n", hestia_tpl => 'all' } );
+    like( $r->{perl}{files}{$conf}, qr/\nUSER=siteuser\nWORKERS=3\nFRONT_DOOR=1\n\z/, 'the user moves, the front door is added' );
+    like( $r->{perl}{out}, qr/\A    pool: now runs as siteuser.*\n    pool: now routes every request itself/s, 'the two notes, in that order' );
+
+    $r = $fx->parity( 'no perl FCGI', %o, setup => sub { $_[0]->flag('no-fcgi') } );
+    is( $r->{perl}{rc}, 1, 'not prepared' );
+    is( $r->{perl}{vars}{POOL_WHY}, 'the perl FCGI module is not installed (apt install libfcgi-perl libfcgi-procmanager-perl)', 'naming the packages' );
+    is( $r->{perl}{calls}, "perl -MFCGI -e1\n", 'and going no further (Apache is not asked)' );
+    ok( !exists $r->{perl}{files}{$conf}, 'no conf written' );
+
+    $r = $fx->parity( 'Apache cannot proxy', %o, fixture => { apache => 0 }, setup => sub { $_[0]->flag('a2enmod-fails') } );
+    is( $r->{perl}{rc}, 1, 'not prepared' );
+    like( $r->{perl}{vars}{POOL_WHY}, qr/^Apache module proxy is not enabled and a2enmod could not enable it/, 'POOL_WHY says Apache' );
+    ok( !exists $r->{perl}{files}{$conf}, 'no conf written' );
+
+    $r = $fx->parity( 'the release has no launcher', %o, vars => { STAGE => $fx->path('rel') }, setup => sub { spit( $_[0]->path('rel/README'), "x\n" ) } );
+    is( $r->{perl}{rc}, 1, 'not prepared' );
+    is( $r->{perl}{vars}{POOL_WHY}, 'the release has no tools/lazysite-pool.pl', 'naming the file' );
+
+    $r = $fx->parity( 'Hestia has no template directory: the conf is already written', %o, fixture => { pool_conf => undef }, file_diffs => $hdr,
+        setup => sub { rmdir $_[0]->path('hestia/data/templates/web/apache2/php-fpm') or die } );
+    is( $r->{perl}{rc}, 1, 'not prepared' );
+    like( $r->{perl}{vars}{POOL_WHY}, qr/^Hestia has no \S+ to put the lazysite-fcgi template in$/, 'POOL_WHY from the template step' );
+    is( $r->{perl}{files}{$conf}, "$umode\n$fresh", 'the conf stays' );
+
+    # THE DEB DIFFERS: the script installs the launcher and the unit from the release; the
+    # deb package ships both, so the tool leaves them as the package put them.
+    my $launcher = 'lib/lazysite/tools/lazysite-pool.pl';
+    my $unit     = 'etc/systemd/system/lazysite@.service';
+    $r = $fx->parity( 'the host\'s launcher is not the release\'s',
+        %o, fixture => { hestia_tpl => 'all' }, setup => sub { spit( $_[0]->path($launcher), "# an older launcher\n", 0755 ) },
+        file_diffs => { %$hdr, $launcher => [ [ qr/\A.*\z/s, "file 0755\n# an older launcher\n", 'the script refreshes the launcher from the release; the deb package owns it, so the tool leaves it' ] ] } );
+    is( $r->{perl}{files}{$launcher}, "file 0755\n# an older launcher\n", 'the tool leaves it' );
+    like( $r->{shell}{files}{$launcher}, qr/\Afile 0755\n#!/, 'the script replaced it with the release\'s' );
+
+    $r = $fx->parity( 'the host\'s unit is not the release\'s',
+        %o, fixture => { hestia_tpl => 'all' }, setup => sub { spit( $_[0]->path($unit), "[Unit]\n# older\n" ) },
+        file_diffs => { %$hdr, $unit => [ [ qr/\A.*\z/s, "file 0644\n[Unit]\n# older\n", 'the script installs the unit from the release; the deb package owns it' ] ] },
+        vars_differ => { POOL_UNIT_CHANGED => [ '1', '0', 'the script replaced the unit, so systemd must be told; the tool never changes it' ] } );
+    is( $r->{perl}{vars}{POOL_UNIT_CHANGED}, '0', 'the tool says no unit changed' );
+    is( $r->{shell}{vars}{POOL_UNIT_CHANGED}, '1', 'the script says one did' );
+
+    # And where the host has neither, the script puts them there and the tool names what is
+    # missing: a deb host without the unit is a host without lazysite-common.
+    $fx->reset( host_files => 0, hestia_tpl => 'all' );
+    my $s = $fx->run_shell( %o );
+    is( $s->{rc}, 0, 'the script installs the launcher and the unit' );
+    like( $s->{files}{$launcher}, qr/\Afile 0755\n#!/, 'the launcher, mode 0755' );
+    like( $s->{files}{$unit},     qr/\Afile 0644\n.*^\[Unit\]$/ms, 'the unit, mode 0644' );
+    is( $s->{vars}{POOL_UNIT_CHANGED}, '1', 'and says the unit changed' );
+    $fx->reset( host_files => 0, hestia_tpl => 'all' );
+    my $p = $fx->run_perl( %o );
+    is( $p->{rc}, 1, 'the tool does not' );
+    is( $p->{vars}{POOL_WHY}, 'the lazysite@.service unit is not installed under ' . $fx->path('etc/systemd/system') . ' (is lazysite-common installed?)', 'it names the unit and the package' );
+    ok( !exists $p->{files}{$launcher} && !exists $p->{files}{$unit}, 'and installs neither' );
+};
+
 done_testing();

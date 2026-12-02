@@ -1496,6 +1496,56 @@ sub pool_conf_front_door {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_prepare (line 560)
+# Everything the pool needs on the host, from the release: the pool conf (written once; a conf
+# already there keeps what an operator tuned, apart from the two migrations) and the Hestia
+# template. Sets $POOL_UNIT_CHANGED. THE DEB DIFFERS in one respect, by design: the script
+# installs the launcher (root-owned, outside any site's tree - it runs as root until the socket
+# is bound) and the lazysite@.service unit from the release, and the deb package ships both
+# (/usr/share/lazysite/tools/lazysite-pool.pl, /usr/lib/systemd/system/lazysite@.service), so
+# this checks that they are there and installs neither; the unit is never changed here, so
+# $POOL_UNIT_CHANGED stays 0 and no daemon-reload is needed. $UNIT_DIR is LAZYSITE_UNIT_DIR.
+sub pool_prepare {
+    my $udir = length( $ENV{LAZYSITE_UNIT_DIR} // '' ) ? $ENV{LAZYSITE_UNIT_DIR} : '/usr/lib/systemd/system';
+    $POOL_UNIT_CHANGED = 0;
+    if ( sh_status_quiet( 'perl', '-MFCGI', '-e1' ) != 0 ) {
+        $POOL_WHY = 'the perl FCGI module is not installed (apt install libfcgi-perl libfcgi-procmanager-perl)';
+        return 0;
+    }
+    return 0 unless pool_apache_ready();
+    if ( !-f "$STAGE/tools/lazysite-pool.pl" ) {
+        $POOL_WHY = 'the release has no tools/lazysite-pool.pl';
+        return 0;
+    }
+    if ( !-f "$udir/lazysite\@.service" ) {
+        $POOL_WHY = "the lazysite\@.service unit is not installed under $udir (is lazysite-common installed?)";
+        return 0;
+    }
+    my $conf = pool_conf();
+    if ( !-f $conf ) {
+        require File::Path;
+        File::Path::make_path( dirname($conf) );
+        my $tmp = "$conf.tmp.$$";
+        open my $fh, '>', $tmp or fail("write $tmp: $!");
+        print {$fh} "# lazysite FastCGI pool for $DOMAIN - written by $DEPLOY_PROG\n";
+        print {$fh} "# (deb flow); consumed by lazysite\@.service. WORKERS=3 (ruling 345): the relay cap is two, one worker stays for pages.\n";
+        print {$fh} "DOCROOT=$DOC\n";
+        print {$fh} "USER=$U\n";
+        print {$fh} "GROUP=$WEB_GROUP\n";
+        print {$fh} "CGIBIN=$CGI\n";
+        print {$fh} "FRONT_DOOR=1\n";
+        print {$fh} "WORKERS=3\n";
+        close $fh or fail("close $tmp: $!");
+        rename $tmp, $conf or fail("rename $tmp -> $conf: $!");
+    }
+    else {
+        pool_conf_migrate_user($conf);
+        pool_conf_front_door($conf);
+    }
+    return 0 unless pool_install_templates();
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

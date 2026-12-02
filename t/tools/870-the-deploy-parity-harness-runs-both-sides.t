@@ -204,6 +204,9 @@ subtest 'compare reports a difference, an undeclared file, a stale declaration, 
     %r = ( shell => $base->(), perl => $base->() );
     $r{perl}{vars}{V} = 'w';
     like( join( "\n", DeployParity::compare( \%r ) ), qr/variable V: shell 'v', perl 'w'/, 'a variable the functions set' );
+    is_deeply( [ DeployParity::compare( \%r, vars_differ => { V => [ 'v', 'w', 'meant' ] } ) ], [], 'and a declared difference of one' );
+    like( join( "\n", DeployParity::compare( \%r, vars_differ => { V => [ 'v', 'x', 'meant' ] } ) ), qr/variable V: expected shell 'v' and perl 'x'/, 'which must be the values that occur' );
+    like( join( "\n", DeployParity::compare( \%r, vars_differ => { W => [ '', '', 'meant' ] } ) ), qr/vars_differ names W/, 'and name a variable that was read back' );
 };
 
 subtest 'parity() runs both sides from a fresh fixture each, and returns what they did' => sub {
