@@ -216,4 +216,23 @@ subtest 'pool_apache_ready: mod_proxy and mod_proxy_fcgi are enabled before the 
     is( $r->{perl}{rc}, $r->{shell}{rc}, 'the same status' );
 };
 
+subtest 'pool_vhost_dir: where Hestia keeps the vhosts it rendered for the domain' => sub {
+    my $r = $fx->parity( 'from LAZYSITE_VHOST_DIR', says('pool_vhost_dir') );
+    is( $r->{perl}{out}, $fx->path('home/siteuser/conf/web/example.test') . "\n", 'that directory' );
+
+    $r = $fx->parity( 'the default, with neither knob set', says('pool_vhost_dir'), unset_env => [qw(LAZYSITE_VHOST_DIR LAZYSITE_HESTIA_HOME)] );
+    is( $r->{perl}{out}, "/home/siteuser/conf/web/example.test\n", '/home/USER/conf/web/DOMAIN' );
+
+    $r = $fx->parity( 'an empty knob is not set', says('pool_vhost_dir'), env => { LAZYSITE_VHOST_DIR => '', LAZYSITE_HESTIA_HOME => '' } );
+    is( $r->{perl}{out}, "/home/siteuser/conf/web/example.test\n", 'the default' );
+
+    # The one difference: the tool places the default under the home base it is told of
+    # (LAZYSITE_HESTIA_HOME, which `add` uses), where the script has no such knob.
+    my $home = $fx->path('home');
+    $r = $fx->parity( 'the default under a moved home base', says('pool_vhost_dir'), unset_env => ['LAZYSITE_VHOST_DIR'],
+        diffs => { out => [ [ qr{^/home/}, "$home/", 'the script has no home-base knob; the tool follows LAZYSITE_HESTIA_HOME' ] ] } );
+    is( $r->{perl}{out}, "$home/siteuser/conf/web/example.test\n", 'the tool follows it' );
+    is( $r->{shell}{out}, "/home/siteuser/conf/web/example.test\n", 'the script does not' );
+};
+
 done_testing();

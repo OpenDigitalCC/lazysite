@@ -1276,6 +1276,15 @@ sub pool_apache_ready {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_vhost_dir (line 439)
+# SM1499 (follow-up 2): WHERE HESTIA KEEPS THE VHOSTS IT RENDERED FOR THIS DOMAIN
+# (apache2.conf and apache2.ssl.conf, the same files the updater's VHOST column reads).
+# LAZYSITE_VHOST_DIR moves it. The shell's default is under /home; here it is under Hestia's
+# home base, $HOME_BASE (LAZYSITE_HESTIA_HOME, as `add` uses), which is /home unless moved.
+sub pool_vhost_dir {
+    return length( $ENV{LAZYSITE_VHOST_DIR} // '' ) ? $ENV{LAZYSITE_VHOST_DIR} : "$HOME_BASE/$U/conf/web/$DOMAIN";
+}
+
 # (the deploy ports end here)
 
 __END__
