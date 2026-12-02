@@ -34,6 +34,15 @@ sub status_cmd {
 }
 
 sub vhost_dir { my $s = shift; return $s->path('home/siteuser/conf/web/example.test') }
+
+# What a file of the run held, without the line that says its mode ('' for no such file).
+sub body {
+    my ( $r, $path ) = @_;
+    my $f = $r->{perl}{files}{$path};
+    return '' unless defined $f;
+    $f =~ s/\Afile \d{4}\n//;
+    return $f;
+}
 my $HEAD = "# lazysite rollout record: the check findings seen at the last rollout (SM1457)\n";
 
 subtest 'as_owner: a command as the site\'s own user' => sub {
@@ -285,5 +294,27 @@ subtest 'xff_summary_line: the line for the sites a front end exposes' => sub {
     is( $r->{perl}{out}, '', 'nothing' );
     $r = $fx->parity( 'no argument: silent', fn => 'xff_summary_line' );
     is( $r->{perl}{out}, '', 'nothing' );
+};
+
+# collect_findings LABEL OUTPUT.
+subtest 'collect_findings: the lines of a run that look like findings, tagged by their source' => sub {
+    my $run = sub {
+        my ( $label, $out, %v ) = @_;
+        return ( fn => 'collect_findings', args => [ $label, $out ], vars => { FINDINGS_FILE => ff(), %v } );
+    };
+    my $text = join "\n", 'installing', 'WARN: a thing is off', '  [ warn ] indented marker', 'prose that says it cannot, or is missing, something', 'ERROR: could not write /x', 'a file is not writable here', 'open: Permission denied', 'it was refused', 'an unfinished sentence ending in FAIL', 'FAILED to start', 'CRITICAL: x', 'the thing EXPOSED: yes', 'warning: lower case is not a marker', '';
+    my $r = $fx->parity( 'a deploy\'s own lines: labelled with the site', $run->( 'a.test', $text ) );
+    is( body( $r, 'findings.tsv' ), join( '', map {"a.test\t$_\n"} ( 'WARN: a thing is off', '[ warn ] indented marker', 'ERROR: could not write /x', 'a file is not writable here', 'open: Permission denied', 'it was refused', 'FAILED to start', 'CRITICAL: x', 'the thing EXPOSED: yes' ) ), 'those that match, trimmed' ) or diag $r->{perl}{files}{'findings.tsv'};
+    $r = $fx->parity( 'the repair phase: the check\'s lines', $run->( 'repair a.test', "ok\n[ warn ] one\n" ) );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\ncheck a\.test\t\[ warn \] one\n\z/, 'labelled check SITE' );
+    $r = $fx->parity( 'the probe phase', $run->( 'probe a.test', "[ warn ] two\n" ) );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\ncheck a\.test\t\[ warn \] two\n\z/, 'the same' );
+    my $deploy = join "\n", 'WARN: before the heading', '==> verifying install (permissions + health, auto-repair)', '[ warn ] after it, the checks', '[ warn ] ROUTING CHECK SKIPPED: the site root did not answer', '[ FAIL ] ERROR: a check failure', '[ warn ] and its next line', '';
+    $r = $fx->parity( 'a deploy\'s final check, after the heading it introduces it with', $run->( 'b.test', $deploy ) );
+    is( body( $r, 'findings.tsv' ), "b.test\tWARN: before the heading\ncheck b.test\t[ warn ] after it, the checks\nb.test\t[ warn ] ROUTING CHECK SKIPPED: the site root did not answer\nb.test\t[ FAIL ] ERROR: a check failure\ncheck b.test\t[ warn ] and its next line\n", 'the check\'s lines after it, and the two designated markers the deploy\'s whatever printed them' ) or diag $r->{perl}{files}{'findings.tsv'};
+    $r = $fx->parity( 'no findings file: the lines are printed with the label', $run->( 'a.test', $text, FINDINGS_FILE => '' ) );
+    like( $r->{perl}{out}, qr/\A  \[a\.test\] WARN: a thing is off\n  \[a\.test\]   \[ warn \] indented marker\n/, 'untrimmed, tagged' );
+    $r = $fx->parity( 'nothing in it', $run->( 'a.test', '' ) );
+    is( body( $r, 'findings.tsv' ), '', 'nothing written' );
 };
 done_testing();

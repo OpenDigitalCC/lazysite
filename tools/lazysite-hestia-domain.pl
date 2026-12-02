@@ -3137,6 +3137,60 @@ sub xff_summary_line {
     return 1;
 }
 
+# SM889: WHAT COUNTS AS A FINDING. A line must LOOK like a finding: a level marker, or a word at
+# the start of its own clause - not any sentence containing "cannot" or "missing" somewhere in the
+# middle. The case of the level markers is load-bearing: matching `warn` case-insensitively would
+# match "warning" inside any sentence, which is how the old pattern caught prose. `Permission
+# denied` is capitalised because that is what strerror produces. (The script's NOISE_RE, an
+# extended regular expression; a Perl pattern means the same.)
+use constant NOISE_RE =>
+    qr/(\[ *(warn|fail|error) *\]|^\s*(WARN|WARNING|ERROR|FAIL|FAILED|CRITICAL|EXPOSED)\b|\b(WARN|ERROR|FAIL|FAILED|CRITICAL|EXPOSED):|not writable|[Pp]ermission denied|refused|refusing)/;
+
+# port of lazysite-hestia-update-all.sh collect_findings (line 1067)
+# collect_findings LABEL OUTPUT - keep the lines of OUTPUT that look like a finding (NOISE_RE),
+# for the report at the end. SM889: COLLECTED, not printed. Each finding is stored as
+# label<TAB>message and reported once at the end with the sites it affects - see report_findings.
+# Leading and trailing space is trimmed so the same message indented differently by two phases
+# still groups. SM1457: AND TAGGED BY SOURCE. A line the CHECK produced is labelled "check SITE"
+# and a line a deploy step produced "SITE", so the report can count the check's standing warnings
+# instead of listing them. The source is the phase: the repair and probe phases print the check's
+# lines and only those; the deploy's own transcript is steps until the heading it introduces its
+# final check with, and the check's after it. Two designated markers stay the deploy's whatever
+# printed them: a check that SKIPPED ("ROUTING CHECK SKIPPED: the site root did not answer") and a
+# check FAIL. With no findings file the lines are printed with the label, as they were.
+sub collect_findings {
+    my ( $label, $out ) = @_;
+    $out //= '';
+    my @lines = split /\n/, $out, -1;
+    @lines = ('') unless @lines;
+    if ( length( $FINDINGS_FILE // '' ) ) {
+        my ($site) = $label =~ /([^ ]*)\z/;
+        my $first = $label =~ /\A(?:repair|probe) / ? 'check' : 'step';
+        my $mark = 0;
+        for my $n ( 1 .. @lines ) {
+            if ( $lines[ $n - 1 ] eq '==> verifying install (permissions + health, auto-repair)' ) { $mark = $n; last }
+        }
+        for my $n ( 1 .. @lines ) {
+            my $line = $lines[ $n - 1 ];
+            next unless $line =~ NOISE_RE();
+            $line =~ s/\A\s+//;
+            $line =~ s/\s+\z//;
+            next unless length $line;
+            my $kind = $first;
+            $kind = 'check' if $mark && $n > $mark;
+            $kind = 'step' if index( $line, 'ROUTING CHECK SKIPPED:' ) >= 0 || $line =~ /\A\[ FAIL \]/;
+            if ( open my $fh, '>>', $FINDINGS_FILE ) {
+                print {$fh} ( $kind eq 'check' ? "check $site" : $label ) . "\t$line\n";
+                close $fh;
+            }
+        }
+    }
+    else {
+        for my $line ( grep { $_ =~ NOISE_RE() } @lines ) { print "  [$label] $line\n" }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
