@@ -33,9 +33,18 @@
 #
 # A site whose install fails, or whose health check names a failure, is REFUSED
 # too (ruling 206): it is not started, it answers 503, and `lazysite-sites
-# status` and the log name it. The other sites serve. Every process runs as
-# www-data (ruling 210) and the engine runs from the image (install.pl --engine
-# shared): nothing of the engine is copied into a site.
+# status` and the log name it. The other sites serve. The engine runs from the
+# image (install.pl --engine shared): nothing of the engine is copied into a site.
+#
+# EACH SITE IS ITS OWN UNIX USER (SM1361 R1; rulings 359-362). A numeric uid from
+# /srv/sites/uids.conf, gid = uid, no passwd entry. This supervisor is the one root
+# process, and it is not a place a site's code runs: every step that touches a site or
+# runs its code goes through lazysite-spawn (the SPAWN variable), which becomes the site's
+# uid for install.pl and the rest, starts the pool and the runtime as root so that they
+# bind their socket and drop to the site's uid themselves, and runs nginx and the waker as
+# the web server's user. This script reads nothing inside a site's folder: root holds no
+# capability that would let it (no DAC_OVERRIDE), and what a site writes is not trusted.
+# The files it shares with the waker and nginx are the web server's group's (umask 007).
 #
 # A SITE STARTS ON ITS FIRST REQUEST (SM1477; rulings 332, 333). A site that is
 # already installed is not started with the container: it is `idle`, and
@@ -60,6 +69,10 @@
 # script against stubs; the defaults are the image's.
 set -u
 
+# What this makes is the web server's group's, and nobody else's: the run directory is
+# shared with the waker and nginx, which are in that group (this process is too).
+umask 007
+
 ENGINE=${LAZYSITE_ENGINE:-/usr/share/lazysite}
 SITES=${LAZYSITE_SITES:-/srv/sites}
 CONF=$SITES/sites.conf
@@ -69,7 +82,7 @@ STATUS=$RUN/status
 NGINX_DIR=${LAZYSITE_NGINX_DIR:-/tmp/nginx/sites}
 PERL=${LAZYSITE_PERL:-perl}
 NGINX=${LAZYSITE_NGINX:-nginx}
-SITE_USER=${LAZYSITE_USER:-www-data}
+SPAWN=${LAZYSITE_SPAWN:-$ENGINE/installers/docker/lazysite-spawn}
 PORT=${LAZYSITE_PORT_INTERNAL:-8080}
 WORKERS=${LAZYSITE_WORKERS:-2}
 DAEMON_RETRY=${LAZYSITE_DAEMON_RETRY:-300}
@@ -93,9 +106,32 @@ TEMPLATE=$ENGINE/installers/nginx/vhost-one-rule-pool.conf.example
 
 log() { printf 'lazysite: %s\n' "$*" >&2; }
 
-# The version of a JSON file's top-level "version" key, or nothing.
-json_version() {
-    "$PERL" -MJSON::PP -e '
+# The spawner, and what is asked of it (rulings 359-362).
+SPAWNER=("$PERL" "$SPAWN")
+spawn() { "${SPAWNER[@]}" "$@"; }
+site_run() {    # NAME COMMAND...: the command, as that site's user
+    local n=$1
+    shift
+    spawn run "$n" -- "$@"
+}
+
+# The group install.pl is told is the site's: its own gid, which is its uid. Only a test
+# says otherwise (it cannot change a file's group), as it names its own nginx and perl.
+serving_group() { printf '%s' "${LAZYSITE_SERVING_GROUP:-$1}"; }
+
+# A site that has been brought to an image is known by a file of ours, outside its folder
+# (this process reads nothing inside one); a site that has not been moved to its own uid
+# yet is also known by its install state, which is readable while the folder is www-data's.
+site_installed() {    # NAME
+    [ -f "$SITES/.installed/$1" ] || [ -f "$SITES/$1/html-lazysite/.install-state.json" ]
+}
+
+# The version of a JSON file's top-level "version" key, or nothing. A file in a site is
+# read as the site: what it holds is the site's to write.
+json_version() {    # FILE [SITE]
+    local -a as=()
+    [ -z "${2:-}" ] || as=(site_run "$2")
+    "${as[@]}" "$PERL" -MJSON::PP -e '
         local $/; open my $fh, "<", $ARGV[0] or exit 0;
         my $d = eval { JSON::PP::decode_json(<$fh>) } or exit 0;
         print $d->{version} // "";
@@ -166,8 +202,8 @@ read_sites() {
 # says the version it was taken BEFORE; a reinstall's backup holds that same
 # version, so only what is inside says whether this image can run it. The
 # installer writes its members with their absolute names (create_backup).
-backup_version() {    # BACKUP STATE_PATH
-    tar --absolute-names -xzOf "$1" "$2" 2> /dev/null | "$PERL" -MJSON::PP -e '
+backup_version() {    # BACKUP STATE_PATH SITE
+    site_run "$3" tar --absolute-names -xzOf "$1" "$2" 2> /dev/null | "$PERL" -MJSON::PP -e '
         local $/; my $d = eval { JSON::PP::decode_json(<STDIN>) } or exit 0;
         print $d->{version} // "";'
 }
@@ -176,14 +212,15 @@ backup_version() {    # BACKUP STATE_PATH
 # that holds a version this image can run, the newest last.
 restore_hint() {    # NAME STATE_VERSION IMAGE_VERSION
     local b v found=0 state=$SITES/$1/html-lazysite/.install-state.json
-    for b in "$SITES/$1/html-lazysite/backups"/lazysite-backup-*.tar.gz; do
-        [ -f "$b" ] || continue
-        v=$(backup_version "$b" "$state")
+    # The backups are listed, and read, as the site: its folder is not root's to look in.
+    while read -r b; do
+        [ -n "$b" ] || continue
+        v=$(backup_version "$b" "$state" "$1")
         [ -n "$v" ] || continue
         [ "$(vercmp "$v" "$3")" -le 0 ] || continue
         found=1
         log "  restore it with:  lazysite-sites restore $1 $b   (it holds $v)"
-    done
+    done < <(site_run "$1" find "$SITES/$1/html-lazysite/backups" -maxdepth 1 -name 'lazysite-backup-*.tar.gz' 2> /dev/null | sort)
     if [ "$found" -eq 0 ]; then
         log "  no backup in $SITES/$1/html-lazysite/backups holds a version this image ($3) can run;"
         log "  run the site on an image at $2 or later"
@@ -194,19 +231,22 @@ restore_hint() {    # NAME STATE_VERSION IMAGE_VERSION
 install_site() {    # NAME DOMAIN
     local name=$1 domain=$2 dir=$SITES/$1
     local docroot=$dir/html state=$dir/html-lazysite/.install-state.json
-    local image installed mode cmp rc
+    local image installed mode cmp rc uid
     image=$(image_version)
     if [ -z "$image" ]; then
         status_set "$name" refused "this image's version cannot be read from $ENGINE"
         return 1
     fi
-    mkdir -p "$docroot" "$dir/html-lazysite" "$dir/html-lazysite-private"
-    chmod 2775 "$docroot" "$dir/html-lazysite" 2> /dev/null
-    chmod 2770 "$dir/html-lazysite-private" 2> /dev/null
-    if [ ! -f "$state" ]; then
+    # The site's uid, and its folder, made its own (ruling 361: a site that was www-data's
+    # is moved here, at its first start, before anything of it runs).
+    if ! uid=$(spawn prepare "$name"); then
+        status_set "$name" refused "its uid and folder could not be made ready - see the lines above, and run: lazysite-sites restart $name"
+        return 1
+    fi
+    if ! site_run "$name" test -f "$state"; then
         mode=provision
     else
-        installed=$(json_version "$state")
+        installed=$(json_version "$state" "$name")
         if [ -z "$installed" ]; then
             status_set "$name" refused "its install state cannot be read ($state) - run: lazysite-sites check $name"
             return 1
@@ -225,7 +265,7 @@ install_site() {    # NAME DOMAIN
         esac
     fi
     local args=(--docroot "$docroot" --cgibin "$ENGINE" --mode "$mode" --engine shared
-        --serving-group "$(id -gn)")
+        --serving-group "$(serving_group "$uid")")
     if [ "$mode" = provision ]; then
         args+=(--domain "$domain")
     fi
@@ -233,7 +273,7 @@ install_site() {    # NAME DOMAIN
         args+=(--force)
     fi
     log "site $name: $mode"
-    "$PERL" "$ENGINE/install.pl" "${args[@]}" >&2
+    site_run "$name" "$PERL" "$ENGINE/install.pl" "${args[@]}" >&2
     rc=$?
     case "$rc" in
         0) ;;
@@ -249,6 +289,7 @@ install_site() {    # NAME DOMAIN
     if [ "$mode" = provision ]; then
         log "site $name has no account yet: lazysite-sites sysop $name NAME"
     fi
+    mkdir -p "$SITES/.installed" && : > "$SITES/.installed/$name"
     return 0
 }
 
@@ -323,7 +364,8 @@ vhost_default() {
 nginx_reload() {
     local pid out
     pid=$(cat "$RUN/nginx.pid" 2> /dev/null) || return 0
-    if ! out=$("$TIMEOUT" 30 "$NGINX" -t -q 2>&1); then
+    # `nginx -t` makes the temp directories nginx then uses, so it is run as nginx is.
+    if ! out=$("$TIMEOUT" 30 "${SPAWNER[@]}" front -- "$NGINX" -t -q 2>&1); then
         out=$(printf '%s' "$out" | tr '\n' ' ')
         printf 'refused\t%s\n' "$out" > "$RUN/nginx-config"
         log "nginx refused the new configuration and still serves the last one it loaded: $out"
@@ -404,7 +446,7 @@ reap_pool() {    # PID
 # Does the site's runtime have a reason to run (the daemon extension is on)?
 # lazysited itself answers, so the answer is the one it would act on.
 daemon_wanted() {    # NAME
-    "$TIMEOUT" 60 "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$SITES/$1/html" --user "$SITE_USER" --wanted > /dev/null 2>&1
+    "$TIMEOUT" 60 "${SPAWNER[@]}" daemon "$1" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$SITES/$1/html" --wanted > /dev/null 2>&1
 }
 
 # One site's pool and runtime, supervised. Runs in its own background process
@@ -439,7 +481,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         trap 'kill -TERM "$child" 2>/dev/null; exit 0' TERM INT
         child=0
         while :; do
-            "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$docroot" --user "$SITE_USER" &
+            "${SPAWNER[@]}" daemon "$name" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$docroot" &
             child=$!
             wait "$child"
             rc=$?
@@ -463,10 +505,10 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
 
     local delay=$BACKOFF
     while :; do
-        ( GROUP=$(id -gn)
-          export DOCROOT="$docroot" USER="$SITE_USER" GROUP FRONT_DOOR=1 \
-              CGIBIN="$ENGINE" WORKERS="$WORKERS"
-          exec "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$POOL_RUN" ) &
+        # The spawner makes USER (the site's uid:gid) and GROUP (the web server's) the
+        # pool's: a pool is started no other way, and never for a name with no uid.
+        ( export DOCROOT="$docroot" FRONT_DOOR=1 CGIBIN="$ENGINE" WORKERS="$WORKERS"
+          exec "${SPAWNER[@]}" pool "$name" -- "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$POOL_RUN" ) &
         pool=$!
         # Ruling 208 Q-E: `serving` is the truth or it is not written. The
         # site is `starting` until its pool accepts on its socket AND nginx has
@@ -591,7 +633,7 @@ site_stop() {    # NAME
 WAKER_PID=0
 
 start_waker() {
-    "$PERL" "$WAKER" --run-dir "$RUN" --idle "$IDLE_SECONDS" --budget "$WAKE_BUDGET" \
+    "${SPAWNER[@]}" front -- "$PERL" "$WAKER" --run-dir "$RUN" --idle "$IDLE_SECONDS" --budget "$WAKE_BUDGET" \
         --max-pending "$WAKE_PENDING" &
     WAKER_PID=$!
 }
@@ -645,7 +687,7 @@ reconcile_idle() {    # NAME DOMAIN [ALIAS...]
         return 0
     fi
     : > "$RUN/guard/$name"
-    if [ -e "$RUN/pinned/$name" ] || [ -e "$RUN/wake/$name" ] || [ ! -f "$SITES/$name/html-lazysite/.install-state.json" ]; then
+    if [ -e "$RUN/pinned/$name" ] || [ -e "$RUN/wake/$name" ] || ! site_installed "$name"; then
         : > "$RUN/wake/$name"
         [ "$st" = starting ] || status_set "$name" starting "waiting for its turn to start"
     elif [ "$st" != idle ]; then
@@ -812,12 +854,13 @@ stop_all() {
 }
 
 refuse_start() {    # PATH
-    log "not starting: cannot create or write $1 as $(id -un) (uid $(id -u))"
-    log "  the run directory must be writable by this user. In compose.yaml mount it so:"
+    log "not starting: cannot create or write $1 as uid $(id -u), gid $(id -g)"
+    log "  the run directory must be writable by this user and by the web server's group (the"
+    log "  waker and nginx write in it). In compose.yaml mount it so:"
     log "    tmpfs:"
-    log "      - /run/lazysite:uid=$(id -u),gid=$(id -g),mode=0770"
+    log "      - /run/lazysite:uid=$(id -u),gid=$(id -g),mode=2770"
     log "      - /tmp:mode=1777"
-    log "  or with docker run: --tmpfs /run/lazysite:uid=$(id -u),gid=$(id -g),mode=0770 --tmpfs /tmp:mode=1777"
+    log "  or with docker run: --tmpfs /run/lazysite:uid=$(id -u),gid=$(id -g),mode=2770 --tmpfs /tmp:mode=1777"
 }
 
 # Ruling 206 / 220: the supervisor's own run state must be writable before
@@ -879,7 +922,7 @@ run_all() {
         # more than the default.
         ulimit -n "$(ulimit -Hn)" 2> /dev/null || true
     fi
-    "$NGINX" -g 'daemon off;' &
+    "${SPAWNER[@]}" front -- "$NGINX" -g 'daemon off;' &
     NGINX_PID=$!
     echo "$NGINX_PID" > "$RUN/nginx.pid"
     reconcile

@@ -37,7 +37,16 @@
 # It talks to the supervisor (the entrypoint) by SIGHUP: the entrypoint re-reads
 # sites.conf and brings the running set to it. The paths are variables only so
 # that the test can run this against stubs; the defaults are the image's.
+#
+# Each site is its own Unix user (SM1361 R1): whatever runs inside a site's folder
+# (install.pl, the check, the account tool, a brief, an export, an import) is run as
+# that site's user, through lazysite-spawn. Run this as root in the container
+# (docker compose exec -u root, which is what the compose file's user is).
 set -u
+
+# What this makes is the web server's group's: the run directory is shared with the
+# supervisor, the waker and nginx.
+umask 007
 
 ENGINE=${LAZYSITE_ENGINE:-/usr/share/lazysite}
 SITES=${LAZYSITE_SITES:-/srv/sites}
@@ -50,8 +59,17 @@ RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
 PERL=${LAZYSITE_PERL:-perl}
 CURL=${LAZYSITE_CURL:-curl}
 PORT=${LAZYSITE_PORT_INTERNAL:-8080}
+SPAWN=${LAZYSITE_SPAWN:-$ENGINE/installers/docker/lazysite-spawn}
 
 fail() { printf 'lazysite-sites: %s\n' "$*" >&2; exit 2; }
+
+# A command, as the site's user. The spawner knows the site (uids.conf): a name it has no
+# uid for is refused there, not guessed at.
+site_run() {    # NAME COMMAND...
+    local n=$1
+    shift
+    "$PERL" "$SPAWN" run "$n" -- "$@"
+}
 
 usage() {
     sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'
@@ -260,7 +278,7 @@ cmd_restore() {
     mkdir -p "$RUN/hold"
     : > "$RUN/hold/$name"
     poke "$name" > /dev/null
-    "$PERL" "$ENGINE/install.pl" --restore --docroot "$SITES/$name/html" --backup "$backup"
+    site_run "$name" "$PERL" "$ENGINE/install.pl" --restore --docroot "$SITES/$name/html" --backup "$backup"
     rc=$?
     rm -f "$RUN/hold/$name" "$RUN/status/$name"
     if [ "$rc" -ne 0 ]; then
@@ -280,31 +298,32 @@ cmd_rollback_plan() {
     [ -f "$CONF" ] || return 0
     while read -r name domains; do
         case "$name" in '' | '#'*) continue ;; esac
-        v=$("$PERL" -MJSON::PP -e 'local $/; open my $f, "<", $ARGV[0] or exit; print eval { JSON::PP::decode_json(<$f>)->{version} } // ""' \
+        # Read as the site: its folder is not root's to look in.
+        v=$(site_run "$name" "$PERL" -MJSON::PP -e 'local $/; open my $f, "<", $ARGV[0] or exit; print eval { JSON::PP::decode_json(<$f>)->{version} } // ""' \
             "$SITES/$name/html-lazysite/.install-state.json" 2> /dev/null)
         printf '%s (at %s):\n' "$name" "${v:-?}"
         local state=$SITES/$name/html-lazysite/.install-state.json bv
-        for b in "$SITES/$name/html-lazysite/backups"/lazysite-backup-*.tar.gz; do
-            [ -f "$b" ] || continue
+        while read -r b; do
+            [ -n "$b" ] || continue
             # What the backup holds, read from inside it: a reinstall's backup
             # holds the same version it was taken before.
-            bv=$(tar --absolute-names -xzOf "$b" "$state" 2> /dev/null | "$PERL" -MJSON::PP -e \
+            bv=$(site_run "$name" tar --absolute-names -xzOf "$b" "$state" 2> /dev/null | "$PERL" -MJSON::PP -e \
                 'local $/; my $d = eval { JSON::PP::decode_json(<STDIN>) } or exit 0; print $d->{version} // ""')
             printf '  lazysite-sites restore %s %s   (holds %s)\n' "$name" "$b" "${bv:-?}"
-        done
+        done < <(site_run "$name" find "$SITES/$name/html-lazysite/backups" -maxdepth 1 -name 'lazysite-backup-*.tar.gz' 2> /dev/null | sort)
     done < "$CONF"
 }
 
 cmd_check() {
     [ $# -eq 1 ] || fail 'check needs NAME'
     listed "$1" || fail "$1 is not in $CONF"
-    exec "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE"
+    exec "$PERL" "$SPAWN" run "$1" -- "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE"
 }
 
 cmd_sysop() {
     [ $# -eq 2 ] || fail 'sysop needs NAME USER'
     listed "$1" || fail "$1 is not in $CONF"
-    exec "$PERL" "$ENGINE/tools/lazysite-users.pl" --docroot "$SITES/$1/html" setup-sysop --user "$2"
+    exec "$PERL" "$SPAWN" run "$1" -- "$PERL" "$ENGINE/tools/lazysite-users.pl" --docroot "$SITES/$1/html" setup-sysop --user "$2"
 }
 
 # ---- SM1361: create from a brief, and move to a domain ----
@@ -335,7 +354,7 @@ cmd_create() {
     local args=(--docroot "$SITES/$name/html" --brief "$brief")
     [ -d "$CATALOGUE" ] && args+=(--catalogue "$CATALOGUE")
     [ "$dry" -eq 1 ] && args+=(--dry-run)
-    "$PERL" "$TOOLS/lazysite-site-create.pl" "${args[@]}"
+    site_run "$name" "$PERL" "$TOOLS/lazysite-site-create.pl" "${args[@]}"
     rc=$?
     if [ "$rc" -ne 0 ] && [ "$added" -eq 1 ]; then
         printf 'lazysite-sites: %s was added and the brief was refused. Fix the brief and run create again (it is repeatable), or: lazysite-sites remove %s\n' "$name" "$name" >&2
@@ -358,12 +377,12 @@ cmd_export() {
     domains=$(awk -v n="$name" '$1 == n { $1 = ""; print $0 }' "$CONF")
     old=${domains# }
     if [ "$dry" -eq 1 ]; then
-        "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}" --dry-run
+        site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}" --dry-run
         return $?
     fi
     # The site is stopped while it is read: a page saved half way would be a half-copy.
     hold_site "$name"
-    "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}"
+    site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}"
     rc=$?
     if [ "$rc" -ne 0 ] || [ -z "$newdomain" ]; then
         release_site "$name"
@@ -395,10 +414,14 @@ cmd_import() {
         ! host_taken "$d" || fail "$d is already another site's domain, or redirects (lazysite-sites redirects)"
     done
     if [ "$dry" -eq 1 ]; then
+        # Nothing is laid and the site has no folder yet: the package is read, as root.
         "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" --dry-run
         return $?
     fi
-    "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" || return $?
+    # The site is given its uid and an empty folder of its own, and the package is laid in
+    # it as that user: what is unpacked is the site's, whatever the package held.
+    "$PERL" "$SPAWN" prepare --bare "$name" > /dev/null || return $?
+    site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" || return $?
     cmd_add "$name" "$domain" "$@"
 }
 
@@ -415,13 +438,14 @@ cmd_move() {
     rest=${rest# }
     # Everything it changes is kept to put back: the list, the redirects and the conf.
     local conf=$SITES/$name/html-lazysite/lazysite.conf
-    [ -f "$conf" ] || conf=$SITES/$name/html/lazysite/lazysite.conf
-    [ -f "$conf" ] || fail "$name has no lazysite.conf to name its new host in"
+    # (The conf is in the site's folder: all that touches it is done as the site.)
+    site_run "$name" test -f "$conf" || conf=$SITES/$name/html/lazysite/lazysite.conf
+    site_run "$name" test -f "$conf" || fail "$name has no lazysite.conf to name its new host in"
     local keep=$CONF.keep.$$ keepr=$REDIRECTS.keep.$$ keepc=$conf.keep.$$
     cp -p "$CONF" "$keep"
     if [ -f "$REDIRECTS" ]; then cp -p "$REDIRECTS" "$keepr"; else : > "$keepr"; fi
-    cp -p "$conf" "$keepc"
-    "$PERL" "$TOOLS/lazysite-site-move.pl" rehost --docroot "$SITES/$name/html" --from "$old" --to "$new" > /dev/null || { rm -f "$keep" "$keepr" "$keepc"; return 1; }
+    site_run "$name" cp -p "$conf" "$keepc"
+    site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" rehost --docroot "$SITES/$name/html" --from "$old" --to "$new" > /dev/null || { rm -f "$keep" "$keepr"; site_run "$name" rm -f "$keepc"; return 1; }
     tmp=$CONF.tmp.$$
     awk -v n="$name" -v new="$new" -v rest="$rest" '$1 == n { print n, new (rest == "" ? "" : " " rest); next } { print }' "$CONF" > "$tmp" && mv "$tmp" "$CONF"
     redirect_add "$new" "$old"
@@ -440,13 +464,14 @@ cmd_move() {
         # Not serving on the new host: the site is as it was.
         mv "$keep" "$CONF"
         if [ -s "$keepr" ]; then mv "$keepr" "$REDIRECTS"; else rm -f "$REDIRECTS" "$keepr"; fi
-        mv "$keepc" "$conf"
+        site_run "$name" mv "$keepc" "$conf"
         hold_site "$name"
         release_site "$name"
         printf 'lazysite-sites: %s did not serve on %s; it is back on %s\n' "$name" "$new" "$old" >&2
         return 1
     fi
-    rm -f "$keep" "$keepr" "$keepc"
+    rm -f "$keep" "$keepr"
+    site_run "$name" rm -f "$keepc"
     printf '%s is now %s; %s redirects to it\n' "$name" "$new" "$old"
 }
 

@@ -25,6 +25,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper    qw(repo_root repo_manifest_guard site_tempdir);
 use PreRenameSite qw(slurp spit);
+use ContainerStubs ();
 use PayloadStage  qw(make_stage make_writable);
 
 my $root = repo_root();
@@ -60,6 +61,7 @@ spit( "$t/curl", "#!/bin/bash\nprintf 200\n" );
 chmod 0755, "$t/nginx", "$t/curl";
 
 my %ENVS = (
+    ContainerStubs::env( $t, "$pkg/lazysite-spawn" ),
     LAZYSITE_SITES        => $sites, LAZYSITE_RUN_DIR => $run, LAZYSITE_NGINX_DIR => "$t/nginx.d",
     LAZYSITE_PERL         => $^X,    LAZYSITE_NGINX   => "$t/nginx", LAZYSITE_CURL => "$t/curl",
     LAZYSITE_DAEMON_RETRY => 60,     LAZYSITE_BACKOFF => 1, LAZYSITE_CRASH_LIMIT => 2,

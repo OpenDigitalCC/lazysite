@@ -4,9 +4,24 @@
 #
 # Each site in the container runs as its own Unix user: a numeric uid from
 # /srv/sites/uids.conf, gid = uid, no passwd entry. This is the only place that
-# gives one out, and (in later verbs) the only one that becomes a site's user.
+# gives a uid out and the only one that becomes a site's user. The supervisor
+# (entrypoint.sh) and `lazysite-sites` run as root with no capability but SETUID,
+# SETGID, CHOWN and FOWNER, and send every step that touches a site, or runs its
+# code, through here:
 #
-#   lazysite-spawn uid NAME     print NAME's uid; allocate one first when it has none
+#   uid NAME                 print NAME's uid; allocate one first when it has none
+#   prepare [--bare] NAME    give NAME a uid and a folder that is its own; print the uid
+#                            (--bare: the folder alone, with none of its trees)
+#   run NAME -- CMD...       run CMD as NAME's user (uid, gid = uid, no other group)
+#   pool NAME -- CMD...      run CMD as root with USER=uid:gid for lazysite-pool.pl,
+#                            which binds its socket, chowns it to the web server's group
+#                            and drops to the site's user and nothing else
+#   daemon NAME -- CMD...    run CMD as root with --user uid:gid at its end, for
+#                            lazysited.pl, which drops the same way
+#   front -- CMD...         run CMD as the web server's user (nginx, the waker)
+#
+# `pool` and `daemon` are the only ways to start either, and neither starts for a name
+# that has no uid. A name is a site name and nothing else.
 #
 # uids.conf is `NAME UID`, a line a site, kept for ever: the range is 20000-59999,
 # a uid is never given to a second name, and the line of a site that was removed
@@ -15,16 +30,20 @@
 # answered from a file that cannot be told, because a guess here is a site given
 # another site's files.
 #
-# The paths are variables only so that the test can run this against a fixture; the
-# defaults are the image's.
+# The paths and programs are variables only so that the test can run this against a
+# fixture, with setpriv(1) and chown(1) stood in for; the defaults are the image's.
 use strict;
 use warnings;
-use Fcntl qw(:flock O_RDWR O_CREAT);
+use Fcntl qw(:flock O_RDWR O_RDONLY O_CREAT);
 
-my $SITES = $ENV{LAZYSITE_SITES} // '/srv/sites';
-my $UIDS  = "$SITES/uids.conf";
+my $SITES   = $ENV{LAZYSITE_SITES} // '/srv/sites';
+my $SETPRIV = length( $ENV{LAZYSITE_SETPRIV} // '' ) ? $ENV{LAZYSITE_SETPRIV} : 'setpriv';
+my $CHOWN   = length( $ENV{LAZYSITE_CHOWN}   // '' ) ? $ENV{LAZYSITE_CHOWN}   : 'chown';
+my $UIDS    = "$SITES/uids.conf";
 
-use constant { UID_MIN => 20000, UID_MAX => 59999 };
+# The web server's user and group (nginx, the waker): one fixed uid and gid, made in the
+# image (Dockerfile). It is below the sites' range, and a site never has it.
+use constant { UID_MIN => 20000, UID_MAX => 59999, FRONT => 19000 };
 
 sub fail {
     print {*STDERR} 'lazysite-spawn: ', @_, "\n";
@@ -84,12 +103,106 @@ sub uid_of {
     return $next;
 }
 
+# NAME's uid, never allocating one: the steps that start or run a site's code are for a
+# site that was prepared, and a name with no uid is a fault, not a reason to give it one.
+sub uid_known {
+    my ($name) = @_;
+    valid_name($name) or fail( "'" . ( $name // '' ) . "' is not a site name (a-z, 0-9 and -, up to 63)" );
+    sysopen( my $fh, $UIDS, O_RDONLY ) or fail("$name has no uid ($UIDS: $!): lazysite-spawn prepare $name first");
+    flock( $fh, LOCK_SH ) or fail("cannot lock $UIDS: $!");
+    my ($uid) = parse_uids($fh);
+    close $fh;
+    return $uid->{$name} // fail("$name has no uid in $UIDS: lazysite-spawn prepare $name first");
+}
+
+# A program, to the end of this one: never a shell, the words as they are.
+sub run_as {
+    my ( $uid, $gid, @cmd ) = @_;
+    exec( {$SETPRIV} $SETPRIV, '--reuid', $uid, '--regid', $gid, '--groups', $gid, '--inh-caps', '-all', '--', @cmd )
+        or fail("cannot run $SETPRIV: $!");
+}
+
+# A program that is waited for, and whether it succeeded.
+sub ran_ok {
+    my (@cmd) = @_;
+    system( { $cmd[0] } @cmd );
+    return $? == 0;
+}
+
+# `NAME -- CMD...` of the verbs that take a command: the site name, then the command.
+sub site_and_command {
+    my ( $verb, @args ) = @_;
+    my ( $name, $dashes, @cmd ) = @args;
+    fail("$verb needs NAME -- COMMAND...") unless defined $name && defined $dashes && $dashes eq '--' && @cmd;
+    return ( $name, @cmd );
+}
+
+# A site's folder, its own. A fresh site is made here; one that is not yet this uid's is
+# given to it. Whatever else is there is the site's, and is not read.
+sub prepare {    # NAME [BARE]
+    my ( $name, $bare ) = @_;
+    my $uid = uid_of($name);
+    my $dir = "$SITES/$name";
+    fail("$dir is a symbolic link") if -l $dir;
+    my @st = lstat $dir;
+    if (@st) {
+        fail("$dir is not a directory") unless -d _;
+        return $uid if $st[4] == $uid && $st[5] == $uid;
+    }
+    else {
+        mkdir $dir, 0770 or fail("cannot make $dir: $!");
+
+        # --bare: the folder alone, for a package that lays its own trees (import).
+        for my $d ( $bare ? () : qw(html html-lazysite html-lazysite-private) ) {
+            mkdir "$dir/$d", 0770 or fail("cannot make $dir/$d: $!");
+        }
+    }
+    ran_ok( $CHOWN, '-R', '-h', "$uid:$uid", $dir ) or fail("cannot give $dir to $uid:$uid");
+    return $uid;
+}
+
 my ( $verb, @args ) = @ARGV;
-fail('a verb is needed: uid') unless defined $verb;
+fail('a verb is needed: uid, prepare, run, pool, daemon or front') unless defined $verb;
 
 if ( $verb eq 'uid' ) {
     fail('uid needs NAME') unless @args == 1;
     printf "%d\n", uid_of( $args[0] );
     exit 0;
+}
+if ( $verb eq 'prepare' ) {
+    my $bare = @args && $args[0] eq '--bare' ? shift @args : 0;
+    fail('prepare needs [--bare] NAME') unless @args == 1;
+    printf "%d\n", prepare( $args[0], $bare );
+    exit 0;
+}
+if ( $verb eq 'run' ) {
+    my ( $name, @cmd ) = site_and_command( $verb, @args );
+    my $uid = uid_known($name);
+    $ENV{HOME} = "$SITES/$name";
+    run_as( $uid, $uid, @cmd );
+}
+if ( $verb eq 'pool' ) {
+    my ( $name, @cmd ) = site_and_command( $verb, @args );
+    my $uid = uid_known($name);
+
+    # Root, to bind and drop (ruling 360). The pool keeps the site's own group alone
+    # (KEEP_SOCKET_GROUP=0): the socket's group is the web server's, and a site that held
+    # it could connect to every other site's socket.
+    @ENV{qw(USER GROUP KEEP_SOCKET_GROUP)} = ( "$uid:$uid", FRONT, 0 );
+    exec( { $cmd[0] } @cmd ) or fail("cannot run $cmd[0]: $!");
+}
+if ( $verb eq 'daemon' ) {
+    my ( $name, @cmd ) = site_and_command( $verb, @args );
+    my $uid = uid_known($name);
+    exec( { $cmd[0] } @cmd, '--user', "$uid:$uid" ) or fail("cannot run $cmd[0]: $!");
+}
+if ( $verb eq 'front' ) {
+    fail('front needs -- COMMAND...') unless @args >= 2 && $args[0] eq '--';
+    shift @args;
+
+    # The waker's files in the run directory are the web server's group's, and the
+    # supervisor, which is in that group, writes the same files.
+    umask 007;
+    run_as( FRONT, FRONT, @args );
 }
 fail("unknown verb '$verb'");

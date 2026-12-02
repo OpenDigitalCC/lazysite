@@ -23,6 +23,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper    qw(repo_root site_tempdir);
 use PreRenameSite qw(slurp spit);
+use ContainerStubs ();
 
 my $root = repo_root();
 my $pkg  = "$root/installers/docker";
@@ -58,6 +59,7 @@ make_path($sites);
 spit( "$sites/sites.conf", "alpha alpha.example.test\n" );
 
 my %ENVS = (
+    ContainerStubs::env( $t, "$pkg/lazysite-spawn" ),
     LAZYSITE_ENGINE => $eng, LAZYSITE_SITES => $sites, LAZYSITE_NGINX_DIR => "$t/nginx.d",
     LAZYSITE_PERL   => $^X,  LAZYSITE_NGINX => "$t/nginx", LAZYSITE_CURL => "$t/curl",
     LAZYSITE_DAEMON_RETRY => 60, LAZYSITE_BACKOFF => 1, LAZYSITE_ON_DEMAND => 0,
@@ -126,7 +128,7 @@ SKIP: {
     ok( defined $rc && $rc != 0, 'an unwritable run directory: the entrypoint exits non-zero' );
     my $log = slurp("$t/run.log") // '';
     like( $log, qr{not starting: cannot create or write \Q$locked\E/lazysite}, 'naming the path' );
-    like( $log, qr{- /run/lazysite:uid=\d+,gid=\d+,mode=0770}, 'and the tmpfs remedy' );
+    like( $log, qr{- /run/lazysite:uid=\d+,gid=\d+,mode=2770}, 'and the tmpfs remedy' );
     ok( !-e "$t/nginx.starts", 'and nginx was never started, so nothing answers healthy' );
 }
 

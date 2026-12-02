@@ -28,6 +28,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper    qw(repo_root repo_manifest_guard site_tempdir);
 use PreRenameSite qw(slurp spit);
+use ContainerStubs ();
 use PayloadStage  qw(make_stage make_writable);
 
 my $root = repo_root();
@@ -68,6 +69,7 @@ spit( "$t/curl", "#!/bin/bash\nif [ -e '$t/http-down' ]; then printf 000; else p
 chmod 0755, "$t/nginx", "$t/curl";
 
 my %ENVS = (
+    ContainerStubs::env( $t, "$pkg/lazysite-spawn" ),
     LAZYSITE_SITES        => $sites, LAZYSITE_RUN_DIR => $run, LAZYSITE_NGINX_DIR => "$t/nginx.d",
     LAZYSITE_PERL         => $^X,    LAZYSITE_NGINX   => "$t/nginx", LAZYSITE_CURL => "$t/curl",
     LAZYSITE_DAEMON_RETRY => 60,     LAZYSITE_BACKOFF => 1, LAZYSITE_CRASH_LIMIT => 2,
@@ -157,8 +159,8 @@ like( $vh, qr{root \Q$sites\E/alpha/html;},                                'alph
 unlike( $vh, qr/__[A-Z]+__/, 'alpha: no placeholder left' );
 like( slurp("$t/nginx.d/00-default.conf"), qr{location = /lazysite-health \{ return 204; \}}, 'the health location' );
 my $pool = slurp("$t/pool-beta.out") // '';
-like( $pool, qr{DOCROOT=\Q$sites\E/beta/html USER=www-data FRONT_DOOR=1 CGIBIN=\Q$image\E WORKERS=2},
-    'beta: its own pool, one-rule mode, the image as its cgi-bin, as www-data' );
+like( $pool, qr{DOCROOT=\Q$sites\E/beta/html USER=20001:20001 FRONT_DOOR=1 CGIBIN=\Q$image\E WORKERS=2},
+    'beta: its own pool, one-rule mode, the image as its cgi-bin, as its own uid:gid' );
 
 # ---- add and remove, no restart ------------------------------------------------
 my ( $rc, $out ) = sites_cmd( 'add', 'gamma', 'gamma.example.test' );

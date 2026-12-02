@@ -35,6 +35,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper    qw(repo_root site_tempdir);
 use PreRenameSite qw(slurp spit);
+use ContainerStubs ();
 
 my $root = repo_root();
 my $pkg  = "$root/installers/docker";
@@ -136,6 +137,7 @@ spit( "$t/delay-$_",       '1' ) for qw(s1 s2 s3 s4);
 spit( "$t/delay-slow",     '999' );
 
 my %ENVS = (
+    ContainerStubs::env( $t, "$pkg/lazysite-spawn" ),
     LAZYSITE_SITES => $sites, LAZYSITE_RUN_DIR => $run, LAZYSITE_NGINX_DIR => "$t/nginx.d",
     LAZYSITE_PERL  => $^X,    LAZYSITE_NGINX   => "$t/nginx", LAZYSITE_CURL => "$t/curl",
     LAZYSITE_ENGINE       => $eng, LAZYSITE_WAKER       => "$pkg/lazysite-waker",
