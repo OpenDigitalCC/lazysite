@@ -75,4 +75,45 @@ subtest 'probe_site: what the probe found, and why when it could not run' => sub
     like( $r->{perl}{out}, qr/\A  example\.test: NOT CONFIRMED: why\n/, 'printed' );
     like( $r->{perl}{files}{'findings.tsv'}, qr/example\.test\tprobe could not run: why\n/, 'and the reason still a finding' );
 };
+
+# acl_dry_run_site DOMAIN USER DOCROOT: the SM296 dry run for one site. ACLTOOL is a script of the
+# test's, run as perl runs a tool.
+subtest 'acl_dry_run_site: the stored rules that still have their files in the document root' => sub {
+    my $run = sub {
+        my ( $text, $rc, %o ) = @_;
+        my $tool = $fx->path('acl.pl');
+        return (
+            fn      => 'acl_dry_run_site',
+            args    => [ 'example.test', 'siteuser', $fx->doc ],
+            vars    => { FINDINGS_FILE => ff(), VERBOSE => 0, DRY_VERDICT => '', ACLTOOL => $tool, %{ $o{vars} // {} } },
+            outvars => ['DRY_VERDICT'],
+            setup   => sub {
+                spit( $tool,                          "if ( open my \$f, '<', \"\$0.out\" ) { print <\$f> } if ( open my \$r, '<', \"\$0.rc\" ) { exit( <\$r> + 0 ) } exit 0;\n" );
+                spit( "$tool.out", $text );
+                spit( "$tool.rc",  "$rc\n" );
+            },
+        );
+    };
+    my $r = $fx->parity( 'nothing left in the document root', $run->( "0 re-applied, 1 already in place\n", 0 ) );
+    is( $r->{perl}{vars}{DRY_VERDICT}, 'settled', 'settled' );
+    is( $r->{perl}{out}, '', 'quiet' );
+    like( $r->{perl}{calls}, qr/^sudo -u siteuser perl \S+\/acl\.pl reapply --docroot \S+\/public_html --actor local\n\z/, 'run as the site\'s user, without --apply' );
+
+    $r = $fx->parity( 'a rule stored with its files still there', $run->( "NOT MOVED: /members/a.pdf\nNOT MOVED: /members/b.pdf\n", 0 ) );
+    is( $r->{perl}{vars}{DRY_VERDICT}, 'found', 'found' );
+    ( my $got = $r->{perl}{files}{'findings.tsv'} ) =~ s/\Afile 06\d\d\n//;
+    is( $got, join( '', map {"example.test\tNOT MOVED: /members/$_.pdf - its access rule is stored and its files are still in the document root (the SM296 state); --reapply-acls moves them\n"} qw(a b) ), 'one finding per path' );
+
+    $r = $fx->parity( 'the tool exits non-zero', $run->( "boom\n", 2 ) );
+    is( $r->{perl}{vars}{DRY_VERDICT}, 'failed', 'failed' );
+    like( $r->{perl}{out}, qr/\A\n--- acl dry run example\.test: FAILED \(status 2\), full output ---\nboom\n--- end acl dry run example\.test ---\n\z/, 'its whole output is printed' );
+
+    $r = $fx->parity( 'with no findings file: the lines are printed', $run->( "NOT MOVED: /a\n", 0, vars => { FINDINGS_FILE => '' } ) );
+    like( $r->{perl}{out}, qr/^  \[acl example\.test\] NOT MOVED: \/a$/m, 'with the label' );
+
+    $r = $fx->parity( '--verbose: the output as it came', $run->( "NOT MOVED: /a\n", 0, vars => { VERBOSE => 1 } ) );
+    like( $r->{perl}{out}, qr/\ANOT MOVED: \/a\n/, 'printed first' );
+    $r = $fx->parity( '--verbose, the tool failing: no block', $run->( "boom\n", 2, vars => { VERBOSE => 1 } ) );
+    is( $r->{perl}{out}, "boom\n", 'only the output' );
+};
 done_testing();

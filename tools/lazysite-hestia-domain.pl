@@ -3322,6 +3322,42 @@ sub probe_site {
     return 1;
 }
 
+# What the last ACL dry run said (the script's DRY_VERDICT) and the tool it runs (ACLTOOL).
+our ( $DRY_VERDICT, $ACLTOOL );
+
+# port of lazysite-hestia-update-all.sh acl_dry_run_site (line 1227)
+# SM1238: acl_dry_run_site DOMAIN USER DOCROOT - the SM296 dry run for one site, as its own user.
+# $DRY_VERDICT is found (a NOT MOVED line), settled (none) or failed (the tool exited non-zero; its
+# output is printed whole). Each "NOT MOVED: <path>" becomes a finding labelled with the site -
+# which SM1235 groups, so a site with forty of them is one finding with examples.
+sub acl_dry_run_site {
+    my ( $d, $u, $dr ) = @_;
+    my ( $out, $rc ) = sh_capture( 'sudo', '-u', $u, 'perl', $ACLTOOL, 'reapply', '--docroot', $dr, '--actor', 'local' );
+    print "$out\n" if ( $VERBOSE // 0 ) eq '1';
+    if ( $rc != 0 ) {
+        $DRY_VERDICT = 'failed';
+        printf "\n--- acl dry run %s: FAILED (status %s), full output ---\n%s\n--- end acl dry run %s ---\n", $d, $rc, $out, $d
+            unless ( $VERBOSE // 0 ) eq '1';
+        return 1;
+    }
+    my $n = 0;
+    for my $line ( split /\n/, $out ) {
+        next unless $line =~ /\ANOT MOVED: /;
+        $n++;
+        if ( length( $FINDINGS_FILE // '' ) ) {
+            if ( open my $fh, '>>', $FINDINGS_FILE ) {
+                print {$fh} "$d\t$line - its access rule is stored and its files are still in the document root (the SM296 state); --reapply-acls moves them\n";
+                close $fh;
+            }
+        }
+        else {
+            print "  [acl $d] $line\n";
+        }
+    }
+    $DRY_VERDICT = $n > 0 ? 'found' : 'settled';
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
