@@ -103,7 +103,7 @@ sub new {
         T      => $T,
         R      => "$T/fx",
         H      => "$T/h",
-        tool   => "$repo/tools/lazysite-hestia-domain.pl",
+        tool   => $ENV{DP_TOOL_OVERRIDE} || "$repo/tools/lazysite-hestia-domain.pl",    # the override is for proving a test fails on an older tool
         deploy => "$repo/installers/hestia/lazysite-hestia-deploy.sh",
         user   => 'siteuser',
         domain => 'example.test',
@@ -141,6 +141,8 @@ sub lz  { $_[0]->doc . '/lazysite' }
 #   hestia_tpl   'none' (default) | 'proxy' | 'all': what Hestia already holds of the release's templates
 #   site         1 (default): the domain's tree exists; 0: only /home/USER/web
 #   state        1: lazysite.conf-less 'install state' (the .install-state.json marker) present
+#   strict_hestia 1: Hestia refuses (exit 3) to apply a lazysite template it does not hold, as the
+#                real one does; by default its stand-in applies whatever it is told
 #   site         'new': a domain Hestia has just made (a docroot with its stock page, an empty
 #                cgi-bin); 0: only /home/USER/web
 #   users        text of the site's lazysite/auth/users  (accounts)
@@ -216,10 +218,12 @@ SH
         . qq{[ -e '$sc/no-render' ] || printf '# lazysite-template-rev: %s\\n<VirtualHost 192.0.2.1:8443>\\n' "\${rev:-none}" > '$vh/apache2.ssl.conf'\n};
     $stub->( "$H/bin", 'v-change-web-domain-tpl',
               qq{echo "v-change-web-domain-tpl \$*" >> '$log'\n[ -e '$sc/refuse-tpl' ] && exit 1\n}
+            . qq{if [ -e '$sc/strict-tpl' ]; then case "\$3" in lazysite-*) [ -f "$H/data/templates/web/apache2/php-fpm/\$3.tpl" ] || { echo "Error: web template \$3 doesn't exist" >&2; exit 3; } ;; esac; fi\n}
             . qq{sed -i "/^DOMAIN='\$2' /s/ TPL='[^']*'/ TPL='\$3'/" '$wc'\n}
             . $render_apache );
     $stub->( "$H/bin", 'v-change-web-domain-proxy-tpl',
-        qq{echo "v-change-web-domain-proxy-tpl \$*" >> '$log'\n[ -e '$sc/refuse-proxy-tpl' ] && exit 1\nexit 0\n} );
+        qq{echo "v-change-web-domain-proxy-tpl \$*" >> '$log'\n[ -e '$sc/refuse-proxy-tpl' ] && exit 1\n}
+      . qq{if [ -e '$sc/strict-tpl' ]; then case "\$3" in lazysite-*) [ -f "$H/data/templates/web/nginx/\$3.tpl" ] || { echo "Error: proxy template \$3 doesn't exist" >&2; exit 3; } ;; esac; fi\nexit 0\n} );
     $stub->( "$H/bin", 'v-rebuild-web-domain',
               qq{echo "v-rebuild-web-domain \$*" >> '$log'\n[ -e '$sc/refuse-rebuild' ] && exit 1\n}
             . $render_apache
@@ -296,6 +300,7 @@ PL
     else {
         make_path("$R/home/$u/web");
     }
+    spit( "$sc/strict-tpl", "1\n" ) if $o{strict_hestia};
     unlink "$R/calls.log";
     return $self;
 }

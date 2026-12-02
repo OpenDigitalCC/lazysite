@@ -877,6 +877,9 @@ sub check_hestia_user {
 # command from the unpacked release; here the source is this release's template directory,
 # $TPL_SRC_DIR, which on a deb host is /usr/share/lazysite-hestia/templates.)
 sub apply_proxy_template {
+
+    # F1: the template goes into Hestia first, so that it is there to be applied.
+    refresh_template( "$TPL_BASE/nginx", 'lazysite-proxy', qw(tpl stpl) ) if -d "$TPL_BASE/nginx";
     if ( -f "$TPL_BASE/nginx/lazysite-proxy.tpl" ) {
         print "==> applying lazysite-proxy nginx template (first-time setup)\n";
         sh_status( "$HESTIA/bin/v-change-web-domain-proxy-tpl", $U, $DOMAIN, 'lazysite-proxy' ) == 0
@@ -1870,6 +1873,11 @@ sub deploy_channel_check {
 sub deploy_template {
     if ( length( $ENV{LAZYSITE_APPLY_TEMPLATE} // '' ) || !-f "$LZ/.install-state.json" ) {
         print "==> applying lazysite-app web template (first-time setup)\n";
+
+        # F1: the template, and the hook that makes extensions/ and tools/ in the 0551 domain
+        # root, go into Hestia first; without them Hestia refuses the change, or applies a
+        # template that does none of its work.
+        deploy_refresh_templates( "$TPL_BASE/apache2/php-fpm", 'lazysite-app', qw(tpl stpl sh) ) or exit 1;
         _need( sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-app', 'yes' ) );
         apply_proxy_template();
     }
@@ -2165,6 +2173,78 @@ sub cmd_deploy {
     if ( length $SYSOP ) { run_setup_sysop() or $sysop_rc = 1 }
     print_summary();
     return $sysop_rc;
+}
+
+# F1 (n945, SM1540): THE DEPLOY PUTS THE TEMPLATES IT APPLIES INTO HESTIA FIRST.
+#
+# The n945 lab proof: on a host where Hestia had no lazysite-app template, the deploy failed at
+# `v-change-web-domain-tpl ... lazysite-app` and nothing said why; the deb ships the templates under
+# /usr/share/lazysite-hestia/templates and leaves it to the operator to copy them after every
+# upgrade (README.Debian), and its package had no lazysite-app at all. Before a template is
+# applied, it is now copied into Hestia's template directory by the rule the updater uses
+# (lazysite-hestia-update-all.sh refresh_template): a template Hestia lacks is installed, one that
+# differs from the release's is replaced, and the old copy is kept beside it as NAME.EXT.bak-STAMP.
+# lazysite-app and lazysite-proxy are copied here; lazysite-fcgi has its own copy step,
+# pool_install_templates, which is older, runs before the pool is switched on, and keeps a copy of
+# a NEWER revision. The release's copies are read from $TPL_SRC_DIR.
+
+# port of lazysite-hestia-update-all.sh refresh_template (line 395), for the deploy.
+# refresh_template DIR NAME EXT... installs or replaces each NAME.EXT of the release in DIR.
+# Prints "    installed: PATH" or "    refreshed: PATH (differed from the release; old copy kept as
+# BAK)" for each, and a FAILURE line for one it could not back up or write; returns true when
+# every file is in place. A file the release does not have is skipped. The updater's TPL_NEW
+# switch (do not install a template Hestia lacks) is not here: the deploy wants it installed.
+sub refresh_template {
+    my ( $dir, $name, @exts ) = @_;
+    require POSIX;
+    require File::Copy;
+    my $stamp = POSIX::strftime( '%Y%m%d%H%M%S', localtime );
+    my $ok    = 1;
+    for my $ext (@exts) {
+        my $s = "$TPL_SRC_DIR/$name.$ext";
+        my $t = "$dir/$name.$ext";
+        next unless -f $s;
+        next if -f $t && File::Compare::compare( $s, $t ) == 0;
+        my $tmp  = "$t.tmp-$$";
+        my $mode = $ext eq 'sh' ? 0755 : 0644;
+        my $bak  = '';
+        if ( -f $t ) {
+            $bak = "$t.bak-$stamp";
+            if ( sh_status_quiet( 'cp', '-p', $t, $bak ) != 0 ) {
+                print "FAILURE: could not back up $t to $bak - the template was NOT refreshed; copy $s over it by hand, then rebuild the domains on it\n";
+                $ok = 0;
+                next;
+            }
+        }
+        if ( File::Copy::copy( $s, $tmp ) && chmod( $mode, $tmp ) && rename( $tmp, $t ) ) {
+            print length $bak
+                ? "    refreshed: $t (differed from the release; old copy kept as $bak)\n"
+                : "    installed: $t\n";
+        }
+        else {
+            unlink $tmp;
+            unlink $bak if length $bak;
+            print "FAILURE: could not write $t - the template was NOT refreshed, so a rebuild renders the old one; copy $s over it by hand, then rebuild the domains on it\n";
+            $ok = 0;
+        }
+    }
+    return $ok;
+}
+
+# refresh_template for a template the deploy cannot go on without (lazysite-app): Hestia must have
+# the directory, and the release every file; either missing is a FAILURE line and false.
+sub deploy_refresh_templates {
+    my ( $dir, $name, @exts ) = @_;
+    if ( !-d $dir ) {
+        print "FAILURE: Hestia has no $dir to put the $name template in - is this a Hestia host?\n";
+        return 0;
+    }
+    for my $ext (@exts) {
+        next if -f "$TPL_SRC_DIR/$name.$ext";
+        print "FAILURE: the release has no $TPL_SRC_DIR/$name.$ext, so $name cannot be put into Hestia (is lazysite-hestia installed in full?)\n";
+        return 0;
+    }
+    return refresh_template( $dir, $name, @exts );
 }
 
 # (the deploy ports end here)
