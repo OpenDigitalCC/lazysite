@@ -3994,6 +3994,56 @@ sub rollout_rebuild {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh (lines 1637-1677)
+# DEPLOY EACH. Per-site exit: 0 = updated, 4 = skipped by the site's update channel (stable site,
+# edge release), 5 = installed and NOT serviceable (the health check still fails after the
+# deploy's repair), anything else = failed - Q16f: 4 USED TO MEAN TWO THINGS (install.pl exits 4
+# for "installed, not serviceable", SM933), and a site that upgraded and failed its health check
+# was listed as "skipped (channel)"; the deploy maps it to 5 at its boundary, and 5 is its own
+# column: the site took the release and needs a human, so it is not a skip and not a retryable
+# install failure (exit 2 at the end, not 1). Any status the deploy does not say is "FAILED
+# (status N)" - ruling 356's 6, installed and serving on lazysite-app with the pool not started,
+# among them. SM1307: the per-site deploy passes --force-security to install.pl. n881: the deploy
+# puts its pool notes in the findings file, so the quiet report carries one line for a pool
+# switched on or off.
+#
+# The per-site deploy is this tool's own `deploy` (cmd_deploy), run in a child process so that its
+# exits are its status and its output is what run_quiet captures, where the script runs
+# lazysite-hestia-deploy.sh. A site's failure is reported and the run continues.
+sub rollout_deploy {
+    $ENV{LAZYSITE_FORCE_SECURITY} = 1 if $FORCE_SECURITY;
+    $OK = 0;
+    ( @SKIPPED, @FAILED, @UNSERVICEABLE, @RESULTS ) = ();
+    for my $i ( 0 .. $#DOMAINS ) {
+        my ( $d, $u ) = ( $DOMAINS[$i], $USERS[$i] );
+        $ENV{LAZYSITE_FINDINGS_FILE} = $FINDINGS_FILE // '';
+        my $rc = run_quiet(
+            $d,
+            sub {
+                local @ARGV = ( $u, $d );
+                return cmd_deploy();
+            }
+        );
+        if ( $rc == 0 ) {
+            $OK++;
+            push @RESULTS, 'updated';
+        }
+        elsif ( $rc == 4 ) {
+            push @SKIPPED, $d;
+            push @RESULTS, 'skipped (channel)';
+        }
+        elsif ( $rc == 5 ) {
+            push @UNSERVICEABLE, $d;
+            push @RESULTS,       'NOT SERVICEABLE';
+        }
+        else {
+            push @FAILED,  $d;
+            push @RESULTS, "FAILED (status $rc)";
+        }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
