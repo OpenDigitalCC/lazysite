@@ -1,0 +1,55 @@
+#!/usr/bin/perl
+#
+# n960 / SM1540 step 3 (ruling 358): THE DEB'S ROLLOUT DOES WHAT THE UPDATER DOES, THE REPORT.
+#
+# The check column, the two tables' lines, the hint after a rebuild, and the grouping of
+# findings (one record per distinct message, with the sites it affects) run here as the shell
+# function of lazysite-hestia-update-all.sh and the Perl sub of the same name in
+# lazysite-hestia-domain against one fixture (t/lib/DeployParity.pm, `rollout => 1`): the same
+# files, calls, lines, status and globals for each branch the function has.
+use strict;
+use warnings;
+use Test::More;
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use File::Path ();
+use DeployParity qw(spit slurp says captured);
+
+plan skip_all => 'running as root - the stubs and the site tree would be real' if $> == 0;
+
+my $fx = DeployParity->new( rollout => 1 );
+
+subtest 'check_verdict: what `lazysite check` says of one site, as the CHECK column' => sub {
+    my $cli = sub {
+        my ( $text, %o ) = @_;
+        return ( setup => sub { $_[0]->cli_stub( check => $text, %o ) } );
+    };
+    my $ask = sub { return says( 'check_verdict', 'example.test' ) };
+    my @c   = (
+        [ 'clean',                       "...\n64 ok, 0 warning(s), 0 failure(s)\n",                  'clean' ],
+        [ 'warnings',                    "10 ok, 3 warning(s), 0 failure(s)\n",                       '3 warn' ],
+        [ 'failures and warnings',       "5 ok, 2 warning(s), 1 failure(s)\n",                        '1 FAIL, 2 warn' ],
+        [ 'failures, no warnings',       "5 ok, 0 warning(s), 2 failure(s)\n",                        '2 FAIL, 0 warn' ],
+        [ 'no summary line',             "nothing useful\n",                                          '?' ],
+        [ 'no output',                   '',                                                          '?' ],
+        [ 'the last of two summaries',   "1 ok, 9 warning(s), 9 failure(s)\n2 ok, 0 warning(s), 0 failure(s)\n", 'clean' ],
+        [ 'text after the counts',       "7 ok, 1 warning(s), 0 failure(s) (3 skipped)\n",            '1 warn' ],
+        [ 'a summary that is not at the start of a line', "  7 ok, 1 warning(s), 0 failure(s)\n",     '?' ],
+        [ 'counts left empty',           " ok, 0 warning(s), 0 failure(s)\n",                         ' FAIL, 0 warn' ],
+    );
+    for my $c (@c) {
+        my ( $what, $text, $want ) = @$c;
+        my $r = $fx->parity( "check_verdict: $what", $ask->(), $cli->($text) );
+        is( $r->{perl}{out}, "$want\n", "$what: '$want'" );
+    }
+    my $r = $fx->parity( 'a check that fails still has its summary read', $ask->(), $cli->( "4 ok, 0 warning(s), 1 failure(s)\n", rc => 1 ) );
+    is( $r->{perl}{out}, "1 FAIL, 0 warn\n", 'read' );
+    $r = $fx->parity( 'the summary on stderr is read too (2>&1)', $ask->(), $cli->( '', err => "4 ok, 0 warning(s), 0 failure(s)\n" ) );
+    is( $r->{perl}{out}, "clean\n", 'clean' );
+    $r = $fx->parity( 'the call is `perl LZS check --domain D`', $ask->(), $cli->("1 ok, 0 warning(s), 0 failure(s)\n") );
+    like( $r->{perl}{calls}, qr/^perl \S+\/lazysite-cli\.pl check --domain example\.test\n\z/, 'logged once' );
+    $r = $fx->parity( 'another site\'s script does not answer for this one', $ask->(),
+        setup => sub { $_[0]->cli_stub( check => "9 ok, 9 warning(s), 9 failure(s)\n", domain => 'other.test' ); $_[0]->cli_stub( check => "1 ok, 0 warning(s), 0 failure(s)\n", domain => 'example.test' ) } );
+    is( $r->{perl}{out}, "clean\n", 'this one\'s' );
+};
+done_testing();

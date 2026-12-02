@@ -199,7 +199,7 @@ echo "curl \$*" >> '$log'
 cat '$sc/curl-body' 2>/dev/null
 printf '\\n%s' "\$(cat '$sc/curl-code' 2>/dev/null || echo 200)"
 SH
-    $stub->( $bin, 'sudo', qq{echo "sudo \$*" >> '$log'\n[ "\$1" = -u ] && shift 2\nexec "\$@"\n} );
+    $stub->( $bin, 'sudo', qq{echo "sudo \$*" >> '$log'\n[ "\$1" = -n ] && shift\n[ "\$1" = -u ] && shift 2\nexec "\$@"\n} );
     $stub->( $bin, 'id', qq{[ -z "\$DP_REAL_ID" ] && [ "\$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "\$@"\n} );
     $stub->( $bin, 'chown', qq{echo "chown \$*" >> '$log'\n[ -e '$sc/chown-fails' ] && exit 1\nexit 0\n} );
 
@@ -221,6 +221,19 @@ case "\$1" in
     if [ -e '$sc/check-stub' ]; then echo "perl \$*" >> '$log'; cat '$sc/check-stub'; exit "\$(cat '$sc/check-rc' 2>/dev/null || echo 0)"; fi ;;
   */lazysite-users.pl)
     if [ -e '$sc/users-stub' ]; then echo "perl \$*" >> '$log'; cat '$sc/users-stub'; exit "\$(cat '$sc/users-rc' 2>/dev/null || echo 0)"; fi ;;
+  */lazysite-cli.pl)
+    # the release's CLI as the updater runs it (sites, repair, probe, check): scripted by verb,
+    # and by --domain when a file for that domain is there (cli_stub); else the real one.
+    verb=\$2; dom=''; prev=''
+    for a in "\$@"; do [ "\$prev" = --domain ] && dom=\$a; prev=\$a; done
+    f="$sc/cli-\$verb"
+    [ -n "\$dom" ] && [ -e "\$f-\$dom" ] && f="\$f-\$dom"
+    if [ -e "\$f" ]; then
+      echo "perl \$*" >> '$log'
+      cat "\$f"
+      [ -e "\$f.err" ] && cat "\$f.err" >&2
+      exit "\$(cat "\$f.rc" 2>/dev/null || echo 0)"
+    fi ;;
   */install.pl)
     case " \$* " in *" --channel-check "*) if [ -e '$sc/channel-check-rc' ]; then echo "perl \$*" >> '$log'; exit "\$(cat '$sc/channel-check-rc')"; fi ;; esac
     case " \$* " in *" --mode "*) if [ -e '$sc/install-rc' ]; then
@@ -370,6 +383,18 @@ sub users_stub   { my ( $self, $rc, $text ) = @_; spit( "$self->{R}/script/users
 sub processor_missing { my ( $self, $module ) = @_; spit( "$self->{R}/script/processor-missing", "$module\n" ); return }
 sub processor_error   { my ( $self, $text )   = @_; spit( "$self->{R}/script/processor-error",   $text );      return }
 sub journal_stub      { my ( $self, $text )   = @_; spit( "$self->{R}/script/journal",           $text );      return }
+
+# The release's CLI (tools/lazysite-cli.pl) as a stand-in for one verb (`check`, `repair`, `probe`,
+# `sites`): it prints TEXT (and ERR on stderr) and exits RC, logging its call. With domain => D it
+# answers only `--domain D`, which wins over the verb's own answer.
+sub cli_stub {
+    my ( $self, $verb, $text, %o ) = @_;
+    my $f = "$self->{R}/script/cli-$verb" . ( defined $o{domain} ? "-$o{domain}" : '' );
+    spit( $f, $text // '' );
+    spit( "$f.err", $o{err} ) if length( $o{err} // '' );
+    spit( "$f.rc",  ( $o{rc} // 0 ) . "\n" );
+    return;
+}
 
 sub channel_check_stub { my ( $self, $rc ) = @_; spit( "$self->{R}/script/channel-check-rc", "$rc\n" ); return }    # install.pl --channel-check exits RC
 

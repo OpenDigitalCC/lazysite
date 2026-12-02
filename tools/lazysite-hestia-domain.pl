@@ -2566,6 +2566,27 @@ sub domains_on_template {
     return @found;
 }
 
+# port of lazysite-hestia-update-all.sh check_verdict (line 464)
+# The CHECK column: `lazysite check` for one site, after the rollout's repair - read-only - as
+# clean, or its warning and failure counts ("?" when it printed no summary line). The lines behind
+# the counts are the check's own report, one command away. Returns the words. The summary line is
+# the last "N ok, N warning(s), N failure(s)" at the start of a line; its three numbers are read as
+# the shell's `read -r ok w f` reads them, so a line with a count left empty reads as the shell does.
+sub check_verdict {
+    my ($d) = @_;
+    my ($out) = sh_capture( 'perl', $LZS, 'check', '--domain', $d );
+    my $counts = '';
+    for my $line ( split /\n/, $out ) {
+        $counts = "$1 $2 $3" if $line =~ /^([0-9]*) ok, ([0-9]*) warning\(s\), ([0-9]*) failure\(s\)/;
+    }
+    my @read = split ' ', $counts, 3;
+    my ( $ok, $w, $f ) = map { $_ // '' } @read[ 0 .. 2 ];
+    return '?' unless length $ok;
+    return 'clean' if $f eq '0' && $w eq '0';
+    return "$w warn" if $f eq '0';
+    return "$f FAIL, $w warn";
+}
+
 # (the rollout ports end here)
 
 __END__
