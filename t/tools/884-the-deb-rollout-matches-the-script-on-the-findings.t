@@ -134,4 +134,79 @@ subtest 'split_findings: one cause is one finding, a site\'s own content warning
     like( $r->{perl}{files}{'work/content'}, qr/\Afile 06\d\d\nsite06\.example\nsite07\.example\nsite08\.example\nsite09\.example\n\z/, 'the sites with content warnings' ) or diag $r->{perl}{files}{'work/content'};
     cmp_ok( scalar @rep, '<=', 6, 'and the report is short' );
 };
+
+# report_findings: a rollout's findings as the report prints them, over the fixture t/tools/770
+# holds - a dozen sites, each with the record an earlier rollout left.
+my @FLEET = map { sprintf 'site%02d.example', $_ } 1 .. 12;
+sub report_run {
+    my ( $lines, %o ) = @_;
+    my @docs = map { $fx->path("home/$_/public_html") } @FLEET;
+    my $sh   = join '; ', 'DOMAINS=( ' . join( ' ', @FLEET ) . ' )', 'DOCS=( ' . join( ' ', @docs ) . ' )', 'USERS=( ' . join( ' ', ('siteuser') x @FLEET ) . ' )',
+        'declare -A RECORD_OK=(); for d in "${DOMAINS[@]}"; do RECORD_OK[$d]=1; done', ( $o{pre_sh} // () );
+    my $pl   = join '; ', '@main::DOMAINS = qw(' . join( ' ', @FLEET ) . ')', '@main::DOCS = qw(' . join( ' ', @docs ) . ')', '@main::USERS = (' . join( ', ', ("'siteuser'") x @FLEET ) . ')',
+        '%main::RECORD_OK = map { $_ => 1 } @main::DOMAINS', ( $o{pre_pl} // () );
+    return (
+        fn       => 'report_findings',
+        pre_shell => $sh,
+        pre_perl  => $pl,
+        vars     => { FINDINGS_FILE => ff(), FINDINGS_FULL => $fx->path('full.txt'), VERBOSE => $o{verbose} // 0, ROLLOUT_RECORD => '.rollout-check-findings', LZS => '/x/lazysite-cli.pl', %{ $o{vars} // {} } },
+        setup    => sub {
+            my $x = shift;
+            my $priv = $x->path('priv');
+            File::Path::make_path($priv);
+            for my $d (@FLEET) {
+                File::Path::make_path( $x->path("home/$d/public_html/lazysite") );
+                spit( $x->path("home/$d/public_html/lazysite/.rollout-check-findings"), $HEAD ) unless $o{no_records};
+            }
+            spit( ff(), join( '', map { ( s/PRIV/$priv/gr ) . "\n" } @$lines ) );
+        },
+    );
+}
+my $TALLY = 'probe could not run: the check gave no probe verdict (exit 0): %d ok, %d warning(s), 0 failure(s)';
+my @REPORT = (
+    ( map { my $i = $_; "site0$i.example\t" . sprintf( $TALLY, 60 + $i, $i ) } 1 .. 3 ),
+    "site04.example\ta file the engine refuses is still being served to anonymous visitors: .pdf, .txt served, .png, .dat refused",
+    "site05.example\ta file the engine refuses is still being served to anonymous visitors: .txt, .pdf served, .dat, .png refused",
+    "site06.example\tADDRESS PROFILES: could not read 1 directory as $ME: PRIV (Permission denied) - so it could not check that directory",
+    ( map {"check site0$_.example\t[ warn ] $_ public page(s) have no description: /a, /b"} 6 .. 8 ),
+    "check site09.example\t[ warn ] the app names no icons (app_icon_192), so the manifest has none",
+    "site10.example\t[ warn ] ROUTING CHECK SKIPPED: the site root did not answer",
+    "check site12.example\t[ warn ] the flux capacitor is out of true",
+);
+
+subtest 'report_findings: the deploy\'s findings once, one line for what stands, one for the sites\' own content' => sub {
+    my $r = $fx->parity( 'a rollout over twelve sites', report_run( \@REPORT ) );
+    my $out = $r->{perl}{out};
+    like( $out, qr/^==> findings \(one line per distinct message, with the sites it affects\)$/m, 'the heading' );
+    like( $out, qr/^\s*\[3\] probe could not run: the check gave no probe verdict \(exit 0\): N ok, N warning\(s\), N failure\(s\)$/m, 'a number in a count clause is not the message' );
+    like( $out, qr/^  4 sites have content warnings - .+ check --domain DOMAIN shows each: site06\.example, site07\.example, site08\.example, site09\.example \(full list: \S+\/full\.txt\)$/m, 'the content warnings are one line' ) or diag $out;
+    like( $out, qr/flux capacitor/, 'an unknown message is listed' );
+    like( $r->{perl}{files}{'full.txt'} // '', qr/^site07\.example\tchanged\t\[ warn \] 7 public page\(s\) have no description/m, 'the full list holds every line' );
+    like( $r->{perl}{files}{'home/site01.example/public_html/lazysite/.rollout-check-findings'}, qr/\Afile 06\d\d\n\Q$HEAD\E/, 'each site\'s record is written as its user (the record keeps its header)' );
+
+    $r = $fx->parity( 'no earlier record: every check warning stands, and the line says so', report_run( \@REPORT, no_records => 1 ) );
+    like( $r->{perl}{out}, qr/\d+ standing check warnings? on \d+ sites? - unchanged since the last rollout; full list: \S+\/full\.txt \(\d+ sites? with no earlier rollout record: counted as standing\)/, 'one count, and the sites without a record' ) or diag $r->{perl}{out};
+
+    $r = $fx->parity( '--verbose: every line, no summary', report_run( \@REPORT, verbose => 1 ) );
+    like( $r->{perl}{out}, qr/have no description/, 'the content warnings are listed' );
+    unlike( $r->{perl}{out}, qr/have content warnings|standing check warning/, 'and nothing is summarised' );
+
+    $r = $fx->parity( 'no findings file: silent', report_run( \@REPORT, vars => { FINDINGS_FILE => '' } ) );
+    is( $r->{perl}{out}, '', 'nothing' );
+
+    $r = $fx->parity( 'no findings: no heading, no line', report_run( [] ) );
+    is( $r->{perl}{out}, '', 'nothing printed over an empty list' );
+
+    $r = $fx->parity( 'where the full list goes when none is named', report_run( \@REPORT, vars => { FINDINGS_FULL => '' } ) );
+    like( $r->{perl}{out}, qr/full list: \S+\/out\/lazysite-rollout-findings-\d{14}-\d+\.txt/, 'the findings directory, the stamp and the process' );
+};
+
+subtest 'report_findings: a record that cannot be written is a finding with its remedy' => sub {
+    my %o   = report_run( \@REPORT );
+    my $set = $o{setup};
+    $o{setup} = sub { $set->(@_); chmod 0555, $_[0]->path('home/site01.example/public_html/lazysite') };
+    my $r = $fx->parity( 'the engine tree of one site is not writable', %o );
+    chmod 0755, $fx->path('home/site01.example/public_html/lazysite');
+    like( $r->{perl}{out}, qr/the rollout could not write its record of this site's check findings to \S+\/site01\.example\/public_html\/lazysite\/\.rollout-check-findings \(.*Permission denied\) - until it can, every warning is counted as standing again; make that directory writable by siteuser, or run the upgrade again as root or as siteuser/, 'named, with the way out' ) or diag $r->{perl}{out};
+};
 done_testing();

@@ -37,6 +37,7 @@ use File::Basename qw(dirname);
 use File::Compare  ();
 use File::Find     ();
 use Getopt::Long   ();
+use POSIX          ();
 
 Getopt::Long::Configure( 'no_ignore_case', 'bundling_override' );
 
@@ -991,7 +992,10 @@ sub write_registry {
 }
 
 # `out="$(cmd 2>&1)"`: a command's stdout and stderr together, trailing newlines dropped, and
-# its status. Returns ( $out, $rc ). sh_capture_stdout is `out="$(cmd 2>/dev/null)"`.
+# its status. Returns ( $out, $rc ). sh_capture_stdout is `out="$(cmd 2>/dev/null)"`. The command
+# may be a code reference, run in a child whose return value is its status (the rollout runs the
+# deploy so, where the script runs a script); with `_sh_capture( FILE, ... )` the errors go to
+# FILE (`2>FILE`).
 sub sh_capture        { return _sh_capture( 1, @_ ) }
 sub sh_capture_stdout { return _sh_capture( 0, @_ ) }
 
@@ -1004,8 +1008,15 @@ sub _sh_capture {
     if ( !$pid ) {
         close $r;
         open STDOUT, '>&', $w or exit 127;
-        if   ($merge) { open STDERR, '>&', $w          or exit 127 }
-        else          { open STDERR, '>',  '/dev/null' or exit 127 }
+        if    ( $merge eq '1' ) { open STDERR, '>&', $w          or exit 127 }
+        elsif ( $merge eq '0' ) { open STDERR, '>',  '/dev/null' or exit 127 }
+        else                    { open STDERR, '>',  $merge      or exit 127 }
+        if ( ref $cmd[0] eq 'CODE' ) {
+            my $rc = $cmd[0]->();
+            STDOUT->flush;
+            STDERR->flush;
+            POSIX::_exit( ( $rc // 0 ) & 255 );
+        }
         { no warnings 'exec'; exec @cmd; }
         exit 127;
     }
@@ -2955,6 +2966,118 @@ sub _split_findings {
     close $cs;
     close $s;
     return 1;
+}
+
+# The sites of this run, the arrays the script keeps side by side (the Nth user, docroot and
+# version go with the Nth domain), the `--verbose` switch, and the sites whose repair came back
+# clean (RECORD_OK: each has had its check read in full, so its record can be written).
+our ( @DOMAINS, @USERS, @DOCS, @VERS, %RECORD_OK, $VERBOSE );
+
+# port of lazysite-hestia-update-all.sh report_findings (line 939)
+# report_findings - print the deploy's findings once, with the sites each affects, then ONE line
+# for the standing check warnings (SM1457) and one for the sites whose own content the check has
+# things to say about (SM1478). Silent when there is nothing, because a heading over an empty
+# list is the kind of line this change exists to remove. --verbose prints every line, as it always
+# did, and reads and writes no record.
+sub report_findings {
+    return 1 unless length( $FINDINGS_FILE // '' );
+    require File::Path;
+    require File::Temp;
+    require POSIX;
+    my ( $work, $reported ) = ( '', $FINDINGS_FILE );
+    my ( $n_standing, $n_sites, $n_norec ) = ( 0, 0, 0 );
+    if ( ( $VERBOSE // 0 ) ne '1' ) {
+        $work = eval { File::Temp::tempdir( 'lzs-report.XXXXXX', TMPDIR => 1 ) };
+        return 1 unless defined $work && length $work;
+        if ( open my $ph, '>', "$work/paths" ) {
+            for my $i ( 0 .. $#DOMAINS ) {
+                my $d = $DOMAINS[$i];
+                next unless length( $DOCS[$i] // '' );
+                print {$ph} join( "\t", $d, lazysite_dir( $DOCS[$i] ) . '/' . ROLLOUT_RECORD(), $RECORD_OK{$d} ? 1 : '' ), "\n";
+            }
+            close $ph;
+        }
+        if ( split_findings($work) ) {
+            $reported = "$work/reported.tsv";
+            if ( open my $sf, '<', "$work/stats" ) {
+                my $l = <$sf>;
+                close $sf;
+                ( $n_standing, $n_sites, $n_norec ) = map { $_ // '' } split ' ', $l // '', 3;
+            }
+
+            # Each site's record, written as the site's own user. A record that cannot be written
+            # is a fault with its remedy, not a silent skip.
+            for my $i ( 0 .. $#DOMAINS ) {
+                my $d = $DOMAINS[$i];
+                next unless -f "$work/rec/$d";
+                my $u  = $USERS[$i];
+                my $rp = lazysite_dir( $DOCS[$i] // '' ) . '/' . ROLLOUT_RECORD();
+                my ( $err, $rc ) = sh_capture( sub { _write_record_as_owner( $u, "$work/rec/$d", $rp ) } );
+                next if $rc == 0;
+                my ($first) = split /\n/, $err, 2;
+                if ( open my $rf, '>>', $reported ) {
+                    print {$rf} "$d\tthe rollout could not write its record of this site's check findings to $rp (" . ( $first // '' ) . ") - until it can, every warning is counted as standing again; make that directory writable by $u, or run the upgrade again as root or as $u\n";
+                    close $rf;
+                }
+            }
+        }
+        else {
+            print {*STDERR} "  (the rollout could not sort its findings; every one is shown)\n";
+            $reported = $FINDINGS_FILE;
+        }
+    }
+
+    # SM1235: where a finding that collapsed many paths keeps the full list. It outlives the run
+    # (the findings file does not), and the finding names it.
+    if ( !length( $FINDINGS_FULL // '' ) ) {
+        my $dir = length( $ENV{LAZYSITE_FINDINGS_DIR} // '' ) ? $ENV{LAZYSITE_FINDINGS_DIR} : length( $ENV{TMPDIR} // '' ) ? $ENV{TMPDIR} : '/tmp';
+        $FINDINGS_FULL = "$dir/lazysite-rollout-findings-" . POSIX::strftime( '%Y%m%d%H%M%S', localtime ) . "-$$.txt";
+    }
+    if ( length $work && -s "$work/all.txt" ) {
+        if ( open my $ff, '>', $FINDINGS_FULL ) {
+            print {$ff} "== every finding of this rollout: site, which (deploy: the deploy's own; changed: a check finding that is new since the last rollout; standing: unchanged), message\n";
+            if ( open my $af, '<', "$work/all.txt" ) { print {$ff} $_ while <$af>; close $af }
+            close $ff;
+        }
+    }
+    if ( -s $reported ) {
+        print "\n";
+        print "==> findings (one line per distinct message, with the sites it affects)\n";
+        if ( open my $rfh, '<', $reported ) { group_findings($rfh); close $rfh }
+    }
+    if ( $n_standing > 0 ) {
+        print "\n" unless -s $reported;
+        printf "  %d standing check warning%s on %d site%s - unchanged since the last rollout; full list: %s%s\n",
+            $n_standing, ( $n_standing == 1 ? '' : 's' ), $n_sites, ( $n_sites == 1 ? '' : 's' ), $FINDINGS_FULL,
+            ( $n_norec > 0 ? sprintf( ' (%d site%s with no earlier rollout record: counted as standing)', $n_norec, ( $n_norec == 1 ? '' : 's' ) ) : '' );
+    }
+
+    # SM1478: the sites whose own content the check has things to say about, as one line. Not the
+    # upgrade's result; the check shows each.
+    if ( length $work && -s "$work/content" ) {
+        my @content;
+        if ( open my $cf, '<', "$work/content" ) { chomp( @content = <$cf> ); close $cf }
+        my $n_content = @content;
+        print "\n" unless -s $reported || $n_standing > 0;
+        printf "  %d site%s %s content warnings - %s check --domain DOMAIN shows each: %s (full list: %s)\n",
+            $n_content, ( $n_content == 1 ? '' : 's' ), ( $n_content == 1 ? 'has' : 'have' ), cli_cmd(), join( ', ', @content ), $FINDINGS_FULL;
+    }
+    File::Path::remove_tree($work) if length $work;
+    return 1;
+}
+
+# `{ as_owner U tee REC.new < SRC > /dev/null && as_owner U mv -f REC.new REC; }`: one site's
+# record, written as the site's own user. Run in a child with the output and errors of both
+# commands going to the caller's capture; its status is the first failure's.
+sub _write_record_as_owner {
+    my ( $u, $src, $rp ) = @_;
+    open STDIN, '<', $src or return 1;
+    open my $so, '>&', \*STDOUT or return 1;
+    open STDOUT, '>', '/dev/null' or return 1;
+    my $rc = as_owner( $u, 'tee', "$rp.new" );
+    open STDOUT, '>&', $so or return 1;
+    return $rc if $rc != 0;
+    return as_owner( $u, 'mv', '-f', "$rp.new", $rp );
 }
 
 # (the rollout ports end here)
