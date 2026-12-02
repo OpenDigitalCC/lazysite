@@ -50,4 +50,27 @@ subtest 'check_hestia_user: a name Hestia does not hold is refused, exit 2, befo
     is( $r->{perl}{out}, '', 'and nothing on stdout' );
 };
 
+# In every run the fixture's template source is the release's installers/hestia, so the
+# script's `cp $STAGE/installers/hestia/X` and the tool's `cp $TPL_SRC_DIR/X` name the same
+# path; on a host they are /usr/share/lazysite-hestia/templates (the tool) and the unpacked
+# tarball (the script).
+subtest 'apply_proxy_template: applied when Hestia has the template, named when it does not' => sub {
+    my $r = $fx->parity( 'Hestia has lazysite-proxy', fn => 'apply_proxy_template', fixture => { hestia_tpl => 'proxy' } );
+    is( $r->{perl}{rc}, 0, 'applies' );
+    is( $r->{perl}{calls}, "v-change-web-domain-proxy-tpl siteuser example.test lazysite-proxy\n", 'through v-change-web-domain-proxy-tpl, with the lazysite-proxy template' );
+    like( $r->{perl}{out}, qr/^==> applying lazysite-proxy nginx template \(first-time setup\)\n\z/, 'and says so' );
+
+    $r = $fx->parity( 'Hestia has it and refuses to apply it', fn => 'apply_proxy_template', fixture => { hestia_tpl => 'proxy' },
+        setup => sub { $_[0]->flag('refuse-proxy-tpl') } );
+    is( $r->{perl}{rc}, 0, 'a refusal is not a failure' );
+    like( $r->{perl}{out}, qr/^  \(could not apply lazysite-proxy - run: \S+\/v-change-web-domain-proxy-tpl siteuser example\.test lazysite-proxy\)\n\z/m, 'it names the command to run' );
+
+    $r = $fx->parity( 'Hestia lacks lazysite-proxy', fn => 'apply_proxy_template' );
+    is( $r->{perl}{rc}, 0, 'not a failure' );
+    is( $r->{perl}{calls}, '', 'nothing is applied' );
+    like( $r->{perl}{out}, qr/lazysite-proxy is not installed in Hestia/, 'it says so' );
+    like( $r->{perl}{out}, qr{^      cp \S+/installers/hestia/lazysite-proxy\.tpl \S+/lazysite-proxy\.stpl \S+/data/templates/web/nginx/\n      \S+/v-change-web-domain-proxy-tpl siteuser example\.test lazysite-proxy\n\z}m,
+        'and names the command that copies it, then the one that applies it' );
+};
+
 done_testing();

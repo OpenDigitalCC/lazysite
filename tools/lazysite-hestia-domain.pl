@@ -821,6 +821,27 @@ sub check_hestia_user {
     exit 2;
 }
 
+# port of lazysite-hestia-deploy.sh apply_proxy_template (line 155)
+# lazysite-proxy is the nginx template that hands a protected section's static files back to
+# Apache. Hestia has it only once the template is copied in. (The script names its copy
+# command from the unpacked release; here the source is this release's template directory,
+# $TPL_SRC_DIR, which on a deb host is /usr/share/lazysite-hestia/templates.)
+sub apply_proxy_template {
+    if ( -f "$TPL_BASE/nginx/lazysite-proxy.tpl" ) {
+        print "==> applying lazysite-proxy nginx template (first-time setup)\n";
+        sh_status( "$HESTIA/bin/v-change-web-domain-proxy-tpl", $U, $DOMAIN, 'lazysite-proxy' ) == 0
+            or print "  (could not apply lazysite-proxy - run: $HESTIA/bin/v-change-web-domain-proxy-tpl $U $DOMAIN lazysite-proxy)\n";
+    }
+    else {
+        print "==> lazysite-proxy is not installed in Hestia, so the nginx front end keeps its stock proxy\n";
+        print "    (static files in a protected section are then served before lazysite sees the request).\n";
+        print "    Copy it in, then apply it:\n";
+        print "      cp $TPL_SRC_DIR/lazysite-proxy.tpl $TPL_SRC_DIR/lazysite-proxy.stpl $TPL_BASE/nginx/\n";
+        print "      $HESTIA/bin/v-change-web-domain-proxy-tpl $U $DOMAIN lazysite-proxy\n";
+    }
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
