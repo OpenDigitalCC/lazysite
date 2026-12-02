@@ -3808,6 +3808,59 @@ sub rollout_template_source {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh (lines 1454-1486)
+# ONE TABLE: every candidate, what it runs, what it is set to, and whether this release is for it.
+# Everything an operator needs to answer "what is about to happen, and to what" without reading
+# further. Marker present, template moved away: never silently deployed to - the operator
+# reconciles template against marker, and until they do this domain is reported and left alone.
+# SM1537: on the template, no registered site: listed, never installed. With --list the run ends
+# here, having changed nothing (exit 0). The script's last hint names its lister; this tool has
+# none, so the hint names this verb's own --list.
+sub rollout_table {
+    print "\n";
+    printf "==> lazysite fleet update to %s\n", $NEWVER;
+    print "\n";
+    table_head();
+    for my $i ( 0 .. $#DOMAINS ) {
+        table_row( $DOMAINS[$i], $USERS[$i], $VERS[$i], $CHANS[$i] // '?', $ENGINES[$i] // '?', $VHOSTS[$i] // '?', $SCOPES[$i] // '?' );
+    }
+    for my $i ( 0 .. $#EXC_D ) {
+        table_row( $EXC_D[$i], $EXC_U[$i], $EXC_V[$i], '-', engine_state( $EXC_DOC[$i] ), '-', 'excluded (not on lazysite-app)' );
+    }
+    for my $i ( 0 .. $#ORPH_D ) {
+        table_row( $ORPH_D[$i], $ORPH_U[$i], $ORPH_V[$i], '-', engine_state( $ORPH_DOC[$i] ), '-', ORPH_NOTE() );
+    }
+    print "\n";
+    printf "  %d candidate(s): %d in scope, %d out of scope, %d excluded, %d orphaned\n",
+        scalar(@DOMAINS) + scalar(@EXC_D) + scalar(@ORPH_D), scalar(@IN_DOMAINS), scalar(@OUT_OF_SCOPE), scalar(@EXC_D), scalar(@ORPH_D);
+    printf "  Forced in (--force-security; the release declares security_critical): %s\n", join( ' ', @FORCED ) if @FORCED;
+    print "  Out of scope: update_channel does not accept this build - no template change, no rebuild, no repair, no probe.\n" if @OUT_OF_SCOPE;
+    print "  Excluded: re-set the template or remove the stale marker to reconcile ($ROLLOUT_PROG --list shows each).\n" if @EXC_D;
+    exit 0 if $LIST;
+    return 1;
+}
+
+# port of lazysite-hestia-update-all.sh (lines 1488-1504)
+# From here on, these are THE sites: the in-scope ones. The docroots and FROM versions travel with
+# the domains (the summary used to index the whole candidate list's versions by an in-scope
+# position, so an out-of-scope site earlier in the list shifted every FROM that followed it). When
+# no site accepts this release, there is nothing to do (exit 0), after the orphans' findings.
+sub rollout_in_scope {
+    @DOMAINS = @IN_DOMAINS;
+    @USERS   = @IN_USERS;
+    @DOCS    = @IN_DOCS;
+    @VERS    = @IN_VERS;
+    if ( !@DOMAINS ) {
+        print "\n";
+        print "==> no site on this host accepts this release. Nothing to do.\n";
+        report_findings() if @ORPH_D;
+        exit 0;
+    }
+    print "\n";
+    printf "==> IN SCOPE: %d site(s)\n", scalar @DOMAINS;
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
