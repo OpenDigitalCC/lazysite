@@ -4185,6 +4185,118 @@ sub rollout_health {
     return 1;
 }
 
+# What the summary counted (the script's _chk_clean, _chk_warn, _vh_rebuild, _xff_bad).
+our ( $CHK_CLEAN, $CHK_WARN, $VH_REBUILD, $XFF_BAD );
+
+# port of lazysite-hestia-update-all.sh (lines 1821-1895)
+# The lists printed AFTER the repair, which can clear a NOT SERVICEABLE (SM1239); the front end's
+# line (SM283); and the SUMMARY: the same candidates, with what actually happened to each. CHECK
+# and VHOST as they stand AFTER the rollout: the check is read-only and runs once per in-scope
+# site that installed (Q16f: a site that installed and is not serviceable is checked too - it runs
+# this release, and its check is the finding); the vhost is re-read, because --rebuild and --proxy
+# render it again on the way. Then the repair, probe, check and vhost lines, the X-Forwarded-For
+# finding's, and the findings (report_findings).
+sub rollout_summary {
+    print 'SKIPPED (stable site, edge release not installed): ' . join( ' ', @SKIPPED ) . "\n" if @SKIPPED;
+    print 'FAILED to upgrade: ' . join( ' ', @FAILED ) . "\n" if @FAILED;
+    print 'NOT SERVICEABLE (installed; the health check still fails - needs a human): ' . join( ' ', @UNSERVICEABLE ) . "\n" if @UNSERVICEABLE;
+    print 'FORCED IN (security release, --force-security, past their update_channel): ' . join( ' ', @FORCED ) . "\n" if @FORCED;
+    print "\n";
+    if ($DO_PROXY) {
+        printf "==> front end: %d domain(s) now on the %s proxy template\n", $PROXY_MOVED, $PROXY_TPL;
+        if (@PROXY_FAILED) {
+            print "  NOT MOVED: $_\n" for @PROXY_FAILED;
+            print "  These still serve gated static files directly (SM283).\n";
+        }
+    }
+    else {
+        print "==> front end: not checked or changed (no --proxy); a domain not on $PROXY_TPL serves protected statics publicly (SM283).\n";
+    }
+
+    # --- SUMMARY: the same candidates, with what actually happened to each ---
+    print "\n";
+    printf "==> SUMMARY: %s\n", $NEWVER;
+    print "\n";
+    sum_head();
+    ( $CHK_CLEAN, $CHK_WARN, $VH_REBUILD, $XFF_BAD ) = ( 0, 0, 0, 0 );
+    for my $i ( 0 .. $#DOMAINS ) {
+        my $chk = '-';
+        my $res = $RESULTS[$i] // '';
+        if ( -f $LZS && ( $res eq 'updated' || $res eq 'updated (repaired)' || $res eq 'NOT SERVICEABLE' ) ) {
+            $chk = check_verdict( $DOMAINS[$i] );
+            if ( $chk eq 'clean' ) { $CHK_CLEAN++ }
+            else                   { $CHK_WARN++ }
+        }
+        my $vh = vhost_state( $USERS[$i], $DOMAINS[$i] );
+        $VH_REBUILD++ if $vh eq 'rebuild';
+        $XFF_BAD++ if record_xff_exposure( $USERS[$i], $DOMAINS[$i], $DOCS[$i] // '' );
+        sum_row( $DOMAINS[$i], ( length( $VERS[$i] // '' ) ? $VERS[$i] : '?' ), $NEWVER, $chk, $vh, ( length $res ? $res : '?' ) );
+    }
+    sum_row( $_, '-', '-', '-', '-', 'not in scope (untouched)' ) for @OUT_OF_SCOPE;
+    for my $i ( 0 .. $#EXC_D ) {
+        sum_row( $EXC_D[$i], $EXC_V[$i], '-', '-', '-', 'excluded (untouched)' );
+    }
+    for my $i ( 0 .. $#ORPH_D ) {
+        sum_row( $ORPH_D[$i], $ORPH_V[$i], '-', '-', '-', ORPH_NOTE() );
+    }
+    print "\n";
+    printf "  %d updated, %d failed, %d not serviceable, %d skipped, %d out of scope, %d excluded, %d orphaned\n",
+        $OK, scalar @FAILED, scalar @UNSERVICEABLE, scalar @SKIPPED, scalar @OUT_OF_SCOPE, scalar @EXC_D, scalar @ORPH_D;
+    printf "  repair: %d clean, %d need a human\n", $REP_CLEAN // 0, $REP_HUMAN // 0 if defined $REP_CLEAN;
+    if ( defined $PROBE_OK ) {
+        printf "  probe:  %d clean%s, %d exposed, %d could not run%s\n",
+            $PROBE_OK // 0,
+            ( ( $PROBE_RESIDUE_COUNT // 0 ) > 0 ? sprintf( ' (%d cache residue, clears itself)', $PROBE_RESIDUE_COUNT ) : '' ),
+            $PROBE_BAD // 0, $PROBE_NONE // 0,
+            ( ( $PROBE_NONE // 0 ) > 0 ? ' (the reason for each is under findings: "probe could not run")' : '' );
+    }
+    printf "  check:  %d clean, %d with warnings or failures (%s check --domain D shows each)\n", $CHK_CLEAN, $CHK_WARN, cli_cmd() if -f $LZS;
+    printf "  vhost:  %d site(s) render an older template - rebuild them to take this release's front-end rules (--rebuild, or v-rebuild-web-domain USER DOMAIN then %s repair --domain DOMAIN)\n", $VH_REBUILD, cli_cmd() if $VH_REBUILD > 0;
+    xff_summary_line($XFF_BAD);
+    report_findings();
+    print "  (quiet report; re-run with --verbose for every phase in full)\n" unless $VERBOSE;
+    return 1;
+}
+
+# port of lazysite-hestia-update-all.sh (lines 1897-1947)
+# SM344: TWO different facts, and they had one bit between them. 1 = THIS ROLLOUT FAILED: a
+# site's install or proxy move or template refresh did not work; a retry is meaningful, because the
+# thing that failed is the thing being retried. 2 = the rollout SUCCEEDED and the FLEET HAS
+# FINDINGS: sites need repair, or the probe found content served that the engine refuses, or the
+# dry run found content not moved, or a vhost exposes X-Forwarded-For; those are conditions the
+# sites were in before this ran and are in afterwards; a retry changes nothing and a human is
+# needed. SM317's requirement is kept exactly: an exposure is still non-zero, so a caller reading
+# only $? cannot miss it. Q16f: a site that installed and is not serviceable is a finding of THIS
+# rollout that needs a human - 2, not 1: re-running the install does not make the health check
+# pass. Returns the exit status.
+sub rollout_verdict {
+    if ( @FAILED || @PROXY_FAILED || ( $TPL_FAILURES // 0 ) > 0 ) {
+        print "\n";
+        printf "ROLLOUT FAILED: %d site(s) failed to install, %d proxy move(s) failed, %d template refresh(es) failed.\n", scalar @FAILED, scalar @PROXY_FAILED, $TPL_FAILURES // 0;
+        print "  A retry is meaningful - the operation that failed is the one being retried.\n";
+        return 1;
+    }
+    if (@UNSERVICEABLE) {
+        print "\n";
+        printf "ROLLOUT INSTALLED, %d SITE(S) NOT SERVICEABLE: the release is in\n", scalar @UNSERVICEABLE;
+        print "  place on them and their health check still fails after the repair:\n";
+        print "    $_\n" for @UNSERVICEABLE;
+        print '  They need a human (' . cli_cmd() . " check --domain D names each failure);\n";
+        print "  re-running this deploy will not change them, and neither will cutting\n";
+        print "  another version.\n";
+        return 2;
+    }
+    if ( ( $REPAIR_RC // 0 ) != 0 || ( $ACL_PROBE_RC // 0 ) != 0 || ( $XFF_BAD // 0 ) != 0 || @DRY_FOUND || @DRY_FAILED ) {
+        print "\n";
+        print "ROLLOUT SUCCEEDED, FLEET HAS FINDINGS: every site that accepted this\n";
+        print "  release installed and verified. The findings above are conditions the\n";
+        print "  fleet was already in - re-running this deploy will not change them, and\n";
+        print "  neither will cutting another version. They need a human.\n";
+        return 2;
+    }
+    return 0;
+}
+
 # (the rollout ports end here)
 
 __END__
