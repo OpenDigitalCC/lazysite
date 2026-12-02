@@ -832,6 +832,12 @@ our ( $DEPLOY_PROG, $DEPLOY_USAGE );
 # (ruling 356) and the unit's journal then.
 our ( $POOL_WHY, $POOL_HANDLED, $PROBE_WHY, $ROUTE_WHY, $POOL_UNIT_CHANGED, $POOL_FAILED, $POOL_JOURNAL );
 
+# The template refresh's state (the updater's TPL_NEW, TPL_STAMP, TPL_FAILURES, TPL_CHANGED): whether
+# to install a template Hestia lacks, the stamp the backups carry (empty: now), the refreshes that did
+# not take, and the template names that were replaced. The deploy sets TPL_NEW itself; `rollout`
+# sets it from --templates. (No initialisers: the verb is dispatched before they would run.)
+our ( $TPL_NEW, $TPL_STAMP, $TPL_FAILURES, @TPL_CHANGED );
+
 # BEGIN, because the verb is dispatched above, before the statements below this one run when the
 # file is the program (a test that loads it with `do` runs them all).
 BEGIN {
@@ -894,8 +900,12 @@ sub check_hestia_user {
 # $TPL_SRC_DIR, which on a deb host is /usr/share/lazysite-hestia/templates.)
 sub apply_proxy_template {
 
-    # F1: the template goes into Hestia first, so that it is there to be applied.
-    refresh_template( "$TPL_BASE/nginx", 'lazysite-proxy', qw(tpl stpl) ) if -d "$TPL_BASE/nginx";
+    # F1: the template goes into Hestia first, so that it is there to be applied (the deploy wants
+    # it installed, which the updater's rule only does when told to).
+    if ( -d "$TPL_BASE/nginx" ) {
+        local $TPL_NEW = 1;
+        refresh_template( "$TPL_BASE/nginx", 'lazysite-proxy', qw(tpl stpl) );
+    }
     if ( -f "$TPL_BASE/nginx/lazysite-proxy.tpl" ) {
         print "==> applying lazysite-proxy nginx template (first-time setup)\n";
         sh_status( "$HESTIA/bin/v-change-web-domain-proxy-tpl", $U, $DOMAIN, 'lazysite-proxy' ) == 0
@@ -2220,23 +2230,32 @@ sub cmd_deploy {
 # pool_install_templates, which is older, runs before the pool is switched on, and keeps a copy of
 # a NEWER revision. The release's copies are read from $TPL_SRC_DIR.
 
-# port of lazysite-hestia-update-all.sh refresh_template (line 395), for the deploy.
-# refresh_template DIR NAME EXT... installs or replaces each NAME.EXT of the release in DIR.
-# Prints "    installed: PATH" or "    refreshed: PATH (differed from the release; old copy kept as
-# BAK)" for each, and a FAILURE line for one it could not back up or write; returns true when
-# every file is in place. A file the release does not have is skipped. The updater's TPL_NEW
-# switch (do not install a template Hestia lacks) is not here: the deploy wants it installed.
+# port of lazysite-hestia-update-all.sh refresh_template (line 395)
+# SM1196: HESTIA'S INSTALLED COPY OF A TEMPLATE FOLLOWS THE RELEASE. refresh_template DIR NAME
+# EXT... compares each NAME.EXT of the release ($TPL_SRC_DIR; the script's TPL_SRC) with Hestia's
+# copy in DIR and replaces it when it differs, the old one kept beside it as NAME.EXT.bak-STAMP
+# ($TPL_STAMP, or now when it is empty); a template Hestia has no copy of is installed only when
+# $TPL_NEW is 1 (--templates and its kin: a host that never copied the cgi/fcgi templates is not
+# given them by a rollout). Prints "    installed: PATH" or "    refreshed: PATH (differed from the
+# release; old copy kept as BAK)" for each, and a FAILURE line for one it could not back up or
+# write (counted in $TPL_FAILURES); a name it replaced is added to @TPL_CHANGED. A file the
+# release does not have is skipped. Like the shell function it always succeeds: what failed is
+# in $TPL_FAILURES. The deploy (F1) sets $TPL_NEW itself, since it wants a template installed.
 sub refresh_template {
     my ( $dir, $name, @exts ) = @_;
     require POSIX;
     require File::Copy;
-    my $stamp = POSIX::strftime( '%Y%m%d%H%M%S', localtime );
-    my $ok    = 1;
+    my $stamp = length( $TPL_STAMP // '' ) ? $TPL_STAMP : POSIX::strftime( '%Y%m%d%H%M%S', localtime );
     for my $ext (@exts) {
         my $s = "$TPL_SRC_DIR/$name.$ext";
         my $t = "$dir/$name.$ext";
         next unless -f $s;
-        next if -f $t && File::Compare::compare( $s, $t ) == 0;
+        if ( !-f $t ) {
+            next unless ( $TPL_NEW // 0 ) eq '1';
+        }
+        elsif ( File::Compare::compare( $s, $t ) == 0 ) {
+            next;
+        }
         my $tmp  = "$t.tmp-$$";
         my $mode = $ext eq 'sh' ? 0755 : 0644;
         my $bak  = '';
@@ -2244,7 +2263,7 @@ sub refresh_template {
             $bak = "$t.bak-$stamp";
             if ( sh_status_quiet( 'cp', '-p', $t, $bak ) != 0 ) {
                 print "FAILURE: could not back up $t to $bak - the template was NOT refreshed; copy $s over it by hand, then rebuild the domains on it\n";
-                $ok = 0;
+                $TPL_FAILURES = ( $TPL_FAILURES // 0 ) + 1;
                 next;
             }
         }
@@ -2252,19 +2271,21 @@ sub refresh_template {
             print length $bak
                 ? "    refreshed: $t (differed from the release; old copy kept as $bak)\n"
                 : "    installed: $t\n";
+            push @TPL_CHANGED, $name unless in_list( $name, @TPL_CHANGED );
         }
         else {
             unlink $tmp;
             unlink $bak if length $bak;
             print "FAILURE: could not write $t - the template was NOT refreshed, so a rebuild renders the old one; copy $s over it by hand, then rebuild the domains on it\n";
-            $ok = 0;
+            $TPL_FAILURES = ( $TPL_FAILURES // 0 ) + 1;
         }
     }
-    return $ok;
+    return 1;
 }
 
 # refresh_template for a template the deploy cannot go on without (lazysite-app): Hestia must have
-# the directory, and the release every file; either missing is a FAILURE line and false.
+# the directory, and the release every file; either missing is a FAILURE line and false, and so
+# is a refresh that did not take (the sub counts those in $TPL_FAILURES).
 sub deploy_refresh_templates {
     my ( $dir, $name, @exts ) = @_;
     if ( !-d $dir ) {
@@ -2276,7 +2297,10 @@ sub deploy_refresh_templates {
         print "FAILURE: the release has no $TPL_SRC_DIR/$name.$ext, so $name cannot be put into Hestia (is lazysite-hestia installed in full?)\n";
         return 0;
     }
-    return refresh_template( $dir, $name, @exts );
+    local $TPL_NEW = 1;
+    my $before = $TPL_FAILURES // 0;
+    refresh_template( $dir, $name, @exts );
+    return ( $TPL_FAILURES // 0 ) == $before ? 1 : 0;
 }
 
 # SM1540, ruling 356: A POOL THAT DOES NOT START IS A FAILED DEPLOY, AND SAYS WHY. (The same
@@ -2473,7 +2497,7 @@ sub cli_cmd {
 }
 
 # Whether this run was given --rebuild-exposed, which changes what a finding says to do.
-our $DO_REBUILD_EXPOSED = 0;
+our $DO_REBUILD_EXPOSED;
 
 # port of lazysite-hestia-update-all.sh xff_fix_words (line 349)
 # SM1265: how the FAILURE says to fix it. Without --rebuild-exposed it names that flag first -
