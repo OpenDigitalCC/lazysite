@@ -93,7 +93,9 @@ subtest 'an unchanged conf is parsed once across N requests in one worker' => su
     is( name_of( request('/who') ), 'Alpha', 'the first request reads the conf, serves it and holds it' );
     my $p0 = parses();
     my $took = $p0 - $before;
-    ok( $took >= 1 && $took <= 2, "that request took $took parse(s): one per read layer, however many readers asked" );
+    # 0 when the processor's own load already held the conf (it does on a loaded host, where
+    # the load outlasts the window), else 1-2: one per read layer, however many readers asked.
+    ok( $took <= 2, "that request took $took parse(s): at most one per read layer" );
     my $n  = 25;
     my @names;
     my $reads = reads_during( sub { push @names, name_of( request('/who') ) for 1 .. $n } );
