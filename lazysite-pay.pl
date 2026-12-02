@@ -323,8 +323,9 @@ sub _start {
             $note->( 'start', phase => 'order', outcome => $pay->{refusal} );
             return refuse( { ok => 0, kind => 'not-payable', reason => $pay->{refusal}, error => 'this order cannot be paid for' } );
         }
-        # A basket names no order, so no token: boom 0.54 and later returns the found order's one.
-        # A token the request named wins. It is never noted or logged.
+        # A basket names no order, so no token: boom 0.54 and later
+        # returns the found order's one. A token the request named wins.
+        # It is never noted or logged.
         $token = $pay->{access_token} unless defined $token;
         $order = defined $pay->{order} ? $pay->{order} : $named;
         unless ( defined $order && $order =~ /\A[\x21-\x7e]{1,128}\z/ ) {

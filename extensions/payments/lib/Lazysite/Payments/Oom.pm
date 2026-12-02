@@ -162,8 +162,9 @@ sub payable {
     return { ok => 0, kind => 'unavailable', reason => 'bad-answer', detail => "'currency' is not a code" } unless $rep->{currency} =~ /\A[A-Za-z]{3}\z/;
     @out{qw(amount currency version)} = ( "$rep->{amount}", uc $rep->{currency}, $rep->{version} );
     $out{partner_name} = $rep->{partner_name} if defined $rep->{partner_name} && !ref $rep->{partner_name};
-    # boom 0.54: a basket answer (no order named) carries the found order's portal token. Anything
-    # that is not a printable-ASCII string is dropped, not refused: the attempt then has no token.
+    # boom 0.54: a basket answer (no order named) carries the found order's
+    # portal token. Anything that is not a printable-ASCII string is dropped,
+    # not refused: the attempt then has no token.
     $out{access_token} = $rep->{access_token} if defined $rep->{access_token} && !ref $rep->{access_token} && $rep->{access_token} =~ /\A[\x21-\x7e]{1,128}\z/;
     return \%out;
 }
