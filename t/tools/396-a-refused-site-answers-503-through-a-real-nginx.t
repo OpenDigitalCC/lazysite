@@ -141,7 +141,10 @@ sub sites_cmd {
 
 is( until_status( 'alpha.example.test', 503 ), 503, 'a refused site answers 503 through a real nginx' )
     or diag( "last: $main::LAST\n" . ( slurp("$t/run.log") // '' ) . join( "\n", glob("$ngx/sites/*") ) );
-is( get('www.alpha.example.test'),     503, 'and so does its alias' );
+# Waited for like the name above: under load nginx can still be finishing the reload that
+# carries the alias, and an old worker answers it from the default block (404; a loaded
+# integration run, 0.17.12). A missing alias still ends here as 404.
+is( until_status( 'www.alpha.example.test', 503 ), 503, 'and so does its alias' );
 is( get('nobody.example.test'),        404, 'an unknown host answers 404' );
 is( get( '127.0.0.1', '/lazysite-health' ), 204, 'the health location answers 204' );
 ok( !-e "$run/nginx-config", 'nginx loaded every block: nothing is named' );
