@@ -787,6 +787,40 @@ sub lazysite_dir {
     return -d "$d-lazysite" ? "$d-lazysite" : "$d/lazysite";
 }
 
+# The status a shell would see for a command: its exit code, 127 when it cannot be run, 128+N
+# when a signal ended it. Output is flushed first so the lines keep the script's order.
+sub sh_status {
+    my (@cmd) = @_;
+    local $| = 1;
+    my $rc = system(@cmd);
+    return 127 if $rc == -1;
+    return 128 + ( $rc & 127 ) if $rc & 127;
+    return $rc >> 8;
+}
+
+# `cmd >/dev/null 2>&1`: the status of a command whose output is thrown away.
+sub sh_status_quiet {
+    my (@cmd) = @_;
+    local $| = 1;
+    open my $so, '>&', \*STDOUT or return 127;
+    open my $se, '>&', \*STDERR or return 127;
+    open STDOUT, '>', '/dev/null' or return 127;
+    open STDERR, '>&', \*STDOUT   or return 127;
+    my $rc = sh_status(@cmd);
+    open STDOUT, '>&', $so;
+    open STDERR, '>&', $se;
+    return $rc;
+}
+
+# port of lazysite-hestia-deploy.sh check_hestia_user (line 148)
+# n808: USER is asked of Hestia, so a name Hestia does not hold is refused (exit 2) before
+# the template, the install or the registry is touched.
+sub check_hestia_user {
+    return 1 if sh_status_quiet( "$HESTIA/bin/v-list-user", $U ) == 0;
+    print {*STDERR} "$DEPLOY_PROG: '$U' is not a Hestia user ($HESTIA/bin/v-list-user refused it)\n";
+    exit 2;
+}
+
 # (the deploy ports end here)
 
 __END__

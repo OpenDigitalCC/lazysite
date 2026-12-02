@@ -38,4 +38,16 @@ subtest 'lazysite_dir: the engine tree is <docroot>-lazysite once moved out, <do
     is( $r->{perl}{out}, "$doc/lazysite\n", 'gives no double slash' );
 };
 
+subtest 'check_hestia_user: a name Hestia does not hold is refused, exit 2, before anything is touched' => sub {
+    my $r = $fx->parity( 'a Hestia user', fn => 'check_hestia_user' );
+    is( $r->{perl}{rc}, 0, 'passes' );
+    is( $r->{perl}{calls}, "v-list-user siteuser\n", 'having asked Hestia, and only that' );
+    is( $r->{perl}{out} . $r->{perl}{err}, '', 'silently (the answer is thrown away)' );
+
+    $r = $fx->parity( 'a name Hestia refuses', fn => 'check_hestia_user', setup => sub { $_[0]->flag('refuse-v-list-user') } );
+    is( $r->{perl}{rc}, 2, 'exit 2' );
+    like( $r->{perl}{err}, qr{^lazysite-hestia-domain deploy: 'siteuser' is not a Hestia user \(\S+/bin/v-list-user refused it\)\n\z}, 'with the one line' );
+    is( $r->{perl}{out}, '', 'and nothing on stdout' );
+};
+
 done_testing();
