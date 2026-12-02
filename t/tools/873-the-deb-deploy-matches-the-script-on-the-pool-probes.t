@@ -57,4 +57,36 @@ subtest 'pool_answers: a real request over the socket, and what came back when i
     is( $r->{perl}{vars}{PROBE_WHY}, 'no answer within 3 seconds', 'after three seconds' );
 };
 
+subtest 'pool_wait_serving: the unit is active and its socket answers, or the time is up' => sub {
+    my $sock   = $fx->standin_path;
+    my $unit   = 'lazysite@example.test.service';
+    my $active = sub { $_[0]->set_active($unit) };
+    my %o      = ( fn => 'pool_wait_serving', args => [$sock], outvars => ['PROBE_WHY'] );
+
+    my $r = $fx->parity( 'active and answering', %o, setup => $active, standin => 'ok' );
+    is( $r->{perl}{rc}, 0, 'serving' );
+    is( $r->{perl}{calls}, "systemctl is-active --quiet $unit\n", 'having asked systemd, once' );
+
+    $r = $fx->parity( 'active and answering, the wait left at its default', %o, setup => $active, standin => 'ok', unset_env => ['LAZYSITE_POOL_WAIT'] );
+    is( $r->{perl}{rc}, 0, 'serving at once, with no wait' );
+
+    $r = $fx->parity( 'active, not answering, no time to wait', %o, setup => $active, standin => 's503' );
+    is( $r->{perl}{rc}, 1, 'not serving' );
+    is( $r->{perl}{vars}{PROBE_WHY}, 'answered Status: 503 Service Unavailable', 'with the probe\'s reason' );
+    is( $r->{perl}{calls}, "systemctl is-active --quiet $unit\n", 'tried once (LAZYSITE_POOL_WAIT=0)' );
+
+    $r = $fx->parity( 'not active, the socket would answer', %o, standin => 'ok' );
+    is( $r->{perl}{rc}, 1, 'not serving: the unit has to be active first' );
+    is( $r->{perl}{vars}{PROBE_WHY}, '', 'and the probe was not made' );
+
+    $r = $fx->parity( 'not active, nothing behind the socket', %o );
+    is( $r->{perl}{rc}, 1, 'not serving' );
+
+    $r = $fx->parity( 'active, not answering, a second to wait: tried again before giving up', %o, setup => $active, standin => 'garbage',
+        env => { LAZYSITE_POOL_WAIT => 1 }, repeats_collapsed => 1 );
+    is( $r->{perl}{rc}, 1, 'not serving' );
+    like( $r->{perl}{vars}{PROBE_WHY}, qr/\Aanswered HTTP/, 'with the reason' );
+    cmp_ok( scalar( () = $r->{perl}{calls} =~ /is-active/g ), '>=', 1, 'asked systemd' );
+};
+
 done_testing();

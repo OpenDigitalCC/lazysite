@@ -190,6 +190,14 @@ subtest 'compare reports a difference, an undeclared file, a stale declaration, 
     like( join( "\n", DeployParity::compare( \%r ) ), qr/perl leaves a '\.tmp\.PID' file/, 'a temporary file left behind is a failure' );
 
     %r = ( shell => $base->(), perl => $base->() );
+    $r{shell}{calls} = "a\na\na\nb\n";
+    $r{perl}{calls}  = "a\nb\n";
+    like( join( "\n", DeployParity::compare( \%r ) ), qr/^calls differs/m, 'a different number of tries is a difference' );
+    is_deeply( [ DeployParity::compare( \%r, repeats_collapsed => 1 ) ], [], 'unless the test says the repeats are the clock\'s (a wait loop)' );
+    $r{perl}{calls} = "b\na\n";
+    like( join( "\n", DeployParity::compare( \%r, repeats_collapsed => 1 ) ), qr/^calls differs/m, 'though not a different order' );
+
+    %r = ( shell => $base->(), perl => $base->() );
     $r{perl}{rc} = 1;
     like( join( "\n", DeployParity::compare( \%r ) ), qr/^rc: shell 0, perl 1/m, 'a different status' );
     is_deeply( [ DeployParity::compare( \%r, rc_differs => [ 0, 1, 'meant' ] ) ], [], 'and a declared one' );

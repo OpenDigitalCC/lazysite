@@ -559,8 +559,17 @@ sub _apply {
 #   shell_only  => [ PATH ... ]   files only the shell run leaves (they must exist there, not in Perl)
 #   perl_only   => [ PATH ... ]   and the other way
 #   rc_differs  => [ shell_rc, perl_rc, why ]   an exit status that is meant to differ
+#   repeats_collapsed => 1   runs of one identical call line count as one, on both sides: for
+#                            a wait loop, whose number of tries depends on the clock
 sub compare {
     my ( $r, %o ) = @_;
+    if ( $o{repeats_collapsed} ) {
+        $r = { %$r };
+        for my $side (qw(shell perl)) {
+            $r->{$side} = { %{ $r->{$side} } };
+            $r->{$side}{calls} =~ s/^(.*\n)\1+/$1/mg;
+        }
+    }
     my ( $s, $p ) = @{$r}{qw(shell perl)};
     my @d;
     my %so = map { $_ => 1 } @{ $o{shell_only} // [] };

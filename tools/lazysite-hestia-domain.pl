@@ -1192,6 +1192,20 @@ sub pool_answers {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_wait_serving (line 385)
+# Wait (LAZYSITE_POOL_WAIT seconds, default 15) for the unit to be active and its socket to
+# answer; try once more a second after each failure until the time is up.
+sub pool_wait_serving {
+    my ($sock) = @_;
+    my $max      = length( $ENV{LAZYSITE_POOL_WAIT} // '' ) ? $ENV{LAZYSITE_POOL_WAIT} : 15;
+    my $deadline = time + $max;
+    while (1) {
+        return 1 if sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 && pool_answers($sock);
+        return 0 unless time < $deadline;
+        sleep 1;
+    }
+}
+
 # (the deploy ports end here)
 
 __END__
