@@ -44,7 +44,8 @@ Installing this package on a host with the tarball Hestia flow takes the host ov
 without interrupting it. The postinst finds the tarball install (its pool launcher
 in /usr/local/lib/lazysite/tools, its lazysite@ and lazysited@ units in
 /etc/systemd/system), records it in /var/lib/lazysite/install-origin
-(origin=deb, adopted-from=tarball, and what it found), and for each of those files
+(origin=deb, version= the installed version, kept up to date on every upgrade,
+adopted-from=tarball, adopted-version= the version it found, and what it found), and for each of those files
 that is an unedited copy of one a release shipped: keeps it under
 /var/lib/lazysite/adopted, removes the unit or replaces the launcher by a link to
 this package's, and runs one systemctl daemon-reload. A file that was edited stays

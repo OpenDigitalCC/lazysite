@@ -1101,14 +1101,74 @@ sub takeover_one {
 
 # The install-origin marker of an adopted host: the deb, its version, where the host came from
 # and what was found.
+#
+# n968: version= is the installed version (origin_follow_version keeps it so on every configure);
+# adopted-version= is the version the host had when the deb took it over, written here and never
+# changed after. `unknown` when the host's own marker did not say.
 sub takeover_marker_body {
-    my (@paths) = @_;
-    my $ver     = payload_version();
-    my $body    = "origin=deb\n";
+    my ( $adopted, @paths ) = @_;
+    my $ver  = payload_version();
+    my $body = "origin=deb\n";
     $body .= "version=$ver\n" if length $ver;
     $body .= "adopted-from=tarball\n";
+    $body .= "adopted-version=" . ( length( $adopted // '' ) ? $adopted : 'unknown' ) . "\n";
     $body .= "found=$_\n" for sort @paths;
     return $body;
+}
+
+# n968: the version at takeover, from the marker the host had. Ours already says (adopted-version=),
+# an older one of ours (no adopted-version=) says it in version= as the takeover wrote it, and the
+# tarball's own marker says it in version=. Empty when none does.
+sub takeover_adopted_version {
+    my ($had) = @_;
+    return $1 if $had =~ /^adopted-version=(.+)$/m;
+    return $1 if $had =~ /^version=(.+)$/m;
+    return '';
+}
+
+# n968: the marker's version= follows the installed version on every configure, every other line
+# kept as it is; a marker of ours written before adopted-version= existed gains it first, from the
+# version= it finds. Only a marker the deb owns (origin=deb) is touched. Returns the old and new
+# version when version= changed, a true value when only adopted-version= was added, else 0.
+sub origin_follow_version {
+    open my $in, '<', $ORIGIN_FILE or return 0;
+    my $had = do { local $/; <$in> };
+    close $in;
+    return 0 unless defined $had && $had =~ /^origin=deb$/m;
+    my $ver  = payload_version();
+    my $body = $had;
+    my ($old) = $body =~ /^version=(.*)$/m;
+    my $added = 0;
+    if ( $body =~ /^adopted-from=tarball$/m && $body !~ /^adopted-version=/m ) {
+        my $av = length( $old // '' ) ? $old : 'unknown';
+        $body =~ s/^(adopted-from=tarball\n)/${1}adopted-version=$av\n/m;
+        $added = 1;
+    }
+    if ( length $ver ) {
+        if ( defined $old ) { $body =~ s/^version=.*$/version=$ver/m }
+        else                { $body =~ s/^(origin=deb\n)/${1}version=$ver\n/ }
+    }
+    return 0 if $body eq $had;
+    my $tmp = "$ORIGIN_FILE.tmp.$$";
+    if ( open my $fh, '>', $tmp ) {
+        print {$fh} $body;
+        close $fh;
+        chmod 0644, $tmp;
+        if ( rename $tmp, $ORIGIN_FILE ) {
+            return [ $old // '', $ver ] if length $ver && ( $old // '' ) ne $ver;
+            return $added;
+        }
+        unlink $tmp;
+    }
+    print {*STDERR} "lazysite-hestia-domain: could not write $ORIGIN_FILE: $!\n";
+    return 0;
+}
+
+sub origin_follow_line {
+    my ($r) = @_;
+    return () unless $r;
+    return ( "==> install origin: $ORIGIN_FILE: version " . ( length $r->[0] ? $r->[0] : '(none)' ) . " -> $r->[1]" ) if ref $r;
+    return ( "==> install origin: $ORIGIN_FILE: adopted-version recorded" );
 }
 
 # The one place the marker is rewritten over an existing one. The marker it replaces is kept
@@ -1162,6 +1222,7 @@ sub cmd_takeover {
     my @found   = takeover_find($shipped);
     if ( !@found ) {
         write_install_origin();
+        print "$_\n" for origin_follow_line( origin_follow_version() );
         return 0;
     }
 
@@ -1174,9 +1235,9 @@ sub cmd_takeover {
         $units_removed++ if $it->{what} eq 'unit';
     }
 
-    my $body = takeover_marker_body( map { $_->{path} } @found );
-    my $had  = '';
+    my $had = '';
     if ( open my $fh, '<', $ORIGIN_FILE ) { local $/; $had = <$fh>; close $fh }
+    my $body = takeover_marker_body( takeover_adopted_version($had), map { $_->{path} } @found );
     my %was = map { $_ => 1 } grep { /^found=/ } split /\n/, $had;
     my %now = map { $_ => 1 } grep { /^found=/ } split /\n/, $body;
     my $settled = $had =~ /^adopted-from=tarball$/m && join( "\n", sort keys %was ) eq join( "\n", sort keys %now );
@@ -1185,6 +1246,9 @@ sub cmd_takeover {
         $wrote = takeover_write_marker($body);
         push @lines, "==> takeover: install origin: $ORIGIN_FILE (deb, adopted from the tarball flow)" if $wrote;
     }
+    my @followed = origin_follow_line( origin_follow_version() );
+    push @lines, @followed;
+    $wrote ||= @followed;
 
     if ($units_removed) {
         my $run = length( $ENV{LAZYSITE_SYSTEMD_RUN_DIR} // '' ) ? $ENV{LAZYSITE_SYSTEMD_RUN_DIR} : '/run/systemd/system';
@@ -5049,7 +5113,8 @@ Run by the package's postinst on every C<configure>, not by hand. On a host the 
 installed (the pool launcher at F</usr/local/lib/lazysite/tools/lazysite-pool.pl>, or a
 C<lazysite@.service>, C<lazysited@.service> or C<lazysited@.timer> in F</etc/systemd/system>
 that names F</usr/local/lib/lazysite> or is a copy a release shipped) it records
-C<origin=deb>, the version, C<adopted-from=tarball> and what it found in
+C<origin=deb>, the installed version (C<version=>, rewritten on every run), C<adopted-from=tarball>,
+the version it found (C<adopted-version=>, written once) and what it found in
 F</var/lib/lazysite/install-origin>, then does only what cannot interrupt serving: each of those
 four files that is, by sha256, a copy some tarball release shipped (the list is
 F</usr/share/lazysite-hestia/tarball-shipped.sha256>) is kept under

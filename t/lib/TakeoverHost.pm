@@ -76,11 +76,15 @@ sub tarball_host {
 sub run_takeover {
     my ( $h, %o ) = @_;
     my $driver = "$h->{t}/takeover-driver.pl";
+
+    # `version`: the release the package carries on this run (an upgrade is a second run with a
+    # newer one); without it the checkout's VERSION is read as the tool does.
+    my $ver = defined $o{version} ? "*main::payload_version = sub { '$o{version}' };" : '';
     spit( $driver, <<"DRV" );
 use strict; use warnings;
 \$0 = '$ROOT/tools/lazysite-hestia-domain.pl';
 { local \@ARGV = (); my \$rv = do '$ROOT/tools/lazysite-hestia-domain.pl'; die \$\@ if \$\@; }
-{ no warnings qw(redefine once); *main::require_root = sub { return }; }
+{ no warnings qw(redefine once); *main::require_root = sub { return }; $ver }
 exit main::cmd_takeover();
 DRV
     local %ENV = ( %ENV, %{ $h->{env} }, %{ $o{env} // {} } );

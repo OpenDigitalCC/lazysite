@@ -93,12 +93,14 @@ subtest 'a host with no tarball install: origin=deb, nothing kept, no reload' =>
     is_deeply( snapshot( "$h->{t}/etc", "$h->{t}/usr", "$h->{t}/var" ), $snap, 'and changes nothing' );
 };
 
-subtest 'a host with a deb marker already: it is not touched' => sub {
+subtest 'a host with a deb marker already: nothing is adopted, only version= follows the package (n968)' => sub {
     my $h = new_host( tdir() );
     spit( $h->{marker}, "origin=deb\nversion=0.17.0\n" );
-    my $r = run_takeover($h);
-    is( $r->{out}, '', 'no output' );
+    my $r = run_takeover( $h, version => '0.17.0' );
+    is( $r->{out}, '', 'no output at the same version' );
     is( slurp( $h->{marker} ), "origin=deb\nversion=0.17.0\n", 'the marker is as it was (the step 1 writer never overwrites)' );
+    $r = run_takeover( $h, version => '0.17.1' );
+    is( slurp( $h->{marker} ), "origin=deb\nversion=0.17.1\n", 'an upgrade: version= follows and nothing else is added' );
 };
 
 subtest 'a unit that is neither a release copy nor names the tarball path is not a tarball install' => sub {

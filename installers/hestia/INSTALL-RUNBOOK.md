@@ -59,7 +59,7 @@ on `lazysite-app`, serving, and ends the deploy with a `FAIL: pool:` line and ex
 
 Installing `lazysite-common` and `lazysite-hestia` over a tarball host takes it over
 without interrupting it. The postinst (`lazysite-hestia-domain takeover`) records the
-host in `/var/lib/lazysite/install-origin` (`origin=deb`, `adopted-from=tarball`, what it
+host in `/var/lib/lazysite/install-origin` (`origin=deb`, `version=` the installed version, `adopted-from=tarball`, `adopted-version=` the version it found, what it
 found), keeps each unit in `/etc/systemd/system` and the launcher in
 `/usr/local/lib/lazysite/tools` that is an unedited copy of one a release shipped under
 `/var/lib/lazysite/adopted`, removes the unit or links the launcher to the package's, and
