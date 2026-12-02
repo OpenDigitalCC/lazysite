@@ -64,12 +64,20 @@ subtest 'apply_proxy_template: applied when Hestia has the template, named when 
     is( $r->{perl}{rc}, 0, 'a refusal is not a failure' );
     like( $r->{perl}{out}, qr/^  \(could not apply lazysite-proxy - run: \S+\/v-change-web-domain-proxy-tpl siteuser example\.test lazysite-proxy\)\n\z/m, 'it names the command to run' );
 
-    $r = $fx->parity( 'Hestia lacks lazysite-proxy', fn => 'apply_proxy_template' );
-    is( $r->{perl}{rc}, 0, 'not a failure' );
-    is( $r->{perl}{calls}, '', 'nothing is applied' );
-    like( $r->{perl}{out}, qr/lazysite-proxy is not installed in Hestia/, 'it says so' );
-    like( $r->{perl}{out}, qr{^      cp \S+/installers/hestia/lazysite-proxy\.tpl \S+/lazysite-proxy\.stpl \S+/data/templates/web/nginx/\n      \S+/v-change-web-domain-proxy-tpl siteuser example\.test lazysite-proxy\n\z}m,
+    # Where Hestia lacks the template the two part, by F1 (t/tools/879): the script says it is not
+    # installed and names the commands that copy and apply it; the deb copies it in and applies it.
+    $fx->reset;
+    my $s = $fx->run_shell( fn => 'apply_proxy_template' );
+    is( $s->{rc}, 0, 'the script: not a failure' );
+    is( $s->{calls}, '', 'nothing is applied' );
+    like( $s->{out}, qr/lazysite-proxy is not installed in Hestia/, 'it says so' );
+    like( $s->{out}, qr{^      cp \S+/installers/hestia/lazysite-proxy\.tpl \S+/lazysite-proxy\.stpl \S+/data/templates/web/nginx/\n      \S+/v-change-web-domain-proxy-tpl siteuser example\.test lazysite-proxy\n\z}m,
         'and names the command that copies it, then the one that applies it' );
+    $fx->reset;
+    my $p = $fx->run_perl( fn => 'apply_proxy_template' );
+    is( $p->{rc}, 0, 'the tool: not a failure' );
+    is( $p->{calls}, "v-change-web-domain-proxy-tpl siteuser example.test lazysite-proxy\n", 'it applies the template' );
+    like( $p->{out}, qr{\A    installed: \S+/nginx/lazysite-proxy\.tpl\n    installed: \S+/nginx/lazysite-proxy\.stpl\n==> applying lazysite-proxy nginx template \(first-time setup\)\n\z}, 'having put it into Hestia first' );
 };
 
 subtest 'set_site_url: an absolute address is set through install.pl, an existing one is left' => sub {
