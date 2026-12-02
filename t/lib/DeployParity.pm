@@ -247,6 +247,11 @@ case "\$1" in
       case " \$* " in *" --force-security "*) for c in "\$b-force-\$dom" "\$b-force"; do [ -z "\$f" ] && [ -e "\$c" ] && f=\$c; done ;; esac
       for c in "\$b-\$dom" "\$b"; do [ -z "\$f" ] && [ -e "\$c" ] && f=\$c; done
       if [ -n "\$f" ]; then echo "perl \$*" >> '$log'; exit "\$(cat "\$f")"; fi ;; esac
+    case " \$* " in *" --verify "*) if [ -e '$sc/install-verify-rc' ]; then
+      echo "perl \$*" >> '$log'
+      echo "VERIFY OK: install.pl --verify (stand-in)"
+      exit "\$(cat '$sc/install-verify-rc')"
+    fi ;; esac
     case " \$* " in *" --mode "*) if [ -e '$sc/install-rc' ]; then
       echo "perl \$*" >> '$log'
       if [ -e '$sc/install-real' ]; then $^X "\$@" >/dev/null 2>&1; else echo "install.pl (stand-in)"; fi
@@ -708,8 +713,14 @@ sub mixed_host {
     make_path("$self->{R}/hestia/data/users");
     $self->add_site(%$_) for @sites;
     $self->check_stub( 0, "check (stand-in): ok\n" );
+    $self->channel_check_stub(0);
     $self->install_stub(0);
     spit( "$self->{R}/script/install-verify-rc", "0\n" );
+    opendir my $dh, "$self->{R}/etc/lazysite/sites.d" or die "sites.d: $!";
+    my @registered = sort grep { !/\A\./ } readdir $dh;
+    closedir $dh;
+    $self->cli_stub( sites => join( '', map {"$_\n"} @registered ) );
+    $self->cli_stub( $_ => '' ) for qw(repair probe check);
     return $self;
 }
 
