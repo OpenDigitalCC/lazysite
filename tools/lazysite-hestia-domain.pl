@@ -2362,6 +2362,12 @@ sub engine_state {
     return 'none';
 }
 
+# port of lazysite-hestia-update-all.sh template_rev (line 262)
+# The template revision a file carries (`# lazysite-template-rev: X`), or ''. The same rule as
+# the deploy's pool_tpl_rev and the vhost library's lzs_vhost_rev (the shell states it three
+# times), so the one sub answers for all three.
+sub template_rev { return pool_tpl_rev(@_) }
+
 # (the rollout ports end here)
 
 __END__

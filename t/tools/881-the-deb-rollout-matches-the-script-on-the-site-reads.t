@@ -68,4 +68,28 @@ subtest 'engine_state: inside, outside, BOTH or none' => sub {
     my $r = $fx->parity( 'a trailing slash on the docroot', says( 'engine_state', "$doc/" ) );
     is( $r->{perl}{out}, "inside\n", 'is dropped' );
 };
+
+subtest 'template_rev: the revision a file carries' => sub {
+    my $f    = sub { $_[0]->path('rev.stpl') };
+    my $with = sub { my $text = shift; return ( setup => sub { spit( $_[0]->path('rev.stpl'), $text ) } ) };
+    my $p    = $fx->path('rev.stpl');
+    my @c    = (
+        [ 'a revision',                   "# lazysite-template-rev: 2026-12-01\nbody\n",        '2026-12-01' ],
+        [ 'indented, with spaces',        "body\n   #   lazysite-template-rev:   2026-11-30   and more\n", '2026-11-30' ],
+        [ 'the first of two',             "# lazysite-template-rev: A\n# lazysite-template-rev: B\n", 'A' ],
+        [ 'none in the file',             "# some other comment\nbody\n",                         '' ],
+        [ 'an empty revision',            "# lazysite-template-rev:\nbody\n",                     '' ],
+        [ 'an empty one, then a real one', "# lazysite-template-rev:\n# lazysite-template-rev: B\n", '' ],
+        [ 'not at the start of the line', "x # lazysite-template-rev: A\n",                       '' ],
+        [ 'a last line with no newline',  "body\n# lazysite-template-rev: Z",                     'Z' ],
+    );
+    for my $c (@c) {
+        my ( $what, $text, $want ) = @$c;
+        my $r = $fx->parity( "template_rev: $what", captured( 'template_rev', $p ), $with->($text) );
+        is( $r->{perl}{out}, "$want\n", "$what: '$want'" );
+    }
+    my $r = $fx->parity( 'no such file', captured( 'template_rev', $fx->path('nope') ) );
+    is( $r->{perl}{out}, "\n", 'is empty' );
+    is( $r->{perl}{rc},  0,    'and not a failure' );
+};
 done_testing();
