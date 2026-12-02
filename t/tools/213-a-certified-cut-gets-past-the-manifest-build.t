@@ -24,6 +24,9 @@ my $tmp  = tempdir( CLEANUP => 1 );
 
 sub build {
     my ($channel) = @_;
+    # The build reads the whole checkout; a test that drops a file into it (t/tools' SM271
+    # unclassified-file check) holds the root lock while it does, so hold it too.
+    my $root_lock = TestHelper::repo_root_lock();
     my $out = "$tmp/manifest-$channel.json";
     my $cmd = join ' ', map {quotemeta} $^X, $TOOL, '--staged', $ROOT, '--out', $out,
         '--version', '9.9.9', '--channel', $channel;

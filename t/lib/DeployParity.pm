@@ -835,6 +835,11 @@ sub parity {
     my ( $self, $label, %o ) = @_;
     my %res;
     my ( $run_shell, $run_perl ) = $o{whole} ? qw(run_script run_verb) : qw(run_shell run_perl);
+    # Both sides run install.pl from the checkout, which reads (or, when absent, generates) the
+    # checkout's release-manifest.json. Tests that make or remove that file hold the root lock,
+    # so hold it across the pair: without it a parallel suite changed the file between the two
+    # runs and the sides differed on a line neither wrote (the 0.17.12 integration suite).
+    my $root_lock = TestHelper::repo_root_lock();
     for my $side (qw(shell perl)) {
         $self->reset( %{ $o{fixture} // {} } );
         $o{setup}->( $self, $side ) if $o{setup};
