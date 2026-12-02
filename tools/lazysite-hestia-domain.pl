@@ -3637,6 +3637,89 @@ END {
     unlink $FINDINGS_FILE if defined $ROLLOUT_PID && $$ == $ROLLOUT_PID && length( $FINDINGS_FILE // '' );
 }
 
+# The domains the rollout found, and why a domain is not among them: excluded (a marker, and the
+# template moved away) and the new version (the script's EXCLUDED, EXC_D, EXC_U, EXC_DOC, EXC_V,
+# NEWVER).
+our ( @EXCLUDED, @EXC_D, @EXC_U, @EXC_DOC, @EXC_V, $NEWVER );
+
+# port of lazysite-hestia-update-all.sh (lines 1266-1318 and 1366-1381)
+# DISCOVER LAZYSITE SITES. Hestia-authoritative: a domain is updated only when its Hestia web
+# template is lazysite-app (hestia_list, which is the lister's --template-only --tpl
+# lazysite-app); n881 (ruling 292): or lazysite-fcgi with a pool= key in its registry entry, the
+# template the deploy itself moves a site to when it switches the pool on - on by default. A
+# domain that carries an install marker but is no longer on the template is excluded: reported,
+# never deployed to. SM850: each site's DOCROOT is the list's, carried through every phase rather
+# than rebuilt from a /home pattern, and its engine tree is asked of lazysite_dir. Then the
+# orphans (split_orphans), the release's version, and the answer when there is nothing to do.
+sub rollout_discover {
+    ( @USERS, @DOMAINS, @DOCS, @VERS, @EXCLUDED, @EXC_D, @EXC_U, @EXC_DOC, @EXC_V ) = ();
+    for my $s ( hestia_list( 1, 'lazysite-app' ) ) {
+        my ( $u, $d, $doc ) = @$s;
+        next unless length $d;
+        push @USERS,   $u;
+        push @DOMAINS, $d;
+        push @DOCS,    $doc;
+        push @VERS,    ver_of( lazysite_dir($doc) . '/.install-state.json' );
+    }
+    for my $s ( hestia_list( 1, 'lazysite-fcgi' ) ) {
+        my ( $u, $d, $doc ) = @$s;
+        next unless length $d;
+        next unless _grep_file( qr/^pool=/, "$REGISTRY_DIR/$d" );
+        push @USERS,   $u;
+        push @DOMAINS, $d;
+        push @DOCS,    $doc;
+        push @VERS,    ver_of( lazysite_dir($doc) . '/.install-state.json' );
+    }
+
+    # Marker-only domains = the union minus the template set: excluded from the update, but
+    # surfaced so the operator can reconcile template vs marker. SM1249: the union is every
+    # lazysite template and the markers, so a domain on lazysite-cgi, lazysite-fcgi or
+    # lazysite-proxy alone - a site this deploy does not manage - is listed as excluded too.
+    my %in_tpl = map { ( "$USERS[$_]/$DOMAINS[$_]" => 1 ) } 0 .. $#DOMAINS;
+    for my $s ( hestia_list( 0, '' ) ) {
+        my ( $u, $d, $doc ) = @$s;
+        next unless length $d;
+        next if $in_tpl{"$u/$d"};
+        push @EXCLUDED, "$d (user $u)";
+        push @EXC_D,    $d;
+        push @EXC_U,    $u;
+        push @EXC_DOC,  $doc;
+        push @EXC_V,    ver_of( lazysite_dir($doc) . '/.install-state.json' );
+    }
+    @ORPH_D = @ORPH_U = @ORPH_DOC = @ORPH_V = ();
+    split_orphans();
+    $NEWVER = ver_of("$STAGE/release-manifest.json");
+    if ( $NEWVER eq '?' ) {
+        $NEWVER = 'unknown';
+        if ( -f "$STAGE/VERSION" && open my $fh, '<', "$STAGE/VERSION" ) {
+            local $/;
+            $NEWVER = <$fh> // '';
+            close $fh;
+            $NEWVER =~ s/\n+\z//;
+        }
+    }
+
+    # The table is rendered ONCE, after the channel check has run - so a candidate appears on
+    # exactly one line carrying everything known about it.
+    if ( !@DOMAINS && !@EXCLUDED && !@ORPH_D ) {
+        print "No lazysite site found on this host.\n";
+        exit 0;
+    }
+    return 1;
+}
+
+# Does any line of the file match? (`grep -q PATTERN FILE 2>/dev/null`: a file that cannot be read
+# has none.)
+sub _grep_file {
+    my ( $re, $file ) = @_;
+    open my $fh, '<', $file or return 0;
+    while ( my $line = <$fh> ) {
+        chomp $line;
+        return 1 if $line =~ $re;
+    }
+    return 0;
+}
+
 # (the rollout ports end here)
 
 __END__
