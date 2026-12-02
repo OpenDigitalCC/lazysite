@@ -277,6 +277,11 @@ What the kit does
   or `sent`, with the key, the binding, and for `sent` the status and the
   answer). It stays when the send was cut off, or when the endpoint says the
   person must sign in again.
+: **Work at sign-in.** When the Odoo sign-in completes the helper dispatches
+  `lazysite-odoo:signed-in` on `document` (once per successful sign-in; `detail`
+  is `{name}`, never a credential), so a page can do its own work then:
+  `document.addEventListener('lazysite-odoo:signed-in', function (ev) { flushMine(ev.detail.name); });`
+  (see the Odoo guide, "When the sign-in completes").
 : **Install and update status**, in the status slot, from the app worker's
   `lazysite-app-update` event.
 : **Sign-out.** Signing out through the helper drops what was kept for the

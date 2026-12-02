@@ -564,8 +564,35 @@
    * signed in, false when they cancel or the sign-in is refused. ONE attempt per
    * ask: a refusal says so in the box and the person can try again, but each
    * try is a fresh ask from the person, never a loop in this script. */
-  API.prompt = function (why) {
+  /* n964: `lazysite-odoo:signed-in`, once per successful sign-in, on document. detail is
+   * the identity this script already shows ({ name }) and never a credential or token.
+   * A failed or cancelled prompt never reaches it. The sign-in button announces it
+   * itself, after the page's regions are refreshed (it sets `held` for that); every
+   * other successful prompt (a page's own, or a call that asked) announces at once. */
+  var held = false;
+  var lastIdentity = null;
+  function announce() {
     var d = doc();
+    var who = lastIdentity || { name: '' };
+    lastIdentity = null;
+    if (!d || typeof d.dispatchEvent !== 'function' || typeof root.CustomEvent !== 'function') return;
+    try {
+      d.dispatchEvent(new root.CustomEvent('lazysite-odoo:signed-in', { detail: { name: who.name } }));
+    } catch (e) { /* a page's listener failing is the page's; the sign-in stands */ }
+  }
+
+  API.prompt = function (why) {
+    var mine = held;
+    held = false;
+    return ask(why).then(function (ok) {
+      if (ok && !mine) announce();
+      return ok;
+    });
+  };
+
+  function ask(why) {
+    var d = doc();
+    lastIdentity = null;
     if (!d || !d.body) return Promise.resolve(false);
     return new Promise(function (resolve) {
       var box = el('div', { role: 'dialog', 'aria-modal': 'true', 'aria-label': said('Sign in to {name}', 'Sign in'), 'data-ls-odoo-prompt': '' });
@@ -585,6 +612,7 @@
       }
 
       function signedIn(r) {
+        lastIdentity = { name: (r.data.identity && r.data.identity.name) || '' };
         close(true);
         var who = doc().querySelectorAll('[data-ls-odoo-name]');
         for (var i = 0; i < who.length; i++) {
@@ -670,7 +698,7 @@
       d.body.appendChild(box);
       login.focus();
     });
-  };
+  }
 
   /* ---- regions ------------------------------------------------------------- */
 
@@ -758,12 +786,15 @@
         if (ev && ev.preventDefault) ev.preventDefault();
         afterSignin.next = b.hasAttribute('data-ls-odoo-next') ? pageNext() : null;
         afterSignin.to = null;
+        held = true;                                         /* this handler announces, after the refresh */
         API.prompt().then(function (ok) {
-          if (ok && afterSignin.to !== null) { root.location.assign(afterSignin.to); return; }
+          held = false;
+          if (ok && afterSignin.to !== null) { announce(); root.location.assign(afterSignin.to); return; }
           if (ok) {
             tokens = null;                                   /* the sign-in changed who this is */
             API.showName();
-            [].slice.call(d.querySelectorAll('[data-ls-odoo]')).forEach(function (r) { API.load(r); });
+            var loads = [].slice.call(d.querySelectorAll('[data-ls-odoo]')).map(function (r) { return API.load(r); });
+            Promise.all(loads).then(announce, announce);
           }
         });
       });

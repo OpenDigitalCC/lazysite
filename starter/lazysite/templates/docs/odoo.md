@@ -310,7 +310,10 @@ says what a request may set and who may cause it:
 
 `fixed`
 : `parameter=value`, comma separated. Set by the operator; nothing a request
-  sends overrides one. A `json` or `list` parameter can only be fixed (a
+  sends overrides one. A value that holds commas goes in double quotes, as in
+  `fixed: model=res.partner, fields="name,street,city"`; inside the quotes `\"`
+  is a quote and `\\` a backslash, and any other backslash or an unterminated
+  quote is refused (a value without quotes is read as it always was). A `json` or `list` parameter can only be fixed (a
   request feeds a list only as a declared `rows` parameter, above). A `path`
   parameter cannot be set by a binding at all.
 
@@ -985,6 +988,22 @@ no such element asks for nothing. `LazysiteOdoo.who()` resolves `{name}` or
 `null`, and `LazysiteOdoo.batch([{binding, params}, ...])` sends several calls as one
 request: a call refused for a stale token, or for want of a sign-in, is sent again
 once - those calls only - and the person is asked once.
+
+**When the sign-in completes.** Once a sign-in has succeeded - through
+`data-ls-odoo-signin` (after the page's `data-ls-odoo` regions are refreshed) or
+a page's own `LazysiteOdoo.prompt()` - the helper dispatches a `CustomEvent`
+named `lazysite-odoo:signed-in` on `document`, once per successful sign-in and
+never for a failed or cancelled one. Its `detail` is `{name}`, the display name
+the helper shows and nothing more: never a credential or token.
+
+```
+document.addEventListener('lazysite-odoo:signed-in', function (ev) {
+  basketToQuotation(ev.detail.name);   // the page's own work at sign-in
+});
+```
+
+A sign-in button carrying `data-ls-odoo-next` leaves the page for its `next`
+address, so the event fires just before that.
 
 `LazysiteOdoo.write(binding, params)` sends a binding call whose params hold a
 `File` or `Blob`, or a list of them, as `multipart/form-data` (the binding must map

@@ -27,7 +27,8 @@ package Lazysite::Odoo::Binding;
 #                  never in `params`, and the binding must say how large one may
 #                  be (`file_max_kb`) and may say which types (`file_types`).
 #   fixed          `parameter=value` - the operator's, and the request cannot
-#                  override one.
+#                  override one. A value may be in double quotes, and then holds
+#                  commas (n964; see _split_pairs).
 #   visitor_param  the parameter that receives the visitor's key - minted by
 #                  the server (Lazysite::Odoo::Visitor), never read from input.
 #                  This is what keeps a visitor to their own basket.
@@ -165,12 +166,59 @@ sub json_budget {
     return $budget > $ceiling ? $ceiling : $budget;
 }
 
+# n964: a `name=value` list, comma separated. A value may be written in double
+# quotes, and inside the quotes a comma is part of the value (`fixed: model=res.partner,
+# fields="name,street,city"`): `\"` is a quote, `\\` a backslash, any other backslash
+# and an unterminated quote are refused, and a quoted value ends at its closing quote
+# (a comma or the end of the text must follow). A value NOT written in quotes is read
+# exactly as it always was, so every binding saved before means what it meant. The
+# value's own check ($right->[1]) is applied to the text inside the quotes.
+sub _split_pairs {
+    my ($text) = @_;
+    my @out;
+    my $first = 1;
+    pos($text) = 0;
+    while ( pos($text) < length $text ) {
+        if ( $text =~ /\G([^,=]*?)\s*=\s*"/gc ) {
+            my $k = $1;
+            my $v = '';
+            my $closed;
+            while ( !$closed ) {
+                if    ( $text =~ /\G\\(["\\])/gc ) { $v .= $1 }
+                elsif ( $text =~ /\G\\/gc )        { return ( undef, "'$k' has a backslash that is not \\\" or \\\\ in its quoted value" ) }
+                elsif ( $text =~ /\G"/gc )         { $closed = 1 }
+                elsif ( $text =~ /\G([^"\\]+)/gc ) { $v .= $1 }
+                else                               { return ( undef, "'$k' has a quoted value with no closing quote" ) }
+            }
+            return ( undef, "'$k' has text after the closing quote of its value" )
+                unless $text =~ /\G\s*(?:,\s*|\z)/gc;
+            push @out, [ $k, $v, 1 ];
+            next;
+        }
+        $text =~ /\G([^,]*)/gc;
+        my $piece = $1;
+        $piece =~ s/\s+\z// if $text =~ /\G,\s*/gc;    # the separator takes the blanks before it, as split did
+        push @out, [ $piece, undef, 0 ] if length $piece;
+    }
+    return ( \@out, '' );
+}
+
 sub _pairs {
     my ( $text, $what, $left, $right ) = @_;
     my %m;
-    for my $pair ( split /\s*,\s*/, ( $text // '' ) ) {
-        next unless length $pair;
-        my ( $k, $v ) = split /\s*=\s*/, $pair, 2;
+    my ( $items, $bad ) = _split_pairs( $text // '' );
+    return ( undef, "$what: $bad" ) unless $items;
+    for my $item (@$items) {
+        my ( $k, $v );
+        my $pair;
+        if ( $item->[2] ) {
+            ( $k, $v ) = @$item[ 0, 1 ];
+            $pair = "$k=\"$v\"";
+        }
+        else {
+            $pair = $item->[0];
+            ( $k, $v ) = split /\s*=\s*/, $pair, 2;
+        }
         return ( undef, "$what: '$pair' is not name=value" )
             unless defined $v && length $k && length $v;
         return ( undef, "$what: '$k' is not $left" ) unless $k =~ $right->[0];

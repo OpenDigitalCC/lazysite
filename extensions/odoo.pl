@@ -482,7 +482,9 @@ sub _handler_type {
                     . 'and only into plain-value parameters; anything else the request '
                     . 'sends is refused at the page endpoint and dropped from a form.' },
             { key => 'fixed', label => 'Fixed parameters', type => 'text', max_len => 4000,
-                note => 'parameter=value, comma separated. Set here and never by a request.' },
+                note => 'parameter=value, comma separated. Set here and never by a request. '
+                    . 'A value that holds commas goes in double quotes: fields="name,street,city" '
+                    . '(\" is a quote and \\\\ a backslash inside them).' },
             { key => 'visitor_param', label => 'Visitor parameter', type => 'text',
                 note => 'The parameter that receives the visitor\'s own key (a basket, say). '
                     . 'The server mints the key; a visitor cannot choose or see another\'s.' },
