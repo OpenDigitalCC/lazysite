@@ -72,6 +72,10 @@ Architecture: all
 Depends:
  lazysite-common (= ${source:Version}),
  sudo,
+# n957 (SM1540): on Hestia the FastCGI pool is the default serving path, so its two
+# modules are hard requirements here (lazysite-common keeps them as Recommends).
+ libfcgi-perl,
+ libfcgi-procmanager-perl,
  ${perl:Depends},
  ${misc:Depends},
 Description: static site builder and manager - HestiaCP integration

@@ -1,0 +1,3 @@
+# The install-origin marker's directory (SM1540): lazysite-hestia-domain add writes
+# /var/lib/lazysite/install-origin when it is absent (origin=deb).
+var/lib/lazysite

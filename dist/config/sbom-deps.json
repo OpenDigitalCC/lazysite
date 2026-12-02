@@ -96,7 +96,7 @@
       "debian_pkg": "libfcgi-perl",
       "rhel_pkg": "perl-FCGI",
       "alpine_pkg": "perl-fcgi",
-      "used_by": "FastCGI accept loop (SM142, optional; lazy-required - plain CGI needs nothing)"
+      "used_by": "FastCGI accept loop (SM142, optional; lazy-required - plain CGI needs nothing; the lazysite-hestia package Depends on it, the pool being the Hestia default, SM1540)"
     },
     "FCGI::ProcManager": {
       "core": false,
@@ -104,7 +104,7 @@
       "debian_pkg": "libfcgi-procmanager-perl",
       "rhel_pkg": "perl-FCGI-ProcManager",
       "alpine_pkg": "perl-fcgi-procmanager",
-      "used_by": "FastCGI prefork pool (SM142, optional; lazy-required when LAZYSITE_FCGI_WORKERS>0)"
+      "used_by": "FastCGI prefork pool (SM142, optional; lazy-required when LAZYSITE_FCGI_WORKERS>0; the lazysite-hestia package Depends on it, SM1540)"
     },
     "Fcntl": {
       "core": true,

@@ -234,6 +234,8 @@ subtest 'pool conf keys match the launcher' => sub {
     # registry entry uses lowercase keys, so uppercase pairs ARE the pool
     # conf schema.
     my %emitted = map { $_ => 1 } $tool_src =~ /\[\s*([A-Z][A-Z_]+)\s*=>/g;
+    # n957: ENGINE= is the daemon conf's key (lazysited@.service reads it; t/tools/66).
+    delete $emitted{ENGINE};
     ok( %emitted, 'found the pool-conf key pairs in the writer' );
     ok( $emitted{DOCROOT}, 'DOCROOT= emitted (launcher requires it)' );
     ok( $emitted{USER},    'USER= emitted (launcher requires it)' );

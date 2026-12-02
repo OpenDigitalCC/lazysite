@@ -56,8 +56,8 @@ libcpanel-json-xs-perl | Cpanel::JSON::XS | the manager API, control API and MCP
 libcryptx-perl | Crypt::PK::ECC, Crypt::PK::Ed25519, Crypt::PK::RSA | passkeys (SM1352): an ECDSA P-256 passkey's signature; web push (SM1363): the VAPID signature; lazy-required only by those two (ruling 187); passkeys (SM1352): an Ed25519 passkey's signature; lazy-required only when one signs in or enrols; passkeys (SM1352): an RSA passkey's signature; lazy-required only when one signs in or enrols
 libdbd-sqlite3-perl | DBD::SQLite | data extension: the SQLite storage engine (tier zero, one file at lazysite/db/data.sqlite)
 libdbi-perl | DBI | data extension: the database interface every adapter is written against
-libfcgi-perl | FCGI | FastCGI accept loop (SM142, optional; lazy-required - plain CGI needs nothing)
-libfcgi-procmanager-perl | FCGI::ProcManager | FastCGI prefork pool (SM142, optional; lazy-required when LAZYSITE_FCGI_WORKERS>0)
+libfcgi-perl | FCGI | FastCGI accept loop (SM142, optional; lazy-required - plain CGI needs nothing; the lazysite-hestia package Depends on it, the pool being the Hestia default, SM1540)
+libfcgi-procmanager-perl | FCGI::ProcManager | FastCGI prefork pool (SM142, optional; lazy-required when LAZYSITE_FCGI_WORKERS>0; the lazysite-hestia package Depends on it, SM1540)
 libio-socket-ssl-perl | IO::Socket::SSL | SMTP form delivery over STARTTLS; domain-check TLS/cert probe (SM156, lazy-required)
 liblwp-protocol-https-perl | LWP::Protocol::https | https for the payments extension's call to the provider
 libnet-dns-perl | Net::DNS | XMPP endpoint from the domain's SRV record (SM925 X2; notify-xmpp extension, optional; lazy-required only when enabled); a form's email-address check (`email_check: domain|mailbox`, SM1535): the address's MX, A and AAAA records, lazy-required only when a check runs - without it the form accepts every address unverified (no-resolver)

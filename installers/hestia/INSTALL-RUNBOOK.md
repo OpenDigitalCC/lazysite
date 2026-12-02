@@ -140,7 +140,9 @@ domain cannot route `/cgi-bin/` or `/dav`.
    ```
 
    `--channel edge|stable` and `--policy auto|manual` pass through to
-   `lazysite provision`. With `--fcgi` it also writes
+   `lazysite provision`; the channel is `edge` unless given, as the
+   tarball deploy has it, and an existing registry entry is merged into,
+   so its `pool=` is kept. With `--fcgi` it also writes
    `/etc/lazysite/pools/<domain>.conf` and runs
    `systemctl enable --now lazysite@<domain>`.
 

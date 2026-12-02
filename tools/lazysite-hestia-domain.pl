@@ -65,17 +65,27 @@ my $WEB_GROUP = length( $ENV{LAZYSITE_WEB_GROUP} // '' )
     ? $ENV{LAZYSITE_WEB_GROUP}
     : 'www-data';
 
-my $verb = shift @ARGV;
-$verb = defined $verb ? $verb : '';
+# n957 (SM1540): the install-origin marker, a key=value file recording which flow
+# installed the host (origin=deb|tarball). LAZYSITE_INSTALL_ORIGIN moves it for tests.
+my $ORIGIN_FILE = length( $ENV{LAZYSITE_INSTALL_ORIGIN} // '' )
+    ? $ENV{LAZYSITE_INSTALL_ORIGIN}
+    : '/var/lib/lazysite/install-origin';
 
-if    ( $verb eq '' )                                     { usage(2) }
-elsif ( $verb eq 'help' || $verb =~ /^-{0,2}help$|^-h$/ ) { usage(0) }
-elsif ( $verb eq 'add' )                                  { exit cmd_add() }
-elsif ( $verb eq 'remove' )                               { exit cmd_remove() }
-elsif ( $verb eq 'list' )                                 { exit cmd_list() }
-else {
-    print {*STDERR} "lazysite-hestia-domain: unknown verb '$verb'\n\n";
-    usage(2);
+# Dispatch runs only when this file is the program; a test that loads it with `do`
+# gets the subs and no verb (caller is empty only for the program itself).
+unless (caller) {
+    my $verb = shift @ARGV;
+    $verb = defined $verb ? $verb : '';
+
+    if    ( $verb eq '' )                                     { usage(2) }
+    elsif ( $verb eq 'help' || $verb =~ /^-{0,2}help$|^-h$/ ) { usage(0) }
+    elsif ( $verb eq 'add' )                                  { exit cmd_add() }
+    elsif ( $verb eq 'remove' )                               { exit cmd_remove() }
+    elsif ( $verb eq 'list' )                                 { exit cmd_list() }
+    else {
+        print {*STDERR} "lazysite-hestia-domain: unknown verb '$verb'\n\n";
+        usage(2);
+    }
 }
 
 # ---------- usage / errors ----------
@@ -105,6 +115,11 @@ Verbs:
         every five minutes and shows as `inactive (dead)`, which is the
         correct resting state and not a fault. --daemon is accepted and
         ignored; it used to be how you asked for this.
+        The channel is edge unless --channel says otherwise or the site's
+        registry entry already holds one, as the tarball deploy does. An
+        existing registry entry is merged into, never overwritten: keys
+        this verb does not set (pool=) are kept. It writes the install-origin
+        marker (origin=deb) when none exists.
         --starter adds lazysite's starter pages (demos, sample contact
         and members pages); a new site has none without it (SM1285),
         and has the /docs manual and a minimal home page either way.
@@ -133,6 +148,8 @@ Environment (host-layout overrides):
                           /usr/local/hestia/data/templates/web)
   LAZYSITE_TEMPLATE_SRC   this release's template copies (default
                           /usr/share/lazysite-hestia/templates)
+  LAZYSITE_INSTALL_ORIGIN the install-origin marker (default
+                          /var/lib/lazysite/install-origin)
   LAZYSITE_WEB_GROUP      web-server group (default www-data)
   LAZYSITE_WEB_USER       web-server CGI user (default www-data) - the runtime's
                           user for `add --daemon` without --fcgi
@@ -302,7 +319,11 @@ sub cmd_add {
     my @prov = ( 'sudo', '-n', '-u', $user, '--', $^X, cli_path(),
         'provision', '--docroot', $docroot, '--cgibin', $cgibin,
         '--domain',  $domain );
-    push @prov, '--channel', $o{channel} if length $o{channel};
+    # n957 (SM1540): on Hestia the channel is edge unless asked for (or already
+    # registered), as the tarball deploy does (lazysite-hestia-deploy.sh write_registry);
+    # provision is told the same value so the site's conf and the entry agree.
+    my $channel = registry_channel( "$REGISTRY_DIR/$domain", $o{channel} );
+    push @prov, '--channel', $channel;
     push @prov, '--policy',  $o{policy}  if length $o{policy};
     push @prov, '--starter' if $o{starter};
     run_or_fail(@prov);
@@ -326,18 +347,22 @@ sub cmd_add {
     # channel/policy are provision-time caches; without --channel the conf
     # seeded by `provision --domain` says update_channel: stable, so cache
     # that, not 'edge'.
+    # n957 (SM1540): an entry that exists is MERGED into, never overwritten: the
+    # keys this verb does not set (pool=, from either flow) are kept.
     write_kv_file(
         "$REGISTRY_DIR/$domain",
-        [
-            [ docroot => $docroot ],
-            [ cgibin  => $cgibin ],
-            [ owner   => $user ],
-            [ channel => length $o{channel} ? $o{channel} : 'stable' ],
-            [ policy  => length $o{policy}  ? $o{policy}  : 'manual' ],
-        ],
+        registry_pairs(
+            path    => "$REGISTRY_DIR/$domain",
+            docroot => $docroot,
+            cgibin  => $cgibin,
+            owner   => $user,
+            channel => $o{channel},
+            policy  => $o{policy},
+        ),
         ''
     );
     print "==> registered: $REGISTRY_DIR/$domain\n";
+    write_install_origin();
 
     # --- FastCGI pool (production shape; plain CGI needs none of this) ---
     if ( $o{fcgi} ) {
@@ -348,6 +373,9 @@ sub cmd_add {
                 [ DOCROOT      => $docroot ],
                 [ USER         => $user ],
                 [ GROUP        => $WEB_GROUP ],
+
+                # n957 (SM1540): the site's cgi-bin, as the tarball deploy writes it.
+                [ CGIBIN       => $cgibin ],
                 [ WORKERS      => $o{workers} ],
                 [ MAX_REQUESTS => $o{max_requests} ],
 
@@ -401,7 +429,14 @@ sub cmd_add {
         my $runtime_user = $o{fcgi} ? $user : $WEB_USER;
         write_kv_file(
             $conf,
-            [ [ DOCROOT => $docroot ], [ USER => $runtime_user ], ],
+            [
+                [ DOCROOT => $docroot ],
+                [ USER    => $runtime_user ],
+
+             # n957 (SM1540): the site's own engine, as the tarball deploy writes it
+             # (lazysited@.service defaults ENGINE to the deb payload; this overrides it).
+                [ ENGINE => $domdir ],
+            ],
             "# lazysite persistent runtime for $domain - consumed by\n"
                 . "# lazysited\@.service via tools/lazysited.pl. After editing:\n"
                 . "#   systemctl restart lazysited\@$domain\n"
@@ -433,6 +468,101 @@ sub cmd_add {
         . "    curl -sI https://$domain/ | grep -i x-lazysite-front"
         . "    # confirms which front end replied\n";
     proxy_template_hint();
+    return 0;
+}
+
+# n957 (SM1540): the entries of an existing registry file, in file order, as
+# [ key, value ] pairs. No file reads as none; a line without '=' or a comment is skipped.
+sub read_kv_pairs {
+    my ($path) = @_;
+    my @pairs;
+    open my $fh, '<', $path or return @pairs;
+    while ( my $line = <$fh> ) {
+        chomp $line;
+        next if $line =~ /^\s*#/ || $line !~ /=/;
+        my ( $k, $v ) = split /=/, $line, 2;
+        $k =~ s/^\s+|\s+$//g;
+        $v =~ s/^\s+|\s+$//g;
+        push @pairs, [ $k, $v ] if length $k;
+    }
+    close $fh;
+    return @pairs;
+}
+
+# The channel `add` registers and provisions: the one asked for, else the one the
+# entry already holds, else edge (the tarball deploy's default; the generic CLI's
+# is unchanged and is not this tool's concern).
+sub registry_channel {
+    my ( $path, $asked ) = @_;
+    return $asked if length( $asked // '' );
+    my ($held) = grep { $_->[0] eq 'channel' && length $_->[1] } read_kv_pairs($path);
+    return $held ? $held->[1] : 'edge';
+}
+
+# The registry entry `add` writes, as pairs. docroot, cgibin and owner are what add
+# computed; channel and policy are the ones asked for, else the entry's own, else edge
+# and manual. Every other key already in the entry (pool=) is kept, after the five.
+sub registry_pairs {
+    my (%a)     = @_;
+    my @held    = read_kv_pairs( $a{path} );
+    my %held    = map { $_->[0] => $_->[1] } @held;
+    my $channel = registry_channel( $a{path}, $a{channel} );
+    my $policy  = length( $a{policy} // '' ) ? $a{policy}
+        : length( $held{policy} // '' ) ? $held{policy}
+        :                                 'manual';
+    my @pairs = (
+        [ docroot => $a{docroot} ],
+        [ cgibin  => $a{cgibin} ],
+        [ owner   => $a{owner} ],
+        [ channel => $channel ],
+        [ policy  => $policy ],
+    );
+    my %five = map { $_ => 1 } qw(docroot cgibin owner channel policy);
+    push @pairs, grep { !$five{ $_->[0] } } @held;
+    return \@pairs;
+}
+
+# The release the marker records: the payload's VERSION, beside the CLI (a source
+# tree), under ../share/lazysite (the deb's /usr/bin) or at /usr/share/lazysite.
+sub payload_version {
+    my $bin = dirname( abs_path($0) // $0 );
+    for my $f ( "$bin/../VERSION", "$bin/../share/lazysite/VERSION", '/usr/share/lazysite/VERSION' ) {
+        next unless -f $f;
+        open my $fh, '<', $f or next;
+        my $v = <$fh>;
+        close $fh;
+        next unless defined $v;
+        $v =~ s/\s+$//;
+        return $v if length $v;
+    }
+    return '';
+}
+
+# The install-origin marker: origin=deb and the version, written when the file is
+# absent and never over an existing one (from either flow). A failure to write it
+# is said and does not fail the verb.
+sub write_install_origin {
+    return 0 if -e $ORIGIN_FILE;
+    my $dir = dirname($ORIGIN_FILE);
+    if ( !-d $dir ) {
+        require File::Path;
+        File::Path::make_path($dir);
+    }
+    my $ver = payload_version();
+    my $tmp = "$ORIGIN_FILE.tmp.$$";
+    if ( open my $fh, '>', $tmp ) {
+        print {$fh} "origin=deb\n";
+        print {$fh} "version=$ver\n" if length $ver;
+        close $fh;
+        chmod 0644, $tmp;
+        if ( !-e $ORIGIN_FILE && rename $tmp, $ORIGIN_FILE ) {
+            print "==> install origin: $ORIGIN_FILE (deb)\n";
+            return 1;
+        }
+        unlink $tmp;
+        return 0;
+    }
+    print {*STDERR} "lazysite-hestia-domain: could not write $ORIGIN_FILE: $!\n";
     return 0;
 }
 
@@ -727,7 +857,8 @@ C<LAZYSITE_HESTIA_HOME> (Hestia home base, default C</home> - match a
 custom Hestia C<HOMEDIR>), C<LAZYSITE_REGISTRY_DIR> (default
 C</etc/lazysite/sites.d>), C<LAZYSITE_POOLS_DIR> (default
 C</etc/lazysite/pools>), C<LAZYSITE_DAEMON_DIR> (default
-C</etc/lazysite/daemon>), C<LAZYSITE_WEB_GROUP> (default C<www-data>).
+C</etc/lazysite/daemon>), C<LAZYSITE_INSTALL_ORIGIN> (the install-origin marker, default
+C</var/lib/lazysite/install-origin>), C<LAZYSITE_WEB_GROUP> (default C<www-data>).
 
 =head1 EXIT STATUS
 

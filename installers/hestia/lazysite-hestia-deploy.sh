@@ -699,6 +699,26 @@ pool_sync() {
   echo "==> FastCGI pool ($want)"
   if [ "$want" = on ]; then pool_on; else pool_off; fi
 }
+# n957 (SM1540 step 1): the install-origin marker. A small key=value file recording
+# which flow installed the host, so a later deb sees a tarball host directly. Written
+# only when absent - an existing marker, from either flow, is never overwritten. The
+# path is LAZYSITE_INSTALL_ORIGIN for the tests. A failure to write it never fails a deploy.
+write_install_origin() {
+  local f="${LAZYSITE_INSTALL_ORIGIN:-/var/lib/lazysite/install-origin}" ver tmp
+  [ ! -e "$f" ] || return 0
+  ver="$(head -1 "$STAGE/VERSION" 2>/dev/null || true)"
+  mkdir -p "$(dirname "$f")" 2>/dev/null || return 0
+  tmp="$f.tmp.$$"
+  {
+    echo "origin=tarball"
+    [ -z "$ver" ] || echo "version=$ver"
+  } > "$tmp" 2>/dev/null || { rm -f "$tmp"; return 0; }
+  chmod 0644 "$tmp"
+  mv -n "$tmp" "$f" 2>/dev/null || true
+  rm -f "$tmp"
+  return 0
+}
+
 # n807: functions end
 
 # n808: the user is Hestia's, asked before the docroot is looked for or anything is touched.
@@ -844,6 +864,8 @@ if ! sudo -u "$U" perl "$STAGE/install.pl" --verify --docroot "$DOC" --cgibin "$
   echo "       Check permissions / a stale cgi-bin copy, then re-run the deploy." >&2
   exit 1
 fi
+
+write_install_origin
 
 # n807: a first-time deploy finishes a working site: its address, its channel, its
 # registry entry. Before the permission pass, so the pass covers what they wrote.

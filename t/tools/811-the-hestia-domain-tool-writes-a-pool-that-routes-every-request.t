@@ -21,8 +21,8 @@ my $tool = slurp("$root/tools/lazysite-hestia-domain.pl");
 my ($block) = $tool =~ /(my \$conf = pool_conf_path\(\$domain\);.*?write_kv_file\(.*?\n        \);)/s;
 ok( $block, 'found the block that writes the pool conf' ) or BAIL_OUT('the tool changed shape');
 my @keys = $block =~ /\[ (\w+)\s*=>/g;
-is_deeply( [ sort @keys ], [ sort qw(DOCROOT USER GROUP WORKERS MAX_REQUESTS FRONT_DOOR) ],
-    'the pool conf carries its keys and FRONT_DOOR' ) or diag "@keys";
+is_deeply( [ sort @keys ], [ sort qw(DOCROOT USER GROUP CGIBIN WORKERS MAX_REQUESTS FRONT_DOOR) ],
+    'the pool conf carries its keys, CGIBIN (n957) and FRONT_DOOR' ) or diag "@keys";
 like( $block, qr/\[ FRONT_DOOR => 1 \]/, 'FRONT_DOOR is 1' );
 
 # The launcher reads every key the tool writes.

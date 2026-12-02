@@ -741,6 +741,11 @@ sub registry_record {
     my $body = join '', map { "$_=" . ( $e{$_} // '' ) . "\n" }
         qw(docroot cgibin owner channel policy);
 
+    # n957 (SM1540): pool= is the Hestia flows' own key (on/off; absent = unset).
+    # It is written, after the five, only when the caller carries it, so a tool
+    # that rewrites an entry never drops it.
+    $body .= "pool=$e{pool}\n" if defined $e{pool} && $e{pool} =~ /^(?:on|off)$/;
+
     if ( -d $dir && -w $dir ) {
         my $tmp = "$path.tmp.$$";
         my $ok  = open my $fh, '>', $tmp;
@@ -785,6 +790,8 @@ sub read_registry {
             $k =~ s/^\s+|\s+$//g;
             $v =~ s/^\s+|\s+$//g;
             $e{$k} = $v if $k =~ /^(?:docroot|cgibin|owner|channel|policy)$/;
+            # n957 (SM1540): pool= is on or off; any other value reads as unset.
+            $e{$k} = $v if $k eq 'pool' && $v =~ /^(?:on|off)$/;
         }
         close $fh;
         if ( !length( $e{docroot} // '' ) || !-d $e{docroot} ) {

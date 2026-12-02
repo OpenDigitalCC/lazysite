@@ -87,8 +87,9 @@ subtest 'the conf the tool writes is the conf the unit reads' => sub {
     ok( $block, 'found the block that writes the runtime conf' ) or return;
 
     my %emitted = map { $_ => 1 } $block =~ /\[\s*([A-Z][A-Z_]+)\s*=>/g;
-    is_deeply( [ sort keys %emitted ], [qw(DOCROOT USER)],
-        'the daemon conf carries exactly DOCROOT and USER' );
+    # n957 (SM1540): ENGINE=<domain root> joined them, as the tarball deploy writes it.
+    is_deeply( [ sort keys %emitted ], [qw(DOCROOT ENGINE USER)],
+        'the daemon conf carries exactly DOCROOT, ENGINE and USER' );
 
     my %consumed = map { $_ => 1 } $unit_src =~ /\$\{([A-Z][A-Z_]+)\}/g;
     for my $k ( sort keys %emitted ) {

@@ -90,7 +90,10 @@ Per-domain onboarding (3 steps)
    provisioning (`sudo -u <user> lazysite provision ...`) - no root
    writes into the site tree, ownership correct by construction. It
    registers the site in /etc/lazysite/sites.d/ for fleet tooling
-   (`lazysite sites`, `lazysite upgrade --all`). `--channel` /
+   (`lazysite sites`, `lazysite upgrade --all`). The channel is `edge`
+   unless `--channel` says otherwise (as the tarball deploy does), and an
+   entry that already exists is merged into, so `pool=` and any other
+   key `add` does not set are kept. `--channel` /
    `--policy` pass through to provisioning; afterwards they are
    `lazysite channel <value>` and `lazysite policy <value>`, which take
    `--docroot`, `--domain <site>` or `--all`.
