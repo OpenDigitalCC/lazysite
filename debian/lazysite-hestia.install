@@ -14,6 +14,9 @@ installers/hestia/lazysite-fcgi.sh   usr/share/lazysite-hestia/templates
 installers/hestia/lazysite-app.tpl   usr/share/lazysite-hestia/templates
 installers/hestia/lazysite-app.stpl  usr/share/lazysite-hestia/templates
 installers/hestia/lazysite-app.sh    usr/share/lazysite-hestia/templates
+# SM1540 step 4: the sha256 of every copy of the tarball flow's units and pool launcher a
+# release shipped (made by tools/gen-tarball-shipped.pl); the takeover reads it.
+installers/hestia/tarball-shipped.sha256 usr/share/lazysite-hestia
 # SM283: the nginx PROXY template. On Hestia the request path is nginx ->
 # Apache, and the templates above are the Apache half. Hestia's stock proxy
 # answers a fixed list of static EXTENSIONS off the docroot, so the ACL rules

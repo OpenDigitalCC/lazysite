@@ -19,6 +19,7 @@
 #   deploy USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]
 #   rollout [--list] [--verbose|-v] [--templates] [--rebuild] [--rebuild-exposed] [--proxy]
 #           [--reapply-acls] [--reapply-acls-dry-run] [--force-security]
+#   takeover
 #   remove DOMAIN
 #   list
 #
@@ -37,6 +38,7 @@ use warnings;
 use Cwd            qw(abs_path);
 use File::Basename qw(dirname);
 use File::Compare  ();
+use File::Copy     ();
 use File::Find     ();
 use Getopt::Long   ();
 use POSIX          ();
@@ -88,6 +90,26 @@ my $RUN_DIR = length( $ENV{LAZYSITE_RUN_DIR} // '' )
     ? $ENV{LAZYSITE_RUN_DIR}
     : '/run/lazysite';
 
+# n961 (SM1540 step 4): the takeover of a tarball host. Where the tarball flow put its units
+# and its pool launcher, where the deb's launcher is, where what was taken over is kept, and
+# the list of the copies the tarball releases shipped (tools/gen-tarball-shipped.pl).
+# LAZYSITE_UNIT_DIR is the deb's own unit directory in `deploy`, so the tarball's has its own name.
+my $TARBALL_UNIT_DIR = length( $ENV{LAZYSITE_TARBALL_UNIT_DIR} // '' )
+    ? $ENV{LAZYSITE_TARBALL_UNIT_DIR}
+    : '/etc/systemd/system';
+my $TARBALL_LAUNCHER_DIR = length( $ENV{LAZYSITE_POOL_LAUNCHER_DIR} // '' )
+    ? $ENV{LAZYSITE_POOL_LAUNCHER_DIR}
+    : '/usr/local/lib/lazysite/tools';
+my $ADOPTED_DIR = length( $ENV{LAZYSITE_ADOPTED_DIR} // '' )
+    ? $ENV{LAZYSITE_ADOPTED_DIR}
+    : '/var/lib/lazysite/adopted';
+my $SHIPPED_FILE = length( $ENV{LAZYSITE_TARBALL_SHIPPED} // '' )
+    ? $ENV{LAZYSITE_TARBALL_SHIPPED}
+    : '/usr/share/lazysite-hestia/tarball-shipped.sha256';
+my $DEB_LAUNCHER = length( $ENV{LAZYSITE_DEB_LAUNCHER} // '' )
+    ? $ENV{LAZYSITE_DEB_LAUNCHER}
+    : "$RELEASE_DIR/tools/lazysite-pool.pl";
+
 # Dispatch runs only when this file is the program; a test that loads it with `do`
 # gets the subs and no verb (caller is empty only for the program itself).
 unless (caller) {
@@ -99,6 +121,7 @@ unless (caller) {
     elsif ( $verb eq 'add' )                                  { exit cmd_add() }
     elsif ( $verb eq 'deploy' )                               { exit cmd_deploy() }
     elsif ( $verb eq 'rollout' )                              { exit cmd_rollout() }
+    elsif ( $verb eq 'takeover' )                             { exit cmd_takeover() }
     elsif ( $verb eq 'remove' )                               { exit cmd_remove() }
     elsif ( $verb eq 'list' )                                 { exit cmd_list() }
     else {
@@ -192,6 +215,15 @@ Verbs:
         retry is meaningful; 2 it succeeded and the fleet has findings, or a
         site is installed and not serviceable, and a human is needed (or a
         mistake in the invocation); 3 the proxy template is not staged.
+  takeover
+        Run by the package's postinst, not by hand: on a host the tarball
+        flow installed, keep the units it put in /etc/systemd/system and its
+        pool launcher under /var/lib/lazysite/adopted (when each is an
+        unedited copy of one a release shipped), remove the units, link the
+        launcher to this package's, daemon-reload, and record it in
+        /var/lib/lazysite/install-origin. Nothing is stopped or restarted:
+        the pools move at the next `rollout`. Changes nothing a second time.
+        The package's postrm puts it all back on `apt remove`.
   remove DOMAIN
         Stop and disable the lazysite@DOMAIN pool and the lazysited@DOMAIN
         runtime (whichever exist), remove their configs and the registry
@@ -216,7 +248,16 @@ Environment (host-layout overrides):
                           /var/lib/lazysite/install-origin)
   LAZYSITE_RELEASE_DIR    the release `deploy` installs from (default
                           /usr/share/lazysite)
-  LAZYSITE_HESTIA         where Hestia is, for `deploy` (default
+  LAZYSITE_TARBALL_UNIT_DIR  where the tarball flow put its units, for
+                          `takeover` (default /etc/systemd/system)
+  LAZYSITE_POOL_LAUNCHER_DIR  where it put the pool launcher (default
+                          /usr/local/lib/lazysite/tools)
+  LAZYSITE_ADOPTED_DIR    where `takeover` keeps what it took over (default
+                          /var/lib/lazysite/adopted)
+  LAZYSITE_TARBALL_SHIPPED  the list of the copies the tarball releases shipped
+                          (default /usr/share/lazysite-hestia/tarball-shipped.sha256)
+  LAZYSITE_DEB_LAUNCHER   this package's launcher (default RELEASE_DIR/tools/lazysite-pool.pl)
+  LAZYSITE_HESTIA        where Hestia is, for `deploy` (default
                           /usr/local/hestia)
   LAZYSITE_WEB_GROUP      web-server group (default www-data)
   LAZYSITE_WEB_USER       web-server CGI user (default www-data) - the runtime's
@@ -830,6 +871,282 @@ sub cmd_list {
     my $rc = system( $^X, cli_path(), 'sites' );
     exit 127 if $rc == -1;
     return $rc >> 8;
+}
+
+# ---------- takeover (SM1540 step 4) ----------
+#
+# The postinst's half of a tarball host becoming a deb host, and the half that cannot
+# interrupt serving: no stop, start or restart of any pool or runtime, ever. The tarball
+# flow put four files on the host, copied verbatim from its release: the three systemd units
+# (lazysite@.service, lazysited@.service, lazysited@.timer) in /etc/systemd/system, which
+# override the deb's, and the pool launcher in /usr/local/lib/lazysite/tools. Each is taken
+# over only when its sha256 is on the list of copies a release shipped
+# (installers/hestia/tarball-shipped.sha256, made by tools/gen-tarball-shipped.pl): it is
+# kept under /var/lib/lazysite/adopted with a manifest line saying where it came from, and
+# then the unit is removed or the launcher replaced by a link to the deb's. A file that
+# matches no shipped copy is the operator's: it stays and is named. The pools and runtimes
+# that are running carry on with the code they loaded; the next `rollout` restarts each and
+# proves it. The restore is the package's postrm (debian/lazysite-hestia.postrm), in POSIX
+# shell, because postrm runs after this tool is gone.
+#
+# The manifest, ADOPTED/manifest, has one line per kept file: KIND|NAME|PATH|SHA256|LINK.
+# KIND is unit, launcher (LINK is where the launcher's path now points) or marker (the
+# install-origin file as it was; SHA256 is `-` when there was none).
+
+# The sha256 of a file, or undef when it cannot be read.
+sub takeover_sha {
+    my ($path) = @_;
+    require Digest::SHA;
+    open my $fh, '<', $path or return;
+    binmode $fh;
+    my $sum = Digest::SHA->new(256)->addfile($fh)->hexdigest;
+    close $fh;
+    return $sum;
+}
+
+# name => { sha256 => 1 } from the list of shipped copies; undef when it cannot be read.
+sub takeover_shipped {
+    open my $fh, '<', $SHIPPED_FILE or return;
+    my %shipped;
+    while ( my $line = <$fh> ) {
+        next if $line =~ /^\s*(?:#|$)/;
+        my ( $sha, $name ) = split ' ', $line;
+        next unless defined $name && $sha =~ /^[0-9a-f]{64}$/;
+        $shipped{$name}{$sha} = 1;
+    }
+    close $fh;
+    return \%shipped;
+}
+
+# What the tarball flow left: the launcher (unless it already links to the deb's) and each
+# unit that names /usr/local/lib/lazysite or is a copy a release shipped. Each is a hash of
+# kind, name and path. A unit of ours in /etc/systemd/system that is neither (an edited runtime
+# unit names no path of the tarball's) does not make the host a tarball host, but on one it
+# overrides the package's unit all the same, so it is found as well, to be named.
+sub takeover_find {
+    my ($shipped) = @_;
+    my @found;
+    my $launcher = "$TARBALL_LAUNCHER_DIR/lazysite-pool.pl";
+    if ( -l $launcher ) {
+        push @found, { kind => 'launcher', name => 'lazysite-pool.pl', path => $launcher }
+            if readlink($launcher) ne $DEB_LAUNCHER;
+    }
+    elsif ( -e $launcher ) {
+        push @found, { kind => 'launcher', name => 'lazysite-pool.pl', path => $launcher };
+    }
+    my @others;
+    for my $name (qw(lazysite@.service lazysited@.service lazysited@.timer)) {
+        my $path = "$TARBALL_UNIT_DIR/$name";
+        next if -l $path || !-f $path;
+        my $sha           = takeover_sha($path);
+        my $names_tarball = 0;
+        if ( open my $fh, '<', $path ) {
+            while ( my $line = <$fh> ) {
+                if ( index( $line, '/usr/local/lib/lazysite' ) >= 0 ) { $names_tarball = 1; last }
+            }
+            close $fh;
+        }
+        my $it = { kind => 'unit', name => $name, path => $path };
+        my $is_tarballs = $names_tarball || ( defined $sha && $shipped && $shipped->{$name}{$sha} );
+        push @{ $is_tarballs ? \@found : \@others }, $it;
+    }
+    push @found, @others if @found;
+    return @found;
+}
+
+# The manifest's lines, without the newline.
+sub takeover_manifest_read {
+    open my $fh, '<', "$ADOPTED_DIR/manifest" or return ();
+    my @lines = grep { length && !/^#/ } map { s/\n\z//r } <$fh>;
+    close $fh;
+    return @lines;
+}
+
+# Replace the manifest's line for KIND and NAME with this one (or add it), atomically.
+sub takeover_manifest_set {
+    my ( $kind, $name, $path, $sha, $link ) = @_;
+    my @lines = grep { ( split /\|/, $_, 3 )[0] ne $kind || ( split /\|/, $_, 3 )[1] ne $name } takeover_manifest_read();
+    push @lines, join '|', $kind, $name, $path, $sha, $link // '';
+    my $tmp = "$ADOPTED_DIR/manifest.tmp.$$";
+    open my $fh, '>', $tmp or return 0;
+    print {$fh} "# KIND|NAME|PATH|SHA256|LINK - what lazysite-hestia-domain takeover kept (SM1540)\n";
+    print {$fh} "$_\n" for @lines;
+    close $fh or return 0;
+    return rename $tmp, "$ADOPTED_DIR/manifest";
+}
+
+# Keep a copy of PATH under ADOPTED/NAME, with its mode and time, and prove it by checksum.
+sub takeover_keep {
+    my ( $path, $name, $sha ) = @_;
+    my $kept = "$ADOPTED_DIR/$name";
+    my $tmp  = "$kept.tmp.$$";
+    File::Copy::copy( $path, $tmp ) or return "cannot copy $path to $tmp: $!";
+    my @st = stat $path;
+    chmod $st[2] & 07777, $tmp;
+    utime $st[8], $st[9], $tmp;
+    if ( ( takeover_sha($tmp) // '' ) ne $sha ) {
+        unlink $tmp;
+        return "the copy of $path did not match it";
+    }
+    rename $tmp, $kept or do { unlink $tmp; return "cannot keep $kept: $!" };
+    return '';
+}
+
+# Take one found file over. Returns ( took, line ): took is 1 when the unit was removed or the
+# launcher linked, and the line says what was done or why it was left.
+sub takeover_one {
+    my ( $it, $shipped ) = @_;
+    my ( $kind, $name, $path ) = @$it{qw(kind name path)};
+    if ( $path =~ /[|\n]/ ) {
+        return ( 0, "$path has a '|' or a newline in its name: left in place" );
+    }
+    if ( $kind eq 'launcher' && -l $path ) {
+        return ( 0, "$path is a link to " . readlink($path) . ": left in place" );
+    }
+    if ( !$shipped ) {
+        return ( 0, "$path: the list of shipped copies ($SHIPPED_FILE) cannot be read: left in place" );
+    }
+    my $sha = takeover_sha($path);
+    if ( !defined $sha ) {
+        return ( 0, "$path cannot be read: left in place" );
+    }
+    if ( !$shipped->{$name}{$sha} ) {
+        return ( 0, "$path matches no copy a release shipped (edited): left in place" );
+    }
+    if ( $kind eq 'launcher' && !-f $DEB_LAUNCHER ) {
+        return ( 0, "$path left in place: the package's launcher is not at $DEB_LAUNCHER" );
+    }
+    require File::Path;
+    File::Path::make_path( $ADOPTED_DIR, { mode => 0755, error => \my $err } );
+    return ( 0, "$path left in place: cannot make $ADOPTED_DIR" ) if $err && @$err;
+    my $bad = takeover_keep( $path, $name, $sha );
+    return ( 0, "$path left in place: $bad" ) if length $bad;
+    takeover_manifest_set( $kind, $name, $path, $sha, $kind eq 'launcher' ? $DEB_LAUNCHER : '' )
+        or return ( 0, "$path left in place: cannot write $ADOPTED_DIR/manifest" );
+    if ( $kind eq 'unit' ) {
+        unlink $path or return ( 0, "$path kept in $ADOPTED_DIR but not removed: $!" );
+        return ( 1, "$path was a release's copy: kept as $ADOPTED_DIR/$name and removed" );
+    }
+    my $tmp = "$path.tmp.$$";
+    unlink $tmp;
+    if ( !symlink( $DEB_LAUNCHER, $tmp ) || !rename( $tmp, $path ) ) {
+        my $why = $!;
+        unlink $tmp;
+        return ( 0, "$path kept in $ADOPTED_DIR but not replaced: $why" );
+    }
+    return ( 1, "$path was a release's copy: kept as $ADOPTED_DIR/$name and replaced by a link to $DEB_LAUNCHER" );
+}
+
+# The install-origin marker of an adopted host: the deb, its version, where the host came from
+# and what was found.
+sub takeover_marker_body {
+    my (@paths) = @_;
+    my $ver     = payload_version();
+    my $body    = "origin=deb\n";
+    $body .= "version=$ver\n" if length $ver;
+    $body .= "adopted-from=tarball\n";
+    $body .= "found=$_\n" for sort @paths;
+    return $body;
+}
+
+# The one place the marker is rewritten over an existing one. The marker it replaces is kept
+# in ADOPTED (once) so the restore can put it back.
+sub takeover_write_marker {
+    my ($body) = @_;
+    my $dir = dirname($ORIGIN_FILE);
+    if ( !-d $dir ) {
+        require File::Path;
+        File::Path::make_path( $dir, { error => \my $err } );
+        return 0 if $err && @$err;
+    }
+    if ( !grep { ( split /\|/, $_, 3 )[0] eq 'marker' } takeover_manifest_read() ) {
+        require File::Path;
+        File::Path::make_path( $ADOPTED_DIR, { mode => 0755 } );
+        if ( -f $ORIGIN_FILE ) {
+
+            # A marker that already says it was adopted is ours, not the host's own.
+            my $own = 0;
+            if ( open my $fh, '<', $ORIGIN_FILE ) { $own = grep { /^adopted-from=/ } <$fh>; close $fh }
+            my $sha = takeover_sha($ORIGIN_FILE) // '-';
+            if ( !$own && !takeover_keep( $ORIGIN_FILE, 'install-origin', $sha ) ) {
+                takeover_manifest_set( 'marker', 'install-origin', $ORIGIN_FILE, $sha, '' );
+            }
+        }
+        else {
+            takeover_manifest_set( 'marker', 'install-origin', $ORIGIN_FILE, '-', '' );
+        }
+    }
+    my $tmp = "$ORIGIN_FILE.tmp.$$";
+    if ( open my $fh, '>', $tmp ) {
+        print {$fh} $body;
+        close $fh;
+        chmod 0644, $tmp;
+        return 1 if rename $tmp, $ORIGIN_FILE;
+        unlink $tmp;
+    }
+    print {*STDERR} "lazysite-hestia-domain: could not write $ORIGIN_FILE: $!\n";
+    return 0;
+}
+
+# The verb. With no tarball install (or nothing of it left) it is the step 1 writer, which never
+# writes over a marker that is there; otherwise it takes over what it can and says what it did,
+# and says nothing when a second run changes nothing.
+sub cmd_takeover {
+    Getopt::Long::GetOptions() or usage(2);
+    usage(2) if @ARGV;
+    require_root('takeover');
+
+    my $shipped = takeover_shipped();
+    my @found   = takeover_find($shipped);
+    if ( !@found ) {
+        write_install_origin();
+        return 0;
+    }
+
+    my ( @lines, $changed, $units_removed );
+    for my $it (@found) {
+        my ( $took, $line ) = takeover_one( $it, $shipped );
+        push @lines, "==> takeover: $line";
+        next unless $took;
+        $changed++;
+        $units_removed++ if $it->{kind} eq 'unit';
+    }
+
+    my $body = takeover_marker_body( map { $_->{path} } @found );
+    my $had  = '';
+    if ( open my $fh, '<', $ORIGIN_FILE ) { local $/; $had = <$fh>; close $fh }
+    my %was = map { $_ => 1 } grep { /^found=/ } split /\n/, $had;
+    my %now = map { $_ => 1 } grep { /^found=/ } split /\n/, $body;
+    my $settled = $had =~ /^adopted-from=tarball$/m && join( "\n", sort keys %was ) eq join( "\n", sort keys %now );
+    my $wrote = 0;
+    if ( !$settled || $changed ) {
+        $wrote = takeover_write_marker($body);
+        push @lines, "==> takeover: install origin: $ORIGIN_FILE (deb, adopted from the tarball flow)" if $wrote;
+    }
+
+    if ($units_removed) {
+        my $run = length( $ENV{LAZYSITE_SYSTEMD_RUN_DIR} // '' ) ? $ENV{LAZYSITE_SYSTEMD_RUN_DIR} : '/run/systemd/system';
+        if ( _command_v('systemctl') && -d $run ) {
+            if ( system( 'systemctl', 'daemon-reload' ) == 0 ) {
+                push @lines, '==> takeover: systemctl daemon-reload';
+            }
+            else {
+                push @lines, '==> takeover: systemctl daemon-reload failed; run it by hand';
+            }
+        }
+        else {
+            push @lines, '==> takeover: no systemd here; daemon-reload not run';
+        }
+    }
+    if ($changed) {
+        push @lines, '==> takeover: nothing was stopped or restarted: the pools and runtimes move to the package\'s '
+            . 'launcher and units at the next `lazysite-hestia-domain rollout`';
+    }
+
+    # A second configure (an upgrade) that changes nothing says nothing: the files an
+    # operator edited are named when they are first found, not on every upgrade.
+    print "$_\n" for ( $changed || $wrote ) ? @lines : ();
+    return 0;
 }
 
 # ---------- deploy (SM1540 step 2, ruling 358) ----------
@@ -4494,6 +4811,24 @@ meaningful; 2 it succeeded and the fleet has findings, or a site is installed
 and not serviceable, and a human is needed (also a mistake in the
 invocation); 3 the proxy template is not staged.
 
+=item B<takeover>
+
+Run by the package's postinst on every C<configure>, not by hand. On a host the tarball flow
+installed (the pool launcher at F</usr/local/lib/lazysite/tools/lazysite-pool.pl>, or a
+C<lazysite@.service>, C<lazysited@.service> or C<lazysited@.timer> in F</etc/systemd/system>
+that names F</usr/local/lib/lazysite> or is a copy a release shipped) it records
+C<origin=deb>, the version, C<adopted-from=tarball> and what it found in
+F</var/lib/lazysite/install-origin>, then does only what cannot interrupt serving: each of those
+four files that is, by sha256, a copy some tarball release shipped (the list is
+F</usr/share/lazysite-hestia/tarball-shipped.sha256>) is kept under
+F</var/lib/lazysite/adopted> with a line in its C<manifest> saying where it came from, and then
+the unit is removed or the launcher is replaced by a link to the package's. One
+C<systemctl daemon-reload> follows when a unit was removed. A file that matches no shipped copy is
+the operator's, stays, and is named. No pool or runtime is stopped, started or restarted: they move
+to the package's launcher and units at the next B<rollout>. Run again it changes nothing and says
+nothing. On a host with no tarball install it only writes the marker (C<origin=deb>) when there is
+none. The package's postrm puts the kept files back when the package is removed. Root only.
+
 =item B<remove> DOMAIN
 
 Stop and disable the C<lazysite@DOMAIN> pool and the C<lazysited@DOMAIN>
@@ -4518,7 +4853,11 @@ C</etc/lazysite/daemon>), C<LAZYSITE_INSTALL_ORIGIN> (the install-origin marker,
 C</var/lib/lazysite/install-origin>), C<LAZYSITE_WEB_GROUP> (default C<www-data>),
 C<LAZYSITE_RELEASE_DIR> (the release C<deploy> installs from, default
 C</usr/share/lazysite>) and C<LAZYSITE_HESTIA> (where Hestia is, default
-C</usr/local/hestia>).
+C</usr/local/hestia>). For B<takeover>: C<LAZYSITE_TARBALL_UNIT_DIR> (default
+C</etc/systemd/system>), C<LAZYSITE_POOL_LAUNCHER_DIR> (default
+C</usr/local/lib/lazysite/tools>), C<LAZYSITE_ADOPTED_DIR> (default
+C</var/lib/lazysite/adopted>), C<LAZYSITE_TARBALL_SHIPPED> (the list of shipped copies) and
+C<LAZYSITE_DEB_LAUNCHER> (default C<RELEASE_DIR/tools/lazysite-pool.pl>).
 
 =head1 EXIT STATUS
 
