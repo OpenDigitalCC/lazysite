@@ -2348,6 +2348,20 @@ sub in_list {
     return 0;
 }
 
+# port of lazysite-hestia-update-all.sh engine_state (line 248)
+# SM850: where the engine tree is, as the ENGINE column says it: inside, outside (migrated),
+# BOTH - a half-finished migration, always a fault - or none. Returns the word.
+sub engine_state {
+    my ($d) = @_;
+    $d =~ s{/+\z}{};
+    my $in  = -d "$d/lazysite" ? 1 : 0;
+    my $out = -d "$d-lazysite" ? 1 : 0;
+    return 'inside'  if $in  && !$out;
+    return 'outside' if !$in && $out;
+    return 'BOTH'    if $in  && $out;
+    return 'none';
+}
+
 # (the rollout ports end here)
 
 __END__

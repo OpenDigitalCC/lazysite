@@ -52,4 +52,20 @@ subtest 'lazysite_dir: where the engine tree is (the updater\'s copy of the depl
     $r = $fx->parity( 'moved, with a trailing slash', says( 'lazysite_dir', $fx->doc . '/' ), setup => sub { spit( $_[0]->doc . '-lazysite/x', "x\n" ) } );
     is( $r->{perl}{out}, $fx->doc . "-lazysite\n", 'the sibling again' );
 };
+
+subtest 'engine_state: inside, outside, BOTH or none' => sub {
+    my $doc = $fx->doc;
+    my %case = (
+        inside  => sub { },
+        outside => sub { File::Path::remove_tree( $_[0]->lz ); spit( $_[0]->doc . '-lazysite/x', "x\n" ) },
+        BOTH    => sub { spit( $_[0]->doc . '-lazysite/x', "x\n" ) },
+        none    => sub { File::Path::remove_tree( $_[0]->lz ) },
+    );
+    for my $want (qw(inside outside BOTH none)) {
+        my $r = $fx->parity( "engine_state: $want", says( 'engine_state', $doc ), setup => $case{$want} );
+        is( $r->{perl}{out}, "$want\n", "$want" );
+    }
+    my $r = $fx->parity( 'a trailing slash on the docroot', says( 'engine_state', "$doc/" ) );
+    is( $r->{perl}{out}, "inside\n", 'is dropped' );
+};
 done_testing();
