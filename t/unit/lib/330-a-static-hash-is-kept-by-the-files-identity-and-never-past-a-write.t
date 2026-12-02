@@ -21,6 +21,8 @@ use JSON::PP ();
 use Time::HiRes ();
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
+use lib "$FindBin::Bin/../../lib";
+use TestHelper qw(run_child);
 use Lazysite::StaticVersion ();
 
 my $d = tempdir( CLEANUP => 1 );
@@ -34,12 +36,12 @@ sub age { Time::HiRes::sleep(0.6); return }
 # A fresh process asks for a hash with a cache file, so no memo of this one helps.
 sub in_new_process {
     my ( $path, $cache ) = @_;
-    open my $ph, '-|', $^X, "-I$FindBin::Bin/../../../lib", '-MLazysite::StaticVersion', '-e',
-        'print Lazysite::StaticVersion::file_hash(@ARGV) // "undef"', $path, $cache
-        or die "fork: $!";
-    my $out = do { local $/; <$ph> };
-    close $ph;
-    return $out;
+    return run_child(
+        [   $^X, "-I$FindBin::Bin/../../../lib", '-MLazysite::StaticVersion', '-e',
+            'print Lazysite::StaticVersion::file_hash(@ARGV) // "undef"', $path, $cache
+        ],
+        stderr => 'discard'
+    )->{out};
 }
 
 subtest 'a same-size rewrite at once is a new hash' => sub {

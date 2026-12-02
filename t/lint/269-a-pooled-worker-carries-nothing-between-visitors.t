@@ -328,7 +328,8 @@ my %T = (
     # the site's configuration, never of a request.
     'lib/Lazysite/StaticVersion.pm' => {
         '@ENGINE_ASSETS' => [ exempt => 'SM1533: the names of the engine\'s five core assets, a constant list' ],
-        '%MEMO'          => [ exempt => 'SM1533: a file\'s 12-hex hash keyed on its path and checked against the file\'s size, mtime and inode on every use; about no visitor' ],
+        '%MEMO'          => [ exempt => 'SM1533: a file\'s 12-hex hash keyed on its path and checked against the file\'s device, inode, size, mtime and ctime on every use; about no visitor' ],
+        '$HIRES'         => [ exempt => 'SM1541: whether Time::HiRes::stat is there, asked once; a fact about the host' ],
         '%DISK'          => [ exempt => 'SM1533: lazysite/cache/static-hash.json as read, the same entries under the same stat check' ],
     },
     'lib/Lazysite/Handlers.pm' => {

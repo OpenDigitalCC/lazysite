@@ -35,7 +35,7 @@ use Socket      qw(AF_UNIX SOCK_STREAM sockaddr_un);
 use Time::HiRes qw(sleep);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper   qw(repo_root env_passthrough);
+use TestHelper   qw(repo_root env_passthrough site_tempdir);
 use MiniFcgi     qw(fcgi_request);
 use NginxHarness qw(nginx_bin render write_conf free_port http_get start_nginx stop_nginx);
 
@@ -73,10 +73,10 @@ END {
 # One site: a docroot, a cgi-bin beside it, a pool worker running the front door.
 sub make_site {
     my ( $tag, $acl ) = @_;
-    my $base = File::Temp::tempdir( CLEANUP => 1 );
-    my $doc  = "$base/site/public_html";
-    my $cgi  = "$base/site/cgi-bin";
-    make_path( $doc, $cgi );
+    my $doc = site_tempdir();    # one level down, so the siblings are cleaned up with it
+    ( my $base = $doc ) =~ s{/public_html\z}{};
+    my $cgi = "$base/cgi-bin";
+    make_path($cgi);
     spit( "$doc/lazysite/lazysite.conf",   "site_name: T\n" );
     spit( "$doc/lazysite/auth/acls.json",  '{"private":{"read":["alice"]}}' . "\n" ) if $acl;
     spit( "$doc/shop/assets/app.js",       $APP_JS );

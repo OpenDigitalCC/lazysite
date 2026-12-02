@@ -46,10 +46,10 @@ my @ENGINE_ASSETS = qw(lazysite-chrome.css lazysite-chrome.js lazysite-data.js
 # Not about a request: what a stat said and what the bytes hashed to, so a file
 # that has not changed is not read again. Checked against the file's stat on
 # every use, never trusted past it.
-my %MEMO;    # path => [ key (5 strings), hash12 ]
-my %DISK;    # cache file => { path => [ key (5 strings), hash12 ] }
+my %MEMO;     # path => [ key (5 strings), hash12 ]
+my %DISK;     # cache file => { path => [ key (5 strings), hash12 ] }
 my $MAX_KEPT = 2000;
-my $HIRES;   # 1 when Time::HiRes::stat is there, 0 when not, undef: not asked yet
+my $HIRES;    # 1 when Time::HiRes::stat is there, 0 when not, undef: not asked yet
 
 # The identity of the file now, as five strings, and the newer of its two times.
 sub _stat_key {
