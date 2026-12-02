@@ -13,15 +13,25 @@ package Lazysite::Payments::Handoff;
 #   2. THE HAND-OFF. Each paid attempt whose Odoo order and version are known and
 #      whose hand-off is pending or failed and due: the payment's facts are read
 #      from the PROVIDER (a webhook is a trigger, never the evidence), and
-#      pay.record is called (OOM pay-48) with every field it takes, the site's
-#      postings and provider id from its configuration (no default), and the
-#      payment's provider id.
+#      pay.settle is called (boom 0.51, pay pack 1.1.0; ruling 353) with every field
+#      pay.record took, the site's postings and provider id from its configuration
+#      (no default), the payment's provider id, and the order's access token that was
+#      kept with the attempt. It runs as the Odoo service credential alone and plans and
+#      applies in one call. AN ATTEMPT WITH NO STORED TOKEN (made under 0.17.11, or a
+#      start that had none) IS NOT SENT: it is held (`flagged`, reason `no-access-token`)
+#      to be recorded in Odoo by hand, as ruling 353 says.
 #
 # WHAT THE ANSWER DECIDES (Lazysite::Payments::Oom::record):
-#   recorded  -> `done`. An answer that says Odoo has it already is `done`.
-#   person    -> `flagged`, with the reason. `changed`, `conflict` and
-#                `amount-mismatch` are NEVER retried: money was taken for
-#                something Odoo does not hold, and a person decides.
+#   recorded  -> `done`. An answer that says Odoo has it already is `done`
+#                (`created` 1 or 0 alike).
+#   person    -> `flagged`, with the reason and a sentence for the operator. `changed`,
+#                `conflict`, `amount-mismatch` and `not-found` are NEVER retried: money was
+#                taken for something Odoo does not hold, and a person decides. `usage` is a
+#                bug of ours: the same, and logged at ERROR. The token is never in a reason,
+#                a message or a log line.
+#   unknown   -> an apply that is not ok and lists a change as unknown is `retry` (reason
+#                `unknown-change`): the same call is made again at the retry schedule below,
+#                bounded by its three days. pay.settle never makes a second transaction.
 #   config    -> `flagged`, kind `config`, with the reason, the setting to fix and
 #                what to change. The site's or Odoo's set-up is wrong (not-permitted,
 #                no-provider, provider-disabled, no-payment-method,
@@ -157,6 +167,7 @@ sub hand_off {
                 my $n     = ( $h->{attempts} // 0 ) + 1;
                 if ( $now - $since > $RETRY_WINDOW ) {
                     $result = 'flagged';
+                    delete $r->{access_token};    # never retried again: the secret is no longer needed
                     return { %{ $clear->($h) }, state => 'flagged', since => $since, attempts => $n, reason => 'retries-exhausted', last => $reason, at => $now };
                 }
                 $result = 'retried';
@@ -166,12 +177,26 @@ sub hand_off {
         );
         return { result => $result // 'held', reason => $reason };
     };
-    my $flag = sub {    # for a person: never retried
-        my ($reason) = @_;
+    my $flag = sub {    # for a person: never retried. $o{message}: what the person is told; $o{bug}: ours, at ERROR
+        my ( $reason, %o ) = @_;
+        my $msg = defined $o{message} && !ref $o{message} && length $o{message} ? $o{message} : undef;
+        if ( $poll && $o{bug} ) {
+            log_event( 'ERROR', 'payments', 'a bug in the payments hand-off: Odoo refused what it was sent', attempt => $id, order => $att->{order_ref}, reason => $reason,
+                ( defined $o{detail} ? ( detail => $o{detail} ) : () ) );
+        }
         return $later->($reason) if $poll;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
-            sub { my ($h) = @_; return { %{ $clear->($h) }, state => 'flagged', attempts => ( $h->{attempts} // 0 ) + 1, reason => $reason, at => $now } }, now => $now );
-        log_event( 'WARN', 'payments', 'a payment is flagged for a person: Odoo cannot take it', attempt => $id, order => $att->{order_ref}, reason => $reason );
+            sub {
+                my ( $h, $r ) = @_;
+                delete $r->{access_token};    # never retried: the secret is no longer needed
+                return { %{ $clear->($h) }, state => 'flagged', attempts => ( $h->{attempts} // 0 ) + 1, reason => $reason, at => $now,
+                    ( defined $msg ? ( message => $msg ) : () ) };
+            },
+            now => $now );
+        log_event( $o{bug} ? 'ERROR' : 'WARN', 'payments',
+            ( $o{bug} ? 'a bug in the payments hand-off: Odoo refused what it was sent' : 'a payment is flagged for a person: Odoo cannot take it' ),
+            attempt => $id, order => $att->{order_ref}, reason => $reason,
+            ( defined $msg ? ( message => $msg ) : () ), ( defined $o{detail} ? ( detail => $o{detail} ) : () ) );
         return { result => 'flagged', reason => $reason };
     };
 
@@ -181,11 +206,11 @@ sub hand_off {
         my $gave_up;
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
-                my ($h) = @_;
+                my ( $h, $rec ) = @_;
                 my %h = ( %$h, state => 'flagged', kind => 'config', attempts => ( $h->{attempts} // 0 ) + 1, reason => $r->{reason},
                     setting => $r->{setting}, message => $r->{message}, at => $now, config_tries => ( $h->{config_tries} // 0 ) + 1 );
                 $h{config_since} //= $h{since} // $now;
-                if ( $now - $h{config_since} > $CONFIG_WINDOW ) { delete $h{config_next}; $h{config_gave_up} = 1; $gave_up = 1 }
+                if ( $now - $h{config_since} > $CONFIG_WINDOW ) { delete $h{config_next}; $h{config_gave_up} = 1; $gave_up = 1; delete $rec->{access_token} }
                 else { $h{config_next} = $now + $CONFIG_EVERY }
                 return \%h;
             },
@@ -202,6 +227,11 @@ sub hand_off {
     my $miss = Lazysite::Payments::Config::missing_postings($cfg);
     return $fail->( 'no-' . $miss->[0] ) if @$miss;
     return $flag->('no-payment-id') unless defined $att->{payment_id};
+
+    # Ruling 353: pay.settle needs the order's access token, which is kept with the attempt. One made
+    # under 0.17.11 has none and is not sent: it is recorded in Odoo by hand.
+    return $flag->( 'no-access-token', message => 'this attempt holds no access token for the order (made before the token was kept), so pay.settle cannot take it: record the payment in Odoo by hand' )
+        unless Lazysite::Payments::Record::valid_token( $att->{access_token} );
 
     my ( $key, $kst ) = Lazysite::Payments::Keys::get( $lz, $class, $att->{mode}, 'secret' );
     return $fail->("secret-$kst") unless defined $key;
@@ -227,12 +257,14 @@ sub hand_off {
         provider_id => $cfg->{payments_provider_id} + 0,
         postings => { journal_id => $cfg->{payments_journal_id} + 0, payment_method_line_id => $cfg->{payments_payment_method_line_id} + 0 } );
 
+    $fields->{access_token} = $att->{access_token};    # a secret: in this call's request alone, never a line or a message
     my $r = Lazysite::Payments::Oom::record( $docroot, $cfg->{payments_handoff_binding}, $fields, mode => 'scheduled' );
+    undef $fields;
     if ( $r->{ok} ) {
         my $pp = $r->{post_processed};    # undef: the answer did not say
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
-                my ($h) = @_;
+                my ( $h, $rec ) = @_;
                 my %h = %{ $clear->($h) };
                 delete @h{qw(post_next post_last)};
                 delete $h{reason} if ( $h->{kind} // '' ) eq 'config';
@@ -250,13 +282,16 @@ sub hand_off {
                     }
                     else { $h{post_next} = $now + post_poll( ( $h{post_tries} // 0 ) + 1 ) }
                 }
+
+                # The token is asked for again only while the posting is followed (each ask is a call of pay.settle).
+                delete $rec->{access_token} unless defined $pp && !$pp && !$h{post_gave_up};
                 return \%h;
             },
             now => $now );
         return { result => $poll ? 'polled' : 'done' };
     }
     return $config->($r) if $r->{kind} eq 'config';
-    return $flag->( $r->{reason} // 'refused' ) if $r->{kind} eq 'person';
+    return $flag->( $r->{reason} // 'refused', message => $r->{message}, bug => $r->{bug}, detail => $r->{detail} ) if $r->{kind} eq 'person';
     return $fail->( $r->{reason} // 'retry' );
 }
 

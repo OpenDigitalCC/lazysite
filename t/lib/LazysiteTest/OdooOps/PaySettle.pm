@@ -1,18 +1,18 @@
-package LazysiteTest::OdooOps::PayRecord;
+package LazysiteTest::OdooOps::PaySettle;
 
-# Test pack (SM1158 S6): a fixture in the SHAPE of OOM's pay.record (pay-48): a WRITE
+# Test pack (SM1158 S6, n962): a fixture in the SHAPE of OOM's pay.settle (boom 0.51): a WRITE
 # operation whose parameters are the engine's - the provider, the order and its
-# version, the amount, the payment's id and `postings`, a JSON parameter no request can
-# feed. It writes one row of the fixture's fake model, with the posting's journal in
-# the quantity, so a test can see what reached Odoo. Fake model names, as the rest of
-# the pack: this is a fixture of the shape and not of OOM's pack.
+# version, the amount, the payment's id, `postings`, a JSON parameter no request can
+# feed, and the order's `access_token`, a secret. It writes one row of the fixture's fake model,
+# with the posting's journal in the quantity, so a test can see what reached Odoo. Fake model
+# names, as the rest of the pack: this is a fixture of the shape and not of OOM's pack.
 use strict;
 use warnings;
 use parent -norequire, 'Odoo::Ops::Operation';
 BEGIN { eval { require Odoo::Ops::Operation; 1 } }    # absent: the file still compiles
 
-sub op_name { 'pay.record' }
-sub summary { 'Record a provider payment against an order' }
+sub op_name { 'pay.settle' }
+sub summary { 'Record a provider payment against an order, as the service credential' }
 
 sub params {
     return {
@@ -24,6 +24,7 @@ sub params {
         currency       => { type => 'str',  required => 1 },
         payment_intent => { type => 'str',  required => 1 },
         postings       => { type => 'json', required => 1 },
+        access_token   => { type => 'str',  required => 1 },
         fee            => { type => 'str' },
         livemode       => { type => 'bool' },
     };

@@ -86,9 +86,20 @@ my $OP  = qr/\A$SEG(?:\.$SEG)+\z/;
 # source per parameter), a binding does not need to cover them to be saved, and
 # no other name is taken from `engine_params`. Everything else about the call -
 # the gate, the mode, the caps, the record - is unchanged.
+#
+# n962 (ruling 353, boom 0.51): the hand-off runs `pay.settle`, which takes pay.record's
+# parameters plus the order's `access_token`. pay.record is no longer one the engine
+# feeds: its binding is refused by the payments extension as the wrong operation.
 our %ENGINE_PARAMS = (
-    'pay.record' => [ qw(provider provider_id order version amount currency payment_intent charge checkout_session
-            balance_transaction fee fee_currency net paid_at livemode postings) ],
+    'pay.settle' => [ qw(provider provider_id order version amount currency payment_intent charge checkout_session
+            balance_transaction fee fee_currency net paid_at livemode postings access_token) ],
+);
+
+# n962: the engine-given parameters that are SECRETS. The operation's plan, run and journal
+# records keep every parameter it was sent; once the plan is spent each of these is nulled
+# there (Lazysite::Odoo::_redact_spent_plan), as an anonymous binding's all are.
+our %ENGINE_SECRET = (
+    'pay.settle' => [qw(access_token)],
 );
 
 # The types a request may feed. Everything else is the operator's to fix.

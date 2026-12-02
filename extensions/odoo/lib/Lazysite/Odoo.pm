@@ -545,6 +545,20 @@ sub _usage_text {
     return $t;
 }
 
+# n962: THE SECRET PARAMETERS OF THE CALL IN FLIGHT (the engine's own, see
+# Lazysite::Odoo::Binding::ENGINE_SECRET), set by call() for its duration. A text that is
+# about to be logged is scrubbed of them first: whatever OOM or Odoo put in a message, a
+# token the call carried is never in a log line.
+our @SCRUB;
+
+# scrub_secrets( $text ) -> the text with each secret of the call in flight replaced.
+sub scrub_secrets {
+    my ($t) = @_;
+    return $t unless defined $t && !ref $t;
+    for my $s (@SCRUB) { next unless defined $s && length $s; $t =~ s/\Q$s\E/[secret]/g }
+    return $t;
+}
+
 # fault( $err, %ctx ) -> { ok => 0, kind, error }
 #
 # THE TEXT IS LOGGED, NEVER RETURNED. Odoo's own message can carry a traceback,
@@ -586,6 +600,14 @@ sub fault {
                 my $m = _usage_text( $err->message );
                 $extra{message} = $m if defined $m;
             }
+
+            # n962: `not-permitted` is two refusals (boom 0.51): the service login cannot read
+            # payment.provider, and pay_settle = off, whose message names the key. The extension
+            # tells them apart by that name, so the one sentence travels, through the same filter.
+            if ( ( $err->code // '' ) eq 'not-permitted' ) {
+                my $m = _usage_text( $err->message );
+                $extra{message} = $m if defined $m;
+            }
         }
         elsif ( $k eq 'config' ) {
             ( $kind, $said ) = ( 'config', said( 'the {name} connection is not configured correctly - see the event log',
@@ -606,12 +628,12 @@ sub fault {
                 }
             }
         }
-        $why{detail} = $err->message // '';
+        $why{detail} = scrub_secrets( $err->message // '' );
     }
     else {
         ( $kind, $said ) = ( 'internal', said( 'the {name} call failed inside the engine - see the event log',
                 'the call failed inside the engine - see the event log' ) );
-        ( $why{detail} = "$err" ) =~ s/\s+\z//;
+        ( $why{detail} = scrub_secrets("$err") ) =~ s/\s+\z//;
     }
     log_event( 'WARN', 'odoo', 'odoo call failed', kind => $kind, %why,
         map { ( $_ => $ctx{$_} ) } grep { defined $ctx{$_} } qw(binding operation mode) );
@@ -1377,7 +1399,11 @@ sub call {
     # (the payments hand-off): never a request's, and taken out of the context at
     # once so nothing that copies the context (the gate, the record) holds them.
     my $engine = delete $ctx{engine_params};
-    my %c      = _with_visitor(%ctx);
+    require Lazysite::Odoo::Binding;
+    local @SCRUB = ref $engine eq 'HASH'
+        ? grep { defined && !ref && length } map { $engine->{$_} } @{ $Lazysite::Odoo::Binding::ENGINE_SECRET{ $b->{operation} // '' } || [] }
+        : ();
+    my %c = _with_visitor(%ctx);
     my ( $ok, $conn ) = gate( $b, %c );
     return $conn unless $ok;
 
@@ -1726,7 +1752,15 @@ sub purge_plan_blobs {
 # values and labels went.
 sub _redact_spent_plan {
     my ( $b, $pid ) = @_;
-    return 0 unless ref $b eq 'HASH' && $b->{anonymous};
+    return 0 unless ref $b eq 'HASH';
+
+    # n962 (ruling 353): a binding that is not anonymous still keeps no SECRET the engine gave its
+    # operation (pay.settle's access_token): those parameters, and only those, are nulled.
+    require Lazysite::Odoo::Binding;
+    no warnings 'once';
+    my %only = map { $_ => 1 } @{ $Lazysite::Odoo::Binding::ENGINE_SECRET{ $b->{operation} // '' } || [] };
+    return 0 unless $b->{anonymous} || %only;
+    my $only = $b->{anonymous} ? undef : \%only;
     return 0 unless defined $pid     && $pid =~ /\A[0-9a-f]{32}\z/;
     my $meta = _read_json_file( plans_dir() . "/$pid/meta.json" );
     my @dirs = ( plans_dir() . "/$pid" );
@@ -1737,7 +1771,7 @@ sub _redact_spent_plan {
         for my $f ( map { "$dir/$_" } qw(meta.json plan.json run.json result.json) ) {
             next unless -f $f;
             my $d = _read_json_file($f) or next;
-            my $k = _redact_values($d) + _unhash_visitor($d);
+            my $k = _redact_values( $d, $only ) + ( $only ? 0 : _unhash_visitor($d) );
             next unless $k;
             eval { _write_json_file( $f, $d ); 1 } or next;
             secure_write_perms( $f, 0660 );
@@ -1749,7 +1783,7 @@ sub _redact_spent_plan {
             my ( @lines, $k );
             while ( my $l = <$in> ) {
                 my $r = eval { JSON::PP::decode_json($l) };
-                if ( ref $r eq 'HASH' && ( my $c = _redact_values($r) + _unhash_visitor($r) ) ) {
+                if ( ref $r eq 'HASH' && ( my $c = _redact_values( $r, $only ) + ( $only ? 0 : _unhash_visitor($r) ) ) ) {
                     $k += $c;
                     $l = JSON::PP->new->canonical->encode($r) . "\n";
                 }
@@ -1765,7 +1799,7 @@ sub _redact_spent_plan {
             $n += $k;
         }
     }
-    log_event( 'INFO', 'odoo', 'the parameters and the visitor of an anonymous call left its records',
+    log_event( 'INFO', 'odoo', ( $only ? 'a secret parameter of a spent call left its records' : 'the parameters and the visitor of an anonymous call left its records' ),
         plan => $pid, values => $n )
         if $n;
     return $n;
@@ -1797,20 +1831,21 @@ sub _unhash_visitor {
 # The values under a params / vals / before / after / values map, anywhere in the
 # structure, to null; the keys stay. How many were set.
 sub _redact_values {
-    my ($v) = @_;
+    my ( $v, $only ) = @_;    # $only: a set of names; when given, those fields only
     my $n = 0;
     if ( ref $v eq 'HASH' ) {
         for my $k ( keys %$v ) {
             if ( $k =~ /\A(?:params|vals|before|after|values)\z/ && ref $v->{$k} eq 'HASH' ) {
                 for my $f ( keys %{ $v->{$k} } ) {
+                    next if $only && !$only->{$f};
                     $n++ if defined $v->{$k}{$f};
                     $v->{$k}{$f} = undef;
                 }
             }
-            else { $n += _redact_values( $v->{$k} ) }
+            else { $n += _redact_values( $v->{$k}, $only ) }
         }
     }
-    elsif ( ref $v eq 'ARRAY' ) { $n += _redact_values($_) for @$v }
+    elsif ( ref $v eq 'ARRAY' ) { $n += _redact_values( $_, $only ) for @$v }
     return $n;
 }
 

@@ -47,7 +47,7 @@ subtest 'the job is in the closed set and runs the hand-off through the extensio
     require Lazysite::Payments::Record;
     require Lazysite::Payments::Provider;
     my ($rec) = Lazysite::Payments::Record::new_attempt( $s->{lz}, provider => 'stripe', mode => 'test', order_ref => 'S70001', amount => 1999, currency => 'EUR',
-        actor => 'visitor:0123456789abcdef', version => $oom->version_of($o) );
+        actor => 'visitor:0123456789abcdef', version => $oom->version_of($o), access_token => $o->{token} );
     Lazysite::Payments::Record::opened( $s->{lz}, $rec->{id}, session => 'cs_test_j1', url => 'https://checkout.stripe.com/c/pay/j' );
     my ($class) = Lazysite::Payments::Provider::class_for('stripe');
     my ($ev) = $class->parse_event( event_json( attempt => $rec->{id}, id => 'evt_j1', session => 'cs_test_j1', payment => 'pi_j1' ) );

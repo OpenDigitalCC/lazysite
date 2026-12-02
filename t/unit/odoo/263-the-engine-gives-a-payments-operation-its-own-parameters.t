@@ -2,7 +2,7 @@
 # SM1158 S6 (OOM pay-48): THE ENGINE GIVES AN OPERATION IT RUNS FOR ITSELF ITS OWN
 # PARAMETERS, and a refusal's code travels.
 #
-# The payments hand-off records a payment through `pay.record`, whose parameters
+# The payments hand-off records a payment through `pay.settle` (n962), whose parameters
 # are facts the engine holds, and one of them (`postings`) is json, which a request
 # can never feed. For the operations Lazysite::Odoo::Binding::ENGINE_PARAMS lists:
 #
@@ -39,7 +39,8 @@ $ENV{LAZYSITE_LOG_LEVEL} = 'FATAL';
         return {
             provider => { type => 'str', required => 1 }, provider_id => { type => 'int', required => 1 }, order => { type => 'str', required => 1 },
             version => { type => 'str', required => 1 }, amount => { type => 'str', required => 1 }, currency => { type => 'str', required => 1 },
-            payment_intent => { type => 'str', required => 1 }, postings => { type => 'json', required => 1 }, note => { type => 'str' },
+            payment_intent => { type => 'str', required => 1 }, postings => { type => 'json', required => 1 }, access_token => { type => 'str', required => 1 },
+            note => { type => 'str' },
         };
     }
     package FakeShopAdd;
@@ -47,11 +48,11 @@ $ENV{LAZYSITE_LOG_LEVEL} = 'FATAL';
     sub params { return { product => { type => 'int', required => 1 }, filter => { type => 'json' } } }
 }
 
-sub parse { return Lazysite::Odoo::Binding::parse( { id => 'b', operation => 'pay.record', modes => 'scheduled', apply => 'immediate', @_ } ) }
+sub parse { return Lazysite::Odoo::Binding::parse( { id => 'b', operation => 'pay.settle', modes => 'scheduled', apply => 'immediate', @_ } ) }
 my %ENGINE = ( provider => 'stripe', provider_id => 3, order => 'S1', version => 'v1:' . ( '0' x 64 ), amount => '1.00', currency => 'EUR',
-    payment_intent => 'pi_1', postings => { journal_id => 6, payment_method_line_id => 11 } );
+    payment_intent => 'pi_1', postings => { journal_id => 6, payment_method_line_id => 11 }, access_token => 'tok-S1' );
 
-subtest 'a binding for pay.record need not cover the engine\'s parameters' => sub {
+subtest 'a binding for pay.settle need not cover the engine\'s parameters' => sub {
     my ($b) = parse();
     is( Lazysite::Odoo::Binding::check_against( $b, 'FakePayRecord' ), '', 'saved and run with no params, no fixed' );
     my ($n) = parse( params => 'memo=note' );
@@ -59,7 +60,7 @@ subtest 'a binding for pay.record need not cover the engine\'s parameters' => su
 };
 
 subtest 'a binding may not set one of them: one source' => sub {
-    for my $case ( [ params => 'o=order' ], [ fixed => 'postings={}' ], [ fixed => 'provider_id=3' ], [ params => 'x=payment_intent' ] ) {
+    for my $case ( [ params => 'o=order' ], [ fixed => 'postings={}' ], [ fixed => 'provider_id=3' ], [ params => 'x=payment_intent' ], [ params => 't=access_token' ] ) {
         my ($b) = parse(@$case);
         like( Lazysite::Odoo::Binding::check_against( $b, 'FakePayRecord' ), qr/is the engine's own/, "refused: @$case" );
     }
@@ -72,7 +73,10 @@ subtest 'assemble takes them from the engine, a json one too' => sub {
     is_deeply( $p->{postings}, { journal_id => 6, payment_method_line_id => 11 }, 'the json parameter is the engine\'s' );
     is( $p->{payment_intent}, 'pi_1', 'and the rest' );
     ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakePayRecord', {}, engine => { %ENGINE, note => 'x' } );
-    like( $why, qr/does not give pay\.record a parameter 'note'/, 'a name the table does not list is refused' );
+    like( $why, qr/does not give pay\.settle a parameter 'note'/, 'a name the table does not list is refused' );
+    is( $p, undef, 'and nothing is assembled' );
+    ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakePayRecord', {}, engine => {%ENGINE} );
+    is( $p->{access_token}, 'tok-S1', 'the order\'s access token is the engine\'s too' );
     my %less = %ENGINE;
     delete $less{postings};
     ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakePayRecord', {}, engine => \%less );

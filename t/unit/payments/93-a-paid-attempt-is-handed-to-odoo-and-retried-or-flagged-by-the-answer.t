@@ -60,7 +60,8 @@ sub paid {
     my $ord = $o{order} // sprintf 'S%05d', $n;
     my $order = $oom->add_order( $ord, %{ $o{odoo} || {} } );
     my ($rec) = Lazysite::Payments::Record::new_attempt( $s->{lz}, provider => 'stripe', mode => 'test', order_ref => $ord, amount => 1999,
-        currency => 'EUR', actor => 'visitor:0123456789abcdef', now => $T0, ( exists $o{version} ? ( $o{version} ? ( version => $o{version} ) : () ) : ( version => $oom->version_of($order) ) ) );
+        currency => 'EUR', actor => 'visitor:0123456789abcdef', now => $T0, ( exists $o{version} ? ( $o{version} ? ( version => $o{version} ) : () ) : ( version => $oom->version_of($order) ) ),
+        ( $o{no_token} ? () : ( access_token => $order->{token} ) ) );
     Lazysite::Payments::Record::opened( $s->{lz}, $rec->{id}, session => "cs_test_h$n", url => 'https://checkout.stripe.com/c/pay/h', now => $T0 );
     my $pi = "pi_h$n";
     my ( $e, $w ) = $P->parse_event( event_json( attempt => $rec->{id}, id => "evt_h$n", session => "cs_test_h$n", payment => $pi ) );

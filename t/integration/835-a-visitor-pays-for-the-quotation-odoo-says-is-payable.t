@@ -175,6 +175,38 @@ subtest 'Odoo not answering, or an amount that cannot be paid, is refused and St
     is( creates($s), 0, 'Stripe was never called' );
 };
 
+subtest 'n962: the order\'s access token goes into the attempt, and into nothing a visitor or a record reads' => sub {
+    my $s = pay_site(%CFG);
+    my $o = order();
+    my ( $c, $t ) = visitor($s);
+    my ( $st, $r ) = start( $s, $c, $t, body => { order => $o->{name}, access_token => $o->{token} } );
+    is( $st, 200, 'started' );
+    my ($a) = attempts($s);
+    is( $a->{access_token}, $o->{token}, 'the attempt holds the token Odoo accepted' );
+    unlike( JSON::PP->new->canonical->encode($r), qr/\Q$o->{token}\E/, 'it is not in the answer to the visitor' );
+    my ( $sst, $sr ) = hit( $s, qs => "status=$a->{id}" );
+    unlike( JSON::PP->new->canonical->encode($sr), qr/\Q$o->{token}\E/, 'nor in the status route' );
+    my ( $rows, $why ) = Lazysite::Payments::Record::read_calls( $s->{lz} );
+    unlike( JSON::PP->new->canonical->encode($rows), qr/\Q$o->{token}\E/, 'nor in the call record' );
+    ok( !grep( { index( JSON::PP->new->canonical->encode($_), $o->{token} ) >= 0 } $s->{fake}->requests ), 'nor was it sent to the provider' );
+
+    # a second start reuses the open attempt, and it keeps its token
+    start( $s, $c, $t, body => { order => $o->{name}, access_token => $o->{token} } );
+    is( scalar( () = attempts($s) ), 1, 'reused' );
+
+    # an attempt made before the token was kept is given it by the start that reuses it
+    Lazysite::Payments::Record::update( $s->{lz}, $a->{id}, sub { delete $_[0]{access_token}; 1 } );
+    start( $s, $c, $t, body => { order => $o->{name}, access_token => $o->{token} } );
+    ( $a ) = attempts($s);
+    is( $a->{access_token}, $o->{token}, 'the reusing start gives it the token Odoo has just accepted' );
+
+    # a wrong token never reaches an attempt
+    my $p = order();
+    ( $st, $r ) = start( $s, $c, $t, body => { order => $p->{name}, access_token => 'tok-wrong' } );
+    is( $st, 404, 'refused' );
+    is( scalar( grep { ( $_->{order_ref} // '' ) eq $p->{name} } attempts($s) ), 0, 'and no attempt was made' );
+};
+
 subtest 'the status route shows a refund as what the provider said, never as a state' => sub {
     my $s = pay_site(%CFG);
     my $o = order();

@@ -13,8 +13,16 @@ package Lazysite::Payments::Record;
 #
 # IT HOLDS NO CARD DATA (none reaches the site) AND NO CUSTOMER NAME, EMAIL OR
 # ADDRESS: the customer is Odoo's partner, and the provider's own record is the
-# provider's. Never a secret, a signature, or the body of an event, in a file or
-# a line.
+# provider's. Never a provider's secret, a signature, or the body of an event, in
+# a file or a line.
+#
+# THE ONE SECRET IT DOES HOLD (ruling 353, n962) is the Odoo order's `access_token`,
+# kept in the attempt file so the hand-off can send it to `pay.settle`. It grants
+# payment of that one order and nothing else. It is in the attempt file alone (mode
+# 0660, as the file), never in an event marker, the call record, the audit trail or
+# a log line; the status route returns a code and never the record. It is dropped
+# from the file as soon as the hand-off no longer needs it (Handoff does that in the
+# same change that ends the hand-off).
 #
 # IDEMPOTENCY IS KEYED ON THE PROVIDER'S EVENT ID, AND THE ATTEMPT'S OWN `events`
 # LIST IS THE AUTHORITY FOR "ALREADY APPLIED" (SM1531, ruling 332). Applying an
@@ -125,11 +133,24 @@ sub new_attempt {
         state  => 'started', events => [], flags => [], created => $now, updated => $now,
        # SM1158 S5 (ruling 332): the version of the quotation this attempt was started on.
         ( defined $a{version} ? ( order_version => $a{version} ) : () ),
+       # ruling 353: the order's access token, for pay.settle; none when the start had none
+        ( valid_token( $a{access_token} ) ? ( access_token => $a{access_token} ) : () ),
     );
     my ( $ok, $why ) = _write( $lz, \%rec );
     return ( undef, $why ) unless $ok;
     _audit( $lz, \%rec, undef, 'started', ip => $a{ip}, now => $now );
     return ( \%rec, '' );
+}
+
+# An order's access token as this record keeps it: visible ASCII, no space, 1 to 256.
+sub valid_token { my ($t) = @_; return defined $t && !ref $t && $t =~ /\A[\x21-\x7e]{1,256}\z/ ? 1 : 0 }
+
+# set_token( $lz, $id, $token ) -> ( $record, '' ) or ( undef, why ). Gives an attempt
+# that has none (made before the token was kept) the token of the start that reused it.
+sub set_token {
+    my ( $lz, $id, $token ) = @_;
+    return ( undef, 'not an access token' ) unless valid_token($token);
+    return update( $lz, $id, sub { my ($r) = @_; return 0 if defined $r->{access_token}; $r->{access_token} = $token; return 1 } );
 }
 
 sub _file { my ( $lz, $id ) = @_; return attempts_dir($lz) . "/$id.json" }

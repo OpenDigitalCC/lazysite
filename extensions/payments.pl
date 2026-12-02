@@ -90,9 +90,10 @@ sub describe {
                 validate => 'Lazysite::Payments::Config::validate_binding',
                 note => 'The id of the Odoo binding that runs pay.payable. With it a start pays for the order Odoo says is '
                     . 'payable, for the amount Odoo gives, and the fixed order above is not used (set one, not both).' },
-            { key => 'payments_handoff_binding', label => 'Odoo binding: record the payment (pay.record)', type => 'text',
+            { key => 'payments_handoff_binding', label => 'Odoo binding: record the payment (pay.settle)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_binding',
-                note => 'The id of the Odoo binding that runs pay.record, with apply: immediate and the scheduled mode.' },
+                note => 'The id of the Odoo binding that runs pay.settle (boom 0.51, pay pack 1.1.0), with apply: immediate and the '
+                    . 'scheduled mode. It runs as the Odoo service credential (odoo_service_login and odoo_service_key_file).' },
             { key => 'payments_choices_binding', label => 'Odoo binding: what to post to (pay.choices)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_binding',
                 note => 'The id of the Odoo binding that runs pay.choices. The settings offer the three numbers below from it.' },
@@ -193,6 +194,10 @@ sub hooks {
 
         # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
         endpoints => [ { script => 'lazysite-pay.pl' } ],
+
+        # SM1369 X6 (H-6), n962: what `lazysite check` says of the extension - one line, whether the
+        # hand-off can run (the Odoo service credential is set). It asks Odoo nothing.
+        checks => ['Lazysite::Payments::Check::run'],
 
         # The payments-config kind: the configured provider is not one this
         # extension has, a fault in the config to be fixed there.

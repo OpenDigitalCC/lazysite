@@ -19,16 +19,21 @@ package FakeOomPay;
 #                  providers     { id, name, code, state, journal_id } when `providers_readable`,
 #                                else null with `providers_reason` (the service login, Sales User
 #                                plus Billing, cannot read payment.provider on 18.0)
-#   pay.record   amount, fee and net decimal strings; paid_at ISO 8601 UTC; livemode a JSON boolean;
-#                  any other form is refused `usage`, naming the field.
+#   pay.settle   (role `record`; boom 0.51, pay pack 1.1.0) amount, fee and net decimal strings; paid_at
+#                  ISO 8601 UTC; livemode a JSON boolean; any other form is refused `usage`, naming the field.
 #                provider provider_id order version amount currency payment_intent
-#                  postings (journal_id, payment_method_line_id) ... every one
+#                  postings (journal_id, payment_method_line_id) access_token ... every one
 #                  required, none defaulted (a missing one is refused `usage`);
-#                  idempotent on (provider, payment_intent): the same -> answered
-#                  `recorded` again, changing nothing; a different amount, currency
-#                  or order for it -> refused / conflict; the version recomputed ->
-#                  refused / changed; the amount or currency not the order's ->
-#                  refused / amount-mismatch; an order not payable -> its S-1 reason
+#                  the service credential alone: service(0) refuses no-service-credential,
+#                  pay_settle(0) refuses not-permitted naming pay_settle;
+#                  idempotent on (provider, payment_intent), whatever the token: the same ->
+#                  answered `recorded` again (created 0), changing nothing; a different amount,
+#                  currency or order for it -> refused / conflict; then the token: a wrong token,
+#                  another order's, none held and a missing order all -> refused / not-found; the
+#                  version recomputed -> refused / changed; the amount or currency not the order's
+#                  -> refused / amount-mismatch; an order not payable -> its S-1 reason.
+#                  lose_answer(N [, wrote]) answers N calls as an apply whose answer never came
+#                  (apply-incomplete, one change unknown), the write made when `wrote` (default)
 #
 # THE VERSION is v1: and the hex SHA-256 of a canonical JSON document of the order's
 # amounts and its lines (keys sorted): changing a line, a price, a quantity or a tax
@@ -157,13 +162,36 @@ sub choices {
     return { ok => 1, report => \%rep };
 }
 
-my @REQUIRED = qw(provider provider_id order version amount currency payment_intent postings);
+my @REQUIRED = qw(provider provider_id order version amount currency payment_intent postings access_token);
 
+# service( 0 ) takes the service credential away; pay_settle( 0 ) is `pay_settle = off`;
+# lose_answer( N ) makes the next N record calls do their write and then answer as an apply whose
+# answer never came: not ok, kind apply-incomplete, one change unknown.
+sub service     { $_[0]{service} = $_[1]; return $_[0] }
+sub pay_settle  { $_[0]{pay_settle} = $_[1]; return $_[0] }
+sub lose_answer { $_[0]{lose} = $_[1]; $_[0]{lose_write} = $_[2] // 1; return $_[0] }
+
+# The one operation, role `record` (the extension's name for the hand-off), is pay.settle (boom 0.51): pay.record's
+# parameters plus the order's `access_token`, the service credential alone. The refusals come in the order the
+# release note gives them.
 sub record {
-    my ( $self, $input, $e ) = @_;
+    my ( $self, $input, $e, $ctx ) = @_;
     for my $f (@REQUIRED) {
-        return _usage($f) unless defined $e->{$f};
+        return _usage($f) unless defined $e->{$f} && ( ref $e->{$f} || length $e->{$f} );
     }
+    return _usage('access_token') if ref $e->{access_token};
+    return _refused('no-service-credential') unless $self->{service} // 1;
+    return _refused( 'not-permitted', message => 'pay.settle is switched off on this instance: pay_settle = off' ) unless $self->{pay_settle} // 1;
+    if ( $self->{lose} && $self->{lose}-- > 0 ) {
+        my $r = ( $self->{lose_write} // 1 ) ? $self->_settle($e) : { ok => 1 };
+        return { ok => 0, applied => 0, kind => 'apply-incomplete', unknown => 1, error => 'a change was sent and no answer came' } if $r->{ok};
+        return $r;
+    }
+    return $self->_settle($e);
+}
+
+sub _settle {
+    my ( $self, $e ) = @_;
     for my $k (qw(journal_id payment_method_line_id)) {
         return _usage("postings.$k") unless ref $e->{postings} eq 'HASH' && defined $e->{postings}{$k};
     }
@@ -172,15 +200,20 @@ sub record {
     }
     return _usage('paid_at') if defined $e->{paid_at} && ( ref $e->{paid_at} || $e->{paid_at} !~ /\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/ );
     return _usage('livemode') if defined $e->{livemode} && !( ref $e->{livemode} && JSON::PP::is_bool($e->{livemode}) );
+
+    # idempotency first, whatever the token, the version or the order's state now
     my ($have) = grep { $_->{provider} eq $e->{provider} && $_->{payment_intent} eq $e->{payment_intent} } @{ $self->{tx} };
     if ($have) {
         return _refused('conflict') if $have->{amount} ne $e->{amount} || $have->{currency} ne $e->{currency} || $have->{order} ne $e->{order};
         return $self->_recorded( $have, 0 );
     }
+
+    # a wrong token, an order holding no token, another order's token and a missing order all give one answer
+    my $o = $self->{orders}{ $e->{order} };
+    return _refused('not-found') unless $o && defined $o->{token} && $o->{token} eq $e->{access_token};
     my $pv = $self->{provider};
     return _refused('not-permitted') unless $pv->{readable};
     return _refused('no-provider') unless $pv->{stripe} && $e->{provider_id} == 3;
-    my $o = $self->{orders}{ $e->{order} } or return _refused('not-found');
     return _refused('changed') if $self->version_of($o) ne $e->{version};
     return _refused('amount-mismatch') if $o->{amount} ne $e->{amount} || uc $o->{currency} ne uc $e->{currency};
     if ( my $why = $self->_reason($o) ) { return _refused($why) }

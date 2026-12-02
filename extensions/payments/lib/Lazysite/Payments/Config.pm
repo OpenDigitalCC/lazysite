@@ -48,7 +48,7 @@ our %DEFAULT = (
 # guess at where money goes (ruling 328).
 #
 #   payments_order_binding    the binding that runs pay.payable (A1)     (none)
-#   payments_handoff_binding  the binding that runs pay.record (A2)      (none)
+#   payments_handoff_binding  the binding that runs pay.settle (A2)      (none)
 #   payments_choices_binding  the binding that runs pay.choices          (none)
 #   payments_provider_id      the Odoo payment.provider id               (none)
 #   payments_journal_id       the account.journal id the payment posts to (none)

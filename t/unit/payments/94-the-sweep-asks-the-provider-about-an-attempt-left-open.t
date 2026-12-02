@@ -52,7 +52,7 @@ sub open_attempt {
     my $ord = sprintf 'S%05d', $n;
     my $o   = $oom->add_order($ord);
     my ($rec) = Lazysite::Payments::Record::new_attempt( $s->{lz}, provider => 'stripe', mode => 'test', order_ref => $ord, amount => 1999, currency => 'EUR',
-        actor => 'visitor:0123456789abcdef', now => $T0, version => $oom->version_of($o) );
+        actor => 'visitor:0123456789abcdef', now => $T0, version => $oom->version_of($o), access_token => $o->{token} );
     Lazysite::Payments::Record::opened( $s->{lz}, $rec->{id}, session => "cs_test_w$n", url => 'https://checkout.stripe.com/c/pay/w', now => $T0 );
     return ( $rec->{id}, "cs_test_w$n", $n );
 }
