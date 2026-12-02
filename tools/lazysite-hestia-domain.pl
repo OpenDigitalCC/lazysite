@@ -1206,6 +1206,20 @@ sub pool_wait_serving {
     }
 }
 
+# port of lazysite-hestia-deploy.sh pool_tpl_rev (line 396)
+# The template revision a file carries (`# lazysite-template-rev: X`): the first such line's
+# token, or '' (also for a file that is not there).
+sub pool_tpl_rev {
+    my ($file) = @_;
+    return '' unless -f $file;
+    open my $fh, '<', $file or return '';
+    while ( my $line = <$fh> ) {
+        chomp $line;
+        return $1 if $line =~ /^\s*#\s*lazysite-template-rev:\s*(\S*)/;
+    }
+    return '';
+}
+
 # (the deploy ports end here)
 
 __END__

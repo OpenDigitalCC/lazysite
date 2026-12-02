@@ -13,29 +13,16 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use DeployParity qw(spit slurp);
+use DeployParity qw(spit slurp says captured);
 
 plan skip_all => 'running as root - the stubs and the site tree would be real' if $> == 0;
 
 my $fx = DeployParity->new;
 
 # A shell function that answers on stdout is a Perl sub that returns the value (undef when the
-# shell prints nothing).
-sub says {
-    my ( $fn, @a ) = @_;
-    my $q = join( ' ', map {"'$_'"} @a );
-    return ( shell => "$fn $q", perl => "my \$v = main::$fn($q); print qq(\$v\\n) if defined \$v; 1" );
-}
-
-# The same, as the script uses it: `v="$(fn)"`. Command substitution drops trailing newlines,
-# which is what sed's output of a last line with no newline needs (GNU sed prints it without
-# one), so the comparison is of the value the caller sees.
-sub captured {
-    my ( $fn, @a ) = @_;
-    my $q = join( ' ', map {"'$_'"} @a );
-    return ( shell => qq{v="\$($fn $q)"; printf '%s\\n' "\$v"}, perl => "my \$v = main::$fn($q); print( ( \$v // '' ) . qq(\\n) ); 1" );
-}
-
+# shell prints nothing): `says` compares what each prints, `captured` what the script's
+# callers see (command substitution drops trailing newlines, which a sed answer for a last
+# line with no newline needs).
 subtest 'pool_registry, pool_conf, pool_sock: where the pool\'s files are' => sub {
     my $R = $fx->R;
     for my $c ( [ pool_registry => "$R/etc/lazysite/sites.d/example.test" ],

@@ -13,7 +13,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use DeployParity qw(spit slurp);
+use DeployParity qw(spit slurp says captured);
 
 plan skip_all => 'running as root - the stubs and the site tree would be real' if $> == 0;
 
@@ -87,6 +87,28 @@ subtest 'pool_wait_serving: the unit is active and its socket answers, or the ti
     is( $r->{perl}{rc}, 1, 'not serving' );
     like( $r->{perl}{vars}{PROBE_WHY}, qr/\Aanswered HTTP/, 'with the reason' );
     cmp_ok( scalar( () = $r->{perl}{calls} =~ /is-active/g ), '>=', 1, 'asked systemd' );
+};
+
+subtest 'pool_tpl_rev: the revision a template file carries' => sub {
+    my $f    = $fx->path('tpl-under-test');
+    my $with = sub { my $text = shift; return ( setup => sub { spit( $f, $text ) } ) };
+    my %cases = (
+        'a revision'                       => [ "# comment\n# lazysite-template-rev: 2026-11-03\nbody\n", '2026-11-03' ],
+        'two lines: the first'             => [ "# lazysite-template-rev: 2026-11-03\n# lazysite-template-rev: 2026-12-01\n", '2026-11-03' ],
+        'an indented comment'              => [ "   #   lazysite-template-rev:   r7   trailing words\n", 'r7' ],
+        'an empty token'                   => [ "# lazysite-template-rev:\n# lazysite-template-rev: later\n", '' ],
+        'a line that only mentions it'     => [ "see lazysite-template-rev: x\n", '' ],
+        'no marker'                        => [ "<VirtualHost>\n", '' ],
+        'a marker on the last line, unterminated' => [ "x\n# lazysite-template-rev: last", 'last' ],
+    );
+    for my $name ( sort keys %cases ) {
+        my ( $text, $want ) = @{ $cases{$name} };
+        my $r = $fx->parity( "pool_tpl_rev: $name", captured( 'pool_tpl_rev', $f ), $with->($text) );
+        is( $r->{perl}{out}, "$want\n", "the revision is '$want'" );
+    }
+    my $r = $fx->parity( 'pool_tpl_rev: no file', captured( 'pool_tpl_rev', $f ) );
+    is( $r->{perl}{out}, "\n", 'nothing' );
+    is( $r->{perl}{rc}, 0, 'and success' );
 };
 
 done_testing();

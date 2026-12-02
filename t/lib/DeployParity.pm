@@ -52,7 +52,25 @@ use Socket qw(AF_UNIX SOCK_STREAM sockaddr_un);
 use Test::More ();
 use TestHelper qw(repo_root run_child);
 
-our @EXPORT_OK = qw(spit slurp);
+our @EXPORT_OK = qw(spit slurp says captured);
+
+# says( FN, ARGS ) and captured( FN, ARGS ) are the commands of a shell function that answers
+# on stdout, and of the Perl sub of the same name that returns the value (undef where the
+# shell prints nothing). `says` compares what each prints; `captured` compares what the
+# script's callers see, `v="$(fn ...)"`, where command substitution drops trailing newlines
+# (GNU sed prints a last line with no newline without one). Both return the options parity()
+# takes.
+sub says {
+    my ( $fn, @a ) = @_;
+    my $q = join( ' ', map {"'$_'"} @a );
+    return ( fn => $fn, args => \@a, shell => "$fn $q", perl => "my \$v = main::$fn($q); print qq(\$v\\n) if defined \$v; 1" );
+}
+
+sub captured {
+    my ( $fn, @a ) = @_;
+    my $q = join( ' ', map {"'$_'"} @a );
+    return ( fn => $fn, args => \@a, shell => qq{v="\$($fn $q)"; printf '%s\\n' "\$v"}, perl => "my \$v = main::$fn($q); print( ( \$v // '' ) . qq(\\n) ); 1" );
+}
 
 sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; my $s = <$fh>; close $fh; return $s }
 

@@ -13,14 +13,13 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use DeployParity qw(spit slurp);
+use DeployParity qw(spit slurp says captured);
 
 plan skip_all => 'running as root - the stubs and the site tree would be real' if $> == 0;
 
 my $fx = DeployParity->new;
 
-# A function that answers on stdout is a Perl sub that returns the value.
-sub says { my ( $fn, @a ) = @_; return ( fn => $fn, args => \@a, shell => "$fn " . join( ' ', map {"'$_'"} @a ), perl => "print main::$fn(" . join( ', ', map {"'$_'"} @a ) . "), qq(\\n); 1" ) }
+# A function that answers on stdout is a Perl sub that returns the value (`says`, see the harness).
 
 subtest 'lazysite_dir: the engine tree is <docroot>-lazysite once moved out, <docroot>/lazysite before' => sub {
     my $doc = $fx->doc;
