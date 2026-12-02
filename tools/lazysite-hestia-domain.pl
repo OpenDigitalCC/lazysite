@@ -2540,6 +2540,32 @@ sub xff_exposure {
     return "FAILURE: $d: " . xff_reason($kind);
 }
 
+# port of lazysite-hestia-update-all.sh domains_on_template (line 448)
+# domains_on_template NAME - every "user/domain" on this host that Hestia records as using
+# template NAME (web or proxy), whatever its channel: a refreshed template reaches all of them at
+# their next rebuild. Returns the list, in the order of the users' directories (sorted bytewise;
+# the shell's glob sorts by the locale's collation, which is the same for the plain names Hestia
+# allows).
+sub domains_on_template {
+    my ($name) = @_;
+    require File::Glob;
+    my @found;
+    for my $wc ( sort( File::Glob::bsd_glob( "$USERS_DIR/*/web.conf", File::Glob::GLOB_NOSORT() ) ) ) {
+        ( my $u = $wc ) =~ s{/web\.conf\z}{};
+        $u =~ s{.*/}{};
+        open my $fh, '<', $wc or next;
+        while ( my $line = <$fh> ) {
+            last unless $line =~ s/\n\z//;
+            next unless index( $line, "TPL='$name'" ) >= 0;
+            ( my $d = $line ) =~ s/\A.*?DOMAIN='//s;
+            $d =~ s/'.*//s;
+            push @found, "$u/$d" if length $d;
+        }
+        close $fh;
+    }
+    return @found;
+}
+
 # (the rollout ports end here)
 
 __END__

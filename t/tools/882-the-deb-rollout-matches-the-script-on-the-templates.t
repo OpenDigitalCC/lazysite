@@ -145,4 +145,32 @@ subtest 'refresh_template: what fails is a FAILURE line and a count, and nothing
     is( $r->{perl}{vars}{TPL_FAILURES}, '5', 'three and two' );
     chmod 0755, $fx->path($FPM);
 };
+
+subtest 'domains_on_template: every user/domain Hestia records on a template' => sub {
+    my $users = sub {
+        my %u = @_;
+        return sub { my $x = shift; for my $n ( keys %u ) { spit( $x->path("hestia/data/users/$n/web.conf"), $u{$n} ) } };
+    };
+    my $run = sub { my ( $tpl, %o ) = @_; return ( shell => "domains_on_template '$tpl'", perl => "print \"\$_\\n\" for main::domains_on_template('$tpl'); 1", %o ) };
+    my $r   = $fx->parity( 'the domains on the web template', $run->('lazysite-app') );
+    is( $r->{perl}{out}, "siteuser/example.test\nsiteuser/other.test\n", 'the fixture\'s two' );
+    $r = $fx->parity( 'the proxy template counts too', $run->('lazysite-proxy') );
+    is( $r->{perl}{out}, "siteuser/example.test\nsiteuser/other.test\n", 'by PROXY_TPL=' );
+    $r = $fx->parity( 'a template no domain is on', $run->('lazysite-cgi') );
+    is( $r->{perl}{out}, '', 'none' );
+    $r = $fx->parity(
+        'several users, in order, with odd lines',
+        $run->(
+            'lazysite-fcgi',
+            setup => $users->(
+                aaa => "DOMAIN='a.test' TPL='lazysite-fcgi'\nDOMAIN='b.test' TPL='x'\n",
+                bbb => "DOMAIN='c.test' TPL='x' PROXY_TPL='lazysite-fcgi'\nDOMAIN='' TPL='lazysite-fcgi'\nTPL='lazysite-fcgi' no domain here\nDOMAIN='d.test' TPL='lazysite-fcgi'",
+                siteuser => "DOMAIN='e.test' TPL='lazysite-fcgi'\n",
+            ),
+        )
+    );
+    is( $r->{perl}{out}, "aaa/a.test\nbbb/c.test\nbbb/TPL=\nsiteuser/e.test\n", 'a domain per matching line, an empty one skipped, a last line with no newline not read' ) or diag $r->{perl}{out};
+    $r = $fx->parity( 'no web.conf anywhere', $run->( 'lazysite-app', setup => sub { File::Path::remove_tree( $_[0]->path('hestia/data/users') ); File::Path::make_path( $_[0]->path('hestia/data/users') ) } ) );
+    is( $r->{perl}{out} . $r->{perl}{rc}, '0', 'nothing, and success' );
+};
 done_testing();
