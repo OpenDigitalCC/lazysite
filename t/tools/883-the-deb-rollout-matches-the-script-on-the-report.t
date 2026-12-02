@@ -85,4 +85,50 @@ subtest 'rebuild_hint: the line that sends an operator to a rebuild names the re
     $r = $fx->parity( 'the CLI by path', says( 'rebuild_hint', 'lead' ), vars => { LZS => '/rel/tools/lazysite-cli.pl' } );
     like( $r->{perl}{out}, qr/^lead: v-rebuild-web-domain USER DOMAIN, then perl \/rel\/tools\/lazysite-cli\.pl repair --domain DOMAIN /, 'perl and the path' );
 };
+
+# group_findings reads label<TAB>message lines on stdin.
+sub gf {
+    my ( $lines, %o ) = @_;
+    my $in = $fx->path('gf.in');
+    return (
+        shell => "group_findings < '$in'",
+        perl  => "open my \$fh, '<', '$in' or die; main::group_findings(\$fh); 1",
+        setup => sub { spit( $_[0]->path('gf.in'), join( '', map {"$_\n"} @$lines ) ) },
+        vars  => { FINDINGS_FULL => $fx->path('full.txt'), %{ $o{vars} // {} } },
+    );
+}
+
+subtest 'group_findings: one record per distinct message, with the sites it affects' => sub {
+    my $r = $fx->parity( 'the same message on two sites', gf( [ "a.test\t[ warn ] the same words", "b.test\t[ warn ] the same words" ] ) );
+    is( $r->{perl}{out}, "  [2] [ warn ] the same words\n      sites: a.test, b.test\n", 'one record, both sites' );
+    $r = $fx->parity( 'a site counted once however many phases say it', gf( [ "repair a.test\t[ warn ] w", "probe a.test\t[ warn ] w", "repair a.test\t[ warn ] w", "b.test\t[ warn ] other" ] ) );
+    is( $r->{perl}{out}, "  [1] [ warn ] other\n      sites: b.test\n  [1] [ warn ] w\n      sites: a.test\n", 'sorted by message, the phase dropped' );
+    $r = $fx->parity( 'a log timestamp is dropped', gf( [ "a.test\t[2026-10-22 10:00:01] [ERROR] something failed", "b.test\t[2026-10-22 10:00:09] [ERROR] something failed" ] ) );
+    is( $r->{perl}{out}, "  [2] [ERROR] something failed\n      sites: a.test, b.test\n", 'one message' );
+    $r = $fx->parity( 'the order of a listed set is not part of the message', gf( [ "a.test\tprobe: .pdf, .txt served", "b.test\tprobe: .txt, .pdf served" ] ) );
+    like( $r->{perl}{out}, qr/^  \[2\] probe: \.pdf, \.txt served\n      sites: a\.test, b\.test\n/, 'one message, sorted' );
+    $r = $fx->parity( 'lines with no tab or no message are skipped', gf( [ 'no tab here', "a.test\t", "b.test\t[ warn ] kept" ] ) );
+    is( $r->{perl}{out}, "  [1] [ warn ] kept\n      sites: b.test\n", 'only the last' );
+    $r = $fx->parity( 'a URL is not a path', gf( [ "a.test\t[ warn ] fetch https://a.test/x failed", "b.test\t[ warn ] fetch https://b.test/x failed" ] ) );
+    like( $r->{perl}{out}, qr/\[1\] \[ warn \] fetch https:\/\/a\.test\/x failed\n      sites: a\.test\n  \[1\] \[ warn \] fetch https:\/\/b\.test\/x failed/, 'two messages' );
+    $r = $fx->parity( 'no input', gf( [] ) );
+    is( $r->{perl}{out}, '', 'no output' );
+};
+
+subtest 'group_findings: numbers in a count clause, and paths, are not part of the message' => sub {
+    my $r = $fx->parity( 'the same message with different counts', gf( [ "a.test\tcheck: 64 ok, 4 warning(s), 0 failure(s)", "b.test\tcheck: 70 ok, 2 warning(s), 1 failure(s)" ] ) );
+    like( $r->{perl}{out}, qr/^  \[2\] check: N ok, N warning\(s\), N failure\(s\)\n      sites: a\.test, b\.test\n      the numbers \(N, in order\), by site: a\.test 64\/4\/0; b\.test 70\/2\/1\n/, 'one line, the numbers by site' );
+    $r = $fx->parity( 'the same count twice is one message', gf( [ "a.test\tcheck: 64 ok, 4 warning(s), 0 failure(s)", "b.test\tcheck: 64 ok, 4 warning(s), 0 failure(s)" ] ) );
+    like( $r->{perl}{out}, qr/^  \[2\] check: 64 ok, 4 warning\(s\), 0 failure\(s\)\n      sites: a\.test, b\.test\n/, 'as it was' );
+    my @many = map { "sumaya.fund\tWARNING: both trees held 'docs/$_.md': moved to /h/sumaya/public_html-lazysite/displaced/docs/$_.md, where it can be recovered" } 1 .. 5;
+    $r = $fx->parity( 'many per-file lines are one finding, the full list kept', gf( [ @many, "other.test\tWARNING: both trees held 'docs/x.md': moved to /h/other/public_html-lazysite/displaced/docs/x.md, where it can be recovered" ] ) );
+    like( $r->{perl}{out}, qr/^  \[2\] WARNING: both trees held '<path>': moved to <path>, where it can be recovered\n      6 instance\(s\); the paths named are under:\n        other\.test: docs\/x\.md \| \S+\n        sumaya\.fund: docs\/ \| /, 'a count, and where each site\'s paths are' );
+    like( $r->{perl}{out}, qr/\n      e\.g\. docs\/x\.md, docs\/1\.md, docs\/2\.md\n      full list: \S+\/full\.txt\n      sites: other\.test, sumaya\.fund\n/, 'three examples, the full list, the sites' );
+    like( $r->{perl}{files}{'full.txt'} // '', qr/\Afile 06\d\d\n== /, 'the full list was written' );
+    $r = $fx->parity( 'no full-list file is named: the group prints without it', gf( [ @many[ 0, 1 ] ], vars => { FINDINGS_FULL => '' } ) );
+    unlike( $r->{perl}{out}, qr/full list:/, 'no such line' );
+    like( $r->{perl}{out}, qr/2 instance\(s\)/, 'still one finding' );
+    $r = $fx->parity( 'one path in a message: it is the message', gf( [ "a.test\tNOT MOVED: '/members/x.pdf' the rule is stored", "b.test\tNOT MOVED: '/members/y.pdf' the rule is stored" ] ) );
+    like( $r->{perl}{out}, qr/\[2\] NOT MOVED: '<path>' the rule is stored\n      2 instance\(s\)/, 'folded, two instances' );
+};
 done_testing();

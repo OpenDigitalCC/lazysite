@@ -2628,6 +2628,109 @@ sub rebuild_hint {
     return "$lead: v-rebuild-web-domain USER DOMAIN, then " . cli_cmd() . ' repair --domain DOMAIN (a rebuild resets the docroot permissions, SM270)';
 }
 
+# Where a finding that collapsed many paths keeps the full list (SM1235), and the findings file
+# the rollout collects into. Not initialised here: the verb is dispatched before it would run.
+our ( $FINDINGS_FULL, $FINDINGS_FILE );
+
+# port of lazysite-hestia-update-all.sh group_findings (line 607)
+# group_findings [HANDLE] - the lines of HANDLE (default STDIN) are label<TAB>message; the output
+# is one record per distinct message: "[N] message" then "sites: a, b, c", N being the number of
+# DISTINCT SITES. (The shell function runs a Perl program of its own over its stdin; this is that
+# program.) SM889's residue: the site is the LAST WORD of the label, and a site is counted once
+# per message whatever the phase; the records are ordered on input (by message, then site) and
+# printed in that order. SM1235: A MESSAGE THAT DIFFERS ONLY BY A PATH IS ONE FINDING - each
+# message is normalised before grouping (an absolute path, and a quoted name with a slash or an
+# extension, become <path>; a leading log timestamp is dropped), and a group of more than one
+# distinct message prints once: the count, the directories its paths are under per site, three
+# examples, and the file holding the full list ($FINDINGS_FULL, written only when a group needs
+# it). SM1478: THE ORDER OF A LISTED SET, AND A NUMBER IN A COUNT CLAUSE, ARE NOT PART OF THE
+# MESSAGE; the numbers are kept per site and shown under the one message.
+sub group_findings {
+    my ($in) = @_;
+    $in = \*STDIN unless defined $in;
+    my $full = $FINDINGS_FULL // '';
+    my ( %seen, %group, %sites );
+    while ( my $line = <$in> ) {
+        chomp $line;
+        my ( $label, $msg ) = split /\t/, $line, 2;
+        next unless defined $msg && length $msg;
+
+        # "phase site" -> "site": the site is the LAST word of the label.
+        my $site = ( split / /, $label )[-1] // $label;
+        $msg =~ s/\A\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] //;
+        $msg =~ s{(\.[A-Za-z0-9]+(?:, \.[A-Za-z0-9]+)+)}{ join ', ', sort split /, /, $1 }ge;
+        next if $seen{"$site\t$msg"}++;
+        my @v;
+        ( my $pkey = $msg ) =~ s{(^|[\s"(=\[])(/[^\s'",;()\[\]]*[^\s'",;()\[\].:])|'([^'\s]*/[^'\s]*|[^'\s/]+\.[A-Za-z0-9]{1,8})'}{
+            defined $2 ? do { push @v, $2; "$1<path>" } : do { push @v, $3; "'<path>'" } }ge;
+        my @c;
+        ( my $key = $pkey ) =~ s{\b(\d+)(?= (?:ok\b|(?:[\w:.-]+ ){0,2}[\w:.-]*\(s\)|director(?:y|ies)\b|warnings?\b|failures?\b))}{ push @c, $1; 'N' }ge;
+        push @{ $group{$key} }, [ $site, $msg, \@v, \@c, $pkey ];
+        $sites{$key}{$site} = 1;
+    }
+
+    # The longest common directory of a set of paths ("" when none).
+    my $under = sub {
+        my @p = @_;
+        return $p[0] if !grep { $_ ne $p[0] } @p;
+        my $c = $p[0];
+        for my $x (@p) { chop $c while length $c && index( $x, $c ) != 0 }
+        $c =~ s{[^/]*\z}{};
+        return $c;
+    };
+    for my $key ( sort keys %group ) {
+        my @rows   = sort { $a->[0] cmp $b->[0] || $a->[1] cmp $b->[1] } @{ $group{$key} };
+        my @names  = sort keys %{ $sites{$key} };
+        my $n      = scalar @names;
+        my %ptuple = map { join( "\0", @{ $_->[2] } ) => 1 } @rows;
+        my %ctuple = map { join( "\0", @{ $_->[3] } ) => 1 } @rows;
+        if ( keys(%ptuple) == 1 ) {
+            if ( keys(%ctuple) == 1 ) {
+                printf "  [%d] %s\n      sites: %s\n", $n, $rows[0][1], join( ', ', @names );
+                next;
+            }
+
+            # The same message with different numbers: one line, the numbers by site.
+            my ( %by, @by );
+            for my $r (@rows) {
+                my $t = join '/', @{ $r->[3] };
+                push @by, "$r->[0] $t" unless $by{ $r->[0] }{$t}++;
+            }
+            printf "  [%d] %s\n      sites: %s\n      the numbers (N, in order), by site: %s\n",
+                $n, $key, join( ', ', @names ), join( '; ', @by );
+            next;
+        }
+        printf "  [%d] %s\n", $n, ( keys(%ctuple) == 1 ? $rows[0][4] : $key );
+        printf "      %d instance(s); the paths named are under:\n", scalar @rows;
+        for my $s (@names) {
+            my @mine  = grep { $_->[0] eq $s } @rows;
+            my $slots = @{ $mine[0][2] };
+            my @u;
+            for my $i ( 0 .. $slots - 1 ) {
+                my $d = $under->( map { $_->[2][$i] // '' } @mine );
+                push @u, length $d ? $d : '(various)';
+            }
+            printf "        %s: %s\n", $s, join( ' | ', @u );
+        }
+        my ( %ex, @ex );
+        for my $r (@rows) {
+            my $e = $r->[2][0];
+            next if !defined $e || $ex{$e}++;
+            push @ex, $e;
+            last if @ex == 3;
+        }
+        printf "      e.g. %s\n", join( ', ', @ex ) if @ex;
+        if ( length $full && open my $fh, '>>', $full ) {
+            print {$fh} "== $key\n";
+            print {$fh} "$_->[0]\t$_->[1]\n" for @rows;
+            close $fh;
+            printf "      full list: %s\n", $full;
+        }
+        printf "      sites: %s\n", join( ', ', @names );
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
