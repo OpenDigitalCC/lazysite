@@ -1054,6 +1054,48 @@ sub registry_pool_get {
     return $last;
 }
 
+# port of lazysite-hestia-deploy.sh registry_pool_set (line 314)
+# registry_pool_set VALUE - set the key; an empty VALUE removes it. A site with no entry gets
+# one first (the same five lines a first deploy writes, channel from the site's own conf),
+# because the key has to live somewhere every upgrade reads. (The shell writes that entry in a
+# subshell, so $REGISTRY_PATH and $REGISTRY_NOTE are not left changed; neither are they here.)
+sub registry_pool_set {
+    my ($val) = @_;
+    $val = '' unless defined $val;
+    my $f = pool_registry();
+    if ( !-f $f ) {
+        return 1 unless length $val;
+        my $ch = '';
+        if ( open my $fh, '<', "$LZ/lazysite.conf" ) {
+            while ( my $line = <$fh> ) {
+                chomp $line;
+                next unless $line =~ s/^update_channel:\s*//;
+                $ch = $line;
+                last;
+            }
+            close $fh;
+        }
+        $ch = '' unless $ch =~ /\A(?:edge|beta|stable|certified)\z/;
+        local ( $CHANNEL, $REGISTRY_PATH, $REGISTRY_NOTE ) = ( length( $CHANNEL // '' ) ? $CHANNEL : $ch, $REGISTRY_PATH, $REGISTRY_NOTE );
+        write_registry();
+    }
+    my $tmp = "$f.tmp.$$";
+    open my $out, '>', $tmp or fail("write $tmp: $!");
+    if ( open my $in, '<', $f ) {
+        while ( my $line = <$in> ) {
+            next if $line =~ /^pool=/;
+            $line .= "\n" unless $line =~ /\n\z/;    # grep ends every line it prints
+            print {$out} $line;
+        }
+        close $in;
+    }
+    print {$out} "pool=$val\n" if length $val;
+    close $out or fail("close $tmp: $!");
+    chmod 0644, $tmp;
+    rename $tmp, $f or fail("rename $tmp -> $f: $!");
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

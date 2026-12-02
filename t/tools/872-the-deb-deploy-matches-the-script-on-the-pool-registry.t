@@ -116,4 +116,54 @@ subtest 'registry_pool_get: the pool= key of the registry entry' => sub {
     is( $r->{perl}{out}, "\n", 'only a line that starts with it counts' );
 };
 
+subtest 'registry_pool_set: the key is set or removed, an entry is made when there is none' => sub {
+    my $reg  = 'etc/lazysite/sites.d/example.test';
+    my $conf = 'home/siteuser/web/example.test/public_html/lazysite/lazysite.conf';
+    my $base = "docroot=/d\ncgibin=/c\nowner=siteuser\nchannel=edge\npolicy=manual\n";
+    my %o    = ( outvars => [qw(REGISTRY_PATH REGISTRY_NOTE)] );
+    my $set  = sub { my ( $v, %x ) = @_; return ( fn => 'registry_pool_set', args => [$v], %o, %x ) };
+    my $mode = sprintf '%04o', 0644;
+
+    my $r = $fx->parity( 'on, for an entry with no key', $set->( 'on', fixture => { registry => $base } ) );
+    is( $r->{perl}{files}{$reg}, "file $mode\n${base}pool=on\n", 'the key follows the five lines' );
+    is( $r->{perl}{out} . $r->{perl}{err} . $r->{perl}{calls}, '', 'silently' );
+
+    $r = $fx->parity( 'off, replacing on', $set->( 'off', fixture => { registry => $base . "pool=on\n" } ) );
+    is( $r->{perl}{files}{$reg}, "file $mode\n${base}pool=off\n", 'one key, the new value' );
+
+    $r = $fx->parity( 'two keys become one', $set->( 'on', fixture => { registry => "pool=off\n$base" . "pool=on\n" } ) );
+    is( $r->{perl}{files}{$reg}, "file $mode\n${base}pool=on\n", 'with the old ones gone' );
+
+    $r = $fx->parity( 'an empty value removes it', $set->( '', fixture => { registry => $base . "pool=on\nextra=1\n" } ) );
+    is( $r->{perl}{files}{$reg}, "file $mode\n${base}extra=1\n", 'and keeps the other keys' );
+
+    $r = $fx->parity( 'a last line with no newline is kept, with one', $set->( 'on', fixture => { registry => "docroot=/d\nowner=u" } ) );
+    is( $r->{perl}{files}{$reg}, "file $mode\ndocroot=/d\nowner=u\npool=on\n", 'as grep prints it' );
+
+    $r = $fx->parity( 'an entry that was 0600', $set->( 'on', fixture => { registry => $base }, setup => sub { chmod 0600, $_[0]->path($reg) } ) );
+    like( $r->{perl}{files}{$reg}, qr/\Afile 0644\n/, 'is 0644 after' );
+
+    $r = $fx->parity( 'no entry and no value: nothing is made', $set->( '', fixture => { registry => '' } ) );
+    ok( !exists $r->{perl}{files}{$reg}, 'no entry' );
+    is( $r->{perl}{rc}, 0, 'success' );
+
+    my $dom = $fx->dom;
+    $r = $fx->parity( 'no entry, a value: one is written, the channel from the site\'s own conf', $set->( 'on', fixture => { registry => '', conf => "update_channel: beta\n" } ) );
+    is( $r->{perl}{files}{$reg}, "file $mode\ndocroot=$dom/public_html\ncgibin=$dom/cgi-bin\nowner=siteuser\nchannel=beta\npolicy=manual\npool=on\n", 'the five lines and the key' );
+    is( $r->{perl}{vars}{REGISTRY_NOTE}, '', 'and REGISTRY_NOTE is left as it was (the shell wrote it in a subshell)' );
+
+    for my $c ( [ 'a channel the ladder does not have', "update_channel: nightly\n" ], [ 'no update_channel', "site_name: T\n" ],
+                [ 'a channel with trailing text', "update_channel: edge # why\n" ] ) {
+        $r = $fx->parity( "no entry, $c->[0]: edge", $set->( 'off', fixture => { registry => '', conf => $c->[1] } ) );
+        like( $r->{perl}{files}{$reg}, qr/^channel=edge$/m, 'channel=edge' );
+        like( $r->{perl}{files}{$reg}, qr/^pool=off$/m, 'and the key' );
+    }
+
+    $r = $fx->parity( 'no entry, CHANNEL set: it wins over the conf', $set->( 'on', fixture => { registry => '', conf => "update_channel: beta\n" }, vars => { CHANNEL => 'certified' } ) );
+    like( $r->{perl}{files}{$reg}, qr/^channel=certified$/m, 'certified' );
+
+    $r = $fx->parity( 'no entry and no conf', $set->( 'on', fixture => { registry => '' }, setup => sub { unlink $_[0]->path($conf) } ) );
+    like( $r->{perl}{files}{$reg}, qr/^channel=edge$/m, 'edge' );
+};
+
 done_testing();
