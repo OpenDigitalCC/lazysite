@@ -4131,6 +4131,60 @@ sub rollout_acl_dry_run {
     return 1;
 }
 
+# What the repair and the probe found (the script's _rep_clean, _rep_fixed, _rep_human, REPAIR_RC,
+# _probe_ok, _probe_bad, _probe_none, _probe_residue, ACL_PROBE_RC).
+our ( $REP_CLEAN, $REP_HUMAN, $REPAIR_RC, $PROBE_OK, $PROBE_BAD, $PROBE_NONE, $PROBE_RESIDUE_COUNT, $ACL_PROBE_RC );
+
+# port of lazysite-hestia-update-all.sh (lines 1760-1819)
+# Health repair and the outside-in probe, via the CLI. SM321: they are `lazysite repair` and
+# `lazysite probe`, addressing sites through the registry or this host's own site list; this
+# sequences them. SM345: --domain per IN-SCOPE site, never --all - `repair` WRITES, and an edge
+# rollout that addressed every site repaired sites sitting on stable; a site is either in scope
+# for this release or it is left alone. SM1457: a site whose repair came back clean has had its
+# check read in full, so its record (the baseline for the next rollout) can be written.
+# SM912 P2: THREE COLUMNS, because the probe has three answers: clean, exposed, and could not run
+# (SM1237: probe_site reads the verdict from the probe's own words and puts the reason for each
+# could-not-run among the findings). DO_ACL_PROBE=0 skips the probe (SM317).
+sub rollout_health {
+    return 1 unless -f $LZS;
+    print "==> health: repair, then probe (in-scope sites only)\n";
+    ( $REP_CLEAN, $REP_HUMAN ) = ( 0, 0 );
+    %RECORD_OK = ();
+    for my $i ( 0 .. $#DOMAINS ) {
+        my $rc = run_quiet( "repair $DOMAINS[$i]", 'perl', $LZS, 'repair', '--domain', $DOMAINS[$i] );
+        if ( $rc == 0 ) {
+            $REP_CLEAN++;
+            $RECORD_OK{ $DOMAINS[$i] } = 1;
+            settle_after_repair($i);
+        }
+        else {
+            $REP_HUMAN++;
+            $REPAIR_RC = 1;
+        }
+    }
+    my $probe = length( $ENV{DO_ACL_PROBE} // '' ) ? $ENV{DO_ACL_PROBE} : 1;
+    if ( $probe eq '1' ) {
+        ( $PROBE_OK, $PROBE_BAD, $PROBE_NONE, $PROBE_RESIDUE_COUNT ) = ( 0, 0, 0, 0 );
+        for my $i ( 0 .. $#DOMAINS ) {
+            $PROBE_TOOL_FAILED = '';
+            probe_site( $DOMAINS[$i] );
+            if ( $PROBE_VERDICT eq 'ok' ) {
+                $PROBE_OK++;
+                $PROBE_RESIDUE_COUNT++ if length $PROBE_RESIDUE;
+            }
+            elsif ( $PROBE_VERDICT eq 'exposed' ) {
+                $PROBE_BAD++;
+                $ACL_PROBE_RC = 1;
+            }
+            else {
+                $PROBE_NONE++;
+                $ACL_PROBE_RC = 1 if length $PROBE_TOOL_FAILED;
+            }
+        }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
