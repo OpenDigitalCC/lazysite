@@ -2368,6 +2368,26 @@ sub engine_state {
 # times), so the one sub answers for all three.
 sub template_rev { return pool_tpl_rev(@_) }
 
+# The places the updater reads Hestia's registry from (set by `rollout`; a test sets them).
+our $USERS_DIR;
+
+# port of lazysite-hestia-update-all.sh domain_uses_template (line 434)
+# domain_uses_template USER DOMAIN NAME - true when Hestia's registry has the domain on web
+# template NAME or on proxy template NAME. (Ported ahead of vhost_state, which asks it.) As in
+# the shell, a line counts when DOMAIN='DOMAIN' is followed somewhere by TPL='NAME' (which a
+# PROXY_TPL='NAME' also holds), and a last line with no newline is not read.
+sub domain_uses_template {
+    my ( $u, $d, $name ) = @_;
+    my $wc = "$USERS_DIR/$u/web.conf";
+    return 0 unless -f $wc;
+    open my $fh, '<', $wc or return 0;
+    while ( my $line = <$fh> ) {
+        last unless $line =~ s/\n\z//;
+        return 1 if $line =~ /DOMAIN='\Q$d\E'.*TPL='\Q$name\E'/;
+    }
+    return 0;
+}
+
 # (the rollout ports end here)
 
 __END__

@@ -92,4 +92,32 @@ subtest 'template_rev: the revision a file carries' => sub {
     is( $r->{perl}{out}, "\n", 'is empty' );
     is( $r->{perl}{rc},  0,    'and not a failure' );
 };
+
+# domain_uses_template and vhost_state: the templates Hestia records, and the rendered files.
+sub web_conf {
+    my $text = shift;
+    return sub { spit( $_[0]->path('hestia/data/users/siteuser/web.conf'), $text ) };
+}
+
+subtest 'domain_uses_template: Hestia\'s registry has the domain on a template (web or proxy)' => sub {
+    my $u = 'siteuser';
+    for my $c (
+        [ 'the web template',            "DOMAIN='example.test' IP='1' TPL='lazysite-fcgi' PROXY_TPL='x'\n", 'lazysite-fcgi', 0 ],
+        [ 'the proxy template too',      "DOMAIN='example.test' IP='1' TPL='x' PROXY_TPL='lazysite-proxy'\n", 'lazysite-proxy', 0 ],
+        [ 'another template',            "DOMAIN='example.test' IP='1' TPL='lazysite-app'\n",               'lazysite-fcgi', 1 ],
+        [ 'another domain\'s line',      "DOMAIN='other.test' IP='1' TPL='lazysite-fcgi'\n",                 'lazysite-fcgi', 1 ],
+        [ 'a domain that starts with it', "DOMAIN='example.test.other' TPL='lazysite-fcgi'\n",               'lazysite-fcgi', 1 ],
+        [ 'the template before the domain', "TPL='lazysite-fcgi' DOMAIN='example.test'\n",                     'lazysite-fcgi', 1 ],
+        [ 'the second line',             "DOMAIN='a.test' TPL='x'\nDOMAIN='example.test' TPL='lazysite-fcgi'\n", 'lazysite-fcgi', 0 ],
+        [ 'a last line with no newline', "DOMAIN='example.test' TPL='lazysite-fcgi'",                         'lazysite-fcgi', 1 ],
+    ) {
+        my ( $what, $text, $tpl, $want_rc ) = @$c;
+        my $r = $fx->parity( "domain_uses_template: $what", fn => 'domain_uses_template', args => [ $u, 'example.test', $tpl ], setup => web_conf($text) );
+        is( $r->{perl}{rc}, $want_rc, $what );
+    }
+    my $r = $fx->parity( 'no web.conf', fn => 'domain_uses_template', args => [ 'siteuser', 'example.test', 'lazysite-app' ], setup => sub { unlink $_[0]->path('hestia/data/users/siteuser/web.conf') or die } );
+    is( $r->{perl}{rc}, 1, 'is no' );
+    $r = $fx->parity( 'a user with no directory', fn => 'domain_uses_template', args => [ 'nobody', 'example.test', 'lazysite-app' ] );
+    is( $r->{perl}{rc}, 1, 'is no' );
+};
 done_testing();
