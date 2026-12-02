@@ -2404,6 +2404,43 @@ sub vhost_state {
     return lzs_vhost_verdict( "$HOME_BASE/$u/conf/web/$d", $web, $STAGED_REV_PROXY );
 }
 
+# port of lazysite-hestia-update-all.sh vhost_xff_state (line 299)
+# SM1194: DOES THE RENDERED NGINX VHOST APPEND TO, OR PASS THROUGH, THE CLIENT'S
+# X-Forwarded-For? Before SM929 the proxy template set none, so nginx handed the client's own
+# header to the engine unchanged; since SM929 it sets $proxy_add_x_forwarded_for, which
+# APPENDS the real peer. The engine reads the chain from the right, so an appended header is
+# safe and a passed-through one is whatever the visitor typed.
+#   appends  every lazysite-rendered nginx file sets it from the peer
+#   passes   one has no (uncommented) X-Forwarded-For line, or sets it to the client's own header
+#   -        no lazysite-rendered nginx file (Apache appends it itself)
+# A file counts only when it carries the lazysite marker, as in vhost_state.
+sub vhost_xff_state {
+    my ( $u, $d ) = @_;
+    my $dir = "$HOME_BASE/$u/conf/web/$d";
+    my ( $seen, $bad ) = ( 0, 0 );
+    for my $f ( "$dir/nginx.ssl.conf", "$dir/nginx.conf" ) {
+        next unless -f $f;
+        next unless length template_rev($f);
+        $seen = 1;
+        my $ok = 0;
+        if ( open my $fh, '<', $f ) {
+            while ( my $line = <$fh> ) {
+                chomp $line;
+                next unless $line =~ /^\s*proxy_set_header\s+X-Forwarded-For\s/;
+                if ( index( $line, '$http_x_forwarded_for' ) >= 0 ) {
+                    $ok = 0;
+                    last;
+                }
+                $ok = 1 if index( $line, '$proxy_add_x_forwarded_for' ) >= 0 || index( $line, '$remote_addr' ) >= 0;
+            }
+            close $fh;
+        }
+        $bad = 1 unless $ok == 1;
+    }
+    return '-' unless $seen;
+    return $bad ? 'passes' : 'appends';
+}
+
 # (the rollout ports end here)
 
 __END__

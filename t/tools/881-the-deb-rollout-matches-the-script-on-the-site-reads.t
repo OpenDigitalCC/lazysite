@@ -151,4 +151,33 @@ subtest 'vhost_state: is the vhost Hestia rendered from the revision this releas
         setup => sub { my $d = $_[0]->path('home/siteuser/conf/web/unknown.test'); spit( "$d/apache2.ssl.conf", "# lazysite-template-rev: APP\n" ) } );
     is( $r->{perl}{out}, "current\n", 'by the app revision' );
 };
+
+subtest 'vhost_xff_state: does the rendered nginx vhost append to, or pass through, X-Forwarded-For' => sub {
+    my $mark = "# lazysite-template-rev: PROXY\n";
+    my $set  = sub {
+        my %f = @_;
+        return sub { my $x = shift; my $d = vhost_dir($x); File::Path::remove_tree($d); File::Path::make_path($d); spit( "$d/$_", $f{$_} ) for keys %f };
+    };
+    my $hdr = sub { "    proxy_set_header X-Forwarded-For $_[0];\n" };
+    my @c   = (
+        [ 'no nginx file',                  {},                                                                                      '-' ],
+        [ 'a stock nginx file (no marker)', { 'nginx.conf' => $hdr->('$http_x_forwarded_for') },                                    '-' ],
+        [ 'appends the real peer',          { 'nginx.conf' => $mark . $hdr->('$proxy_add_x_forwarded_for') },                       'appends' ],
+        [ 'sets it from the peer',          { 'nginx.conf' => $mark . $hdr->('$remote_addr') },                                      'appends' ],
+        [ 'passes the client\'s header',    { 'nginx.conf' => $mark . $hdr->('$http_x_forwarded_for') },                              'passes' ],
+        [ 'sets none',                      { 'nginx.conf' => $mark . "    proxy_set_header Host \$host;\n" },                      'passes' ],
+        [ 'a commented line is not a line', { 'nginx.conf' => $mark . '    #' . $hdr->('$proxy_add_x_forwarded_for') },           'passes' ],
+        [ 'both files, both fine',          { 'nginx.conf' => $mark . $hdr->('$remote_addr'), 'nginx.ssl.conf' => $mark . $hdr->('$proxy_add_x_forwarded_for') }, 'appends' ],
+        [ 'both files, the ssl one passes', { 'nginx.conf' => $mark . $hdr->('$remote_addr'), 'nginx.ssl.conf' => $mark . $hdr->('$http_x_forwarded_for') }, 'passes' ],
+        [ 'a good line, then a passing one', { 'nginx.conf' => $mark . $hdr->('$proxy_add_x_forwarded_for') . $hdr->('$http_x_forwarded_for') }, 'passes' ],
+        [ 'a passing line, then a good one', { 'nginx.conf' => $mark . $hdr->('$http_x_forwarded_for') . $hdr->('$remote_addr') },          'passes' ],
+        [ 'a tab-indented line',            { 'nginx.conf' => $mark . "\tproxy_set_header\tX-Forwarded-For\t\$remote_addr;\n" },     'appends' ],
+        [ 'the Apache files do not count',  { 'apache2.conf' => $mark . $hdr->('$http_x_forwarded_for') },                         '-' ],
+    );
+    for my $c (@c) {
+        my ( $what, $f, $want ) = @$c;
+        my $r = $fx->parity( "vhost_xff_state: $what", says( 'vhost_xff_state', 'siteuser', 'example.test' ), setup => $set->(%$f) );
+        is( $r->{perl}{out}, "$want\n", "$what: $want" );
+    }
+};
 done_testing();
