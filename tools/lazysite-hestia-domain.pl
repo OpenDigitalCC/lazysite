@@ -1624,6 +1624,33 @@ sub pool_on {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_off (line 661)
+# --pool off: the per-site opt-out. The registry records pool=off first (so every later upgrade
+# keeps it), lazysite-app is put back when the site is on lazysite-fcgi (a refusal leaves the
+# pool running, and says so), the unit is stopped and disabled when it is active or enabled, and
+# the pool's conf and socket are removed.
+sub pool_off {
+    my $was = 0;
+    my $tpl = domain_web_tpl() // '';
+    registry_pool_set('off');
+    if ( $tpl eq 'lazysite-fcgi' ) {
+        if ( sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-app', 'yes' ) != 0 ) {
+            print "WARN: pool: $DOMAIN: could not put lazysite-app back; the pool is left running (run: $HESTIA/bin/v-change-web-domain-tpl $U $DOMAIN lazysite-app yes)\n";
+            return 0;
+        }
+        $was = 1;
+    }
+    if (   sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0
+        || sh_status_quiet( 'systemctl', 'is-enabled', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 )
+    {
+        sh_status_quiet( 'systemctl', 'disable', '--now', "lazysite\@$DOMAIN.service" );
+        $was = 1;
+    }
+    unlink pool_conf(), pool_sock();
+    pool_note('switched off: lazysite-app restored (opt-out kept in the registry; --pool on clears it)') if $was;
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

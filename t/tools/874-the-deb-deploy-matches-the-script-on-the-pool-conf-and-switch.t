@@ -307,4 +307,52 @@ subtest 'pool_on: the pool is started, must answer, and only then is the site mo
     unlike( $r->{perl}{files}{$reg}, qr/pool=/, 'and the key cleared, so the next run tries again' );
 };
 
+subtest 'pool_off: the opt-out is recorded, lazysite-app restored, the pool stopped, its conf and socket removed' => sub {
+    my $reg   = 'etc/lazysite/sites.d/example.test';
+    my $web   = 'hestia/data/users/siteuser/web.conf';
+    my $conf  = 'etc/lazysite/pools/example.test.conf';
+    my $unit  = 'lazysite@example.test.service';
+    my $base  = "docroot=/d\ncgibin=/c\nowner=siteuser\nchannel=edge\npolicy=manual\n";
+    my %o     = ( fn => 'pool_off' );
+    my $tpl   = sub { $_[0]{perl}{files}{$web} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' };
+    my $note  = "    pool: switched off: lazysite-app restored (opt-out kept in the registry; --pool on clears it)\n";
+    my $pooled = sub { my $s = shift; return ( fixture => { tpl => 'lazysite-fcgi', registry => $base . "pool=on\n", pool_conf => "DOCROOT=/d\n" },
+        setup => sub { $_[0]->set_active($unit); $_[0]->flag('x'); $s->( $_[0] ) if $s } ) };
+
+    my $r = $fx->parity( 'a site on the pool', %o, $pooled->() );
+    is( $r->{perl}{rc}, 0, 'off' );
+    like( $r->{perl}{files}{$reg}, qr/\n\Q${base}\Epool=off\n\z/, 'pool=off is recorded, replacing on' ) or diag $r->{perl}{files}{$reg};
+    is( $tpl->($r), 'lazysite-app', 'lazysite-app is back' );
+    is( $r->{perl}{calls}, "v-change-web-domain-tpl siteuser example.test lazysite-app yes\nsystemctl is-active --quiet $unit\nsystemctl disable --now $unit\n", 'then the pool is stopped and disabled' );
+    ok( !exists $r->{perl}{files}{$conf}, 'its conf is removed' );
+    is( $r->{perl}{out}, $note, 'and the note says so' );
+    like( $r->{perl}{files}{findings}, qr/\nexample\.test\tNOTE: pool switched off: lazysite-app restored/, 'and the NOTE' );
+
+    $r = $fx->parity( 'the socket file is removed too', %o, $pooled->( sub { spit( $_[0]->path('run/example.test.sock'), "x\n" ) } ) );
+    ok( !exists $r->{perl}{files}{'run/example.test.sock'}, 'gone' );
+
+    $r = $fx->parity( 'a site on lazysite-app with the pool enabled but not running', %o, fixture => { registry => $base, pool_conf => "x=1\n" },
+        setup => sub { spit( $_[0]->path("state/enabled/$unit"), '' ) } );
+    like( $r->{perl}{calls}, qr/is-active.*\nsystemctl is-enabled --quiet \Q$unit\E\nsystemctl disable --now/, 'is-active is false, is-enabled is true: stopped' );
+    is( $r->{perl}{out}, $note, 'the note' );
+    unlike( $r->{perl}{calls}, qr/v-change-web-domain-tpl/, 'the template is not touched' );
+
+    $r = $fx->parity( 'a site on lazysite-app, no pool at all', %o, fixture => { registry => $base, pool_conf => "x=1\n" } );
+    is( $r->{perl}{rc}, 0, 'off' );
+    is( $r->{perl}{out}, '', 'silent: nothing was on' );
+    ok( !exists $r->{perl}{files}{$conf}, 'a conf left behind is still removed' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=off\n\z/, 'and the opt-out is recorded' );
+    unlike( $r->{perl}{calls}, qr/disable/, 'with no stop' );
+
+    $r = $fx->parity( 'Hestia refuses to put lazysite-app back', %o, $pooled->( sub { $_[0]->flag('refuse-tpl') } ) );
+    is( $r->{perl}{rc}, 1, 'fails' );
+    like( $r->{perl}{out}, qr{\AWARN: pool: example\.test: could not put lazysite-app back; the pool is left running \(run: \S+/v-change-web-domain-tpl siteuser example\.test lazysite-app yes\)\n\z}, 'the one line' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=off\n\z/, 'the opt-out is recorded already' );
+    ok( exists $r->{perl}{files}{$conf}, 'the conf and the running pool stay' );
+    is( $tpl->($r), 'lazysite-fcgi', 'and the template' );
+
+    $r = $fx->parity( 'a site with no registry entry', %o, fixture => { registry => '' } );
+    like( $r->{perl}{files}{$reg}, qr/\npool=off\n\z/, 'one is made to hold the opt-out' );
+};
+
 done_testing();
