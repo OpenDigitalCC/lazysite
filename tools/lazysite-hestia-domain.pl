@@ -1562,6 +1562,68 @@ sub pool_fail {
     return 0;
 }
 
+# port of lazysite-hestia-deploy.sh pool_on (line 617)
+# Switch the pool on: prepare the host, start (or restart) the unit, wait until it ANSWERS on its
+# socket, and only then move the site to lazysite-fcgi - and say it is on only once Apache,
+# asked for /, sends the page to the pool. Anything that fails is pool_fail: the site stays on
+# lazysite-app. An upgrade replaces files under a worker that holds the engine it started with
+# (N141-05): a running pool is restarted, a stopped one is started.
+sub pool_on {
+    my $tpl  = domain_web_tpl() // '';
+    my $sock = pool_sock();
+    if ( !pool_prepare() ) { pool_fail(); return 0 }
+    sh_status( 'systemctl', 'daemon-reload' ) if $POOL_UNIT_CHANGED && $POOL_UNIT_CHANGED eq '1';
+    if ( sh_status( 'systemctl', 'is-active', '--quiet', "lazysite\@$DOMAIN.service" ) == 0 ) {
+        sh_status_quiet( 'systemctl', 'enable', "lazysite\@$DOMAIN.service" );
+        if ( sh_status( 'systemctl', 'restart', "lazysite\@$DOMAIN.service" ) != 0 ) {
+            $POOL_WHY = "could not restart lazysite\@$DOMAIN";
+            pool_fail();
+            return 0;
+        }
+    }
+    elsif ( sh_status_quiet( 'systemctl', 'enable', '--now', "lazysite\@$DOMAIN.service" ) != 0 ) {
+        $POOL_WHY = "could not start lazysite\@$DOMAIN";
+        pool_fail();
+        return 0;
+    }
+    if ( !pool_wait_serving($sock) ) {
+        $POOL_WHY = "the pool did not answer on $sock" . ( length( $PROBE_WHY // '' ) ? " ($PROBE_WHY)" : '' )
+            . " (journalctl -u lazysite\@$DOMAIN shows why)";
+        pool_fail();
+        return 0;
+    }
+    if ( $tpl eq 'lazysite-fcgi' ) {
+
+        # SM1499 (follow-up 2): a site already on the pool keeps the vhost Hestia rendered
+        # until it is rebuilt, so a newer lazysite-fcgi template (installed by the step above
+        # or by the updater before this ran) reaches it only if the deploy asks.
+        if ( pool_vhost_stale() ) {
+            if ( !pool_rebuild_vhost() ) { pool_fail(); return 0 }
+        }
+        if ( !pool_routes() ) { $POOL_WHY = $ROUTE_WHY; pool_fail(); return 0 }
+        registry_pool_set('on');
+        print "    FastCGI pool restarted on the new release\n";
+        return 1;
+    }
+    if ( sh_status( "$HESTIA/bin/v-change-web-domain-tpl", $U, $DOMAIN, 'lazysite-fcgi', 'yes' ) != 0 ) {
+        $POOL_WHY = 'Hestia refused the change to lazysite-fcgi';
+        pool_fail();
+        return 0;
+    }
+
+    # SM1510: the change rendered the Apache files; the nginx files are the ones it leaves.
+    if ( pool_vhost_stale() ) {
+        if ( !pool_rebuild_vhost() ) { pool_fail(); return 0 }
+    }
+
+    # SM1499 (follow-up 2): and only now is the site said to be on the pool: Apache is asked
+    # for / and must send it there.
+    if ( !pool_routes() ) { $POOL_WHY = $ROUTE_WHY; pool_fail(); return 0 }
+    registry_pool_set('on');
+    pool_note("switched on: lazysite-fcgi, socket $sock");
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

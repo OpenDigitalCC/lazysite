@@ -21,6 +21,9 @@ plan skip_all => 'running as root - the stubs and the site tree would be real' i
 
 my $fx = DeployParity->new;
 
+# A pool conf the deploy writes names, in its two header lines, the flow that wrote it.
+my $HDR = { 'etc/lazysite/pools/example.test.conf' => [ [ qr/written by lazysite-hestia-deploy\.sh\n# \(tarball flow\)/, "written by lazysite-hestia-domain deploy\n# (deb flow)", 'the header names the flow' ] ] };
+
 subtest 'pool_conf_migrate_user: the old default USER=www-data moves to the site user, any other is the operator\'s' => sub {
     my $conf = 'etc/lazysite/pools/example.test.conf';
     my $cpath = $fx->path($conf);
@@ -215,6 +218,93 @@ subtest 'pool_fail: the site goes back on lazysite-app, the pool is stopped, and
 
     $r = $fx->parity( 'systemctl failing to disable is no matter', %o, vars => { POOL_WHY => 'x' }, setup => sub { $_[0]->flag('systemctl-fail-disable') } );
     is( $r->{perl}{rc}, 1, 'still the one line and the failure' );
+};
+
+subtest 'pool_on: the pool is started, must answer, and only then is the site moved to it' => sub {
+    my $reg   = 'etc/lazysite/sites.d/example.test';
+    my $web   = 'hestia/data/users/siteuser/web.conf';
+    my $unit  = 'lazysite@example.test.service';
+    my $base  = "docroot=/d\ncgibin=/c\nowner=siteuser\nchannel=edge\npolicy=manual\n";
+    my %o     = ( fn => 'pool_on', outvars => [qw(POOL_WHY PROBE_WHY ROUTE_WHY)], standin => 'ok', file_diffs => $HDR );
+    my $tpl   = sub { $_[0]{perl}{files}{$web} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' };
+    my %host  = ( hestia_tpl => 'all', registry => $base );
+
+    # A lazysite-app site: the pool is started, answers, and the site is switched.
+    my $r = $fx->parity( 'a site on lazysite-app is switched to the pool', %o, fixture => { %host } );
+    is( $r->{perl}{rc}, 0, 'on' );
+    is( $tpl->($r), 'lazysite-fcgi', 'the site is on lazysite-fcgi' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'the registry entry says pool=on' );
+    like( $r->{perl}{out}, qr/\A    pool: switched on: lazysite-fcgi, socket \S+example\.test\.sock\n\z/, 'and says so (and nothing else: the templates were there)' );
+    like( $r->{perl}{calls}, qr/^systemctl is-active --quiet \S+\nsystemctl enable --now \Q$unit\E\nsystemctl is-active --quiet \Q$unit\E\nv-change-web-domain-tpl siteuser example\.test lazysite-fcgi yes\ncurl /m,
+        'in order: the unit is asked after, enabled and started, asked again, the template changed AFTER the pool is up, Apache asked' );
+    like( $r->{perl}{files}{findings}, qr/\nexample\.test\tNOTE: pool switched on: lazysite-fcgi, socket /, 'and the NOTE' );
+
+    # An upgrade: the pool is running, so it is restarted.
+    $r = $fx->parity( 'a running pool is restarted', %o, fixture => { %host, tpl => 'lazysite-fcgi', registry => $base . "pool=on\n" }, setup => sub { $_[0]->set_active($unit) } );
+    is( $r->{perl}{rc}, 0, 'on' );
+    like( $r->{perl}{calls}, qr/systemctl enable \Q$unit\E\nsystemctl restart \Q$unit\E\n/, 'enabled quietly, then restarted' );
+    unlike( $r->{perl}{calls}, qr/--now/, 'not started again' );
+    is( $r->{perl}{out}, "    FastCGI pool restarted on the new release\n", 'the one line' );
+    unlike( $r->{perl}{calls}, qr/v-change-web-domain-tpl/, 'the site was on the pool: no template change' );
+    like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'pool=on, once' );
+
+    $r = $fx->parity( 'a pooled site whose vhost is of an older template is rebuilt', %o, fixture => { %host, tpl => 'lazysite-fcgi', vhost => 'stale', registry => $base . "pool=on\n" } );
+    like( $r->{perl}{calls}, qr/^v-rebuild-web-domain siteuser example\.test yes\n.*^curl /ms, 'rebuilt before Apache is asked' );
+    like( $r->{perl}{out}, qr/\A    pool: vhost rebuilt from the release's templates\n    FastCGI pool restarted on the new release\n\z/, 'with its note' );
+
+    $r = $fx->parity( 'a pooled site whose rebuild Hestia refuses', %o, fixture => { %host, tpl => 'lazysite-fcgi', vhost => 'stale', registry => $base . "pool=on\n" }, setup => sub { $_[0]->flag('refuse-rebuild') } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    is( $tpl->($r), 'lazysite-app', 'put back on lazysite-app' );
+    like( $r->{perl}{out}, qr/^WARN: pool: example\.test: Hestia refused to rebuild the vhost from the release's templates;/m, 'with the reason' );
+    unlike( $r->{perl}{files}{$reg}, qr/pool=/, 'and the key cleared' );
+
+    $r = $fx->parity( 'a first switch whose nginx files are old: rebuilt after the change', %o, fixture => { %host, nginx => 'stale' } );
+    is( $tpl->($r), 'lazysite-fcgi', 'on' );
+    like( $r->{perl}{calls}, qr/^v-change-web-domain-tpl .* lazysite-fcgi yes\nv-rebuild-web-domain siteuser example\.test yes\ncurl /m, 'the rebuild follows the template change' );
+
+    $r = $fx->parity( 'a first switch whose rebuild Hestia refuses', %o, fixture => { %host, nginx => 'stale' }, setup => sub { $_[0]->flag('refuse-rebuild') } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    is( $tpl->($r), 'lazysite-app', 'the site is put back' );
+
+    # What fails, each one the pool_fail.
+    $r = $fx->parity( 'the host is not ready for a pool (no FCGI)', %o, fixture => { %host }, setup => sub { $_[0]->flag('no-fcgi') } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    like( $r->{perl}{out}, qr/\AWARN: pool: example\.test: the perl FCGI module is not installed \(apt install libfcgi-perl libfcgi-procmanager-perl\);/, 'with the reason' );
+    is( $tpl->($r), 'lazysite-app', 'the site is where it was' );
+    unlike( $r->{perl}{calls}, qr/enable|restart/, 'and the unit was not started' );
+
+    $r = $fx->parity( 'a running pool that cannot be restarted', %o, fixture => { %host }, setup => sub { $_[0]->set_active($unit); $_[0]->flag('systemctl-fail-restart') } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    like( $r->{perl}{out}, qr/WARN: pool: example\.test: could not restart lazysite\@example\.test;/, 'says so' );
+
+    $r = $fx->parity( 'a pool that cannot be started', %o, fixture => { %host }, setup => sub { $_[0]->flag('systemctl-fail-enable') } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    like( $r->{perl}{out}, qr/WARN: pool: example\.test: could not start lazysite\@example\.test;/, 'says so' );
+
+    $r = $fx->parity( 'a pool that does not answer', %o, fixture => { %host }, standin => undef );
+    is( $r->{perl}{rc}, 1, 'off' );
+    like( $r->{perl}{out}, qr/WARN: pool: example\.test: the pool did not answer on \S+example\.test\.sock \(cannot connect: No such file or directory\) \(journalctl -u lazysite\@example\.test shows why\);/, 'with the probe\'s reason and the command to read the journal' );
+    is( $tpl->($r), 'lazysite-app', 'the site is NOT switched' );
+
+    $r = $fx->parity( 'a pool that answers 503', %o, fixture => { %host }, standin => 's503' );
+    like( $r->{perl}{vars}{POOL_WHY}, qr/\(answered Status: 503 Service Unavailable\)/, 'the status is in the reason' );
+
+    $r = $fx->parity( 'Hestia refuses the change to lazysite-fcgi', %o, fixture => { %host }, setup => sub { $_[0]->flag('refuse-tpl') } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    like( $r->{perl}{out}, qr/WARN: pool: example\.test: Hestia refused the change to lazysite-fcgi;/, 'says so' );
+    is( $tpl->($r), 'lazysite-app', 'and the site is where it was' );
+
+    $r = $fx->parity( 'Apache does not send pages to the pool (a 403)', %o, fixture => { %host },
+        setup => sub { $_[0]->curl_answer( 403, "<html><head><title>403 Forbidden</title></head></html>\n" ) } );
+    is( $r->{perl}{rc}, 1, 'off' );
+    like( $r->{perl}{out}, qr/WARN: pool: example\.test: Apache answered 403 for https:\/\/example\.test:8443\/, so its vhost does not send pages to the pool;/, 'with the status' );
+    like( $r->{perl}{calls}, qr/v-change-web-domain-tpl siteuser example\.test lazysite-fcgi yes\n.*curl .*v-change-web-domain-tpl siteuser example\.test lazysite-app yes\n/s, 'the site was switched and is put back' );
+    is( $tpl->($r), 'lazysite-app', 'on lazysite-app' );
+
+    $r = $fx->parity( 'a pooled site Apache no longer routes', %o, fixture => { %host, tpl => 'lazysite-fcgi', registry => $base . "pool=on\n" },
+        setup => sub { $_[0]->curl_answer(503) } );
+    is( $tpl->($r), 'lazysite-app', 'is put back on lazysite-app' );
+    unlike( $r->{perl}{files}{$reg}, qr/pool=/, 'and the key cleared, so the next run tries again' );
 };
 
 done_testing();
