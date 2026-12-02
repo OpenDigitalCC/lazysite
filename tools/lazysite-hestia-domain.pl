@@ -3920,6 +3920,37 @@ sub rollout_templates {
     return 1;
 }
 
+# How many domains the rollout moved onto the proxy template, and the ones it could not (the
+# script's PROXY_MOVED and PROXY_FAILED).
+our ( $PROXY_MOVED, @PROXY_FAILED );
+
+# port of lazysite-hestia-update-all.sh (lines 1572-1593)
+# SM283: move each domain onto the proxy template. Opt-in, because this changes a template
+# ASSIGNMENT. v-change-web-domain-proxy-tpl rebuilds the vhost itself, so no separate rebuild is
+# needed for this step. The template must be staged in Hestia (exit 3 when it is not).
+sub rollout_proxy {
+    $PROXY_MOVED  = 0;
+    @PROXY_FAILED = ();
+    return 1 unless $DO_PROXY;
+    if ( !-f "$PROXYTPLDIR/$PROXY_TPL.tpl" ) {
+        print {*STDERR} "$ROLLOUT_PROG: $PROXY_TPL is not staged in $PROXYTPLDIR - cannot apply it\n";
+        exit 3;
+    }
+    print "==> putting each domain on the $PROXY_TPL nginx proxy template\n";
+    for my $i ( 0 .. $#DOMAINS ) {
+        my ( $d, $u ) = ( $DOMAINS[$i], $USERS[$i] );
+        if ( sh_status_quiet( "$HESTIA/bin/v-change-web-domain-proxy-tpl", $u, $d, $PROXY_TPL ) == 0 ) {
+            print "    proxy template applied: $d\n";
+            $PROXY_MOVED++;
+        }
+        else {
+            print {*STDERR} "    PROXY TEMPLATE FAILED: $d (user $u)\n";
+            push @PROXY_FAILED, "$d (user $u)";
+        }
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
