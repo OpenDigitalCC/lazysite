@@ -2587,6 +2587,16 @@ sub check_verdict {
     return "$f FAIL, $w warn";
 }
 
+# ENGINE and VHOST (N13-41, N13-43): where each site's engine tree is, and whether its rendered
+# vhost carries this release's template. CHECK (N13-42): what `lazysite check` says of each site
+# after the rollout. All three used to be steps an operator had to remember to run; the table
+# answers them. The format is a constant, since the verb is dispatched before a file-level
+# initialiser would run.
+use constant TBL_FMT => "  %-42s %-12s %-9s %-9s %-8s %-8s %s\n";
+
+# port of lazysite-hestia-update-all.sh table_head (line 497)
+sub table_head { printf( TBL_FMT(), qw(DOMAIN USER VERSION CHANNEL ENGINE VHOST SCOPE) ); return 1 }
+
 # (the rollout ports end here)
 
 __END__

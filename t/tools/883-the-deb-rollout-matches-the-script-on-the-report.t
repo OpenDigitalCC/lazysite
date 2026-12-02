@@ -52,4 +52,9 @@ subtest 'check_verdict: what `lazysite check` says of one site, as the CHECK col
         setup => sub { $_[0]->cli_stub( check => "9 ok, 9 warning(s), 9 failure(s)\n", domain => 'other.test' ); $_[0]->cli_stub( check => "1 ok, 0 warning(s), 0 failure(s)\n", domain => 'example.test' ) } );
     is( $r->{perl}{out}, "clean\n", 'this one\'s' );
 };
+
+subtest 'table_head: the header of the candidates table' => sub {
+    my $r = $fx->parity( 'table_head', fn => 'table_head' );
+    is( $r->{perl}{out}, sprintf( "  %-42s %-12s %-9s %-9s %-8s %-8s %s\n", qw(DOMAIN USER VERSION CHANNEL ENGINE VHOST SCOPE) ), 'the header' );
+};
 done_testing();
