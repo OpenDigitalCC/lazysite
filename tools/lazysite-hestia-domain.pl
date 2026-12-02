@@ -3951,6 +3951,49 @@ sub rollout_proxy {
     return 1;
 }
 
+# port of lazysite-hestia-update-all.sh (lines 1595-1635)
+# SM270: rebuild each vhost, BEFORE deploying. Deliberately between the template refresh and the
+# deploy: the refresh puts the new template in place, the rebuild renders it (resetting docroot
+# permissions on the way), and the deploy's permission sweep then repairs what the rebuild reset.
+# Any other order leaves the site unwritable. SM1196: a domain on a refreshed template that this
+# run does not manage (the cgi/fcgi flow) renders the old one just the same; this run neither
+# deploys nor repairs it, so it says what to run (SM1236). SM1265: with --rebuild-exposed (and not
+# --rebuild, which has just rebuilt every vhost) only the exposed vhosts are rebuilt, at the same
+# place in the order for the same reason.
+sub rollout_rebuild {
+    if ($DO_REBUILD) {
+        print "==> rebuilding vhosts (picks up the refreshed template)\n";
+        for my $i ( 0 .. $#DOMAINS ) {
+            my ( $d, $u ) = ( $DOMAINS[$i], $USERS[$i] );
+            if ( sh_status_quiet( "$HESTIA/bin/v-rebuild-web-domain", $u, $d ) == 0 ) {
+                print "    rebuilt: $d\n";
+            }
+            else {
+                print {*STDERR} "    REBUILD FAILED: $d (user $u) - deploy will still run\n";
+            }
+        }
+        for my $k (@NEED_REBUILD) {
+            next unless length $k;
+            my ( $ku, $kd ) = split m{/}, $k, 2;
+            next if in_list( $kd, @DOMAINS );
+            if ( sh_status_quiet( "$HESTIA/bin/v-rebuild-web-domain", $ku, $kd ) == 0 ) {
+                print "    rebuilt: $kd\n";
+                print "    rebuilt outside this rollout - now run: " . cli_cmd() . " repair --domain $kd (a rebuild resets the docroot permissions, SM270)\n";
+            }
+            else {
+                print {*STDERR} "    REBUILD FAILED: $kd (user $ku)\n";
+            }
+        }
+    }
+    @AUTO_REBUILT = ();
+    if ( $DO_REBUILD_EXPOSED && !$DO_REBUILD ) {
+        print "==> rebuilding the vhosts that pass X-Forwarded-For through (--rebuild-exposed)\n";
+        rebuild_exposed();
+        print "    none of the in-scope sites is exposed - nothing rebuilt.\n" unless @AUTO_REBUILT;
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
