@@ -237,7 +237,11 @@ ok( wait_for( 'every site to be listed idle', 60, sub { !grep { state_of($_) ne 
     'at container start every installed site is idle, and none was started' );
 is( scalar( () = glob("$t/pool-*.pids") ), 0, 'no pool was started' );
 is( installs_of('alpha'), 0, 'and no site was installed or reinstalled at the start' );
-ok( -S "$run/alpha.sock", "its socket is held (nginx has somewhere to connect)" );
+# The supervisor says `idle` when it asks the waker to hold the socket (guard/NAME); the
+# waker binds on its next sync, 0.2 s at most. So wait for it, bounded: the nightly suite
+# (2026-12-02, -j 8) asked in that gap and failed. A socket never held still fails here.
+ok( wait_for( 'the waker to hold the socket', 10, sub { -S "$run/alpha.sock" } ),
+    "its socket is held (nginx has somewhere to connect)" );
 
 my ( $rc, $out ) = sites_cmd('status');
 is( $rc, 0, 'status exits 0 with every site idle (an idle site is not a fault)' );
