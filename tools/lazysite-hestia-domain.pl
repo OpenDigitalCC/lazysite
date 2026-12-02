@@ -2057,7 +2057,7 @@ sub pool_conf_front_door {
 # percentage or a size is refused by name ($POOL_WHY) before anything is written. RELAY_NICE= is
 # the launcher's, and only checked here. The deb and the script write the same file, byte for
 # byte: t/tools/894 runs both against one fixture.
-sub pool_dropin_dir  { return ( length( $ENV{LAZYSITE_DROPIN_DIR} // '' ) ? $ENV{LAZYSITE_DROPIN_DIR} : '/etc/systemd/system' ) . "/lazysite\@$DOMAIN.service.d" }
+sub pool_dropin_dir { return ( length( $ENV{LAZYSITE_DROPIN_DIR} // '' ) ? $ENV{LAZYSITE_DROPIN_DIR} : '/etc/systemd/system' ) . "/lazysite\@$DOMAIN.service.d" }
 sub pool_dropin_file { return pool_dropin_dir() . '/50-limits.conf' }
 
 # The last KEY= line's value in a pool conf (systemd's EnvironmentFile: the last wins), the
@@ -2081,9 +2081,9 @@ sub pool_conf_value {
 
 sub pool_limits {
     my ($conf) = @_;
-    my $cpu  = pool_conf_value( $conf, 'CPU_QUOTA' );
-    my $mem  = pool_conf_value( $conf, 'MEMORY_MAX' );
-    my $nice = pool_conf_value( $conf, 'RELAY_NICE' );
+    my $cpu    = pool_conf_value( $conf, 'CPU_QUOTA' );
+    my $mem    = pool_conf_value( $conf, 'MEMORY_MAX' );
+    my $nice   = pool_conf_value( $conf, 'RELAY_NICE' );
     if ( length $cpu && $cpu !~ /\A[1-9][0-9]{0,4}%\z/ ) {
         $POOL_WHY = "CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (unset = no limit)";
         return 0;

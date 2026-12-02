@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. R1 built (relay cap, 503 + Retry-After) on n930 with SM1534 (0.17.11); R3 built on n956 (PENDING: the worker holds the parsed lazysite.conf, t/integration/838); R2 built on n969 (PENDING: CPU_QUOTA, MEMORY_MAX and RELAY_NICE in the pool conf, a per-instance drop-in, t/tools/894-896, t/integration/839); R4 not built; SM1477 first (ruling 332). The lane's order of degradation is still to prove in the lab (SM1516)."
+status-note: "CANDIDATE, filed 2026-11-28. R1 built on n930 with SM1534 (0.17.11); R3 built on n956 (PENDING); R2 built on n969 (PENDING: CPU_QUOTA, MEMORY_MAX, RELAY_NICE in the pool conf, a per-instance drop-in, t/tools/894-896, t/integration/839); R4 not built; SM1477 first (ruling 332). The order of degradation is still to prove in the lab (SM1516)."
 ---
 
 # What was seen

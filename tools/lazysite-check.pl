@@ -1621,8 +1621,8 @@ sub run_checks {
     report_front_door_mode();
     report_pool_status(); # SM1144: R5 reads the fleet's pool status from the deploy report
     report_pool_mail();   # SM1534 (ruling 345): a pooled site whose form mail is sendmail
-    report_pool_limits(); # SM1512 R2 (n969): the pool's CPU, memory and priority limits
-    report_pool_engine();    # ruling 203: the pool runs the site's own engine
+    report_pool_limits();   # SM1512 R2 (n969): the pool's CPU, memory and priority limits
+    report_pool_engine();   # ruling 203: the pool runs the site's own engine
 
     # --- 8i2. is this site's persistent runtime armed? (SM893) ----------------
     report_daemon_runtime();
@@ -4516,7 +4516,7 @@ sub find_pool_conf {
             $v{socket}     = $1 if $l =~ /^\s*SOCKET\s*=\s*"?([^"\s]+)"?/;
             $v{cgibin}     = $1 if $l =~ /^\s*CGIBIN\s*=\s*"?([^"\s]+)"?/;    # ruling 203
 
-            # SM1512 R2 (n969): the whole value, so a bad one is named as written. The last line wins.
+# SM1512 R2 (n969): the whole value, so a bad one is named as written. The last line wins.
             for my $k (qw(CPU_QUOTA MEMORY_MAX RELAY_NICE)) {
                 next unless $l =~ /^\Q$k\E=(.*)\z/s;
                 my $val = $1;
@@ -4611,7 +4611,7 @@ sub pool_limits_dropin_values {
     my ( %got, $in );
     while ( my $l = <$fh> ) {
         $l =~ s/\s+\z//;
-        if    ( $l =~ /^\[(.*)\]$/ )              { $in = $1 eq 'Service' }
+        if    ( $l =~ /^\[(.*)\]$/ )              { $in       = $1 eq 'Service' }
         elsif ( $in && $l =~ /^CPUQuota=(.*)$/ )  { $got{cpu} = $1 }
         elsif ( $in && $l =~ /^MemoryMax=(.*)$/ ) { $got{mem} = $1 }
     }
@@ -4649,7 +4649,7 @@ sub report_pool_limits {
                 . 'or run the site on a systemd host if it needs a limit of its own.' );
     }
 
-    # A systemd host: the deploy writes CPUQuota= and MemoryMax= into the instance's drop-in.
+ # A systemd host: the deploy writes CPUQuota= and MemoryMax= into the instance's drop-in.
     my $base = length( $ENV{LAZYSITE_DROPIN_DIR} // '' ) ? $ENV{LAZYSITE_DROPIN_DIR} : '/etc/systemd/system';
     my $file = "$base/lazysite\@$p->{instance}.service.d/50-limits.conf";
     my $got  = -f $file ? pool_limits_dropin_values($file) : {};
