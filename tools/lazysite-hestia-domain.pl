@@ -3720,6 +3720,94 @@ sub _grep_file {
     return 0;
 }
 
+# The sites that are in scope, and what is known of each candidate for the table: the in-scope
+# lists (kept in step), the sites out of scope, the ones forced in, and each candidate's channel,
+# scope, engine and vhost words.
+our ( @IN_USERS, @IN_DOMAINS, @IN_DOCS, @IN_VERS, @OUT_OF_SCOPE, @FORCED, @CHANS, @SCOPES, @ENGINES, @VHOSTS );
+
+# port of lazysite-hestia-update-all.sh (lines 1383-1452)
+# SCOPE: which sites is this release actually FOR? (SM345) A release is for the sites whose
+# update_channel accepts it. Everything after this - proxy assignment, vhost rebuild, deploy,
+# repair, probe - must act ONLY on those: `repair` WRITES, and an edge rollout that repaired a
+# stable site made a change to a site running older code by a release that was never meant to
+# reach it. The channel decision is NOT re-implemented here: `install.pl --channel-check` answers
+# it, reads only lazysite.conf and the manifest, changes nothing, and is the same code the
+# per-site deploy obeys. SM1307: out of scope by its channel, and this is a security release run
+# with --force-security: install.pl says whether the override holds for this payload (it answers 0
+# only when the manifest declares security_critical). SM356: say which channel each site is
+# actually on. The release's template revisions are read from the template directory
+# ($TPL_SRC_DIR, which is the release's own installers/hestia when it has one, as the script's
+# TPL_SRC is chosen below).
+sub rollout_scope {
+    @IN_USERS = @IN_DOMAINS = @IN_DOCS = @IN_VERS = @OUT_OF_SCOPE = @FORCED = @CHANS = @SCOPES = @ENGINES = @VHOSTS = ();
+    rollout_template_source();
+    $STAGED_REV       = template_rev("$TPL_SRC_DIR/lazysite-app.stpl");
+    $STAGED_REV_FCGI  = template_rev("$TPL_SRC_DIR/lazysite-fcgi.stpl");
+    $STAGED_REV_PROXY = template_rev("$TPL_SRC_DIR/lazysite-proxy.stpl");
+    for my $i ( 0 .. $#DOMAINS ) {
+        my ( $d, $u, $dr ) = ( $DOMAINS[$i], $USERS[$i], $DOCS[$i] );
+        push @ENGINES, engine_state($dr);
+        push @VHOSTS,  vhost_state( $u, $d );
+        if ( !-d $dr ) {
+
+            # No docroot: leave it to the deploy loop to report properly rather than silently
+            # dropping it here. Its row still gets a channel and a scope.
+            push @IN_USERS,   $u;
+            push @IN_DOMAINS, $d;
+            push @IN_DOCS,    $dr;
+            push @IN_VERS,    $VERS[$i];
+            push @CHANS,      '?';
+            push @SCOPES,     'in scope (no docroot)';
+            next;
+        }
+        my $cc     = sh_status_quiet( 'perl', "$STAGE/install.pl", '--channel-check', '--docroot', $dr );
+        my $forced = 0;
+        if ( $cc == 3 && $FORCE_SECURITY && sh_status_quiet( 'perl', "$STAGE/install.pl", '--channel-check', '--force-security', '--docroot', $dr ) == 0 ) {
+            $forced = 1;
+            $cc     = 0;
+            push @FORCED, $d;
+        }
+        if ( $cc == 3 ) {
+            push @OUT_OF_SCOPE, $d;
+        }
+        else {
+            push @IN_USERS,   $u;
+            push @IN_DOMAINS, $d;
+            push @IN_DOCS,    $dr;
+            push @IN_VERS,    $VERS[$i];
+        }
+        my $ch = '';
+        if ( open my $fh, '<', lazysite_dir($dr) . '/lazysite.conf' ) {
+            while ( my $line = <$fh> ) {
+                chomp $line;
+                if ( $line =~ /^\s*update_channel\s*:\s*(\S*)/ ) { $ch = $1; last }
+            }
+            close $fh;
+        }
+        push @CHANS, length $ch ? $ch : '(unset)';
+        if ($forced) {
+            push @SCOPES, 'in scope (forced: security release)';
+            if ( length( $FINDINGS_FILE // '' ) && open my $ff, '>>', $FINDINGS_FILE ) {
+                print {$ff} "$d\tNOTE: forced in by --force-security: its update_channel (" . ( length $ch ? $ch : '(unset)' ) . ") refuses this '$NEWVER' build, which declares itself security-critical\n";
+                close $ff;
+            }
+        }
+        else {
+            push @SCOPES, $cc == 3 ? 'out of scope' : 'in scope';
+        }
+    }
+    return 1;
+}
+
+# port of lazysite-hestia-update-all.sh (lines 1510-1515, the choice of where the release's
+# templates are read from)
+# The release's own copy is installers/hestia (the unpacked tarball) or, on a host with only the
+# debs, the package's template directory ($TPL_SRC_DIR as the environment and the default set it).
+sub rollout_template_source {
+    $TPL_SRC_DIR = "$STAGE/installers/hestia" if -f "$STAGE/installers/hestia/lazysite-proxy.tpl";
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
