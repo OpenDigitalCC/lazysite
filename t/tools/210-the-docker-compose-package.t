@@ -3,7 +3,7 @@
 # serves many sites (rulings 201, 205, 208, 210): nginx, and each site's one-rule
 # FastCGI pool and runtime, in one container; the engine and its extensions are
 # the image, read-only; the sites are folders in one volume, listed in its
-# sites.conf; every process runs as www-data; plain HTTP behind the operator's
+# sites.conf; each site runs as its own uid (SM1361 R1: root only as the spawner); plain HTTP behind the operator's
 # own proxy. Built locally from the release tarball.
 #
 # None of this needs Docker. The compose file, the Dockerfile and nginx.conf are
@@ -25,12 +25,13 @@ my $pkg  = "$root/installers/docker";
 sub slurp { open my $f, '<', $_[0] or die "$_[0]: $!"; local $/; my $t = <$f>; close $f; $t }
 
 # --- the package is there -----------------------------------------------------
-for my $f (qw(Dockerfile Dockerfile.dockerignore compose.yaml entrypoint.sh lazysite-sites nginx.conf
+for my $f (qw(Dockerfile Dockerfile.dockerignore compose.yaml entrypoint.sh lazysite-sites lazysite-spawn nginx.conf
     front.conf.example README.md)) {
     ok( -f "$pkg/$f", "installers/docker/$f exists" );
 }
 ok( -x "$pkg/entrypoint.sh",  'the entrypoint is executable' );
 ok( -x "$pkg/lazysite-sites", 'and so is lazysite-sites' );
+ok( -x "$pkg/lazysite-spawn", 'and so is lazysite-spawn (the one root program, SM1361 R1)' );
 
 my $compose = slurp("$pkg/compose.yaml");
 my $docker  = slurp("$pkg/Dockerfile");
@@ -55,16 +56,20 @@ my ($tmpfs) = $compose =~ /^\s+tmpfs:\n((?:\s+- .*\n)+)/m;
 my %tmpfs = map { /\A([^:]+)(?::(.*))?\z/ ? ( $1 => $2 // '' ) : () } ( $tmpfs // '' ) =~ /- (\S+)/g;
 is_deeply( [ sort keys %tmpfs ], [ '/run/lazysite', '/tmp' ],
     'the only writable places besides the volume: /tmp and the sockets' );
-# Ruling 220: a bare entry is mounted root-owned 0755, which www-data cannot
-# write - the run dir then holds no supervisor, and nginx answers healthy anyway.
+# Ruling 220: a bare entry is mounted root-owned 0755, which the web server's group
+# cannot write - the run dir then holds no supervisor, and nginx answers healthy anyway.
+# SM1361 R1 (ruling 359): the supervisor is root, in the web server's group (19000), and the
+# waker and nginx, which are that user, write beside it.
 my %run = map { split /=/, $_, 2 } grep {/=/} split /,/, $tmpfs{'/run/lazysite'} // '';
-is( $run{uid}, 33, 'the run dir is mounted owned by www-data (uid 33)' );
-is( $run{gid}, 33, 'and its group (gid 33)' );
-like( $run{mode} // '', qr/\A0?7[57]0\z/, 'and writable by them, not by the world' );
+is( $run{uid}, 0,     'the run dir is mounted owned by root (the supervisor)' );
+is( $run{gid}, 19000, 'and the web server\'s group (gid 19000)' );
+is( $run{mode} // '', '2770', 'setgid, and writable by them, not by the world' );
 like( $tmpfs{'/tmp'}, qr/(?:\A|,)mode=1777(?:,|\z)/, '/tmp is the usual 1777, so nginx can make its temp dirs' );
 unlike( $compose, qr/^\s*(?:secrets|configs):/m, 'no secrets: the recipe handles no certificate (ruling 205)' );
 unlike( $compose =~ s/^\s*#[^\n]*\n//mgr, qr/443|ssl|tls/i, 'and serves no TLS' );
-unlike( $compose, qr/^\s+user:\s*(?:root|0)\b/m,  'and never runs as root' );
+# SM1361 R1 (ruling 360): this was `never runs as root`. Root is the spawner's and the
+# supervisor's alone, in the web server's group; every site, nginx and the waker are other users.
+like( $compose, qr/^\s+user:\s*"0:19000"\s*$/m, 'root only as the spawner: the one root process is in the web server\'s group (19000)' );
 
 for my $pair ( [ compose => $compose ], [ Dockerfile => $docker ], [ entrypoint => $entry ], [ 'nginx.conf' => $nginx ] ) {
     ( my $code = $pair->[1] ) =~ s/^\s*#[^\n]*\n//mg;
@@ -78,7 +83,9 @@ like( $compose, qr/^\s+image:\s*\$\{LAZYSITE_IMAGE:-lazysite:local\}/m, 'the tag
 like( $compose, qr/^\s+healthcheck:\n(?:\s+.*\n)*?\s+test:.*curl.*127\.0\.0\.1:8080\/lazysite-health/m,
     'a healthcheck on nginx\'s own health location, never a site (ruling 208)' );
 like( $compose, qr/^\s+cap_drop:\n\s+- ALL/m,  'all capabilities dropped' );
-unlike( $compose, qr/^\s+cap_add:/m,           'none added back' );
+my ($adds) = $compose =~ /^\s+cap_add:\n((?:\s+- \w+\n)+)/m;
+is_deeply( [ sort( ( $adds // '' ) =~ /- (\w+)/g ) ], [qw(CHOWN FOWNER SETGID SETUID)],
+    'and four added back, to give a site its folder and become its user - no DAC_OVERRIDE (ruling 360)' );
 like( $compose, qr/no-new-privileges:true/,    'no-new-privileges' );
 like( $compose, qr/restart:\s*unless-stopped/, 'restarts unless stopped' );
 like( $compose, qr/stop_grace_period:/,        'a stop grace period' );
@@ -89,7 +96,10 @@ like( $compose, qr/LAZYSITE_WORKERS:\s*\$\{LAZYSITE_WORKERS:-2\}/, 'each site\'s
 like( $docker, qr/^FROM debian:trixie/m, 'Debian trixie, what the debs target' );
 like( $docker, qr{^COPY \. /usr/share/lazysite$}m, 'the release is copied to where the debs put the payload' );
 unlike( $docker, qr/^RUN[^\n]*install\.pl/m, 'nothing is installed into the volume at build time' );
-like( $docker, qr/^USER www-data$/m, 'every process is www-data (ruling 210)' );
+like( $docker, qr/^USER 0:19000$/m, 'the image\'s process is the spawner\'s root, in the web server\'s group (ruling 360)' );
+like( $docker, qr/^RUN groupadd --gid 19000 lazysite-front \\\n\s+&& useradd --uid 19000 --gid 19000 /m,
+    'the web server\'s user is made in the image, at a fixed uid and gid (ruling 359)' );
+unlike( $docker, qr/^USER www-data$/m, 'and no process is www-data any more' );
 like( $docker, qr/^HEALTHCHECK [^\n]*\n[^\n]*lazysite-health/m, 'the image\'s healthcheck is the same' );
 like( $docker, qr/^ENTRYPOINT \["\/usr\/local\/bin\/lazysite-entrypoint"\]/m, 'an entrypoint' );
 unlike( $docker, qr/^VOLUME\b/m, 'no VOLUME line, which would add anonymous volumes beside the one' );
@@ -108,7 +118,8 @@ my @want = sort split ' ', $links // '';
 my @have = sort $docker =~ m{ln -s extensions/([a-z-]+)\.pl /usr/share/lazysite/\1\.pl}g;
 ok( @want, 'install.pl names its endpoint links' );
 is_deeply( \@have, \@want, 'the image links the same endpoints beside the CGIs' );
-like( $docker, qr{mkdir -p /srv/sites[^\n]*\n[^\n]*chown www-data:www-data /srv/sites}, 'the volume\'s mount point is www-data\'s, so a new volume takes that' );
+like( $docker, qr{mkdir -p /srv/sites[^\n]*\n[^\n]*chown root:lazysite-front /srv/sites}, 'the volume\'s mount point is root\'s, so a new volume takes that' );
+like( $docker, qr{chmod 0755 [^&]*installers/docker/lazysite-spawn}, q(the spawner is executable) );
 
 # --- nginx.conf -----------------------------------------------------------------
 unlike( $nginx, qr/^\s*user\s/m, 'nginx.conf sets no user: it is started as one' );

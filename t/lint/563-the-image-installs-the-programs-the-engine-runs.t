@@ -49,6 +49,9 @@ my @runs = (
     [ 'git', 'git', 'content history (SM085)', 'lib/Lazysite/Git.pm', qr/^\s*'git',\s*$/m ],
     [ 'curl', 'curl', 'the health check and site status', 'installers/docker/lazysite-sites', qr/CURL=\$\{LAZYSITE_CURL:-curl\}/ ],
     [ 'nginx', 'nginx', 'every site is served through it', 'installers/docker/entrypoint.sh', qr/NGINX=\$\{LAZYSITE_NGINX:-nginx\}/ ],
+    [   'setpriv', 'util-linux', 'every site runs as its own user (SM1361 R1)', 'installers/docker/lazysite-spawn',
+        qr/\$SETPRIV\s*=[^\n]*:\s*'setpriv';/
+    ],
 );
 
 for my $r (@runs) {

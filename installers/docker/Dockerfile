@@ -47,6 +47,7 @@ RUN apt-get update \
         nginx \
         perl \
         tzdata \
+        util-linux \
     && rm -rf /var/lib/apt/lists/*
 
 # The release, where the .debs put the engine payload, root-owned: no process in
@@ -66,7 +67,7 @@ COPY . /usr/share/lazysite
 RUN printf 'this engine is shared and read-only (SM1361)\n' > /usr/share/lazysite/SHARED-ENGINE \
     && chmod 0755 /usr/share/lazysite/lazysite-*.pl /usr/share/lazysite/extensions/*.pl \
         /usr/share/lazysite/installers/docker/entrypoint.sh /usr/share/lazysite/installers/docker/lazysite-sites \
-        /usr/share/lazysite/installers/docker/lazysite-waker \
+        /usr/share/lazysite/installers/docker/lazysite-waker /usr/share/lazysite/installers/docker/lazysite-spawn \
     && ln -s extensions/form-handler.pl /usr/share/lazysite/form-handler.pl \
     && ln -s extensions/payment-demo.pl /usr/share/lazysite/payment-demo.pl \
     && ln -s /usr/share/lazysite/installers/docker/entrypoint.sh /usr/local/bin/lazysite-entrypoint \
@@ -74,14 +75,32 @@ RUN printf 'this engine is shared and read-only (SM1361)\n' > /usr/share/lazysit
 
 COPY installers/docker/nginx.conf /etc/nginx/nginx.conf
 
-# Everything that runs is www-data (ruling 210). The parent volume's mount point
-# exists and belongs to www-data HERE, so that a new named volume mounted over
-# it takes that ownership; setgid, so every site folder keeps the group.
-RUN mkdir -p /srv/sites /run/lazysite /tmp/nginx \
-    && chown www-data:www-data /srv/sites /run/lazysite /tmp/nginx \
-    && chmod 2775 /srv/sites
+# EACH SITE IS ITS OWN UNIX USER (SM1361 R1; rulings 359-362): a numeric uid from
+# /srv/sites/uids.conf (20000-59999, gid = uid, no passwd entry: the root filesystem is
+# read-only), made by lazysite-spawn. Nothing here makes a site's user.
+#
+# The web server's user is the one user made in the image: nginx and the waker run as it
+# (lazysite-spawn front), and each site's socket is its own uid's, in this group, 0660.
+# A fixed uid and gid, below the sites' range, so they are the same in every build and
+# the volume never holds a file of a uid that moved. The sites never join this group.
+RUN groupadd --gid 19000 lazysite-front \
+    && useradd --uid 19000 --gid 19000 --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin lazysite-front
 
-USER www-data
+# The parent volume's mount point exists and belongs to root HERE, so that a new named
+# volume mounted over it takes that ownership; 0711, so a site passes through it and
+# nothing lists it (the supervisor makes an older volume the same at its start).
+RUN mkdir -p /srv/sites /run/lazysite /tmp/nginx \
+    && chown root:lazysite-front /srv/sites /run/lazysite /tmp/nginx \
+    && chmod 0711 /srv/sites \
+    && chmod 2770 /run/lazysite /tmp/nginx
+
+# The one process that is root: the supervisor, and the spawner it goes through. Its
+# group is the web server's, so it shares the run directory with the waker and nginx,
+# and holds only the four capabilities compose gives it (SETUID, SETGID, CHOWN, FOWNER;
+# no DAC_OVERRIDE): it reads a site's folder only through the site's own group. It reads
+# nothing inside a site. Every site's code, nginx and the waker run as another user.
+USER 0:19000
 WORKDIR /srv/sites
 
 # TLS is the operator's proxy's job (ruling 205): this listens on plain 8080.
