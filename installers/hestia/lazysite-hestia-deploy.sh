@@ -37,9 +37,12 @@
 # template, on every deploy and upgrade, with no option: the root-owned launcher and
 # the lazysite@.service unit are installed from the release, the pool conf is written,
 # the lazysite-fcgi Hestia template is installed or refreshed, the pool is started, and
-# only once it ANSWERS on its socket is the site moved to lazysite-fcgi. A pool that
-# does not answer leaves the site on lazysite-app and prints one WARN line saying why.
-# A site on any other template is left alone. `--pool off` is the per-site opt-out:
+# only once it ANSWERS on its socket is the site moved to lazysite-fcgi. Before the pool
+# is started the site's own processor is compiled as the site user, and a module it lacks
+# is named with its Debian package. A pool that does not start leaves the site on
+# lazysite-app (it keeps serving) and prints one FAIL line saying why - the cause, with
+# the unit's last journal lines when it did not answer - and the deploy ends with exit 6
+# (SM1540, ruling 356). A site on any other template is left alone. `--pool off` is the per-site opt-out:
 # it puts lazysite-app back, stops and disables the pool, removes its conf, and
 # records pool=off in the registry entry so every later upgrade keeps it; `--pool on`
 # clears the opt-out. The registry key is pool=on (switched on here) or pool=off.
@@ -52,6 +55,9 @@
 #      touched
 #   5  installed, and the site is NOT serviceable: the health check still names
 #      a failure after the permission pass and the repair - a human is needed
+#   6  installed, and serving on lazysite-app (plain CGI), but the FastCGI pool did
+#      not start (SM1540, ruling 356): the summary says FAIL and why, and a human
+#      fixes the cause and runs the deploy again
 #
 # LAZYSITE_FORCE_SECURITY=1 (SM1307, set by lazysite-hestia-update-all.sh
 # --force-security) passes --force-security to install.pl, for the channel
@@ -255,6 +261,9 @@ print_summary() {
   echo "==> $DOMAIN is deployed"
   echo "    site:      https://$DOMAIN/"
   echo "    manager:   https://$DOMAIN/manager/"
+  if [ "$POOL_FAILED" = 1 ]; then
+    echo "    pool:      FAIL - ${POOL_WHY:-the pool could not be started}; the site is serving on lazysite-app (plain CGI)"
+  fi
   if [ -n "$SYSOP" ] && [ -n "${CLAIM_URL:-}" ]; then
     echo "    claim:     $CLAIM_URL"
     echo "               (single-use link for '$SYSOP' to set their own password)"
@@ -283,6 +292,8 @@ print_summary() {
 # LAZYSITE_RUN_DIR, LAZYSITE_APACHE_DIR, LAZYSITE_POOL_WAIT, LAZYSITE_FINDINGS_FILE.
 POOL_WHY=""
 POOL_HANDLED=0
+POOL_FAILED=0
+POOL_JOURNAL=""
 
 pool_registry() { printf '%s\n' "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$DOMAIN"; }
 pool_conf()     { printf '%s\n' "${LAZYSITE_POOLS_DIR:-/etc/lazysite/pools}/$DOMAIN.conf"; }
@@ -555,6 +566,49 @@ pool_conf_front_door() {
   return 0
 }
 
+# SM1540 (ruling 356): THE DEBIAN PACKAGE OF A PERL MODULE, by the Debian convention
+# (Foo::Bar is libfoo-bar-perl), with the few names that do not follow it. A name apt does not
+# know is for the operator to look up (apt-file search Foo/Bar.pm).
+perl_module_package() {
+  local m="$1"
+  case "$m" in
+    LWP|LWP::*)    echo libwww-perl ;;
+    DBD::SQLite)   echo libdbd-sqlite3-perl ;;
+    *)             m="${m//::/-}"; printf 'lib%s-perl\n' "$(printf '%s' "$m" | tr 'A-Z' 'a-z')" ;;
+  esac
+}
+
+# SM1540 (ruling 356): THE SITE'S OWN PROCESSOR MUST COMPILE, AS THE SITE USER, BEFORE A POOL IS
+# STARTED. A pool whose workers crash-loop on a module the host lacks (n945: the check named one
+# module, FCGI, and the site went on CGI with one WARN and a deploy that "succeeded") is found
+# here, by compiling the processor the pool will run - perl -c loads every module it needs -
+# and naming the first one that is missing, with its package. Any other compile error is quoted.
+# Sets POOL_WHY.
+pool_processor_compiles() {
+  local proc="$CGI/lazysite-processor.pl" out rc=0 mod
+  out="$(sudo -u "$U" perl -c "$proc" 2>&1)" || rc=$?
+  [ "$rc" != 0 ] || return 0
+  mod="$(printf '%s\n' "$out" | sed -n "s/^Can't locate \([^ ]*\)\.pm in @INC.*/\1/p" | head -1)"
+  if [ -n "$mod" ]; then
+    mod="${mod//\//::}"
+    POOL_WHY="the site's own processor does not compile as $U: the perl module $mod is missing (apt install $(perl_module_package "$mod"))"
+  else
+    POOL_WHY="the site's own processor does not compile as $U ($(printf '%s\n' "$out" | head -1))"
+  fi
+  return 1
+}
+
+# SM1540 (ruling 356): THE POOL'S UNIT SAYS WHY IT DID NOT ANSWER. Its last ten journal lines go
+# into POOL_JOURNAL, for pool_fail to quote.
+pool_journal() {
+  POOL_JOURNAL=""
+  if command -v journalctl >/dev/null 2>&1; then
+    POOL_JOURNAL="$(journalctl -u "lazysite@$DOMAIN.service" -n 10 --no-pager -o cat 2>&1 | tail -n 10)" || true
+  else
+    POOL_JOURNAL="(journalctl is not on this host)"
+  fi
+}
+
 # Everything the pool needs on the host, from the release: the launcher (root-owned,
 # outside any site's tree - it runs as root until the socket is bound), the unit,
 # the pool conf (written once; a conf already there keeps what an operator tuned),
@@ -566,6 +620,7 @@ pool_prepare() {
   perl -MFCGI -e1 2>/dev/null \
     || { POOL_WHY="the perl FCGI module is not installed (apt install libfcgi-perl libfcgi-procmanager-perl)"; return 1; }
   pool_apache_ready || return 1
+  pool_processor_compiles || return 1
   [ -f "$STAGE/tools/lazysite-pool.pl" ] || { POOL_WHY="the release has no tools/lazysite-pool.pl"; return 1; }
   [ -f "$STAGE/installers/systemd/lazysite@.service" ] || { POOL_WHY="the release has no installers/systemd/lazysite@.service"; return 1; }
   install -d -m 0755 "$ldir" || { POOL_WHY="could not create $ldir"; return 1; }
@@ -601,8 +656,9 @@ pool_prepare() {
 }
 
 # A pool that cannot serve: the site is put (back) on lazysite-app, the pool stopped
-# so it does not restart-loop, and ONE line says why. Never a switch to a pool that
-# is not serving.
+# so it does not restart-loop, and ONE line says why (SM1540, ruling 356: a FAIL, with the
+# unit's journal under it when there is one, and the deploy ends non-zero). Never a switch
+# to a pool that is not serving. The site keeps serving on lazysite-app.
 pool_fail() {
   local tpl
   tpl="$(domain_web_tpl)"
@@ -612,7 +668,12 @@ pool_fail() {
   fi
   registry_pool_set ''
   systemctl disable --now "lazysite@$DOMAIN.service" >/dev/null 2>&1 || true
-  echo "WARN: pool: $DOMAIN: ${POOL_WHY:-the pool could not be started}; the site stays on lazysite-app (plain CGI). Fix that and run this deploy again."
+  POOL_FAILED=1
+  echo "FAIL: pool: $DOMAIN: ${POOL_WHY:-the pool could not be started}; the site stays on lazysite-app (plain CGI). Fix that and run this deploy again."
+  if [ -n "$POOL_JOURNAL" ]; then
+    echo "    the unit's last journal lines (journalctl -u lazysite@$DOMAIN):"
+    printf '%s\n' "$POOL_JOURNAL" | sed 's/^/      /'
+  fi
   return 1
 }
 
@@ -633,7 +694,7 @@ pool_on() {
       || { POOL_WHY="could not start lazysite@$DOMAIN"; pool_fail; return 1; }
   fi
   pool_wait_serving "$sock" \
-    || { POOL_WHY="the pool did not answer on $sock${PROBE_WHY:+ ($PROBE_WHY)} (journalctl -u lazysite@$DOMAIN shows why)"; pool_fail; return 1; }
+    || { POOL_WHY="the pool did not answer on $sock${PROBE_WHY:+ ($PROBE_WHY)}"; pool_journal; pool_fail; return 1; }
   if [ "$tpl" = lazysite-fcgi ]; then
     # SM1499 (follow-up 2): a site already on the pool keeps the vhost Hestia rendered
     # until it is rebuilt, so a newer lazysite-fcgi template (installed by the step above
@@ -998,8 +1059,8 @@ fi
 # writes into the site tree.
 if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
   # n881: THE POOL FIRST, so the runtime conf below reads the pool conf's USER= as it
-  # now stands. A pool that cannot serve is a WARN line and the site stays on
-  # lazysite-app; it is never a failed deploy.
+  # now stands. A pool that cannot serve is a FAIL line and the site stays on
+  # lazysite-app, serving; the deploy then ends with exit 6 (SM1540, ruling 356).
   pool_sync || true
   echo "==> persistent runtime (SM757): conf, unit, timer"
   DAEMON_ETC=/etc/lazysite/daemon
@@ -1114,4 +1175,7 @@ if [ -n "$SYSOP" ]; then
   run_setup_sysop || SYSOP_RC=1
 fi
 print_summary
+# SM1540 (ruling 356): the site is serviceable, on lazysite-app, but the pool it was meant to be
+# on did not start: that is a failed deploy, and says so by its status (the summary says why).
+[ "$POOL_FAILED" != 1 ] || exit 6
 exit "$SYSOP_RC"

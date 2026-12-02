@@ -821,11 +821,20 @@ sub cmd_list {
 our ( $U, $DOMAIN, $DOM, $DOC, $CGI, $LZ, $STAGE, $STAGE_ARG, $HESTIA, $CHANNEL, $SYSOP, $POOL_REQ, $LZS_CLI );
 our ( $DEPLOY_PROG, $DEPLOY_USAGE );
 
+# The pool's globals (the script's POOL_WHY and the rest): why it could not be switched on, whether
+# the deploy manages it, what the probes said, whether the unit changed, whether it failed
+# (ruling 356) and the unit's journal then.
+our ( $POOL_WHY, $POOL_HANDLED, $PROBE_WHY, $ROUTE_WHY, $POOL_UNIT_CHANGED, $POOL_FAILED, $POOL_JOURNAL );
+
 # BEGIN, because the verb is dispatched above, before the statements below this one run when the
 # file is the program (a test that loads it with `do` runs them all).
 BEGIN {
     $DEPLOY_PROG  = 'lazysite-hestia-domain deploy';
     $DEPLOY_USAGE = "usage: $DEPLOY_PROG USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]";
+    $POOL_WHY     = '';
+    $POOL_HANDLED = 0;
+    $POOL_FAILED  = 0;
+    $POOL_JOURNAL = '';
 }
 
 # port of lazysite-hestia-deploy.sh lazysite_dir (line 74)
@@ -1029,6 +1038,10 @@ sub print_summary {
     print "==> $DOMAIN is deployed\n";
     print "    site:      https://$DOMAIN/\n";
     print "    manager:   https://$DOMAIN/manager/\n";
+    if ($POOL_FAILED) {
+        print "    pool:      FAIL - " . ( length( $POOL_WHY // '' ) ? $POOL_WHY : 'the pool could not be started' )
+            . "; the site is serving on lazysite-app (plain CGI)\n";
+    }
     if ( length( $SYSOP // '' ) && length( $CLAIM_URL // '' ) ) {
         print "    claim:     $CLAIM_URL\n";
         print "               (single-use link for '$SYSOP' to set their own password)\n";
@@ -1060,11 +1073,6 @@ sub print_summary {
 # read the globals above and the knobs the tests move: LAZYSITE_REGISTRY_DIR,
 # LAZYSITE_POOLS_DIR, LAZYSITE_HESTIA_USERS, LAZYSITE_UNIT_DIR, LAZYSITE_RUN_DIR,
 # LAZYSITE_APACHE_DIR, LAZYSITE_VHOST_DIR, LAZYSITE_POOL_WAIT, LAZYSITE_FINDINGS_FILE.
-our ( $POOL_WHY, $POOL_HANDLED, $PROBE_WHY, $ROUTE_WHY, $POOL_UNIT_CHANGED );
-BEGIN {
-    $POOL_WHY     = '';
-    $POOL_HANDLED = 0;
-}
 
 # port of lazysite-hestia-deploy.sh pool_registry, pool_conf, pool_sock (lines 285-287)
 sub pool_registry { return "$REGISTRY_DIR/$DOMAIN" }
@@ -1563,6 +1571,7 @@ sub pool_prepare {
         return 0;
     }
     return 0 unless pool_apache_ready();
+    return 0 unless pool_processor_compiles();
     if ( !-f "$STAGE/tools/lazysite-pool.pl" ) {
         $POOL_WHY = 'the release has no tools/lazysite-pool.pl';
         return 0;
@@ -1607,8 +1616,13 @@ sub pool_fail {
     }
     registry_pool_set('');
     sh_status_quiet( 'systemctl', 'disable', '--now', "lazysite\@$DOMAIN.service" );
-    print "WARN: pool: $DOMAIN: " . ( length( $POOL_WHY // '' ) ? $POOL_WHY : 'the pool could not be started' )
+    $POOL_FAILED = 1;
+    print "FAIL: pool: $DOMAIN: " . ( length( $POOL_WHY // '' ) ? $POOL_WHY : 'the pool could not be started' )
         . "; the site stays on lazysite-app (plain CGI). Fix that and run this deploy again.\n";
+    if ( length( $POOL_JOURNAL // '' ) ) {
+        print "    the unit's last journal lines (journalctl -u lazysite\@$DOMAIN):\n";
+        print "      $_\n" for split /\n/, $POOL_JOURNAL;
+    }
     return 0;
 }
 
@@ -1637,8 +1651,8 @@ sub pool_on {
         return 0;
     }
     if ( !pool_wait_serving($sock) ) {
-        $POOL_WHY = "the pool did not answer on $sock" . ( length( $PROBE_WHY // '' ) ? " ($PROBE_WHY)" : '' )
-            . " (journalctl -u lazysite\@$DOMAIN shows why)";
+        $POOL_WHY = "the pool did not answer on $sock" . ( length( $PROBE_WHY // '' ) ? " ($PROBE_WHY)" : '' );
+        pool_journal();
         pool_fail();
         return 0;
     }
@@ -2172,6 +2186,11 @@ sub cmd_deploy {
     my $sysop_rc = 0;
     if ( length $SYSOP ) { run_setup_sysop() or $sysop_rc = 1 }
     print_summary();
+
+    # SM1540 (ruling 356): the site is serviceable, on lazysite-app, but the pool it was meant to
+    # be on did not start: that is a failed deploy, and says so by its status (6; the summary
+    # says why). A failed first operator's status (1) gives way to it.
+    return 6 if $POOL_FAILED;
     return $sysop_rc;
 }
 
@@ -2245,6 +2264,58 @@ sub deploy_refresh_templates {
         return 0;
     }
     return refresh_template( $dir, $name, @exts );
+}
+
+# SM1540, ruling 356: A POOL THAT DOES NOT START IS A FAILED DEPLOY, AND SAYS WHY. (The same
+# change is made to the tarball script in the same commit: the three subs below are the script's
+# perl_module_package, pool_processor_compiles and pool_journal.)
+
+# perl_module_package MODULE: the Debian package of a perl module, by the Debian convention
+# (Foo::Bar is libfoo-bar-perl), with the few names that do not follow it. A name apt does not
+# know is for the operator to look up (apt-file search Foo/Bar.pm).
+sub perl_module_package {
+    my ($m) = @_;
+    return 'libwww-perl'          if $m eq 'LWP' || $m =~ /\ALWP::/;
+    return 'libdbd-sqlite3-perl'  if $m eq 'DBD::SQLite';
+    ( my $p = $m ) =~ s/::/-/g;
+    return 'lib' . lc($p) . '-perl';
+}
+
+# THE SITE'S OWN PROCESSOR MUST COMPILE, AS THE SITE USER, BEFORE A POOL IS STARTED. A pool whose
+# workers crash-loop on a module the host lacks (n945: the check named one module, FCGI, and the
+# site went on CGI with one WARN and a deploy that "succeeded") is found here, by compiling the
+# processor the pool will run - perl -c loads every module it needs - and naming the first one
+# that is missing, with its package. Any other compile error is quoted. Sets $POOL_WHY.
+sub pool_processor_compiles {
+    my $proc = "$CGI/lazysite-processor.pl";
+    my ( $out, $rc ) = sh_capture( 'sudo', '-u', $U, 'perl', '-c', $proc );
+    return 1 if $rc == 0;
+    my ($mod) = $out =~ /^Can't locate (\S*)\.pm in \@INC/m;
+    if ( defined $mod && length $mod ) {
+        $mod =~ s{/}{::}g;
+        $POOL_WHY = "the site's own processor does not compile as $U: the perl module $mod is missing (apt install " . perl_module_package($mod) . ')';
+    }
+    else {
+        my ($first) = split /\n/, $out, 2;
+        $POOL_WHY = "the site's own processor does not compile as $U (" . ( $first // '' ) . ')';
+    }
+    return 0;
+}
+
+# THE POOL'S UNIT SAYS WHY IT DID NOT ANSWER: its last ten journal lines go into $POOL_JOURNAL,
+# for pool_fail to quote.
+sub pool_journal {
+    $POOL_JOURNAL = '';
+    if ( _command_v('journalctl') ) {
+        my ($out) = sh_capture( 'journalctl', '-u', "lazysite\@$DOMAIN.service", '-n', '10', '--no-pager', '-o', 'cat' );
+        my @l = split /\n/, $out;
+        @l = @l[ -10 .. -1 ] if @l > 10;
+        $POOL_JOURNAL = join "\n", @l;
+    }
+    else {
+        $POOL_JOURNAL = '(journalctl is not on this host)';
+    }
+    return 1;
 }
 
 # (the deploy ports end here)

@@ -82,6 +82,11 @@ spit( "$T/bin/systemctl",
   . "esac\n", 0755 );
 spit( "$T/bin/a2enmod", "#!/bin/bash\necho \"a2enmod \$*\" >> '$T/calls.log'\n[ -e '$T/a2enmod-fails' ] && exit 1\nexit 0\n", 0755 );
 
+# SM1540 (ruling 356): the pool is started only once the site's own processor compiles as the site
+# user (`sudo -u USER perl -c cgi-bin/lazysite-processor.pl`); this test is not root, so sudo
+# drops -u USER, as t/tools/624's does, and the processor is one that compiles.
+spit( "$T/bin/sudo", "#!/bin/bash\n[ \"\$1\" = -u ] && shift 2\nexec \"\$@\"\n", 0755 );
+
 # `perl -MFCGI -e1` is the one perl call the deploy makes that depends on the host's
 # modules; the rest pass through.
 spit( "$T/bin/perl", "#!/bin/bash\n[ \"\$1\" = -MFCGI ] && exit \$([ -e '$T/no-fcgi' ] && echo 1 || echo 0)\nexec $^X \"\$@\"\n", 0755 );
@@ -119,6 +124,7 @@ sub reset_host {
                                     . ( $o{reg} ? "$o{reg}\n" : '' ) ) unless $o{no_registry};
     spit( "$T/serving", "1\n" ) unless $o{not_serving};
     make_path( "$T/dom/public_html/lazysite", "$T/dom/cgi-bin" );
+    spit( "$T/dom/cgi-bin/lazysite-processor.pl", "use strict;\nuse warnings;\n1;\n", 0755 );
     spit( "$T/dom/public_html/lazysite/lazysite.conf", "update_channel: stable\n" );
 }
 
@@ -218,8 +224,8 @@ subtest 'a pool that does not answer leaves the site on lazysite-app and says wh
     is( tpl_now(), 'lazysite-app', 'the template is NOT switched' );
     is( count( qr/^tpl /m, calls() ), 0, 'Hestia is not asked to change it' );
     unlike( reg(), qr/^pool=/m, 'no pool= is recorded' );
-    like( $out, qr/^WARN: pool: example\.test: the pool did not answer on \S+example\.test\.sock .*stays on lazysite-app/m,
-        'one WARN line names the socket and the outcome' ) or diag $out;
+    like( $out, qr/^FAIL: pool: example\.test: the pool did not answer on \S+example\.test\.sock; the site stays on lazysite-app \(plain CGI\)/m,
+        'one FAIL line names the socket and the outcome' ) or diag $out;
     like( calls(), qr/systemctl disable --now lazysite\@example\.test\.service/, 'the pool is stopped, not left restart-looping' );
 
     # Already switched on, then it stops answering: put back on the CGI template.
@@ -227,7 +233,7 @@ subtest 'a pool that does not answer leaves the site on lazysite-app and says wh
     ( $rc, $out ) = run_fns('pool_sync');
     is( tpl_now(), 'lazysite-app', 'a site on the pool that no longer answers is put back on lazysite-app' );
     unlike( reg(), qr/^pool=/m, 'and the key is cleared, so the next run tries again' );
-    like( $out, qr/^WARN: pool: example\.test: /m, 'with the WARN line' );
+    like( $out, qr/^FAIL: pool: example\.test: /m, 'with the FAIL line' );
 };
 
 subtest 'what the host lacks is named, and the site stays on lazysite-app' => sub {
@@ -235,7 +241,7 @@ subtest 'what the host lacks is named, and the site stays on lazysite-app' => su
     spit( "$T/a2enmod-fails", "1\n" );
     my ( $rc, $out ) = run_fns('pool_sync');
     is( tpl_now(), 'lazysite-app', 'no proxy_fcgi: not switched' );
-    like( $out, qr/^WARN: pool: example\.test: Apache module proxy is not enabled and a2enmod could not enable it/m, 'the module is named' ) or diag $out;
+    like( $out, qr/^FAIL: pool: example\.test: Apache module proxy is not enabled and a2enmod could not enable it/m, 'the module is named' ) or diag $out;
 
     reset_host( 'lazysite-app', no_apache => 1 );
     ( $rc, $out ) = run_fns('pool_sync');
@@ -246,12 +252,12 @@ subtest 'what the host lacks is named, and the site stays on lazysite-app' => su
     spit( "$T/no-fcgi", "1\n" );
     ( $rc, $out ) = run_fns('pool_sync');
     is( tpl_now(), 'lazysite-app', 'no perl FCGI: not switched' );
-    like( $out, qr/^WARN: pool: example\.test: the perl FCGI module is not installed \(apt install libfcgi-perl/m, 'the package is named' );
+    like( $out, qr/^FAIL: pool: example\.test: the perl FCGI module is not installed \(apt install libfcgi-perl/m, 'the package is named' );
 
     reset_host('lazysite-app');
     spit( "$T/refuse-tpl", "1\n" );
     ( $rc, $out ) = run_fns('pool_sync');
-    like( $out, qr/^WARN: pool: example\.test: Hestia refused the change to lazysite-fcgi/m, 'a refused template change is a WARN' );
+    like( $out, qr/^FAIL: pool: example\.test: Hestia refused the change to lazysite-fcgi/m, 'a refused template change is a FAIL' );
     is( tpl_now(), 'lazysite-app', 'and the site is where it was' );
     unlike( reg(), qr/^pool=/m, 'with nothing recorded' );
 };
@@ -359,7 +365,7 @@ subtest 'the deploy asks Apache for / before it says the pool is on' => sub {
     like( curl_calls(), qr{--resolve example\.test:8080:192\.0\.2\.1 .*http://example\.test:8080/$}m, 'with only a plain vhost it is asked over http at that port' );
 };
 
-subtest 'a vhost that does not send pages to the pool puts the site back, with the status in the WARN' => sub {
+subtest 'a vhost that does not send pages to the pool puts the site back, with the status in the FAIL' => sub {
     my @bad = (
         [ 'a stock 403',                403, "<html><head><title>403 Forbidden</title></head></html>\n", qr/Apache answered 403 for https:\/\/example\.test:8443\// ],
         [ 'a 404',                      404, "<html><head><title>404 Not Found</title></head></html>\n", qr/Apache answered 404 /                         ],
@@ -373,7 +379,7 @@ subtest 'a vhost that does not send pages to the pool puts the site back, with t
         spit( "$T/curl-body", $body );
         my ( $rc, $out ) = run_fns('pool_sync');
         is( tpl_now(), 'lazysite-app', "$label: the site is put back on lazysite-app" ) or diag $out;
-        like( $out, qr/^WARN: pool: example\.test: Apache answered \d{3} .*so its vhost does not send pages to the pool; the site stays on lazysite-app/m, "$label: a WARN line" ) or diag $out;
+        like( $out, qr/^FAIL: pool: example\.test: Apache answered \d{3} .*so its vhost does not send pages to the pool; the site stays on lazysite-app/m, "$label: a WARN line" ) or diag $out;
         like( $out, $why, "$label: naming the status" );
         unlike( $out, qr/switched on/, "$label: and the pool is not said to be on" );
         unlike( reg(), qr/^pool=/m, "$label: nothing is recorded" );
@@ -385,12 +391,12 @@ subtest 'a vhost that does not send pages to the pool puts the site back, with t
     spit( "$T/curl-fail", "1\n" );
     my ( $rc, $out ) = run_fns('pool_sync');
     is( tpl_now(), 'lazysite-app', 'an Apache that does not answer: put back' );
-    like( $out, qr/^WARN: pool: example\.test: Apache did not answer at https:\/\/example\.test:8443\/ \(address 192\.0\.2\.1, curl exit 7\)/m, 'and says so' ) or diag $out;
+    like( $out, qr/^FAIL: pool: example\.test: Apache did not answer at https:\/\/example\.test:8443\/ \(address 192\.0\.2\.1, curl exit 7\)/m, 'and says so' ) or diag $out;
 
     reset_host( 'lazysite-app', no_vhost => 1 );
     ( $rc, $out ) = run_fns('pool_sync');
     is( tpl_now(), 'lazysite-app', 'no rendered vhost to ask: a probe that could not run is not a pass, put back' );
-    like( $out, qr/^WARN: pool: example\.test: no rendered Apache vhost with a <VirtualHost IP:PORT> line/m, 'and says that' ) or diag $out;
+    like( $out, qr/^FAIL: pool: example\.test: no rendered Apache vhost with a <VirtualHost IP:PORT> line/m, 'and says that' ) or diag $out;
 };
 
 subtest 'a site already on the pool: a vhost of an older template is rebuilt, a current one left alone' => sub {
@@ -414,14 +420,14 @@ subtest 'a site already on the pool: a vhost of an older template is rebuilt, a 
     reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_vhost => 1 );
     spit( "$T/refuse-rebuild", "1\n" );
     ( $rc, $out ) = run_fns('pool_sync');
-    like( $out, qr/^WARN: pool: example\.test: Hestia refused to rebuild the vhost from the release's templates/m, 'a refused rebuild is a WARN' ) or diag $out;
+    like( $out, qr/^FAIL: pool: example\.test: Hestia refused to rebuild the vhost from the release's templates/m, 'a refused rebuild is a FAIL' ) or diag $out;
 
     # The rebuild did not help: the site is put back, as for a first switch.
     reset_host( 'lazysite-fcgi', reg => 'pool=on' );
     spit( "$T/curl-code", "403\n" );
     ( $rc, $out ) = run_fns('pool_sync');
     is( tpl_now(), 'lazysite-app', 'a pooled site whose vhost does not route is put back on lazysite-app' );
-    like( $out, qr/^WARN: pool: example\.test: Apache answered 403 /m, 'with the status' ) or diag $out;
+    like( $out, qr/^FAIL: pool: example\.test: Apache answered 403 /m, 'with the status' ) or diag $out;
     unlike( reg(), qr/^pool=/m, 'and the key cleared, so the next run tries again' );
 };
 

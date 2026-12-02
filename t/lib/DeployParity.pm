@@ -104,7 +104,7 @@ sub new {
         R      => "$T/fx",
         H      => "$T/h",
         tool   => $ENV{DP_TOOL_OVERRIDE} || "$repo/tools/lazysite-hestia-domain.pl",    # the override is for proving a test fails on an older tool
-        deploy => "$repo/installers/hestia/lazysite-hestia-deploy.sh",
+        deploy => $ENV{DP_DEPLOY_OVERRIDE} || "$repo/installers/hestia/lazysite-hestia-deploy.sh",    # the override is for proving a test fails on an older script
         user   => 'siteuser',
         domain => 'example.test',
         prog   => 'lazysite-hestia-domain deploy',
@@ -177,6 +177,7 @@ case "\$1" in
   restart)    touch "\$S/active/\${\@: -1}" ;;
 esac
 SH
+    $stub->( $bin, 'journalctl', qq{echo "journalctl \$*" >> '$log'\ncat '$sc/journal' 2>/dev/null\nexit 0\n} );
     $stub->( $bin, 'a2enmod', qq{echo "a2enmod \$*" >> '$log'\n[ -e '$sc/a2enmod-fails' ] && exit 1\nexit 0\n} );
     $stub->( $bin, 'curl', <<"SH");
 echo "curl \$*" >> '$log'
@@ -188,6 +189,16 @@ SH
     $stub->( $bin, 'id', qq{[ -z "\$DP_REAL_ID" ] && [ "\$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "\$@"\n} );
     $stub->( $bin, 'chown', qq{echo "chown \$*" >> '$log'\n[ -e '$sc/chown-fails' ] && exit 1\nexit 0\n} );
     $stub->( $bin, 'perl', <<"SH");
+case "\$1 \$2" in
+  "-c "*/lazysite-processor.pl)
+    if [ -e '$sc/processor-missing' ]; then
+      m=\$(cat '$sc/processor-missing'); f=\$(printf '%s' "\$m" | sed 's|::|/|g')
+      echo "perl \$*" >> '$log'
+      printf "Can't locate %s.pm in \@INC (you may need to install the %s module) (\@INC entries checked: /etc/perl /usr/local/lib) at %s line 36.\\nBEGIN failed--compilation aborted at %s line 36.\\n" "\$f" "\$m" "\$2" "\$2" >&2
+      exit 2
+    fi
+    if [ -e '$sc/processor-error' ]; then echo "perl \$*" >> '$log'; cat '$sc/processor-error' >&2; exit 255; fi ;;
+esac
 case "\$1" in
   */lazysite-check.pl)
     if [ -e '$sc/check-stub' ]; then echo "perl \$*" >> '$log'; cat '$sc/check-stub'; exit "\$(cat '$sc/check-rc' 2>/dev/null || echo 0)"; fi ;;
@@ -293,6 +304,10 @@ PL
             spit( "$dom/tools/lazysite-users.pl.rc",  $ut->{rc} )        if $ut->{rc};
         }
         else { symlink "$repo/tools", "$dom/tools" }
+
+        # The site's own processor, which the deploy compiles before it starts a pool (ruling 356):
+        # a stand-in that compiles, since this site was not installed by install.pl.
+        spit( "$dom/cgi-bin/lazysite-processor.pl", "use strict;\nuse warnings;\n1;\n", 0755 );
         spit( $self->lz . '/lazysite.conf', $o{conf} // "update_channel: stable\n" );
         spit( $self->lz . '/.install-state.json', "{}\n" ) if $o{state};
         spit( $self->lz . '/auth/users', $o{users} ) if defined $o{users};
@@ -333,6 +348,12 @@ sub check_stub { my ( $self, $rc, $text ) = @_; spit( "$self->{R}/script/check-s
 # install step (--mode ...), which then exits RC without installing: to reach the script's
 # handling of its exit codes 3 and 4.
 sub users_stub   { my ( $self, $rc, $text ) = @_; spit( "$self->{R}/script/users-stub", $text // '' ); spit( "$self->{R}/script/users-rc", "$rc\n" ); return }
+# What compiling the site's processor (perl -c) says: it needs MODULE (perl's own message for a
+# module it cannot find), or it fails with TEXT. And what the pool unit's journal holds.
+sub processor_missing { my ( $self, $module ) = @_; spit( "$self->{R}/script/processor-missing", "$module\n" ); return }
+sub processor_error   { my ( $self, $text )   = @_; spit( "$self->{R}/script/processor-error",   $text );      return }
+sub journal_stub      { my ( $self, $text )   = @_; spit( "$self->{R}/script/journal",           $text );      return }
+
 sub channel_check_stub { my ( $self, $rc ) = @_; spit( "$self->{R}/script/channel-check-rc", "$rc\n" ); return }    # install.pl --channel-check exits RC
 
 sub install_stub {
@@ -491,7 +512,7 @@ sub run_shell {
     );
     local @ENV{ keys %env } = values %env;
     delete local @ENV{ @{ $o{unset_env} // [] } };
-    my $r = run_child( [ 'bash', '-c', $script, $self->{prog} ], timeout => 120 );
+    my $r = run_child( [ '/bin/bash', '-c', $script, $self->{prog} ], timeout => 120 );
     return $self->_result( $r, $vars_out );
 }
 
@@ -556,7 +577,7 @@ sub run_script {
     my %env = ( $self->env, %{ $o{env} // {} }, %{ $o{shell_env} // {} }, DP_REAL_ID => ( $o{real_id} ? 1 : '' ) );
     local @ENV{ keys %env } = values %env;
     delete local @ENV{ @{ $o{unset_env} // [] } };
-    my $r = run_child( [ 'bash', '-c', $text, $self->{prog}, @{ $o{shell_args} // $o{args} // [] } ], timeout => 240 );
+    my $r = run_child( [ '/bin/bash', '-c', $text, $self->{prog}, @{ $o{shell_args} // $o{args} // [] } ], timeout => 240 );
     return $self->_result( $r, "$self->{H}/none" );
 }
 

@@ -72,11 +72,23 @@ subtest 'the options: --pool off, --channel' => sub {
     like( $r->{perl}{files}{'home/siteuser/web/example.test/public_html/lazysite/lazysite.conf'}, qr/^update_channel: beta$/m, 'and in the site\'s conf' );
 };
 
-subtest 'a pool that does not start leaves the site on lazysite-app, with one WARN line' => sub {
-    my $r = whole( 'no answer from the pool', args => [qw(siteuser example.test)], standin => undef, deb( origin => 1, runtime => 1, pool_conf => 1 ) );
-    is( $r->{perl}{rc}, 0, 'the deploy still finishes (ruling 356 changes this, in its own commit)' );
-    is( web_tpl( $r->{perl} ), 'lazysite-app', 'the site stays on lazysite-app' );
-    like( $r->{perl}{out}, qr/^WARN: pool: example\.test: the pool did not answer on \S+example\.test\.sock /m, 'one WARN line' );
+subtest 'a pool that does not start leaves the site on lazysite-app, with a FAIL and exit 6 (ruling 356)' => sub {
+    my $r = whole( 'no answer from the pool', args => [qw(siteuser example.test)], standin => undef, deb( origin => 1, runtime => 1, pool_conf => 1 ),
+        setup => sub { $_[0]->journal_stub("Dec 02 03:00:01 host lazysite-pool[12]: Can't locate FCGI/ProcManager.pm in \@INC\nDec 02 03:00:01 host systemd[1]: lazysite\@example.test.service: Failed\n") } );
+    is( $r->{perl}{rc}, 6, 'the deploy ends with exit 6' );
+    is( web_tpl( $r->{perl} ), 'lazysite-app', 'the site stays on lazysite-app, which keeps serving' );
+    like( $r->{perl}{out}, qr/^FAIL: pool: example\.test: the pool did not answer on \S+example\.test\.sock \(cannot connect: No such file or directory\); the site stays on lazysite-app \(plain CGI\)\. Fix that and run this deploy again\.$/m, 'one FAIL line' );
+    like( $r->{perl}{out}, qr/^    the unit's last journal lines \(journalctl -u lazysite\@example\.test\):\n      Dec 02 03:00:01 host lazysite-pool\[12\]: Can't locate FCGI\/ProcManager\.pm in \@INC\n      Dec 02 03:00:01 host systemd\[1\]: lazysite\@example\.test\.service: Failed$/m,
+        'quoting the unit\'s journal' );
+    like( $r->{perl}{out}, qr/^    pool:      FAIL - the pool did not answer on \S+example\.test\.sock \(cannot connect: No such file or directory\); the site is serving on lazysite-app \(plain CGI\)$/m, 'and the summary says FAIL' );
+    like( $r->{perl}{calls}, qr/^journalctl -u lazysite\@example\.test\.service -n 10 --no-pager -o cat$/m, 'the journal was read' );
+};
+
+subtest 'a pool that does not start, and a first operator whose setup fails: the pool is the status' => sub {
+    my $r = whole( 'both', args => [qw(siteuser example.test --sysop sjm)], standin => undef, deb( origin => 1, runtime => 1, pool_conf => 1 ),
+        setup => sub { $_[0]->users_stub( 3, "boom\n" ) } );
+    is( $r->{perl}{rc}, 6, 'exit 6, the failure the ruling is about' );
+    like( $r->{perl}{err}, qr/^ERROR: setup-sysop for 'sjm' failed \(exit 3\)/m, 'the sysop failure is still named' );
 };
 
 done_testing();
