@@ -12,7 +12,31 @@ package ContainerStubs;
 use strict;
 use warnings;
 use Exporter 'import';
-our @EXPORT_OK = qw(env calls group_start group_stop group_sweep group_members holding);
+our @EXPORT_OK = qw(env calls group_start group_stop group_sweep group_members holding nginx_stub);
+
+# n967: the stub nginx every container test runs. The supervisor sends the nginx it started
+# a HUP (a reload) as soon as it has written the first server blocks, which can be before
+# the stub has got to a trap: a bash with no HUP handler yet dies of the signal (exit 129)
+# and the container goes down with it. So the stub's FIRST instruction is its traps, before
+# the `-t` check and anything else. LAZYSITE_STUB_NGINX_DELAY (seconds, test-only) makes
+# the stub sleep after its traps and before it starts, widening that window on demand
+# without any load.
+#
+#   ContainerStubs::nginx_stub( reloads => $file )   # count each HUP: a line per reload
+#   ContainerStubs::nginx_stub( started => $file )   # write the stub's pid there
+#   ContainerStubs::nginx_stub( starts  => $file )   # append the pid there (per start)
+# With no `reloads` the stub ignores HUP.
+sub nginx_stub {
+    my (%o) = @_;
+    my $hup = $o{reloads} ? "'echo reload >> \"$o{reloads}\"'" : "''";
+    my $s   = "#!/bin/bash\ntrap $hup HUP\ntrap 'exit 0' TERM\n";
+    $s .= "[ \"\${1:-}\" = -t ] && exit 0\n";
+    $s .= "[ -n \"\${LAZYSITE_STUB_NGINX_DELAY:-}\" ] && sleep \"\$LAZYSITE_STUB_NGINX_DELAY\"\n";
+    $s .= "echo \$\$ > '$o{started}'\n" if $o{started};
+    $s .= "echo \$\$ >> '$o{starts}'\n" if $o{starts};
+    $s .= "while :; do sleep 0.2; done\n";
+    return $s;
+}
 
 sub _spit {
     my ( $p, $s ) = @_;

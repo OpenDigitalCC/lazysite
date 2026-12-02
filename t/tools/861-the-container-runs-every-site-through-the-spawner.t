@@ -139,7 +139,7 @@ exit 1 if grep { \$_ eq '--wanted' } \@ARGV;
 \$SIG{TERM} = sub { exit 0 };
 sleep 1 while 1;
 STUB
-spit( "$t/nginx", "#!/bin/bash\n[ \"\${1:-}\" = -t ] && exit 0\ntrap 'exit 0' TERM\ntrap '' HUP\nwhile :; do sleep 0.2; done\n" );
+spit( "$t/nginx", ContainerStubs::nginx_stub() );
 spit( "$t/curl", "#!/bin/bash\nprintf 200\n" );
 spit( "$t/waker", "use strict; use warnings; \$SIG{TERM} = sub { exit 0 }; sleep 1 while 1;\n" );
 chmod 0755, "$t/nginx", "$t/curl";

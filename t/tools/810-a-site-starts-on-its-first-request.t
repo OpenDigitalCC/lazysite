@@ -99,7 +99,7 @@ exit 0 unless \$on;
 open my \$o, '>>', "$t/daemon-\$name.starts"; print {\$o} "\$\$\\n"; close \$o;
 while (1) { open my \$h, '>>', "$t/heartbeat-\$name"; print {\$h} time, "\\n"; close \$h; sleep 1 }
 STUB
-spit( "$t/nginx", "#!/bin/bash\n[ \"\${1:-}\" = -t ] && exit 0\ntrap 'exit 0' TERM\ntrap '' HUP\nwhile :; do sleep 0.2; done\n" );
+spit( "$t/nginx", ContainerStubs::nginx_stub() );
 # curl stands in for nginx: it asks the site's socket, so a probe through it is a real request.
 spit( "$t/curl", <<"STUB" );
 use strict; use warnings; use IO::Socket::UNIX ();

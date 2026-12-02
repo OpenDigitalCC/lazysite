@@ -55,8 +55,7 @@ END { make_writable($_) for grep {defined} $image }
 my $sites = "$t/sites";
 my $run   = "$t/run";
 make_path($sites);
-spit( "$t/nginx", "#!/bin/bash\n[ \"\${1:-}\" = -t ] && exit 0\ntrap 'echo reload >> \"$t/nginx.reloads\"' HUP\ntrap 'exit 0' TERM\n"
-        . "echo \$\$ > '$t/nginx.started'\nwhile :; do sleep 0.2; done\n" );
+spit( "$t/nginx", ContainerStubs::nginx_stub( reloads => "$t/nginx.reloads", started => "$t/nginx.started" ) );
 spit( "$t/curl", "#!/bin/bash\nprintf 200\n" );
 chmod 0755, "$t/nginx", "$t/curl";
 

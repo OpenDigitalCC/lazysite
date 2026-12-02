@@ -246,7 +246,7 @@ my \$l = IO::Socket::UNIX->new( Local => \$sock, Listen => 5 ) or die "listen \$
 while (1) { my \$c = \$l->accept or next; close \$c }
 STUB
     spit( "$eng/tools/lazysited.pl", "exit 1 if grep { \$_ eq '--wanted' } \@ARGV; \$SIG{TERM} = sub { exit 0 }; sleep 1 while 1;\n" );
-    spit( "$t/nginx$n", "#!/bin/bash\n[ \"\${1:-}\" = -t ] && exit 0\ntrap 'exit 0' TERM\ntrap '' HUP\nwhile :; do sleep 0.2; done\n" );
+    spit( "$t/nginx$n", ContainerStubs::nginx_stub() );
     spit( "$t/curl$n", "#!/bin/bash\nprintf 200\n" );
     spit( "$t/waker$n", "use strict; use warnings; \$SIG{TERM} = sub { exit 0 }; sleep 1 while 1;\n" );
     chmod 0755, "$t/nginx$n", "$t/curl$n";
