@@ -85,10 +85,10 @@ sub parses { no warnings 'once'; return $main::CONF_PARSES // 0 }
 # --- 1. an unchanged file is read and parsed once across N requests ----------------
 
 subtest 'an unchanged conf is parsed once across N requests in one worker' => sub {
-    # The stamp is aged before the first request, so whether that request falls inside the
-    # quarter-second window does not depend on how loaded the host is (n956 failed under load).
-    my $aged = Time::HiRes::time() - 10;
-    Time::HiRes::utime( $aged, $aged, $conf ) or die "utime: $!";
+    # The stamp ages before the first request, so that request is outside the quarter-second
+    # window however loaded the host is (n956 failed under load). A wait, not utime: utime
+    # moves ctime to now, and the window reads the newer of mtime and ctime.
+    Time::HiRes::sleep(0.35);
     my $before = parses();
     is( name_of( request('/who') ), 'Alpha', 'the first request reads the conf, serves it and holds it' );
     my $p0 = parses();
