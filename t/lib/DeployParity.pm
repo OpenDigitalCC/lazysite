@@ -158,6 +158,7 @@ sub lz  { $_[0]->doc . '/lazysite' }
 #                real one does; by default its stand-in applies whatever it is told
 #   site         'new': a domain Hestia has just made (a docroot with its stock page, an empty
 #                cgi-bin); 0: only /home/USER/web
+#   lazysite     1: a `lazysite` executable is on PATH (default: none, as on a tarball host)
 #   users        text of the site's lazysite/auth/users  (accounts)
 #   users_tool   { out, err, rc }: the domain's tools/ holds a stand-in lazysite-users.pl that
 #                prints out and err and exits rc (default: tools/ is the repository's)
@@ -201,6 +202,9 @@ SH
     $stub->( $bin, 'sudo', qq{echo "sudo \$*" >> '$log'\n[ "\$1" = -u ] && shift 2\nexec "\$@"\n} );
     $stub->( $bin, 'id', qq{[ -z "\$DP_REAL_ID" ] && [ "\$1" = -u ] && { echo 0; exit 0; }\nexec /usr/bin/id "\$@"\n} );
     $stub->( $bin, 'chown', qq{echo "chown \$*" >> '$log'\n[ -e '$sc/chown-fails' ] && exit 1\nexit 0\n} );
+
+    # `lazysite` on PATH (the deb's CLI), for what names the command the host runs (cli_cmd).
+    $stub->( $bin, 'lazysite', "exit 0\n" ) if $o{lazysite};
     $stub->( $bin, 'perl', <<"SH");
 case "\$1 \$2" in
   "-c "*/lazysite-processor.pl)

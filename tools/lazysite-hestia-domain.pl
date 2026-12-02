@@ -2368,8 +2368,9 @@ sub engine_state {
 # times), so the one sub answers for all three.
 sub template_rev { return pool_tpl_rev(@_) }
 
-# The places the updater reads Hestia's registry from (set by `rollout`; a test sets them).
-our $USERS_DIR;
+# The places the updater reads Hestia's registry from, and the release's own CLI (set by
+# `rollout`; a test sets them).
+our ( $USERS_DIR, $LZS );
 
 # port of lazysite-hestia-update-all.sh domain_uses_template (line 434)
 # domain_uses_template USER DOMAIN NAME - true when Hestia's registry has the domain on web
@@ -2459,6 +2460,16 @@ sub site_trust_kind {
     return 'default' unless length $v;
     return 'none' if $v eq 'none';
     return 'list';
+}
+
+# port of lazysite-hestia-update-all.sh cli_cmd (line 509)
+# SM1236: THE COMMAND THAT RUNS ON THIS HOST. Every hint said `lazysite ...`, and the tarball
+# puts no `lazysite` on PATH (the .deb does). So a hint names `lazysite` when it is there and
+# the release's own CLI by path otherwise, which runs from any directory. Returns the words.
+# (Ported ahead of xff_fix_words and rebuild_hint, which name it.)
+sub cli_cmd {
+    return 'lazysite' if _command_v('lazysite');
+    return 'perl ' . ( length( $LZS // '' ) ? $LZS : 'tools/lazysite-cli.pl' );
 }
 
 # (the rollout ports end here)

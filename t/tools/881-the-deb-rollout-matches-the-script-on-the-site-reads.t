@@ -207,4 +207,13 @@ subtest 'site_trust_kind: how the site\'s lazysite.conf trusts a front end\'s X-
         setup => sub { spit( $_[0]->doc . '-lazysite/lazysite.conf', "trusted_proxies: none\n" ) } );
     is( $r->{perl}{out}, "none\n", 'from the sibling' );
 };
+
+subtest 'cli_cmd: the command that runs on this host' => sub {
+    my $r = $fx->parity( 'lazysite is on PATH', says('cli_cmd'), fixture => { lazysite => 1 } );
+    is( $r->{perl}{out}, "lazysite\n", 'it is named' );
+    $r = $fx->parity( 'it is not: the release\'s CLI, by path', says('cli_cmd'), vars => { LZS => '/rel/tools/lazysite-cli.pl' } );
+    is( $r->{perl}{out}, "perl /rel/tools/lazysite-cli.pl\n", 'run with perl' );
+    $r = $fx->parity( 'it is not, and the CLI is not set: the default', says('cli_cmd'), vars => { LZS => '' } );
+    is( $r->{perl}{out}, "perl tools/lazysite-cli.pl\n", 'the relative path' );
+};
 done_testing();
