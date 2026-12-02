@@ -3080,6 +3080,24 @@ sub _write_record_as_owner {
     return as_owner( $u, 'mv', '-f', "$rp.new", $rp );
 }
 
+# port of lazysite-hestia-update-all.sh record_xff_exposure (line 1008)
+# SM1194: record_xff_exposure USER DOMAIN DOCROOT - add the exposure, if any, to the findings
+# (label = the site, message = the reason) - or print it when there is no findings file - and
+# succeed (true) when there was one, so the caller can count it and fail the rollout's exit status.
+sub record_xff_exposure {
+    my ( $u, $d, $doc ) = @_;
+    my $out = xff_exposure( $u, $d, $doc );
+    return 0 unless defined $out && length $out;
+    if ( length( $FINDINGS_FILE // '' ) ) {
+        ( my $reason = $out ) =~ s/\AFAILURE: \Q$d\E: //;
+        if ( open my $fh, '>>', $FINDINGS_FILE ) { print {$fh} "$d\tFAILURE: $reason\n"; close $fh }
+    }
+    else {
+        print "$out\n";
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__

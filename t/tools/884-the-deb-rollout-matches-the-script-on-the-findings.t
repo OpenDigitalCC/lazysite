@@ -209,4 +209,34 @@ subtest 'report_findings: a record that cannot be written is a finding with its 
     chmod 0755, $fx->path('home/site01.example/public_html/lazysite');
     like( $r->{perl}{out}, qr/the rollout could not write its record of this site's check findings to \S+\/site01\.example\/public_html\/lazysite\/\.rollout-check-findings \(.*Permission denied\) - until it can, every warning is counted as standing again; make that directory writable by siteuser, or run the upgrade again as root or as siteuser/, 'named, with the way out' ) or diag $r->{perl}{out};
 };
+
+# record_xff_exposure: the exposure goes among the findings, or is printed with no findings file.
+subtest 'record_xff_exposure: an exposure is a finding, and says it was one' => sub {
+    my $mark = "# lazysite-template-rev: PROXY\n";
+    my $set  = sub {
+        my ( $nginx, $conf ) = @_;
+        return sub {
+            my $x = shift;
+            my $d = vhost_dir($x);
+            File::Path::remove_tree($d);
+            File::Path::make_path($d);
+            spit( "$d/nginx.conf", $nginx ) if defined $nginx;
+            spit( $x->lz . '/lazysite.conf', $conf ) if defined $conf;
+        };
+    };
+    my $pass = $mark . "    proxy_set_header X-Forwarded-For \$http_x_forwarded_for;\n";
+    my %v    = ( DO_REBUILD_EXPOSED => 0, LZS => '/rel/tools/lazysite-cli.pl', FINDINGS_FILE => ff() );
+    my $ask  = sub { return ( fn => 'record_xff_exposure', args => [ 'siteuser', 'example.test', $fx->doc ], vars => { %v, %{ $_[0] // {} } }, setup => $_[1] ) };
+    my $r    = $fx->parity( 'an exposed site: one line among the findings', $ask->( undef, $set->( $pass, "update_channel: stable\n" ) ) );
+    is( $r->{perl}{rc}, 0, 'the caller is told it was one' );
+    like( $r->{perl}{files}{'findings.tsv'}, qr/\Afile 06\d\d\nexample\.test\tFAILURE: the front end passes the client's X-Forwarded-For through, so trusted_proxies lets any visitor choose their address/, 'a finding for the domain' );
+    is( $r->{perl}{out}, '', 'nothing printed' );
+    $r = $fx->parity( 'with no findings file: it is printed', $ask->( { FINDINGS_FILE => '' }, $set->( $pass, "update_channel: stable\n" ) ) );
+    like( $r->{perl}{out}, qr/\AFAILURE: example\.test: the front end passes/, 'the line' );
+    is( $r->{perl}{rc}, 0, 'the caller is told it was one' );
+    $r = $fx->parity( 'not exposed: nothing, and the caller is told so', $ask->( undef, $set->( $pass, "trusted_proxies: none\n" ) ) );
+    is( $r->{perl}{rc}, 1, 'status 1' );
+    ok( !exists $r->{perl}{files}{'findings.tsv'} || $r->{perl}{files}{'findings.tsv'} =~ /\Afile 06\d\d\n\z/, 'no finding' );
+    is( $r->{perl}{out}, '', 'nothing printed' );
+};
 done_testing();
