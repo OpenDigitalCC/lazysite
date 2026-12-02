@@ -1414,6 +1414,52 @@ sub pool_routes {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh pool_conf_migrate_user (line 520)
+# Ruling 310: THE POOL RUNS AS THE SITE'S OWN USER, as `add --fcgi` writes it. Until 0.17.8 the
+# script wrote USER=www-data, so a conf already on the host says www-data: that exact value is
+# the old default and moves to the site user (the stores are chowned to the site user by the
+# permission pass of every deploy, and the running pool is restarted by pool_on). Any other
+# USER= is an operator's choice and is never touched. A second run finds the site user there
+# and changes nothing.
+sub pool_conf_migrate_user {
+    my ($conf) = @_;
+    my $cur = '';
+    if ( open my $fh, '<', $conf ) {
+        while ( my $line = <$fh> ) {
+            chomp $line;
+            next unless $line =~ s/^USER=//;
+            $cur = $line;
+            last;
+        }
+        close $fh;
+    }
+    return 1 unless $cur eq 'www-data';
+    return 1 if $U eq 'www-data';
+    _rewrite_conf( $conf, sub { s/^USER=www-data$/USER=$U/ } );
+    pool_note("now runs as $U, the site's own user (was www-data; ruling 310)");
+    return 1;
+}
+
+# `sed EXPR FILE > FILE.tmp.PID; chmod --reference=FILE FILE.tmp.PID; mv -f FILE.tmp.PID FILE`:
+# each line is handed to $edit in $_ with its newline (or none, on an unterminated last line,
+# which sed leaves unterminated).
+sub _rewrite_conf {
+    my ( $conf, $edit ) = @_;
+    my $tmp = "$conf.tmp.$$";
+    open my $in,  '<', $conf or fail("read $conf: $!");
+    open my $out, '>', $tmp  or fail("write $tmp: $!");
+    while (<$in>) {
+        $edit->();
+        print {$out} $_;
+    }
+    close $in;
+    close $out or fail("close $tmp: $!");
+    my $mode = ( stat $conf )[2];
+    chmod( ( defined $mode ? $mode & 07777 : 0644 ), $tmp );
+    rename $tmp, $conf or fail("rename $tmp -> $conf: $!");
+    return;
+}
+
 # (the deploy ports end here)
 
 __END__
