@@ -96,19 +96,20 @@ my %ENVS = (
     LAZYSITE_CURL => 'curl', LAZYSITE_POOL_WAIT => 5, LAZYSITE_PORT_INTERNAL => "127.0.0.1:$port", LAZYSITE_DAEMON_RETRY => 60, LAZYSITE_ON_DEMAND => 0,
 );
 
-my $ep = fork() // die;
-if ( !$ep ) {
-    delete $ENV{PERL5LIB};
-    @ENV{ keys %ENVS } = values %ENVS;
-    open STDOUT, '>', "$t/run.log";
-    open STDERR, '>&', \*STDOUT;
-    exec 'bash', "$pkg/entrypoint.sh", 'run';
-    exit 127;
-}
+my $ep = ContainerStubs::group_start(
+    sub {
+        delete $ENV{PERL5LIB};
+        @ENV{ keys %ENVS } = values %ENVS;
+        open STDOUT, '>', "$t/run.log";
+        open STDERR, '>&', \*STDOUT;
+    },
+    'bash', "$pkg/entrypoint.sh", 'run'
+);
 END {
     if ($ep) {
-        kill 'TERM', $ep;
+        kill 'TERM', $ep;    # it stops its own children first; the group is then swept (n966)
         for ( 1 .. 100 ) { last if waitpid( $ep, POSIX::WNOHANG() ) == $ep; select undef, undef, undef, 0.1 }
+        ContainerStubs::group_sweep($ep);
     }
     my $np = slurp("$ngx/nginx.pid");
     kill 'TERM', $np + 0 if defined $np && $np =~ /^\d+/;

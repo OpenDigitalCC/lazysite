@@ -82,37 +82,31 @@ my @STARTED;
 $SIG{ALRM} = sub { die "over the test's 600 s deadline\n" };
 alarm 600;
 END {
-    for my $p (@STARTED) {
-        next unless $p && kill 0, $p;
-        kill 'TERM', $p;
-        for ( 1 .. 100 ) { last if waitpid( $p, POSIX::WNOHANG() ) == $p; select undef, undef, undef, 0.1 }
-        kill 'KILL', $p if kill 0, $p;
-    }
+    # n966: each entrypoint is its own process group; the whole group goes (TERM, KILL).
+    for my $p (@STARTED) { ContainerStubs::group_sweep($p) if $p }
 }
 
 sub start {
     my ($engine) = @_;
     unlink "$t/run.log";
-    my $pid = fork() // die;
-    if ( !$pid ) {
-        delete $ENV{PERL5LIB};
-        @ENV{ keys %ENVS } = values %ENVS;
-        $ENV{LAZYSITE_ENGINE} = $engine;
-        open STDOUT, '>', "$t/run.log";
-        open STDERR, '>&', \*STDOUT;
-        exec 'bash', "$pkg/entrypoint.sh", 'run';
-        exit 127;
-    }
+    my $pid = ContainerStubs::group_start(
+        sub {
+            delete $ENV{PERL5LIB};
+            @ENV{ keys %ENVS } = values %ENVS;
+            $ENV{LAZYSITE_ENGINE} = $engine;
+            open STDOUT, '>', "$t/run.log";
+            open STDERR, '>&', \*STDOUT;
+        },
+        'bash', "$pkg/entrypoint.sh", 'run'
+    );
     push @STARTED, $pid;
     return $pid;
 }
 
 sub stop {
     my ($pid) = @_;
-    kill 'TERM', $pid;
-    for ( 1 .. 300 ) { return $? >> 8 if waitpid( $pid, POSIX::WNOHANG() ) == $pid; select undef, undef, undef, 0.1 }
-    kill 'KILL', $pid;
-    return -1;
+    my ($exit) = ContainerStubs::group_stop( $pid, 30 );
+    return $exit;
 }
 
 sub sites_cmd {

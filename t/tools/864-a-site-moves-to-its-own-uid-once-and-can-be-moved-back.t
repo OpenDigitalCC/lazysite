@@ -31,6 +31,9 @@ use TestHelper     qw(repo_root site_tempdir);
 use PreRenameSite  qw(slurp spit);
 use ContainerStubs ();
 
+# n966: every container this test starts is its own process group, swept however the test ends.
+END { local $?; ContainerStubs::group_sweep($_) for @main::GROUPS }
+
 my $root  = repo_root();
 my $pkg   = "$root/installers/docker";
 my $spawn = "$pkg/lazysite-spawn";
@@ -251,25 +254,23 @@ STUB
     spit( "$s/sites.conf", "alpha alpha.example.test\n" );
     unlink $log;
 
-    my $pid = fork() // die;
-    if ( !$pid ) {
-        delete $ENV{PERL5LIB};
-        @ENV{
-            qw(LAZYSITE_SITES LAZYSITE_RUN_DIR LAZYSITE_NGINX_DIR LAZYSITE_ENGINE LAZYSITE_PERL LAZYSITE_NGINX
-                LAZYSITE_CURL LAZYSITE_WAKER LAZYSITE_POOL_WAIT LAZYSITE_ON_DEMAND LAZYSITE_SERVING_GROUP)
-            }
-            = ( $s, $run, "$t/ngx$n", $eng, $^X, "$t/nginx$n", "$t/curl$n", "$t/waker$n", 20, 1, $STUB{LAZYSITE_SERVING_GROUP} );
-        @ENV{ keys %STUB } = values %STUB;
-        open STDOUT, '>',  "$t/run$n.log";
-        open STDERR, '>&', \*STDOUT;
-        exec 'bash', "$pkg/entrypoint.sh", 'run';
-        exit 127;
-    }
-    my $stop = sub {
-        kill 'TERM', $pid;
-        for ( 1 .. 200 ) { last if waitpid( $pid, POSIX::WNOHANG() ) == $pid; select undef, undef, undef, 0.1 }
-        kill 'KILL', $pid if kill 0, $pid;
-    };
+    # n966: the container is its own process group; stopping it clears the whole group.
+    my $pid = ContainerStubs::group_start(
+        sub {
+            delete $ENV{PERL5LIB};
+            @ENV{
+                qw(LAZYSITE_SITES LAZYSITE_RUN_DIR LAZYSITE_NGINX_DIR LAZYSITE_ENGINE LAZYSITE_PERL LAZYSITE_NGINX
+                    LAZYSITE_CURL LAZYSITE_WAKER LAZYSITE_POOL_WAIT LAZYSITE_ON_DEMAND LAZYSITE_SERVING_GROUP)
+                }
+                = ( $s, $run, "$t/ngx$n", $eng, $^X, "$t/nginx$n", "$t/curl$n", "$t/waker$n", 20, 1, $STUB{LAZYSITE_SERVING_GROUP} );
+            @ENV{ keys %STUB } = values %STUB;
+            open STDOUT, '>',  "$t/run$n.log";
+            open STDERR, '>&', \*STDOUT;
+        },
+        'bash', "$pkg/entrypoint.sh", 'run'
+    );
+    push @main::GROUPS, $pid;
+    my $stop = sub { ContainerStubs::group_stop( $pid, 20 ) };
     my $state = sub { return ( split /\t/, slurp("$run/status/alpha") // '' )[0] // '' };
     my $wait  = sub {
         my ( $want, $secs ) = @_;

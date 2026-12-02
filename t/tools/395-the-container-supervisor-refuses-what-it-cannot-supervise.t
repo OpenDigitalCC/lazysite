@@ -71,26 +71,22 @@ my @STARTED;
 $SIG{ALRM} = sub { die "over the test's 600 s deadline\n" };
 alarm 600;
 END {
-    for my $p (@STARTED) {
-        next unless $p && kill 0, $p;
-        kill 'TERM', $p;
-        for ( 1 .. 100 ) { last if waitpid( $p, POSIX::WNOHANG() ) == $p; select undef, undef, undef, 0.1 }
-        kill 'KILL', $p if kill 0, $p;
-    }
+    # n966: each entrypoint is its own process group; the whole group goes (TERM, KILL).
+    for my $p (@STARTED) { ContainerStubs::group_sweep($p) if $p }
 }
 
 sub start {
     my ($run) = @_;
-    my $pid = fork() // die;
-    if ( !$pid ) {
-        delete $ENV{PERL5LIB};
-        @ENV{ keys %ENVS } = values %ENVS;
-        $ENV{LAZYSITE_RUN_DIR} = $run;
-        open STDOUT, '>', "$t/run.log";
-        open STDERR, '>&', \*STDOUT;
-        exec 'bash', "$pkg/entrypoint.sh", 'run';
-        exit 127;
-    }
+    my $pid = ContainerStubs::group_start(
+        sub {
+            delete $ENV{PERL5LIB};
+            @ENV{ keys %ENVS } = values %ENVS;
+            $ENV{LAZYSITE_RUN_DIR} = $run;
+            open STDOUT, '>', "$t/run.log";
+            open STDERR, '>&', \*STDOUT;
+        },
+        'bash', "$pkg/entrypoint.sh", 'run'
+    );
     push @STARTED, $pid;
     return $pid;
 }

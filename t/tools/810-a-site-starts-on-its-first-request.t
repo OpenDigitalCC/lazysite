@@ -153,11 +153,7 @@ my $ENTRY;
 sub pids_of { my ($f) = @_; return map { chomp; $_ } grep { /\d/ } split /^/, ( slurp($f) // '' ) }
 END {
     local $?;
-    if ( $ENTRY && kill 0, $ENTRY ) {
-        kill 'TERM', $ENTRY;
-        for ( 1 .. 100 ) { last if waitpid( $ENTRY, POSIX::WNOHANG() ) == $ENTRY; sleep 0.1 }
-        kill 'KILL', $ENTRY if kill 0, $ENTRY;
-    }
+    ContainerStubs::group_sweep($ENTRY) if $ENTRY;    # n966: the container's whole process group
     for my $f ( glob("$t/pool-*.pids"), glob("$t/daemon-*.starts") ) {
         for my $p ( pids_of($f) ) { kill 'KILL', $p if kill 0, $p }
     }
@@ -165,15 +161,15 @@ END {
 
 sub start_container {
     unlink "$t/run.log";
-    my $pid = fork() // die;
-    if ( !$pid ) {
-        delete $ENV{PERL5LIB};
-        @ENV{ keys %ENVS } = values %ENVS;
-        open STDOUT, '>',  "$t/run.log";
-        open STDERR, '>&', \*STDOUT;
-        exec 'bash', "$pkg/entrypoint.sh", 'run';
-        exit 127;
-    }
+    my $pid = ContainerStubs::group_start(
+        sub {
+            delete $ENV{PERL5LIB};
+            @ENV{ keys %ENVS } = values %ENVS;
+            open STDOUT, '>',  "$t/run.log";
+            open STDERR, '>&', \*STDOUT;
+        },
+        'bash', "$pkg/entrypoint.sh", 'run'
+    );
     return $ENTRY = $pid;
 }
 
