@@ -85,9 +85,12 @@ sub parses { no warnings 'once'; return $main::CONF_PARSES // 0 }
 # --- 1. an unchanged file is read and parsed once across N requests ----------------
 
 subtest 'an unchanged conf is parsed once across N requests in one worker' => sub {
-    is( name_of( request('/who') ), 'Alpha', 'the first request reads the conf and serves it' );
+    # The stamp is aged before the first request, so whether that request falls inside the
+    # quarter-second window does not depend on how loaded the host is (n956 failed under load).
+    my $aged = Time::HiRes::time() - 10;
+    Time::HiRes::utime( $aged, $aged, $conf ) or die "utime: $!";
     my $before = parses();
-    is( name_of( settle() ), 'Alpha', 'a request after the stamp has aged reads it once more, and holds it' );
+    is( name_of( request('/who') ), 'Alpha', 'the first request reads the conf, serves it and holds it' );
     my $p0 = parses();
     my $took = $p0 - $before;
     ok( $took >= 1 && $took <= 2, "that request took $took parse(s): one per read layer, however many readers asked" );
