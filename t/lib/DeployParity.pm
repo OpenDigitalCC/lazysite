@@ -120,6 +120,7 @@ sub new {
         # side lazysite-hestia-update-all.sh (sourced with LAZYSITE_UPDATE_FUNCTIONS_ONLY=1) and
         # the Perl side the same tool's rollout subs; the fixture is the one below.
         $self->{deploy}  = $ENV{DP_UPDATER_OVERRIDE} || "$repo/installers/hestia/lazysite-hestia-update-all.sh";    # the override is for proving a test fails on an older script
+        $self->{deploy_script} = $ENV{DP_DEPLOY_OVERRIDE} || "$repo/installers/hestia/lazysite-hestia-deploy.sh";    # what a whole run's per-site deploy runs
         $self->{prog}    = 'lazysite-hestia-domain rollout';
         $self->{guard}   = 'LAZYSITE_UPDATE_FUNCTIONS_ONLY';
         $self->{tmpdir}  = "$self->{H}/tmp";
@@ -235,7 +236,17 @@ case "\$1" in
       exit "\$(cat "\$f.rc" 2>/dev/null || echo 0)"
     fi ;;
   */install.pl)
-    case " \$* " in *" --channel-check "*) if [ -e '$sc/channel-check-rc' ]; then echo "perl \$*" >> '$log'; exit "\$(cat '$sc/channel-check-rc')"; fi ;; esac
+    case " \$* " in *" --channel-check "*)
+      # the answer for one domain (script/channel-check-rc-DOMAIN, and -force- for --force-security) when a test
+      # scripts it, else the one for all (the rollout asks once per site; the deploy once)
+      dr=''; prev=''
+      for a in "\$@"; do [ "\$prev" = --docroot ] && dr=\$a; prev=\$a; done
+      dom=\$(basename "\$(dirname "\$dr")")
+      b='$sc/channel-check-rc'
+      f=''
+      case " \$* " in *" --force-security "*) for c in "\$b-force-\$dom" "\$b-force"; do [ -z "\$f" ] && [ -e "\$c" ] && f=\$c; done ;; esac
+      for c in "\$b-\$dom" "\$b"; do [ -z "\$f" ] && [ -e "\$c" ] && f=\$c; done
+      if [ -n "\$f" ]; then echo "perl \$*" >> '$log'; exit "\$(cat "\$f")"; fi ;; esac
     case " \$* " in *" --mode "*) if [ -e '$sc/install-rc' ]; then
       echo "perl \$*" >> '$log'
       if [ -e '$sc/install-real' ]; then $^X "\$@" >/dev/null 2>&1; else echo "install.pl (stand-in)"; fi
@@ -396,7 +407,14 @@ sub cli_stub {
     return;
 }
 
-sub channel_check_stub { my ( $self, $rc ) = @_; spit( "$self->{R}/script/channel-check-rc", "$rc\n" ); return }    # install.pl --channel-check exits RC
+# install.pl --channel-check exits RC; for one DOMAIN only with domain =>, and for the
+# --force-security question with force => 1 (n960: a rollout asks once per site)
+sub channel_check_stub {
+    my ( $self, $rc, %o ) = @_;
+    my $f = "$self->{R}/script/channel-check-rc" . ( $o{force} ? '-force' : '' ) . ( defined $o{domain} ? "-$o{domain}" : '' );
+    spit( $f, "$rc\n" );
+    return;
+}
 
 sub install_stub {
     my ( $self, $rc, %o ) = @_;
@@ -622,7 +640,7 @@ sub run_perl {
 sub script_text {
     my ($self) = @_;
     my $R      = $self->{R};
-    my $t      = slurp( $self->{deploy} );
+    my $t      = slurp( $self->{deploy_script} // $self->{deploy} );
     my @sub    = (
         [ 'HESTIA=/usr/local/hestia'                            => "HESTIA=$R/hestia" ],
         [ 'DOM="/home/$U/web/$DOMAIN"'                          => qq{DOM="$R/home/\$U/web/\$DOMAIN"} ],
@@ -675,6 +693,168 @@ sub run_verb {
     delete local @ENV{ @{ $o{unset_env} // [] } };
     my $r = run_child( [ $^X, "$self->{H}/perl-run.pl" ], timeout => 240 );
     return $self->_result( $r, "$self->{H}/none" );
+}
+
+# ---------------------------------------------------------------- whole rollouts: the updater, and the verb
+
+# n960 / SM1540 step 3: THE HOST A ROLLOUT RUNS ON. A rollout updates every site on a host, so the
+# fixture has several. mixed_host( SITE... ) empties Hestia's record and the host's sites (what
+# reset( site => 0 ) leaves) and adds each SITE, a hash for add_site; then the stand-ins that let a
+# whole run go through: the site's health check passes, install.pl installs and verifies without
+# installing (the sites are made, not installed), and the channel check accepts every site.
+sub mixed_host {
+    my ( $self, @sites ) = @_;
+    remove_tree( "$self->{R}/hestia/data/users", "$self->{R}/home/$self->{user}" );
+    make_path("$self->{R}/hestia/data/users");
+    $self->add_site(%$_) for @sites;
+    $self->check_stub( 0, "check (stand-in): ok\n" );
+    $self->install_stub(0);
+    spit( "$self->{R}/script/install-verify-rc", "0\n" );
+    return $self;
+}
+
+# add_site( %o ): another site on the host, as Hestia and a first install leave one.
+#   user domain    its names (the user's Hestia home is made)
+#   tpl            Hestia's web template for it (default lazysite-app; undef from `none`: no line in
+#                  Hestia's record, a tree only)
+#   registry       the registry entry's text (default the five lines, plus pool=on|off for `pool`;
+#                  '' = none: a domain with no registered site)
+#   pool           'on' | 'off' | undef: the pool= key; pool_conf: the pool conf's text
+#   version        the version its install state records (default 0.17.11; '' = no state file)
+#   conf           lazysite.conf (default update_channel: stable)
+#   vhost, nginx   as for reset, read against the release's revisions of the template the site is on
+#   tree           0: no tree on disk at all (Hestia's record only)
+sub add_site {
+    my ( $self, %o ) = @_;
+    my ( $u, $d ) = @o{qw(user domain)};
+    my $R    = $self->{R};
+    my $repo = $self->{repo};
+    my $dom  = "$R/home/$u/web/$d";
+    my $doc  = "$dom/public_html";
+    my $lz   = "$doc/lazysite";
+    my $H    = "$R/hestia";
+    my $tpl  = exists $o{tpl} ? $o{tpl} : 'lazysite-app';
+    if ( defined $tpl ) {
+        make_path("$H/data/users/$u");
+        open my $wc, '>>', "$H/data/users/$u/web.conf" or die "$u web.conf: $!";
+        print {$wc} "DOMAIN='$d' IP='192.0.2.1' TPL='$tpl' PROXY_TPL='lazysite-proxy' SUSPENDED='no'\n";
+        close $wc;
+    }
+    if ( $o{tree} // 1 ) {
+        make_path( "$lz/auth", "$lz/logs", "$dom/cgi-bin" );
+        symlink "$repo/tools", "$dom/tools";
+        spit( "$dom/cgi-bin/lazysite-processor.pl", "use strict;\nuse warnings;\n1;\n", 0755 );
+        spit( "$lz/lazysite.conf", $o{conf} // "update_channel: stable\n" );
+        my $ver = $o{version} // '0.17.11';
+        spit( "$lz/.install-state.json", qq({"version": "$ver"}\n) ) if length $ver;
+    }
+    my $reg = $o{registry}
+        // "docroot=$doc\ncgibin=$dom/cgi-bin\nowner=$u\nchannel=edge\npolicy=manual\n" . ( defined $o{pool} ? "pool=$o{pool}\n" : '' );
+    spit( "$R/etc/lazysite/sites.d/$d", $reg ) if length $reg;
+    spit( "$R/etc/lazysite/pools/$d.conf", $o{pool_conf} ) if defined $o{pool_conf};
+    my $rel_tpl = "$repo/installers/hestia";
+    my $rev     = sub { slurp("$rel_tpl/$_[0]") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' };
+    my $vh      = "$R/home/$u/conf/web/$d";
+    make_path($vh);
+    my $vhost = $o{vhost} // 'current';
+    my $web   = ( defined $tpl && $tpl eq 'lazysite-fcgi' ) ? 'lazysite-fcgi.stpl' : 'lazysite-app.stpl';
+    spit( "$vh/apache2.ssl.conf", '# lazysite-template-rev: ' . ( $vhost eq 'stale' ? '2026-10-20' : $rev->($web) ) . "\n<VirtualHost 192.0.2.1:8443>\n" )
+        unless $vhost eq 'none';
+    if ( ( $o{nginx} // 'none' ) ne 'none' ) {
+        my $r = $o{nginx} eq 'stale' ? '2026-10-20' : $rev->('lazysite-proxy.stpl');
+        spit( "$vh/$_", "# lazysite-template-rev: $r\nserver {}\n" ) for qw(nginx.conf nginx.ssl.conf);
+    }
+    return $self;
+}
+
+# The release a rollout runs from, as a directory of the fixture's own: links to everything the
+# tree holds (install.pl, tools, lib, the templates ...), except the deploy script, which is a copy
+# that names the fixture's paths (script_text), since the updater runs it. With manifest => TEXT the
+# release has that release-manifest.json; with bare => 1 it holds nothing.
+sub make_stage {
+    my ( $self, %o ) = @_;
+    my $st   = "$self->{H}/stage";
+    my $repo = $self->{repo};
+    remove_tree($st);
+    make_path($st);
+    return $st if $o{bare};
+    opendir my $dh, $repo or die "$repo: $!";
+    my @top = grep { !/\A\.\.?\z/ && !/\A\.git/ && $_ ne 'installers' && $_ ne 'tmp' } readdir $dh;
+    closedir $dh;
+    symlink "$repo/$_", "$st/$_" for @top;
+    make_path("$st/installers/hestia");
+    opendir my $id, "$repo/installers" or die "$repo/installers: $!";
+    symlink "$repo/installers/$_", "$st/installers/$_" for grep { !/\A\.\.?\z/ && $_ ne 'hestia' } readdir $id;
+    closedir $id;
+    opendir my $hd, "$repo/installers/hestia" or die "$repo/installers/hestia: $!";
+    my @hestia = grep { !/\A\.\.?\z/ && $_ ne 'lazysite-hestia-deploy.sh' } readdir $hd;
+    closedir $hd;
+    symlink "$repo/installers/hestia/$_", "$st/installers/hestia/$_" for @hestia;
+    spit( "$st/installers/hestia/lazysite-hestia-deploy.sh", $self->script_text, 0755 );
+    if ( defined $o{manifest} ) { unlink "$st/release-manifest.json"; spit( "$st/release-manifest.json", $o{manifest} ) }
+    return $st;
+}
+
+# The updater as the fixture runs it. It is root's and names Hestia's own path, so a copy is made
+# with exactly these substitutions, each of which must apply once (a change to the script that moves
+# one is a failure here, not a silent run against the real /usr/local/hestia).
+sub updater_text {
+    my ($self) = @_;
+    my $t = slurp( $self->{deploy} );
+    for my $s ( [ 'HESTIA=/usr/local/hestia' => "HESTIA=$self->{R}/hestia" ] ) {
+        my ( $from, $to ) = @$s;
+        my $n = () = $t =~ /\Q$from\E/g;
+        die "the updater has $n copies of '$from' (the parity harness rewrites exactly one)\n" unless $n == 1;
+        $t =~ s/\Q$from\E/$to/;
+    }
+    return $t;
+}
+
+# run_updater( args => [ OPTIONS ... ], env, unset_env, real_id, stage ) runs the whole updater
+# (the copy above) from the stage directory, which it is given as its STAGE_DIR, with `$0` the
+# verb's name so a message that quotes it reads the same.
+sub run_updater {
+    my ( $self, %o ) = @_;
+    my $stage = $self->make_stage(%o);
+    my $text  = $self->updater_text;
+    my %env   = ( $self->env, %{ $o{env} // {} }, %{ $o{shell_env} // {} }, DP_REAL_ID => ( $o{real_id} ? 1 : '' ) );
+    local @ENV{ keys %env } = values %env;
+    delete local @ENV{ @{ $o{unset_env} // [] } };
+    my @args = @{ $o{shell_args} // $o{args} // [] };
+    push @args, $stage unless $o{no_stage_arg};
+    my $r = run_child( [ '/bin/bash', '-c', $text, $self->{prog}, @args ], timeout => 300 );
+    $r = $self->_result( $r, "$self->{H}/none" );
+    $r->{stage} = $stage;
+    return $r;
+}
+
+# run_rollout( the same ) runs `cmd_rollout` of the tool as the verb would (the tool loaded with
+# `do`, @ARGV the arguments, the exit status its own), the release the stage directory
+# (LAZYSITE_RELEASE_DIR). The root check - the rollout's, and the deploy it runs in a child - is the
+# one thing a test cannot satisfy, so unless real_id the subs that make it are replaced by ones that
+# pass.
+sub run_rollout {
+    my ( $self, %o ) = @_;
+    my $stage = $self->make_stage(%o);
+    my %env   = (
+        $self->env,
+        LAZYSITE_RELEASE_DIR => $stage,
+        %{ $o{env} // {} },
+        %{ $o{perl_env} // {} },
+        DP_TOOL     => $self->{tool},
+        DP_PERL     => 'local @ARGV = split /\x1f/, $ENV{DP_ARGV}, -1; exit( main::cmd_rollout() )',
+        DP_PRE      => ( $o{real_id} ? '' : 'no warnings "redefine"; *main::rollout_require_root = sub { 1 }; *main::deploy_require_root = sub { 1 };' ),
+        DP_ARGV     => join( "\x1f", @{ $o{perl_args} // $o{args} // [] } ),
+        DP_VARNAMES => '',
+        DP_OUTVARS  => '',
+        DP_VARS_OUT => "$self->{H}/none",
+    );
+    local @ENV{ keys %env } = values %env;
+    delete local @ENV{ @{ $o{unset_env} // [] } };
+    my $r = run_child( [ $^X, "$self->{H}/perl-run.pl" ], timeout => 300 );
+    $r = $self->_result( $r, "$self->{H}/none" );
+    $r->{stage} = $stage;
+    return $r;
 }
 
 # ---------------------------------------------------------------- what a run left behind
@@ -910,11 +1090,12 @@ sub _diff {
 # %o: fn args shell perl vars outvars pre_shell pre_perl (the runners'), fixture (reset's
 # options), setup (a code ref called after each reset with the fixture and 'shell'|'perl'),
 # standin (a stand-in mode, up for the run), and compare's options. Returns { shell, perl }.
-# With whole => 1 the runs are of the whole script and the whole verb (args, real_id).
+# With whole => 1 the runs are of the whole script and the whole verb (args, real_id); with
+# whole => 'rollout' of the whole updater and the whole `rollout` verb (n960, SM1540 step 3).
 sub parity {
     my ( $self, $label, %o ) = @_;
     my %res;
-    my ( $run_shell, $run_perl ) = $o{whole} ? qw(run_script run_verb) : qw(run_shell run_perl);
+    my ( $run_shell, $run_perl ) = !$o{whole} ? qw(run_shell run_perl) : $o{whole} eq 'rollout' ? qw(run_updater run_rollout) : qw(run_script run_verb);
     # Both sides run install.pl from the checkout, which reads (or, when absent, generates) the
     # checkout's release-manifest.json. Tests that make or remove that file hold the root lock,
     # so hold it across the pair: without it a parallel suite changed the file between the two
