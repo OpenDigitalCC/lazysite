@@ -2748,6 +2748,215 @@ sub as_owner {
     return sh_status( 'sudo', '-n', '-u', $u, @cmd );
 }
 
+# port of lazysite-hestia-update-all.sh split_findings (line 739)
+# split_findings WORKDIR - sort the findings file ($FINDINGS_FILE) into WORKDIR: reported.tsv (the
+# deploy's findings, label<TAB>message, causes collapsed), all.txt (every line, for the full
+# list), stats (standing warnings, sites, sites with no record), content (the sites whose own
+# content the check has things to say about) and rec/SITE (the record to write). WORKDIR/paths
+# holds site<TAB>record<TAB>write. (The shell function runs a Perl program of its own; this is that
+# program, and a failure of it is a false return, as the program's non-zero exit is.)
+sub split_findings {
+    my ($work) = @_;
+    my $ok = eval { _split_findings( $work, $FINDINGS_FILE ); 1 };
+    if ( !$ok ) {
+        print {*STDERR} $@;
+        return 0;
+    }
+    return 1;
+}
+
+sub _split_findings {
+    my ( $work, $findings ) = @_;
+    my $HEADER = '# lazysite rollout record: the check findings seen at the last rollout (SM1457)';
+    my ( %path, %write );
+    if ( open my $ph, '<', "$work/paths" ) {
+        while ( my $l = <$ph> ) {
+            chomp $l;
+            my ( $d, $p, $w ) = split /\t/, $l;
+            next unless defined $d && length $d;
+            $path{$d}  = $p if defined $p && length $p;
+            $write{$d} = 1  if $w;
+        }
+        close $ph;
+    }
+
+    # ( \%baseline | undef, $error ): no record is (undef, ''), a damaged one an error.
+    my $read_record = sub {
+        my ($p) = @_;
+        return ( undef, '' ) unless defined $p && -e $p;
+        open my $fh, '<', $p or return ( undef, "cannot read $p: $!" );
+        my $first = <$fh>;
+        chomp $first if defined $first;
+        return ( undef, "$p does not start with its header line" ) unless defined $first && $first eq $HEADER;
+        my %b;
+        while ( my $l = <$fh> ) { chomp $l; $b{$l} = 1 if length $l }
+        return ( \%b, '' );
+    };
+    my ( @reported, @all, %seen, %check, @check_order );
+    open my $in, '<', $findings or die "$findings: $!";
+    while ( my $line = <$in> ) {
+        chomp $line;
+        my ( $label, $msg ) = split /\t/, $line, 2;
+        next unless defined $msg && length $msg;
+        my $site = ( split / /, $label )[-1] // $label;
+        $msg =~ s/\A\[\d{4}-\d\d-\d\d \d\d:\d\d:\d\d\] //;
+        my $is_check = $label =~ /\Acheck / ? 1 : 0;
+        next if $seen{"$is_check\t$site\t$msg"}++;
+        if ($is_check) {
+            push @check_order, $site unless $check{$site};
+            push @{ $check{$site} }, $msg;
+        }
+        else {
+            push @reported, [ $label, $msg ];
+            push @all, [ $site, 'deploy', $msg ];
+        }
+    }
+    close $in;
+    my ( $standing, %standing_site, %norecord );
+    for my $site ( sort @check_order ) {
+        my @msgs = @{ $check{$site} };
+        my ( $base, $err ) = $read_record->( $path{$site} );
+        if ($err) {
+            push @reported,
+                [ $site,
+                    "the rollout's record of this site's check findings is damaged ($err) - its check findings are shown in full this time; remove the file and the next rollout starts a new baseline"
+                ];
+            for my $m (@msgs) {
+                push @reported, [ "check $site", $m ];
+                push @all, [ $site, 'changed', $m ];
+            }
+            next;
+        }
+        for my $m (@msgs) {
+            if ( !$base || $base->{$m} ) {
+                $standing++;
+                $standing_site{$site} = 1;
+                $norecord{$site} = 1 unless $base;
+                push @all, [ $site, 'standing', $m ];
+            }
+            else {
+                push @reported, [ "check $site", $m ];
+                push @all, [ $site, 'changed', $m ];
+            }
+        }
+    }
+
+    # The record for the next rollout: every check finding seen this time.
+    mkdir "$work/rec";
+    for my $site ( sort keys %write ) {
+        open my $fh, '>', "$work/rec/$site" or die "$work/rec/$site: $!";
+        print {$fh} "$HEADER\n";
+        my %u;
+        print {$fh} "$_\n" for grep { !$u{$_}++ } sort @{ $check{$site} || [] };
+        close $fh;
+    }
+
+    # ONE CAUSE, ONE FINDING (R2). A directory the upgrade could not read is named by several
+    # walks, each in its own words - the check's walks, the installer's address-profile walk, a
+    # move beneath it - and each is a line. They are one cause: the directory, its owner and the
+    # way out. The full list keeps every original line.
+    my $dirs_named = sub {
+        my ($msg) = @_;
+        my @d;
+        while ( $msg =~ /could not read \d+ director(?:y|ies) as \S+: (.*?) - (?:nothing|so) /g ) {
+            my $list = $1;
+            while ( $list =~ m{(/[^\s,()]+) \(([^()]*Permission denied[^()]*)\)}g ) { push @d, $1 }
+        }
+        push @d, $1 while $msg =~ /Can't opendir\((.*?)\): Permission denied/g;
+        return @d;
+    };
+
+    # SM1478: A SITE'S OWN CONTENT WARNINGS ARE NOT THE UPGRADE'S RESULT. The check's findings about
+    # a site's pages, accounts and settings - the same kind whether or not this rollout changed
+    # them - fold into ONE line naming the sites (lazysite check --domain D shows each). WHAT STAYS
+    # LISTED is declared, not guessed: UPGRADE_RE is what an upgrade finds (a refused or unreadable
+    # path, a probe result, a root that did not answer, a content history that failed, a failure)
+    # and always stays; CONTENT_RE is the known content warnings. A check line in neither is
+    # UNKNOWN and stays listed: a new kind of finding is never hidden by this. The full list keeps
+    # every line.
+    my $UPGRADE_RE = qr/Permission denied|could not (?:read|move|run|write)|not writable|\brefus|\bNOT CONFIRMED|\bEXPOSED|SERVED ANONYMOUSLY|still being served|probe could not run|ACL PROBE|did not answer|ROUTING CHECK SKIPPED|content history|commit(?:s|ted)? (?:failed|did not)|\bFAIL(?:URE|ED)?\b|\[ *fail *\]|\bERROR\b|\[ *error *\]/i;
+    my $CONTENT_RE = qr/have no description|have no title|share a title|account called|trusted_proxies|is not declared|names no domain|\| html|shadows? |names no icons/;
+    my ( %content_site, @unfolded );
+    for my $r (@reported) {
+        if ( $r->[0] =~ /\Acheck / && $r->[1] !~ $UPGRADE_RE && $r->[1] =~ $CONTENT_RE ) {
+            $content_site{ ( split / /, $r->[0] )[-1] } = 1;
+            next;
+        }
+        push @unfolded, $r;
+    }
+    @reported = @unfolded;
+
+    # The check that named a directory, in its own words, for the line below.
+    my $what_of = sub {
+        my ($msg) = @_;
+        return '' unless $msg =~ /\A(?:\[ *\w+ *\] )?(?:the )?(.+?):? could not (?:read|move)\b/ && length $1 < 60;
+        my $w = $1;
+        return $w eq uc $w ? lc $w : $w;
+    };
+    my ( %cause, %by, @keep );
+    for my $r (@reported) {
+        my @d = $dirs_named->( $r->[1] );
+        my $w = $what_of->( $r->[1] );
+        my $s = ( split / /, $r->[0] )[-1];
+        if (@d) {
+            for my $d (@d) { $cause{$s}{$d} = 1; $by{$s}{$d}{$w} = 1 if length $w }
+            next;
+        }
+        push @keep, $r;
+    }
+    my @rest;
+    for my $r (@keep) {
+        my $site = ( split / /, $r->[0] )[-1];
+        my $w    = $what_of->( $r->[1] );
+        if ( $r->[1] =~ /Permission denied/ ) {
+            my @p = $r->[1] =~ m{(?:^|[\s"(=\[:'])(/[^\s'",;()\[\]]*[^\s'",;()\[\].:])}g;
+            if (@p) {
+                for my $p (@p) {
+                    my ($cover) = grep { $p eq $_ || index( $p, "$_/" ) == 0 } sort keys %{ $cause{$site} || {} };
+                    my $d = defined $cover ? $cover : -d $p ? $p : dirname($p);
+                    $cause{$site}{$d} = 1;
+                    $by{$site}{$d}{$w} = 1 if length $w;
+                }
+                next;
+            }
+        }
+        push @rest, $r;
+    }
+    for my $site ( sort keys %cause ) {
+        my @all_dirs = sort keys %{ $cause{$site} };
+        my @dirs = grep { my $d = $_; !grep { $_ ne $d && index( $d, "$_/" ) == 0 } @all_dirs } @all_dirs;
+        for my $d (@dirs) {
+            my @st    = stat $d;
+            my $owner = @st ? ( ( getpwuid $st[4] )[0] // "uid $st[4]" ) : undef;
+            my %w;
+            for my $x (@all_dirs) {
+                next unless $x eq $d || index( $x, "$d/" ) == 0;
+                $w{$_} = 1 for keys %{ $by{$site}{$x} || {} };
+            }
+            push @rest,
+                [ $site,
+                    $d
+                        . ( defined $owner ? " is owned by $owner and" : '' )
+                        . ' the upgrade could not read or move under it (Permission denied) - run the upgrade again as root or as '
+                        . ( defined $owner ? $owner : 'the user that owns it' )
+                        . ( %w ? '; checks that could not look: ' . join( ', ', sort keys %w ) : '' ) ];
+        }
+    }
+    open my $o, '>', "$work/reported.tsv" or die $!;
+    print {$o} "$_->[0]\t$_->[1]\n" for @rest;
+    close $o;
+    open my $al, '>', "$work/all.txt" or die $!;
+    print {$al} join( "\t", @$_ ), "\n" for sort { $a->[0] cmp $b->[0] || $a->[1] cmp $b->[1] || $a->[2] cmp $b->[2] } @all;
+    close $al;
+    open my $s, '>', "$work/stats" or die $!;
+    printf {$s} "%d %d %d\n", $standing // 0, scalar keys %standing_site, scalar keys %norecord;
+    open my $cs, '>', "$work/content" or die $!;
+    print {$cs} "$_\n" for sort keys %content_site;
+    close $cs;
+    close $s;
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
