@@ -842,6 +842,33 @@ sub apply_proxy_template {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh set_site_url (line 172)
+# site_url: an absolute address, set through install.pl when the conf has none.
+# `${REQUEST_SCHEME}://${SERVER_NAME}` (the seeded template) is not one: only a web request
+# can expand it, so a claim link made here had no host.
+sub set_site_url {
+    my $conf = "$LZ/lazysite.conf";
+    return 1 unless -f $conf;
+    my $cur = '';
+    if ( open my $fh, '<', $conf ) {
+        while ( my $line = <$fh> ) {
+            chomp $line;
+            next unless $line =~ s/^site_url:\s*//;
+            $cur = $line;
+            last;
+        }
+        close $fh;
+    }
+    if ( index( $cur, '$' ) < 0 && $cur =~ m{\Ahttps?://} ) {
+        print "==> site_url is already $cur - left as it is\n";
+        return 1;
+    }
+    print "==> setting site_url to https://$DOMAIN\n";
+    sh_status( 'sudo', '-u', $U, 'perl', "$STAGE/install.pl", '--site-url', "https://$DOMAIN", '--docroot', $DOC ) == 0
+        or print "  (could not set site_url - run: sudo -u $U perl $STAGE/install.pl --site-url https://$DOMAIN --docroot $DOC)\n";
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__

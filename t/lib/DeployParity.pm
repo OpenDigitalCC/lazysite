@@ -18,8 +18,9 @@ package DeployParity;
 # and /usr/share in the deb, a launcher the deb package ships and the script installs) is
 # declared in the test, as a named substitution applied to the shell side; a declared
 # difference that does not occur is itself a failure, so a declaration cannot go stale or
-# loosen the comparison unseen. The only normalisation done for every test is the timestamp
-# in a backup name (`.bak-20261202021500` becomes `.bak-STAMP`), which no fixture can fix.
+# loosen the comparison unseen. The only normalisation done for every test is of time: the
+# stamp in a backup name (`.bak-20261202021500` becomes `.bak-STAMP`) and the time at the head
+# of each line install.pl writes to the site's audit log (`TIMESTAMP`), which no fixture can fix.
 #
 # THE FIXTURE (one tree, rebuilt before each side so both start from the same state):
 #   etc/lazysite/{sites.d,pools,daemon}   the registry, the pool confs, the daemon confs
@@ -510,6 +511,14 @@ sub standin_stop {
 
 sub _norm { my $t = shift; $t =~ s/\.bak-\d{14}/.bak-STAMP/g; return $t }
 
+# The second normalisation: the time install.pl writes at the head of each line of the site's
+# audit log (lazysite/logs/audit.log), which differs between two runs a second apart.
+sub _norm_file {
+    my ( $path, $text ) = @_;
+    $text =~ s/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ /TIMESTAMP /mg if $path =~ m{/logs/audit\.log\z};
+    return $text;
+}
+
 sub _apply {
     my ( $text, $decls, $what, $diffs ) = @_;
     for my $d (@$decls) {
@@ -547,8 +556,8 @@ sub compare {
         push @d, "$stream differs:\n" . _diff( $st, $pt ) unless $st eq $pt;
     }
     my ( %sf, %pf );
-    %sf = map { _norm($_) => $s->{files}{$_} } keys %{ $s->{files} };
-    %pf = map { _norm($_) => $p->{files}{$_} } keys %{ $p->{files} };
+    %sf = map { _norm($_) => _norm_file( $_, $s->{files}{$_} ) } keys %{ $s->{files} };
+    %pf = map { _norm($_) => _norm_file( $_, $p->{files}{$_} ) } keys %{ $p->{files} };
     for my $f ( sort keys %so ) {
         push @d, "shell_only file $f is not left by the shell run" unless exists $sf{$f};
         push @d, "shell_only file $f is left by the Perl run too"  if exists $pf{$f};

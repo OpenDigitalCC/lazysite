@@ -73,4 +73,45 @@ subtest 'apply_proxy_template: applied when Hestia has the template, named when 
         'and names the command that copies it, then the one that applies it' );
 };
 
+subtest 'set_site_url: an absolute address is set through install.pl, an existing one is left' => sub {
+    my $conf = 'home/siteuser/web/example.test/public_html/lazysite/lazysite.conf';
+    my $with = sub { my $c = shift; return ( fixture => { conf => $c } ) };
+
+    my $r = $fx->parity( 'the seeded template is not an address: replaced', fn => 'set_site_url',
+        $with->("site_name: T\nsite_url: \${REQUEST_SCHEME}://\${SERVER_NAME}\n") );
+    like( $r->{perl}{files}{$conf}, qr{^site_url: https://example\.test$}m, 'with https://DOMAIN' );
+    like( $r->{perl}{calls}, qr{^sudo -u siteuser perl \S+/install\.pl --site-url https://example\.test --docroot \S+/public_html$}m, 'by install.pl, as the site user' );
+    is( $r->{perl}{out}, "==> setting site_url to https://example.test\n", 'and says so' );
+
+    $r = $fx->parity( 'an absolute site_url is not touched', fn => 'set_site_url', $with->("site_name: T\nsite_url: https://chosen.example\n") );
+    like( $r->{perl}{files}{$conf}, qr{^site_url: https://chosen\.example$}m, 'it stays' );
+    is( $r->{perl}{out}, "==> site_url is already https://chosen.example - left as it is\n", 'and the run says so' );
+    is( $r->{perl}{calls}, '', 'with no host command' );
+
+    $r = $fx->parity( 'an http address counts too', fn => 'set_site_url', $with->("site_url: http://plain.example\n") );
+    like( $r->{perl}{out}, qr/already http:\/\/plain\.example/, 'left as it is' );
+
+    $r = $fx->parity( 'no site_url at all: set', fn => 'set_site_url', $with->("site_name: T\n") );
+    like( $r->{perl}{files}{$conf}, qr{^site_url: https://example\.test$}m, 'https://DOMAIN' );
+
+    $r = $fx->parity( 'a value that is not an address (a bare host) is replaced', fn => 'set_site_url', $with->("site_url: x.test\n") );
+    like( $r->{perl}{files}{$conf}, qr{^site_url: https://example\.test$}m, 'https://DOMAIN' );
+
+    $r = $fx->parity( 'an address with a $ in it is the template, not an address', fn => 'set_site_url', $with->("site_url: https://\${SERVER_NAME}\n") );
+    like( $r->{perl}{files}{$conf}, qr{^site_url: https://example\.test$}m, 'replaced' );
+
+    $r = $fx->parity( 'the first site_url line is the one read', fn => 'set_site_url', $with->("site_url:   https://first.example\nsite_url: x\n") );
+    like( $r->{perl}{out}, qr/already https:\/\/first\.example - left/, 'blanks after the colon are dropped' );
+
+    $r = $fx->parity( 'a site with no lazysite.conf is skipped, silently', fn => 'set_site_url', fixture => { site => 0 } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    is( $r->{perl}{out} . $r->{perl}{calls}, '', 'and nothing happens' );
+
+    $r = $fx->parity( 'install.pl refusing is a line naming the command, not a failure', fn => 'set_site_url',
+        $with->("site_name: T\n"), vars => { DOC => $fx->R . '/no-such-docroot' } );
+    is( $r->{perl}{rc}, 0, 'success' );
+    like( $r->{perl}{out}, qr{^  \(could not set site_url - run: sudo -u siteuser perl \S+/install\.pl --site-url https://example\.test --docroot \S+/no-such-docroot\)\n\z}m,
+        'the command to run by hand' );
+};
+
 done_testing();

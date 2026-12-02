@@ -175,6 +175,17 @@ subtest 'compare reports a difference, an undeclared file, a stale declaration, 
     is_deeply( [ DeployParity::compare( \%r ) ], [], 'the one thing normalised for every test: the stamp in a backup name' );
 
     %r = ( shell => $base->(), perl => $base->() );
+    $r{shell}{files}{'x/logs/audit.log'} = "file 0664\n2026-12-02T02:11:55Z | system | a\n2026-12-02T02:11:56Z | system | b\n";
+    $r{perl}{files}{'x/logs/audit.log'}  = "file 0664\n2026-12-02T02:11:56Z | system | a\n2026-12-02T02:11:56Z | system | b\n";
+    is_deeply( [ DeployParity::compare( \%r ) ], [], 'and the time at the head of an audit-log line' );
+    $r{perl}{files}{'x/logs/audit.log'} = "file 0664\n2026-12-02T02:11:56Z | system | c\n2026-12-02T02:11:56Z | system | b\n";
+    like( join( "\n", DeployParity::compare( \%r ) ), qr/file x\/logs\/audit\.log differs/, 'though not what follows it' );
+    $r{shell}{files}{'x/other.log'} = "file 0664\n2026-12-02T02:11:55Z | a\n";
+    $r{perl}{files}{'x/other.log'}  = "file 0664\n2026-12-02T02:11:56Z | a\n";
+    delete @{ $r{$_}{files} }{'x/logs/audit.log'} for qw(shell perl);
+    like( join( "\n", DeployParity::compare( \%r ) ), qr/file x\/other\.log differs/, 'in no other file' );
+
+    %r = ( shell => $base->(), perl => $base->() );
     $r{perl}{files}{'f.tmp.1234'} = "file 0644\nx\n";
     like( join( "\n", DeployParity::compare( \%r ) ), qr/perl leaves a '\.tmp\.PID' file/, 'a temporary file left behind is a failure' );
 
