@@ -2441,6 +2441,26 @@ sub vhost_xff_state {
     return $bad ? 'passes' : 'appends';
 }
 
+# port of lazysite-hestia-update-all.sh site_trust_kind (line 323)
+# How does the site's lazysite.conf trust a front end's X-Forwarded-For?
+# none | default (absent or empty: the private ranges) | list. Argument: the site's docroot.
+sub site_trust_kind {
+    my ($doc) = @_;
+    my $conf = lazysite_dir($doc) . '/lazysite.conf';
+    return 'default' unless -f $conf;
+    my $v = '';
+    if ( open my $fh, '<', $conf ) {
+        while ( my $line = <$fh> ) {
+            chomp $line;
+            $v = $1 if $line =~ /^trusted_proxies\s*:\s*(.*\S)\s*$/;
+        }
+        close $fh;
+    }
+    return 'default' unless length $v;
+    return 'none' if $v eq 'none';
+    return 'list';
+}
+
 # (the rollout ports end here)
 
 __END__

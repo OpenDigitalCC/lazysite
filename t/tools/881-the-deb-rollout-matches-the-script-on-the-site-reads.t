@@ -180,4 +180,31 @@ subtest 'vhost_xff_state: does the rendered nginx vhost append to, or pass throu
         is( $r->{perl}{out}, "$want\n", "$what: $want" );
     }
 };
+
+subtest 'site_trust_kind: how the site\'s lazysite.conf trusts a front end\'s X-Forwarded-For' => sub {
+    my $conf = sub { my $t = shift; return ( setup => sub { spit( $_[0]->lz . '/lazysite.conf', $t ) } ) };
+    my @c    = (
+        [ 'none',                         "trusted_proxies: none\n",               'none' ],
+        [ 'none, with spaces around it',  "trusted_proxies :   none   \n",         'none' ],
+        [ 'a list',                       "trusted_proxies: 10.0.0.0/8, 192.0.2.1\n", 'list' ],
+        [ 'a list, padded',               "trusted_proxies:    10.0.0.0/8   \n",   'list' ],
+        [ 'an empty value',               "trusted_proxies:\n",                    'default' ],
+        [ 'an empty value, padded',       "trusted_proxies:    \n",                'default' ],
+        [ 'no key',                       "update_channel: stable\n",              'default' ],
+        [ 'the last of two keys',         "trusted_proxies: 10.0.0.0/8\ntrusted_proxies: none\n", 'none' ],
+        [ 'an indented key is not it',    "  trusted_proxies: none\n",             'default' ],
+        [ 'a last line with no newline',  "trusted_proxies: none",                 'none' ],
+        [ 'None is not none',             "trusted_proxies: None\n",               'list' ],
+    );
+    for my $c (@c) {
+        my ( $what, $text, $want ) = @$c;
+        my $r = $fx->parity( "site_trust_kind: $what", says( 'site_trust_kind', $fx->doc ), $conf->($text) );
+        is( $r->{perl}{out}, "$want\n", "$what: $want" );
+    }
+    my $r = $fx->parity( 'no lazysite.conf', says( 'site_trust_kind', $fx->doc ), setup => sub { unlink $_[0]->lz . '/lazysite.conf' or die } );
+    is( $r->{perl}{out}, "default\n", 'is the default' );
+    $r = $fx->parity( 'a moved engine tree is read where it is', says( 'site_trust_kind', $fx->doc ),
+        setup => sub { spit( $_[0]->doc . '-lazysite/lazysite.conf', "trusted_proxies: none\n" ) } );
+    is( $r->{perl}{out}, "none\n", 'from the sibling' );
+};
 done_testing();
