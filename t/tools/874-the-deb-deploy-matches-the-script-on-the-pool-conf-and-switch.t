@@ -449,7 +449,6 @@ subtest 'write_install_origin: the marker that records which flow installed the 
     $r = $fx->parity( 'a directory that cannot be written: no failure',
         %o,
         setup => sub { chmod 0555, $_[0]->path('var/lib/lazysite') },
-        tmp_pid_normalised => 1,
         diffs => { err => [ [ qr/\A\S+lazysite-hestia-deploy\.sh: line \d+: \Q@{[ $fx->path("$mark.tmp.PID") ]}\E: Permission denied\n\z/, $said,
             'the script\'s own redirection error names the temporary file (bash prints it before the 2>/dev/null applies); the tool names the marker' ] ] } );
     is( $r->{perl}{rc}, 0, 'success' );

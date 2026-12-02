@@ -147,4 +147,25 @@ sub whole {
 sub web_tpl { my $r = shift; return $r->{files}{'hestia/data/users/siteuser/web.conf'} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' }
 my $REG = 'etc/lazysite/sites.d/example.test';
 
+subtest 'the verb is wired: it is in the usage, and run as the program it meets the script\'s checks' => sub {
+    require TestHelper;
+    my $tool = $fx->{tool};
+    my $r = TestHelper::run_child( [ $^X, $tool, 'help' ] );
+    is( $r->{status}, 0, 'help runs' );
+    like( $r->{out}, qr/^  deploy USER DOMAIN \[--sysop NAME\] \[--channel edge\|beta\|stable\|certified\] \[--pool on\|off\]$/m, 'and lists deploy with the script\'s options' );
+    like( $r->{out}, qr/LAZYSITE_RELEASE_DIR/, 'and the knob for the release' );
+
+    $r = TestHelper::run_child( [ $^X, $tool, 'deploy', 'u', 'd' ] );
+    is( $r->{status} >> 8, 1, 'deploy, not root: exit 1' );
+    is( $r->{err}, "lazysite-hestia-domain deploy: must run as root (it sets ownership/perms)\n", 'with the script\'s line' );
+
+    $r = TestHelper::run_child( [ $^X, $tool, 'deploy' ] );
+    is( $r->{status} >> 8, 2, 'deploy with no arguments: exit 2' );
+    like( $r->{err}, qr/^usage: lazysite-hestia-domain deploy USER DOMAIN /, 'the usage' );
+
+    my $pod = TestHelper::run_child( [ 'podchecker', $tool ], stderr => 'merge' );
+    like( $pod->{out}, qr/pod syntax OK/, 'the POD, which documents deploy, is valid' );
+    like( slurp($tool), qr/^=item B<deploy> USER DOMAIN /m, 'and does document it' );
+};
+
 done_testing();

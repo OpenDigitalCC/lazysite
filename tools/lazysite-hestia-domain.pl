@@ -16,13 +16,17 @@
 # Verbs:
 #   add USER DOMAIN [--channel edge|beta|stable|certified] [--policy auto|manual] [--fcgi]
 #                   [--workers N] [--max-requests N] [--daemon] [--starter]
+#   deploy USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]
 #   remove DOMAIN
 #   list
 #
-# It deliberately does NOT apply the Hestia web template
+# `add` deliberately does NOT apply the Hestia web template
 # (v-change-web-domain-tpl) itself: template application forces a vhost
 # rebuild and is the operator's panel action - see README.Debian in the
-# lazysite-hestia package for the 3-step onboarding.
+# lazysite-hestia package for the 3-step onboarding. `deploy` is the one
+# command that does all of it (SM1540): a port of the tarball's
+# lazysite-hestia-deploy.sh that runs from the debs, for a new site or an
+# existing one from either flow.
 #
 # Core-only Perl; no CPAN deps.
 
@@ -90,6 +94,7 @@ unless (caller) {
     if    ( $verb eq '' )                                     { usage(2) }
     elsif ( $verb eq 'help' || $verb =~ /^-{0,2}help$|^-h$/ ) { usage(0) }
     elsif ( $verb eq 'add' )                                  { exit cmd_add() }
+    elsif ( $verb eq 'deploy' )                               { exit cmd_deploy() }
     elsif ( $verb eq 'remove' )                               { exit cmd_remove() }
     elsif ( $verb eq 'list' )                                 { exit cmd_list() }
     else {
@@ -138,6 +143,26 @@ Verbs:
         which otherwise answers static requests before Apache sees them:
           v-change-web-domain-tpl       USER DOMAIN lazysite-cgi|lazysite-fcgi yes
           v-change-web-domain-proxy-tpl USER DOMAIN lazysite-proxy
+  deploy USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]
+        The whole install or upgrade of a Hestia domain, in one command, from
+        the release this package ships (/usr/share/lazysite) and the templates
+        under /usr/share/lazysite-hestia/templates: a new site, or an existing
+        one from either flow (the tarball's included), which is adopted and
+        upgraded rather than refused. It applies the lazysite-app template and
+        the nginx proxy on a first deploy, installs or upgrades the site as
+        USER, sets the layout and permissions the CGI needs, writes the
+        registry entry, puts the site on the FastCGI pool (a lazysite-app
+        site, with no option; --pool off is the per-site opt-out and --pool on
+        clears it), provisions the persistent runtime, runs the health check
+        with --fix, and with --sysop NAME makes that person the first operator
+        and prints their claim link. It ends with one summary. Exit status:
+        0 installed and serviceable; 1 the install or its verification
+        failed; 2 a mistake in the invocation; 4 skipped by the site's update
+        channel; 5 installed, and the health check still names a failure.
+        Environment: LAZYSITE_FORCE_SECURITY=1 (a security release past the
+        channel), LAZYSITE_APPLY_TEMPLATE=1 (re-apply lazysite-app),
+        LAZYSITE_STARTER=1 (the starter pages on a new site),
+        LAZYSITE_RELOAD_NGINX=1 (reload nginx after an upgrade).
   remove DOMAIN
         Stop and disable the lazysite@DOMAIN pool and the lazysited@DOMAIN
         runtime (whichever exist), remove their configs and the registry
@@ -160,6 +185,10 @@ Environment (host-layout overrides):
                           /usr/share/lazysite-hestia/templates)
   LAZYSITE_INSTALL_ORIGIN the install-origin marker (default
                           /var/lib/lazysite/install-origin)
+  LAZYSITE_RELEASE_DIR    the release `deploy` installs from (default
+                          /usr/share/lazysite)
+  LAZYSITE_HESTIA         where Hestia is, for `deploy` (default
+                          /usr/local/hestia)
   LAZYSITE_WEB_GROUP      web-server group (default www-data)
   LAZYSITE_WEB_USER       web-server CGI user (default www-data) - the runtime's
                           user for `add --daemon` without --fcgi
@@ -790,7 +819,14 @@ sub cmd_list {
 # returns the value; one that returns a status is a sub that returns true for 0.
 
 our ( $U, $DOMAIN, $DOM, $DOC, $CGI, $LZ, $STAGE, $STAGE_ARG, $HESTIA, $CHANNEL, $SYSOP, $POOL_REQ, $LZS_CLI );
-our $DEPLOY_PROG = 'lazysite-hestia-domain deploy';
+our ( $DEPLOY_PROG, $DEPLOY_USAGE );
+
+# BEGIN, because the verb is dispatched above, before the statements below this one run when the
+# file is the program (a test that loads it with `do` runs them all).
+BEGIN {
+    $DEPLOY_PROG  = 'lazysite-hestia-domain deploy';
+    $DEPLOY_USAGE = "usage: $DEPLOY_PROG USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]";
+}
 
 # port of lazysite-hestia-deploy.sh lazysite_dir (line 74)
 # SM850: where a site's engine tree is - <docroot>-lazysite once it has been moved out of the
@@ -1022,8 +1058,10 @@ sub print_summary {
 # LAZYSITE_POOLS_DIR, LAZYSITE_HESTIA_USERS, LAZYSITE_UNIT_DIR, LAZYSITE_RUN_DIR,
 # LAZYSITE_APACHE_DIR, LAZYSITE_VHOST_DIR, LAZYSITE_POOL_WAIT, LAZYSITE_FINDINGS_FILE.
 our ( $POOL_WHY, $POOL_HANDLED, $PROBE_WHY, $ROUTE_WHY, $POOL_UNIT_CHANGED );
-$POOL_WHY     = '';
-$POOL_HANDLED = 0;
+BEGIN {
+    $POOL_WHY     = '';
+    $POOL_HANDLED = 0;
+}
 
 # port of lazysite-hestia-deploy.sh pool_registry, pool_conf, pool_sock (lines 285-287)
 sub pool_registry { return "$REGISTRY_DIR/$DOMAIN" }
@@ -1693,8 +1731,6 @@ sub pool_sync {
 # package's (/usr/share/lazysite, $RELEASE_DIR, LAZYSITE_RELEASE_DIR for the tests), so there
 # is no STAGE_DIR argument.
 
-our $DEPLOY_USAGE = "usage: $DEPLOY_PROG USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]";
-
 # `printf '%s' "$value" | grep -Eq PATTERN`: grep matches by line, so a value with a line that
 # matches passes. The script's checks are made this way; the port keeps it.
 sub _grep_q {
@@ -2144,6 +2180,8 @@ lazysite-hestia-domain - HestiaCP panel-side provisioning for lazysite domains
   lazysite-hestia-domain add USER DOMAIN [--channel edge|beta|stable|certified]
                              [--policy auto|manual] [--fcgi]
                              [--workers N] [--max-requests N] [--daemon] [--starter]
+  lazysite-hestia-domain deploy USER DOMAIN [--sysop NAME]
+                             [--channel edge|beta|stable|certified] [--pool on|off]
   lazysite-hestia-domain remove DOMAIN
   lazysite-hestia-domain list
 
@@ -2210,6 +2248,36 @@ archives, with nothing in the manager or the audit trail to say so
 whenever the site has an ACL store, and leaves a site without one
 serving statics directly as before.
 
+=item B<deploy> USER DOMAIN [--sysop NAME] [--channel edge|beta|stable|certified] [--pool on|off]
+
+The whole install or upgrade of a Hestia domain in one command, run from the debs
+(SM1540): a port of the tarball's F<lazysite-hestia-deploy.sh>, which it replaces, with
+the release at F</usr/share/lazysite> and the Hestia templates at
+F</usr/share/lazysite-hestia/templates>. A new domain is installed; an existing one,
+from either flow (the tarball's included), is adopted and upgraded, not refused.
+
+On a first deploy it applies the C<lazysite-app> web template and the C<lazysite-proxy>
+nginx template; then, every time, it makes the site user own what the install writes,
+runs C<install.pl> as that user (C<--mode provision> or C<upgrade>), checks the installed
+code against the release's manifest, writes the install-origin marker, and, on a first
+deploy, sets C<site_url> to C<https://DOMAIN>, the update channel (with C<--channel>)
+and the registry entry. It sets the directory modes the CGI needs, puts a
+C<lazysite-app> site on the FastCGI pool (no option is needed; the pool conf, the
+templates, a pool that answers on its socket and an Apache that sends pages to it are
+all checked before the site is moved, and a pool that fails leaves the site on
+C<lazysite-app> with one line saying why), provisions the persistent runtime, runs the
+health check with C<--fix>, and with C<--sysop NAME> makes that person the first
+operator and prints a full C<https://DOMAIN/claim?...> link. C<--pool off> is the
+per-site opt-out, kept in the registry entry; C<--pool on> clears it.
+
+Exit status: 0 installed and serviceable; 1 the install or its verification failed;
+2 a mistake in the invocation (or the user is not a Hestia user); 4 skipped by the
+site's update channel, nothing touched; 5 installed, and the health check still names
+a failure after its repair (a human is needed). C<LAZYSITE_FORCE_SECURITY=1> passes a
+security release past the channel, C<LAZYSITE_APPLY_TEMPLATE=1> re-applies
+C<lazysite-app> on an existing site, C<LAZYSITE_STARTER=1> adds the starter pages to a new
+one, and C<LAZYSITE_RELOAD_NGINX=1> reloads nginx afterwards.
+
 =item B<remove> DOMAIN
 
 Stop and disable the C<lazysite@DOMAIN> pool and the C<lazysited@DOMAIN>
@@ -2231,7 +2299,10 @@ custom Hestia C<HOMEDIR>), C<LAZYSITE_REGISTRY_DIR> (default
 C</etc/lazysite/sites.d>), C<LAZYSITE_POOLS_DIR> (default
 C</etc/lazysite/pools>), C<LAZYSITE_DAEMON_DIR> (default
 C</etc/lazysite/daemon>), C<LAZYSITE_INSTALL_ORIGIN> (the install-origin marker, default
-C</var/lib/lazysite/install-origin>), C<LAZYSITE_WEB_GROUP> (default C<www-data>).
+C</var/lib/lazysite/install-origin>), C<LAZYSITE_WEB_GROUP> (default C<www-data>),
+C<LAZYSITE_RELEASE_DIR> (the release C<deploy> installs from, default
+C</usr/share/lazysite>) and C<LAZYSITE_HESTIA> (where Hestia is, default
+C</usr/local/hestia>).
 
 =head1 EXIT STATUS
 
