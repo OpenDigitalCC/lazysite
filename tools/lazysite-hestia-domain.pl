@@ -71,6 +71,11 @@ my $ORIGIN_FILE = length( $ENV{LAZYSITE_INSTALL_ORIGIN} // '' )
     ? $ENV{LAZYSITE_INSTALL_ORIGIN}
     : '/var/lib/lazysite/install-origin';
 
+# n958 (SM1540 step 2): where the pool sockets are (the pool's own default, /run/lazysite).
+my $RUN_DIR = length( $ENV{LAZYSITE_RUN_DIR} // '' )
+    ? $ENV{LAZYSITE_RUN_DIR}
+    : '/run/lazysite';
+
 # Dispatch runs only when this file is the program; a test that loads it with `do`
 # gets the subs and no verb (caller is empty only for the program itself).
 unless (caller) {
@@ -998,6 +1003,19 @@ sub print_summary {
     print "               grep -n X-Forwarded-For $TPL_BASE/nginx/lazysite-proxy.*tpl   # trusted_proxies: the front end must overwrite it\n";
     return 1;
 }
+
+# n881: THE FastCGI POOL (ruling 292: on by default for a lazysite-app site). The subs below
+# read the globals above and the knobs the tests move: LAZYSITE_REGISTRY_DIR,
+# LAZYSITE_POOLS_DIR, LAZYSITE_HESTIA_USERS, LAZYSITE_UNIT_DIR, LAZYSITE_RUN_DIR,
+# LAZYSITE_APACHE_DIR, LAZYSITE_VHOST_DIR, LAZYSITE_POOL_WAIT, LAZYSITE_FINDINGS_FILE.
+our ( $POOL_WHY, $POOL_HANDLED, $PROBE_WHY, $ROUTE_WHY, $POOL_UNIT_CHANGED );
+$POOL_WHY     = '';
+$POOL_HANDLED = 0;
+
+# port of lazysite-hestia-deploy.sh pool_registry, pool_conf, pool_sock (lines 285-287)
+sub pool_registry { return "$REGISTRY_DIR/$DOMAIN" }
+sub pool_conf     { return "$POOLS_DIR/$DOMAIN.conf" }
+sub pool_sock     { return "$RUN_DIR/$DOMAIN.sock" }
 
 # (the deploy ports end here)
 

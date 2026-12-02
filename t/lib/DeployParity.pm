@@ -355,7 +355,8 @@ sub _quote { my $s = shift; $s =~ s/'/'\\''/g; return "'$s'" }
 # Both runners take: fn + args (the same name on both sides), or shell and perl (a command
 # line and a Perl expression whose last value is the result); vars (overrides of vars());
 # outvars (globals to read afterwards); pre_shell / pre_perl (code run after loading, to
-# stub a function).
+# stub a function); env (environment variables to set over the fixture's) and unset_env
+# (ones to leave out, to test a default).
 sub _cmds {
     my ( $self, %o ) = @_;
     my ( $sh, $pl );
@@ -399,6 +400,7 @@ sub run_shell {
         '';
     my %env = (
         $self->env,
+        %{ $o{env} // {} },
         DP_DEPLOY   => $self->{deploy},
         DP_VARNAMES => join( ' ', sort keys %$v ),
         DP_OUTVARS  => join( ' ', @{ $o{outvars} // [] } ),
@@ -406,6 +408,7 @@ sub run_shell {
         ( map { ( "DP_V_$_" => $v->{$_} ) } keys %$v ),
     );
     local @ENV{ keys %env } = values %env;
+    delete local @ENV{ @{ $o{unset_env} // [] } };
     my $r = run_child( [ 'bash', '-c', $script, $self->{prog} ], timeout => 120 );
     return $self->_result( $r, $vars_out );
 }
@@ -418,6 +421,7 @@ sub run_perl {
     unlink $vars_out;
     my %env = (
         $self->env,
+        %{ $o{env} // {} },
         DP_TOOL     => $self->{tool},
         DP_PERL     => $pl,
         DP_PRE      => $o{pre_perl} // '',
@@ -427,6 +431,7 @@ sub run_perl {
         ( map { ( "DP_V_$_" => $v->{$_} ) } keys %$v ),
     );
     local @ENV{ keys %env } = values %env;
+    delete local @ENV{ @{ $o{unset_env} // [] } };
     my $r = run_child( [ $^X, "$self->{H}/perl-run.pl" ], timeout => 120 );
     return $self->_result( $r, $vars_out );
 }
