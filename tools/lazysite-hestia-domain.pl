@@ -3861,6 +3861,65 @@ sub rollout_in_scope {
     return 1;
 }
 
+# The domains that render a replaced template until their vhost is rebuilt (the script's
+# NEED_REBUILD, as "user/domain").
+our @NEED_REBUILD;
+
+# port of lazysite-hestia-update-all.sh (lines 1506-1570)
+# SM1196: refresh Hestia's copies of the lazysite templates. Before ANY rebuild: a rebuild reads
+# Hestia's copy, so the copy has to be the release's first. Order: refresh, then rebuild, then the
+# rendered-file X-Forwarded-For check in the summary (SM1194). SM345: this one CANNOT be scoped -
+# the web template is a SHARED file; every domain assigned to it renders from whatever version is
+# there at the next rebuild of its vhost - and that is said out loud. SM283: the nginx PROXY
+# template is a different layer, in a different directory, and getting it wrong is a disclosure.
+# Every domain on a replaced template renders the old one until it is rebuilt.
+sub rollout_templates {
+    require POSIX;
+    $TPL_STAMP    = POSIX::strftime( '%Y%m%d%H%M%S', localtime );
+    $TPL_FAILURES = 0;
+    @TPL_CHANGED  = ();
+    $TPL_NEW      = $DO_TPL;
+    print "\n";
+    print "==> comparing Hestia's lazysite templates with the release's ($TPL_SRC_DIR)\n";
+    if ( -d $TPLDIR ) {
+        if (@OUT_OF_SCOPE) {
+            print "    NOTE: these templates are SHARED and cannot be scoped to a channel.\n";
+            printf "    %d out-of-scope site(s) also use them and will render the new\n", scalar @OUT_OF_SCOPE;
+            print "    version the next time their vhost is rebuilt, by anything.\n";
+            print "    Refresh the templates on the channel you are promoting TO.\n";
+        }
+        refresh_template( $TPLDIR, 'lazysite-app', qw(tpl stpl sh) );
+
+        # The Apache cgi/fcgi templates (the deb flow) are refreshed where they were copied and
+        # never installed by a rollout.
+        local $TPL_NEW = 0;
+        refresh_template( $TPLDIR, 'lazysite-cgi',  qw(tpl stpl) );
+        refresh_template( $TPLDIR, 'lazysite-fcgi', qw(tpl stpl sh) );
+    }
+    if ( -d $PROXYTPLDIR ) {
+        if ( -f "$TPL_SRC_DIR/$PROXY_TPL.tpl" ) {
+            refresh_template( $PROXYTPLDIR, $PROXY_TPL, qw(tpl stpl) );
+        }
+        else {
+            print {*STDERR} "    NOTE: STAGE has no $PROXY_TPL template (pre-SM283 release)\n";
+        }
+    }
+    print "    all current - nothing to refresh.\n" unless @TPL_CHANGED || $TPL_FAILURES > 0;
+    @NEED_REBUILD = ();
+    for my $t (@TPL_CHANGED) {
+        next unless length $t;
+        for my $k ( domains_on_template($t) ) {
+            push @NEED_REBUILD, $k unless in_list( $k, @NEED_REBUILD );
+        }
+    }
+    if (@NEED_REBUILD) {
+        print "    these domains render the replaced template until their vhost is rebuilt:\n";
+        print "      $_\n" for @NEED_REBUILD;
+        print rebuild_hint('    rebuild them: --rebuild, or for each') . "\n" unless $DO_REBUILD;
+    }
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__
