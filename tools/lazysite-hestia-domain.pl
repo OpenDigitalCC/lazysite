@@ -2612,6 +2612,13 @@ use constant SUM_FMT => "  %-42s %-9s %-9s %-16s %-8s %s\n";
 # port of lazysite-hestia-update-all.sh sum_head (line 501)
 sub sum_head { printf( SUM_FMT(), qw(DOMAIN FROM TO CHECK VHOST RESULT) ); return 1 }
 
+# port of lazysite-hestia-update-all.sh sum_row (line 502)
+sub sum_row {
+    my @f = ( @_, ('') x 6 );
+    printf( SUM_FMT(), @f[ 0 .. 5 ] );
+    return 1;
+}
+
 # (the rollout ports end here)
 
 __END__

@@ -71,4 +71,11 @@ subtest 'sum_head: the header of the summary table' => sub {
     my $r = $fx->parity( 'sum_head', fn => 'sum_head' );
     is( $r->{perl}{out}, sprintf( "  %-42s %-9s %-9s %-16s %-8s %s\n", qw(DOMAIN FROM TO CHECK VHOST RESULT) ), 'the header' );
 };
+
+subtest 'sum_row: a site\'s row of the summary' => sub {
+    my $r = $fx->parity( 'sum_row', fn => 'sum_row', args => [ 'example.test', '0.17.11', '0.17.12', '1 FAIL, 2 warn', 'current', 'FAILED (status 6)' ] );
+    is( $r->{perl}{out}, sprintf( "  %-42s %-9s %-9s %-16s %-8s %s\n", 'example.test', '0.17.11', '0.17.12', '1 FAIL, 2 warn', 'current', 'FAILED (status 6)' ), 'a row' );
+    $r = $fx->parity( 'sum_row: a percent sign in a field is text', fn => 'sum_row', args => [ '100%', '-', '-', '-', '-', '%s done' ] );
+    like( $r->{perl}{out}, qr/100%.*%s done\n\z/, 'it is printed, not read as a format' );
+};
 done_testing();
