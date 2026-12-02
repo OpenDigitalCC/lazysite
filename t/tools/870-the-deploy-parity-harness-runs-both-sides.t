@@ -231,6 +231,28 @@ subtest 'compare reports a difference, an undeclared file, a stale declaration, 
     like( join( "\n", DeployParity::compare( \%r, vars_differ => { W => [ '', '', 'meant' ] } ) ), qr/vars_differ names W/, 'and name a variable that was read back' );
 };
 
+# n960 / SM1540 step 3: the same harness runs the updater (`rollout => 1`).
+subtest 'the updater is sourceable for its functions, and decides and changes nothing' => sub {
+    my $up = DeployParity->new( rollout => 1 );
+    $up->reset;
+    my $r = $up->run_shell( shell => 'in_list b a b; echo "in_list=$?"; in_list z a b; echo "in_list=$?"; echo "$STAGE|$HESTIA|$TPLDIR|$PROXYTPLDIR|$HOME_BASE|$USERS_DIR"', perl => '1' );
+    is( $r->{rc}, 0, 'sourced, and its functions called' ) or diag $r->{err};
+    my $R = $up->R;
+    is( $r->{out}, "in_list=0\nin_list=1\n" . join( '|', $up->repo, "$R/hestia", "$R/hestia/data/templates/web/apache2/php-fpm", "$R/hestia/data/templates/web/nginx", "$R/home", "$R/hestia/data/users" ) . "\n",
+        'in_list answers; the places the updater hard-codes are the fixture\'s, set the way a test sets them' );
+    is( $r->{calls}, '', 'no host command ran: the script stopped before it decided anything' );
+    is( $r->{err},   '', 'and said nothing' );
+    is( $r->{out} =~ /fleet update|candidate/ ? 1 : 0, 0, 'no table was printed' );
+    is_deeply( [ glob("$up->{H}/tmp/*") ], [], 'its findings file was removed when the shell ended' );
+
+    my $src = slurp( $up->{deploy} );
+    like( $src, qr/^\[ -z "\$\{LAZYSITE_UPDATE_FUNCTIONS_ONLY:-\}" \] \|\| return 0\nsplit_orphans\n/m, 'the guard is one line, before the first thing the script decides' );
+    is( scalar( () = $src =~ /LAZYSITE_UPDATE_FUNCTIONS_ONLY/g ), 2, 'named once in a comment and once in the test' );
+
+    $r = $up->run_shell( shell => 'echo "$0"', perl => '1' );
+    is( $r->{out}, "lazysite-hestia-domain rollout\n", '$0 is the verb\'s name' );
+};
+
 subtest 'parity() runs both sides from a fresh fixture each, and returns what they did' => sub {
     my $res = $fx->parity(
         'a command that writes a file and prints a line, on both sides',

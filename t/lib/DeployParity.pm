@@ -112,6 +112,17 @@ sub new {
     }, $class;
     make_path( $self->{H} );
     spit( "$self->{H}/perl-run.pl", $self->_perl_runner );
+    if ( $self->{rollout} ) {
+
+        # n960 / SM1540 step 3: the same harness, for the updater. `rollout => 1` makes the shell
+        # side lazysite-hestia-update-all.sh (sourced with LAZYSITE_UPDATE_FUNCTIONS_ONLY=1) and
+        # the Perl side the same tool's rollout subs; the fixture is the one below.
+        $self->{deploy}  = $ENV{DP_UPDATER_OVERRIDE} || "$repo/installers/hestia/lazysite-hestia-update-all.sh";    # the override is for proving a test fails on an older script
+        $self->{prog}    = 'lazysite-hestia-domain rollout';
+        $self->{guard}   = 'LAZYSITE_UPDATE_FUNCTIONS_ONLY';
+        $self->{tmpdir}  = "$self->{H}/tmp";
+        make_path( $self->{tmpdir} );
+    }
     return $self;
 }
 
@@ -393,6 +404,9 @@ sub env {
         LAZYSITE_SYSTEMD_RUN_DIR       => "$R/run",
         LAZYSITE_SYSTEMD_UNIT_DIR      => "$R/etc/systemd/system",
         LAZYSITE_DEPLOY_FUNCTIONS_ONLY => '',
+        LAZYSITE_UPDATE_FUNCTIONS_ONLY => '',
+        LAZYSITE_HOME_BASE             => "$R/home",
+        ( $self->{tmpdir} ? ( TMPDIR => $self->{tmpdir}, LAZYSITE_FINDINGS_DIR => $self->{tmpdir} ) : () ),
     );
 }
 
@@ -400,6 +414,28 @@ sub env {
 sub vars {
     my ( $self, %o ) = @_;
     my $dom = $self->dom;
+    if ( $self->{rollout} ) {
+
+        # The updater's variables a function reads: the three places it hard-codes (Hestia and its
+        # two template directories), which a test moves into the fixture, and the knobs it has.
+        my $H = "$self->{R}/hestia";
+        return {
+            STAGE        => $self->{repo},
+            HESTIA       => $H,
+            TPLDIR       => "$H/data/templates/web/apache2/php-fpm",
+            PROXYTPLDIR  => "$H/data/templates/web/nginx",
+            PROXY_TPL    => 'lazysite-proxy',
+            USERS_DIR    => "$H/data/users",
+            HOME_BASE    => "$self->{R}/home",
+            LZS          => "$self->{repo}/tools/lazysite-cli.pl",
+            VERBOSE      => 0,
+            TPL_SRC      => "$self->{repo}/installers/hestia",
+            TPL_STAMP    => '20261202030405',
+            TPL_FAILURES => 0,
+            TPL_NEW      => 0,
+            %o,
+        };
+    }
     return {
         U          => $self->{user},
         DOMAIN     => $self->{domain},
@@ -490,8 +526,8 @@ sub run_shell {
     my $vars_out = "$self->{H}/vars.out";
     unlink $vars_out;
     my $script = join "\n",
-        'export LAZYSITE_DEPLOY_FUNCTIONS_ONLY=1',
-        'source "$DP_DEPLOY" "$DP_V_U" "$DP_V_DOMAIN" "$DP_REPO" || exit 97',
+        ( $self->{guard} ? "export $self->{guard}=1" : 'export LAZYSITE_DEPLOY_FUNCTIONS_ONLY=1' ),
+        ( $self->{rollout} ? 'source "$DP_DEPLOY" "$DP_REPO" || exit 97' : 'source "$DP_DEPLOY" "$DP_V_U" "$DP_V_DOMAIN" "$DP_REPO" || exit 97' ),
         'set +e',
         'for n in $DP_VARNAMES; do v="DP_V_$n"; printf -v "$n" "%s" "${!v}"; done',
         ( defined $o{pre_shell} ? $o{pre_shell} : () ),
