@@ -193,4 +193,37 @@ subtest 'run_setup_sysop: the claim link is a full URL, a site with accounts is 
     is( $r->{perl}{vars}{CLAIM_URL}, 'https://example.test/claim?u=sjm&c=one', 'the first' );
 };
 
+subtest 'print_summary: the URLs, the claim link, the registry entry and the probe' => sub {
+    my $reg = $fx->path('etc/lazysite/sites.d/example.test');
+
+    my $r = $fx->parity( 'a sysop and a link', fn => 'print_summary',
+        vars => { SYSOP => 'sjm', CLAIM_URL => 'https://example.test/claim?u=sjm&c=abc', REGISTRY_NOTE => 'written' } );
+    is( $r->{perl}{out}, "\n==> example.test is deployed\n    site:      https://example.test/\n    manager:   https://example.test/manager/\n"
+        . "    claim:     https://example.test/claim?u=sjm&c=abc\n"
+        . "               (single-use link for 'sjm' to set their own password)\n"
+        . "               it is a credential for 24 hours: do not paste it into a ticket or a log\n"
+        . "    registry:  $reg (written)\n"
+        . "    probe:     curl -sI https://example.test/ | grep -i x-lazysite-front        # X-Lazysite-Front: hestia-proxy/acl\n"
+        . "               grep -n X-Forwarded-For " . $fx->R . "/hestia/data/templates/web/nginx/lazysite-proxy.*tpl   # trusted_proxies: the front end must overwrite it\n",
+        'the whole summary' );
+
+    $r = $fx->parity( 'a sysop and no link', fn => 'print_summary', vars => { SYSOP => 'sjm' } );
+    like( $r->{perl}{out}, qr/^    claim:     none - setup-sysop for 'sjm' did not finish \(see above\)$/m, 'says setup-sysop did not finish' );
+
+    $r = $fx->parity( 'no sysop: the one-line rerun', fn => 'print_summary' );
+    is( ( $r->{perl}{out} =~ /^(    claim: .*)$/m )[0], '    claim:     none - no sysop yet; rerun with:  lazysite-hestia-domain deploy siteuser example.test --sysop NAME', 'names the verb' );
+
+    $r = $fx->parity( 'no sysop, an argument the run was given', fn => 'print_summary', vars => { STAGE_ARG => '/opt/rel' } );
+    like( $r->{perl}{out}, qr{rerun with:  lazysite-hestia-domain deploy siteuser example\.test /opt/rel --sysop NAME$}m, 'is carried into the rerun line' );
+
+    $r = $fx->parity( 'an entry that was there and not written now', fn => 'print_summary' );
+    like( $r->{perl}{out}, qr/^    registry:  \Q$reg\E \(present, unchanged: only a first-time deploy writes it\)$/m, 'present, unchanged' );
+
+    $r = $fx->parity( 'no entry at all', fn => 'print_summary', fixture => { registry => '' } );
+    like( $r->{perl}{out}, qr/^    registry:  none for this site \(only a first-time deploy writes one\)$/m, 'none' );
+
+    $r = $fx->parity( 'an entry left unchanged by this run', fn => 'print_summary', vars => { REGISTRY_NOTE => 'already present, left unchanged' } );
+    like( $r->{perl}{out}, qr/^    registry:  \Q$reg\E \(already present, left unchanged\)$/m, 'the note wins over the file test' );
+};
+
 done_testing();

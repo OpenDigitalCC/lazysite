@@ -964,6 +964,41 @@ sub run_setup_sysop {
     return 1;
 }
 
+# port of lazysite-hestia-deploy.sh print_summary (line 250)
+# One summary at the end: where the site is, how to get in, what was registered, and how to
+# probe the front end.
+sub print_summary {
+    print "\n";
+    print "==> $DOMAIN is deployed\n";
+    print "    site:      https://$DOMAIN/\n";
+    print "    manager:   https://$DOMAIN/manager/\n";
+    if ( length( $SYSOP // '' ) && length( $CLAIM_URL // '' ) ) {
+        print "    claim:     $CLAIM_URL\n";
+        print "               (single-use link for '$SYSOP' to set their own password)\n";
+        print "               it is a credential for 24 hours: do not paste it into a ticket or a log\n";
+    }
+    elsif ( length( $SYSOP // '' ) ) {
+        print "    claim:     none - setup-sysop for '$SYSOP' did not finish (see above)\n";
+    }
+    else {
+        print "    claim:     none - no sysop yet; rerun with:  $DEPLOY_PROG $U $DOMAIN"
+            . ( length( $STAGE_ARG // '' ) ? " $STAGE_ARG" : '' ) . " --sysop NAME\n";
+    }
+    my $reg = "$REGISTRY_DIR/$DOMAIN";
+    if ( length( $REGISTRY_NOTE // '' ) ) {
+        print "    registry:  $reg ($REGISTRY_NOTE)\n";
+    }
+    elsif ( -e $reg ) {
+        print "    registry:  $reg (present, unchanged: only a first-time deploy writes it)\n";
+    }
+    else {
+        print "    registry:  none for this site (only a first-time deploy writes one)\n";
+    }
+    print "    probe:     curl -sI https://$DOMAIN/ | grep -i x-lazysite-front        # X-Lazysite-Front: hestia-proxy/acl\n";
+    print "               grep -n X-Forwarded-For $TPL_BASE/nginx/lazysite-proxy.*tpl   # trusted_proxies: the front end must overwrite it\n";
+    return 1;
+}
+
 # (the deploy ports end here)
 
 __END__
