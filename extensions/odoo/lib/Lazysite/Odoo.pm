@@ -1181,6 +1181,33 @@ sub _fields_stamp_ttl {
     return $conn->{fields_stamp_ttl} // 60;
 }
 
+# n973: the site's own cache directory, the one oomd is given (lazysite/odoo/cache),
+# made 0700 as OOM makes its own. Never a directory of the user's home, which the
+# sites of one Hestia user share. '' when it cannot be made or written.
+sub data_cache_dir {
+    my $dir = store_dir() . '/cache';
+    unless ( -d $dir ) {
+        require File::Path;
+        my $um = umask 077;
+        eval { File::Path::make_path( $dir, { mode => 0700 } ); 1 };
+        umask $um;
+    }
+    return ( -d $dir && -w _ ) ? $dir : '';
+}
+
+# The OOM Config keys the data cache needs: nothing when the site did not set it.
+# When it is on, the cache lives in the site's own directory; if that cannot be
+# made the cache is off for this request (data_cache => 0) and `lazysite check` says so.
+sub _data_cache_conf {
+    my ($conn) = @_;
+    require Lazysite::Odoo::Daemon;
+    my %s = Lazysite::Odoo::Daemon::data_cache_settings($conn);
+    return %s unless $s{data_cache};
+    my $dir = data_cache_dir();
+    unless ( length $dir ) { $s{data_cache} = 0; return %s }
+    return ( %s, cache_dir => $dir );
+}
+
 sub context {
     my ( $conn, %o ) = @_;
     my $svc = service_conf($conn); # SM1538: the service credential, when the site has one
@@ -1201,8 +1228,8 @@ sub context {
             allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
             runs_dir               => plans_dir(),
             cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
-            Lazysite::Odoo::Daemon::data_cache_settings($conn),                 # n973
-            ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
+            _data_cache_conf($conn),                                            # n973
+            ( $svc            ? ( act_as_conf => $svc )             : () ),    # SM1538
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
         require Lazysite::Odoo::Session;
@@ -1243,8 +1270,8 @@ sub context {
         allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
         runs_dir               => plans_dir(),
         cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
-        Lazysite::Odoo::Daemon::data_cache_settings($conn),                 # n973
-        ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
+        _data_cache_conf($conn),                                            # n973
+        ( $svc            ? ( act_as_conf => $svc )             : () ),    # SM1538
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );
     return Odoo::Ops::Context->new(

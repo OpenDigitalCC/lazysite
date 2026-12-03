@@ -122,8 +122,18 @@ sub data_cache {
     }
     return if length $why || length $mwhy;
     if ($on) {
-        $say->( 'OK', 'the Odoo data cache is on: a read whose binding says max_age is answered from a file while Odoo\'s signal holds'
-                . ( defined $mb ? " ($mb MB per login)" : '' ) );
+        my $dir    = Lazysite::Odoo::store_dir() . '/cache';
+        my $parent = Lazysite::Odoo::store_dir();
+        my $usable = -d $dir ? -w _ : -e $dir ? 0 : ( -d $parent && -w _ );
+        if ($usable) {
+            $say->( 'OK', 'the Odoo data cache is on: a read whose binding says max_age is answered from a file in lazysite/odoo/cache '
+                    . 'while Odoo\'s signal holds; entries are kept per Odoo address, database and login, so one person\'s are never '
+                    . 'served to another' . ( defined $mb ? " ($mb MB per login)" : '' ) );
+        }
+        else {
+            $say->( 'WARN', 'the Odoo data cache is on but lazysite/odoo/cache cannot be made or written, so it stays off and every read reaches Odoo',
+                'make lazysite/odoo writable by the web server user' );
+        }
     }
     elsif ( defined $mb ) {
         $say->( 'OK', "odoo_data_cache_max_mb is set ($mb) but the data cache is off, so a binding's max_age does nothing" );

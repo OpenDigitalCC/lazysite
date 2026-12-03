@@ -132,7 +132,11 @@ page:
   seconds while Odoo's own change signal for the model holds, and the read does not
   reach Odoo. Off, `max_age` does nothing and every read reaches Odoo. It is passed
   to OOM for the in-process path and for `oomd` alike; `lazysite check` refuses a
-  value that is not `0` or `1`. **The trade-off:** a page can be up to `max_age`
+  value that is not `0` or `1`. The files are kept in the site's own
+  `lazysite/odoo/cache` (made `0700`; if it cannot be made the cache stays off and
+  `lazysite check` says so), never in a home directory, and an entry is kept per
+  Odoo address, database and login, so what one person read is never served to
+  another person or to the connection user. **The trade-off:** a page can be up to `max_age`
   seconds behind a change the signal does not show.
 
 `odoo_data_cache_max_mb`

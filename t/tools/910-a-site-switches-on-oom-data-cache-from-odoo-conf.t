@@ -166,4 +166,89 @@ subtest 'a second read within max_age is answered from the cache, with no Odoo' 
     is( $n, 2, 'unset: every read reaches Odoo' );
 };
 
+subtest 'on: the cache lives in the site\'s own directory, 0700, never a home directory' => sub {
+    my ($c) = conn_with( odoo_data_cache => 1 );
+    my $want = Lazysite::Odoo::store_dir() . '/cache';
+    my %ctx  = contexts($c);
+    for my $n ( sort keys %ctx ) {
+        is( $ctx{$n}->config->cache_dir, $want, "$n Config: cache_dir is the site's lazysite/odoo/cache" );
+    }
+    ok( -d $want, 'the directory was made' );
+    is( sprintf( '%04o', ( stat $want )[2] & 07777 ), '0700', 'with the modes OOM makes its own (0700)' );
+    my ($text) = Lazysite::Odoo::Daemon::render_conf($d);
+    like( $text // '', qr/^cache_dir = \Q$want\E$/m, 'and it is the directory oomd is given' );
+    my ($u) = conn_with();
+    ok( !defined Lazysite::Odoo::context($u)->config->cache_dir, 'unset: no cache_dir is passed' );
+};
+
+subtest 'on but the directory cannot be made: the cache stays off for the request' => sub {
+    my ($c) = conn_with( odoo_data_cache => 1 );
+    my $dir = Lazysite::Odoo::store_dir() . '/cache';
+    require File::Path;
+    File::Path::remove_tree($dir);
+    open my $fh, '>', $dir or die "cannot place a file at $dir: $!";
+    close $fh;
+    my %ctx = contexts($c);
+    for my $n ( sort keys %ctx ) {
+        ok( !$ctx{$n}->config->data_cache, "$n Config: data cache off" );
+    }
+    my @out;
+    Lazysite::Odoo::Check::data_cache( $d, sub { my ( $l, $t ) = @_; push @out, "$l $t" } );
+    unlink $dir;
+    is( scalar @out, 1, 'the check says one thing' );
+    like( $out[0] // '', qr/^WARN .*cannot be made or written, so it stays off/, '...a WARN that the cache stays off' );
+};
+
+subtest 'an entry is keyed by url, db and login: nobody is served another\'s' => sub {
+    require Odoo::Cache::Data;
+    my ($c) = conn_with( odoo_data_cache => 1 );
+    my $dir = Lazysite::Odoo::data_cache_dir();
+    ok( length $dir, 'the site cache directory' );
+    my $sig = sub { [ { __count => 3, write_date => '2020-01-01 00:00:00' } ] };
+    my $reader = sub {
+        my ( $url, $db, $login ) = @_;
+        my $n    = 0;
+        my $data = Odoo::Cache::Data->new(
+            dir => $dir, url => $url, db => $db, login => $login, lang => 'en_GB',
+            rpc => sub { $sig->() }, max_mb => 50 );
+        return sub {
+            my $r = $data->read( model => 'product.template', domain => [], fields => [ 'id', 'name' ], max_age => 60,
+                fetch => sub { $n++; [ { id => 1, name => "for $login on $db at $url" } ] } );
+            return ( $r, $n );
+        };
+    };
+    my $u = 'https://odoo.example';
+    my $alice = $reader->( $u, 'shopdb', 'alice@example.com' );
+    my $bob   = $reader->( $u, 'shopdb', 'bob@example.com' );
+    my $conn  = $reader->( $u, 'shopdb', 'site-connection' );
+    my ($a1) = $alice->();
+    ok( !$a1->{cached}, 'alice\'s first read reaches Odoo' );
+    my ($a2) = $alice->();
+    ok( $a2->{cached}, 'her second is served from the cache' );
+    my ( $b1, $bn ) = $bob->();
+    ok( !$b1->{cached}, 'bob is not served alice\'s entry' );
+    like( $b1->{rows}[0]{name}, qr/^for bob\@/, '...he reads his own' );
+    my ($k1) = $conn->();
+    ok( !$k1->{cached}, 'the connection user is not served a person\'s entry' );
+    my ($a3) = $alice->();
+    like( $a3->{rows}[0]{name}, qr/^for alice\@/, 'alice still has her own' );
+
+    # the same login on another database, or at another Odoo, is another cache
+    my $other_db  = $reader->( $u, 'otherdb', 'alice@example.com' );
+    my $other_url = $reader->( 'https://other.example', 'shopdb', 'alice@example.com' );
+    my ($d1) = $other_db->();
+    ok( !$d1->{cached}, 'the same login on another database is not served alice\'s entry' );
+    my ($l1) = $other_url->();
+    ok( !$l1->{cached}, 'the same login at another Odoo is not served it either' );
+
+    # two sites never share a directory
+    my $d2 = tempdir( CLEANUP => 1 );
+    my $site2 = Odoo::Cache::Data->new( dir => $d2, url => $u, db => 'shopdb', login => 'alice@example.com',
+        rpc => sub { $sig->() } );
+    my $m = 0;
+    my $s2 = $site2->read( model => 'product.template', domain => [], fields => [ 'id', 'name' ], max_age => 60,
+        fetch => sub { $m++; [ { id => 1, name => 'site two' } ] } );
+    ok( !$s2->{cached}, 'a second site\'s own directory holds none of the first site\'s entries' );
+};
+
 done_testing();
