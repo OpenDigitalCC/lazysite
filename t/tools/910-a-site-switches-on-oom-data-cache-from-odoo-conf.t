@@ -12,10 +12,10 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 use OdooTest qw(oom_or_skip shop_ready write_conf);
 
 BEGIN { oom_or_skip() }
@@ -26,7 +26,7 @@ use Lazysite::Odoo::Daemon ();
 use Lazysite::Odoo::Check ();
 
 my ( $d, $fake ) = shop_ready();
-my $xdg = tempdir( CLEANUP => 1 );
+my $xdg = TestHelper::site_tempdir();
 local $ENV{XDG_CACHE_HOME} = $xdg;
 
 sub conn_with {
@@ -242,7 +242,7 @@ subtest 'an entry is keyed by url, db and login: nobody is served another\'s' =>
     ok( !$l1->{cached}, 'the same login at another Odoo is not served it either' );
 
     # two sites never share a directory
-    my $d2 = tempdir( CLEANUP => 1 );
+    my $d2 = TestHelper::site_tempdir();
     my $site2 = Odoo::Cache::Data->new( dir => $d2, url => $u, db => 'shopdb', login => 'alice@example.com',
         rpc => sub { $sig->() } );
     my $m = 0;

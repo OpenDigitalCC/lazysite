@@ -1229,7 +1229,7 @@ sub context {
             runs_dir               => plans_dir(),
             cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
             _data_cache_conf($conn),                                            # n973
-            ( $svc            ? ( act_as_conf => $svc )             : () ),    # SM1538
+            ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
         require Lazysite::Odoo::Session;
@@ -1271,7 +1271,7 @@ sub context {
         runs_dir               => plans_dir(),
         cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
         _data_cache_conf($conn),                                            # n973
-        ( $svc            ? ( act_as_conf => $svc )             : () ),    # SM1538
+        ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );
     return Odoo::Ops::Context->new(
