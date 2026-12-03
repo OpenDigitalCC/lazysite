@@ -69,9 +69,9 @@ $out = check();
 like( $out, qr/\[  ok  \] pool limits: .*memory\.high reached 7 times/, 'memory.high events are shown, not warned' );
 
 # --- oom_kill --------------------------------------------------------------------------------
-events_file( max => 3, oom => 2, oom_kill => 2 );
+events_file( max => 3, oom => 2, oom_kill => 2, oom_group_kill => 5 );    # the group counter is not added to the kill count
 $out = check();
-like( $out, qr/\[ warn \] pool limits: .*the kernel killed the pool 2 times for reaching its memory limit \(memory\.events oom_kill\): raise MEMORY_MAX/, 'an oom_kill: a WARN naming the count and MEMORY_MAX' );
+like( $out, qr/\[ warn \] pool limits: .*the kernel killed the pool 2 times for reaching its memory limit \(memory\.events kill counter\): raise MEMORY_MAX/, 'an oom_kill: a WARN naming the count and MEMORY_MAX' );
 like( $out, qr/the pool reached its hard memory limit 3 times \(memory\.events max\): raise MEMORY_MAX/, 'with the max count' );
 like( $out, qr/raise the key named above in the pool conf mine\.example\.conf and deploy the site again/, 'and what to do' );
 events_file( oom_kill => 1 );
@@ -105,7 +105,7 @@ is( snapshot(), $before, 'the cgroup files are exactly as they were after two ch
 
 # --- both kinds at once --------------------------------------------------------------------------
 $out = check();
-like( $out, qr/oom_kill\): raise MEMORY_MAX.*raise CPU_QUOTA/s, 'a kill and throttling are both named, on the one line' );
+like( $out, qr/kill counter\): raise MEMORY_MAX.*raise CPU_QUOTA/s, 'a kill and throttling are both named, on the one line' );
 
 # --- unreadable ------------------------------------------------------------------------------------
 clear();

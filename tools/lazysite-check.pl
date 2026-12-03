@@ -4600,9 +4600,9 @@ sub report_pool_mail {
 # (the one place; this file reads it beside itself), `off` is no limit. On a systemd host the line
 # also reads the pool's cgroup (cpu.stat, memory.events, memory.peak; LAZYSITE_POOL_CGROUP_DIR moves
 # it, for tests) and WARNs when the pool met a limit: a kernel kill or the hard limit reached (raise
-# MEMORY_MAX), or CPU throttling in more than POOL_THROTTLE_PERCENT (5) percent of periods (raise
+# MEMORY_MAX), or CPU throttling in more than pool_throttle_percent() (5) percent of periods (raise
 # CPU_QUOTA). The counters are only read, never reset.
-use constant POOL_THROTTLE_PERCENT => 5;
+sub pool_throttle_percent { return 5 }
 
 sub pool_limit_problem {
     my ( $cpu, $mem, $nice ) = @_;
@@ -4628,8 +4628,8 @@ sub pool_limit_defaults {
 # Whole numbers of bytes as 301M, 2G (one decimal where it is not whole).
 sub pool_fmt_bytes {
     my ($n) = @_;
-    my @u = ( 'B', 'K', 'M', 'G', 'T' );
-    my $i = 0;
+    my @u   = ( 'B', 'K', 'M', 'G', 'T' );
+    my $i   = 0;
     while ( $n >= 1024 && $i < $#u ) { $n /= 1024; $i++ }
     my $s = $n == int($n) ? sprintf( '%d', $n ) : sprintf( '%.1f', $n );
     return $s . $u[$i];
@@ -4665,17 +4665,19 @@ sub pool_cgroup_readings {
 sub pool_cgroup_verdict {
     my ($r) = @_;
     my ( @warn, @info );
-    my ( $s, $e ) = ( $r->{stat}, $r->{events} );
+    my ( $s,    $e ) = ( $r->{stat}, $r->{events} );
     if ($e) {
-        my ( $kill, $max, $high ) = map { $e->{$_} // 0 } qw(oom_kill max high);
-        push @warn, "the kernel killed the pool $kill time" . ( $kill == 1 ? '' : 's' ) . ' for reaching its memory limit (memory.events oom_kill): raise MEMORY_MAX' if $kill > 0;
+        my ( $max, $high ) = map { $e->{$_} // 0 } qw(max high);
+        my $kill = 0;    # the kernel's kill counter (the one whose name ends in _kill)
+        $kill += $e->{$_} for grep { /_kill\z/ && $_ !~ /group/ } keys %{$e};
+        push @warn, "the kernel killed the pool $kill time" . ( $kill == 1 ? '' : 's' ) . ' for reaching its memory limit (memory.events kill counter): raise MEMORY_MAX' if $kill > 0;
         push @warn, "the pool reached its hard memory limit $max time" . ( $max == 1 ? '' : 's' ) . ' (memory.events max): raise MEMORY_MAX' if $max > 0;
         push @info, "memory.high reached $high time" . ( $high == 1 ? '' : 's' ) if $high > 0;
     }
     if ($s) {
         my ( $per, $thr, $us ) = map { $s->{$_} // 0 } qw(nr_periods nr_throttled throttled_usec);
-        if ( $per > 0 && $thr * 100 > POOL_THROTTLE_PERCENT * $per ) {
-            push @warn, sprintf( 'the pool was CPU-throttled in %d of %d periods (%.0f%%, over the %d%% threshold; throttled_usec %d): raise CPU_QUOTA', $thr, $per, $thr * 100 / $per, POOL_THROTTLE_PERCENT, $us );
+        if ( $per > 0 && $thr * 100 > pool_throttle_percent() * $per ) {
+            push @warn, sprintf( 'the pool was CPU-throttled in %d of %d periods (%.0f%%, over the %d%% threshold; throttled_usec %d): raise CPU_QUOTA', $thr, $per, $thr * 100 / $per, pool_throttle_percent(), $us );
         }
         elsif ( $per > 0 ) { push @info, "throttled in $thr of $per periods" }
     }
@@ -4690,9 +4692,9 @@ sub pool_limits_dropin_values {
     my ( %got, $in );
     while ( my $l = <$fh> ) {
         $l =~ s/\s+\z//;
-        if    ( $l =~ /^\[(.*)\]$/ )              { $in       = $1 eq 'Service' }
-        elsif ( $in && $l =~ /^CPUQuota=(.*)$/ )  { $got{cpu} = $1 }
-        elsif ( $in && $l =~ /^MemoryMax=(.*)$/ ) { $got{mem} = $1 }
+        if    ( $l =~ /^\[(.*)\]$/ )                  { $in        = $1 eq 'Service' }
+        elsif ( $in && $l =~ /^CPUQuota=(.*)$/ )      { $got{cpu}  = $1 }
+        elsif ( $in && $l =~ /^MemoryMax=(.*)$/ )     { $got{mem}  = $1 }
         elsif ( $in && $l =~ /^MemorySwapMax=(.*)$/ ) { $got{swap} = $1 }
     }
     close $fh;
@@ -4721,7 +4723,7 @@ sub report_pool_limits {
                 : ', then deploy the site again (lazysite-hestia-domain deploy USER DOMAIN, or lazysite-hestia-deploy.sh USER DOMAIN from the tarball).' ) );
     }
 
-    # Ruling 365: an unset key is the default (tools/pool-limits.defaults), `off` is no limit.
+# Ruling 365: an unset key is the default (tools/pool-limits.defaults), `off` is no limit.
     my ( $defs, $dfile ) = pool_limit_defaults();
     if ( my @miss = grep { !length( $defs->{$_} // '' ) } qw(CPU_QUOTA MEMORY_MAX RELAY_NICE) ) {
         return report( 'WARN', "pool limits: $dfile is missing or lacks @miss, so what an unset key means cannot be said",
@@ -4735,7 +4737,7 @@ sub report_pool_limits {
     my $nice_what = $lab->( 'RELAY_NICE', $nice, $dn );
     if ($container) {
 
-        # No systemd here: CPU_QUOTA and MEMORY_MAX are ignored, and only a value someone set is said so.
+# No systemd here: CPU_QUOTA and MEMORY_MAX are ignored, and only a value someone set is said so.
         my @someone = ( !$dc && $cpu ne 'off' ? "CPUQuota=$cpu" : (), !$dm && $mem ne 'off' ? "MemoryMax=$mem" : () );
         return report( 'OK', "pool limits: $nice_what" ) unless @someone;
         return report( 'WARN', 'pool limits: ' . join( ', ', @someone, $nice_what ) . ' (the container applies RELAY_NICE only)',
@@ -4746,7 +4748,7 @@ sub report_pool_limits {
     my ( $ecpu, $emem ) = ( $cpu eq 'off' ? '' : $cpu, $mem eq 'off' ? '' : $mem );
     my $eswap = length $emem ? '0' : '';
 
-    # A systemd host: the deploy writes CPUQuota=, MemoryMax= and MemorySwapMax=0 into the instance's drop-in.
+# A systemd host: the deploy writes CPUQuota=, MemoryMax= and MemorySwapMax=0 into the instance's drop-in.
     my $base = length( $ENV{LAZYSITE_DROPIN_DIR} // '' ) ? $ENV{LAZYSITE_DROPIN_DIR} : '/etc/systemd/system';
     my $file = "$base/lazysite\@$p->{instance}.service.d/50-limits.conf";
     my $got  = -f $file ? pool_limits_dropin_values($file) : {};

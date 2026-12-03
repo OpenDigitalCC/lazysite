@@ -372,7 +372,7 @@ it on the `pool limits:` line. Counters are since the pool last started, and are
 | The line says | Meaning | What to do |
 |---|---|---|
 | ok, `the pool has met no limit (throttled in 3 of 9120 periods, peak memory 301M)` | nothing was hit | nothing |
-| WARN, `the kernel killed the pool N times ... (oom_kill): raise MEMORY_MAX` | the pool reached its memory limit and was killed | raise `MEMORY_MAX` in the pool conf, deploy again |
+| WARN, `the kernel killed the pool N times ... (memory.events kill counter): raise MEMORY_MAX` | the pool reached its memory limit and was killed | raise `MEMORY_MAX` in the pool conf, deploy again |
 | WARN, `the pool reached its hard memory limit N times (max): raise MEMORY_MAX` | the same limit was hit without a kill yet | as above |
 | WARN, `the pool was CPU-throttled in N of M periods (over the 5% threshold): raise CPU_QUOTA` | CPU was held back in more than 5% of the scheduler's periods | raise `CPU_QUOTA` in the pool conf, deploy again |
 | ok, `the pool's cgroup numbers were not readable` | no cgroup files at that path (the pool is stopped, or the host has no cgroup v2) | start the pool; nothing is claimed either way |

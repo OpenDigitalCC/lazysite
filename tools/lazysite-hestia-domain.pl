@@ -2177,9 +2177,9 @@ sub pool_limits {
         $POOL_WHY = "the release's tools/pool-limits.defaults is missing or lacks CPU_QUOTA, MEMORY_MAX, RELAY_NICE or MEMORY_HIGH_PERCENT";
         return 0;
     }
-    my $cpu    = pool_conf_value( $conf, 'CPU_QUOTA' );
-    my $mem    = pool_conf_value( $conf, 'MEMORY_MAX' );
-    my $nice   = pool_conf_value( $conf, 'RELAY_NICE' );
+    my $cpu  = pool_conf_value( $conf, 'CPU_QUOTA' );
+    my $mem  = pool_conf_value( $conf, 'MEMORY_MAX' );
+    my $nice = pool_conf_value( $conf, 'RELAY_NICE' );
     if ( length $cpu && $cpu ne 'off' && $cpu !~ /\A[1-9][0-9]{0,4}%\z/ ) {
         $POOL_WHY = "CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (or off; unset = the default $dcpu)";
         return 0;
@@ -2193,12 +2193,12 @@ sub pool_limits {
         return 0;
     }
 
-    # Ruling 365: an unset key is the default, `off` is no limit. Say which are the defaults.
+ # Ruling 365: an unset key is the default, `off` is no limit. Say which are the defaults.
     my ( $defaulted, @shown ) = (0);
     for my $k ( [ \$cpu, $dcpu, 'CPU_QUOTA' ], [ \$mem, $dmem, 'MEMORY_MAX' ], [ \$nice, $dnice, 'RELAY_NICE' ] ) {
         my ( $ref, $def, $name ) = @{$k};
         if ( length ${$ref} ) { push @shown, "$name=${$ref}" }
-        else                  { ${$ref} = $def; $defaulted = 1; push @shown, "$name=$def (default)" }
+        else { ${$ref} = $def; $defaulted = 1; push @shown, "$name=$def (default)" }
     }
     pool_note( "limits not set in $conf take the defaults: " . join( ', ', @shown ) . '; set a value there to change one, or off to turn it off' )
         if $defaulted;
@@ -2218,8 +2218,8 @@ sub pool_limits {
     if ( length $cpu ) { $body .= "CPUQuota=$cpu\n"; $what = "CPUQuota=$cpu" }
     if ( length $mem ) {
 
-        # No swap (ruling 365): a pool over its limit is killed and restarted, never thrashed.
-        # MemoryHigh= sits a little below MemoryMax= so the kernel reclaims the cache before the hard limit.
+# No swap (ruling 365): a pool over its limit is killed and restarted, never thrashed.
+# MemoryHigh= sits a little below MemoryMax= so the kernel reclaims the cache before the hard limit.
         $body .= "MemoryMax=$mem\n";
         $what .= ( length $what ? ', ' : '' ) . "MemoryMax=$mem";
         my $high = pool_mem_high( $mem, $dpct );

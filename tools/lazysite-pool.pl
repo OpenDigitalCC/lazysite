@@ -316,8 +316,8 @@ $ENV{LAZYSITE_RELAY_TIMEOUT} = $ENV{RELAY_TIMEOUT}
 # half-applied; and under the shared container, which has no systemd, they are said to be
 # ignored. The rules are the deploys' and `lazysite check`'s (t/tools/894 holds the four to one).
 {
-    # RULING 365: an unset or empty key is the default in tools/pool-limits.defaults (beside this
-    # launcher: the one place the deploys and `lazysite check` read too); `off` is no limit.
+# RULING 365: an unset or empty key is the default in tools/pool-limits.defaults (beside this
+# launcher: the one place the deploys and `lazysite check` read too); `off` is no limit.
     my %def;
     if ( open my $df, '<', dirname( abs_path($0) ) . '/pool-limits.defaults' ) {
         while ( my $l = <$df> ) { $def{$1} = $2 if $l =~ /^([A-Z_]+)=(.*?)\s*\z/ }
@@ -347,7 +347,7 @@ $ENV{LAZYSITE_RELAY_TIMEOUT} = $ENV{RELAY_TIMEOUT}
     my $own_root = dirname( dirname( abs_path($0) ) );
     if ( -f "$own_root/SHARED-ENGINE" && !-l "$own_root/SHARED-ENGINE" ) {
 
-        # Only a value someone set is said to be ignored; the defaults are not warned about here.
+ # Only a value someone set is said to be ignored; the defaults are not warned about here.
         for my $k (qw(CPU_QUOTA MEMORY_MAX)) {
             print {*STDERR} "lazysite-pool: $opt{instance}: $k is set but this pool runs in the container, which has no systemd to apply it: ignored\n"
                 if defined $ENV{$k} && $ENV{$k} =~ /\S/ && $ENV{$k} !~ /\A\s*off\s*\z/;
