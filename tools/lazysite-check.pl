@@ -4649,10 +4649,10 @@ sub pool_cgroup_flat {
 sub pool_cgroup_readings {
     my ( $inst, $sd ) = @_;
 
-    # n976: where the pool's cgroup is comes from systemd (a template's instances sit in
-    # system-lazysite.slice, not directly in system.slice); the two fixed paths are the fallback,
-    # in that order. LAZYSITE_POOL_CGROUP_DIR overrides everything (tests); LAZYSITE_CGROUP_ROOT
-    # moves /sys/fs/cgroup (tests).
+# n976: where the pool's cgroup is comes from systemd (a template's instances sit in
+# system-lazysite.slice, not directly in system.slice); the two fixed paths are the fallback,
+# in that order. LAZYSITE_POOL_CGROUP_DIR overrides everything (tests); LAZYSITE_CGROUP_ROOT
+# moves /sys/fs/cgroup (tests).
     my @dirs;
     if ( length( $ENV{LAZYSITE_POOL_CGROUP_DIR} // '' ) ) { @dirs = ( $ENV{LAZYSITE_POOL_CGROUP_DIR} ) }
     else {
@@ -4696,8 +4696,8 @@ sub pool_systemd_warnings {
     my ($sd) = @_;
     return unless $sd;
     my ( $n, $res ) = ( $sd->{restarts}, $sd->{result} );
-    if ( $res eq 'oom-kill' ) {
-        return 'the kernel killed the pool for reaching its memory limit (systemd Result=oom-kill'
+    if ( $res =~ /\A[a-z]+-kill\z/ ) {    # systemd's result for a kernel memory kill
+        return "the kernel killed the pool for reaching its memory limit (systemd Result=$res"
             . ( $n > 0 ? ", restarted $n time" . ( $n == 1 ? '' : 's' ) : '' ) . '; a restart clears the cgroup counters): raise MEMORY_MAX';
     }
     return unless $n > 0;
@@ -4814,8 +4814,8 @@ sub report_pool_limits {
     }
 
     # What the pool has met: its cgroup's counters, read and never reset.
-    my $sd = pool_systemd_readings( $p->{instance} );
-    my $cg = pool_cgroup_readings( $p->{instance}, $sd );
+    my $sd     = pool_systemd_readings( $p->{instance} );
+    my $cg     = pool_cgroup_readings( $p->{instance}, $sd );
     my @sdwarn = pool_systemd_warnings($sd);
     if ( !$cg->{readable} && !$sd ) {
         $msg .= "; the pool's cgroup numbers were not readable ($cg->{dir}), so whether it has met a limit is not known";
