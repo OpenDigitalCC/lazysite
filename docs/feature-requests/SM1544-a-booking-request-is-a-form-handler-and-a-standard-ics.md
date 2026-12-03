@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-12-03
 raised-by: "the release manager, 3 December 2026 (chat)"
 area: forms
-status-note: "Filed from the release manager's design in chat. Candidate. It replaces the BACKLOG line 'Calendar-booking plugin'. Questions for ruling below."
+status-note: "Filed from the release manager's design in chat; its six questions were ruled the same day (ruling 370): read the ICS feed and publish one, no CalDAV client; the meeting URL takes any sanitised form field the organiser names; one VEVENT per row; an unanswered request holds its slot for an organiser-set time; one organiser per form; an extension. Candidate, ready to build."
 ---
 
 # What is asked
@@ -38,9 +38,9 @@ bold: 1
 
 - **The table:** accepted bookings, and requests not yet answered, held for a configurable time.
 - **The organiser's remote calendar:** read in, so the page offers no slot the organiser is already busy in.
-  - Read through a source (SM1364) on a schedule, from the calendar's read-only ICS feed, which most servers publish (Nextcloud, Google, Fastmail).
+  - Read by the extension on a schedule, from the calendar's read-only ICS feed, which most servers publish (Nextcloud, Google, Fastmail). It goes through the existing egress controls.
   - Checked again at the moment of sending (step 2), so a slot taken since the last refresh is caught.
-  - A CalDAV query proper (REPORT with an XML body) is more than the source connectors do today (GET/POST, JSON). Whether to add it, or to read the ICS feed alone, is a question for ruling.
+  - A CalDAV query proper (REPORT with an XML body) is out: ruled, the ICS feed alone (ruling 370).
 - **Rules:** opening hours per weekday, slot length, a buffer between slots, the earliest and latest bookable time, all in the organiser's time zone.
 
 # Time zones and DST
@@ -90,7 +90,7 @@ The variables available are the booking's fields:
 - the date and time in the organiser's zone;
 - a booking reference.
 
-A meeting-room URL is public. Whether it is built from the requester's name or from the booking reference is a question for ruling.
+A meeting-room URL is public. It takes whichever form field the organiser names, sanitised for a URL (ruling 370).
 
 # A table as a shared calendar
 
@@ -100,7 +100,7 @@ A meeting-room URL is public. Whether it is built from the requester's name or f
   - a stable `UID` per row, and a `SEQUENCE` that rises when the row changes;
   - the organiser as `ORGANIZER`, so subscribers see where it comes from.
 
-  Whether a recurring series is one event with an `RRULE`, or one event per row, is a question for ruling.
+  Ruled: one `VEVENT` per row, with no `RRULE` (ruling 370).
 
 # What exists and what is new
 
@@ -109,22 +109,42 @@ columns: Need | State
 widths: 4.4cm | X
 bold: 1
 ---
-Form writes a row | Exists: native forms and data tables
-Email to the requester | Exists: the smtp handler's `to_field` (SM877), rate-limited
-Approve on a row | Exists: a form can ask for the manager's approve button
-Remote source on a schedule | Exists for JSON over GET (SM1364); an `ics` format is new
-The `booking` handler, slots, the check at send | New
-ICS writer with `VTIMEZONE` and iMIP email | New
-Signed accept and decline links | New, or reuse an existing signed-link mechanism if one fits
-Refusing a second row for one slot | To check: whether data tables can refuse it today
-ICS feed from a table | New
+Form writes a row | Exists in core: native forms and data tables
+Email to the requester | Exists in core: the smtp handler's `to_field` (SM877), rate-limited
+Approve on a row | Exists in core: a form can ask for the manager's approve button
+Scheduled jobs, egress | Exist in core: the scheduler and the egress controls
+The `booking` handler, slots, the check at send | New, in the extension
+Reading the remote ICS feed | New, in the extension: it is not a source format in core
+ICS writer with `VTIMEZONE` and iMIP email | New, in the extension
+Signed accept and decline links | In the extension; it reuses a core signed-link mechanism if one fits
+ICS feed from a table | New, in the extension
+Refusing a second row for one slot | To check: whether data tables can refuse it today. If they cannot, the extension checks at send, and the organiser deals with a rare double booking, as ruled
 ```
+
+# The extension boundary
+
+The release manager, 3 December 2026: core is to be pressed smaller. So:
+
+- **The extension carries all of it:** the handler, slots, time zones, the ICS reader and writer, the feeds and the links.
+- **Core gains nothing for this feature by default.** A change to core is made only where the extension cannot work without it, and it is then a generic hook that any extension could use, filed and ruled on its own.
+- **Dependencies:** the iCalendar and time-zone libraries (the Debian Perl packages for iCalendar parsing and recurrence expansion, and tzdata) are the extension's, not core's.
 
 # Questions for ruling
 
+All six were ruled by the release manager on 3 December 2026 (ruling 370).
+
 1. **Remote calendar:** the ICS feed alone, or a CalDAV client as well?
+   **Ruled: read and publish will do.** lazysite reads the organiser's published ICS feed and publishes its own. There is no CalDAV client.
 2. **The meeting URL:** built from the requester's name, or from a booking reference?
+   **Ruled: from whatever variable the organiser writes.** Any form field may be used, sanitised for a URL.
+   - A fixed URL, such as a personal Zoom room, needs no variable.
+   - A dynamic one, such as Jitsi, may use any field.
+   - A UUID is possible, but is not nice for people to read.
 3. **A recurring series in a table's feed:** an `RRULE`, or one event per row?
+   **Ruled: something simple:** one `VEVENT` per row, with no `RRULE`.
 4. **A request not yet answered:** does it hold its slot, and for how long?
+   **Ruled: it holds its slot until a hold time the organiser sets runs out.** The organiser sets it from how long their remote calendar takes to show the event.
 5. **Several organisers:** one organiser per form to start, or a choice of organisers?
+   **Ruled: one organiser per form.**
 6. **Where it lives:** in core, or as an extension, like the Odoo connector?
+   **Ruled: an extension.**
