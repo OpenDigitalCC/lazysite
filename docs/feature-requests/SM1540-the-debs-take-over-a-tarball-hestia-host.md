@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-12-02
 raised-by: "the n945 lab proof (F1, F2); the release manager asked for Hestia hosts to run from the debs; settled by rulings 355-358"
 area: hestia
-status-note: "CANDIDATE, filed 2026-12-02 (rulings 355-358). Steps 1 (n957), 2 (n958), 3 (n960) and 4 (n961) built (PENDING); step 5, the lab proof, not built."
+status-note: "CANDIDATE, filed 2026-12-02 (rulings 355-358). Steps 1 (n957), 2 (n958), 3 (n960) and 4 (n961) built (PENDING); step 5, the lab proof, ran on a real Hestia 1.10.10 host on 3 December 2026 (aidev-hestia-1, debs from r01715 and r01717; tmp/lab5/RESULTS-2026-12-03.md): takeover, rollout, fresh deploy, upgrade, the on/off pair after n975, and the way back all pass."
 ---
 
 # Why
