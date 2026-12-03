@@ -139,13 +139,27 @@ sub dom { my $s = shift; return "$s->{R}/home/$s->{user}/web/$s->{domain}" }
 sub doc { $_[0]->dom . '/public_html' }
 sub lz  { $_[0]->doc . '/lazysite' }
 
+# The pool conf text a fixture writes (see reset's pool_conf).
+sub _pool_conf_text {
+    my ($o) = @_;
+    my $pc = $o->{pool_conf};
+    if ( !$o->{limits_defaults} && $pc !~ /^(?:CPU_QUOTA|MEMORY_MAX|RELAY_NICE)=/m ) {
+        $pc .= "\n" if length $pc && $pc !~ /\n\z/;
+        $pc .= "CPU_QUOTA=off\nMEMORY_MAX=off\nRELAY_NICE=off\n";
+    }
+    return $pc;
+}
+
 # ---------------------------------------------------------------- fixture
 
 # reset( %opt ) rebuilds the fixture. Options:
 #   tpl          the template Hestia records for the domain (default lazysite-app)
 #   registry     the registry entry's text (default the five lines; '' = none)
-#   pool_conf    the pool conf's text (default none)
-#   daemon_conf  the daemon conf's text (default none)
+#   pool_conf    the pool conf's text (default none). Ruling 365: a conf that sets none of CPU_QUOTA,
+#                MEMORY_MAX and RELAY_NICE is written with all three `off`, so the tests about something
+#                else keep the output they hold; limits_defaults => 1 writes it as given, and the
+#                defaults apply (t/tools/894, 903, 904 and the whole-deploy tests that say so)
+#   daemon_conf the daemon conf's text (default none)
 #   conf         the site's lazysite.conf (default "update_channel: stable\n")
 #   host_files   1 (default): the launcher and the unit are already on the host, the release's
 #                copies (as the deb ships them); 0: absent
@@ -342,12 +356,13 @@ SH
     chmod 0755, "$R/lib/lazysite/tools";    # as `install -d -m 0755` (the script) or the package leaves it
     if ( $o{host_files} // 1 ) {
         spit( "$R/lib/lazysite/tools/lazysite-pool.pl", slurp("$repo/tools/lazysite-pool.pl"), 0755 );
+        spit( "$R/lib/lazysite/tools/pool-limits.defaults", slurp("$repo/tools/pool-limits.defaults"), 0644 );    # the launcher's defaults (ruling 365), beside it as the package and the script leave them
         spit( "$R/etc/systemd/system/lazysite\@.service", slurp("$repo/installers/systemd/lazysite\@.service") );
     }
     my $reg = $o{registry}
         // "docroot=" . $self->doc . "\ncgibin=$dom/cgi-bin\nowner=$u\nchannel=edge\npolicy=manual\n";
     spit( "$R/etc/lazysite/sites.d/$d", $reg ) if length $reg;
-    spit( "$R/etc/lazysite/pools/$d.conf",  $o{pool_conf} )   if defined $o{pool_conf};
+    spit( "$R/etc/lazysite/pools/$d.conf", _pool_conf_text( \%o ) ) if defined $o{pool_conf};
     spit( "$R/etc/lazysite/daemon/$d.conf", $o{daemon_conf} ) if defined $o{daemon_conf};
 
     # ---- the site
@@ -790,7 +805,7 @@ sub add_site {
     my $reg = $o{registry}
         // "docroot=$doc\ncgibin=$dom/cgi-bin\nowner=$u\nchannel=edge\npolicy=manual\n" . ( defined $o{pool} ? "pool=$o{pool}\n" : '' );
     spit( "$R/etc/lazysite/sites.d/$d", $reg ) if length $reg;
-    spit( "$R/etc/lazysite/pools/$d.conf", $o{pool_conf} ) if defined $o{pool_conf};
+    spit( "$R/etc/lazysite/pools/$d.conf", _pool_conf_text( \%o ) ) if defined $o{pool_conf};
     my $rel_tpl = "$repo/installers/hestia";
     my $rev     = sub { slurp("$rel_tpl/$_[0]") =~ /^# lazysite-template-rev: (\S+)/m ? $1 : '' };
     my $vh      = "$R/home/$u/conf/web/$d";
@@ -1142,7 +1157,7 @@ sub parity {
     # runs and the sides differed on a line neither wrote (the 0.17.12 integration suite).
     my $root_lock = TestHelper::repo_root_lock();
     for my $side (qw(shell perl)) {
-        $self->reset( %{ $o{fixture} // {} } );
+        $self->reset( %{ $o{fixture} // {} }, ( ( $o{fn} // '' ) =~ /\Apool_conf_/ ? ( limits_defaults => 1 ) : () ) );    # the conf-editing functions are held to the conf text exactly
         $o{setup}->( $self, $side ) if $o{setup};
         my $pid = $o{standin} ? $self->standin_start( $o{standin} ) : undef;
         $res{$side} = $side eq 'shell' ? $self->$run_shell(%o) : $self->$run_perl(%o);

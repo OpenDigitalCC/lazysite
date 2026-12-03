@@ -119,17 +119,21 @@ subtest 'pool_prepare: what the pool needs on the host - its conf and the Hestia
     my $r = $fx->parity( 'a first pool: the conf is written and the templates installed', %o, fixture => { pool_conf => undef }, file_diffs => $hdr );
     is( $r->{perl}{rc}, 0, 'prepared' );
     is( $r->{perl}{files}{$conf}, "$umode\n$fresh", 'the conf: DOCROOT, USER (the site\'s own), GROUP, CGIBIN, FRONT_DOOR=1, WORKERS=3' );
-    is( $r->{perl}{out}, join( '', map {"    installed: $hdir/lazysite-fcgi.$_\n"} qw(tpl stpl sh) ), 'and the template files go in, one line each' );
+    # Ruling 365 (n972): a new conf carries no limit keys, so the defaults apply and the deploy says so, then writes the drop-in.
+    my $lim = "    pool: limits not set in " . $fx->path($conf) . " take the defaults: CPU_QUOTA=100% (default), MEMORY_MAX=768M (default), RELAY_NICE=10 (default); set a value there to change one, or off to turn it off\n"
+            . "    pool: limits set (CPUQuota=100%, MemoryMax=768M, MemoryHigh=724775731, MemorySwapMax=0) in " . $fx->path('etc/systemd/system/lazysite@example.test.service.d/50-limits.conf') . "; they take effect at the pool's next restart\n";
+    is( $r->{perl}{out}, $lim . join( '', map {"    installed: $hdir/lazysite-fcgi.$_\n"} qw(tpl stpl sh) ), 'the defaults are said, and the template files go in, one line each' );
     is( $r->{perl}{calls}, "perl -MFCGI -e1\nsudo -u siteuser perl -c $dom/cgi-bin/lazysite-processor.pl\n",
         'the FCGI module was asked for, Apache needed no a2enmod, and the site\'s own processor was compiled as the site user (ruling 356)' );
-    is( $r->{perl}{vars}{POOL_UNIT_CHANGED}, '0', 'no unit changed' );
+    is( $r->{perl}{vars}{POOL_UNIT_CHANGED}, '1', 'the drop-in is new, so systemd is told (the unit itself is the package\'s)' );
 
-    $r = $fx->parity( 'a conf that is already there keeps what an operator tuned', %o, fixture => { pool_conf => "DOCROOT=/d\nUSER=siteuser\nFRONT_DOOR=1\nWORKERS=5\n", hestia_tpl => 'all' } );
-    is( $r->{perl}{files}{$conf}, "file 0644\nDOCROOT=/d\nUSER=siteuser\nFRONT_DOOR=1\nWORKERS=5\n", 'untouched' ) or diag $r->{perl}{files}{$conf};
+    my $off = "CPU_QUOTA=off\nMEMORY_MAX=off\nRELAY_NICE=off\n";
+    $r = $fx->parity( 'a conf that is already there keeps what an operator tuned', %o, fixture => { pool_conf => "DOCROOT=/d\nUSER=siteuser\nFRONT_DOOR=1\nWORKERS=5\n$off", hestia_tpl => 'all' } );
+    is( $r->{perl}{files}{$conf}, "file 0644\nDOCROOT=/d\nUSER=siteuser\nFRONT_DOOR=1\nWORKERS=5\n$off", 'untouched' ) or diag $r->{perl}{files}{$conf};
     is( $r->{perl}{out}, '', 'silent' );
 
-    $r = $fx->parity( 'an old conf gets both migrations, the user first', %o, fixture => { pool_conf => "USER=www-data\nWORKERS=3\n", hestia_tpl => 'all' } );
-    like( $r->{perl}{files}{$conf}, qr/\nUSER=siteuser\nWORKERS=3\nFRONT_DOOR=1\n\z/, 'the user moves, the front door is added' );
+    $r = $fx->parity( 'an old conf gets both migrations, the user first', %o, fixture => { pool_conf => "USER=www-data\nWORKERS=3\n$off", hestia_tpl => 'all' } );
+    like( $r->{perl}{files}{$conf}, qr/\nUSER=siteuser\nWORKERS=3\n\Q$off\EFRONT_DOOR=1\n\z/, 'the user moves, the front door is added' );
     like( $r->{perl}{out}, qr/\A    pool: now runs as siteuser.*\n    pool: now routes every request itself/s, 'the two notes, in that order' );
 
     $r = $fx->parity( 'no perl FCGI', %o, setup => sub { $_[0]->flag('no-fcgi') } );
@@ -165,9 +169,9 @@ subtest 'pool_prepare: what the pool needs on the host - its conf and the Hestia
 
     $r = $fx->parity( 'the host\'s unit is not the release\'s',
         %o, fixture => { hestia_tpl => 'all' }, setup => sub { spit( $_[0]->path($unit), "[Unit]\n# older\n" ) },
-        file_diffs => { %$hdr, $unit => [ [ qr/\A.*\z/s, "file 0644\n[Unit]\n# older\n", 'the script installs the unit from the release; the deb package owns it' ] ] },
-        vars_differ => { POOL_UNIT_CHANGED => [ '1', '0', 'the script replaced the unit, so systemd must be told; the tool never changes it' ] } );
-    is( $r->{perl}{vars}{POOL_UNIT_CHANGED}, '0', 'the tool says no unit changed' );
+        file_diffs => { %$hdr, $unit => [ [ qr/\A.*\z/s, "file 0644\n[Unit]\n# older\n", 'the script installs the unit from the release; the deb package owns it' ] ] } );
+    # Both say 1 since ruling 365: the new conf has the defaults, so both write the drop-in and tell systemd.
+    is( $r->{perl}{vars}{POOL_UNIT_CHANGED}, '1', 'the tool says the drop-in changed (it never changes the unit itself)' );
     is( $r->{shell}{vars}{POOL_UNIT_CHANGED}, '1', 'the script says one did' );
 
     # And where the host has neither, the script puts them there and the tool names what is
@@ -229,13 +233,15 @@ subtest 'pool_on: the pool is started, must answer, and only then is the site mo
     my %o     = ( fn => 'pool_on', outvars => [qw(POOL_WHY PROBE_WHY ROUTE_WHY)], standin => 'ok', file_diffs => $HDR );
     my $tpl   = sub { $_[0]{perl}{files}{$web} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' };
     my %host  = ( hestia_tpl => 'all', registry => $base );
+    # Ruling 365: the conf the deploy writes has no limit keys, so these two lines come first (the limits are t/tools/894, 903).
+    my $L     = qr/(?:    pool: limits (?:not set|set) [^\n]*\n){2}/;
 
     # A lazysite-app site: the pool is started, answers, and the site is switched.
     my $r = $fx->parity( 'a site on lazysite-app is switched to the pool', %o, fixture => { %host } );
     is( $r->{perl}{rc}, 0, 'on' );
     is( $tpl->($r), 'lazysite-fcgi', 'the site is on lazysite-fcgi' );
     like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'the registry entry says pool=on' );
-    like( $r->{perl}{out}, qr/\A    pool: switched on: lazysite-fcgi, socket \S+example\.test\.sock\n\z/, 'and says so (and nothing else: the templates were there)' );
+    like( $r->{perl}{out}, qr/\A$L    pool: switched on: lazysite-fcgi, socket \S+example\.test\.sock\n\z/, 'and says so (and nothing else: the templates were there)' );
     like( $r->{perl}{calls}, qr/^systemctl is-active --quiet \S+\nsystemctl enable --now \Q$unit\E\nsystemctl is-active --quiet \Q$unit\E\nv-change-web-domain-tpl siteuser example\.test lazysite-fcgi yes\ncurl /m,
         'in order: the unit is asked after, enabled and started, asked again, the template changed AFTER the pool is up, Apache asked' );
     like( $r->{perl}{files}{findings}, qr/\nexample\.test\tNOTE: pool switched on: lazysite-fcgi, socket /, 'and the NOTE' );
@@ -245,13 +251,13 @@ subtest 'pool_on: the pool is started, must answer, and only then is the site mo
     is( $r->{perl}{rc}, 0, 'on' );
     like( $r->{perl}{calls}, qr/systemctl enable \Q$unit\E\nsystemctl restart \Q$unit\E\n/, 'enabled quietly, then restarted' );
     unlike( $r->{perl}{calls}, qr/--now/, 'not started again' );
-    is( $r->{perl}{out}, "    FastCGI pool restarted on the new release\n", 'the one line' );
+    like( $r->{perl}{out}, qr/\A$L    FastCGI pool restarted on the new release\n\z/, 'the one line' );
     unlike( $r->{perl}{calls}, qr/v-change-web-domain-tpl/, 'the site was on the pool: no template change' );
     like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'pool=on, once' );
 
     $r = $fx->parity( 'a pooled site whose vhost is of an older template is rebuilt', %o, fixture => { %host, tpl => 'lazysite-fcgi', vhost => 'stale', registry => $base . "pool=on\n" } );
     like( $r->{perl}{calls}, qr/^v-rebuild-web-domain siteuser example\.test yes\n.*^curl /ms, 'rebuilt before Apache is asked' );
-    like( $r->{perl}{out}, qr/\A    pool: vhost rebuilt from the release's templates\n    FastCGI pool restarted on the new release\n\z/, 'with its note' );
+    like( $r->{perl}{out}, qr/\A$L    pool: vhost rebuilt from the release's templates\n    FastCGI pool restarted on the new release\n\z/, 'with its note' );
 
     $r = $fx->parity( 'a pooled site whose rebuild Hestia refuses', %o, fixture => { %host, tpl => 'lazysite-fcgi', vhost => 'stale', registry => $base . "pool=on\n" }, setup => sub { $_[0]->flag('refuse-rebuild') } );
     is( $r->{perl}{rc}, 1, 'off' );
@@ -365,11 +371,12 @@ subtest 'pool_sync: what a deploy does about the pool, by the template, the regi
     my %o     = ( fn => 'pool_sync', outvars => [qw(POOL_HANDLED POOL_WHY)], standin => 'ok', file_diffs => $HDR );
     my $tpl   = sub { $_[0]{perl}{files}{$web} =~ /DOMAIN='example\.test' .* TPL='([^']*)'/ ? $1 : '?' };
     my %host  = ( hestia_tpl => 'all' );
+    my $L     = qr/(?:    pool: limits (?:not set|set) [^\n]*\n){2}/;    # ruling 365: the defaults, said first
 
     my $r = $fx->parity( 'a lazysite-app site is put on the pool by default', %o, fixture => { %host, registry => $base } );
     is( $r->{perl}{rc}, 0, 'on' );
     is( $tpl->($r), 'lazysite-fcgi', 'the site is on lazysite-fcgi' );
-    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\n    pool: switched on: lazysite-fcgi, socket /, 'the announcement, then the switch' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\n$L    pool: switched on: lazysite-fcgi, socket /, 'the announcement, the defaults, then the switch' );
     is( $r->{perl}{vars}{POOL_HANDLED}, '1', 'handled' );
     like( $r->{perl}{files}{$reg}, qr/\npool=on\n\z/, 'and recorded' );
 
@@ -392,7 +399,7 @@ subtest 'pool_sync: what a deploy does about the pool, by the template, the regi
     $r = $fx->parity( 'a pooled site (lazysite-fcgi with pool= in the registry) is kept on and restarted', %o,
         fixture => { %host, tpl => 'lazysite-fcgi', registry => $base . "pool=on\n" }, setup => sub { $_[0]->set_active($unit) } );
     is( $r->{perl}{vars}{POOL_HANDLED}, '1', 'handled' );
-    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\n    FastCGI pool restarted on the new release\n\z/, 'restarted' );
+    like( $r->{perl}{out}, qr/\A==> FastCGI pool \(on\)\n$L    FastCGI pool restarted on the new release\n\z/, 'restarted' );
 
     $r = $fx->parity( 'a pool that cannot be prepared is the pool_on failure, returned', %o, fixture => { %host, registry => $base }, setup => sub { $_[0]->flag('no-fcgi') } );
     is( $r->{perl}{rc}, 1, 'fails' );

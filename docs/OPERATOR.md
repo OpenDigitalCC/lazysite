@@ -342,18 +342,46 @@ Form mail under a pool: the pool's unit runs with `NoNewPrivileges=yes`, which s
 `method`, `host` and `port` in `lazysite/forms/smtp.conf` win; `lazysite check` notes a pooled site that says
 `method: sendmail` (it may not send).
 
-**Limits for a site's pool: CPU, memory and priority (SM1512 R2, n969).** Three optional keys in the pool
-conf keep a shop's cached pages ahead of an operator's work when the host is busy. Unset (the default) is no
-limit and no change from before.
+**Limits for a site's pool: CPU, memory and priority (SM1512 R2, n969; on by default, n972, ruling 365).** Three
+keys in the pool conf keep a shop's cached pages ahead of an operator's work when the host is busy. **They ship
+on, with low defaults.** A key the conf leaves unset (or empty) is the default; the value `off` turns that
+limit off for that site. The defaults are in one file, `tools/pool-limits.defaults`, which the pool launcher,
+both deploys and `lazysite check` all read; none of them has a copy.
 
-| Key | What it does | Where it applies |
+| Key | Default | What it does | Where it applies |
+|---|---|---|---|
+| `CPU_QUOTA=150%` | `100%` | the pool's `CPUQuota=`: at most this share of one CPU (150% is a CPU and a half) across the manager and its workers | systemd hosts (Hestia, tarball and deb); ignored in the container |
+| `MEMORY_MAX=768M` | `768M` | the pool's `MemoryMax=`: a whole number, then `K`, `M`, `G` or `T` (or none, bytes) | systemd hosts; ignored in the container |
+| `RELAY_NICE=10` | `10` | `0` to `19`: the nice value the work of a relayed request runs at (a form, the manager API, MCP, DAV and signed-in pages: whatever is not a page rendered in the worker), so the worker's cached pages outrank it. The worker itself is never lowered | systemd hosts and the container |
+
+The values are low on purpose and a limit is raised on request: the values come from what sites meet. A site
+whose conf predates this gains the defaults at its next deploy or rollout, and the deploy says so in one line
+naming the three values (`pool: limits not set in <conf> take the defaults: CPU_QUOTA=100% (default),
+MEMORY_MAX=768M (default), RELAY_NICE=10 (default); ...`). To set one, put a value in the conf
+(`MEMORY_MAX=1536M`); to turn one off for the site, put `off` (`CPU_QUOTA=off`); then deploy the site again.
+
+**No swap.** With `MEMORY_MAX` in force the drop-in also carries `MemorySwapMax=0` and a `MemoryHigh=` at 90%
+of the limit (`MEMORY_HIGH_PERCENT` in the defaults file, in bytes). The kernel reclaims the pool's cache from
+the high mark, and a pool that still reaches the hard limit is killed and restarted by the unit's
+`Restart=always` (after `RestartSec=2`), never pushed into swap or disk I/O.
+
+**What the site says when it meets a limit.** On a systemd host `lazysite check` reads the pool's cgroup
+(`/sys/fs/cgroup/system.slice/lazysite@<domain>.service`: `cpu.stat`, `memory.events`, `memory.peak`) and puts
+it on the `pool limits:` line. Counters are since the pool last started, and are read, never reset.
+
+| The line says | Meaning | What to do |
 |---|---|---|
-| `CPU_QUOTA=150%` | the pool's `CPUQuota=`: at most this share of one CPU (150% is a CPU and a half) across the manager and its workers | systemd hosts (Hestia, tarball and deb); ignored in the container |
-| `MEMORY_MAX=768M` | the pool's `MemoryMax=`: a whole number, then `K`, `M`, `G` or `T` (or none, bytes) | systemd hosts; ignored in the container |
-| `RELAY_NICE=10` | `0` to `19`: the nice value the work of a relayed request runs at (a form, the manager API, MCP, DAV and signed-in pages: whatever is not a page rendered in the worker), so the worker's cached pages outrank it. The worker itself is never lowered | systemd hosts and the container |
+| ok, `the pool has met no limit (throttled in 3 of 9120 periods, peak memory 301M)` | nothing was hit | nothing |
+| WARN, `the kernel killed the pool N times ... (oom_kill): raise MEMORY_MAX` | the pool reached its memory limit and was killed | raise `MEMORY_MAX` in the pool conf, deploy again |
+| WARN, `the pool reached its hard memory limit N times (max): raise MEMORY_MAX` | the same limit was hit without a kill yet | as above |
+| WARN, `the pool was CPU-throttled in N of M periods (over the 5% threshold): raise CPU_QUOTA` | CPU was held back in more than 5% of the scheduler's periods | raise `CPU_QUOTA` in the pool conf, deploy again |
+| ok, `the pool's cgroup numbers were not readable` | no cgroup files at that path (the pool is stopped, or the host has no cgroup v2) | start the pool; nothing is claimed either way |
 
-Suggested starting values for an ecommerce site on two or three workers, marked as suggestions and to be set
-from the lab test (SM1516) rather than taken as measured: `CPU_QUOTA=200%`, `MEMORY_MAX=1G`, `RELAY_NICE=10`.
+`memory.high` events are shown as information, not warned: reclaiming from the high mark is what it is for.
+Raising a limit: edit the key in the pool conf, deploy the site again (`lazysite-hestia-domain deploy USER
+DOMAIN`, or `lazysite-hestia-deploy.sh USER DOMAIN` from the tarball), and the new value applies when the pool
+restarts, which the deploy does. A project that finds a limit a problem asks for the raise.
+
 `RELAY_NICE` is a nice value as systemd's `Nice=` is: a relay already at or beyond it is left, and a nice value
 cannot be raised back by an unprivileged process, which is why only the relay's child is lowered, never a worker.
 The Odoo endpoint (the shop's own path) is not niced. `MAX_REQUESTS` (worker recycling) is unchanged.
@@ -361,15 +389,18 @@ The Odoo endpoint (the shop's own path) is not niced. `MAX_REQUESTS` (worker rec
 On a systemd host the deploy (`lazysite-hestia-deploy.sh`, or `lazysite-hestia-domain deploy` on the deb) reads the
 three keys, refuses a bad one by name (the site stays on plain CGI with the reason, as for any pool fault), and
 writes `/etc/systemd/system/lazysite@<domain>.service.d/50-limits.conf` for that site's instance only, holding
-`CPUQuota=` and `MemoryMax=`, then runs `systemctl daemon-reload`. With neither key set it removes that file and
-its directory when empty (another drop-in you keep there is left). **A limit takes effect when the pool next
+`CPUQuota=`, `MemoryMax=`, `MemoryHigh=` and `MemorySwapMax=0`, then runs `systemctl daemon-reload`. With both
+`CPU_QUOTA` and `MEMORY_MAX` set to `off` it removes that file and its directory when empty (another drop-in you
+keep there is left). **A limit takes effect when the pool next
 starts**: the deploy restarts a pool as it always did; editing the conf by hand needs the deploy again and
 `systemctl restart lazysite@<domain>`. `lazysite check` has one line, `pool limits: ...`, saying what is set and
 whether the drop-in on disk matches the conf, and a WARN naming the deploy when they differ. Nothing is added to
 nginx or Apache. The package takeover and the restore never touch a drop-in directory.
 
-In the container (`installers/docker`, no systemd) only `RELAY_NICE` applies, as `LAZYSITE_RELAY_NICE` on the container;
-`LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` are ignored, the pool says so in its log and `lazysite check` warns. Bound
+In the container (`installers/docker`, no systemd) only `RELAY_NICE` applies, as `LAZYSITE_RELAY_NICE` on the container
+(default `10` there too; `off` for none);
+`LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` are ignored when someone sets them, the pool says so in its log and
+`lazysite check` warns; the defaults are not warned about, and nor is `off`. Bound
 the container itself instead. The lab proof that these limits change the order in which surfaces degrade is SM1516's.
 
 A pool stops in seconds. `systemctl stop lazysite@<domain>` and `systemctl restart lazysite@<domain>`

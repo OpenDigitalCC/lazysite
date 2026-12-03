@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. R1 built on n930 with SM1534 (0.17.11); R3 built on n956 (PENDING); R2 built on n969 (PENDING: CPU_QUOTA, MEMORY_MAX, RELAY_NICE in the pool conf, a per-instance drop-in, t/tools/894-896, t/integration/839); R4 not built; SM1477 first (ruling 332). The order of degradation is still to prove in the lab (SM1516)."
+status-note: "CANDIDATE, filed 2026-11-28. R1 built on n930 (0.17.11); R3 on n956 (PENDING); R2 on n969, ON by default (low defaults, no swap, check reads the cgroup) on n972 under ruling 365 (PENDING; t/tools/894-896, 903-905); R4 not built; SM1477 first (ruling 332). The order of degradation is still to prove in the lab (SM1516)."
 ---
 
 # What was seen
@@ -194,3 +194,42 @@ SM1516's lab test on an HPS node, and the suggested values are not measured. A s
 cannot show a relay rising above its worker (everything starts at 19); the raise is asserted where there is room,
 and the decision is held apart (`_relay_nice_target`). A hand edit of the conf is seen by the check, not applied,
 until the deploy runs; `lazysite-hestia-domain remove` does not remove a drop-in.
+
+# R2 defaults on (ruling 365)
+
+The owner ruled on 3 December 2026 (n972): the limits ship on, low, and never into swap. "Unset is no limit",
+above, no longer holds; the rest of R2 stands.
+
+Defaults. An unset or empty key is the default: `CPU_QUOTA=100%`, `MEMORY_MAX=768M`, `RELAY_NICE=10`. The value
+`off` turns that key's limit off for the site; any other value is validated as before, and a bad one is refused
+by name (the message now says `or off; unset = the default ...`). Being wrong is affordable: projects are told
+the limits, a limit is raised on request, and the values come from what sites meet.
+
+Where they live. One file, `tools/pool-limits.defaults` (four `KEY=VALUE` lines: the three values and
+`MEMORY_HIGH_PERCENT=90`). The launcher reads it beside itself, both deploys read `$STAGE/tools/` (the tarball
+flow also installs it beside the launcher in `/usr/local/lib/lazysite/tools`, since the launcher runs from
+there; the deb ships the whole `tools/` directory), and `lazysite check` reads it beside itself. None has a
+copy; a missing file stops the launcher and the deploys by name and makes the check say so. In the container
+the default `RELAY_NICE` applies, `LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` stay ignored, and the launcher
+warns only about a value someone set (not a default, not `off`).
+
+A site whose conf predates this gains the defaults at its next deploy or rollout. The deploy says so in one
+line naming the three values, `pool: limits not set in CONF take the defaults: CPU_QUOTA=100% (default),
+MEMORY_MAX=768M (default), RELAY_NICE=10 (default); ...`, and the drop-in line follows (t/tools/894, 903).
+
+No swap. Whenever `MemoryMax=` is in the drop-in, so are `MemorySwapMax=0` and `MemoryHigh=` at 90% of it (in
+bytes, rounded down, the same sums in both twins), so the kernel reclaims the pool's cache before the hard
+limit and a pool that reaches it is killed, never thrashed (t/tools/904). The unit's `Restart=always` with
+`RestartSec=2` brings a killed pool back; it is unchanged.
+
+The site says when it meets a limit. On a systemd host `lazysite check` reads the pool's cgroup (default
+`/sys/fs/cgroup/system.slice/lazysite@INSTANCE.service`; `LAZYSITE_POOL_CGROUP_DIR` moves it): `cpu.stat`
+(`nr_periods`, `nr_throttled`, `throttled_usec`), `memory.events` (`high`, `max`, `oom_kill`) and
+`memory.peak` where present. An `oom_kill` or `max` event is a WARN naming the count and `MEMORY_MAX`;
+throttling in more than 5% of periods is a WARN naming `CPU_QUOTA` (the threshold is `POOL_THROTTLE_PERCENT` in
+`tools/lazysite-check.pl`; the counters are since the pool started); `high` events and the peak are shown, not
+warned; no events is an ok line with the numbers; no readable files says the numbers were not readable. The
+counters are read, never reset (t/tools/905).
+
+Takeover and postrm are unchanged: a per-instance drop-in is never adopted, removed or restored (t/tools/895).
+The notice to projects is `docs/notices/pool-limits-on.md`.

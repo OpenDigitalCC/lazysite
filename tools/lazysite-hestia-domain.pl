@@ -2117,8 +2117,11 @@ sub pool_conf_front_door {
 # drop-in for THAT INSTANCE ONLY, $LAZYSITE_DROPIN_DIR (default /etc/systemd/system - NOT the
 # unit directory above, which on a deb host is the package's /usr/lib/systemd/system)
 # /lazysite@DOMAIN.service.d/50-limits.conf, and daemon-reload follows ($POOL_UNIT_CHANGED).
-# With neither set the file is removed, and its directory when that is empty; another drop-in an
-# operator keeps there is never touched. Unset is no limit and no drop-in. A value that is not a
+# With MemoryMax= it also carries MemorySwapMax=0 and MemoryHigh= (MEMORY_HIGH_PERCENT of it).
+# RULING 365: a key the conf leaves unset takes the default from tools/pool-limits.defaults
+# (pool_default), and the deploy says so in one line; the value `off` is no limit. With both
+# limits off the file is removed, and its directory when that is empty; another drop-in an
+# operator keeps there is never touched. A value that is not a
 # percentage or a size is refused by name ($POOL_WHY) before anything is written. RELAY_NICE= is
 # the launcher's, and only checked here. The deb and the script write the same file, byte for
 # byte: t/tools/894 runs both against one fixture.
@@ -2144,23 +2147,63 @@ sub pool_conf_value {
     return $v;
 }
 
+# A default from the release's tools/pool-limits.defaults (the one place the launcher, both
+# deploys and `lazysite check` read them from; ruling 365). Empty when the file or the key is absent.
+sub pool_default {
+    my ($key) = @_;
+    open my $fh, '<', "$STAGE/tools/pool-limits.defaults" or return '';
+    my $v = '';
+    while ( my $l = <$fh> ) { if ( $l =~ /^\Q$key\E=(.*?)\s*\z/ ) { $v = $1; last } }
+    close $fh;
+    return $v;
+}
+
+# MemoryHigh= for a MemoryMax= of $mem (a whole number and K, M, G or T) at $pct percent of it, in
+# bytes, rounded down: the same sums as the script's pool_mem_high.
+sub pool_mem_high {
+    my ( $mem, $pct ) = @_;
+    return '' unless $mem =~ /\A([0-9]+)([KMGT]?)\z/;
+    require Math::BigInt;
+    my %x = ( '' => 1, K => 1024, M => 1024**2, G => 1024**3, T => 1024**4 );
+    my $b = Math::BigInt->new($1)->bmul( $x{$2} );
+    my $q = $b->bmul($pct)->bdiv(100);
+    return "$q";
+}
+
 sub pool_limits {
     my ($conf) = @_;
+    my ( $dcpu, $dmem, $dnice, $dpct ) = map { pool_default($_) } qw(CPU_QUOTA MEMORY_MAX RELAY_NICE MEMORY_HIGH_PERCENT);
+    if ( !length $dcpu || !length $dmem || !length $dnice || !length $dpct ) {
+        $POOL_WHY = "the release's tools/pool-limits.defaults is missing or lacks CPU_QUOTA, MEMORY_MAX, RELAY_NICE or MEMORY_HIGH_PERCENT";
+        return 0;
+    }
     my $cpu    = pool_conf_value( $conf, 'CPU_QUOTA' );
     my $mem    = pool_conf_value( $conf, 'MEMORY_MAX' );
     my $nice   = pool_conf_value( $conf, 'RELAY_NICE' );
-    if ( length $cpu && $cpu !~ /\A[1-9][0-9]{0,4}%\z/ ) {
-        $POOL_WHY = "CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (unset = no limit)";
+    if ( length $cpu && $cpu ne 'off' && $cpu !~ /\A[1-9][0-9]{0,4}%\z/ ) {
+        $POOL_WHY = "CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (or off; unset = the default $dcpu)";
         return 0;
     }
-    if ( length $mem && $mem !~ /\A[1-9][0-9]{0,14}[KMGT]?\z/ ) {
-        $POOL_WHY = "MEMORY_MAX=$mem in $conf is not a size such as 768M (a whole number, then K, M, G or T; unset = no limit)";
+    if ( length $mem && $mem ne 'off' && $mem !~ /\A[1-9][0-9]{0,14}[KMGT]?\z/ ) {
+        $POOL_WHY = "MEMORY_MAX=$mem in $conf is not a size such as 768M (a whole number, then K, M, G or T; or off; unset = the default $dmem)";
         return 0;
     }
-    if ( length $nice && $nice !~ /\A(?:[0-9]|1[0-9])\z/ ) {
-        $POOL_WHY = "RELAY_NICE=$nice in $conf is not a whole number from 0 to 19 (unset = no change)";
+    if ( length $nice && $nice ne 'off' && $nice !~ /\A(?:[0-9]|1[0-9])\z/ ) {
+        $POOL_WHY = "RELAY_NICE=$nice in $conf is not a whole number from 0 to 19 (or off; unset = the default $dnice)";
         return 0;
     }
+
+    # Ruling 365: an unset key is the default, `off` is no limit. Say which are the defaults.
+    my ( $defaulted, @shown ) = (0);
+    for my $k ( [ \$cpu, $dcpu, 'CPU_QUOTA' ], [ \$mem, $dmem, 'MEMORY_MAX' ], [ \$nice, $dnice, 'RELAY_NICE' ] ) {
+        my ( $ref, $def, $name ) = @{$k};
+        if ( length ${$ref} ) { push @shown, "$name=${$ref}" }
+        else                  { ${$ref} = $def; $defaulted = 1; push @shown, "$name=$def (default)" }
+    }
+    pool_note( "limits not set in $conf take the defaults: " . join( ', ', @shown ) . '; set a value there to change one, or off to turn it off' )
+        if $defaulted;
+    $cpu = '' if $cpu eq 'off';
+    $mem = '' if $mem eq 'off';
     my ( $dir, $file ) = ( pool_dropin_dir(), pool_dropin_file() );
     if ( !length $cpu && !length $mem ) {
         return 1 unless -f $file;
@@ -2173,7 +2216,17 @@ sub pool_limits {
     my ( $body, $what ) = ( "# lazysite pool limits for $DOMAIN: written by the Hestia deploy from CPU_QUOTA= and MEMORY_MAX= in $conf.\n"
             . "# Change them there and deploy again; this file is rewritten.\n[Service]\n", '' );
     if ( length $cpu ) { $body .= "CPUQuota=$cpu\n"; $what = "CPUQuota=$cpu" }
-    if ( length $mem ) { $body .= "MemoryMax=$mem\n"; $what .= ( length $what ? ', ' : '' ) . "MemoryMax=$mem" }
+    if ( length $mem ) {
+
+        # No swap (ruling 365): a pool over its limit is killed and restarted, never thrashed.
+        # MemoryHigh= sits a little below MemoryMax= so the kernel reclaims the cache before the hard limit.
+        $body .= "MemoryMax=$mem\n";
+        $what .= ( length $what ? ', ' : '' ) . "MemoryMax=$mem";
+        my $high = pool_mem_high( $mem, $dpct );
+        if ( length $high && $high ne '0' ) { $body .= "MemoryHigh=$high\n"; $what .= ", MemoryHigh=$high" }
+        $body .= "MemorySwapMax=0\n";
+        $what .= ', MemorySwapMax=0';
+    }
     if ( -f $file && open my $in, '<', $file ) {
         local $/;
         my $old = <$in>;

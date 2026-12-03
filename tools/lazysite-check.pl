@@ -4595,13 +4595,92 @@ sub report_pool_mail {
 #   - unset is no limit: "none set";
 #   - a conf and a drop-in that differ are a WARN naming the deploy that settles them;
 #   - in the container CPU_QUOTA and MEMORY_MAX are ignored, and a WARN says so: it has no systemd.
+#
+# RULING 365 (n972): the limits ship ON. An unset key is the default in tools/pool-limits.defaults
+# (the one place; this file reads it beside itself), `off` is no limit. On a systemd host the line
+# also reads the pool's cgroup (cpu.stat, memory.events, memory.peak; LAZYSITE_POOL_CGROUP_DIR moves
+# it, for tests) and WARNs when the pool met a limit: a kernel kill or the hard limit reached (raise
+# MEMORY_MAX), or CPU throttling in more than POOL_THROTTLE_PERCENT (5) percent of periods (raise
+# CPU_QUOTA). The counters are only read, never reset.
+use constant POOL_THROTTLE_PERCENT => 5;
+
 sub pool_limit_problem {
     my ( $cpu, $mem, $nice ) = @_;
-    return "CPU_QUOTA=$cpu is not a percentage such as 150%" if length $cpu && $cpu !~ /\A[1-9][0-9]{0,4}%\z/;
-    return "MEMORY_MAX=$mem is not a size such as 768M (a whole number, then K, M, G or T)"
-        if length $mem && $mem !~ /\A[1-9][0-9]{0,14}[KMGT]?\z/;
-    return "RELAY_NICE=$nice is not a whole number from 0 to 19" if length $nice && $nice !~ /\A(?:[0-9]|1[0-9])\z/;
+    return "CPU_QUOTA=$cpu is not a percentage such as 150% (or off)" if length $cpu && $cpu ne 'off' && $cpu !~ /\A[1-9][0-9]{0,4}%\z/;
+    return "MEMORY_MAX=$mem is not a size such as 768M (a whole number, then K, M, G or T; or off)"
+        if length $mem && $mem ne 'off' && $mem !~ /\A[1-9][0-9]{0,14}[KMGT]?\z/;
+    return "RELAY_NICE=$nice is not a whole number from 0 to 19 (or off)" if length $nice && $nice ne 'off' && $nice !~ /\A(?:[0-9]|1[0-9])\z/;
     return;
+}
+
+# The defaults, from tools/pool-limits.defaults beside this tool: ( \%defaults, $file ).
+sub pool_limit_defaults {
+    require File::Basename;
+    my $file = File::Basename::dirname( abs_path($0) // $0 ) . '/pool-limits.defaults';
+    my %d;
+    if ( open my $fh, '<', $file ) {
+        while ( my $l = <$fh> ) { $d{$1} = $2 if $l =~ /^([A-Z_]+)=(.*?)\s*\z/ }
+        close $fh;
+    }
+    return ( \%d, $file );
+}
+
+# Whole numbers of bytes as 301M, 2G (one decimal where it is not whole).
+sub pool_fmt_bytes {
+    my ($n) = @_;
+    my @u = ( 'B', 'K', 'M', 'G', 'T' );
+    my $i = 0;
+    while ( $n >= 1024 && $i < $#u ) { $n /= 1024; $i++ }
+    my $s = $n == int($n) ? sprintf( '%d', $n ) : sprintf( '%.1f', $n );
+    return $s . $u[$i];
+}
+
+# A cgroup "key value" file as a hash; undef when it cannot be read.
+sub pool_cgroup_flat {
+    my ($file) = @_;
+    open my $fh, '<', $file or return;
+    my %h;
+    while ( my $l = <$fh> ) { $h{$1} = $2 if $l =~ /^(\S+)\s+(-?\d+)\s*\z/ }
+    close $fh;
+    return \%h;
+}
+
+# What the pool's cgroup says: { dir, readable, stat, events, peak } (any of the three may be absent).
+sub pool_cgroup_readings {
+    my ($inst) = @_;
+    my $dir = length( $ENV{LAZYSITE_POOL_CGROUP_DIR} // '' ) ? $ENV{LAZYSITE_POOL_CGROUP_DIR} : "/sys/fs/cgroup/system.slice/lazysite\@$inst.service";
+    my %r = ( dir => $dir );
+    $r{stat}   = pool_cgroup_flat("$dir/cpu.stat");
+    $r{events} = pool_cgroup_flat("$dir/memory.events");
+    if ( open my $fh, '<', "$dir/memory.peak" ) {
+        my $v = <$fh>;
+        close $fh;
+        $r{peak} = $1 if defined $v && $v =~ /^\s*(\d+)\s*\z/;
+    }
+    $r{readable} = ( $r{stat} || $r{events} || defined $r{peak} ) ? 1 : 0;
+    return \%r;
+}
+
+# From the readings: ( \@warnings, $summary ).
+sub pool_cgroup_verdict {
+    my ($r) = @_;
+    my ( @warn, @info );
+    my ( $s, $e ) = ( $r->{stat}, $r->{events} );
+    if ($e) {
+        my ( $kill, $max, $high ) = map { $e->{$_} // 0 } qw(oom_kill max high);
+        push @warn, "the kernel killed the pool $kill time" . ( $kill == 1 ? '' : 's' ) . ' for reaching its memory limit (memory.events oom_kill): raise MEMORY_MAX' if $kill > 0;
+        push @warn, "the pool reached its hard memory limit $max time" . ( $max == 1 ? '' : 's' ) . ' (memory.events max): raise MEMORY_MAX' if $max > 0;
+        push @info, "memory.high reached $high time" . ( $high == 1 ? '' : 's' ) if $high > 0;
+    }
+    if ($s) {
+        my ( $per, $thr, $us ) = map { $s->{$_} // 0 } qw(nr_periods nr_throttled throttled_usec);
+        if ( $per > 0 && $thr * 100 > POOL_THROTTLE_PERCENT * $per ) {
+            push @warn, sprintf( 'the pool was CPU-throttled in %d of %d periods (%.0f%%, over the %d%% threshold; throttled_usec %d): raise CPU_QUOTA', $thr, $per, $thr * 100 / $per, POOL_THROTTLE_PERCENT, $us );
+        }
+        elsif ( $per > 0 ) { push @info, "throttled in $thr of $per periods" }
+    }
+    push @info, 'peak memory ' . pool_fmt_bytes( $r->{peak} ) if defined $r->{peak};
+    return ( \@warn, join( ', ', @info ) );
 }
 
 # What the drop-in on disk says: { cpu => ..., mem => ... } from its [Service] section.
@@ -4614,6 +4693,7 @@ sub pool_limits_dropin_values {
         if    ( $l =~ /^\[(.*)\]$/ )              { $in       = $1 eq 'Service' }
         elsif ( $in && $l =~ /^CPUQuota=(.*)$/ )  { $got{cpu} = $1 }
         elsif ( $in && $l =~ /^MemoryMax=(.*)$/ ) { $got{mem} = $1 }
+        elsif ( $in && $l =~ /^MemorySwapMax=(.*)$/ ) { $got{swap} = $1 }
     }
     close $fh;
     return \%got;
@@ -4640,28 +4720,71 @@ sub report_pool_limits {
                 ? ' and restart the container.'
                 : ', then deploy the site again (lazysite-hestia-domain deploy USER DOMAIN, or lazysite-hestia-deploy.sh USER DOMAIN from the tarball).' ) );
     }
-    my @set = ( length $cpu ? "CPUQuota=$cpu" : (), length $mem ? "MemoryMax=$mem" : (), length $nice ? "RELAY_NICE=$nice" : () );
-    my $what = @set ? join( ', ', @set ) : 'none set';
+
+    # Ruling 365: an unset key is the default (tools/pool-limits.defaults), `off` is no limit.
+    my ( $defs, $dfile ) = pool_limit_defaults();
+    if ( my @miss = grep { !length( $defs->{$_} // '' ) } qw(CPU_QUOTA MEMORY_MAX RELAY_NICE) ) {
+        return report( 'WARN', "pool limits: $dfile is missing or lacks @miss, so what an unset key means cannot be said",
+            'The release ships tools/pool-limits.defaults beside this tool and the pool launcher; install the release again.' );
+    }
+    my ( $dc, $dm, $dn ) = ( !length $cpu, !length $mem, !length $nice );
+    $cpu  = $defs->{CPU_QUOTA}  if $dc;
+    $mem  = $defs->{MEMORY_MAX} if $dm;
+    $nice = $defs->{RELAY_NICE} if $dn;
+    my $lab = sub { my ( $n, $v, $d ) = @_; return "$n=$v" . ( $d ? ' (default)' : '' ) };
+    my $nice_what = $lab->( 'RELAY_NICE', $nice, $dn );
     if ($container) {
-        return report( 'OK', "pool limits: $what" ) unless length $cpu || length $mem;
-        return report( 'WARN', "pool limits: $what (the container applies RELAY_NICE only)",
+
+        # No systemd here: CPU_QUOTA and MEMORY_MAX are ignored, and only a value someone set is said so.
+        my @someone = ( !$dc && $cpu ne 'off' ? "CPUQuota=$cpu" : (), !$dm && $mem ne 'off' ? "MemoryMax=$mem" : () );
+        return report( 'OK', "pool limits: $nice_what" ) unless @someone;
+        return report( 'WARN', 'pool limits: ' . join( ', ', @someone, $nice_what ) . ' (the container applies RELAY_NICE only)',
             'The container has no systemd, so CPU_QUOTA and MEMORY_MAX are ignored there. Bound the container itself with its own CPU and memory limit, '
                 . 'or run the site on a systemd host if it needs a limit of its own.' );
     }
+    my $what = join( ', ', $lab->( 'CPUQuota', $cpu, $dc ), $lab->( 'MemoryMax', $mem, $dm ), $nice_what );
+    my ( $ecpu, $emem ) = ( $cpu eq 'off' ? '' : $cpu, $mem eq 'off' ? '' : $mem );
+    my $eswap = length $emem ? '0' : '';
 
- # A systemd host: the deploy writes CPUQuota= and MemoryMax= into the instance's drop-in.
+    # A systemd host: the deploy writes CPUQuota=, MemoryMax= and MemorySwapMax=0 into the instance's drop-in.
     my $base = length( $ENV{LAZYSITE_DROPIN_DIR} // '' ) ? $ENV{LAZYSITE_DROPIN_DIR} : '/etc/systemd/system';
     my $file = "$base/lazysite\@$p->{instance}.service.d/50-limits.conf";
     my $got  = -f $file ? pool_limits_dropin_values($file) : {};
-    my ( $gc, $gm ) = ( $got->{cpu} // '', $got->{mem} // '' );
-    if ( $cpu eq $gc && $mem eq $gm ) {
-        return report( 'OK', "pool limits: $what" . ( length $cpu || length $mem ? " (the drop-in $file matches)" : '' ) );
+    my ( $gc, $gm, $gs ) = ( $got->{cpu} // '', $got->{mem} // '', $got->{swap} // '' );
+    my ( $level, $msg, $hint ) = ('OK');
+    if ( $ecpu eq $gc && $emem eq $gm && $eswap eq $gs ) {
+        $msg = "pool limits: $what" . ( length $ecpu || length $emem ? " (the drop-in $file matches)" : '' );
     }
-    return report( 'OK', "pool limits: $what (no $base here to hold a drop-in: not compared)" ) unless -d $base;
-    my $disk = length $gc || length $gm ? join( ', ', ( length $gc ? "CPUQuota=$gc" : () ), ( length $gm ? "MemoryMax=$gm" : () ) ) : 'no limits';
-    return report( 'WARN', "pool limits: the conf says $what but the drop-in on disk has $disk ($file)",
-        'systemd applies the drop-in, not the conf. Deploy the site again to write it (lazysite-hestia-domain deploy USER DOMAIN, '
-            . 'or lazysite-hestia-deploy.sh USER DOMAIN from the tarball); the limit takes effect when the pool next restarts.' );
+    elsif ( !-d $base ) {
+        $msg = "pool limits: $what (no $base here to hold a drop-in: not compared)";
+    }
+    else {
+        my $disk = length $gc || length $gm
+            ? join( ', ', ( length $gc ? "CPUQuota=$gc" : () ), ( length $gm ? "MemoryMax=$gm" : () ), ( length $gs ? "MemorySwapMax=$gs" : () ) )
+            : 'no limits';
+        ( $level, $msg ) = ( 'WARN', "pool limits: the conf says $what but the drop-in on disk has $disk ($file)" );
+        $hint = 'systemd applies the drop-in, not the conf. Deploy the site again to write it (lazysite-hestia-domain deploy USER DOMAIN, '
+            . 'or lazysite-hestia-deploy.sh USER DOMAIN from the tarball); the limit takes effect when the pool next restarts.';
+    }
+
+    # What the pool has met: its cgroup's counters, read and never reset.
+    my $cg = pool_cgroup_readings( $p->{instance} );
+    if ( !$cg->{readable} ) {
+        $msg .= "; the pool's cgroup numbers were not readable ($cg->{dir}), so whether it has met a limit is not known";
+    }
+    else {
+        my ( $warn, $info ) = pool_cgroup_verdict($cg);
+        if (@$warn) {
+            $level = 'WARN';
+            $msg .= '; ' . join( '; ', @$warn );
+            $hint = ( defined $hint ? "$hint " : '' )
+                . "A limit was met: raise the key named above in the pool conf $p->{file} and deploy the site again (lazysite-hestia-domain deploy USER DOMAIN, "
+                . 'or lazysite-hestia-deploy.sh USER DOMAIN from the tarball), or ask for the raise. The counters are since the pool last started and are not reset by this check.';
+        }
+        elsif ( length $info ) { $msg .= "; the pool has met no limit ($info)" }
+        else                   { $msg .= '; the pool has met no limit' }
+    }
+    return report( $level, $msg, $hint );
 }
 
 # Ruling 203: THE POOL RUNS THIS SITE'S OWN ENGINE - the processor in the cgi-bin

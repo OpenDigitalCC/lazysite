@@ -1,0 +1,20 @@
+# The pool's resource limits when a site's pool conf does not set them (SM1512 R2, ruling 365).
+#
+# THE ONE PLACE. The pool launcher (tools/lazysite-pool.pl), both deploys
+# (installers/hestia/lazysite-hestia-deploy.sh and tools/lazysite-hestia-domain.pl) and
+# `lazysite check` (tools/lazysite-check.pl) read these four lines from the file beside them;
+# none of them has a copy. A key a pool conf leaves unset or empty takes the value here; the
+# value `off` in a pool conf turns that limit off for that site.
+#
+# CPU_QUOTA=            the systemd CPUQuota= of the pool unit: 100% is one CPU
+# MEMORY_MAX=           the systemd MemoryMax= of the pool unit (the unit also gets MemorySwapMax=0,
+#                       so a pool over its limit is killed and restarted, never pushed into swap)
+# RELAY_NICE=           0 to 19: the nice value of the child a relayed request runs in
+# MEMORY_HIGH_PERCENT=  MemoryHigh= is this percentage of the memory limit, so the kernel reclaims
+#                       the pool's cache before the hard limit is reached
+#
+# Low on purpose: a project that finds one a problem asks for a raise, so the values come from data.
+CPU_QUOTA=100%
+MEMORY_MAX=768M
+RELAY_NICE=10
+MEMORY_HIGH_PERCENT=90

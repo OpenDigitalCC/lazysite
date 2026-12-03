@@ -622,8 +622,11 @@ pool_conf_front_door() {
 # and MEMORY_MAX= (a size such as 768M) in the site's pool conf become CPUQuota= and MemoryMax= in
 # a drop-in for THAT INSTANCE ONLY, $LAZYSITE_DROPIN_DIR (default /etc/systemd/system)
 # /lazysite@DOMAIN.service.d/50-limits.conf, and daemon-reload follows (POOL_UNIT_CHANGED). With
-# neither set the file is removed, and the directory when it is then empty; another drop-in an
-# operator keeps there is never touched. Unset is no limit and no drop-in, as before. A value that
+# MemoryMax= the drop-in also carries MemorySwapMax=0 and MemoryHigh= (MEMORY_HIGH_PERCENT of it).
+# RULING 365: a key the conf leaves unset takes the default from tools/pool-limits.defaults
+# (pool_default), and the deploy says so in one line; the value `off` is no limit. With both
+# limits off the file is removed, and the directory when it is then empty; another drop-in an
+# operator keeps there is never touched. A value that
 # is not a percentage or a size is refused by name (POOL_WHY, so pool_fail says it), before
 # anything is written. RELAY_NICE= is the launcher's, not the unit's, and is only checked here.
 # The limit applies when the pool next starts: pool_on restarts it right after.
@@ -645,22 +648,49 @@ pool_conf_value() {
   printf '%s\n' "$v"
 }
 
+# A default from the release's tools/pool-limits.defaults (the one place the launcher, both
+# deploys and `lazysite check` read them from; ruling 365). Empty when the file or the key is absent.
+pool_default() {
+  sed -n "s/^$1=//p" "$STAGE/tools/pool-limits.defaults" 2>/dev/null | head -1
+}
+
+# MemoryHigh= for a MemoryMax= of MEM (a whole number and K, M, G or T) at PCT percent of it, in
+# bytes, rounded down. Done in perl with the same sums as the deb's pool_mem_high, so the two write
+# the same number.
+pool_mem_high() {
+  perl -MMath::BigInt -e 'my ($m, $p) = @ARGV; $m =~ /\A([0-9]+)([KMGT]?)\z/ or exit 1; my %x = ("" => 1, K => 1024, M => 1024**2, G => 1024**3, T => 1024**4); my $b = Math::BigInt->new($1)->bmul($x{$2}); my $q = $b->bmul($p)->bdiv(100); print "$q\n"' "$1" "$2"
+}
+
 # pool_limits CONF - validate the three keys and bring the drop-in to the conf. Sets POOL_WHY and
 # returns 1 on a bad value; sets POOL_UNIT_CHANGED=1 when the drop-in was written or removed.
 pool_limits() {
-  local conf="$1" cpu mem nice dir file body="" old="" what=""
+  local conf="$1" cpu mem nice dir file body="" old="" what="" dcpu dmem dnice dpct high defaulted=0 shown
+  dcpu="$(pool_default CPU_QUOTA)"; dmem="$(pool_default MEMORY_MAX)"
+  dnice="$(pool_default RELAY_NICE)"; dpct="$(pool_default MEMORY_HIGH_PERCENT)"
+  if [ -z "$dcpu" ] || [ -z "$dmem" ] || [ -z "$dnice" ] || [ -z "$dpct" ]; then
+    POOL_WHY="the release's tools/pool-limits.defaults is missing or lacks CPU_QUOTA, MEMORY_MAX, RELAY_NICE or MEMORY_HIGH_PERCENT"; return 1
+  fi
   cpu="$(pool_conf_value "$conf" CPU_QUOTA)"
   mem="$(pool_conf_value "$conf" MEMORY_MAX)"
   nice="$(pool_conf_value "$conf" RELAY_NICE)"
-  if [ -n "$cpu" ] && ! [[ "$cpu" =~ ^[1-9][0-9]{0,4}%$ ]]; then
-    POOL_WHY="CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (unset = no limit)"; return 1
+  if [ -n "$cpu" ] && [ "$cpu" != off ] && ! [[ "$cpu" =~ ^[1-9][0-9]{0,4}%$ ]]; then
+    POOL_WHY="CPU_QUOTA=$cpu in $conf is not a percentage such as 150% (or off; unset = the default $dcpu)"; return 1
   fi
-  if [ -n "$mem" ] && ! [[ "$mem" =~ ^[1-9][0-9]{0,14}[KMGT]?$ ]]; then
-    POOL_WHY="MEMORY_MAX=$mem in $conf is not a size such as 768M (a whole number, then K, M, G or T; unset = no limit)"; return 1
+  if [ -n "$mem" ] && [ "$mem" != off ] && ! [[ "$mem" =~ ^[1-9][0-9]{0,14}[KMGT]?$ ]]; then
+    POOL_WHY="MEMORY_MAX=$mem in $conf is not a size such as 768M (a whole number, then K, M, G or T; or off; unset = the default $dmem)"; return 1
   fi
-  if [ -n "$nice" ] && ! [[ "$nice" =~ ^([0-9]|1[0-9])$ ]]; then
-    POOL_WHY="RELAY_NICE=$nice in $conf is not a whole number from 0 to 19 (unset = no change)"; return 1
+  if [ -n "$nice" ] && [ "$nice" != off ] && ! [[ "$nice" =~ ^([0-9]|1[0-9])$ ]]; then
+    POOL_WHY="RELAY_NICE=$nice in $conf is not a whole number from 0 to 19 (or off; unset = the default $dnice)"; return 1
   fi
+  # Ruling 365: an unset key is the default, `off` is no limit. Say which are the defaults.
+  if [ -z "$cpu" ];  then cpu="$dcpu";   defaulted=1; shown="CPU_QUOTA=$cpu (default)"; else shown="CPU_QUOTA=$cpu"; fi
+  if [ -z "$mem" ];  then mem="$dmem";   defaulted=1; shown="$shown, MEMORY_MAX=$mem (default)"; else shown="$shown, MEMORY_MAX=$mem"; fi
+  if [ -z "$nice" ]; then nice="$dnice"; defaulted=1; shown="$shown, RELAY_NICE=$nice (default)"; else shown="$shown, RELAY_NICE=$nice"; fi
+  if [ "$defaulted" = 1 ]; then
+    pool_note "limits not set in $conf take the defaults: $shown; set a value there to change one, or off to turn it off"
+  fi
+  [ "$cpu" != off ] || cpu=""
+  [ "$mem" != off ] || mem=""
   dir="$(pool_dropin_dir)"; file="$(pool_dropin_file)"
   if [ -z "$cpu" ] && [ -z "$mem" ]; then
     [ -f "$file" ] || return 0
@@ -674,7 +704,16 @@ pool_limits() {
   body+="# Change them there and deploy again; this file is rewritten."$'\n'
   body+="[Service]"$'\n'
   [ -z "$cpu" ] || { body+="CPUQuota=$cpu"$'\n'; what="CPUQuota=$cpu"; }
-  [ -z "$mem" ] || { body+="MemoryMax=$mem"$'\n'; what="${what:+$what, }MemoryMax=$mem"; }
+  if [ -n "$mem" ]; then
+    # No swap (ruling 365): a pool over its limit is killed and restarted, never thrashed. MemoryHigh=
+    # sits a little below MemoryMax= so the kernel reclaims the pool's cache before the hard limit.
+    body+="MemoryMax=$mem"$'\n'
+    what="${what:+$what, }MemoryMax=$mem"
+    high="$(pool_mem_high "$mem" "$dpct")"
+    [ -z "$high" ] || [ "$high" = 0 ] || { body+="MemoryHigh=$high"$'\n'; what="$what, MemoryHigh=$high"; }
+    body+="MemorySwapMax=0"$'\n'
+    what="$what, MemorySwapMax=0"
+  fi
   [ ! -f "$file" ] || old="$(cat "$file"; printf x)"
   [ "$old" != "$body"x ] || return 0
   mkdir -p "$dir" || { POOL_WHY="could not create $dir"; return 1; }
@@ -758,6 +797,12 @@ pool_prepare() {
   if ! cmp -s "$STAGE/tools/lazysite-pool.pl" "$ldir/lazysite-pool.pl"; then
     install -m 0755 "$STAGE/tools/lazysite-pool.pl" "$ldir/lazysite-pool.pl" \
       || { POOL_WHY="could not install the launcher at $ldir"; return 1; }
+  fi
+  # The launcher reads its default limits from the file beside it (ruling 365).
+  [ -f "$STAGE/tools/pool-limits.defaults" ] || { POOL_WHY="the release has no tools/pool-limits.defaults"; return 1; }
+  if ! cmp -s "$STAGE/tools/pool-limits.defaults" "$ldir/pool-limits.defaults"; then
+    install -m 0644 "$STAGE/tools/pool-limits.defaults" "$ldir/pool-limits.defaults" \
+      || { POOL_WHY="could not install the launcher's defaults at $ldir"; return 1; }
   fi
   if ! cmp -s "$STAGE/installers/systemd/lazysite@.service" "$udir/lazysite@.service"; then
     install -m 0644 "$STAGE/installers/systemd/lazysite@.service" "$udir/lazysite@.service" \

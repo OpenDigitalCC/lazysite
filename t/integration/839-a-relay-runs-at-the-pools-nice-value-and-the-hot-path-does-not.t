@@ -21,7 +21,7 @@ use POSIX      ();
 use File::Copy ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root site_tempdir);
+use TestHelper qw(repo_root run_cmd site_tempdir);
 use MiniFcgi   qw(fcgi_request);
 
 plan skip_all => 'FCGI.pm not installed (the pool needs it)' unless eval { require FCGI; 1 };
@@ -57,6 +57,7 @@ sub start_pool {
     my $sock   = "$dir/p.sock";
     make_path( "$engine/tools", $dir );
     File::Copy::copy( "$root/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
+    File::Copy::copy( "$root/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" );    # the launcher's defaults (ruling 365)
     chmod 0755, "$engine/tools/lazysite-pool.pl";
     symlink( "$root/lib",                   "$engine/lib" );
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
@@ -144,15 +145,36 @@ subtest 'the decision: only ever up, never down, and unset is no change' => sub 
     is( main::_relay_nice_target( 0, 0 ), undef, 'RELAY_NICE=0 changes nothing' );
 };
 
+my $default = do { my $t = slurp("$root/tools/pool-limits.defaults"); $t =~ /^RELAY_NICE=(\d+)$/m ? $1 : die 'no RELAY_NICE default' };
+my $dwant   = $mine >= $default ? $mine : $default;    # an absolute value: a child already at or above it is left alone
+
 my ( $unset_pid, $unset_sock ) = start_pool();
-subtest 'unset: the relay runs at the priority it always did' => sub {
+subtest "unset: the default ($default) applies, ruling 365" => sub {
     ok( -S $unset_sock, 'the pool is up' );
     my $r = ask( $unset_sock, '/cgi-bin/lazysite-nice.pl' );
     like( $r->{stdout}, qr/NICE=(\d+)/, 'the probe answered' ) or diag $r->{stdout};
     my ($n) = $r->{stdout} =~ /NICE=(\d+)/;
-    is( $n, $mine, 'at its worker\'s (and this process\'s) own nice value' );
+    is( $n, $dwant, "at the default $default, or the parent's own value when that is already higher" );
+    for my $w ( workers_of($unset_pid) ) { is( getpriority( 0, $w ), $mine, "worker $w (the hot path) is not touched by the default" ) }
 };
 stop_pool($unset_pid);
+
+my ( $off_pid, $off_sock ) = start_pool( RELAY_NICE => 'off' );
+subtest 'off: the relay runs at the priority it always did' => sub {
+    ok( -S $off_sock, 'the pool is up with RELAY_NICE=off' );
+    my $r = ask( $off_sock, '/cgi-bin/lazysite-nice.pl' );
+    my ($n) = $r->{stdout} =~ /NICE=(\d+)/;
+    is( $n, $mine, 'at its worker\'s (and this process\'s) own nice value' );
+};
+stop_pool($off_pid);
+
+my ( $empty_pid, $empty_sock ) = start_pool( RELAY_NICE => '' );
+subtest 'empty is unset: the default' => sub {
+    my $r = ask( $empty_sock, '/cgi-bin/lazysite-nice.pl' );
+    my ($n) = $r->{stdout} =~ /NICE=(\d+)/;
+    is( $n, $dwant, 'at the default' );
+};
+stop_pool($empty_pid);
 
 my $want = $room ? ( $mine + 5 > 19 ? 19 : $mine + 5 ) : 19;
 my ( $pid, $sock, $out ) = start_pool( RELAY_NICE => $want );
@@ -199,6 +221,27 @@ subtest 'a bad value stops the pool at start, naming it; CPU_QUOTA and MEMORY_MA
     like( slurp($o), qr/MEMORY_MAX is set but this pool runs in the container/, 'and MEMORY_MAX' );
     ok( -S $s, 'and the pool starts' );
     stop_pool($p);
+
+    # Only a value someone set is said to be ignored: the defaults, and `off`, are not warned about.
+    ( $p, $s, $o ) = start_pool();
+    ok( -S $s, 'a pool with nothing set starts' );
+    unlike( slurp($o), qr/ignored/, 'and says nothing of CPU_QUOTA or MEMORY_MAX' );
+    stop_pool($p);
+    ( $p, $s, $o ) = start_pool( CPU_QUOTA => 'off', MEMORY_MAX => 'off', RELAY_NICE => 'off' );
+    ok( -S $s, 'a pool with all three off starts' );
+    unlike( slurp($o), qr/ignored/, 'and says nothing' );
+    stop_pool($p);
+};
+
+subtest 'a launcher with no defaults file beside it refuses to start, naming it' => sub {
+    my $dir = "$base/nodefaults-" . int( rand 1e6 );
+    make_path("$dir/engine/tools");
+    File::Copy::copy( "$root/tools/lazysite-pool.pl", "$dir/engine/tools/lazysite-pool.pl" );
+    chmod 0755, "$dir/engine/tools/lazysite-pool.pl";
+    spit( "$dir/engine/SHARED-ENGINE", '' );
+    local @ENV{qw(DOCROOT USER)} = ( $site, scalar( getpwuid($<) ) );
+    my $out = run_cmd( $^X, "$dir/engine/tools/lazysite-pool.pl", '--instance', 'probe', '--socket', "$dir/p.sock", '--run-dir', $dir );
+    like( $out, qr/pool-limits\.defaults is missing or lacks it/, 'the launcher says the defaults file is missing' );
 };
 
 done_testing();

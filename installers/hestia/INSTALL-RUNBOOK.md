@@ -346,15 +346,18 @@ to the API with the contract written from that value; Apache still unsets the
   has really written it as `www-data`. A form post, a manager call or an MCP call that arrives while
   the pool's relay cap is reached is answered `503` with `Retry-After`; raise `WORKERS=` in the pool
   conf for a site that takes many at once.
-  **Limits per site (SM1512 R2).** `CPU_QUOTA=150%`, `MEMORY_MAX=768M` and `RELAY_NICE=10` (0-19) in
-  `/etc/lazysite/pools/<domain>.conf` are optional; unset is no limit. The deploy (this script, or
-  `lazysite-hestia-domain deploy` on the deb) refuses a bad value by name and writes
-  `/etc/systemd/system/lazysite@<domain>.service.d/50-limits.conf` (`CPUQuota=`, `MemoryMax=`) for that
-  site only, then `systemctl daemon-reload`; with both unset it removes that file. The limit takes effect
+  **Limits per site (SM1512 R2, on by default: ruling 365).** `CPU_QUOTA=150%`, `MEMORY_MAX=768M` and
+  `RELAY_NICE=10` (0-19) in `/etc/lazysite/pools/<domain>.conf` are optional; unset is the default in
+  `tools/pool-limits.defaults` (`100%`, `768M`, `10`), and `off` is no limit for that site. The deploy (this
+  script, or `lazysite-hestia-domain deploy` on the deb) refuses a bad value by name, says in one line when
+  defaults apply, and writes `/etc/systemd/system/lazysite@<domain>.service.d/50-limits.conf` (`CPUQuota=`,
+  `MemoryMax=`, `MemoryHigh=` at 90% and `MemorySwapMax=0`: no swap) for that
+  site only, then `systemctl daemon-reload`; with both limits off it removes that file. The limit takes effect
   when the pool next restarts (the deploy restarts it). `RELAY_NICE` lowers the priority of the work a
   relayed request runs, never of the worker that answers cached pages. The container ignores
-  `CPU_QUOTA` and `MEMORY_MAX`. `lazysite check` has a `pool limits:` line and warns when the drop-in and
-  the conf differ. Suggested values (not measured; SM1516 is the lab test): `200%`, `1G`, `10`.
+  `CPU_QUOTA` and `MEMORY_MAX`. `lazysite check` has a `pool limits:` line, warns when the drop-in and
+  the conf differ, and reads the pool's cgroup to WARN when the pool was killed at, or throttled by, a limit.
+  The tarball flow installs `pool-limits.defaults` beside the launcher.
   A site already on the pool whose rendered vhost is older than the release's templates (the
   Apache files or the lazysite nginx files) is rebuilt by the deploy with
   `v-rebuild-web-domain <user> <domain> yes` - `v-change-web-domain-tpl` renders the Apache files

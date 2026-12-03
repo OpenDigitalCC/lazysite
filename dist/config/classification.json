@@ -87,6 +87,12 @@
       "bucket": "code"
     },
     {
+      "_comment": "n972 (ruling 365): the pool limits' defaults, the one file the launcher, both deploys and `lazysite check` read. Installed beside lazysite-check.pl, which reads it from beside itself; plain data, so the installer leaves it 0644.",
+      "pattern": "^tools/pool-limits\\.defaults$",
+      "install_to": "{DOCROOT}/../tools/pool-limits.defaults",
+      "bucket": "code"
+    },
+    {
       "pattern": "^tools/lazysited\\.pl$",
       "install_to": "{DOCROOT}/../tools/lazysited.pl",
       "bucket": "code"
@@ -249,6 +255,7 @@
     "^docs/gate-register\\.md$",
     "^docs/decision-register\\.md$",
     "^docs/releases/",
+    "^docs/notices/",
     "^docs/reference/",
     "^docs/review/",
     "^docs/plans/",

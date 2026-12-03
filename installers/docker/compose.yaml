@@ -33,8 +33,9 @@ services:
       # Each site's pool size (ruling 208: worker caps are the per-site limit).
       LAZYSITE_WORKERS: ${LAZYSITE_WORKERS:-2}
       # SM1512 R2: the nice value (0-19) of the work a relayed request runs (the manager, forms, signed-in
-      # pages), so the cached pages outrank it. Unset: no change. LAZYSITE_CPU_QUOTA and LAZYSITE_MEMORY_MAX
-      # are ignored here (no systemd): bound the container with its own limits.
+      # pages), so the cached pages outrank it. Unset: the default, 10 (tools/pool-limits.defaults); off: no
+      # change. LAZYSITE_CPU_QUOTA and LAZYSITE_MEMORY_MAX are ignored here (no systemd) when set: bound the
+      # container with its own limits.
       LAZYSITE_RELAY_NICE: ${LAZYSITE_RELAY_NICE:-}
       LAZYSITE_CPU_QUOTA: ${LAZYSITE_CPU_QUOTA:-}
       LAZYSITE_MEMORY_MAX: ${LAZYSITE_MEMORY_MAX:-}
