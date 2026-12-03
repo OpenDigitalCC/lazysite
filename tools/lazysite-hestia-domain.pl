@@ -2593,11 +2593,11 @@ sub deploy_channel_check {
 # LAZYSITE_APPLY_TEMPLATE=1 to force.
 sub deploy_template {
 
-    # n975: WHAT DECIDES "FIRST DEPLOY" IS THE REGISTRY ENTRY, NOT THE DOCROOT. A domain with no
-    # entry is a domain lazysite is not on (`remove` leaves the engine in the docroot, by
-    # design), so a deploy puts it back on: it notes the templates, writes the entry, switches
-    # the templates, and the pool follows. The docroot's content and engine are kept (the
-    # install mode stays `upgrade` when the install marker is there).
+# n975: WHAT DECIDES "FIRST DEPLOY" IS THE REGISTRY ENTRY, NOT THE DOCROOT. A domain with no
+# entry is a domain lazysite is not on (`remove` leaves the engine in the docroot, by
+# design), so a deploy puts it back on: it notes the templates, writes the entry, switches
+# the templates, and the pool follows. The docroot's content and engine are kept (the
+# install mode stays `upgrade` when the install marker is there).
     $NOT_ON = ( -f "$LZ/.install-state.json" && !-e "$REGISTRY_DIR/$DOMAIN" ) ? 1 : 0;
     print "==> $DOMAIN: the engine is in the docroot but lazysite is not on for it (no registry entry), so it is put back on\n"
         if $NOT_ON;
@@ -2900,9 +2900,7 @@ sub cmd_deploy {
         write_registry();
     }
     elsif ($NOT_ON) {
-
-        # n975: put back on: the entry only (the site's address and channel are in its own conf).
-        my $ch = '';
+        my $ch = ''; # n975: put back on: the entry only (the site's address and channel are in its own conf)
         if ( open my $fh, '<', "$LZ/lazysite.conf" ) {
             while ( my $line = <$fh> ) {
                 chomp $line;
@@ -2912,7 +2910,7 @@ sub cmd_deploy {
             }
             close $fh;
         }
-        $ch = '' unless $ch =~ /\A(?:edge|beta|stable|certified)\z/;
+        $ch      = ''  unless $ch =~ /\A(?:edge|beta|stable|certified)\z/;
         $CHANNEL = $ch unless length( $CHANNEL // '' );
         write_registry();
     }
