@@ -146,6 +146,14 @@ sub describe {
                     . 'batch and not a page a person waits for). The trade-off: a field added or changed in Odoo '
                     . '(a module installed or upgraded) is seen by a page up to this long later. 0 asks on every call. '
                     . 'It is read through the connection user, so a person\'s own account needs no right to it.' },
+            { key => 'odoo_data_cache', label => 'Answer repeat reads from a cache (0 or 1)', type => 'text',
+                note => 'Leave blank for off. 1 lets a binding whose fixed values say max_age=SECONDS be answered '
+                    . 'from a file while Odoo\'s own change signal for the model holds, and no read reaches Odoo '
+                    . 'for it. With it off, max_age does nothing. The trade-off: a page can be up to max_age '
+                    . 'seconds behind Odoo for a change the signal does not show.' },
+            { key => 'odoo_data_cache_max_mb', label => 'Data cache size per login (MB)', type => 'text',
+                note => 'Leave blank for OOM\'s own 200. Whole megabytes above 0; the oldest files go first. '
+                    . 'Used only when the data cache above is 1.' },
             { key => 'odoo_daemon_workers', label => 'Resident OOM workers', type => 'text',
                 default => '4',
                 note => 'How many requests oomd serves at once (1 to 64). Set it to match the number of workers '
@@ -162,7 +170,7 @@ sub describe {
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package

@@ -34,6 +34,7 @@ sub run {
     oom_version($say);
     daemon( $docroot, $lz, $say );
     service_credential( $docroot, $say );
+    data_cache( $docroot, $say );
     site_signin( $lz, $say );
     read_caps( $docroot, $say );
     return \@out;
@@ -99,6 +100,33 @@ sub scheduled_keys {
         else {
             $say->( 'OK', "$what expires $when ($left days left)" );
         }
+    }
+    return;
+}
+
+# n973: OOM's data cache, which a binding's max_age needs. Said only when a setting
+# is there. A value OOM would refuse is a FAIL by name: it is never passed on, and
+# every Odoo call is refused while it stands.
+sub data_cache {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Odoo;
+    require Lazysite::Odoo::Daemon;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my $kv = Lazysite::Odoo::read_conf() or return;
+    my ( $on, $why )  = Lazysite::Odoo::Daemon::data_cache_from( $kv->{odoo_data_cache} );
+    my ( $mb, $mwhy ) = Lazysite::Odoo::Daemon::data_cache_max_mb_from( $kv->{odoo_data_cache_max_mb} );
+    my $fix = 'set it on the Odoo page, or clear it';
+    for my $w ( grep { length } $why, $mwhy ) {
+        $say->( 'FAIL', "the Odoo data cache setting is refused, so every Odoo call is refused: $w", $fix );
+    }
+    return if length $why || length $mwhy;
+    if ($on) {
+        $say->( 'OK', 'the Odoo data cache is on: a read whose binding says max_age is answered from a file while Odoo\'s signal holds'
+                . ( defined $mb ? " ($mb MB per login)" : '' ) );
+    }
+    elsif ( defined $mb ) {
+        $say->( 'OK', "odoo_data_cache_max_mb is set ($mb) but the data cache is off, so a binding's max_age does nothing" );
     }
     return;
 }

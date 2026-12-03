@@ -85,6 +85,39 @@ sub fields_stamp_ttl_from {
     return ( 0 + $v, '' );
 }
 
+# n973: OOM's data cache (config keys data_cache and data_cache_max_mb). Off in OOM
+# unless data_cache = 1, and a binding's max_age does nothing while it is off. The
+# site opts in with odoo_data_cache = 1 in its odoo.conf. Unset is ( undef, '' ):
+# nothing is passed and OOM's own default stands. The values are held to what
+# OOM's Config accepts, so a bad one is refused here, by name, and never reaches OOM.
+sub data_cache_from {
+    my ($v) = @_;
+    $v = '' unless defined $v;
+    $v =~ s/^\s+|\s+$//g;
+    return ( undef, '' ) if $v eq '';
+    return ( undef, 'odoo_data_cache must be 0 or 1' ) unless $v =~ /\A[01]\z/;
+    return ( 0 + $v, '' );
+}
+
+sub data_cache_max_mb_from {
+    my ($v) = @_;
+    $v = '' unless defined $v;
+    $v =~ s/^\s+|\s+$//g;
+    return ( undef, '' ) if $v eq '';
+    return ( undef, 'odoo_data_cache_max_mb must be a whole number of megabytes above 0 (at most 1048576)' )
+        unless $v =~ /\A[1-9][0-9]{0,6}\z/ && $v <= 1048576;
+    return ( 0 + $v, '' );
+}
+
+# The two settings as OOM Config key/value pairs: only what the site set.
+sub data_cache_settings {
+    my ($c) = @_;
+    return (
+        ( defined $c->{data_cache}        ? ( data_cache        => $c->{data_cache} )        : () ),
+        ( defined $c->{data_cache_max_mb} ? ( data_cache_max_mb => $c->{data_cache_max_mb} ) : () ),
+    );
+}
+
 # --- the places ------------------------------------------------------------------------
 
 sub conf_path { return _lz( $_[0] ) . '/odoo/oomd.conf' }
@@ -193,6 +226,13 @@ sub _credentials {
     return @c;
 }
 
+sub _pairs {
+    my @kv = @_;
+    my @p;
+    push @p, [ splice @kv, 0, 2 ] while @kv;
+    return @p;
+}
+
 # ( $text, '' ) or ( undef, why ). Labels and paths, never a key.
 sub render_conf {
     my ($root) = @_;
@@ -216,6 +256,7 @@ sub render_conf {
         'cache_dir = ' . _lz($root) . '/odoo/cache',
         "cache_ttl_version = $CACHE_TTL",
         "cache_ttl_fields_stamp = $c->{fields_stamp_ttl}", # SM1472: the site's own, as the in-process path passes it
+        ( map { "$_->[0] = $_->[1]" } _pairs( data_cache_settings($c) ) ), # n973: only what the site set
         ( @{ $c->{pack_dirs} || [] } ? 'pack_dirs = ' . join( ':', @{ $c->{pack_dirs} } ) : () ),
         ( @{ $c->{packs} || [] } && reloads_namespaces() ? 'namespaces = ' . join( ',', @{ $c->{packs} } ) : () ),
         "workers = $c->{daemon_workers}",

@@ -355,6 +355,15 @@ sub connection {
     my ( $fst, $fswhy ) = Lazysite::Odoo::Daemon::fields_stamp_ttl_from( $kv->{odoo_fields_stamp_ttl} );
     return ( undef, $fswhy ) unless defined $fst;
     $c{fields_stamp_ttl} = $fst;
+
+    # n973: OOM's data cache, which a binding's max_age needs. Unset passes
+    # nothing (OOM's own: off); a bad value is refused here, by name.
+    my ( $dc, $dcwhy ) = Lazysite::Odoo::Daemon::data_cache_from( $kv->{odoo_data_cache} );
+    return ( undef, $dcwhy ) if length $dcwhy;
+    my ( $dcm, $dcmwhy ) = Lazysite::Odoo::Daemon::data_cache_max_mb_from( $kv->{odoo_data_cache_max_mb} );
+    return ( undef, $dcmwhy ) if length $dcmwhy;
+    $c{data_cache}        = $dc  if defined $dc;
+    $c{data_cache_max_mb} = $dcm if defined $dcm;
     return ( \%c, '' );
 }
 
@@ -1175,6 +1184,7 @@ sub _fields_stamp_ttl {
 sub context {
     my ( $conn, %o ) = @_;
     my $svc = service_conf($conn); # SM1538: the service credential, when the site has one
+    require Lazysite::Odoo::Daemon;
     if ( defined $o{session} ) {
 
         # B: the call runs as the person, over OOM's session transport, carrying
@@ -1191,6 +1201,7 @@ sub context {
             allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
             runs_dir               => plans_dir(),
             cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
+            Lazysite::Odoo::Daemon::data_cache_settings($conn),                 # n973
             ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
@@ -1232,6 +1243,7 @@ sub context {
         allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
         runs_dir               => plans_dir(),
         cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
+        Lazysite::Odoo::Daemon::data_cache_settings($conn),                 # n973
         ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );

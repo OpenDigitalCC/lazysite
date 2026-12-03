@@ -126,6 +126,19 @@ page:
   later; 0 asks on every call. The check is read through the connection user, in
   memory, so a person's own Odoo account needs no right to Odoo's field list.
 
+`odoo_data_cache`
+: `0` or `1`; unset is off (OOM's own default). On, a binding that says
+  `fixed: "max_age=60"` has its read answered from a file for up to that many
+  seconds while Odoo's own change signal for the model holds, and the read does not
+  reach Odoo. Off, `max_age` does nothing and every read reaches Odoo. It is passed
+  to OOM for the in-process path and for `oomd` alike; `lazysite check` refuses a
+  value that is not `0` or `1`. **The trade-off:** a page can be up to `max_age`
+  seconds behind a change the signal does not show.
+
+`odoo_data_cache_max_mb`
+: Most megabytes of cached data kept per login, a whole number above 0; unset is
+  OOM's own 200. The oldest files go first. Used only when `odoo_data_cache` is `1`.
+
 `odoo_remember_device`
 : Off by default. On, a person whose Odoo account has two-factor authentication is
   offered Odoo's own "don't ask again on this device" at the code step, over
