@@ -480,6 +480,7 @@ sub env {
     return (
         PATH                           => "$R/bin:$ENV{PATH}",
         LAZYSITE_REGISTRY_DIR          => "$R/etc/lazysite/sites.d",
+        LAZYSITE_REMOVED_DIR           => "$R/var/lib/lazysite/removed",
         LAZYSITE_POOLS_DIR             => "$R/etc/lazysite/pools",
         LAZYSITE_DAEMON_DIR            => "$R/etc/lazysite/daemon",
         LAZYSITE_HESTIA_USERS          => "$R/hestia/data/users",

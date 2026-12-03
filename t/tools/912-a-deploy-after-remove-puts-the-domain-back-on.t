@@ -1,17 +1,18 @@
 #!/usr/bin/perl
 #
-# n975: what decides a first deploy is the registry entry, not the docroot.
+# n975: a deploy after `remove` puts the domain back on.
 #
 # `remove` takes a Hestia domain off lazysite (the templates put back, the entry gone, the pool
-# stopped) and leaves the docroot alone, engine included. A later `deploy` finds an engine in the
-# docroot and, before n975, treated the domain as an existing site: no entry, no template switch, no
-# pool, and the domain stayed off (the Hestia lab, 3 December 2026). Now a domain with no entry is a
-# domain lazysite is not on, and a deploy does everything a first deploy does to put it on, and
-# keeps the docroot's content and engine.
+# stopped) and leaves the docroot alone, engine included, and a record in
+# /var/lib/lazysite/removed/DOMAIN. A later `deploy` that finds an engine, no entry and that record
+# does everything a first deploy does to put the domain on, keeps the docroot's content and engine,
+# and deletes the record (the Hestia lab, 3 December 2026: the second deploy left the domain off).
+# An engine and no entry and no record is a site deployed before the registry existed: deployed as
+# it always was, no template switch and no entry.
 #
-# Part one: both deploys (t/lib/DeployParity.pm fails on any difference) from an engine in the
-# docroot and no entry. Part two: a domain that has an entry is as it was. Part three: deploy,
-# remove, deploy, remove on one domain, for each flow.
+# Part one: both deploys (t/lib/DeployParity.pm fails on any difference) from an engine, no entry
+# and a record. Part two: a domain that has an entry is as it was. Part three: engine, no entry, no
+# record. Part four: deploy, remove (the record), deploy, remove on one domain, for each flow.
 use strict;
 use warnings;
 use Test::More;
@@ -45,15 +46,18 @@ my $off = sub {
     spit( $PAGE->($f), "---\ntitle: mine\n---\nThe operator's own page.\n" );
 };
 
-subtest 'an engine in the docroot and no entry: both deploys put the domain back on' => sub {
+my $RECORD = 'var/lib/lazysite/removed/example.test';
+
+subtest 'an engine, no entry and a removal record: both deploys put the domain back on' => sub {
     my $r = whole(
-        'engine, no entry', @A,
+        'engine, no entry, record', @A,
         fixture => { site => 1, state => 1, tpl => "default", registry => "", conf => "update_channel: edge\n" },
-        setup   => sub { $off->( $_[0] ) },
+        setup   => sub { $off->( $_[0] ); spit( $_[0]->path($RECORD), "removed=2026-12-03T10:00:00Z\nprior_template=default\nprior_proxy=default\nowner=siteuser\n" ) },
     );
     is( $r->{perl}{rc}, 0, 'installed' ) or diag $r->{perl}{err};
-    like( $r->{perl}{out}, qr/^==> example\.test: the engine is in the docroot but lazysite is not on for it \(no registry entry\), so it is put back on$/m, 'the output names the state, in one line' );
-    is( scalar( () = $r->{perl}{out} =~ /not on for it/g ), 1, 'once' );
+    like( $r->{perl}{out}, qr/^==> example\.test: lazysite was removed from it \(the engine is in the docroot, no registry entry\), so it is put back on$/m, 'the output names the state, in one line' );
+    is( scalar( () = $r->{perl}{out} =~ /put back on/g ), 1, 'once' );
+    ok( !exists $r->{perl}{files}{$RECORD}, 'the record is deleted once the entry is written' );
     like( $r->{perl}{files}{$REG}, qr/\Afile 0644\ndocroot=\S+\ncgibin=\S+\nowner=siteuser\nchannel=edge\npolicy=manual\nprior_template=default\nprior_proxy=default\npool=on\n\z/, 'the entry is written, with the prior templates and the pool; the channel is the site\'s' );
     like( $r->{perl}{calls}, qr/^v-change-web-domain-tpl siteuser example\.test lazysite-app yes\n/m, 'the web template is switched' );
     like( $r->{perl}{calls}, qr/^v-change-web-domain-proxy-tpl siteuser example\.test lazysite-proxy\n/m, 'and the proxy template' );
@@ -71,10 +75,24 @@ subtest 'a domain with an entry is as it was' => sub {
         setup   => sub { $off->( $_[0] ) },
     );
     is( $r->{perl}{rc}, 0, 'installed' ) or diag $r->{perl}{err};
-    unlike( $r->{perl}{out},   qr/not on for it/,                   'no put-back line' );
+    unlike( $r->{perl}{out},   qr/put back on/,                   'no put-back line' );
     unlike( $r->{perl}{calls}, qr/^v-change-web-domain-tpl .* lazysite-app/m, 'the web template is not touched' );
     unlike( $r->{perl}{files}{$REG}, qr/prior_/, 'no prior_ key is added' );
     like( $r->{perl}{out}, qr/existing lazysite install - leaving the Hestia web template unchanged/, 'it says so' );
+};
+
+subtest 'an engine, no entry and no record (a site from before the registry): deployed as it always was' => sub {
+    my $r = whole(
+        'engine, no entry, no record', @A,
+        fixture => { site => 1, state => 1, tpl => 'default', conf => "update_channel: edge\n", registry => '' },
+        setup   => sub { $off->( $_[0] ) },
+    );
+    is( $r->{perl}{rc}, 0, 'installed' ) or diag $r->{perl}{err};
+    unlike( $r->{perl}{out},   qr/put back on/, 'no put-back line' );
+    unlike( $r->{perl}{calls}, qr/^v-change-web-domain-(?:proxy-)?tpl siteuser example\.test lazysite-(?:app|proxy)/m, 'no template is switched to lazysite\'s' );
+    is( web_tpl( $r->{perl} ), 'default', 'the domain stays on its own template' );
+    ok( !exists $r->{perl}{files}{$REG}, 'no entry is written' );
+    like( $r->{perl}{out}, qr/existing lazysite install - leaving the Hestia web template unchanged/, 'the existing-site path, as before' );
 };
 
 # ---- deploy, remove, deploy, remove
@@ -109,7 +127,10 @@ my $tpl_of   = sub { slurp( $WC->( $_[0] ) ) =~ /DOMAIN='example\.test' .* TPL='
 
 for my $flow (qw(verb script)) {
     subtest "deploy, remove, deploy, remove on one domain ($flow)" => sub {
-        $fx->reset( site => 1, state => 1, tpl => 'default', registry => '', hestia_tpl => 'all', conf => "update_channel: edge\n" );
+
+        # Cycle 1 is the domain's first deploy (no install marker, no entry); the install is a stand-in,
+        # so the marker the real install leaves is written here once the first deploy is done.
+        $fx->reset( site => 1, tpl => 'default', registry => '', hestia_tpl => 'all', conf => "update_channel: edge\n" );
         $off->($fx);
         $proxy_stub->($fx);
         $fx->check_stub( 0, "check (stand-in): ok\n" );
@@ -128,11 +149,17 @@ for my $flow (qw(verb script)) {
             like( $e, qr/^prior_proxy=default$/m,    "deploy $cycle: and the proxy" );
             like( $e, qr/^pool=on$/m,                "deploy $cycle: and the pool" );
             ok( -f $fx->path('etc/lazysite/pools/example.test.conf'), "deploy $cycle: the pool conf is there" );
-            like( $r->{out}, qr/not on for it/, "deploy $cycle: says so" ) if $cycle == 2;
+            if ( $cycle == 1 ) { unlike( $r->{out}, qr/put back on/, 'deploy 1: a first deploy, not a put-back' ) }
+            else               { like( $r->{out}, qr/lazysite was removed from it .* so it is put back on/, 'deploy 2: says so' ) }
+            ok( !-e $fx->path($RECORD), "deploy $cycle: no removal record is left" );
             ok( -f $PAGE->($fx), "deploy $cycle: the operator's page is there" );
+            spit( $fx->lz . '/.install-state.json', "{}\n" ) unless -f $fx->lz . '/.install-state.json';
 
             my $d = $remove->($fx);
             is( $d->{status}, 0, "remove $cycle: exit 0" ) or diag $d->{err}, $d->{out};
+            my $rec = -f $fx->path($RECORD) ? slurp( $fx->path($RECORD) ) : '';
+            like( $rec, qr/\Aremoved=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\nprior_template=default\nprior_proxy=default\nowner=siteuser\n\z/, "remove $cycle: the removal record is written" );
+            is( ( stat $fx->path($RECORD) )[2] & 07777, 0644, "remove $cycle: mode 0644" );
             is( $tpl_of->($fx),   'default', "remove $cycle: the web template is put back" );
             is( $proxy_of->($fx), 'default', "remove $cycle: and the proxy template" );
             ok( !-e $ent, "remove $cycle: the entry is gone" );

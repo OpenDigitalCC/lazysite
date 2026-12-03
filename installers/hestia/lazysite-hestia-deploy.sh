@@ -999,15 +999,17 @@ fi
 # a domain whose template was deliberately changed (e.g. reverted to keep an
 # original static/SSI/PHP site working). Set LAZYSITE_APPLY_TEMPLATE=1 to force.
 STATE_FILE="$LZ/.install-state.json"
-# n975: WHAT DECIDES "FIRST DEPLOY" IS THE REGISTRY ENTRY, NOT THE DOCROOT. A domain with no
-# entry is a domain lazysite is not on (`remove` left the engine in the docroot, by design),
-# so a deploy puts it back on: it notes the templates, writes the entry, switches the
-# templates, and the pool follows. The docroot's content and engine are kept (MODE stays
-# upgrade when the install marker is there).
+# n975: A DOMAIN `remove` TOOK LAZYSITE OFF IS PUT BACK ON. `remove` leaves the engine in the
+# docroot and a record in /var/lib/lazysite/removed; a deploy that finds an install marker, no
+# registry entry and that record does what a first deploy does: it notes the templates, writes
+# the entry, switches the templates, and the pool follows. The docroot's content and engine are
+# kept (MODE stays upgrade). No entry and no record is a site deployed before the registry
+# existed: it is deployed as it always was, with no template switch and no entry.
+REMOVED_RECORD="${LAZYSITE_REMOVED_DIR:-/var/lib/lazysite/removed}/$DOMAIN"
 NOT_ON=0
-if [ -f "$STATE_FILE" ] && [ ! -e "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$DOMAIN" ]; then
+if [ -f "$STATE_FILE" ] && [ ! -e "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$DOMAIN" ] && [ -e "$REMOVED_RECORD" ]; then
   NOT_ON=1
-  echo "==> $DOMAIN: the engine is in the docroot but lazysite is not on for it (no registry entry), so it is put back on"
+  echo "==> $DOMAIN: lazysite was removed from it (the engine is in the docroot, no registry entry), so it is put back on"
 fi
 if [ -n "${LAZYSITE_APPLY_TEMPLATE:-}" ] || [ ! -f "$STATE_FILE" ] || [ "$NOT_ON" = 1 ]; then
   echo "==> applying lazysite-app web template (first-time setup)"
@@ -1134,6 +1136,10 @@ elif [ "$NOT_ON" = 1 ]; then
   case "$ch" in edge|beta|stable|certified) ;; *) ch="" ;; esac
   CHANNEL="${CHANNEL:-$ch}"
   write_registry
+fi
+# n975: the entry is written, so the record of the removal has done its work.
+if [ "$NOT_ON" = 1 ] && [ -e "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$DOMAIN" ]; then
+  rm -f "$REMOVED_RECORD"
 fi
 
 echo "==> permissions (CGI runs as www-data)"

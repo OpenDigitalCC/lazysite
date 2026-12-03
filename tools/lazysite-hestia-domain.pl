@@ -53,6 +53,10 @@ my $HOME_BASE = length( $ENV{LAZYSITE_HESTIA_HOME} // '' )
 my $REGISTRY_DIR = length( $ENV{LAZYSITE_REGISTRY_DIR} // '' )
     ? $ENV{LAZYSITE_REGISTRY_DIR}
     : '/etc/lazysite/sites.d';
+# n975: where `remove` leaves its record that it took lazysite off a domain (one file per domain).
+my $REMOVED_DIR = length( $ENV{LAZYSITE_REMOVED_DIR} // '' )
+    ? $ENV{LAZYSITE_REMOVED_DIR}
+    : '/var/lib/lazysite/removed';
 my $POOLS_DIR = length( $ENV{LAZYSITE_POOLS_DIR} // '' )
     ? $ENV{LAZYSITE_POOLS_DIR}
     : '/etc/lazysite/pools';
@@ -873,10 +877,38 @@ sub cmd_remove {
         $did++;
     }
 
+# n975: the record that lazysite was taken off this domain, so that a later deploy knows the
+# missing entry is this removal and not a site deployed before the registry existed.
+    remove_write_record( $domain, \%held );
+
     # The docroot is deliberately untouched: removal takes the domain off
     # lazysite's fleet tooling, it does not destroy the sysop's site.
     print "\nSite files under the docroot were NOT touched.\n";
     return 0;
+}
+
+# n975: /var/lib/lazysite/removed/DOMAIN: removed=<UTC time>, prior_template=, prior_proxy= (as put
+# back) and owner=. A record that cannot be written is said, and the removal is done all the same.
+sub remove_write_record {
+    my ( $domain, $held ) = @_;
+    my @t = gmtime;
+    my @pairs = ( [ removed => sprintf( '%04d-%02d-%02dT%02d:%02d:%02dZ', $t[5] + 1900, $t[4] + 1, $t[3], $t[2], $t[1], $t[0] ) ] );
+    for my $k (qw(prior_template prior_proxy owner)) {
+        push @pairs, [ $k => $held->{$k} ] if length( $held->{$k} // '' );
+    }
+    my $path = "$REMOVED_DIR/$domain";
+    require File::Path;
+    eval { File::Path::make_path($REMOVED_DIR); 1 };
+    my $tmp = "$path.tmp.$$";
+    my $ok  = 0;
+    if ( -d $REMOVED_DIR && open my $fh, '>', $tmp ) {
+        print {$fh} "$_->[0]=$_->[1]\n" for grep { $_->[1] !~ /[\r\n]/ } @pairs;
+        $ok = close($fh) && chmod( 0644, $tmp ) && rename( $tmp, $path );
+        unlink $tmp unless $ok;
+    }
+    print "==> removal record: $path\n" if $ok;
+    print "==> removal record could NOT be written ($path); a later deploy will not know lazysite was removed\n" unless $ok;
+    return $ok ? 1 : 0;
 }
 
 # n970: put back the web template (and the nginx proxy template) the domain had before the first
@@ -2593,13 +2625,14 @@ sub deploy_channel_check {
 # LAZYSITE_APPLY_TEMPLATE=1 to force.
 sub deploy_template {
 
-# n975: WHAT DECIDES "FIRST DEPLOY" IS THE REGISTRY ENTRY, NOT THE DOCROOT. A domain with no
-# entry is a domain lazysite is not on (`remove` leaves the engine in the docroot, by
-# design), so a deploy puts it back on: it notes the templates, writes the entry, switches
-# the templates, and the pool follows. The docroot's content and engine are kept (the
-# install mode stays `upgrade` when the install marker is there).
-    $NOT_ON = ( -f "$LZ/.install-state.json" && !-e "$REGISTRY_DIR/$DOMAIN" ) ? 1 : 0;
-    print "==> $DOMAIN: the engine is in the docroot but lazysite is not on for it (no registry entry), so it is put back on\n"
+# n975: A DOMAIN `remove` TOOK LAZYSITE OFF IS PUT BACK ON. `remove` leaves the engine in the
+# docroot and a record in $REMOVED_DIR; a deploy that finds an install marker, no registry entry
+# and that record does what a first deploy does: it notes the templates, writes the entry,
+# switches the templates, and the pool follows. The docroot's content and engine are kept (the
+# install mode stays `upgrade`). No entry and no record is a site deployed before the registry
+# existed: it is deployed as it always was, with no template switch and no entry.
+    $NOT_ON = ( -f "$LZ/.install-state.json" && !-e "$REGISTRY_DIR/$DOMAIN" && -e "$REMOVED_DIR/$DOMAIN" ) ? 1 : 0;
+    print "==> $DOMAIN: lazysite was removed from it (the engine is in the docroot, no registry entry), so it is put back on\n"
         if $NOT_ON;
     if ( length( $ENV{LAZYSITE_APPLY_TEMPLATE} // '' ) || !-f "$LZ/.install-state.json" || $NOT_ON ) {
         print "==> applying lazysite-app web template (first-time setup)\n";
@@ -2914,6 +2947,9 @@ sub cmd_deploy {
         $CHANNEL = $ch unless length( $CHANNEL // '' );
         write_registry();
     }
+
+    # n975: the entry is written, so the record of the removal has done its work.
+    unlink "$REMOVED_DIR/$DOMAIN" if $NOT_ON && -e "$REGISTRY_DIR/$DOMAIN";
     deploy_permissions();
     deploy_reload_nginx();
     deploy_notes();

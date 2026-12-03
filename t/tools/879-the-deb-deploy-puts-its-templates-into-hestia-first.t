@@ -91,8 +91,7 @@ subtest 'a Hestia that holds them is left as it is; one that holds an older copy
 };
 
 subtest 'only before a template is applied: an existing site\'s upgrade leaves Hestia\'s templates alone' => sub {
-    # n975: an existing site is one with a registry entry (with none, lazysite is not on for the domain)
-    my $r = verb( { hestia_tpl => 'none', site => 'new', registry => "docroot=/x\ncgibin=/y\nowner=siteuser\nchannel=edge\npolicy=manual\n" }, sub { $_[0]->provision_site } );
+    my $r = verb( { hestia_tpl => 'none', site => 'new' }, sub { $_[0]->provision_site } );
     is( $r->{rc}, 0, 'the upgrade succeeds' ) or diag $r->{err};
     like( $r->{out}, qr/^==> existing lazysite install - leaving the Hestia web template unchanged$/m, 'it does not apply lazysite-app' );
     unlike( $r->{out}, qr/^    (?:installed|refreshed): \S+\/lazysite-(?:app|proxy)\./m, 'and puts no template of those two into Hestia' );

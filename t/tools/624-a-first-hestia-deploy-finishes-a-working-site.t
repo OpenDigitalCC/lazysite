@@ -192,7 +192,7 @@ subtest 'the script calls them in an order that finishes a site' => sub {
     my $proxy = $at->( 'apply_proxy_template', $app );
     cmp_ok( $proxy, '>', $app, 'the proxy template follows lazysite-app, inside its first-time branch' );
     cmp_ok( $at->('elif'), '>', 0, 'the first-time branch has an else (an upgrade leaves the template alone)' );
-    like( $d, qr{if \[ "\$MODE" = provision \]; then\s+set_site_url\s+set_site_channel\s+write_registry\s+(?:elif \[ "\$NOT_ON" = 1 \]; then(?:(?!\bfi\b).)*?write_registry\s+)?fi\s+echo "==> permissions}s,
+    like( $d, qr{if \[ "\$MODE" = provision \]; then\s+set_site_url\s+set_site_channel\s+write_registry\s+(?:elif \[ "\$NOT_ON" = 1 \]; then(?:(?!\bfi\b).)*?write_registry\s+)?fi\s+(?:#[^\n]*\n\s*if \[ "\$NOT_ON" = 1 \][^\n]*\n\s*rm -f "\$REMOVED_RECORD"\s+fi\s+)?echo "==> permissions}s,
         'site_url, channel and registry are first-time only (n975: a domain with no entry gets its entry too), before the permission pass' );
     my $check = $at->('NOT SERVICEABLE');
     my $sysop = $at->( 'run_setup_sysop || SYSOP_RC=1', $check );
