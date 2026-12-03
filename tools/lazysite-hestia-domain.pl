@@ -2548,7 +2548,7 @@ sub deploy_release {
     return 1;
 }
 
-our ( $MODE, $INSTALL_UNSERVICEABLE, $OLD_EXT, @FORCE_ARGS );
+our ( $MODE, $INSTALL_UNSERVICEABLE, $OLD_EXT, @FORCE_ARGS, $NOT_ON );
 
 # `command -v NAME`: is there an executable of that name on PATH.
 sub _command_v {
@@ -2592,7 +2592,16 @@ sub deploy_channel_check {
 # deliberately changed (e.g. reverted to keep an original static/SSI/PHP site working). Set
 # LAZYSITE_APPLY_TEMPLATE=1 to force.
 sub deploy_template {
-    if ( length( $ENV{LAZYSITE_APPLY_TEMPLATE} // '' ) || !-f "$LZ/.install-state.json" ) {
+
+    # n975: WHAT DECIDES "FIRST DEPLOY" IS THE REGISTRY ENTRY, NOT THE DOCROOT. A domain with no
+    # entry is a domain lazysite is not on (`remove` leaves the engine in the docroot, by
+    # design), so a deploy puts it back on: it notes the templates, writes the entry, switches
+    # the templates, and the pool follows. The docroot's content and engine are kept (the
+    # install mode stays `upgrade` when the install marker is there).
+    $NOT_ON = ( -f "$LZ/.install-state.json" && !-e "$REGISTRY_DIR/$DOMAIN" ) ? 1 : 0;
+    print "==> $DOMAIN: the engine is in the docroot but lazysite is not on for it (no registry entry), so it is put back on\n"
+        if $NOT_ON;
+    if ( length( $ENV{LAZYSITE_APPLY_TEMPLATE} // '' ) || !-f "$LZ/.install-state.json" || $NOT_ON ) {
         print "==> applying lazysite-app web template (first-time setup)\n";
 
      # F1: the template, and the hook that makes extensions/ and tools/ in the 0551 domain
@@ -2888,6 +2897,23 @@ sub cmd_deploy {
     if ( $MODE eq 'provision' ) {
         set_site_url();
         set_site_channel();
+        write_registry();
+    }
+    elsif ($NOT_ON) {
+
+        # n975: put back on: the entry only (the site's address and channel are in its own conf).
+        my $ch = '';
+        if ( open my $fh, '<', "$LZ/lazysite.conf" ) {
+            while ( my $line = <$fh> ) {
+                chomp $line;
+                next unless $line =~ s/^update_channel:\s*//;
+                $ch = $line;
+                last;
+            }
+            close $fh;
+        }
+        $ch = '' unless $ch =~ /\A(?:edge|beta|stable|certified)\z/;
+        $CHANNEL = $ch unless length( $CHANNEL // '' );
         write_registry();
     }
     deploy_permissions();

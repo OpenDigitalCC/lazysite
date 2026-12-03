@@ -999,7 +999,17 @@ fi
 # a domain whose template was deliberately changed (e.g. reverted to keep an
 # original static/SSI/PHP site working). Set LAZYSITE_APPLY_TEMPLATE=1 to force.
 STATE_FILE="$LZ/.install-state.json"
-if [ -n "${LAZYSITE_APPLY_TEMPLATE:-}" ] || [ ! -f "$STATE_FILE" ]; then
+# n975: WHAT DECIDES "FIRST DEPLOY" IS THE REGISTRY ENTRY, NOT THE DOCROOT. A domain with no
+# entry is a domain lazysite is not on (`remove` left the engine in the docroot, by design),
+# so a deploy puts it back on: it notes the templates, writes the entry, switches the
+# templates, and the pool follows. The docroot's content and engine are kept (MODE stays
+# upgrade when the install marker is there).
+NOT_ON=0
+if [ -f "$STATE_FILE" ] && [ ! -e "${LAZYSITE_REGISTRY_DIR:-/etc/lazysite/sites.d}/$DOMAIN" ]; then
+  NOT_ON=1
+  echo "==> $DOMAIN: the engine is in the docroot but lazysite is not on for it (no registry entry), so it is put back on"
+fi
+if [ -n "${LAZYSITE_APPLY_TEMPLATE:-}" ] || [ ! -f "$STATE_FILE" ] || [ "$NOT_ON" = 1 ]; then
   echo "==> applying lazysite-app web template (first-time setup)"
   note_prior_templates
   "$HESTIA/bin/v-change-web-domain-tpl" "$U" "$DOMAIN" lazysite-app yes
@@ -1117,6 +1127,12 @@ write_install_origin
 if [ "$MODE" = provision ]; then
   set_site_url
   set_site_channel
+  write_registry
+elif [ "$NOT_ON" = 1 ]; then
+  # n975: put back on: the entry only (the site's address and channel are in its own conf).
+  ch="$(sed -n 's/^update_channel:[[:space:]]*//p' "$LZ/lazysite.conf" 2>/dev/null | head -1)"
+  case "$ch" in edge|beta|stable|certified) ;; *) ch="" ;; esac
+  CHANNEL="${CHANNEL:-$ch}"
   write_registry
 fi
 

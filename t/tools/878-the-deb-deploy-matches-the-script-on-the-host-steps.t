@@ -42,9 +42,10 @@ subtest 'the steps that depend on the host' => sub {
     like( $r->{perl}{out}, qr/^==> persistent runtime: no systemd on this host - not provisioned \(the daemon extension will report it\)$/m, 'and says the runtime is not provisioned' );
     unlike( $r->{perl}{out}, qr/FastCGI pool/, 'the pool is not touched' );
 
-    # An existing site (so lazysite-app is not applied over its template) on another template.
+    # An existing site (so lazysite-app is not applied over its template) on another template. n975:
+    # an existing site is one with a registry entry; with none, lazysite is not on for the domain.
     $r = whole( 'a site on another template with a running pool: restarted, since the pool is not this deploy\'s', args => [qw(siteuser example.test)],
-        fixture => { tpl => 'lazysite-cgi' }, standin => undef, setup => sub { $_[0]->provision_site; $_[0]->set_active('lazysite@example.test.service') }, deb( origin => 1, runtime => 1 ) );
+        fixture => { tpl => 'lazysite-cgi', registry => "docroot=/x\ncgibin=/y\nowner=siteuser\nchannel=edge\npolicy=manual\n" }, standin => undef, setup => sub { $_[0]->provision_site; $_[0]->set_active('lazysite@example.test.service') }, deb( origin => 1, runtime => 1 ) );
     like( $r->{perl}{out}, qr/^    FastCGI pool restarted on the new release$/m, 'restarted' );
     is( web_tpl( $r->{perl} ), 'lazysite-cgi', 'on its own template' );
 
