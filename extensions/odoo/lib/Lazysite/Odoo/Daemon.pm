@@ -94,8 +94,8 @@ sub data_cache_from {
     my ($v) = @_;
     $v = '' unless defined $v;
     $v =~ s/^\s+|\s+$//g;
-    return ( undef, '' ) if $v eq '';
-    return ( undef, 'odoo_data_cache must be 0 or 1' ) unless $v =~ /\A[01]\z/;
+    return ( undef,  '' ) if $v eq '';
+    return ( undef,  'odoo_data_cache must be 0 or 1' ) unless $v =~ /\A[01]\z/;
     return ( 0 + $v, '' );
 }
 
@@ -113,7 +113,7 @@ sub data_cache_max_mb_from {
 sub data_cache_settings {
     my ($c) = @_;
     return (
-        ( defined $c->{data_cache}        ? ( data_cache        => $c->{data_cache} )        : () ),
+        ( defined $c->{data_cache} ? ( data_cache => $c->{data_cache} ) : () ),
         ( defined $c->{data_cache_max_mb} ? ( data_cache_max_mb => $c->{data_cache_max_mb} ) : () ),
     );
 }

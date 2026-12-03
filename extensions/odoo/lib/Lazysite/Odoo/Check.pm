@@ -114,7 +114,7 @@ sub data_cache {
     no warnings 'once';
     local $Lazysite::Odoo::DOCROOT = $docroot;
     my $kv = Lazysite::Odoo::read_conf() or return;
-    my ( $on, $why )  = Lazysite::Odoo::Daemon::data_cache_from( $kv->{odoo_data_cache} );
+    my ( $on, $why ) = Lazysite::Odoo::Daemon::data_cache_from( $kv->{odoo_data_cache} );
     my ( $mb, $mwhy ) = Lazysite::Odoo::Daemon::data_cache_max_mb_from( $kv->{odoo_data_cache_max_mb} );
     my $fix = 'set it on the Odoo page, or clear it';
     for my $w ( grep { length } $why, $mwhy ) {
