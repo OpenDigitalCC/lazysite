@@ -24,6 +24,12 @@ plan skip_all => 'running as root - the stubs and the site tree would be real' i
 my $fx = DeployParity->new( rollout => 1 );
 DeployWhole::init($fx);
 
+# The rollout updates a site TO the release this tree is: its VERSION, never a literal. The
+# release gate writes the next VERSION into its stage before the suite runs, so a literal here
+# held on main and failed the gate (0.17.12). FROM is the fixture's installed version.
+( my $TO = slurp("$FindBin::Bin/../../VERSION") ) =~ s/\s+\z//;
+my $TO_RE = quotemeta $TO;
+
 # A site on the CGI template: its pool is switched off, so the deploy leaves it on plain CGI.
 my $cgi = { user => 'ann', domain => 'cgi.test', pool => 'off' };
 
@@ -31,7 +37,7 @@ subtest 'a host with a CGI site: updated, repaired and probed' => sub {
     my $r = rollout( 'one CGI site', args => [], sites => [$cgi], deb_rollout( deploy => ['cgi.test'] ) );
     is( $r->{perl}{rc}, 0, 'exit 0' ) or diag $r->{perl}{err};
     like( $r->{perl}{out}, qr/^  cgi\.test +ann +0\.17\.11 +stable +inside +current +in scope$/m, 'in the table' );
-    like( $r->{perl}{out}, qr/^  cgi\.test +0\.17\.11 +0\.17\.11 +\S+ +current +updated$/m, 'updated in the summary' ) or diag $r->{perl}{out};
+    like( $r->{perl}{out}, qr/^  cgi\.test +0\.17\.11 +$TO_RE +\S+ +current +updated$/m, 'updated in the summary' ) or diag $r->{perl}{out};
     like( $r->{perl}{out}, qr/^  1 updated, 0 failed, 0 not serviceable, 0 skipped, 0 out of scope, 0 excluded, 0 orphaned$/m, 'counted' );
     like( $r->{perl}{out}, qr/^  repair: 1 clean, 0 need a human$/m, 'repaired' );
     like( $r->{perl}{out}, qr/^  probe:  1 clean, 0 exposed, 0 could not run$/m, 'probed' );
@@ -57,7 +63,7 @@ subtest 'a site whose deploy fails with status 6: installed, serving on lazysite
     my $r = rollout( 'status 6', args => [], sites => [ { user => 'ann', domain => 'cgi.test' } ], deb_rollout( deploy => ['cgi.test'], printed => 1, pool_conf => ['cgi.test'] ) );
     is( $r->{perl}{rc}, 1, 'exit 1: the rollout failed, a retry is meaningful' );
     like( $r->{perl}{out}, qr/^--- cgi\.test: FAILED \(status 6\), full output ---$/m, 'its whole output is printed' );
-    like( $r->{perl}{out}, qr/^  cgi\.test +0\.17\.11 +0\.17\.11 +\S+ +current +FAILED \(status 6\)$/m, 'FAILED (status 6) in the summary' );
+    like( $r->{perl}{out}, qr/^  cgi\.test +0\.17\.11 +$TO_RE +\S+ +current +FAILED \(status 6\)$/m, 'FAILED (status 6) in the summary' );
     like( $r->{perl}{out}, qr/^FAILED to upgrade: cgi\.test$/m, 'named' );
     like( $r->{perl}{out}, qr/^ROLLOUT FAILED: 1 site\(s\) failed to install, 0 proxy move\(s\) failed, 0 template refresh\(es\) failed\.$/m, 'ROLLOUT FAILED' );
     like( $r->{perl}{out}, qr/^  repair: 1 clean/m, 'the repair still ran: a site\'s failure does not stop the run' );
