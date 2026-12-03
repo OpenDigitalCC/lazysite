@@ -109,6 +109,7 @@ subtest 'the launcher alone, a CGI host: a unit-less tarball install is found by
     my $h = new_host( tdir() );
     make_path( $h->{ldir} );
     spit( "$h->{ldir}/lazysite-pool.pl", slurp("$ROOT/tools/lazysite-pool.pl"), 0755 );
+    spit( "$h->{ldir}/pool-limits.defaults", slurp("$ROOT/tools/pool-limits.defaults"), 0644 );    # beside the launcher (n974)
     my $r = run_takeover($h);
     is( $r->{status}, 0, 'exit 0' ) or diag $r->{err};
     ok( -l "$h->{ldir}/lazysite-pool.pl", 'linked' );

@@ -209,7 +209,11 @@ Where they live. One file, `tools/pool-limits.defaults` (four `KEY=VALUE` lines:
 `MEMORY_HIGH_PERCENT=90`). The launcher reads it beside itself, both deploys read `$STAGE/tools/` (the tarball
 flow also installs it beside the launcher in `/usr/local/lib/lazysite/tools`, since the launcher runs from
 there; the deb ships the whole `tools/` directory), and `lazysite check` reads it beside itself. None has a
-copy; a missing file stops the launcher and the deploys by name and makes the check say so. In the container
+copy; a missing file stops the deploys by name and makes the check say so. The file ships with the launcher
+everywhere the launcher goes (the dev server's and the bench's engine, the tarball's launcher directory, the
+deb, the container image; t/lint/911 holds it), and a launcher that finds it missing still starts: the
+limits are systemd's, from the deploys' drop-in, so only the default relay priority is lost, and the
+launcher logs one line naming the file and saying a relay then runs at the worker's own priority (n974). In the container
 the default `RELAY_NICE` applies, `LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` stay ignored, and the launcher
 warns only about a value someone set (not a default, not `off`).
 

@@ -39,7 +39,8 @@ sub spew {
 
 my $pkg = "$base/pkg";
 make_path("$pkg/tools");
-copy( "$root/tools/lazysite-pool.pl", "$pkg/tools/lazysite-pool.pl" ) or die "copy: $!";
+copy( "$root/tools/lazysite-pool.pl",    "$pkg/tools/lazysite-pool.pl" )    or die "copy: $!";
+copy( "$root/tools/pool-limits.defaults", "$pkg/tools/pool-limits.defaults" ) or die "copy: $!";    # the launcher's defaults go where it goes (n974)
 
 # The site's own processor (ruling 203): a stand-in that makes one file with a bare
 # open and answers with its mode and the umask it ran under.

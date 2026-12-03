@@ -577,6 +577,10 @@ sub start_pool {
     File::Copy::copy( "$SCRIPT_DIR/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" )
         or die "lazysite-server: cannot copy the pool launcher: $!\n";
     chmod 0755, "$engine/tools/lazysite-pool.pl";
+
+    # The launcher's defaults (ruling 365) go where the launcher goes (n974).
+    File::Copy::copy( "$SCRIPT_DIR/pool-limits.defaults", "$engine/tools/pool-limits.defaults" )
+        or die "lazysite-server: cannot copy the pool launcher's defaults: $!\n";
     symlink( "$root/lib", "$engine/lib" );
     symlink( $PROCESSOR,  "$engine/lazysite-processor.pl" );
     my $parts = dirname($PROCESSOR) . '/lazysite-processor';

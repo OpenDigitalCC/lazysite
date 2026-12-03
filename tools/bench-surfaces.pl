@@ -638,6 +638,7 @@ sub start_pool {
     make_path("$engine/tools");
     File::Copy::copy( "$ROOT/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
     chmod 0755, "$engine/tools/lazysite-pool.pl";
+    File::Copy::copy( "$ROOT/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" );
     symlink( "$ROOT/lib",                   "$engine/lib" );
     symlink( "$ROOT/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     put( "$engine/SHARED-ENGINE", '' );

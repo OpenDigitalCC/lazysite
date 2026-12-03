@@ -61,6 +61,7 @@ sub start_pool {
     make_path( "$engine/tools", "$doc/lazysite" );
     File::Copy::copy( "$root/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
     chmod 0755, "$engine/tools/lazysite-pool.pl";
+    File::Copy::copy( "$root/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" );    # the launcher's defaults go where it goes (n974)
     symlink( "$root/lib",                   "$engine/lib" );
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );

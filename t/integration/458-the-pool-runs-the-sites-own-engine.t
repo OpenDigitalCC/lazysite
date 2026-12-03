@@ -47,7 +47,8 @@ sub spew {
 my $pkg  = "$base/pkg";
 my $mark = "$base/package-engine-ran";
 make_path("$pkg/tools");
-copy( "$root/tools/lazysite-pool.pl", "$pkg/tools/lazysite-pool.pl" ) or die "copy: $!";
+copy( "$root/tools/lazysite-pool.pl",    "$pkg/tools/lazysite-pool.pl" )    or die "copy: $!";
+copy( "$root/tools/pool-limits.defaults", "$pkg/tools/pool-limits.defaults" ) or die "copy: $!";    # the launcher's defaults go where it goes (n974)
 spew( "$pkg/lazysite-processor.pl", <<"PKG" );
 #!/usr/bin/perl
 open my \$m, '>', '$mark' or die; close \$m;

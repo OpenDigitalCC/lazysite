@@ -88,7 +88,7 @@ subtest 'the committed list covers the released versions of the tarball flow' =>
 subtest 'MUTATION: one byte of a unit changes; the lint and the takeover both notice' => sub {
     my $copy = "$T/mutant";
     make_path( "$copy/installers/systemd", "$copy/installers/hestia", "$copy/tools", "$copy/debian" );
-    for my $f (@FILES) { spit( "$copy/$f", slurp("$ROOT/$f") ) }
+    for my $f ( @FILES, 'tools/pool-limits.defaults' ) { spit( "$copy/$f", slurp("$ROOT/$f") ) }    # the defaults beside the launcher (n974)
     spit( "$copy/installers/hestia/tarball-shipped.sha256", slurp("$ROOT/installers/hestia/tarball-shipped.sha256") );
     spit( "$copy/debian/lazysite-hestia.install",           slurp("$ROOT/debian/lazysite-hestia.install") );
 

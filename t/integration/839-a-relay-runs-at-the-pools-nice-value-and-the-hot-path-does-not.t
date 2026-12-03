@@ -52,12 +52,13 @@ my %live;
 my $OWNER = $$;
 sub start_pool {
     my (%env) = @_;
+    my $nodefaults = delete $env{NODEFAULTS};    # n974: a launcher with no defaults file beside it
     my $dir    = "$base/pool" . ( keys(%live) + 1 ) . '-' . int( rand 1e6 );
     my $engine = "$dir/engine";
     my $sock   = "$dir/p.sock";
     make_path( "$engine/tools", $dir );
     File::Copy::copy( "$root/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
-    File::Copy::copy( "$root/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" );    # the launcher's defaults (ruling 365)
+    File::Copy::copy( "$root/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" ) unless $nodefaults;    # the launcher's defaults (ruling 365)
     chmod 0755, "$engine/tools/lazysite-pool.pl";
     symlink( "$root/lib",                   "$engine/lib" );
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
@@ -233,15 +234,32 @@ subtest 'a bad value stops the pool at start, naming it; CPU_QUOTA and MEMORY_MA
     stop_pool($p);
 };
 
-subtest 'a launcher with no defaults file beside it refuses to start, naming it' => sub {
-    my $dir = "$base/nodefaults-" . int( rand 1e6 );
-    make_path("$dir/engine/tools");
-    File::Copy::copy( "$root/tools/lazysite-pool.pl", "$dir/engine/tools/lazysite-pool.pl" );
-    chmod 0755, "$dir/engine/tools/lazysite-pool.pl";
-    spit( "$dir/engine/SHARED-ENGINE", '' );
-    local @ENV{qw(DOCROOT USER)} = ( $site, scalar( getpwuid($<) ) );
-    my $out = run_cmd( $^X, "$dir/engine/tools/lazysite-pool.pl", '--instance', 'probe', '--socket', "$dir/p.sock", '--run-dir', $dir );
-    like( $out, qr/pool-limits\.defaults is missing or lacks it/, 'the launcher says the defaults file is missing' );
+# n974: the launcher never refuses to start for want of its defaults file. Limits are applied by
+# systemd from the deploys' drop-in, so only the default relay priority is lost, and said once.
+subtest 'a launcher with no defaults file beside it serves, and logs the one line' => sub {
+    my ( $p, $s, $o ) = start_pool( NODEFAULTS => 1 );
+    ok( -S $s, 'the pool started' );
+    my $r = ask( $s, '/' );
+    like( $r->{stdout}, qr/HOME-BODY/, 'and served the page' );
+    my @lines = grep {/pool-limits\.defaults/} split /\n/, slurp($o);
+    is( scalar @lines, 1, 'one line names the file' ) or diag slurp($o);
+    like( $lines[0] // '', qr/pool-limits\.defaults is missing: the default relay priority is not applied \(a relay runs at the worker's own priority/, 'and what is not applied' );
+    stop_pool($p);
+
+    ( $p, $s, $o ) = start_pool( NODEFAULTS => 1, RELAY_NICE => '5' );
+    ok( -S $s, 'a RELAY_NICE someone set still starts it' );
+    stop_pool($p);
+
+    ( $p, $s, $o ) = start_pool( NODEFAULTS => 1, RELAY_NICE => '99' );
+    like( slurp($o), qr/RELAY_NICE=99 is not a whole number from 0 to 19/, 'a bad value someone set is still refused, by name' );
+    stop_pool($p);
+};
+
+subtest 'a defaults file with the keys has no such line' => sub {
+    my ( $p, $s, $o ) = start_pool();
+    ok( -S $s, 'the pool started' );
+    unlike( slurp($o), qr/pool-limits\.defaults/, 'and says nothing of the file' );
+    stop_pool($p);
 };
 
 done_testing();

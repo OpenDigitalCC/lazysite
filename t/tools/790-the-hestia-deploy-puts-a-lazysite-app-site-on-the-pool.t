@@ -147,6 +147,7 @@ sub run_fns {
     local $ENV{LAZYSITE_POOLS_DIR}          = "$T/pools";
     local $ENV{LAZYSITE_HESTIA_USERS}       = "$H/data/users";
     local $ENV{LAZYSITE_UNIT_DIR}           = "$T/units";
+    local $ENV{LAZYSITE_DROPIN_DIR}         = "$T/dropins";    # the pool's limits drop-in (n972) is written under the test, never /etc
     local $ENV{LAZYSITE_POOL_LAUNCHER_DIR}  = "$T/launcher";
     local $ENV{LAZYSITE_RUN_DIR}            = "$T/run";
     local $ENV{LAZYSITE_APACHE_DIR}         = "$T/apache";
@@ -160,6 +161,9 @@ sub run_fns {
 sub tpl_now { slurp($WEBCONF) =~ /DOMAIN='example\.test'.*? TPL='([^']*)'/ ? $1 : '?' }
 sub calls   { -f "$T/calls.log" ? slurp("$T/calls.log") : '' }
 sub reg     { slurp("$T/registry/example.test") }
+
+# The report's lines, without the one n972 adds to a conf that sets no limit (it says the defaults apply).
+sub findings_but_limits { return join '', grep { !/\tNOTE: pool limits not set in / } split /^/m, ( -f "$T/findings" ? slurp("$T/findings") : '' ) }
 
 my $FCGI_DIR = "$H/data/templates/web/apache2/php-fpm";
 
@@ -214,7 +218,7 @@ subtest 'on twice is idempotent, and an upgrade keeps it on and restarts it' => 
     like( $out, qr/FastCGI pool restarted on the new release/, 'and the output says so' );
     is( slurp("$T/launcher/lazysite-pool.pl"), slurp("$root/tools/lazysite-pool.pl"), 'the launcher is refreshed from the release' );
     like( slurp("$T/pools/example.test.conf"), qr/^WORKERS=5$/m, 'a pool conf already there keeps what the operator tuned' );
-    is( -f "$T/findings" ? slurp("$T/findings") : '', '', 'a quiet upgrade adds no line to the report' );
+    is( findings_but_limits(), '', 'a quiet upgrade adds no line to the report (apart from the limits note, n972)' );
     is( count( qr/^pool=/m, reg() ), 1, 'the registry still has the one key' );
 };
 
@@ -415,7 +419,7 @@ subtest 'a site already on the pool: a vhost of an older template is rebuilt, a 
     ( $rc, $out ) = run_fns('pool_sync');
     is( count( qr/^(?:tpl|rebuild) /m, calls() ), 0, 'the next deploy: the vhost is current, no rebuild' );
     ok( curl_calls() ne '', 'but Apache is still asked for /' );
-    is( -f "$T/findings" ? slurp("$T/findings") : '', '', 'and the quiet report stays quiet' );
+    is( findings_but_limits(), '', 'and the quiet report stays quiet (apart from the limits note, n972)' );
 
     reset_host( 'lazysite-fcgi', reg => 'pool=on', stale_vhost => 1 );
     spit( "$T/refuse-rebuild", "1\n" );
@@ -494,6 +498,7 @@ sub start_real_pool {
     make_path( "$engine/tools", "$doc/lazysite" );
     File::Copy::copy( "$root/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
     chmod 0755, "$engine/tools/lazysite-pool.pl";
+    File::Copy::copy( "$root/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" );    # the launcher's defaults go where it goes (n974)
     symlink( "$root/lib",                   "$engine/lib" );
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );

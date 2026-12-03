@@ -323,25 +323,34 @@ $ENV{LAZYSITE_RELAY_TIMEOUT} = $ENV{RELAY_TIMEOUT}
         while ( my $l = <$df> ) { $def{$1} = $2 if $l =~ /^([A-Z_]+)=(.*?)\s*\z/ }
         close $df;
     }
-    for my $k (qw(CPU_QUOTA MEMORY_MAX RELAY_NICE)) {
-        bail( "$k has no default: " . dirname( abs_path($0) ) . "/pool-limits.defaults is missing or lacks it" ) unless length( $def{$k} // '' );
+# n974: the launcher never refuses to start for want of this file. CPU_QUOTA and MEMORY_MAX are
+# applied by systemd from the drop-in the deploys write, so only RELAY_NICE needs it here; a
+# missing file or key costs the default relay priority, said once, and the pool starts.
+    my @lacks = grep { !length( $def{$_} // '' ) } qw(CPU_QUOTA MEMORY_MAX RELAY_NICE);
+    if (@lacks) {
+        print {*STDERR} "lazysite-pool: $opt{instance}: " . dirname( abs_path($0) ) . '/pool-limits.defaults ' . ( %def ? 'lacks ' . join( ', ', @lacks ) : 'is missing' )
+            . ": the default relay priority is not applied (a relay runs at the worker's own priority unless RELAY_NICE is set)\n";
     }
-    my $nice = $ENV{RELAY_NICE};
+    my $nice_default = length( $def{RELAY_NICE} // '' ) ? $def{RELAY_NICE} : 'none';
+    my $nice         = $ENV{RELAY_NICE};
     if ( defined $nice && $nice =~ /\S/ ) {
         ( my $n = $nice ) =~ s/\A\s+|\s+\z//g;
-        bail("RELAY_NICE=$nice is not a whole number from 0 to 19 (or off; unset = the default $def{RELAY_NICE})") unless $n eq 'off' || $n =~ /\A(?:[0-9]|1[0-9])\z/;
+        bail("RELAY_NICE=$nice is not a whole number from 0 to 19 (or off; unset = the default $nice_default)") unless $n eq 'off' || $n =~ /\A(?:[0-9]|1[0-9])\z/;
         $ENV{LAZYSITE_RELAY_NICE} = $n + 0 unless $n eq 'off';
     }
-    else { $ENV{LAZYSITE_RELAY_NICE} = $def{RELAY_NICE} + 0 }
+    elsif ( length( $def{RELAY_NICE} // '' ) ) {
+        bail("the default RELAY_NICE=$def{RELAY_NICE} in pool-limits.defaults is not a whole number from 0 to 19") unless $def{RELAY_NICE} =~ /\A(?:[0-9]|1[0-9])\z/;
+        $ENV{LAZYSITE_RELAY_NICE} = $def{RELAY_NICE} + 0;
+    }
     my $cpu = $ENV{CPU_QUOTA};
     if ( defined $cpu && $cpu =~ /\S/ ) {
         ( my $c = $cpu ) =~ s/\A\s+|\s+\z//g;
-        bail("CPU_QUOTA=$cpu is not a percentage such as 150% (or off; unset = the default $def{CPU_QUOTA})") unless $c eq 'off' || $c =~ /\A[1-9][0-9]{0,4}%\z/;
+        bail( "CPU_QUOTA=$cpu is not a percentage such as 150% (or off; unset = the default " . ( $def{CPU_QUOTA} // 'none' ) . ')' ) unless $c eq 'off' || $c =~ /\A[1-9][0-9]{0,4}%\z/;
     }
     my $mem = $ENV{MEMORY_MAX};
     if ( defined $mem && $mem =~ /\S/ ) {
         ( my $m = $mem ) =~ s/\A\s+|\s+\z//g;
-        bail("MEMORY_MAX=$mem is not a size such as 768M (a whole number, then K, M, G or T; or off; unset = the default $def{MEMORY_MAX})")
+        bail( "MEMORY_MAX=$mem is not a size such as 768M (a whole number, then K, M, G or T; or off; unset = the default " . ( $def{MEMORY_MAX} // 'none' ) . ')' )
             unless $m eq 'off' || $m =~ /\A[1-9][0-9]{0,14}[KMGT]?\z/;
     }
     my $own_root = dirname( dirname( abs_path($0) ) );

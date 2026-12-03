@@ -66,7 +66,8 @@ sub tarball_host {
     for my $u (qw(lazysite@.service lazysited@.service lazysited@.timer)) {
         spit( "$h->{units}/$u", slurp("$from/installers/systemd/$u"), 0644 );
     }
-    spit( "$h->{ldir}/lazysite-pool.pl", slurp("$from/tools/lazysite-pool.pl"), 0755 );
+    spit( "$h->{ldir}/lazysite-pool.pl",      slurp("$from/tools/lazysite-pool.pl"),      0755 );
+    spit( "$h->{ldir}/pool-limits.defaults", slurp("$from/tools/pool-limits.defaults"), 0644 );    # beside the launcher, as the tarball's deploy leaves it (n974)
     return $h;
 }
 
