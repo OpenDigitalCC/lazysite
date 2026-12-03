@@ -4647,18 +4647,62 @@ sub pool_cgroup_flat {
 
 # What the pool's cgroup says: { dir, readable, stat, events, peak } (any of the three may be absent).
 sub pool_cgroup_readings {
-    my ($inst) = @_;
-    my $dir = length( $ENV{LAZYSITE_POOL_CGROUP_DIR} // '' ) ? $ENV{LAZYSITE_POOL_CGROUP_DIR} : "/sys/fs/cgroup/system.slice/lazysite\@$inst.service";
-    my %r = ( dir => $dir );
-    $r{stat}   = pool_cgroup_flat("$dir/cpu.stat");
-    $r{events} = pool_cgroup_flat("$dir/memory.events");
-    if ( open my $fh, '<', "$dir/memory.peak" ) {
-        my $v = <$fh>;
-        close $fh;
-        $r{peak} = $1 if defined $v && $v =~ /^\s*(\d+)\s*\z/;
+    my ( $inst, $sd ) = @_;
+
+    # n976: where the pool's cgroup is comes from systemd (a template's instances sit in
+    # system-lazysite.slice, not directly in system.slice); the two fixed paths are the fallback,
+    # in that order. LAZYSITE_POOL_CGROUP_DIR overrides everything (tests); LAZYSITE_CGROUP_ROOT
+    # moves /sys/fs/cgroup (tests).
+    my @dirs;
+    if ( length( $ENV{LAZYSITE_POOL_CGROUP_DIR} // '' ) ) { @dirs = ( $ENV{LAZYSITE_POOL_CGROUP_DIR} ) }
+    else {
+        my $root = length( $ENV{LAZYSITE_CGROUP_ROOT} // '' ) ? $ENV{LAZYSITE_CGROUP_ROOT} : '/sys/fs/cgroup';
+        push @dirs, $root . $sd->{cgroup} if $sd && length( $sd->{cgroup} // '' ) && $sd->{cgroup} =~ m{\A/[A-Za-z0-9_.\@:/-]+\z};
+        push @dirs, "$root/system.slice/system-lazysite.slice/lazysite\@$inst.service", "$root/system.slice/lazysite\@$inst.service";
     }
-    $r{readable} = ( $r{stat} || $r{events} || defined $r{peak} ) ? 1 : 0;
+    my %r;
+    for my $dir (@dirs) {
+        my %t = ( dir => $dir );
+        $t{stat}   = pool_cgroup_flat("$dir/cpu.stat");
+        $t{events} = pool_cgroup_flat("$dir/memory.events");
+        if ( open my $fh, '<', "$dir/memory.peak" ) {
+            my $v = <$fh>;
+            close $fh;
+            $t{peak} = $1 if defined $v && $v =~ /^\s*(\d+)\s*\z/;
+        }
+        $t{readable} = ( $t{stat} || $t{events} || defined $t{peak} ) ? 1 : 0;
+        %r = %t if !%r || $t{readable};
+        last if $t{readable};
+    }
     return \%r;
+}
+
+# What systemd says about the pool's unit: { cgroup, restarts, result, status }, or undef when
+# systemctl is not on PATH, answers nothing or does not know the unit. A restart makes a new
+# cgroup, so a kill that restarted the unit is gone from memory.events; NRestarts and Result stay.
+sub pool_systemd_readings {
+    my ($inst) = @_;
+    return unless defined $inst && $inst =~ /\A[A-Za-z0-9._-]+\z/;
+    return unless grep { -x "$_/systemctl" } split /:/, ( $ENV{PATH} // '' );
+    my $out = `systemctl show -p LoadState -p ControlGroup -p NRestarts -p Result -p ExecMainStatus lazysite\@$inst.service 2>/dev/null`;
+    return unless defined $out && length $out;
+    my %kv = $out =~ /^([A-Za-z]+)=(.*)$/mg;
+    return unless ( $kv{LoadState} // '' ) eq 'loaded';
+    return { cgroup => $kv{ControlGroup} // '', restarts => ( ( $kv{NRestarts} // '' ) =~ /\A(\d+)\z/ ? $1 : 0 ), result => $kv{Result} // '', status => $kv{ExecMainStatus} // '' };
+}
+
+# From systemd's readings: a list of warnings (a restart, or an oom-kill result).
+sub pool_systemd_warnings {
+    my ($sd) = @_;
+    return unless $sd;
+    my ( $n, $res ) = ( $sd->{restarts}, $sd->{result} );
+    if ( $res eq 'oom-kill' ) {
+        return 'the kernel killed the pool for reaching its memory limit (systemd Result=oom-kill'
+            . ( $n > 0 ? ", restarted $n time" . ( $n == 1 ? '' : 's' ) : '' ) . '; a restart clears the cgroup counters): raise MEMORY_MAX';
+    }
+    return unless $n > 0;
+    return "systemd restarted the pool $n time" . ( $n == 1 ? '' : 's' ) . ( length $res ? " (last Result=$res)" : '' )
+        . ' since it was loaded; a memory kill restarts the pool and clears the cgroup counters, so if the journal shows the kernel killing it: raise MEMORY_MAX';
 }
 
 # From the readings: ( \@warnings, $summary ).
@@ -4770,12 +4814,15 @@ sub report_pool_limits {
     }
 
     # What the pool has met: its cgroup's counters, read and never reset.
-    my $cg = pool_cgroup_readings( $p->{instance} );
-    if ( !$cg->{readable} ) {
+    my $sd = pool_systemd_readings( $p->{instance} );
+    my $cg = pool_cgroup_readings( $p->{instance}, $sd );
+    my @sdwarn = pool_systemd_warnings($sd);
+    if ( !$cg->{readable} && !$sd ) {
         $msg .= "; the pool's cgroup numbers were not readable ($cg->{dir}), so whether it has met a limit is not known";
     }
     else {
-        my ( $warn, $info ) = pool_cgroup_verdict($cg);
+        my ( $warn, $info ) = $cg->{readable} ? pool_cgroup_verdict($cg) : ( [], "cgroup numbers not readable at $cg->{dir}" );
+        unshift @$warn, @sdwarn;
         if (@$warn) {
             $level = 'WARN';
             $msg .= '; ' . join( '; ', @$warn );

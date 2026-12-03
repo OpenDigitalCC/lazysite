@@ -226,8 +226,14 @@ bytes, rounded down, the same sums in both twins), so the kernel reclaims the po
 limit and a pool that reaches it is killed, never thrashed (t/tools/904). The unit's `Restart=always` with
 `RestartSec=2` brings a killed pool back; it is unchanged.
 
-The site says when it meets a limit. On a systemd host `lazysite check` reads the pool's cgroup (default
-`/sys/fs/cgroup/system.slice/lazysite@INSTANCE.service`; `LAZYSITE_POOL_CGROUP_DIR` moves it): `cpu.stat`
+The site says when it meets a limit. On a systemd host `lazysite check` reads the pool's cgroup. It finds it from
+systemd (`systemctl show` `ControlGroup` for `lazysite@INSTANCE.service`, under `/sys/fs/cgroup`; systemd puts a
+template's instances in `system.slice/system-lazysite.slice/`), else at
+`/sys/fs/cgroup/system.slice/system-lazysite.slice/lazysite@INSTANCE.service`, else at
+`/sys/fs/cgroup/system.slice/lazysite@INSTANCE.service`; `LAZYSITE_POOL_CGROUP_DIR` overrides all of these. A
+memory kill restarts the unit into a new cgroup whose counters start from 0, so the check also reads the unit
+(`NRestarts`, `Result`): a restart count above 0 or `Result=oom-kill` is a WARN naming the count and
+`MEMORY_MAX` (the Hestia lab, 3 December 2026; t/tools/913). The cgroup files are `cpu.stat`
 (`nr_periods`, `nr_throttled`, `throttled_usec`), `memory.events` (`high`, `max`, `oom_kill`) and
 `memory.peak` where present. An `oom_kill` or `max` event is a WARN naming the count and `MEMORY_MAX`;
 throttling in more than 5% of periods is a WARN naming `CPU_QUOTA` (the threshold is `POOL_THROTTLE_PERCENT` in
