@@ -62,7 +62,7 @@ before work starts.
   remaining ideas: per-user recipient choice and per-event subscriptions.
 - **Live-chat plugin (XMPP bot)** - an on-site chat widget backed by an XMPP bot
   (reuses the existing XMPP integration).
-- **Calendar-booking plugin** - bookable time slots with availability, producing
+- **Calendar-booking plugin** - filed as [[SM1544]] (a booking request is a form handler and a standard ICS). Bookable time slots with availability, producing
   a booking record (ties to the forms + notifications stack).
 - **Image optimiser (Files)** - a file-manager tool to resize images or apply
   other transforms (ImageMagick or similar backend).
