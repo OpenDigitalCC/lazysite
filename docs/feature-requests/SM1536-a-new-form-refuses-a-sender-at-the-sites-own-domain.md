@@ -4,11 +4,11 @@ title: "SM1536: a new form quarantines a sender at the site's own domain, by def
 subtitle: "The own-domain sender check (SM930) exists since 0.15.2 but is off unless a form turns it on. Most spam on one contact form used the site's own domain as the sender."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "the developer agent, from the sites agent's ctrl-exec.com observation (2026-11-30); ruled by the release manager (ruling 343)"
 area: forms
-status-note: "BUILT on claude/n949-sm1536 (for the release after 0.17.11, pending). The four conf writers write spam_own_domain: on when the conf is new; form-spam-save takes spam_own_domain and the Handlers page offers it. t/unit/forms/153, t/unit/manager/991."
+status-note: "SHIPPED (0.17.12): BUILT on claude/n949-sm1536 (for the release after 0.17.11, pending). The four conf writers write spam_own_domain: on when the conf is new; form-spam-save takes spam_own_domain and the Handlers page offers it. t/unit/forms/153, t/unit/manager/991."
 ---
 
 # What was seen

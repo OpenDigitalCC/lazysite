@@ -4,11 +4,11 @@ title: "SM1541: a ?v=<hash> static address is kept a year on every serving path"
 subtitle: "A site on a pool measured no-cache, must-revalidate on /<app>/assets/<file>?v=<hash>. The rule is built (SM1533); the trace says which engine, which path, and which paths a web server answers."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-02
 raised-by: "the OOM agent's report (inbox, 2026-12-02), from a site on a pool at v0.17.9-25"
 area: performance
-status-note: "BUILT on claude/n963-sm1541-hashed-asset-cache (for the release after 0.17.11, pending). The rule was already in 0.17.10 (SM1533); this filing is the trace of every path, a test through real nginx, Apache and a pool worker, and the hash kept by the file's full identity. t/integration/845, t/unit/lib/330."
+status-note: "SHIPPED (0.17.12): BUILT on claude/n963-sm1541-hashed-asset-cache (for the release after 0.17.11, pending). The rule was already in 0.17.10 (SM1533); this filing is the trace of every path, a test through real nginx, Apache and a pool worker, and the hash kept by the file's full identity. t/integration/845, t/unit/lib/330."
 ---
 
 # What was seen

@@ -4,11 +4,11 @@ title: "SM1535: a form checks that an email address can be delivered to before i
 subtitle: "Spam and mistyped addresses pass every current check. A form that asks for it checks the address's domain, its mail servers and, by choice, the mailbox, while the visitor is told the address is being checked."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-11-30
 raised-by: "the release manager, in chat, after the ctrl-exec.com contact-form spam (sites agent observation, 2026-11-30)"
 area: forms
-status-note: "BUILT on n948 (for the release after 0.17.11, pending). `email_check: domain|mailbox` in a form's conf; Lazysite::EmailCheck (Net::DNS, a Recommends); refusal sentence, `_email_unverified`, six-second budget, 24 h cache, five an hour per address; the page says it is checking; `lazysite check` probes port 25 for a mailbox form. Ruling 342."
+status-note: "SHIPPED (0.17.12): BUILT on n948 (for the release after 0.17.11, pending). `email_check: domain|mailbox` in a form's conf; Lazysite::EmailCheck (Net::DNS, a Recommends); refusal sentence, `_email_unverified`, six-second budget, 24 h cache, five an hour per address; the page says it is checking; `lazysite check` probes port 25 for a mailbox form. Ruling 342."
 ---
 
 # What was seen

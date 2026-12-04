@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.11
+reviewed_at_version: 0.17.12
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-01
+reviewed_on:         2026-12-04
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.12: what a person must confirm
+
+Patch-walked on 2026-12-04 by tools/release-material.pl for 0.17.12, an **edge patch** of 0.17.11, against the
+diff alone (`git diff v0.17.11 HEAD`, 195 files). Runtime files it changes: `extensions/form-handler.pl`, `extensions/form-smtp.pl`, `extensions/odoo.pl`, `extensions/odoo/assets/lazysite-odoo.js`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Binding.pm`, `extensions/odoo/lib/Lazysite/Odoo/Check.pm`, `extensions/odoo/lib/Lazysite/Odoo/Daemon.pm`, `extensions/payments.pl`, `extensions/payments/lib/Lazysite/Payments/Check.pm`, `extensions/payments/lib/Lazysite/Payments/Config.pm`, `extensions/payments/lib/Lazysite/Payments/Handoff.pm`, `extensions/payments/lib/Lazysite/Payments/Oom.pm`, `extensions/payments/lib/Lazysite/Payments/Record.pm`, `installers/docker/Dockerfile`, `installers/docker/README.md`, `installers/docker/compose.yaml`, `installers/docker/entrypoint.sh`, `installers/docker/lazysite-sites`, `installers/docker/lazysite-spawn`, `installers/hestia/INSTALL-RUNBOOK.md`, `installers/hestia/lazysite-hestia-deploy.sh`, `installers/hestia/lazysite-hestia-update-all.sh`, `installers/hestia/tarball-shipped.sha256`, `lazysite-manager-api.pl`, `lazysite-mcp.pl`, `lazysite-pay.pl`, `lazysite-processor.pl`, `lazysite-processor/access-log.pm`, `lazysite-processor/acl.pm`, `lazysite-processor/forms.pm`, `lazysite-processor/front-door.pm`, `lazysite-processor/gates.pm`, `lazysite-processor/layout.pm`, `lazysite-processor/output.pm`, `lazysite-processor/request.pm`, `lazysite-processor/sources.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/EmailCheck.pm`, `lib/Lazysite/Handlers.pm`, `lib/Lazysite/Mail.pm`, `lib/Lazysite/StaticVersion.pm`, `starter/assets/lazysite-chrome.js`, `starter/lazysite/templates/docs/ai-briefing-layouts.md`, `starter/lazysite/templates/docs/app.md`, `starter/lazysite/templates/docs/card-payments.md`, `starter/lazysite/templates/docs/forms.md`, `starter/lazysite/templates/docs/odoo.md`, `starter/manager/handlers.md`, `starter/manager/submission.md`, `tools/lazysite-check.pl`, `tools/lazysite-server.pl`, `tools/lazysited.pl`, `tools/pool-limits.defaults`.
+Register entries it carries: 2026-12-01 - SM1535 (PENDING): a form that asks makes outbound DNS and SMTP connections to check an email address; 2026-12-01 - SM1536 (PENDING): a new form quarantines a sender at the site's own domain by default, and form-spam-save carries the switch; 2026-12-02 - SM1361 R1 (n959; 0.17.12, PENDING): each site in the shared container runs as its own Unix user, and one small root program starts them; 2026-12-02 - SM1158 (n962; ruling 353; 0.17.12, PENDING): the payment hand-off keeps each order's access token with the attempt and runs `pay.settle` as the service credential. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.11.
 
 # Walked for 0.17.11: what a person must confirm
 

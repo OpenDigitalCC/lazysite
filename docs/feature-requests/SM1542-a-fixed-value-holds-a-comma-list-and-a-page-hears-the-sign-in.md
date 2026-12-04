@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-12-01
 raised-by: "the OOM agent (boom), building the demo shop on lazysite main (inbox 2026-12-01); decided by the release manager (n964)"
 area: odoo
-status-note: "SHIPPED (PENDING): BUILT on claude/n964-odoo-demo-shop-asks (for the release after 0.17.11). R1 `_split_pairs` in extensions/odoo/lib/Lazysite/Odoo/Binding.pm; R2 extensions/odoo/assets/lazysite-odoo.js. t/unit/odoo/267, 268."
+status-note: "SHIPPED (0.17.12): BUILT on claude/n964-odoo-demo-shop-asks (for the release after 0.17.11). R1 `_split_pairs` in extensions/odoo/lib/Lazysite/Odoo/Binding.pm; R2 extensions/odoo/assets/lazysite-odoo.js. t/unit/odoo/267, 268."
 ---
 
 # What was seen

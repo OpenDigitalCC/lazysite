@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.11"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.12"
 brand: plain
 ---
 
@@ -2163,6 +2163,18 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.12** (2026-12-04, edge) - **The debs take a Hestia host over from the
+  tarball and switch a domain on and off, every site's pool runs with CPU and
+  memory limits, and each site in the shared container runs as its own user.**
+  The deb's Hestia tools reach parity with the tarball deploy and take a
+  tarball Hestia host over without interrupting it; deploy and remove are a
+  repeatable on/off pair for a domain, and removing the deb names the one
+  command back to the tarball (SM1540, proved on a real Hestia 1.10.10 host).
+  Every site's pool runs with low CPU and memory limits and no swap, and
+  lazysite check says when systemd restarted a pool (SM1512 R2). Each site in
+  the shared container runs as its own Unix user (SM1361 R1). A form can check
+  that an email address can be delivered to (SM1535), and a new form
+  quarantines a sender at the site's own domain (SM1536).
 - **0.17.11** (2026-12-01, edge) - **Every dynamic request on a pooled Hestia
   site goes through the pool, a site takes a card payment for an Odoo
   quotation, and the shared container starts a site on its first request.** On
