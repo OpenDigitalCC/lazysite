@@ -8397,6 +8397,9 @@ residual risk
 ADR 0007 trigger
 : None fires: no new secret, network surface, privilege, or authentication path; the change brings a restore's modes in line with the install's.
 
+verdict
+: awaiting the release manager's confirmation.
+
 ### 2026-12-04 - SM1114 (n979; 0.17.13, PENDING): a SIGTERM that lands just before a PUT's blocking read ends the CGI and removes its temp file
 
 Assessment drafted by the developer agent (n979); awaiting the release manager's confirmation. A follow-on to the SM1114 TERM guard (`guarded_put`).
