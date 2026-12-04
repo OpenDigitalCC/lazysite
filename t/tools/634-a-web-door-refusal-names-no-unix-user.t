@@ -32,9 +32,21 @@ spit( "$d/lazysite/auth/acls.json", encode_json( {} ) );
 spit( "$d/lazysite/auth/address-profiles.json", encode_json( { office => { entries => [ { cidr => '203.0.113.0/24', note => '' } ] } } ) );
 run_child( [ $^X, $usr, '--docroot', $d, 'setup-sysop', '--user', 'op', 'secretpw1234' ], stderr => 'inherit' );
 
+# The text with what is the product's own vocabulary taken out: a path
+# (lazysite/auth/acls.json, a docroot) and a backticked command
+# (`lazysite check`). A user may be called "lazysite" (the build machine's is),
+# and the product prints that word as its name and in every path; only a bare
+# mention of the name is the user being named.
+sub without_product_words {
+    my ($text) = @_;
+    $text =~ s{`[^`]*`}{}g;
+    $text =~ s{\S*/\S*}{}g;
+    return $text;
+}
+
 sub no_user_named {
     my ( $text, $what ) = @_;
-    unlike( $text, qr/\Q$me\E/, "$what: the unix user's name ($me) is not in it" ) or diag $text;
+    unlike( without_product_words($text), qr/(?<![\w-])\Q$me\E(?![\w-])/, "$what: the unix user's name ($me) is not in it" ) or diag $text;
     unlike( $text, qr/sudo -u|unix user '/, "$what: no sudo line and no 'unix user' naming" );
     like( $text, qr/web server's user/, "$what: it says the web server's user" );
 }
@@ -69,6 +81,15 @@ subtest 'the same refusal on the CLI still names the user' => sub {
     my $out = run_child( [ $^X, $usr, '--docroot', $d, '--api' ], stdin => encode_json( { action => 'address-profile-delete', name => 'office', actor => 'op' } ) )->{out} // '';
     chmod 0660, $f;
     like( $out, qr/unix user '\Q$me\E'/, 'no request environment: the user is named' ) or diag $out;
+};
+
+subtest 'the check holds whatever the user is called, a product word included' => sub {
+    for my $name ( 'lazysite', 'claude', 'www-data' ) {
+        my $leak = "lazysite/auth/acls.json cannot be read. This ran as unix user '$name', which owns it. See `lazysite check`.";
+        like( without_product_words($leak), qr/(?<![\w-])\Q$name\E(?![\w-])/, "a leak of '$name' is still seen" );
+        my $clean = "lazysite/auth/acls.json cannot be read. The web server's user cannot read it. See `lazysite check`.";
+        unlike( without_product_words($clean), qr/(?<![\w-])\Q$name\E(?![\w-])/, "a clean refusal does not name '$name'" );
+    }
 };
 
 done_testing();

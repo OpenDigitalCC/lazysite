@@ -33,10 +33,10 @@ use TestHelper qw(repo_root run_child);
 my $root   = repo_root();
 my $helper = "$root/extensions/odoo/assets/lazysite-odoo.js";
 my $kit    = "$root/extensions/app-offline/assets/kit.js";
-ok( -f $kit, 'the kit is the extension\'s own asset' ) or BAIL_OUT('extensions/app-offline/assets/kit.js is missing');
 my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null`;
 chomp $node;
 plan skip_all => 'node is not installed' unless length $node && -x $node;
+ok( -f $kit, 'the kit is the extension\'s own asset' ) or BAIL_OUT('extensions/app-offline/assets/kit.js is missing');
 
 my $r   = run_child( [ $node, "$root/t/lib/app-offline-kit-harness.js", $helper, $kit ], stderr => 'merge', timeout => 60 );
 my $out = $r->{out} // '';

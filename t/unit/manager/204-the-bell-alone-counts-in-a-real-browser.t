@@ -53,10 +53,6 @@ my ($head)  = $out            =~ m{<head>(.*?)</head>}s;
 my @scripts = ( $head // '' ) =~ m{(<script>.*?</script>)}sg;
 my ($nav)   = $out            =~ m{(<nav class="mg-nav".*?</nav>)}s;
 my ($bell)  = $out =~ m{(<div class="mg-notif" id="mg-notif">.*?</div>\s*</div>)}s;
-ok( scalar @scripts,                     'the layout head scripts' );
-ok( $nav, 'the menu' );
-unlike( $out, qr/mg-nav-subs-count|mg-nav-count/, 'SM1097: no submission bubble anywhere in the layout' );
-ok( $bell,                               'the bell' ) or done_testing(), exit;
 
 my $FILE    = 'lazysite/forms/submissions/contact.jsonl';
 my %NOTICES = (
@@ -127,7 +123,16 @@ sub scenario {
 }
 
 my $none = scenario( 'none', \%NOTICES, '' );
-plan skip_all => 'chromium did not render the page' unless $none;
+
+# The skip is decided before any assertion runs (a skip_all after a test is a
+# TAP error). It applies only where the layout was found: a missing script,
+# menu or bell is a failure, not a browser that did not render.
+plan skip_all => 'chromium did not render the page' if @scripts && $nav && $bell && !$none;
+
+ok( scalar @scripts,                     'the layout head scripts' );
+ok( $nav, 'the menu' );
+unlike( $out, qr/mg-nav-subs-count|mg-nav-count/, 'SM1097: no submission bubble anywhere in the layout' );
+ok( $bell,                               'the bell' ) or ( done_testing(), exit );
 
 is( $none->{before}, '2', 'the bell counts every unread notice - the submission and the reset request' )
     or diag explain $none;

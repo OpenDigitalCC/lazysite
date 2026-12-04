@@ -34,11 +34,9 @@ my $tt = do {
 # The head's inline scripts, verbatim, and the bell element - template
 # directives removed, since what is being tested is the order, not the values.
 my ($head) = $tt =~ m{<head>(.*?)</head>}s;
-ok( $head, 'found the layout head' ) or done_testing(), exit;
-my @scripts = $head =~ m{(<script>.*?</script>)}sg;
-ok( scalar @scripts, 'and its inline scripts' );
+my @scripts = ( $head // '' ) =~ m{(<script>.*?</script>)}sg;
 my ($bell) = $tt =~ m{(<div class="mg-notif" id="mg-notif">.*?</div>\s*</div>)}s;
-ok( $bell, 'found the bell markup' ) or done_testing(), exit;
+$bell //= '';
 s/\[%.*?%\]//sg for @scripts, $bell;
 
 my $dir  = tempdir( CLEANUP => 1 );
@@ -57,7 +55,17 @@ close $out;
 # Its own profile directory: nothing of the host's browser is read or written.
 my $dom = `timeout 60 \Q$browser\E --headless=new --no-sandbox --disable-gpu --user-data-dir=\Q$dir/profile\E --virtual-time-budget=3000 --dump-dom file://\Q$page\E 2>/dev/null`;
 my ($title) = $dom =~ m{<title>([^<]*)</title>};
-plan skip_all => 'chromium did not render the page' unless defined $title && length $title;
+
+# The skip is decided before any assertion runs (a skip_all after a test is a
+# TAP error). It applies only where the layout was found: a missing head or
+# bell is a failure, not a browser that did not render.
+my $found = $head && @scripts && length $bell;
+plan skip_all => 'chromium did not render the page' if $found && !( defined $title && length $title );
+
+ok( $head, 'found the layout head' ) or ( done_testing(), exit );
+ok( scalar @scripts, 'and its inline scripts' );
+ok( length $bell, 'found the bell markup' ) or ( done_testing(), exit );
+$title //= '';
 
 like( $title, qr/handler=function/,
     'once the page has loaded, the bell has a handler' )

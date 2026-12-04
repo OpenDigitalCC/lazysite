@@ -29,10 +29,10 @@ my $root = repo_root();
 my $edit = PageScript::page_source("$root/starter/manager/edit.md");
 my %MUT  = Lazysite::ControlApi::Actions::mutating();
 
-ok( $MUT{$_}, "$_ is declared mutating, so the API refuses it as a GET" ) for qw(lock renew-lock unlock);
-
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed: the editor\'s lock calls were NOT run' unless length $node && -x $node;
+
+ok( $MUT{$_}, "$_ is declared mutating, so the API refuses it as a GET" ) for qw(lock renew-lock unlock);
 
 my $dir = tempdir( CLEANUP => 1 );
 sub run_js {
