@@ -32,15 +32,17 @@ spit( "$d/lazysite/auth/acls.json", encode_json( {} ) );
 spit( "$d/lazysite/auth/address-profiles.json", encode_json( { office => { entries => [ { cidr => '203.0.113.0/24', note => '' } ] } } ) );
 run_child( [ $^X, $usr, '--docroot', $d, 'setup-sysop', '--user', 'op', 'secretpw1234' ], stderr => 'inherit' );
 
-# The text with what is the product's own vocabulary taken out: a path
-# (lazysite/auth/acls.json, a docroot) and a backticked command
+# The text with what is the product's own vocabulary taken out: the docroot,
+# a path under lazysite/ (lazysite/auth/acls.json) and a backticked command
 # (`lazysite check`). A user may be called "lazysite" (the build machine's is),
 # and the product prints that word as its name and in every path; only a bare
-# mention of the name is the user being named.
+# mention of the name is the user being named. Any other path stays: a home
+# directory in a refusal would name the user too.
 sub without_product_words {
     my ($text) = @_;
     $text =~ s{`[^`]*`}{}g;
-    $text =~ s{\S*/\S*}{}g;
+    $text =~ s{\Q$d\E\S*}{}g;
+    $text =~ s{(?<![\w/.-])lazysite/\S*}{}g;
     return $text;
 }
 
@@ -87,6 +89,8 @@ subtest 'the check holds whatever the user is called, a product word included' =
     for my $name ( 'lazysite', 'claude', 'www-data' ) {
         my $leak = "lazysite/auth/acls.json cannot be read. This ran as unix user '$name', which owns it. See `lazysite check`.";
         like( without_product_words($leak), qr/(?<![\w-])\Q$name\E(?![\w-])/, "a leak of '$name' is still seen" );
+        my $home = "lazysite/auth/acls.json cannot be read under /home/$name/sites.";
+        like( without_product_words($home), qr/(?<![\w-])\Q$name\E(?![\w-])/, "a home path naming '$name' is still seen" );
         my $clean = "lazysite/auth/acls.json cannot be read. The web server's user cannot read it. See `lazysite check`.";
         unlike( without_product_words($clean), qr/(?<![\w-])\Q$name\E(?![\w-])/, "a clean refusal does not name '$name'" );
     }
