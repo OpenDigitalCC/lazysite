@@ -15,6 +15,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir);
 use NginxHarness qw(free_port);
+use SocketRead   qw(read_all fail_timeout);
 
 my $root   = repo_root();
 my $server = "$root/tools/lazysite-server.pl";
@@ -64,8 +65,8 @@ sub burst {
     }
     my $ok = 0;
     for my $s (@c) {
-        local $/;
-        my $r = <$s>;
+        my ( $r, $why ) = read_all( $s, what => 'GET /slow' );
+        fail_timeout("burst GET /slow: $why") unless defined $r;
         $ok++ if defined $r && $r =~ /slow/;
         close $s;
     }

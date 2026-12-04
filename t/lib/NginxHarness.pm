@@ -21,6 +21,7 @@ use warnings;
 use Exporter 'import';
 use File::Path       qw(make_path);
 use IO::Socket::INET ();
+use SocketRead ();
 
 our @EXPORT_OK = qw(nginx_bin render write_conf free_port http_get
     start_nginx stop_nginx);
@@ -167,9 +168,12 @@ sub http_get {
     my $s    = $class->new(%args) or return ( 0, '', {} );
     my $host = $o{host} || 'lazysite.test';
     print {$s} "GET $path HTTP/1.0\r\nHost: $host\r\nConnection: close\r\n\r\n";
-    my $raw = do { local $/; <$s> };
+    my ( $raw, $why ) = SocketRead::read_all( $s, deadline => $o{deadline}, what => "GET $path on port $port" );
     close $s;
-    return ( 0, '', {} ) unless defined $raw;
+    if ( !defined $raw ) {
+        SocketRead::fail_timeout("http_get GET $path: $why");
+        return ( 0, '', {} );
+    }
 
     my ( $head, $body ) = split /\r?\n\r?\n/, $raw, 2;
     my ($status) = ( $head // '' ) =~ m{\A\S+\s+(\d+)};

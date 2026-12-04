@@ -37,6 +37,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper   qw(repo_root site_tempdir grant_caps);
 use NginxHarness qw(free_port);
+use SocketRead   qw(read_all fail_timeout);
 
 plan skip_all => 'DBI/DBD::SQLite not available (the data endpoint needs them)'
     unless eval { require DBI; require DBD::SQLite; 1 };
@@ -108,8 +109,10 @@ sub hit {
     $req .= "Content-Type: " . ( $o{type} // 'application/json' ) . "\r\nContent-Length: " . length($body) . "\r\n"
         if length $body;
     print {$s} "$req\r\n$body";
-    my $raw = do { local $/; <$s> } // '';
+    my ( $got, $why ) = read_all( $s, what => "$method $uri" );
     close $s;
+    fail_timeout("hit $method $uri: $why") unless defined $got;
+    my $raw = $got // '';
     my ($code) = $raw =~ m{\AHTTP/\S+\s+(\d+)};
     my ($jb)   = $raw =~ /\r?\n\r?\n(.*)/s;
     my $res    = eval { decode_json( $jb // '' ) } || {};

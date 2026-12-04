@@ -24,6 +24,9 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use NginxHarness qw(nginx_bin free_port write_conf start_nginx stop_nginx);
 use TestHelper   qw(repo_root setup_test_site site_tempdir);
+use SocketRead   qw(read_all fail_timeout);
+
+our $DEADLINE = 60;    # seconds one answer may take
 
 my $root = repo_root();
 my $dev  = "$root/tools/lazysite-server.pl";
@@ -52,13 +55,20 @@ if ( !$pid ) {
 END { kill 'TERM', $pid if $pid }
 
 # One request; returns ( status, \%headers (lower-cased), body, raw head ).
+# The read is bounded (n980): a request the server never answers is a failed
+# assertion naming the path, not an empty answer. $QUIET is for the start-up poll.
+our ( $QUIET, $TIMED_OUT ) = ( 0, 0 );
 sub req {
     my ( $p, $path, @hdr ) = @_;
     my $s = IO::Socket::INET->new( PeerAddr => '127.0.0.1', PeerPort => $p, Proto => 'tcp', Timeout => 20 ) or return ( 0, {}, '', '' );
     print {$s} "GET $path HTTP/1.0\r\nHost: probe.test\r\n" . join( '', map {"$_\r\n"} @hdr ) . "\r\n";
-    my $raw = do { local $/; <$s> };
+    my ( $raw, $why ) = read_all( $s, deadline => $DEADLINE, what => "GET $path" );
     close $s;
-    return ( 0, {}, '', '' ) unless defined $raw;
+    if ( !defined $raw ) {
+        $TIMED_OUT++;
+        fail_timeout("req GET $path: $why") unless $QUIET;
+        return ( 0, {}, '', '' );
+    }
     my ( $head, $body ) = split /\r?\n\r?\n/, $raw, 2;
     my ($status) = $head =~ m{\A\S+\s+(\d+)};
     my %h;
@@ -67,14 +77,26 @@ sub req {
 }
 
 my $up = 0;
-for ( 1 .. 80 ) {
-    my ($st) = req( $port, '/' );
-    if ( $st =~ /^[23]/ ) { $up = 1; last }
-    select undef, undef, undef, 0.25;
+{
+    local $QUIET    = 1;
+    local $DEADLINE = 5;
+    for ( 1 .. 80 ) {
+        my ($st) = req( $port, '/' );
+        if ( $st =~ /^[23]/ ) { $up = 1; last }
+        select undef, undef, undef, 0.25;
+    }
+}
+if ( !$up && $TIMED_OUT ) {
+    fail('the dev server accepted a request and never answered it');
+    done_testing;
+    exit;
 }
 plan skip_all => 'the dev server did not come up' unless $up;
 
-req( $port, '/big' );    # fill the cache
+# Fill the cache. A timeout here fails the file (req says so); the answer is
+# also held to be a page, so an empty one cannot pass by default.
+my ($s_fill) = req( $port, '/big' );
+is( $s_fill, 200, 'the cache-filling request was answered' );
 my ( $s0, $h0, $b0 ) = req( $port, '/big' );
 my ( $s1, $h1, $b1, $raw1 ) = req( $port, '/big', 'Accept-Encoding: gzip' );
 

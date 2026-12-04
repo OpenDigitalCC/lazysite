@@ -31,6 +31,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
 use TestHelper                              qw(repo_root site_tempdir);
+use SocketRead                              ();
 use Lazysite::WarmFork::Wire                ();
 use Lazysite::Daemon::Service::OdooEndpoint ();
 
@@ -204,9 +205,9 @@ subtest 'a role other than responder is refused' => sub {
     socket( my $s, AF_UNIX, SOCK_STREAM, 0 ) or die;
     connect( $s, sockaddr_un($sock) )        or die;
     syswrite( $s, Lazysite::WarmFork::Wire::record( 1, pack( 'nCx5', 2, 0 ) ) ); # AUTHORIZER
-    my $in    = '';
-    my $until = time + 5;
-    while ( time < $until ) { my $n = sysread( $s, $in, 64, length $in ); last unless $n; last if length $in >= 16 }
+    my ( $in, $why ) = SocketRead::read_all( $s, deadline => 5, min => 16, what => 'the END_REQUEST record' );
+    SocketRead::fail_timeout("unknown-role reply: $why") unless defined $in;
+    $in //= '';
     my ( undef, $type ) = unpack 'CC', $in;
     is( $type,                               3, 'END_REQUEST' );
     is( unpack( 'C', substr( $in, 12, 1 ) ), 3, '...with UNKNOWN_ROLE' );
