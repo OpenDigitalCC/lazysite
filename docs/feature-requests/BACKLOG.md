@@ -170,6 +170,7 @@ before work starts.
       the queue, no information leak about existing accounts, full audit of every
       request/approve/reject, and a clear default-off posture. Relates to the
       existing pairing-key onboarding (SM124) and multi-tenant work (SM075).
+- **The release gate on the build machine** - filed as [[SM1545]] (the gate runs on aidev-lzs-build-1; ai-dev checks the receipt and builds).
 
 
 ## Notes
@@ -199,4 +200,3 @@ before work starts.
 - 0.5.26-0.5.28 (not SM-tracked): the manager admin bar sits in normal flow (no
   longer overlaps a theme's sticky header); the login form is theme-token adaptive.
 - New partner-build reports land in `lazysite-sites/reports/` and refresh SM080.
-- **The release gate on the build machine** - filed as [[SM1545]] (the gate runs on aidev-lzs-build-1; ai-dev checks the receipt and builds).
