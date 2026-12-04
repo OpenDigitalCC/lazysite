@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.12"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.13"
 brand: plain
 ---
 
@@ -2163,6 +2163,15 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.13** (2026-12-04, edge) - **A full restore gives its directories their
+  declared modes under any umask, and a WebDAV upload ends promptly when the
+  web server times it out.** A full restore (install.pl --restore-full) gives
+  the directories it creates their declared modes and the site's group whatever
+  the umask, so a restore under umask 022 is writable by the site, as a fresh
+  install is (n977). A SIGTERM that lands just before a WebDAV upload reads its
+  next block of the body now always ends the CGI and removes its temp file
+  (n979). The test suite passes under any umask and whatever the test user is
+  called (n977, n978).
 - **0.17.12** (2026-12-04, edge) - **The debs take a Hestia host over from the
   tarball and switch a domain on and off, every site's pool runs with CPU and
   memory limits, and each site in the shared container runs as its own user.**
