@@ -8377,3 +8377,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-04 - n977 (0.17.13, PENDING): a full restore gives the directories it makes their declared modes under any umask
+
+Assessment drafted by the developer agent; awaiting the release manager's confirmation.
+
+what changed
+: `install.pl --restore-full` extracts with `--no-same-permissions`, so the directories `tar` made, a docroot the restore had to make, and the docroot's own mode (from the archive's `./` entry) took the process umask. Under umask 022 a restore left `manager`, `assets`, `lazysite/templates` and the rest without group write, and the site's CGI could not write where a fresh install lets it. The restore now gives each declared directory the extraction made its declared mode (from the install manifest) and the site's group, gives a docroot it made the declared `{DOCROOT}` mode, and puts back the docroot's mode from before the extraction. A directory that already existed is left as the sysop had it. The rest of n977 is test fixtures and needs no assessment.
+
+threat delta
+: None new. The modes set are the ones a fresh install already sets and `lazysite check --fix` already repairs to (group write for the site's group, setgid where declared). Nothing is made world-writable. No path outside the docroot is touched. A symlinked directory is skipped.
+
+controls
+: Only paths in the manifest's declared directory list, only under the docroot being restored, only directories the extraction itself created. The archive's members are still vetted for traversal before anything is written (`safe_tar_extract`, SM268 H16), and setuid bits from the archive are still not restored.
+
+residual risk
+: A restore run under a stricter umask (0077) now gives the declared directories group access they would not have had. That is the intended state of a lazysite site, the same as an install under that umask (t/tools/914).
+
+ADR 0007 trigger
+: None fires: no new secret, network surface, privilege, or authentication path; the change brings a restore's modes in line with the install's.
+
+verdict
+: awaiting the release manager's confirmation.
