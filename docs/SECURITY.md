@@ -8397,5 +8397,24 @@ residual risk
 ADR 0007 trigger
 : None fires: no new secret, network surface, privilege, or authentication path; the change brings a restore's modes in line with the install's.
 
+### 2026-12-04 - SM1114 (n979; 0.17.13, PENDING): a SIGTERM that lands just before a PUT's blocking read ends the CGI and removes its temp file
+
+Assessment drafted by the developer agent (n979); awaiting the release manager's confirmation. A follow-on to the SM1114 TERM guard (`guarded_put`).
+
+what changed
+: `lazysite-dav.pl` read the PUT body with a buffered `read` on STDIN. Perl runs a signal's handler at the next op boundary; a TERM that arrived after the last boundary and before the `read()` that then blocked on the front's pipe was noted and not acted on, so the guard's `exit 143` and the END block that unlinks the temp did not run, and the CGI stayed up with the temp on disk until it was killed (seen once in about forty release-gate runs, `t/unit/dav/33`, 4 December 2026). The body is now read by `_read_body_chunk`: a `select` that returns at least every half second, then a `sysread` of data already there. No byte is read, written or kept differently, and no limit changes.
+
+threat delta
+: Closes a denial of service and a leftover file. A client that stalled a PUT mid-body, or a front that timed out and sent TERM once, could leave a CGI process and a partial `name.tmp.<pid>` in the tree (visible over WebDAV until swept, and the process held until the front killed it) when the signal fell in that window. Nothing is widened: no new input, path, credential or privilege. The only new behaviour is that a stalled body read wakes twice a second.
+
+controls
+: The TERM, PIPE and HUP guards of `guarded_put` and the END unlink are unchanged and now reached whenever the signal arrives. The write-path lints still read `do_put` and `_stream_body` in one piece. Tests: `t/unit/dav/40` puts the TERM in the window on every run (`t/lib/DavTermInGap.pm`) and requires exit 143 with no temp and no stored file (it fails on the old code); `t/unit/dav/33` keeps the TERM-mid-body case and passes 20 runs in a row.
+
+residual risk
+: A TERM now takes up to half a second to be acted on while the body read waits. The other STDIN reads (the refusal drain, PROPFIND and LOCK bodies) still use a buffered `read` and can lose a TERM in the same window; they hold no temp file, so nothing is left in the tree, only a process until the front's kill. A process killed outright (SIGKILL, power) still leaves its temp, which the next successful PUT of the same name sweeps after an hour (unchanged).
+
+ADR 0007 trigger
+: Does not fire: no new secret, input, privilege or dependency. The developer agent reads it as a robustness fix to an existing guard and leaves the verdict to the release manager.
+
 verdict
 : awaiting the release manager's confirmation.

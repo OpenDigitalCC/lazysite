@@ -99,6 +99,7 @@ my $MAX_LOCKS_USER = 100;     # concurrent dav locks per user
 my $OWNER_MAX      = 1024;    # bytes of client owner XML retained
 
 my $PUT_CHUNK = 65536;
+my $BODY_POLL = 0.5;     # n979: seconds a body read waits before it looks for a signal
 
 # SM888 A6: how many bytes of the request body this process has consumed, so a
 # refusal knows how much is still coming and send_response can finish reading
@@ -850,7 +851,7 @@ sub _stream_body {
         my $want = $PUT_CHUNK;
         $want = $remaining if defined $remaining && $remaining < $want;
         last if defined $remaining && $remaining <= 0;
-        my $n = read( STDIN, $buf, $want );
+        my $n = _read_body_chunk( $buf, $want );
         last unless $n;
         $written   += $n;
         $BODY_READ += $n;    # SM888 A6: so a later refusal drains only the rest
@@ -877,6 +878,29 @@ sub _stream_body {
         return { failed => 'short', written => $written };
     }
     return { written => $written };
+}
+
+# n979 (SM1114): one read of the PUT body that never waits unwatched. Perl runs
+# a signal handler at the next op boundary, not when the signal arrives: a TERM
+# that lands after the last boundary and before a blocking read() on the
+# front's pipe is noted and then not acted on, and the front sends it once -
+# the CGI hung with its temp on disk (release gate 2026-12-04, t/unit/dav/33).
+# So the wait is a select that comes back every $BODY_POLL seconds; the loop
+# around it passes an op boundary each time, which runs the guard's handler
+# (exit, so the END block removes the temp). The sysread after it is of data
+# that is already there, or of EOF, and does not block.
+sub _read_body_chunk {
+    my $fd = fileno STDIN;
+    my $in = '';
+    vec( $in, $fd, 1 ) = 1;
+    while (1) {
+        my $ready = select( my $rout = $in, undef, undef, $BODY_POLL );
+        next if $ready <= 0;    # timeout, or EINTR: a handler may have run
+        my $n = sysread( STDIN, $_[0], $_[1] );
+        return $n if defined $n;
+        next      if $!{EINTR} || $!{EAGAIN};
+        return 0;
+    }
 }
 
 # SM1114 (U12): a PUT that was killed outright (SIGKILL, power) cannot clean
