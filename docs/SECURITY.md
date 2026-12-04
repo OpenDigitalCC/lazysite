@@ -8378,7 +8378,7 @@ ADR 0007 trigger
 verdict
 : awaiting the release manager's confirmation.
 
-### 2026-12-04 - n977 (0.17.13, PENDING): a full restore gives the directories it makes their declared modes under any umask
+### 2026-12-04 - SM268 restore (n977; 0.17.13, PENDING): a full restore gives the directories it makes their declared modes under any umask
 
 Assessment drafted by the developer agent; awaiting the release manager's confirmation.
 
