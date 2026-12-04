@@ -125,7 +125,8 @@ subtest 'installing over a migrated site does not recreate the tree' => sub {
     my $base = tempdir( CLEANUP => 1 );
     my $d    = "$base/public_html";
     my $cgi  = "$base/cgi-bin";
-    make_path( $d, $cgi );
+    TestHelper::serviceable_docroot($d);    # n977: the platform's docroot mode
+    make_path($cgi);
 
     my $first = system( $^X, "$root/install.pl", '--docroot', $d,
         '--cgibin', $cgi, '--mode', 'provision',

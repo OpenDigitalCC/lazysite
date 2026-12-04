@@ -45,7 +45,8 @@ sub spit {
 # which is where install.pl puts extensions/, tools/ and lib/.
 sub new_site {
     my $dir = tempdir( 'lazysite-rename-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
-    make_path( "$dir/site", "$dir/cgi-bin" );
+    TestHelper::serviceable_docroot("$dir/site");    # n977: the platform's docroot mode
+    make_path("$dir/cgi-bin");
     return ( "$dir/site", "$dir/cgi-bin", $dir );
 }
 

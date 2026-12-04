@@ -14,7 +14,7 @@ use File::Temp qw(tempdir);
 use JSON::PP   ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root repo_manifest_guard preserve_tracked);
+use TestHelper qw(repo_root repo_manifest_guard preserve_tracked serviceable_docroot);
 
 my $ROOT     = repo_root();
 my $CLI      = "$ROOT/tools/lazysite-cli.pl";
@@ -130,7 +130,8 @@ for my $s (
 {
     my ( $name,    @flags )  = @$s;
     my ( $docroot, $cgibin ) = ( "$dir/$name/site", "$dir/$name/cgi-bin" );
-    make_path( $docroot, $cgibin );
+    serviceable_docroot($docroot);
+    make_path($cgibin);
     my ( $rc, $out ) = run_cli( \%env, 'provision', '--docroot', $docroot,
         '--cgibin', $cgibin, '--domain', $name, @flags );
     die "provision $name failed:\n$out" unless $rc == 0;

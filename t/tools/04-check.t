@@ -580,6 +580,9 @@ subtest 'the check says whether protected content can be moved at all' => sub {
 
     # And once it exists properly, the question becomes writability.
     make_path($store);
+    # n977: the store as the engine's own provisioning leaves it (2770, which the
+    # check reports for a writable store), not 0777 & ~umask.
+    chmod 02770, $store;
     my $ok = run();
     like( $ok, qr/private store exists and the engine can write to it/,
         'an existing writable store is reported as usable' );

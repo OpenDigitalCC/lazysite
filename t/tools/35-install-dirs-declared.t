@@ -27,7 +27,7 @@ use File::Temp     qw(tempdir);
 use File::Basename qw(dirname);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_manifest_guard);
+use TestHelper qw(repo_manifest_guard serviceable_docroot);
 
 # SM933 PR1: install.pl now ends by running the health check and returns 4 when
 # the site is not serviceable. A fixture tree belongs to the test user's group,
@@ -212,7 +212,8 @@ subtest 'a fresh install creates the declared directories at the declared mode' 
     my $base    = tempdir( 'lazysite-installrun-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
     my $docroot = "$base/site";
     my $cgibin  = "$base/cgi-bin";
-    make_path( $docroot, $cgibin );
+    serviceable_docroot($docroot);
+    make_path($cgibin);
 
     my $out = `$^X \Q$INSTALL\E --mode provision --docroot \Q$docroot\E --cgibin \Q$cgibin\E --serving-group \Q$FIXTURE_GROUP\E 2>&1`;
     is( $? >> 8, 0, 'install exited 0' ) or diag $out;

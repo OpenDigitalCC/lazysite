@@ -10,7 +10,7 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root repo_manifest_guard);
+use TestHelper qw(repo_root repo_manifest_guard serviceable_docroot);
 
 my $ROOT     = repo_root();
 my $CLI      = "$ROOT/tools/lazysite-cli.pl";
@@ -109,7 +109,8 @@ subtest 'no-root refusal' => sub {
 subtest 'provision + upgrade round-trip' => sub {
     my $dir = tempdir( 'lazysite-cli-test-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
     my ( $docroot, $cgibin, $reg ) = ( "$dir/site", "$dir/cgi-bin", "$dir/reg" );
-    make_path( $docroot, $cgibin, $reg );
+    serviceable_docroot($docroot);
+    make_path( $cgibin, $reg );
 
     my ( $rc, $out ) = run_cli( { LAZYSITE_REGISTRY_DIR => $reg },
         'provision', '--docroot', $docroot, '--cgibin', $cgibin,
@@ -150,7 +151,8 @@ subtest 'provision + upgrade round-trip' => sub {
 subtest 'registry unwritable: provision still succeeds' => sub {
     my $dir = tempdir( CLEANUP => 1 );
     my ( $docroot, $cgibin ) = ( "$dir/site", "$dir/cgi-bin" );
-    make_path( $docroot, $cgibin );
+    serviceable_docroot($docroot);
+    make_path($cgibin);
 
     my ( $rc, $out ) = run_cli( { LAZYSITE_REGISTRY_DIR => "$dir/no/such/dir" },
         'provision', '--docroot', $docroot, '--cgibin', $cgibin,
@@ -166,7 +168,8 @@ subtest 'registry unwritable: provision still succeeds' => sub {
 subtest 'registry tolerance and --all ownership' => sub {
     my $dir = tempdir( CLEANUP => 1 );
     my ( $docroot, $cgibin, $reg ) = ( "$dir/site", "$dir/cgi-bin", "$dir/reg" );
-    make_path( $docroot, $cgibin, $reg );
+    serviceable_docroot($docroot);
+    make_path( $cgibin, $reg );
 
     my ( $rc, $out ) = run_cli( { LAZYSITE_REGISTRY_DIR => $reg },
         'provision', '--docroot', $docroot, '--cgibin', $cgibin,

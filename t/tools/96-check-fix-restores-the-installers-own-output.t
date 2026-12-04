@@ -85,7 +85,11 @@ sub check   { my ( $d, $flag ) = @_; $flag //= ''; return scalar `$^X \Q$CHECK\E
 my $site = "$base/a/site";
 my ( $rc, $out ) = provision( $site, "-I\Q$shim\E -MDropSetgidOnAssets" );
 diag($out) if $rc && $rc != 4;    # 4: not serviceable, which is the point here
-ok( -d "$site/manager/assets", 'the install made manager/assets/' ) or BAIL_OUT($out);
+unless ( ok( -d "$site/manager/assets", 'the install made manager/assets/' ) ) {
+    diag($out);    # n977: fails this file, not the run
+    done_testing();
+    exit 1;
+}
 
 subtest 'the state records the mode the installer LEFT, not the one it declared' => sub {
     my $st = state_of($site);

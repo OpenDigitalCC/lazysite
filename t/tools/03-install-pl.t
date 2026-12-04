@@ -17,7 +17,7 @@ use Digest::SHA    qw(sha256_hex);
 use JSON::PP       qw(decode_json);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_manifest_guard);
+use TestHelper qw(repo_manifest_guard serviceable_docroot);
 use FlakeLog   qw(record_outcome);
 
 # This file failed ONCE inside a combined lint+tools run and passed standalone
@@ -67,7 +67,7 @@ die "install.pl not found at $INSTALL" unless -f $INSTALL;
 
 sub fresh_docroot {
     my $dir = tempdir( 'lazysite-install-test-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
-    make_path("$dir/site");
+    serviceable_docroot("$dir/site");
     make_path("$dir/cgi-bin");
     return ( "$dir/site", "$dir/cgi-bin", $dir );
 }
@@ -84,7 +84,8 @@ my ( $FX, $FX_TAR );
 sub installed_docroot {
     if ( !defined $FX ) {
         $FX = tempdir( 'lazysite-install-fx-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
-        make_path( "$FX/site", "$FX/cgi-bin" );
+        serviceable_docroot("$FX/site");
+        make_path("$FX/cgi-bin");
         my ( $rc, $out ) = run_install( '--docroot', "$FX/site", '--cgibin', "$FX/cgi-bin" );
         die "the shared first install failed ($rc):\n$out" if $rc != 0;
         $FX_TAR = "$FX.tar";

@@ -23,7 +23,7 @@ use File::Temp qw(tempdir);
 use JSON::PP   ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_manifest_guard);
+use TestHelper qw(repo_manifest_guard serviceable_docroot);
 
 # SM933 PR1: install.pl now ends by running the health check and returns 4 when
 # the site is not serviceable. A fixture tree belongs to the test user's group,
@@ -50,10 +50,18 @@ my $REPO_MF = "$ROOT/release-manifest.json";
 my $base    = tempdir( 'lazysite-checkdirs-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 my $docroot = "$base/site";
 my $cgibin  = "$base/cgi-bin";
-make_path( $docroot, $cgibin );
+serviceable_docroot($docroot);
+make_path($cgibin);
 
 my $out = `$^X \Q$INSTALL\E --mode provision --docroot \Q$docroot\E --cgibin \Q$cgibin\E --serving-group \Q$FIXTURE_GROUP\E 2>&1`;
-is( $? >> 8, 0, 'install exited 0' ) or BAIL_OUT($out);
+
+# n977: a failed install here fails this file, not the run. BAIL_OUT stopped a
+# whole suite after 645 of 2,051 files over one fixture fault.
+unless ( is( $? >> 8, 0, 'install exited 0' ) ) {
+    diag($out);
+    done_testing();
+    exit 1;
+}
 
 subtest 'the install records the resolved directory modes' => sub {
     my $state = "$docroot/lazysite/.install-state.json";
@@ -78,7 +86,11 @@ subtest 'check reports a content directory that lost its declared mode' => sub {
     # is a FAILURE, not a difference, and --fix now repairs it.
     like( $report, qr/\Q$victim\E is 2755 and is NOT group-writable/,
         'the fault is named, with the mode' );
-    like( $report, qr/chmod 2775/, 'and the repair is one paste away' );
+    # n977: this asserted /chmod 2775/ anywhere in the report, and passed only
+    # because a docroot at 0775 (no setgid) printed that very string for ITSELF.
+    # Name the repair for the victim directory, which is what the label claims.
+    like( $report, qr/chmod g\+w '[^']*\/\Q$victim\E'/,
+        'and the repair is one paste away' );
 };
 
 subtest 'and --fix now repairs it (SM274 superseded the hold)' => sub {

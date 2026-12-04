@@ -26,7 +26,23 @@ our @EXPORT_OK = qw(
     run_cmd run_child child_timeout feed_child reap_child
     preserve_tracked
     changelog_text ext_lib_modules
+    serviceable_docroot
 );
+
+# n977: A DOCROOT FIXTURE STANDS IN FOR THE PLATFORM'S, SO IT CARRIES THE
+# PLATFORM'S MODE. The installer never creates the docroot on a real host - Hestia
+# does - and install.pl ends by running the health check, which fails a docroot the
+# CGI cannot write to (SM270). A bare make_path leaves the docroot at 0777 & ~umask:
+# 0775 under the dev host's umask 002, 0755 under 022, and the same install then
+# exited 4 on one and 0 on the other. The mode a serviceable lazysite docroot has is
+# the one classification.json declares for {DOCROOT} and the check repairs to:
+# 2775. Returns the path, so it can stand where make_path's result was used.
+sub serviceable_docroot {
+    my ($path) = @_;
+    make_path($path);
+    chmod 02775, $path or die "chmod $path: $!";
+    return $path;
+}
 
 # SM1369 X7 (ruling 135): AN IN-TREE EXTENSION'S OWN MODULES are in its payload
 # lib (extensions/<id>/lib), not in core's lib/, so `prove -l` no longer finds
@@ -445,7 +461,12 @@ sub site_tempdir {
     my (%o) = @_;
     my $t   = File::Temp::tempdir( CLEANUP => 1 );
     my $d   = "$t/site/" . ( $o{leaf} // 'public_html' );
+    # n977: the docroot's mode must not be the umask's. 0775, what this tree had
+    # under the dev host's umask 002, and NOT 02775: setgid is inherited by every
+    # directory made beneath it, which t/unit/payments/76 and 78 (a 0700 store)
+    # correctly refuse. serviceable_docroot (02775) is for the install fixtures.
     make_path($d);
+    chmod 0775, $d or die "chmod $d: $!";
     if ( $o{extensions} ) {
         my $src = repo_root() . '/extensions';
         make_path("$t/site/extensions");

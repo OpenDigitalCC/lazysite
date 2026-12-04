@@ -263,7 +263,7 @@ subtest '--installdir stands for both paths' => sub {
     # can then assume the docroot and cgi paths." On HestiaCP the pair is
     # always DIR/public_html and DIR/cgi-bin.
     my $dir = site_tempdir();
-    make_path("$dir/public_html");    # provision needs the docroot's parent to exist
+    TestHelper::serviceable_docroot("$dir/public_html");    # provision needs the docroot's parent to exist
     my ( $rc, $out ) = cli( 'provision', '--installdir', $dir );
     is( $rc, 0, 'provision --installdir DIR exits 0' ) or diag($out);
     ok( -f "$dir/public_html/lazysite/.install-state.json",

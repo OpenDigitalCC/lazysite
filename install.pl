@@ -740,7 +740,8 @@ sub cmd_restore_full {
             . "  repair the archive, then run the restore again.\n";
         return 1;
     }
-    make_path($docroot) unless -d $docroot;
+    my $made_docroot = !-d $docroot;
+    make_path($docroot) if $made_docroot;
     $docroot = abs_path($docroot) // $docroot;
     make_path( $o->{cgibin} ) unless -d $o->{cgibin};
     $o->{docroot} = $docroot;
@@ -765,6 +766,9 @@ sub cmd_restore_full {
     }
     %ABSENT_EXT = absent_extensions($manifest);
     load_install_dirs( $manifest, \%subs );
+    # n977: a docroot this restore had to make takes its declared mode, not the umask's.
+    chmod $main::INSTALL_DIR_MODE{$docroot}, $docroot
+        if $made_docroot && defined $main::INSTALL_DIR_MODE{$docroot};
     my $engine = { %$manifest, files => [ grep { is_engine_entry($_) } @{ $manifest->{files} } ] };
     my $plan = compute_plan( $engine, undef, \%subs );
     my $engine_files;
@@ -786,8 +790,25 @@ sub cmd_restore_full {
     # SM268 H16: was missing --no-same-permissions, so as ROOT this restored
     # setuid bits straight out of the tarball. safe_tar_extract also vets the
     # member names for traversal before writing anything.
-    my $rc = safe_tar_extract( $tarball, $docroot );
+    #
+    # n977: and the directories tar MAKES take the process umask (--no-same-
+    # permissions), so a restore under umask 022 left every one of them without
+    # group write, where under 002 it happened to come out right. Note which
+    # declared directories exist before, and give the ones the extraction made
+    # their declared mode; one that was already there is the sysop's.
+    my %had = map { $_ => 1 } grep { -d $_ && !-l $_ } keys %main::INSTALL_DIR_MODE;
+    # The archive's own "./" entry would also re-mode the docroot itself under the
+    # umask, so its mode before is put back after.
+    my $docroot_was = ( stat $docroot )[2] & 07777;
+    my $rc          = safe_tar_extract( $tarball, $docroot );
     die "tar extraction failed (rc=$rc)\n" if $rc != 0;
+    chmod $docroot_was, $docroot if ( ( stat $docroot )[2] & 07777 ) != $docroot_was;
+    for my $path ( sort { length $a <=> length $b } keys %main::INSTALL_DIR_MODE ) {
+        next if $had{$path} || -l $path || !-d $path;
+        next unless index( $path, "$docroot/" ) == 0;
+        _adopt_site_group($path);
+        chmod $main::INSTALL_DIR_MODE{$path}, $path;
+    }
 
     my $conf = _conf_path($docroot);
     die "Restored tree has no lazysite/lazysite.conf - not a full backup?\n"
