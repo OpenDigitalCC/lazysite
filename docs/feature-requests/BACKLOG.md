@@ -199,3 +199,4 @@ before work starts.
 - 0.5.26-0.5.28 (not SM-tracked): the manager admin bar sits in normal flow (no
   longer overlaps a theme's sticky header); the login form is theme-token adaptive.
 - New partner-build reports land in `lazysite-sites/reports/` and refresh SM080.
+- **The release gate on the build machine** - filed as [[SM1545]] (the gate runs on aidev-lzs-build-1; ai-dev checks the receipt and builds).
