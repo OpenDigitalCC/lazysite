@@ -32,6 +32,11 @@ package Lazysite::Odoo::Binding;
 #   visitor_param  the parameter that receives the visitor's key - minted by
 #                  the server (Lazysite::Odoo::Visitor), never read from input.
 #                  This is what keeps a visitor to their own basket.
+#   secrets        SM1546: request fields that are SECRETS (a password, a code).
+#                  Not parameters: they never reach the plan, and go only to
+#                  perform() of an operation applied at once that declares them
+#                  (secret_names), in memory, from the call to that one function.
+#                  See Lazysite::Odoo::call for where they are cut off.
 #   address_param  SM1280 (ruling 3): with `address_profile` (ruling 58: the
 #                  name of an address profile, SM1343), the parameter that
 #                  receives WHETHER the call came from inside it (SM1134) -
@@ -119,6 +124,9 @@ our $MAX_FILES         = 10;    # OOM's own cap on a list of files (Odoo::Ops::F
 our $DEFAULT_MAX_BYTES = 25 * 1024 * 1024;
 my $MIME = qr{\A[a-z0-9][a-z0-9.+-]*/[a-z0-9][a-z0-9.+-]*\z};
 
+
+# SM1546: the most request secrets one binding names (core.credential takes two).
+our $MAX_SECRETS = 4;
 
 # How long a plain value from a request may be. A basket line is a few
 # characters; this bounds what a script can push through one parameter.
@@ -275,6 +283,28 @@ sub parse {
         [ $FIELD, $ANY_PARAM, 'a parameter name' ] );
     return ( undef, $fiwhy, 'file_params' ) unless $fin;
     $b{file_params} = $fin;    # field => parameter
+
+    # SM1546: `secrets` names request fields whose values go to perform() of an
+    # operation applied at once and to nothing else (see the header). The name is
+    # the request's field AND the operation's own secret name (its secret_names),
+    # so there is no mapping to get wrong; whether the operation declares each is
+    # check_against's, when the registry can be read.
+    my @secrets;
+    {
+        my $sraw = $h->{secrets} // '';
+        $sraw =~ s/\A\s+|\s+\z//g;
+        my %seen;
+        for my $s ( grep { length } split /\s*,\s*/, $sraw ) {
+            return ( undef, "secrets: '$s' is not a name (lower case, digits and underscores, starting with a letter)", 'secrets' )
+                unless $s =~ $PARAM;
+            return ( undef, "secrets: '$s' is named twice", 'secrets' ) if $seen{$s}++;
+            return ( undef, "secrets: '$s' is also a field of params - a field is either a plain value or a secret, never both", 'secrets' )
+                if exists $in->{$s};
+            push @secrets, $s;
+        }
+        return ( undef, 'secrets: at most ' . $MAX_SECRETS . ' names', 'secrets' ) if @secrets > $MAX_SECRETS;
+    }
+    $b{secrets} = [ sort @secrets ];
 
     my $vp = $h->{visitor_param} // '';
     return ( undef, "visitor_param '$vp' is not a parameter name", 'visitor_param' )
@@ -474,6 +504,8 @@ sub parse {
     return ( undef, 'a binding with a visitor_param cannot be scheduled - there is no '
             . 'visitor on the timer', 'modes' )
         if length $vp && $modes{scheduled};
+    return ( undef, 'a binding with secrets cannot be scheduled - a secret is a field of a request, and the timer sends none', 'modes' )
+        if @secrets && $modes{scheduled};
     return ( \%b, '' );
 }
 
@@ -489,6 +521,22 @@ sub check_against {
     return "$b->{operation} writes; answer: download is the document a READ returns (a report), answered to a GET"
         if ( $b->{answer} // '' ) eq 'download' && $class->writes;
     my $spec = $class->params || {};
+
+    # SM1546 (ruling 1): a secret goes only to an operation that declares it. The
+    # operation's secret_names is asked of the binding's FIXED parameters, the only
+    # ones known at save (core.credential's names depend on its action).
+    if ( my @sec = @{ $b->{secrets} || [] } ) {
+        return "secrets: '$sec[0]' goes only to an operation applied at once that declares it, and $b->{operation} is not one "
+            . '(it takes no secret_names)'
+            unless $class->can('immediate') && $class->immediate && $class->can('secret_names');
+        my @declared = eval { $class->secret_names( { %{ $b->{fixed} || {} } } ) };
+        my %declared = map { $_ => 1 } @declared;
+        for my $s (@sec) {
+            return "secrets: '$s' is not a secret $b->{operation} declares (it takes: "
+                . ( join( ', ', @declared ) || 'none' ) . ')'
+                unless $declared{$s};
+        }
+    }
     for my $p ( sort( values %{ $b->{params} } ), sort( keys %{ $b->{fixed} } ), sort( values %{ $b->{file_params} || {} } ),
         ( length $b->{visitor_param}          ? $b->{visitor_param} : () ),
         ( length( $b->{address_param} // '' ) ? $b->{address_param} : () ) )

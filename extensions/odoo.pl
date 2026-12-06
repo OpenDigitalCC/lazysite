@@ -493,6 +493,13 @@ sub _handler_type {
                 note => 'parameter=value, comma separated. Set here and never by a request. '
                     . 'A value that holds commas goes in double quotes: fields="name,street,city" '
                     . '(\" is a quote and \\\\ a backslash inside them).' },
+            # SM1546: request fields that are secrets of an operation applied at once.
+            { key => 'secrets', label => 'Secrets from the request', type => 'text',
+                note => 'Comma separated names of request fields (a password, a code) that go to an '
+                    . 'operation applied at once which declares them as secrets, and to nothing else: '
+                    . 'never the plan, the journal, a log, the answer or a stored submission. Each call '
+                    . 'that carries one counts against the sign-in limit of its address. A POST body only; '
+                    . 'not a form or the schedule.' },
             { key => 'visitor_param', label => 'Visitor parameter', type => 'text',
                 note => 'The parameter that receives the visitor\'s own key (a basket, say). '
                     . 'The server mints the key; a visitor cannot choose or see another\'s.' },

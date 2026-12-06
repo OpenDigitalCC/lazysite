@@ -40,6 +40,9 @@ sub source_binding {
     return ( undef, 'refused - the binding works on a visitor\'s key, and a page render is shared; '
             . 'read it through the Odoo endpoint instead', binding => $id )
         if length $b->{visitor_param};
+    return ( undef, 'refused - the binding carries request secrets, and a page render has no request to carry them; ' # SM1546
+            . 'it runs through the Odoo endpoint', binding => $id )
+        if @{ $b->{secrets} || [] };
     return ( undef, 'refused - the binding is told whether the call came from inside an address profile, ' # SM1280
             . 'and a page render is shared and cached; read it through the Odoo endpoint instead', binding => $id )
         if length( $b->{address_param} // '' );
@@ -125,7 +128,7 @@ sub handler_save {
         my ( $class, $why ) = Lazysite::Odoo::operation_class( $conn, $b->{operation} );
         return "operation: $why" unless $class;
         my $w = Lazysite::Odoo::Binding::check_against( $b, $class );
-        return "params: $w" if length $w;
+        return ( $w =~ /\Asecrets:/ ? $w : "params: $w" ) if length $w;
 
         # SM1180: what the request path needs of the operation, kept beside the
         # binding and stamped, so a call that oomd answers loads no OOM.
@@ -162,6 +165,10 @@ sub handler_deliver {
     return { ok => 0, why => "the Odoo binding '$b->{id}' works on a visitor's key, which only "
             . 'the Odoo page endpoint carries - bind it on a page, not a form or the schedule' }
         if length $b->{visitor_param};
+    # SM1546: a form STORES its submission, so a secret in it would be on disk
+    return { ok => 0, why => "the Odoo binding '$b->{id}' carries secrets, and a form stores its submission and "
+            . 'the schedule sends no request - a secret goes only through the Odoo page endpoint (a POST body)' }
+        if @{ $b->{secrets} || [] };
     return { ok => 0, why => "the Odoo binding '$b->{id}' runs as a person signed in to Odoo, which "
             . 'only the Odoo page endpoint carries - not a form or the schedule' }
         if ( $b->{credential} // '' ) eq 'session';

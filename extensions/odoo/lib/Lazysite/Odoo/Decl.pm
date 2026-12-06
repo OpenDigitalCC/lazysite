@@ -82,6 +82,7 @@ sub capture {
         format    => $FORMAT,
         operation => $op,
         writes    => ( $class->writes ? 1 : 0 ),
+        immediate => ( $class->can('immediate') && $class->immediate ? 1 : 0 ),    # SM1546
         summary   => scalar( eval { $class->summary } // '' ),
         params    => ( $class->params || {} ),
         stamp     => $stamp,
@@ -129,6 +130,7 @@ sub fetch {
     my $d = eval { JSON::PP::decode_json($raw) };
     return ( undef, 'unreadable' ) unless ref $d eq 'HASH' && ref $d->{params} eq 'HASH' && ref $d->{stamp} eq 'HASH';
     return ( undef, 'format' ) unless ( $d->{format} // 0 ) == $FORMAT;
+    return ( undef, 'immediate' ) unless exists $d->{immediate};    # SM1546: stored before it was kept; read once more
     return ( undef, "operation $d->{operation} -> $b->{operation}" ) unless ( $d->{operation} // '' ) eq $b->{operation};
     my $now = stamp_of($conn) or return ( undef, 'OOM version unknown' );
     my $s   = $d->{stamp};
@@ -143,6 +145,18 @@ sub fetch {
 sub params  { return $_[0]{d}{params} }
 sub writes  { return $_[0]{d}{writes} ? 1 : 0 }
 sub summary { return $_[0]{d}{summary} // '' }
+
+# SM1546: whether the operation is applied at once (perform, no plan). A declaration
+# stored before this release does not say; fetch() reads it as stale for that reason.
+sub immediate { return $_[0]{d}{immediate} ? 1 : 0 }
+
+# The secrets perform takes for these params. They depend on the params, so this is
+# the real class's to say (a call that carries a secret runs in-process anyway).
+sub secret_names {
+    my ( $self, @a ) = @_;
+    my $r = $self->real;
+    return $r->can('secret_names') ? $r->secret_names(@a) : ();
+}
 
 # The real class, loading OOM, for what a declaration cannot answer (the rows
 # check before OOM 0.36) and for the in-process path when the daemon is down.
