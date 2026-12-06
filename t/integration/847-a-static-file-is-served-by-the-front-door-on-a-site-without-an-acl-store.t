@@ -1,0 +1,108 @@
+#!/usr/bin/perl
+# n981: A STATIC FILE ON A SITE WITH NO ACL STORE IS SERVED UNDER THE ONE-RULE FRONT DOOR.
+#
+# BOOM Lab, on 0.17.13's persistent pool: a docroot's static files were served
+# only when the site had lazysite/auth/acls.json; without it every static file
+# was a 404.
+#
+# Lazysite::FrontDoor::route answers 'static' for an existing file on a site
+# with no store ("serve it" - the vhost templates did, directly), and the
+# one-rule front ends (the pool's front door, lazysite-front.pl) send 'static'
+# to the processor, which "already serves content statics". But the processor's
+# primary-docroot static serve was written for the other half of SM223: it ran
+# only `$croot ne $DOCROOT || -f acls.json`, on the reasoning that a site with
+# no store has its statics served by the web server and the processor never
+# sees them. Under a one-rule front end nothing else serves them.
+#
+# Held here:
+#   - under LAZYSITE_FRONT_DOOR (the pool's worker), and through lazysite-front.pl,
+#     a docroot CSS file and PDF are 200 with their bytes on a site with no store;
+#   - a site WITH a store still has it enforced on the same route (a protected
+#     file bounces an anonymous request; an unlisted file is served);
+#   - the plain processor with no front door keeps what t/integration/35 holds
+#     (a docroot PDF is the web server's job), so nothing else changes.
+use strict;
+use warnings;
+use Test::More;
+use File::Path qw(make_path);
+use JSON::PP   qw(encode_json);
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use TestHelper qw(repo_root run_child env_passthrough site_tempdir run_processor);
+
+my $root = repo_root();
+my $d    = site_tempdir();
+( my $base = $d ) =~ s{/public_html\z}{};
+
+sub spit {
+    my ( $p, $t ) = @_;
+    make_path( $p =~ s{/[^/]+\z}{}r );
+    open my $fh, '>', $p or die "$p: $!";
+    binmode $fh;
+    print {$fh} $t;
+    close $fh;
+    return;
+}
+
+spit( "$d/lazysite/lazysite.conf", "site_name: T\n" );
+spit( "$d/index.md",               "---\ntitle: Home\n---\nHome.\n" );
+spit( "$d/assets/site.css",        "body{color:#123}\n" );
+spit( "$d/files/guide.pdf",        "%PDF-1.4 guide-bytes\n" );
+spit( "$d/private/plan.pdf",       "%PDF-1.4 plan-bytes\n" );
+
+# cgi-bin beside the docroot, as every installer lays it, for lazysite-front.pl.
+make_path("$base/cgi-bin");
+for my $s (qw(lazysite-processor.pl lazysite-auth.pl)) {
+    symlink "$root/$s", "$base/cgi-bin/$s" or die "symlink $s: $!";
+}
+
+# One request through the pool worker's rule: the processor with the front door on.
+sub via_worker {
+    my ($uri) = @_;
+    return run_processor( $d, $uri, LAZYSITE_FRONT_DOOR => 1 );
+}
+
+# One request through lazysite-front.pl, the one-rule CGI front end.
+sub via_front {
+    my ($uri) = @_;
+    local %ENV = (
+        PATH => $ENV{PATH}, env_passthrough(),
+        DOCUMENT_ROOT => $d, REDIRECT_URL => $uri, REQUEST_METHOD => 'GET',
+        QUERY_STRING => '', LAZYSITE_CGIBIN => "$base/cgi-bin",
+    );
+    return run_child( [ $^X, "$root/lazysite-front.pl" ], stderr => 'discard' )->{out};
+}
+
+my %way = ( 'the pool worker' => \&via_worker, 'lazysite-front.pl' => \&via_front );
+
+subtest 'no acls.json: a static file is served' => sub {
+    ok( !-e "$d/lazysite/auth/acls.json", 'the site has no ACL store' );
+    for my $w ( sort keys %way ) {
+        my $css = $way{$w}->('/assets/site.css');
+        unlike( $css, qr/Status: [45]\d\d/, "$w: the stylesheet is not refused" );
+        like( $css, qr/body\{color:#123\}/,                   "$w: the stylesheet's bytes" );
+        like( $css, qr{Content-Type: text/css}i,             "$w: as text/css" );
+        my $pdf = $way{$w}->('/files/guide.pdf');
+        like( $pdf, qr/guide-bytes/, "$w: a PDF's bytes" );
+        unlike( $pdf, qr/Status: 404/, "$w: and not a 404" );
+    }
+};
+
+subtest 'an acls.json that protects one file: the ACL is still enforced, the rest served' => sub {
+    spit( "$d/lazysite/auth/acls.json", encode_json( { 'private/plan.pdf' => { read => ['alice'] } } ) . "\n" );
+    for my $w ( sort keys %way ) {
+        my $open = $way{$w}->('/files/guide.pdf');
+        like( $open, qr/guide-bytes/, "$w: an unlisted file is served" );
+        my $shut = $way{$w}->('/private/plan.pdf');
+        unlike( $shut, qr/plan-bytes/, "$w: a protected file's bytes are not sent to an anonymous visitor" );
+        like( $shut, qr{Status: 302}, "$w: it is a bounce to sign in" );
+    }
+    unlink "$d/lazysite/auth/acls.json";
+};
+
+subtest 'the plain processor keeps its rule (t/integration/35): a docroot PDF is the web server\'s job' => sub {
+    my $out = run_processor( $d, '/files/guide.pdf' );
+    like( $out, qr/Status: 404/, 'no front door, no store: a 404 from the processor' );
+};
+
+done_testing;

@@ -79,6 +79,10 @@ if ( $decision->{surface} eq 'denied' ) {
     exit 0;
 }
 
+# n981: the processor serves a docroot static on a site with no ACL store only when it
+# knows it is behind a front door; this is one.
+$ENV{LAZYSITE_FRONT_DOOR} = 1 if $decision->{surface} ne 'cgi';
+
 my $cgibin = $ENV{LAZYSITE_CGIBIN};
 unless ( defined $cgibin && length $cgibin ) {
     # The conventional layout: cgi-bin beside the docroot, which is what every

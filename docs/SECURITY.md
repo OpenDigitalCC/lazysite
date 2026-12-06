@@ -8443,3 +8443,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-06 - SM223 (n981; 0.17.14, PENDING): the one-rule front end serves a docroot's static files on a site with no ACL store
+
+Assessment drafted by the developer agent (n981); awaiting the release manager's confirmation. The SM is the static-file ACL rule's own (SM223); the developer agent could not tell whether the release manager wants this under a different number.
+
+what changed
+: `lazysite-processor.pl` served a primary-docroot static file only when the request's content root was not the docroot or the site had `lazysite/auth/acls.json`. Behind the one-rule front end (the pool's front door, `lazysite-front.pl`), the route sends an existing file on a site with no store to the processor as `static`, so those files were a 404. The serve now also runs when the processor is behind a front door (`LAZYSITE_FRONT_DOOR`; `lazysite-front.pl` sets it for a page or static route). `_serve_content_static` and its extension deny list, engine-tree refusal, confinement and ACL check are unchanged.
+
+threat delta
+: Widens what the processor answers on a site with no store, only behind the front door, and only to what the web server would have handed over directly on that site: an existing file under the docroot that is not on the serve's deny list (source, config, key, backup and script extensions) and not inside the engine tree. Nothing a site with a store did not already have: with a store the same call ran before.
+
+controls
+: The serve's own refusals apply as they did, on the canonical path. `t/integration/847` requires a stylesheet and a PDF to be served on a site with no store through both front ends, a protected file to bounce (302) and an unlisted one to be served on a site with a store, and the plain processor to keep its 404 for a docroot PDF (`t/integration/35`). It fails on the old code.
+
+residual risk
+: A site that sets `LAZYSITE_FRONT_DOOR` for the processor by hand without a front door in front of it now has its docroot statics served by the processor; they were reachable by the web server in that arrangement anyway.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.

@@ -1951,7 +1951,14 @@ sub main {
     # servable from here too. A site with no acls.json keeps the previous
     # condition exactly, and its statics are still served directly by the front
     # end - the cost of the indirection falls only on sites that asked for it.
-    if ( ( $croot ne $DOCROOT || -f "$LAZYSITE_DIR/auth/acls.json" )
+    #
+    # n981: AND UNDER A ONE-RULE FRONT END, whatever the store. The front door
+    # (the pool's, lazysite-front.pl's) answers an existing file on a site with no
+    # store as 'static' and sends it HERE, because nothing else serves it; the
+    # condition below was written for the vhost templates that serve it directly,
+    # and left every such file a 404 (BOOM Lab, 0.17.13). The ACL check inside
+    # _serve_content_static is unchanged, so a store is still enforced.
+    if ( ( $croot ne $DOCROOT || $FRONT_DOOR || -f "$LAZYSITE_DIR/auth/acls.json" )
         && _serve_content_static( $croot, $base, $uri ) )
     {
         return;
