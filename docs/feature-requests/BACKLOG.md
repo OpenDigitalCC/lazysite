@@ -171,6 +171,8 @@ before work starts.
       request/approve/reject, and a clear default-off posture. Relates to the
       existing pairing-key onboarding (SM124) and multi-tenant work (SM075).
 - **The release gate on the build machine** - filed as [[SM1545]] (the gate runs on aidev-lzs-build-1; ai-dev checks the receipt and builds).
+- **An Odoo binding carries a request secret** - filed as [[SM1546]] (a binding's secrets reach only perform(); a returned secret goes only to its requester; accepted 6 December 2026).
+- **The docker image serves a site as shipped** - filed as [[SM1547]] (BOOM Lab's seven findings on the 0.17.13 image, with a smoke test; accepted 6 December 2026).
 
 
 ## Notes
