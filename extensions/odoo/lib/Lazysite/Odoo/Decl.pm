@@ -81,8 +81,8 @@ sub capture {
     my $d     = {
         format    => $FORMAT,
         operation => $op,
-        writes    => ( $class->writes ? 1 : 0 ),
-        immediate => ( $class->can('immediate') && $class->immediate ? 1 : 0 ),    # SM1546
+        writes    => ( $class->writes                                ? 1 : 0 ),
+        immediate => ( $class->can('immediate') && $class->immediate ? 1 : 0 ),   # SM1546
         summary   => scalar( eval { $class->summary } // '' ),
         params    => ( $class->params || {} ),
         stamp     => $stamp,
@@ -130,7 +130,7 @@ sub fetch {
     my $d = eval { JSON::PP::decode_json($raw) };
     return ( undef, 'unreadable' ) unless ref $d eq 'HASH' && ref $d->{params} eq 'HASH' && ref $d->{stamp} eq 'HASH';
     return ( undef, 'format' ) unless ( $d->{format} // 0 ) == $FORMAT;
-    return ( undef, 'immediate' ) unless exists $d->{immediate};    # SM1546: stored before it was kept; read once more
+    return ( undef, 'immediate' ) unless exists $d->{immediate}; # SM1546: stored before it was kept; read once more
     return ( undef, "operation $d->{operation} -> $b->{operation}" ) unless ( $d->{operation} // '' ) eq $b->{operation};
     my $now = stamp_of($conn) or return ( undef, 'OOM version unknown' );
     my $s   = $d->{stamp};

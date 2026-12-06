@@ -578,7 +578,7 @@ sub _secret_rate {
     my ($ip) = @_;
     require Lazysite::Auth::LoginRate;
     my %lim = ( auth_dir => _lz() . '/auth', docroot => $DOCROOT );
-    my $ok  = Lazysite::Auth::LoginRate::check_login_rate( 'odoo-ip=' . ( $ip // '' ), %lim );
+    my $ok = Lazysite::Auth::LoginRate::check_login_rate( 'odoo-ip=' . ( $ip // '' ), %lim );
     return (1) if $ok;
     my $fault = $Lazysite::Auth::LoginRate::FAULT;
     if ( length $fault ) {
@@ -799,7 +799,7 @@ sub _audit_line {
             join( ' ', grep { length } $r->{kind} // '', ( defined $r->{run} ? "run=$r->{run}" : () ),
                 ( defined $r->{decision} ? "decision=$r->{decision}" : () ),
                 ( defined $r->{session}  ? "session=$r->{session}"   : () ),
-                ( $r->{secrets}          ? "secrets=$r->{secrets}"   : () ) ) );  # SM1366, SM1546: how many, never a value
+                ( $r->{secrets} ? "secrets=$r->{secrets}" : () ) ) ); # SM1366, SM1546: how many, never a value
         1;
     };
     return;
@@ -1514,7 +1514,7 @@ sub call {
     }
     $conn = _as_account( $conn, $account );
     my %rec = ( _rec_base( $b, %c ), login => $conn->{login} );
-    $rec{secrets} = scalar keys %secret if %secret;    # SM1546: how many, never which value
+    $rec{secrets} = scalar keys %secret if %secret;  # SM1546: how many, never which value
 
     my ( $class, $refusal ) = _ready( $b, $conn, \%rec );
     return $refusal unless $class;
@@ -1789,7 +1789,7 @@ sub confirm {
         }
         _approve( $dir, $plan, $meta->{owner}, 'confirmed in lazysite by its maker' );
         my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $plan, dir => $dir ) } );
-        _take_result_secrets($result);    # SM1546: never written to the result file; a confirm hands none back
+        _take_result_secrets($result); # SM1546: never written to the result file; a confirm hands none back
         $result->save("$dir/result.json") if $claim;
         { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $pid, result => _result_summary($result) };
     };
@@ -2487,7 +2487,7 @@ sub _run {
         my $real = _real_class($class);
         my $ctx  = context( $conn, actor => _actor_label(%$c),
             ( session_binding($b) ? ( session => $c->{odoo_session} ) : () ) );
-        my $op   = $real->new( ctx => $ctx, params => $params );
+        my $op    = $real->new( ctx => $ctx, params => $params );
         my @names = $real->can('secret_names') ? $real->secret_names($params) : ();
         my %give = map { $_ => $secret->{$_} } grep { ref $secret eq 'HASH' && defined $secret->{$_} } @names;
         my $report = with_site_ops( $conn, sub { $op->perform(%give) } );
@@ -2547,7 +2547,7 @@ sub _run {
             $ctx->use_run_dir($dir0);
             _approve( $dir0, $again, "binding:$b->{id}", 'apply: immediate on the binding' );
             my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $again, dir => $dir0 ) } );
-            my $held   = _take_result_secrets($result);    # SM1546, as below
+            my $held = _take_result_secrets($result);    # SM1546, as below
             $result->save("$dir0/result.json");
             return { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $run->{id}, repeat => 1,
                 result => _result_summary( $result, secrets => $held, give => 1 ) };
@@ -2630,7 +2630,7 @@ sub _run_daemon {
         if ( $b->{apply} eq 'immediate' ) {
             $cl->approve( $run_id, %req, %ik, actor => "binding:$b->{id}", note => 'apply: immediate on the binding' );
             my $ar = $cl->apply( $run_id, %req, %ik );
-            my $a  = _applied_answer( $pid, $ar, give => 1 );    # SM1546: the immediate apply's own answer
+            my $a = _applied_answer( $pid, $ar, give => 1 ); # SM1546: the immediate apply's own answer
             $a->{repeat} = 1 if $again;
             return $a;
         }
@@ -2788,7 +2788,7 @@ sub _result_summary {
     # (`give`); a confirm, a resume and a repeat answer without it.
     my $held = $o{secrets} // _take_result_secrets($r);
     my $h    = $r->to_hash;
-    my %out  = map { ( $_ => $h->{$_} ) } qw(total counts by_bucket verified stopped_by created written);
+    my %out = map { ( $_ => $h->{$_} ) } qw(total counts by_bucket verified stopped_by created written);
     my %why;
     $out{changes} = _applied_changes( $h->{journal}, \%why, ( $o{give} ? $held : undef ) );
     _add_failures( $out{changes}, $h->{failed_changes}, \%why );
@@ -2919,7 +2919,7 @@ sub _capped {
 # journal that cannot be read answers no list; the counts still stand.
 sub _applied_changes {
     my ( $path, $why, $secrets ) = @_;
-    my %owed = ref $secrets eq 'HASH' ? %$secrets : ();    # SM1546: change key => { name => value }
+    my %owed = ref $secrets eq 'HASH' ? %$secrets : (); # SM1546: change key => { name => value }
     my @out  = _applied_rows( $path, $why, \%owed );
 
     # a secret whose change the journal did not show (a journal that cannot be read) is
