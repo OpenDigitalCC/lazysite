@@ -282,6 +282,30 @@ says what a request may set and who may cause it:
   that the bytes contradict (a PDF sent as `image/jpeg`) is refused with or without
   `file_types`. Empty: any type, and the operation is told what the bytes are.
 
+`secrets`
+: Comma separated names of **request fields that are secrets** (a password, a code).
+  A secret is not a parameter and never reaches a plan: it goes, in memory, to the
+  `perform()` of an operation **applied at once** (OOM's `immediate`, such as
+  `core.credential` or boom's `shop.password`) that declares it in its `secret_names`,
+  and to nothing else. It is in no plan, journal, log, answer or stored submission.
+  The name is the request field's and the operation's own secret name; it is sent in
+  the request's `params` object, a field that is also in `params:` is refused, and a
+  field named here that the request does not send is simply absent (the operation
+  says what it lacks). Saving the binding is refused when it names a secret the
+  operation does not declare (the message names the secret and what the operation
+  does take, asked of the binding's `fixed` parameters), when the operation is not
+  applied at once, or when the binding is `scheduled`. **A POST body only**: a `GET`
+  that carries one is refused `405` before anything runs, and a form, the schedule,
+  a page render and an agent's `odoo_run` (the control API and MCP keep a call's
+  parameters in their own records) refuse the binding (a form stores its submission). It is
+  allowed in every mode, `public` included. The call runs in-process: a secret is
+  never sent to `oomd`.
+  Each call that carries a secret counts against the sign-in limiter's key for the
+  visitor's address (`odoo-ip=ADDRESS`, the one the Odoo sign-in counts on): five in
+  five minutes, the sixth refused `rate` (`429`) before Odoo is asked, right or
+  wrong. Each is one call record (with `secrets`: how many, never a value) and one
+  `odoo-call` audit row (`secrets=N`), whatever the outcome.
+
 `answer`
 : `json` (the default) or **`download`**. With `download`, a `GET` of the binding is
   answered with **the document itself**, not the report in JSON: a report
@@ -1078,13 +1102,26 @@ On an instance serving several domains, a binding with `domain:` runs:
 Anywhere else the call is refused as `wrong-domain` (`403`) and recorded, and
 `odoo-bindings` does not list it. A binding without `domain:` runs everywhere.
 
+## A value the operation returns as a secret
+
+A custom change whose operation marks a value secret (`secret => { access_token => ... }`
+in what its `apply_custom` answers, OOM 0.60 and later; boom's `shop.guest_basket`
+answers the order's `access_token` so) keeps it out of the journal and the result
+file. For a binding with `apply: immediate` it is in **the answer to that one
+request**, in that change's `returned` (`result.changes[].returned.access_token`),
+and nowhere else: not the journal, a log, a cache, the call record, the audit trail
+or a stored result. A request repeated with the same `Idempotency-Key`, a confirm and a
+resume answer without it. The page that receives it keeps it for as long as it
+needs it (a guest's later calls name it); lazysite keeps nothing.
+
 ## The call record
 
 One line per call in `lazysite/odoo/calls.jsonl`, with fixed fields only: when,
 the call id, the actor, the visitor hash, the IP, the Odoo login, the binding,
 the operation, the mode, the phase (`run`, `plan`, `apply`), the outcome, the
 refusal kind, the duration, and, for a call that carried an `Idempotency-Key`, the
-key OOM holds (`idem`) and whether the answer was a repeat (`repeat`). Never a parameter value, a report or a key.
+key OOM holds (`idem`) and whether the answer was a repeat (`repeat`), and, for a
+call that carried request secrets, how many (`secrets`). Never a parameter value, a secret, a report or a key.
 Kept 90 days. `odoo-calls` / `odoo_calls` (`manage_odoo`) reads it,
 optionally for one `binding`. Each call is also one `odoo-call` line in the
 audit trail. A binding with `anonymous: 1` writes its lines, and their audit
