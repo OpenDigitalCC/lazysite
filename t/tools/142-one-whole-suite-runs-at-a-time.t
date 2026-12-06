@@ -94,6 +94,9 @@ ok( wait_for( sub { slurp($calls) =~ /start A/ } ), 'the first run started its s
 
 my $second = start( $wt, 'B' );
 ok( wait_for( sub { slurp("$d/out-B") =~ /waiting for it/ } ), 'the second run says it is waiting' );
+# n981: suite.sh prints the waiting line first and show_holder's pid= and cwd= lines after it,
+# so the waiting line is not the last one the checks read: wait for the last (cwd=).
+ok( wait_for( sub { slurp("$d/out-B") =~ /^suite:\s+cwd=.*\n/m } ), 'and names its holder (pid and cwd lines written)' );
 like( slurp("$d/out-B"), qr/^suite:\s+pid=$first$/m, '...naming the holder from its note' );
 like( slurp("$d/out-B"), qr/^suite:\s+cwd=\Q$d\E$/m, '...and where it runs' );
 unlike( slurp($calls), qr/start B/, 'and its suite has not started while the first holds the lock' );
