@@ -99,8 +99,10 @@ use Lazysite::Timing (); # SM1144: after the lib search, so its load phase cover
 # File-scope state is set BEFORE the line that runs main(): below it, an
 # assignment never runs when this is the program (n981, t/lint/675).
 our $MAX_BATCH = 10;    # calls one API.batch holds (SM1146)
-our $SITE_SESSION;      # SM1160: the Odoo-minted site session the request carries, if any (see main)
-our $SITE_FAULT = '';   # n923b: why the site session could not be CHECKED (not why there is none)
+# SM1160: the Odoo-minted site session the request carries, if any (see main)
+our $SITE_SESSION;
+# n923b: why the site session could not be CHECKED (not why there is none)
+our $SITE_FAULT = '';
 
 exit main() if !caller;
 
