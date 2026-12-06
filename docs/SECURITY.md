@@ -8424,7 +8424,7 @@ verdict
 
 ### 2026-12-06 - SM1146 (n981; 0.17.14, PENDING): file-scope state in a script is set before the line that runs the program, so the Odoo endpoint's batch cap holds
 
-Assessment drafted by the developer agent (n981); awaiting the release manager's confirmation. The SM is the batch's own (SM1146); the developer agent could not tell whether the release manager wants this under a different number.
+Assessment drafted by the developer agent (n981); awaiting the release manager's confirmation. A fix to the Odoo endpoint's batch (SM1146).
 
 what changed
 : `lazysite-odoo.pl`, `lazysite-pay.pl` and `tools/lazysite-hestia-domain.pl` assigned file-scope variables below the line that runs the program (`exit main() if !caller;`, or the `unless (caller)` dispatch). Run as a script, those assignments never ran: `$MAX_BATCH` (the number of calls one API.batch may hold) was undef, so every batch was refused; `$SITE_FAULT`, and in the payments endpoint `$ID`, `$WEBHOOK_CAP` and `$START_CAP`, were undef or unset the same way. The assignments now sit above that line. No logic changed.
@@ -8446,7 +8446,7 @@ verdict
 
 ### 2026-12-06 - SM223 (n981; 0.17.14, PENDING): the one-rule front end serves a docroot's static files on a site with no ACL store
 
-Assessment drafted by the developer agent (n981); awaiting the release manager's confirmation. The SM is the static-file ACL rule's own (SM223); the developer agent could not tell whether the release manager wants this under a different number.
+Assessment drafted by the developer agent (n981); awaiting the release manager's confirmation. A fix to the static-file ACL rule (SM223).
 
 what changed
 : `lazysite-processor.pl` served a primary-docroot static file only when the request's content root was not the docroot or the site had `lazysite/auth/acls.json`. Behind the one-rule front end (the pool's front door, `lazysite-front.pl`), the route sends an existing file on a site with no store to the processor as `static`, so those files were a 404. The serve now also runs when the processor is behind a front door (`LAZYSITE_FRONT_DOOR`; `lazysite-front.pl` sets it for a page or static route). `_serve_content_static` and its extension deny list, engine-tree refusal, confinement and ACL check are unchanged.
