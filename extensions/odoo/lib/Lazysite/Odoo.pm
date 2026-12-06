@@ -560,6 +560,34 @@ sub _usage_text {
 # token the call carried is never in a log line.
 our @SCRUB;
 
+# SM1546: the longest a request secret may be (the Odoo sign-in's own bound).
+our $SECRET_MAX = 1024;
+
+# An operation applied at once (OOM's `immediate`: core.credential, shop.password) has
+# no plan and no journal; its secrets reach perform() and nothing else.
+sub _is_immediate {
+    my ($class) = @_;
+    return ( ref $class || length $class ) && $class->can('immediate') && $class->immediate ? 1 : 0;
+}
+
+# SM1546 (ruling 2): the sign-in limiter's IP key - `odoo-ip=ADDRESS`, the key the
+# Odoo sign-in counts on, in Auth::LoginRate's one counter: five in five minutes.
+# ( 1 ) when under the cap, else ( 0, kind, why ) - 'cannot-tell' for a limiter that
+# cannot count (ruling 206: a limiter that cannot count refuses), 'rate' over it.
+sub _secret_rate {
+    my ($ip) = @_;
+    require Lazysite::Auth::LoginRate;
+    my %lim = ( auth_dir => _lz() . '/auth', docroot => $DOCROOT );
+    my $ok  = Lazysite::Auth::LoginRate::check_login_rate( 'odoo-ip=' . ( $ip // '' ), %lim );
+    return (1) if $ok;
+    my $fault = $Lazysite::Auth::LoginRate::FAULT;
+    if ( length $fault ) {
+        local $Lazysite::Auth::LoginRate::FAULT = $fault;
+        return ( 0, 'cannot-tell', Lazysite::Auth::LoginRate::fault_refusal()->{error} );
+    }
+    return ( 0, 'rate', 'too many attempts - wait a few minutes and try again' );
+}
+
 # scrub_secrets( $text ) -> the text with each secret of the call in flight replaced.
 sub scrub_secrets {
     my ($t) = @_;
@@ -673,8 +701,10 @@ sub outcome_of {
 # assume-not-done:M (how many, never which keys), or dismiss.
 # SM1366 (ruling 124): `session` is the person's Odoo session BY ITS HASH, kept
 # beside the account that `actor` then names - see $SIGNED_IN below.
+# SM1546: `secrets` is HOW MANY request secrets the call carried - a number, never a
+# name's value - so the audit trail says a call was a secret-carrying one.
 our @CALL_FIELDS = qw(at call_id actor session visitor ip login binding operation mode phase
-    outcome kind ms via decl idem repeat run decision);
+    outcome kind ms via decl idem repeat run decision secrets);
 my %CALL_FIELD = map { $_ => 1 } @CALL_FIELDS;
 
 # SM1366 (ruling 124): THE ACCOUNT THE REQUEST IS SIGNED IN AS. A call made under a
@@ -768,7 +798,8 @@ sub _audit_line {
             $r->{ip} // '', $r->{outcome} // '', $r->{mode} // '',
             join( ' ', grep { length } $r->{kind} // '', ( defined $r->{run} ? "run=$r->{run}" : () ),
                 ( defined $r->{decision} ? "decision=$r->{decision}" : () ),
-                ( defined $r->{session}  ? "session=$r->{session}"   : () ) ) );  # SM1366
+                ( defined $r->{session}  ? "session=$r->{session}"   : () ),
+                ( $r->{secrets}          ? "secrets=$r->{secrets}"   : () ) ) );  # SM1366, SM1546: how many, never a value
         1;
     };
     return;
@@ -1439,9 +1470,30 @@ sub call {
     # once so nothing that copies the context (the gate, the record) holds them.
     my $engine = delete $ctx{engine_params};
     require Lazysite::Odoo::Binding;
-    local @SCRUB = ref $engine eq 'HASH'
-        ? grep { defined && !ref && length } map { $engine->{$_} } @{ $Lazysite::Odoo::Binding::ENGINE_SECRET{ $b->{operation} // '' } || [] }
-        : ();
+
+    # SM1546: THE REQUEST'S SECRETS, taken out of the input at once - before the
+    # gate, the record, the parameters or a log line can copy the input - into
+    # %secret, which only the immediate run below reads. Everything after this
+    # point sees $input without them, and @SCRUB (a text about to be logged is
+    # scrubbed of each) holds their values for the length of the call. They are
+    # cut off in three places: here (the input), `_run` (perform() is their one
+    # consumer; the daemon is never sent one) and the answer (no field of it can
+    # hold one: an immediate operation's own report is the requester's).
+    my %secret;
+    if ( ref $b eq 'HASH' && ref $b->{secrets} eq 'ARRAY' && @{ $b->{secrets} } && ref $input eq 'HASH' ) {
+        $input = {%$input};
+        for my $n ( @{ $b->{secrets} } ) {
+            next unless exists $input->{$n};
+            my $v = delete $input->{$n};
+            $secret{$n} = $v if defined $v;
+        }
+    }
+    local @SCRUB = (
+        ( ref $engine eq 'HASH'
+            ? grep { defined && !ref && length } map { $engine->{$_} } @{ $Lazysite::Odoo::Binding::ENGINE_SECRET{ $b->{operation} // '' } || [] }
+            : () ),
+        ( grep { defined && !ref && length } values %secret ),
+    );
     my %c = _with_visitor(%ctx);
     my ( $ok, $conn ) = gate( $b, %c );
     return $conn unless $ok;
@@ -1462,9 +1514,25 @@ sub call {
     }
     $conn = _as_account( $conn, $account );
     my %rec = ( _rec_base( $b, %c ), login => $conn->{login} );
+    $rec{secrets} = scalar keys %secret if %secret;    # SM1546: how many, never which value
 
     my ( $class, $refusal ) = _ready( $b, $conn, \%rec );
     return $refusal unless $class;
+
+    # SM1546: what a secret may be, and that the operation declares it - each named
+    # by field, never by value.
+    if (%secret) {
+        for my $n ( sort keys %secret ) {
+            my $v = $secret{$n};
+            return ( _refusal( \%rec, 'invalid', "'$n' must be one value of 1 to $SECRET_MAX characters" ) )[1]
+                if ref $v || !length $v || length $v > $SECRET_MAX || $v =~ /\x00/;
+        }
+        my %declared = map { $_ => 1 } ( $class->can('secret_names') ? $class->secret_names( { %{ $b->{fixed} || {} } } ) : () );
+        for my $n ( sort keys %secret ) {
+            return ( _refusal( \%rec, 'binding', "'$n' is not a secret $b->{operation} declares" ) )[1]
+                unless $declared{$n} && _is_immediate($class);
+        }
+    }
 
     # SM1223: the caller's key, checked and made OOM's before anything else is read
     # of the request, so a bad key is refused whole and names itself.
@@ -1490,15 +1558,26 @@ sub call {
                     . 'nobody who could - a signed-in account or a visitor with a key' ) )[1];
     }
 
+    # SM1546 (ruling 2): A CALL THAT CARRIES A SECRET IS A GUESS AT IT. It counts on
+    # the sign-in limiter's own IP key, before Odoo is asked, whether the guess is
+    # right or not - Auth::LoginRate, the limiter the site's sign-in and the Odoo
+    # sign-in use, not a copy of it.
+    if (%secret) {
+        my ( $rok, $rkind, $rwhy ) = _secret_rate( $c{ip} );
+        return ( _refusal( \%rec, $rkind, $rwhy ) )[1] unless $rok;
+    }
+
     my ( $capok, $capwhy ) = _take_cap( $b, $class, %c );
     return ( _refusal( \%rec, 'rate', $capwhy ) )[1] unless $capok;
 
     _log_files( \%rec, $params ) if $files;
 
     my $t0  = _now_hires();
-    my $res = eval { _run( $b, $class, $conn, $params, \%c ) };
+    my $res = eval { _run( $b, $class, $conn, $params, \%c, \%secret ) };
     my $err = $@;
-    my $out = _finish( \%rec, $res, $err, $t0, $class->writes ? ( $b->{apply} eq 'immediate' ? 'apply' : 'plan' ) : 'run' );
+    $secret{$_} = undef for keys %secret;    # the call is done with them
+    my $out = _finish( \%rec, $res, $err, $t0,
+        $class->writes ? ( $b->{apply} eq 'immediate' ? 'apply' : 'plan' ) : _is_immediate($class) ? 'apply' : 'run' );
     # SM1395: an anonymous binding's immediate apply is spent as it answers - the
     # parameters leave its records now (a confirm's and a resume's leave with the
     # blobs, below).
@@ -1703,6 +1782,7 @@ sub confirm {
         }
         _approve( $dir, $plan, $meta->{owner}, 'confirmed in lazysite by its maker' );
         my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $plan, dir => $dir ) } );
+        _take_result_secrets($result);    # SM1546: never written to the result file; a confirm hands none back
         $result->save("$dir/result.json") if $claim;
         { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $pid, result => _result_summary($result) };
     };
@@ -2388,7 +2468,25 @@ sub _ready {
 # preview - saved, sealed, owned - or, for `apply: immediate` (Q1), applies it
 # in the same request.
 sub _run {
-    my ( $b, $class, $conn, $params, $c ) = @_;
+    my ( $b, $class, $conn, $params, $c, $secret ) = @_;
+
+    # SM1546: AN OPERATION APPLIED AT ONCE, with the request's secrets. perform() is
+    # the one consumer of a secret: it is called in this process, in memory - never
+    # sent to oomd, so a secret crosses no socket and no daemon log - and nothing is
+    # planned, stored or journalled, here or by OOM. The answer is the operation's
+    # own report, for the requester.
+    if ( _is_immediate($class) ) {
+        $LAST_VIA = 'in-process';
+        my $real = _real_class($class);
+        my $ctx  = context( $conn, actor => _actor_label(%$c),
+            ( session_binding($b) ? ( session => $c->{odoo_session} ) : () ) );
+        my $op   = $real->new( ctx => $ctx, params => $params );
+        my @names = $real->can('secret_names') ? $real->secret_names($params) : ();
+        my %give = map { $_ => $secret->{$_} } grep { ref $secret eq 'HASH' && defined $secret->{$_} } @names;
+        my $report = with_site_ops( $conn, sub { $op->perform(%give) } );
+        $give{$_} = undef for keys %give;
+        return { ok => 1, applied => 1, immediate => 1, report => $report };
+    }
     if ( my $cl = _daemon_for($conn) ) {
         my $r = eval { _run_daemon( $cl, $b, $class, $conn, $params, $c ) };
         if ( ref $r eq 'HASH' ) { $LAST_VIA = 'daemon'; return $r }
@@ -2442,9 +2540,10 @@ sub _run {
             $ctx->use_run_dir($dir0);
             _approve( $dir0, $again, "binding:$b->{id}", 'apply: immediate on the binding' );
             my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $again, dir => $dir0 ) } );
+            my $held   = _take_result_secrets($result);    # SM1546, as below
             $result->save("$dir0/result.json");
             return { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $run->{id}, repeat => 1,
-                result => _result_summary($result) };
+                result => _result_summary( $result, secrets => $held, give => 1 ) };
         }
     }
 
@@ -2459,9 +2558,14 @@ sub _run {
     if ( $b->{apply} eq 'immediate' ) {
         _approve( $dir, $plan, "binding:$b->{id}", 'apply: immediate on the binding' );
         my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $plan, dir => $dir ) } );
+
+        # SM1546: a value the operation marks secret is taken out of the result NOW,
+        # before the file below is written, and goes back in the answer to this one
+        # request alone.
+        my $held = _take_result_secrets($result);
         $result->save("$dir/result.json") if $claim;
         return { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $pid,
-            result => _result_summary($result) };
+            result => _result_summary( $result, secrets => $held, give => 1 ) };
     }
     return { ok => 1, planned => 1, plan => $pid, preview => _preview($plan) };
 }
@@ -2519,7 +2623,7 @@ sub _run_daemon {
         if ( $b->{apply} eq 'immediate' ) {
             $cl->approve( $run_id, %req, %ik, actor => "binding:$b->{id}", note => 'apply: immediate on the binding' );
             my $ar = $cl->apply( $run_id, %req, %ik );
-            my $a  = _applied_answer( $pid, $ar );
+            my $a  = _applied_answer( $pid, $ar, give => 1 );    # SM1546: the immediate apply's own answer
             $a->{repeat} = 1 if $again;
             return $a;
         }
@@ -2546,11 +2650,11 @@ sub _run_daemon {
 # as the in-process answer has it - and a plan that holds nothing at all answers the
 # empty result the endpoint refuses (lazysite-odoo.pl, _settle).
 sub _applied_answer {
-    my ( $pid, $ar ) = @_;
+    my ( $pid, $ar, %o ) = @_;
     return { ok => 1, applied => 1, plan => $pid, result => _nothing_to_apply_result($pid) }
         unless ref $ar eq 'HASH' && $ar->{result};
     return { ok => ( $ar->{result}->ok ? 1 : 0 ), applied => 1, plan => $pid,
-        ( $ar->{repeat} ? ( repeat => 1 ) : () ), result => _result_summary( $ar->{result} ) };
+        ( $ar->{repeat} ? ( repeat => 1 ) : () ), result => _result_summary( $ar->{result}, %o ) };
 }
 
 sub _nothing_to_apply_result {
@@ -2669,11 +2773,17 @@ sub _preview {
 # not passed - a page has nothing to open. `changes` (SM1171, L-13) says per
 # change what became of it - see _applied_changes.
 sub _result_summary {
-    my ($r) = @_;
-    my $h   = $r->to_hash;
-    my %out = map { ( $_ => $h->{$_} ) } qw(total counts by_bucket verified stopped_by created written);
+    my ( $r, %o ) = @_;
+
+    # SM1546 (ruling 5): a value the operation marks secret in `returned` is in the
+    # in-memory result and in no file. It is taken out of the result here, whoever
+    # asked, and put back in the answer only for the immediate apply's own request
+    # (`give`); a confirm, a resume and a repeat answer without it.
+    my $held = $o{secrets} // _take_result_secrets($r);
+    my $h    = $r->to_hash;
+    my %out  = map { ( $_ => $h->{$_} ) } qw(total counts by_bucket verified stopped_by created written);
     my %why;
-    $out{changes} = _applied_changes( $h->{journal}, \%why );
+    $out{changes} = _applied_changes( $h->{journal}, \%why, ( $o{give} ? $held : undef ) );
     _add_failures( $out{changes}, $h->{failed_changes}, \%why );
     _add_unknown( $out{changes}, $h->{unknown_changes} );
 
@@ -2801,10 +2911,21 @@ sub _capped {
 # its vals, before-image and handler stay in the journal for the operator. A
 # journal that cannot be read answers no list; the counts still stand.
 sub _applied_changes {
-    my ( $path, $why ) = @_;
-    return [] unless defined $path && length $path;
+    my ( $path, $why, $secrets ) = @_;
+    my %owed = ref $secrets eq 'HASH' ? %$secrets : ();    # SM1546: change key => { name => value }
+    my @out  = _applied_rows( $path, $why, \%owed );
+
+    # a secret whose change the journal did not show (a journal that cannot be read) is
+    # still handed to the requester it was made for, on a change of its own
+    push @out, map { { action => 'custom', outcome => 'done', key => $_, returned => $owed{$_} } } sort keys %owed;
+    return \@out;
+}
+
+sub _applied_rows {
+    my ( $path, $why, $owed ) = @_;
+    return unless defined $path && length $path;
     my $rows = eval { require Odoo::Ops::Journal; ( Odoo::Ops::Journal->read($path) )[1] };
-    return [] unless ref $rows eq 'ARRAY';
+    return unless ref $rows eq 'ARRAY';
     my @out;
     for my $e (@$rows) {
         my %c = map { ( $_ => $e->{$_} ) } grep { defined $e->{$_} } qw(seq bucket action model id outcome);
@@ -2818,9 +2939,35 @@ sub _applied_changes {
         _add_not_kept( \%c, $e->{not_held} );
         $c{returned} = _capped( _journal_value( $path, $e->{returned} ) )
             if ( $e->{action} // '' ) eq 'custom' && defined $e->{returned};
+
+        # SM1546: what the operation marked secret on this change, after the cap
+        # (it is the requester's, and small), from the in-memory result
+        if ( ( $e->{action} // '' ) eq 'custom' && defined $e->{key} && ref $owed->{ $e->{key} } eq 'HASH' ) {
+            my $s = delete $owed->{ $e->{key} };
+            $c{returned} = { ( ref $c{returned} eq 'HASH' ? %{ $c{returned} } : () ), %$s };
+        }
         push @out, \%c;
     }
-    return \@out;
+    return @out;
+}
+
+# SM1546: the values a result's custom changes mark secret (`secret => [names]` beside
+# `returned`, OOM 0.60), taken OUT of the result in memory so that nothing written from
+# it (its own save, a copy of its hash) can hold one. { change key => { name => value } }.
+# A result with no such entry, or one OOM predates, answers {} and is untouched.
+sub _take_result_secrets {
+    my ($r) = @_;
+    my %got;
+    my $custom = ( ref $r && $r->can('custom') ) ? $r->custom : undef;
+    return \%got unless ref $custom eq 'ARRAY';
+    for my $c (@$custom) {
+        next unless ref $c eq 'HASH' && ref $c->{secret} eq 'ARRAY' && ref $c->{returned} eq 'HASH';
+        for my $n ( @{ $c->{secret} } ) {
+            next unless exists $c->{returned}{$n};
+            $got{ $c->{key} // '' }{$n} = delete $c->{returned}{$n};
+        }
+    }
+    return \%got;
 }
 
 # SM1347 (ruling 103; OOM 0.44 verify-44). OOM compares each field a write asked for
@@ -3870,6 +4017,12 @@ sub action_odoo_run {
     return { ok => 0, kind => 'mode',
         error => "the Odoo binding '$id' works on a visitor's key, and this door is never a visitor's" }
         if length $b->{visitor_param};
+
+    # SM1546: the control API and MCP record a call's parameters in their own audit
+    # and transcripts, so a request secret is the page endpoint's POST body alone.
+    return { ok => 0, kind => 'mode',
+        error => "the Odoo binding '$id' carries request secrets, which go only through the Odoo page endpoint's POST body - never an agent's call" }
+        if @{ $b->{secrets} || [] };
     return { ok => 0, kind => 'invalid', error => 'params must be an object' }
         if defined $params && ref $params ne 'HASH';
     my ( $c, $cwhy ) = _who_ctx(%w);

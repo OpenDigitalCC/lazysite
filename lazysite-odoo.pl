@@ -400,6 +400,14 @@ sub main {
         my ( $b, $why ) = Lazysite::Odoo::find_binding($id);
         return refuse( { ok => 0, kind => 'not-found', error => $why } ) unless $b;
         if ( my $r = _address_refusal($b) ) { return refuse($r) }
+
+        # SM1546: a secret in a URL is in the web server's access log, the browser's
+        # history and a proxy's - so a binding's secret is a POST body field, and a
+        # GET that carries one is refused before anything runs.
+        if ( my ($in) = grep { exists $q->{$_} } @{ $b->{secrets} || [] } ) {
+            return reply( '405 Method Not Allowed',
+                { ok => 0, kind => 'method', error => "'$in' is a secret, and a secret goes in a POST body, never in a URL" } );
+        }
         return reply( '405 Method Not Allowed',
             { ok => 0, kind => 'method', error => 'this binding changes data - send it as a POST with its token' } )
             if _writes($b);
