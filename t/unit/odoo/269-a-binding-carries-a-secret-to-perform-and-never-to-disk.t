@@ -259,4 +259,24 @@ subtest 'a secret-carrying call counts on the sign-in limiter\'s IP key; the six
     is_deeply( files_holding($PW), [], 'no file holds the secret after all of it' );
 };
 
+# --- odoo_daemon: required -----------------------------------------------------------
+
+subtest 'with odoo_daemon: required a call that carries a secret is refused, naming the setting' => sub {
+    my %conf = ( odoo_url => 'https://odoo.example', odoo_db => 'shopdb', odoo_login => 'site-connection',
+        odoo_allow_writes => 'true', odoo_packs => 'LazysiteTest::OdooSecret' );
+    OdooTest::write_conf( $d, %conf, odoo_daemon => 'required' );
+    @LazysiteTest::OdooSecret::Password::SEEN = ();
+    my ( $r, $log ) = run_call( 'setpw', { token => 'x', password => $PW }, ip => '198.51.100.90' );
+    ok( !$r->{ok}, 'refused' ) or diag explain $r;
+    is( $r->{kind}, 'config', 'as a configuration refusal' );
+    like( $r->{error} // '', qr/odoo_daemon/, 'the reason names the setting' );
+    is( scalar @LazysiteTest::OdooSecret::Password::SEEN, 0, 'and perform never ran (not in-process either)' );
+    unlike( encode_json($r) . $log, qr/\Q$PW\E/, 'the secret is in neither the answer nor the log' );
+    ok( scalar( grep { /\| refused \|/ } audit_rows('setpw') ), 'the refusal is audited' );
+
+    OdooTest::write_conf( $d, %conf );
+    my ($ok) = run_call( 'setpw', { token => 'x', password => $PW }, ip => '198.51.100.91' );
+    ok( $ok->{ok}, 'with the setting back to its default the same call runs' ) or diag explain $ok;
+};
+
 done_testing;

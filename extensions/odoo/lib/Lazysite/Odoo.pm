@@ -1522,6 +1522,13 @@ sub call {
     # SM1546: what a secret may be, and that the operation declares it - each named
     # by field, never by value.
     if (%secret) {
+
+        # Release manager's ruling: a secret never goes to oomd, and `required` says
+        # every call goes there - so the call is refused, not run in-process.
+        return ( _refusal( \%rec, 'config',
+                'this binding carries a secret, which is never sent to the Odoo daemon, and odoo_daemon is set to '
+                    . 'required, so every call must go through it - a sysop sets odoo_daemon to on or off to run it' ) )[1]
+            if ( $conn->{daemon} // 'off' ) eq 'required';
         for my $n ( sort keys %secret ) {
             my $v = $secret{$n};
             return ( _refusal( \%rec, 'invalid', "'$n' must be one value of 1 to $SECRET_MAX characters" ) )[1]

@@ -299,7 +299,8 @@ says what a request may set and who may cause it:
   a page render and an agent's `odoo_run` (the control API and MCP keep a call's
   parameters in their own records) refuse the binding (a form stores its submission). It is
   allowed in every mode, `public` included. The call runs in-process: a secret is
-  never sent to `oomd`.
+  never sent to `oomd`, so with `odoo_daemon: required` a call that carries one is
+  refused (`config`, naming `odoo_daemon`); set it to `on` or `off` for such a binding.
   Each call that carries a secret counts against the sign-in limiter's key for the
   visitor's address (`odoo-ip=ADDRESS`, the one the Odoo sign-in counts on): five in
   five minutes, the sixth refused `rate` (`429`) before Odoo is asked, right or
