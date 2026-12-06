@@ -68,15 +68,16 @@ BEGIN {
         if defined $root;
 }
 
+# File-scope state is set before the line that runs main() (n981, t/lint/675).
+our $ID = 'payments';    # the extension's id: its visitor cookie and token are its own
+our $WEBHOOK_CAP = 256 * 1024;    # the largest delivery read (413 over it)
+our $START_CAP   = 16 * 1024;     # the largest start request read
+
 exit main() if !caller;
 
 # Headers set for this response before the body - the visitor cookie, when one
 # is minted. Reset at the top of every request.
 our @EXTRA;
-
-our $ID = 'payments';    # the extension's id: its visitor cookie and token are its own
-our $WEBHOOK_CAP = 256 * 1024;    # the largest delivery read (413 over it)
-our $START_CAP   = 16 * 1024;     # the largest start request read
 
 sub reply {
     my ( $status, $data ) = @_;

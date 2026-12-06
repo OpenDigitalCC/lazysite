@@ -96,15 +96,17 @@ BEGIN {
 
 use Lazysite::Timing (); # SM1144: after the lib search, so its load phase covers what is loaded below
 
+# File-scope state is set BEFORE the line that runs main(): below it, an
+# assignment never runs when this is the program (n981, t/lint/675).
+our $MAX_BATCH = 10;    # calls one API.batch holds (SM1146)
+our $SITE_SESSION;      # SM1160: the Odoo-minted site session the request carries, if any (see main)
+our $SITE_FAULT = '';   # n923b: why the site session could not be CHECKED (not why there is none)
+
 exit main() if !caller;
 
 # Headers set for this response before the body - the visitor cookie, when one
 # is minted. Reset at the top of every request.
 our @EXTRA;
-
-# SM1160: the Odoo-minted site session the request carries, if any (see main).
-our $SITE_SESSION;
-our $SITE_FAULT = ''; # n923b: why the site session could not be CHECKED (not why there is none)
 
 sub reply {
     my ( $status, $data ) = @_;
@@ -622,8 +624,6 @@ sub _read_multipart {
 # Writes follow the same plan/apply rules as singly (a binding that plans returns
 # a plan to confirm; `apply: immediate` applies), because it is the same function.
 # A batch carries calls and confirms, never a sign-in or sign-out.
-our $MAX_BATCH = 10;
-
 sub _batch {
     my ( $req, $who ) = @_;
     my $calls = $req->{calls};

@@ -8421,3 +8421,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-06 - SM1146 (n981; 0.17.14, PENDING): file-scope state in a script is set before the line that runs the program, so the Odoo endpoint's batch cap holds
+
+Assessment drafted by the developer agent (n981); awaiting the release manager's confirmation. The SM is the batch's own (SM1146); the developer agent could not tell whether the release manager wants this under a different number.
+
+what changed
+: `lazysite-odoo.pl`, `lazysite-pay.pl` and `tools/lazysite-hestia-domain.pl` assigned file-scope variables below the line that runs the program (`exit main() if !caller;`, or the `unless (caller)` dispatch). Run as a script, those assignments never ran: `$MAX_BATCH` (the number of calls one API.batch may hold) was undef, so every batch was refused; `$SITE_FAULT`, and in the payments endpoint `$ID`, `$WEBHOOK_CAP` and `$START_CAP`, were undef or unset the same way. The assignments now sit above that line. No logic changed.
+
+threat delta
+: Closes a refusal of a feature and an undefined limit. The batch fault refused every batch (a denial of a feature, not an exposure). The payments endpoint read its bodies against `$WEBHOOK_CAP` and `$START_CAP`, which were undef when it ran as the program; they are now 256 KiB and 16 KiB as written. Nothing is widened.
+
+controls
+: `t/lint/675` fails any script with a file-scope assignment below its run line (it fails on the old code in the three files). `t/integration/846` runs the Odoo endpoint as the CGI does, in a child, and requires a batch of two to be answered and a batch of eleven to be refused with the cap named (it fails on the old code).
+
+residual risk
+: The lint reads the run-line forms used in this tree; a new form of guard would need adding to it. A `my` declared without an initialiser below the line is untouched by design (it holds nothing to lose).
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.

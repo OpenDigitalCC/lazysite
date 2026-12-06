@@ -114,6 +114,9 @@ my $DEB_LAUNCHER = length( $ENV{LAZYSITE_DEB_LAUNCHER} // '' )
     ? $ENV{LAZYSITE_DEB_LAUNCHER}
     : "$RELEASE_DIR/tools/lazysite-pool.pl";
 
+# n981: set before the dispatch below, which runs at this point of the file.
+our ( $PRIOR_TPL, $PRIOR_PROXY ) = ( '', '' );
+
 # Dispatch runs only when this file is the program; a test that loads it with `do`
 # gets the subs and no verb (caller is empty only for the program itself).
 unless (caller) {
@@ -1463,7 +1466,6 @@ our ( $REGISTRY_PATH, $REGISTRY_NOTE );
 # on lazysite's, kept in the registry entry as prior_template= and prior_proxy= so `remove` can put
 # them back. $PRIOR_TPL and $PRIOR_PROXY hold what is to be (or already is) in the entry.
 # (The shell script has the same pair: note_prior_templates in lazysite-hestia-deploy.sh.)
-our ( $PRIOR_TPL, $PRIOR_PROXY ) = ( '', '' );
 
 # The templates Hestia's own record (USER's web.conf, one DOMAIN='...' line per domain, keys
 # TPL='...' and PROXY='...') holds for DOMAIN: ( web template, proxy template ), '' for what is
