@@ -110,6 +110,8 @@ our $SITE_SESSION;
 our $SITE_FAULT = '';
 # n986: when this request began (Time::HiRes seconds), for the access-log line's `ms`
 our $STARTED;
+# n987: set once a request has passed the guard (see main); only then does the prune run
+our $GUARDED = 0;
 
 exit main() if !caller;
 
@@ -132,7 +134,6 @@ sub reply {
     print $body;
     STDOUT->flush;
     _access_log($status);    # n987: before the fork, so its tm has no prune
-    _housekeeping();
     return 0;
 }
 
@@ -158,6 +159,8 @@ sub reply {
 # took: that duration is no longer in the access-log line, which is written BEFORE the
 # fork, so the line's `tm` has no prune phase) or an error line, and leaves with _exit.
 sub _housekeeping {
+    # _serve's `local` of the docroot has been undone by now; the store is found from it
+    local $Lazysite::Odoo::DOCROOT = $ENV{DOCUMENT_ROOT} // '';
     my $fh = eval { $INC{'Lazysite/Odoo.pm'} ? Lazysite::Odoo::prune_claim() : undef };
     my $e  = $@;
     if ( !$e && $fh ) {
@@ -216,7 +219,7 @@ sub _prune_detached {
     open STDERR, '>&=', 2;
     { my $was = select(STDERR); $| = 1; select($was) }    # _exit flushes nothing
     require Lazysite::Util;
-    my $n = Lazysite::Odoo::prune_run($fh);               # logs its own failure
+    my $n = Lazysite::Odoo::prune_run($fh);         # logs its own failure
     Lazysite::Util::log_event( 'INFO', 'odoo', 'the plan prune ran',
         removed => $n, ms => sprintf( '%.0f', ( Time::HiRes::time() - $t0 ) * 1000 ) )
         if defined $n;
@@ -302,7 +305,19 @@ sub _timed {
     return wantarray ? @r : $r[0];
 }
 
+# n987: main() is the request and then, only for a request that PASSED THE GUARD, the
+# housekeeping. The housekeeping is not in reply(): reply() also answers the early
+# refusals, which come before the guard, and no code of the extension may run on a
+# request the guard would refuse (t/lint/351). $GUARDED is set in _serve at the line
+# from which a request reaches the engine; the answer has been sent and flushed by then.
 sub main {
+    local $GUARDED = 0;
+    my $rc = _serve();
+    _housekeeping() if $GUARDED;
+    return $rc;
+}
+
+sub _serve {
     local @EXTRA = ();
     my $docroot = $ENV{DOCUMENT_ROOT} // '';
     local $STARTED = Time::HiRes::time();    # n986
@@ -393,6 +408,7 @@ sub main {
     my $device  = Lazysite::Odoo::Session::device_from_cookie( $ENV{HTTP_COOKIE}  // '' );
 
     my $q = _query();
+    $GUARDED = 1 if $method eq 'GET' || ( $q->{csrf} // '' ) eq '1';    # no body to guard
     return _renew( $docroot, $q, $user, $odoo_session ) if $method eq 'GET' && ( $q->{renew} // '' ) eq '1';
     if ( ( $q->{csrf} // '' ) eq '1' ) {
         unless ($visitor) {
@@ -516,7 +532,9 @@ sub main {
         }
     }
 
-    # From here a request reaches the engine, and so Odoo.
+    # From here a request reaches the engine, and so Odoo: it has passed the guard
+    # (a POST's token check above, or a GET, which reads no body).
+    $GUARDED = 1;
     _engine($docroot);
     require Lazysite::Util;
     my %who = ( user => $user, groups => \@groups, caps => $caps, visitor => $visitor, ip => $ip,
