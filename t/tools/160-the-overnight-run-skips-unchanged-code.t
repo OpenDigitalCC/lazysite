@@ -23,7 +23,8 @@ git( 'init',   '-q',         '-b', 'main' );
 git( 'config', 'user.email', 't@example.invalid' );
 git( 'config', 'user.name',  't' );
 make_path("$d/tools");
-copy( "$root/tools/overnight.sh", "$d/tools/overnight.sh" ) or die;
+# n983: overnight.sh sources tools/heavy-lock.sh for its nice, ionice and CPU pin.
+copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh heavy-lock.sh);
 for my $s (qw(nightly-remote.sh ext-compat.sh)) {
     open my $f, '>', "$d/tools/$s" or die;
     print {$f} "#!/bin/sh\necho ran >> $d/ran-$s\nexit 0\n";
