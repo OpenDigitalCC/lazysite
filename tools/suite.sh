@@ -43,6 +43,10 @@
 # tmp/suite.log; what is printed is as on demand. It files nothing: its caller
 # reports.
 set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+# n983: the jobs, nice, ionice and taskset pin are tools/heavy-lock.sh's, shared with every heavy run.
+# shellcheck source=tools/heavy-lock.sh
+. "$HERE/heavy-lock.sh"
 cd "$(dirname "$0")/.." || exit 2
 
 NIGHTLY=0
@@ -74,19 +78,7 @@ COMMON=$(git rev-parse --path-format=absolute --git-common-dir) || {
 LOCK="$COMMON/lazysite-suite.lock"
 NOTE="$LOCK.holder"
 # W-3 (home-tech, 2026-12-07): two jobs, never one per core.
-JOBS=${LAZYSITE_SUITE_JOBS:-2}
-case "$JOBS" in
-  '' | *[!0-9]* | 0)
-    echo "suite: LAZYSITE_SUITE_JOBS must be a positive number, not '$JOBS'" >&2
-    exit 2
-    ;;
-esac
-# W-2: CPUs 0,1 unless LAZYSITE_SUITE_CPUS says otherwise (set but empty: no pin).
-CPUS=${LAZYSITE_SUITE_CPUS-0,1}
-PIN=()
-if [ -n "$CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$CPUS" true 2>/dev/null; then
-  PIN=(taskset -c "$CPUS")
-fi
+JOBS=$(heavy_jobs) || exit 2
 
 exec 9>>"$LOCK" || {
   echo "suite: cannot open $LOCK" >&2
@@ -130,7 +122,6 @@ nightly() {
     return 0
   fi
   # SM1083: the ONE heavy lock; a nightly never queues behind a gate.
-  . "$(dirname "$0")/heavy-lock.sh"
   heavy_lock "$PWD" "suite.sh --nightly" nowait || {
     echo "$(date '+%F %T') nightly: skipped - a heavy job holds the heavy lock" >>"$log"
     return 0
@@ -152,12 +143,10 @@ nightly() {
   cd "$wt" || return 2
   write_note
 
-  local -a quiet=()
-  command -v nice >/dev/null 2>&1 && quiet+=(nice -n 19)
-  command -v ionice >/dev/null 2>&1 && quiet+=(ionice -c3)
-  quiet+=("${PIN[@]}")
+  heavy_limits "$limit"
   echo "$(date '+%F %T') nightly: main at $sha, prove -lr -j$JOBS t/ in $wt (limit $limit)" >>"$log"
-  timeout --kill-after=60 "$limit" "${quiet[@]}" prove -lr -j"$JOBS" t/ >>"$log" 2>&1 9>&- 7>&-
+  # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+  $HEAVY_RUN prove -lr -j"$JOBS" t/ >>"$log" 2>&1 9>&- 7>&-
   rc=$?
   : >"$NOTE"
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
@@ -194,10 +183,7 @@ LOG=tmp/suite.log
 mkdir -p tmp
 LIMIT=${LAZYSITE_SUITE_LIMIT:-3h}
 [ "$TREE" = 1 ] && LIMIT=${LAZYSITE_NIGHTLY_LIMIT:-5h}
-RUN=(timeout --kill-after=60 "$LIMIT")
-command -v nice >/dev/null 2>&1 && RUN+=(nice -n 19)
-command -v ionice >/dev/null 2>&1 && RUN+=(ionice -c3)
-RUN+=("${PIN[@]}")
+heavy_limits "$LIMIT"
 if [ "$TREE" = 1 ]; then
   if ! flock -n 9; then
     echo "suite: skipped - another whole-suite run holds $LOCK:"
@@ -213,7 +199,6 @@ elif ! flock -n 9; then
   }
 fi
 # SM1083: the ONE heavy lock, shared with the release gate and coverage.sh.
-. "$(dirname "$0")/heavy-lock.sh"
 if [ "$TREE" = 1 ]; then
   heavy_lock "$PWD" "suite.sh" nowait || {
     echo "suite: skipped - a heavy job holds the heavy lock."
@@ -227,7 +212,8 @@ write_note
 echo "==> suite: prove -lr -j$JOBS t/ in $PWD (log: $LOG)"
 # 9>&- : the lock is this script's. A process a test leaves behind must not
 # hold it for ever and stop every later suite on the host.
-"${RUN[@]}" prove -lr -j"$JOBS" t/ >"$LOG" 2>&1 9>&- 7>&-
+# shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+$HEAVY_RUN prove -lr -j"$JOBS" t/ >"$LOG" 2>&1 9>&- 7>&-
 RC=$?
 : >"$NOTE"
 

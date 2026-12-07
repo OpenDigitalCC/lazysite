@@ -11,15 +11,20 @@
 #      tools/precheck-areas.pl) - since SM1061 this is the handoff's test run;
 #      the whole suite is on demand (tools/suite.sh), for a release, and nightly
 # Usage: tools/precheck.sh [--jobs N] [BASE]   (default main). Exit non-zero on any failure.
-# The test run is `prove -j8` unless told otherwise (SM1199): --jobs N, or
-# LAZYSITE_PROVE_JOBS=N, sets it; the flag wins. On the shared host an agent
-# runs it at 2; the release manager's runs and the integration keep 8.
+# The test run is `prove -j2` unless told otherwise (SM1199, n983): --jobs N, or
+# LAZYSITE_PROVE_JOBS=N, sets it; the flag wins; LAZYSITE_SUITE_JOBS is the fallback. Never above 2 on
+# the shared dev VM.
 set -u
 cd "$(dirname "$0")/.." || exit 2
 # The log goes to tmp/, which is ignored: a fresh worktree has none, and the
 # redirect below failed there before prove ran (t/tools/150).
 mkdir -p tmp
-JOBS=${LAZYSITE_PROVE_JOBS:-8}
+# n983 (home-tech W-2 to W-5): two jobs, at nice 19 pinned to CPUs 0,1 under a timeout, by default
+# (tools/heavy-lock.sh); LAZYSITE_PROVE_JOBS / --jobs still set the count, for a machine of its own.
+# shellcheck source=tools/heavy-lock.sh
+. tools/heavy-lock.sh
+JOBS=${LAZYSITE_PROVE_JOBS:-$(heavy_jobs)} || exit 2
+heavy_limits "${LAZYSITE_PRECHECK_LIMIT:-2h}"
 if [ "${1:-}" = "--jobs" ]; then
   JOBS=${2:-}
   shift
@@ -74,7 +79,8 @@ fi
 export LAZYSITE_LINT_FILES
 LAZYSITE_LINT_FILES=$(printf '%s\n' $PERL | grep -v '^t/' | tr '\n' ' ')
 # shellcheck disable=SC2086
-if ! prove -l -j"$JOBS" $LINTS $RELATED > tmp/precheck.log 2>&1; then
+# shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+if ! $HEAVY_RUN prove -l -j"$JOBS" $LINTS $RELATED > tmp/precheck.log 2>&1; then
   echo "precheck: FAIL - tmp/precheck.log"
   grep -E "^#   Failed test|\(Wstat|^# TIDY" tmp/precheck.log | head -15
   RC=1

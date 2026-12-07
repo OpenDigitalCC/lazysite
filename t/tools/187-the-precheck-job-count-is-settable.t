@@ -4,7 +4,7 @@
 # could not keep the rule "at most -j2" short of editing the tool.
 #
 # The job count is now LAZYSITE_PROVE_JOBS or `--jobs N` (the flag wins), and 8
-# when neither is given, so the release manager's runs are as they were. This
+# when neither is given (n983: 2, the shared-VM limit, no longer 8). This
 # runs the real script with a stub `prove` first on PATH that records its
 # arguments; the suite itself is not run.
 use strict;
@@ -38,7 +38,8 @@ sub run_precheck {
 }
 
 my ( $a0, $rc0 ) = run_precheck( {}, 'HEAD' );
-like( $a0, qr/(?:^|\s)-j8(?:\s|$)/, 'with no setting it is still -j8' );
+like( $a0, qr/(?:^|\s)-j2(?:\s|$)/, 'with no setting it is -j2 (n983)' );
+unlike( $a0, qr/-j8/, '...and not -j8' );
 is( $rc0, 0, '...and the stubbed run passes' );
 
 my ( $a1 ) = run_precheck( { LAZYSITE_PROVE_JOBS => 2 }, 'HEAD' );

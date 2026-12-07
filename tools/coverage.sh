@@ -208,7 +208,11 @@ fi
 # attribution fault, not noise. The gated CGIs the subset reaches (processor,
 # users tool) agreed exactly. Left at -j4 for the release manager to rule on
 # (serial costs about three times as long), recorded in SM971.
-JOBS=${LAZYSITE_COVER_JOBS:-$(bash "$ROOT/tools/preflight.sh" JOBS)}
+# n983 (home-tech W-2 to W-5): two jobs unless LAZYSITE_COVER_JOBS (or LAZYSITE_SUITE_JOBS) says
+# otherwise - not the 4 the preflight allowed when memory was plentiful - and prove runs at nice 19
+# pinned to CPUS 0,1 (tools/heavy-lock.sh), as every heavy run does.
+JOBS=${LAZYSITE_COVER_JOBS:-$(heavy_jobs)} || exit 2
+heavy_limits
 # A group runs ONLY its tests (one path a line in $LAZYSITE_COVER_TESTS); the
 # whole suite is `-r t/`. Unquoted on purpose: a list of paths without spaces.
 if [ -n "${LAZYSITE_COVER_TESTS:-}" ]; then
@@ -266,8 +270,9 @@ else
     # for up to 30 s, and a captured run (t/tools/60) waited on it each time.
     ( while :; do sleep 30; _reap_locks; done ) >/dev/null 2>&1 </dev/null &
     REAPER_PID=$!
+    # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
     PERL5OPT="-MDevel::Cover=-db,$DB,-silent,1,+ignore,^/usr/,+ignore,^/tmp/,+ignore,/t/,+ignore,Devel" \
-        prove -l -j"$JOBS" $TESTS > "$SUITE_LOG" 2>&1 && SUITE_RC=0 || SUITE_RC=$?
+        $HEAVY_RUN prove -l -j"$JOBS" $TESTS > "$SUITE_LOG" 2>&1 && SUITE_RC=0 || SUITE_RC=$?
     kill "$REAPER_PID" 2>/dev/null || true
     wait "$REAPER_PID" 2>/dev/null || true
 fi
@@ -328,8 +333,9 @@ if [ "$SUITE_RC" -ne 0 ]; then
         echo "coverage: re-running alone, once, under instrumentation: $failed" >&2
         rerun_rc=0
         for tf in $failed; do
+            # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
             if PERL5OPT="-MDevel::Cover=-db,$DB,-silent,1,+ignore,^/usr/,+ignore,^/tmp/,+ignore,/t/,+ignore,Devel" \
-                prove -l "$tf" >> "$SUITE_LOG" 2>&1; then
+                $HEAVY_RUN prove -l "$tf" >> "$SUITE_LOG" 2>&1; then
                 RERUN="$RERUN $tf"
             else
                 rerun_rc=1

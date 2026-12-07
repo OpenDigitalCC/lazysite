@@ -94,9 +94,12 @@ if [ ! -s "$Q" ] && [ -s "$LAST" ] && [ "$(cat "$LAST")" = "$MAINSHA" ]; then
   exit 0
 fi
 
-quiet=()
-command -v nice >/dev/null 2>&1 && quiet+=(nice -n 19)
-command -v ionice >/dev/null 2>&1 && quiet+=(ionice -c3)
+# n983 (home-tech W-2 to W-5): nice 19, ionice and the taskset pin to CPUS 0,1 from tools/heavy-lock.sh, so
+# the integration and everything it starts keeps to two CPUs (the suite inside it, two jobs).
+# shellcheck source=tools/heavy-lock.sh
+. "$ROOT/tools/heavy-lock.sh"
+heavy_limits
+read -ra quiet <<<"$HEAVY_RUN"
 
 RC=3
 if [ -s "$Q" ]; then

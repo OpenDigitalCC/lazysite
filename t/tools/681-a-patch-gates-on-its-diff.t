@@ -210,7 +210,7 @@ subtest 'gate-main: a patch receipt serves a --patch gate, not a full one' => su
     like( $out, qr/already gated - not running it again/, 'says so' );
     ( $rc, $out ) = $run->();
     unlike( $out, qr/already gated/, 'asked for the whole suite: not already gated' );
-    like( $out, qr/heavy-lock\.sh/, 'it goes on to gate (and stops here, in a scratch tree with no heavy lock)' );
+    like( $out, qr/stage-default\.sh/, 'it goes on to gate (and stops here, in a scratch tree with no stage-default.sh; n983: the rig has the heavy lock now)' );
 
     rig_receipt( $d, version => '0.1.1', channel => 'stable', suite => 'full' );
     ( $rc, $out ) = $run->();

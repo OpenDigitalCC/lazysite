@@ -58,7 +58,7 @@ sub scratch {
     git( $d, 'config', 'user.email', 't@example.invalid' );
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
-    copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh integration.pl suite.sh heavy-lock.sh);
+    copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh integration.pl suite.sh heavy-lock.sh heavy-run.sh);
     # n982: the plain nightly is tools/nightly-remote.sh, which would reach the build
     # machine. The rig's stand-in records its call and writes the log's last line.
     spit( "$d/tools/nightly-remote.sh", <<'SH' );

@@ -113,6 +113,10 @@
 #   N files)` or why it is full; build takes a patch receipt only for a stable or
 #   edge cut whose base tag, today, is the receipt's.
 #
+#   THE GATE'S SUITE IS LIMITED (n983, home-tech W-2 to W-5): two jobs (LAZYSITE_SUITE_JOBS raises it),
+#   nice 19, taskset -c 0,1 (LAZYSITE_SUITE_CPUS; empty: no pin) and a 6 h timeout (LAZYSITE_GATE_LIMIT),
+#   through tools/heavy-lock.sh's heavy_jobs / heavy_limits; on the shared dev VM leave them alone.
+#
 #   LAZYSITE_SUITE_RUNNER (SM1454, the lab runner): when set, the gate runs the
 #   FULL suite by `$LAZYSITE_SUITE_RUNNER STAGE_DIR JOBS OUTFILE` in place of its
 #   own prove. STAGE_DIR is the staged tree (release material in it), JOBS the
@@ -1232,27 +1236,37 @@ if [ "${LAZYSITE_SUITE_FRESH:-}" != 1 ] && [ -e "$SUITE_RECORD" ]; then
 fi
 
 if [ "$SUITE_SKIPPED" = 0 ]; then
+    # n983 (home-tech W-2 to W-5): the suite is TWO jobs (LAZYSITE_SUITE_JOBS raises it), at
+    # nice 19, pinned to CPUs 0,1 (LAZYSITE_SUITE_CPUS; empty: no pin), under a timeout
+    # (LAZYSITE_GATE_LIMIT, default 6h) - the shared dev VM wedged under a gate of -j4 + the
+    # suite. The one definition is tools/heavy-lock.sh's.
+    # shellcheck source=tools/heavy-lock.sh
+    . "$ORIGIN/tools/heavy-lock.sh" || abort_build "cannot read $ORIGIN/tools/heavy-lock.sh (the run limits)."
+    SUITE_JOBS=$(heavy_jobs) || abort_build "LAZYSITE_SUITE_JOBS is not a positive number."
+    heavy_limits "${LAZYSITE_GATE_LIMIT:-6h}"
     # SM1454 (the lab runner): LAZYSITE_SUITE_RUNNER takes the FULL suite - see the
     # header. Its status and OUTFILE are read as the local run's are, below.
     if [ "$SUITE_MODE" = full ] && [ -n "${LAZYSITE_SUITE_RUNNER:-}" ]; then
         echo "==> Running full test suite through $LAZYSITE_SUITE_RUNNER"
         RUNNER_RC=0
-        detached "$LAZYSITE_SUITE_RUNNER" "$STAGE" 4 "$GATE_OUT" || RUNNER_RC=$?
+        # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+        detached $HEAVY_RUN "$LAZYSITE_SUITE_RUNNER" "$STAGE" "$SUITE_JOBS" "$GATE_OUT" || RUNNER_RC=$?
         [ ! -f "$GATE_OUT" ] || cat "$GATE_OUT"
         if [ "$RUNNER_RC" -ne 0 ]; then
             abort_build "test suite failed (the runner exited $RUNNER_RC); not releasing."
         fi
     elif [ "$SUITE_MODE" = patch ]; then
         echo "==> Running the patch gate's tests: t/lint/ and ${#SUITE_TESTS[@]} selected"
-        if ! ( cd "$STAGE" && set -o pipefail && detached prove -lr -j4 t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
+        # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove -lr -j"$SUITE_JOBS" t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
             abort_build "test suite failed; not releasing."
         fi
     else
         echo "==> Running full test suite"
-        # SM950 (1): -j4, as the handoff runs it - 17 minutes serial, about 6 parallel.
-        # The suite is parallel-safe (SM269 phase 1); the host has the memory since
-        # 2026-10-07. prove's summary line is the same either way.
-        if ! ( cd "$STAGE" && set -o pipefail && detached prove -lr -j4 t/ 2>&1 | tee "$GATE_OUT" ); then
+        # SM950 (1): the suite is parallel-safe (SM269 phase 1). n983: two jobs, not four, and
+        # limited as above. prove's summary line is the same either way.
+        # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove -lr -j"$SUITE_JOBS" t/ 2>&1 | tee "$GATE_OUT" ); then
             abort_build "test suite failed; not releasing."
         fi
     fi

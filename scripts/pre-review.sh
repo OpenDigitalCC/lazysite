@@ -23,7 +23,11 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT" || exit 2
 
 TIER="${1:-review}"
-JOBS="${LAZYSITE_PROVE_JOBS:-4}"
+# n983 (home-tech W-2 to W-5): two jobs, nice 19, CPUs 0,1, a timeout (tools/heavy-lock.sh).
+# shellcheck source=tools/heavy-lock.sh
+. "$ROOT/tools/heavy-lock.sh"
+JOBS="${LAZYSITE_PROVE_JOBS:-$(heavy_jobs)}" || exit 2
+heavy_limits "${LAZYSITE_PRECHECK_LIMIT:-2h}"
 rc=0
 
 say() { printf '\n== %s\n' "$1"; }
@@ -43,7 +47,8 @@ case "$TIER" in
         esac
       done
     )
-    prove -l -j"$JOBS" "${FAST[@]}" || rc=1
+    # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+    $HEAVY_RUN prove -l -j"$JOBS" "${FAST[@]}" || rc=1
     ;;
 
   review)
@@ -52,7 +57,8 @@ case "$TIER" in
     # the manifest build, which refuses an unclassified file and has caught a
     # stray backup file, a new docs directory and a new tool in one session.
     say "review: the full lint tier ($(ls t/lint/*.t | wc -l) files)"
-    prove -l -j"$JOBS" -r t/lint/ || rc=1
+    # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+    $HEAVY_RUN prove -l -j"$JOBS" -r t/lint/ || rc=1
 
     say "review: the manifest build (refuses an unclassified file)"
     perl tools/build-manifest.pl >/dev/null 2>&1 \

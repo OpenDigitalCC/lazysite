@@ -1,0 +1,26 @@
+#!/bin/bash
+# tools/heavy-run.sh - run ONE heavy command inside the shared dev VM's limits (n983).
+#
+#   bash tools/heavy-run.sh [--limit TIME] COMMAND [ARGS...]
+#
+# For callers that cannot source tools/heavy-lock.sh (Perl, make): execs COMMAND under
+# `timeout` (TIME, default LAZYSITE_HEAVY_LIMIT or 3h), `nice -n 19`, `ionice -c3` and
+# `taskset -c $LAZYSITE_SUITE_CPUS` (default 0,1; empty: no pin). It sets no job count and
+# takes no lock: the caller passes -j"$(heavy_jobs)" or its own -j2, and holds the lock.
+set -uo pipefail
+LIMIT=${LAZYSITE_HEAVY_LIMIT:-3h}
+if [ "${1:-}" = "--limit" ]; then
+    LIMIT=${2:-}
+    shift
+    [ $# -gt 0 ] && shift
+fi
+if [ $# -eq 0 ] || [ -z "$LIMIT" ]; then
+    echo "usage: tools/heavy-run.sh [--limit TIME] COMMAND [ARGS...]" >&2
+    exit 2
+fi
+HERE=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=tools/heavy-lock.sh
+. "$HERE/heavy-lock.sh"
+heavy_limits "$LIMIT"
+# shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+exec $HEAVY_RUN "$@"

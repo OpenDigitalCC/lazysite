@@ -381,7 +381,7 @@ sub fails_with {
     }
     return 0 unless -f "$WT/$file";
     my $t = left() < 1200 ? left() : 1200;
-    return run_in( $WT, undef, 'timeout', '--kill-after=60', "${t}s", 'prove', '-l', $file ) == 0 ? 0 : 1;
+    return run_in( $WT, undef, 'bash', "$ROOT/tools/heavy-run.sh", '--limit', "${t}s", 'prove', '-l', $file ) == 0 ? 0 : 1;
 }
 
 sub attribute {

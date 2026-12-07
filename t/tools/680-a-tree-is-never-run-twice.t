@@ -171,7 +171,7 @@ SH
     ( $rc, $out ) = gate( $d, \%env );
     is( $rc,    0, 'a runner that exits 0 passes it' ) or return diag($out);
     is( runs(), 0, 'with no local suite run' );
-    like( slurp("$LOGDIR/runner.log"), qr/^ARGS 3 stage=has-version jobs=4 out=\S+\.gate-output\.txt$/m,
+    like( slurp("$LOGDIR/runner.log"), qr/^ARGS 3 stage=has-version jobs=2 out=\S+\.gate-output\.txt$/m,
         'the runner got the staged tree, the job count and an output file' );
     my $r = receipt($d);
     like( $r, qr/^files=3$/m, 'the gate read the files from OUTFILE' );

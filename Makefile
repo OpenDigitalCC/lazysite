@@ -24,11 +24,11 @@ test:
 # failure with no cause on screen. The full suite has always used -lr; a tier
 # that omits it fails for a reason that has nothing to do with the code.
 tier-dev:
-	prove -lj4 t/lint/04-compile.t t/lint/06-tidy.t
+	bash tools/heavy-run.sh prove -lj2 t/lint/04-compile.t t/lint/06-tidy.t
 ifeq ($(strip $(AREA)),)
 	@echo "  (set AREA=<manager|processor|users|mcp|dav|auth|lib|extensions> to add that area)"
 else
-	prove -lj4 -r t/unit/$(AREA)/
+	bash tools/heavy-run.sh prove -lj2 -r t/unit/$(AREA)/
 endif
 
 # PRECHECK - lints + the tests naming a changed file + the tests of each area it
@@ -36,7 +36,7 @@ endif
 tier-precheck:
 	bash tools/precheck.sh
 
-# REVIEW - the whole plain suite, through tools/suite.sh: -j<nproc>, and one
+# REVIEW - the whole plain suite, through tools/suite.sh: -j2, and one
 # whole-suite run at a time on the host (SM1061). Run on demand, by `handoff
 # --full`/`--release`, and nightly; not by a default handoff.
 tier-review:
@@ -67,19 +67,19 @@ tiers:
 	@echo "nightly as a safety net; the handoff runs the precheck (SM1061)."
 
 test-unit:
-	prove -r t/unit/
+	bash tools/heavy-run.sh prove -r t/unit/
 
 test-integration:
-	prove -r t/integration/
+	bash tools/heavy-run.sh prove -r t/integration/
 
 test-smoke:
-	prove -r t/smoke/
+	bash tools/heavy-run.sh prove -r t/smoke/
 
 test-journey:
-	prove -r t/journey/
+	bash tools/heavy-run.sh prove -r t/journey/
 
 test-safety:
-	prove t/unit/processor/14-process-safety.t t/unit/processor/15-cache-safety.t
+	bash tools/heavy-run.sh prove t/unit/processor/14-process-safety.t t/unit/processor/15-cache-safety.t
 
 test-verbose:
-	prove -rv t/
+	bash tools/heavy-run.sh prove -rv t/
