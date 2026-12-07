@@ -103,12 +103,22 @@ heavy_limits() {
     # nothing). prove loads the formatter before it reads -I, so tools/lib goes on PERL5LIB.
     local tools th common
     tools=$_HEAVY_LOCK_DIR
-    HEAVY_PROVE_RECORD="--formatter TestHistory"
-    case ":${PERL5LIB:-}:" in
-        *":$tools/lib:"*) ;;
-        *) export PERL5LIB="$tools/lib${PERL5LIB:+:$PERL5LIB}" ;;
-    esac
-    if [ -z "${LAZYSITE_TEST_HISTORY+x}" ]; then
+    # The history is an observation, never a gate: where the formatter is missing beside this script or
+    # does not load (a scratch tree that copied only some tools), the run goes ahead without recording
+    # and says so in ONE line on stderr. Every test still runs.
+    HEAVY_PROVE_RECORD=""
+    if [ ! -f "$tools/lib/TestHistory.pm" ]; then
+        echo "heavy: test history recording is off: $tools/lib/TestHistory.pm is missing (every test still runs)" >&2
+    elif ! perl -I"$tools/lib" -e 'require TestHistory; 1' >/dev/null 2>&1; then
+        echo "heavy: test history recording is off: $tools/lib/TestHistory.pm does not load (every test still runs)" >&2
+    else
+        HEAVY_PROVE_RECORD="--formatter TestHistory"
+        case ":${PERL5LIB:-}:" in
+            *":$tools/lib:"*) ;;
+            *) export PERL5LIB="$tools/lib${PERL5LIB:+:$PERL5LIB}" ;;
+        esac
+    fi
+    if [ -n "$HEAVY_PROVE_RECORD" ] && [ -z "${LAZYSITE_TEST_HISTORY+x}" ]; then
         common=$(git -C "$tools" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
         th=""
         [ -n "$common" ] && th="$(dirname "$common")/tmp/test-history"
