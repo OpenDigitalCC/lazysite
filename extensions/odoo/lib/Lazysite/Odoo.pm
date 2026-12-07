@@ -3505,8 +3505,8 @@ sub _new_plan_dir {
 
     # n987: NO PRUNE HERE. It opened and decoded every plan's meta.json, statted every
     # run folder and deleted what was old, inside a customer's basket write; the first
-    # write after a quiet spell paid for every deletion. The endpoint prunes after its
-    # answer is sent (prune_if_due, called by lazysite-odoo.pl's reply).
+    # write after a quiet spell paid for every deletion. The endpoint starts a detached
+    # process for it after the answer (prune_claim and prune_run, via lazysite-odoo.pl).
     return ( $pid, $dir );
 }
 
@@ -3532,8 +3532,17 @@ our $PRUNE_EVERY = 3600;
 our $PRUNE_MAX   = 500;
 sub prune_stamp { return store_dir() . '/prune.stamp' }
 
-sub prune_if_due {
-    my $removed;
+# n987: prune_claim is the cheap decision, made IN the request; prune_run is the pass,
+# which lazysite-odoo.pl runs in a detached process (a double fork), because on the
+# warm-fork path the answer leaves only when the endpoint returns, and on a plain CGI
+# the response ends only when every holder of the script's stdout has closed it.
+#
+# prune_claim: one stat of the stamp; if due, an exclusive non-blocking flock on it;
+# the stamp rewritten (so a crash is not retried on every request). Returns the locked
+# handle - the lock is held while the handle is open, in whichever process holds it -
+# or () when nothing is due, the lock is busy or the claim failed (logged, never dies).
+sub prune_claim {
+    my $fh;
     eval {
         my $stamp = prune_stamp();
         return unless -d store_dir();
@@ -3541,25 +3550,51 @@ sub prune_if_due {
         return if @st && $st[9] > time - $PRUNE_EVERY;    # the cheap decision: one stat
 
         require Fcntl;
-        sysopen my $fh, $stamp, Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0660
+        sysopen my $h, $stamp, Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0660
             or die "cannot open $stamp: $!\n";
-        return unless flock $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB(); # another process is pruning
-        @st = stat $fh;    # it may have just finished while this one waited to open
+        return unless flock $h, Fcntl::LOCK_EX() | Fcntl::LOCK_NB(); # another process is pruning
+        @st = stat $h;    # it may have just finished while this one waited to open
         return if $st[9] > time - $PRUNE_EVERY && $st[7] > 0;
-        truncate $fh, 0;
-        syswrite $fh, time . "\n" or die "cannot write $stamp: $!\n"; # stamp BEFORE the pass
-        _phase('prune');
-        $removed = _prune_plans($PRUNE_MAX);
-        close $fh;
+        truncate $h, 0;
+        syswrite $h, time . "\n" or die "cannot write $stamp: $!\n"; # stamp BEFORE the pass
+        $fh = $h;
     };
     if ( my $e = $@ ) {
         $e =~ s/\s+\z//;
         log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" );
-        return undef;
+        return;
+    }
+    return $fh;
+}
+
+# prune_run($fh): the bounded pass, under the lock $fh holds (the caller closes it, which releases it).
+# Returns the number removed, or undef on failure (logged, never dies). $ENV{LAZYSITE_
+# ODOO_PRUNE_TEST_DELAY}, seconds up to 30, is a test double that slows the pass so a
+# test can see the answer arrive while it still runs; a CGI request cannot set it (only
+# HTTP_* names come from a client).
+sub prune_run {
+    my ($fh) = @_;
+    my $removed;
+    eval {
+        my $delay = $ENV{LAZYSITE_ODOO_PRUNE_TEST_DELAY};
+        select( undef, undef, undef, $delay ) if defined $delay && $delay =~ /\A\d{1,2}(?:\.\d+)?\z/ && $delay <= 30;
+        $removed = _prune_plans($PRUNE_MAX);
+    };
+    if ( my $e = $@ ) {
+        $e =~ s/\s+\z//;
+        log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" );
+        $removed = undef;
     }
     return $removed;
 }
 
+# Claim and run in this process (the manager, tests, and a caller that has no reason to detach).
+sub prune_if_due {
+    my $fh = prune_claim() or return undef;
+    my $n  = prune_run($fh);
+    close $fh;
+    return $n;
+}
 # SM1279 (ruling 10c): A RUN LEFT UNKNOWN IS KEPT UNTIL IT IS SETTLED OR DISMISSED,
 # however old: its plan, its journal (here, or in the daemon's run folder) and the
 # file bytes it holds are what a resume reads. Once settled or dismissed it goes on

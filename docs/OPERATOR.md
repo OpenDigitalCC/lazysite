@@ -656,13 +656,15 @@ systemctl restart lazysited@<domain>
   carries no cookie, token, session id, address, agent, account or body, follows
   `first_party: off` and `retention_days` in `stats.conf` as the processor's lines do,
   and is written only for a site whose log is on.
-  **Old plans are pruned after the answer, at most once an hour** (n987): a plan older
+  **Old plans are pruned by a detached process, at most once an hour** (n987): a plan older
   than 7 days (and a daemon run folder of that age; an open unknown-outcome run is kept)
-  is removed by the endpoint after its reply has been sent, never inside the write that
-  made a plan. `lazysite/odoo/prune.stamp` holds the hour: one process at a time prunes,
+  is removed by a process of its own that the endpoint starts after its answer (a double
+  fork, so the answer never waits for it on a warm-forked, FastCGI or plain CGI path and
+  nothing is left to reap), never inside the write that made a plan. `lazysite/odoo/prune.stamp` holds the hour: one process at a time prunes,
   one pass removes at most 500 entries and the rest wait for the next hour, and a pass that
-  fails is one `the plan prune failed` line in the log and changes no answer. The pass is
-  the `prune` phase in the access-log line's `tm`, not in `Server-Timing`.
+  fails is one `the plan prune failed` line and changes no answer. The pass logs one line of
+  its own, with the entries removed and its milliseconds, to `lazysite/logs/odoo-prune.log`;
+  it is in neither `Server-Timing` nor the access-log line's `tm`.
 
 ### The visitor log names signed-in accounts (SM1219)
 

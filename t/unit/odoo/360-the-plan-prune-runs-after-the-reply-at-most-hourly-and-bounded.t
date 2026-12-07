@@ -9,7 +9,7 @@
 # the number of plans and the first write after a quiet spell paid for every deletion.
 # n986 timed it as the `prune` phase of the write.
 #
-# NOW (extensions/odoo/lib/Lazysite/Odoo.pm prune_if_due, called by reply() in
+# NOW (extensions/odoo/lib/Lazysite/Odoo.pm prune_claim and prune_run, detached by reply() in
 # lazysite-odoo.pl after the body is sent and flushed):
 #
 #   - _new_plan_dir does not prune;
@@ -95,6 +95,17 @@ sub age_stamp {
     utime $t, $t, $STAMP or die "no stamp to age: $!";
 }
 
+# A detached prune holds the stamp's lock; wait (bounded) until it is free.
+sub wait_prune {
+    for ( 1 .. 200 ) {
+        if ( open my $fh, '<', $STAMP ) {
+            if ( flock( $fh, LOCK_EX | LOCK_NB ) ) { flock( $fh, LOCK_UN ); return 1 }
+        }
+        select( undef, undef, undef, 0.05 );
+    }
+    return 0;
+}
+
 sub log_lines {
     my @lines;
     for my $f ( sort glob "$d/lazysite/logs/access-*.jsonl" ) {
@@ -105,7 +116,7 @@ sub log_lines {
     return @lines;
 }
 
-# What the output held when the prune began; a true prune_if_due is wrapped to say.
+# What the output held when the prune began; prune_claim, which the endpoint calls after the reply, is wrapped to say.
 our $SAW;
 
 sub hit {
@@ -115,6 +126,7 @@ sub hit {
     $SAW = undef;
     {
         local %ENV = (
+            %{ $o{env} || {} },
             PATH           => $ENV{PATH},
             DOCUMENT_ROOT  => $d,
             REQUEST_METHOD => $o{method} // 'GET',
@@ -132,8 +144,8 @@ sub hit {
         local *STDOUT;
         open STDOUT, '>', \$out or die $!;
         no warnings 'redefine';
-        my $orig = \&Lazysite::Odoo::prune_if_due;
-        local *Lazysite::Odoo::prune_if_due = $o{prune} || sub { $SAW //= $out; return $orig->(@_) };
+        my $orig = \&Lazysite::Odoo::prune_claim;
+        local *Lazysite::Odoo::prune_claim = $o{prune} || sub { $SAW //= $out; return $orig->(@_) };
         quiet( sub { main::main() } );
     }
     my ( $head, $payload ) = split /\r\n\r\n/, $out, 2;
@@ -165,12 +177,15 @@ subtest 'the prune starts only after the whole answer is out' => sub {
     is( length( $b // '' ), $cl, 'all of it, to its Content-Length' );
     unlike( $h // '', qr/prune/, 'and the Server-Timing header, already sent, holds no prune phase' );
     like( $h // '', qr/Server-Timing:.*render;dur=/, 'though it holds the others' );
-    ok( !-d "$PLANS/$first_old", 'and the expired plan is gone after it' );
     ok( -e $STAMP, 'the stamp was made' );
     my @l = log_lines();
     is( scalar @l, 1, 'one access-log line' );
     my $tm = decode_json( $l[0] )->{tm};
-    ok( defined $tm->{prune}, 'the line, written after the prune, has the prune phase in tm' ) or diag $l[0];
+    ok( !defined $tm->{prune}, 'the line is written before the fork: tm has no prune phase' ) or diag $l[0];
+    ok( wait_prune(), 'the detached prune finished' );
+    ok( !-d "$PLANS/$first_old", 'and the expired plan is gone' );
+    my $plog = do { open my $pf, '<', "$d/lazysite/logs/odoo-prune.log" or die "no prune log: $!"; local $/; <$pf> };
+    like( $plog, qr/the plan prune ran(?=.*removed=1)(?=.*ms=\d+)/, 'it logged one line of its own, with its duration' );
 };
 
 # ---- a write's own wait holds no prune; a second within the hour does not prune -----
@@ -198,9 +213,10 @@ subtest 'after the hour it prunes, after the reply' => sub {
     ok( defined $SAW, 'the prune began' );
     like( $SAW // '', qr/\r\n\r\n.*\S/s, 'with the answer already out' );
     unlike( $head, qr/prune/, 'not in the header' );
+    ok( wait_prune(), 'the detached prune finished' );
     is( expired_left(), 0, 'the expired plan is gone' );
     my $tm = decode_json( ( log_lines() )[-1] )->{tm};
-    ok( defined $tm->{prune}, 'the line has the prune phase' );
+    ok( !defined $tm->{prune}, 'the line has no prune phase' );
     ok( ( stat $STAMP )[9] >= time - 5, 'and the stamp is now' );
 };
 

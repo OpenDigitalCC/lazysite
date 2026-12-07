@@ -130,34 +130,99 @@ sub reply {
     print "$_\r\n" for @EXTRA;
     print 'Content-Length: ' . length($body) . "\r\n\r\n";
     print $body;
-    STDOUT->flush;    # n987: the answer has left; nothing below is in the visitor's wait
+    STDOUT->flush;
+    _access_log($status);    # n987: before the fork, so its tm has no prune
     _housekeeping();
-    _access_log($status);
     return 0;
 }
 
-# n987: THE PLAN PRUNE RUNS HERE, AFTER THE ANSWER IS SENT AND FLUSHED, never inside the
-# write that made a plan: it decoded every plan's meta.json and removed what was old,
-# and the first write after a quiet spell paid for it. reply() is where the in-process
-# path, the oomd path and the warm-forked child all answer (the child exits after it).
-# Lazysite::Odoo::prune_if_due decides by one stat of a stamp file (at most once an
-# hour per site), lets one process at a time prune (a non-blocking flock), removes a
-# bounded number of entries, and never dies; an error is logged as one line here.
-# It is written BEFORE the access-log line, so that line's `tm` carries the `prune`
-# phase (it is not in the Server-Timing header, which had already been sent) and its
-# `ms` is the time the process really took; the visitor's wait is the header's phases.
+# n987: THE PLAN PRUNE, DETACHED. Never inside the write that made a plan (it decoded
+# every plan's meta.json and removed what was old, so the first write after a quiet
+# spell paid for it), and not merely "after the reply" in this process either: on the
+# warm-fork path the answer is an in-memory string the child sends only when the
+# endpoint returns, and on a plain CGI the web server ends the response only when every
+# holder of the script's stdout has closed it. So the pass runs in a process of its own.
+#
+# In the request, and cheap: Lazysite::Odoo::prune_claim - one stat of odoo/prune.stamp
+# (at most once an hour per site), a non-blocking flock (a busy lock means another
+# process is pruning: skip), the stamp rewritten before the pass (a crash is not retried
+# on every request). When it is due, this forks TWICE: the parent waits for the
+# intermediate only (about a millisecond) and returns; the intermediate exits at once,
+# so the pruning grandchild is re-parented to init and nothing - not the warm-fork child,
+# not a CGI - has to reap it, and no zombie is left. The grandchild leaves the session
+# (setsid), points stdin and stdout at /dev/null and stderr at lazysite/logs/odoo-prune.log
+# (its own file: the endpoint's log_event writes to stderr), closes every other
+# inherited descriptor but the flock's (the front door's connection in particular, so
+# neither the warm parent nor the web server waits for it), runs the bounded pass in an
+# eval, logs ONE line ('ran', with the entries removed and the milliseconds the pass
+# took: that duration is no longer in the access-log line, which is written BEFORE the
+# fork, so the line's `tm` has no prune phase) or an error line, and leaves with _exit.
 sub _housekeeping {
-    eval {
-        return unless $INC{'Lazysite/Odoo.pm'};
-        Lazysite::Odoo::prune_if_due();
-    };
-    if ( my $e = $@ ) {
+    my $fh = eval { $INC{'Lazysite/Odoo.pm'} ? Lazysite::Odoo::prune_claim() : undef };
+    my $e  = $@;
+    if ( !$e && $fh ) {
+        eval { _detach_prune($fh); 1 } or $e = $@ || 'unknown';
+    }
+    if ($e) {
         $e =~ s/\s+\z//;
         eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" ) };
     }
     return;
 }
 
+sub _detach_prune {
+    my ($fh) = @_;
+    require POSIX;
+    my $pid = fork();
+    die "cannot fork: $!\n" unless defined $pid;
+    if ($pid) {    # the request's process: wait for the intermediate only, and go
+        close $fh;
+        waitpid $pid, 0;
+        return;
+    }
+    my $pid2 = fork();    # the intermediate: leave at once, so the pruner is init's child
+    POSIX::_exit( defined $pid2 ? 0 : 1 ) if !defined $pid2 || $pid2;
+    eval { _prune_detached($fh) };    # the pruner
+    POSIX::_exit(0);
+}
+
+sub _prune_detached {
+    my ($fh) = @_;
+    my $t0 = Time::HiRes::time();
+    POSIX::setsid();
+    my $docroot = $ENV{DOCUMENT_ROOT} // '';
+    open my $null, '+<', '/dev/null' or POSIX::_exit(1);
+    my $lf;
+    if ( length $docroot ) {
+        require Lazysite::Paths;
+        require File::Path;
+        my $dir = Lazysite::Paths::lazysite_dir($docroot) . '/logs';
+        eval { File::Path::make_path($dir) };
+        open $lf, '>>', "$dir/odoo-prune.log" or $lf = undef;
+    }
+    $lf //= $null;
+    my %keep = map { $_ => 1 } grep { defined } ( fileno $fh, fileno $null, fileno $lf );
+    my $max  = POSIX::sysconf( POSIX::_SC_OPEN_MAX() ) || 1024;
+    $max = 4096 if $max > 4096;
+    for my $n ( 3 .. $max - 1 ) { POSIX::close($n) unless $keep{$n} }
+    POSIX::dup2( fileno $null, 0 );
+    POSIX::dup2( fileno $null, 1 );
+    POSIX::dup2( fileno $lf,   2 );
+    close $lf   if fileno($lf) > 2 && fileno($lf) != fileno($null);
+    close $null if fileno($null) > 2;
+    eval { untie *STDIN };
+    open STDIN, '<&=', 0; # the Perl handles follow the descriptors (a test or the warm child may have moved them)
+    open STDOUT, '>&=', 1;
+    open STDERR, '>&=', 2;
+    { my $was = select(STDERR); $| = 1; select($was) }    # _exit flushes nothing
+    require Lazysite::Util;
+    my $n = Lazysite::Odoo::prune_run($fh);               # logs its own failure
+    Lazysite::Util::log_event( 'INFO', 'odoo', 'the plan prune ran',
+        removed => $n, ms => sprintf( '%.0f', ( Time::HiRes::time() - $t0 ) * 1000 ) )
+        if defined $n;
+    close $fh;    # the lock is released after the line is written
+    return;
+}
 # n986: ONE ACCESS-LOG LINE PER REQUEST, in lazysite/logs/access-YYYYMMDD.jsonl beside the
 # processor's. Until now nothing recorded an endpoint request, and the phases of
 # SM1144 were in a Server-Timing header only an operator was sent. Written at the one
