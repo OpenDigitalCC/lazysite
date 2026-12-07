@@ -27,7 +27,8 @@
 #   3. THE PARENT'S OWN CODE calls nothing of the endpoint's: outside the child
 #      (_child and the STDIN tie), Lazysite::WarmFork names no Lazysite:: function
 #      but the log line, and main::main is called only in the child; the endpoint
-#      script runs nothing at load but its lib search; no module of the set runs a
+#      script runs nothing at load but its lib search and, with Lazysite::Odoo, one
+#      registration of fixed phase names with Timing's generic hook (n986); no module of the set runs a
 #      statement at load other than those listed.
 #
 # What a request brings is held at runtime by t/integration/325, which reads the
@@ -240,7 +241,10 @@ sub top_statements {
 
 my $DECL = qr/\A(?:package\s|use\s|no\s|our\s|my\s|1\s*;|__PACKAGE__\s*;)/;
 my %RUNS = (
-    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/],
+    # n986: the one registration of the endpoint's fixed phase names with Timing's generic
+    # hook (register_phases): constants, no person, no credential, nothing a request brings
+    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply\)\);\z/],
+    'extensions/odoo/lib/Lazysite/Odoo.pm' => [qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply\)\);\z/],
     'lib/Lazysite/WarmFork.pm' => [qr/\Aexit main\(\@ARGV\) unless caller;\z/],
     # sets the module's request variables to "no request" (nobody, no capability,
     # no reach) when it compiles, so nothing reads them unset: constants, no person

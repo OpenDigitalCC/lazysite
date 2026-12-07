@@ -52,6 +52,11 @@ use File::Path       qw(make_path);
 use Lazysite::Util   qw(log_event cannot_read secure_write_perms);
 use Lazysite::Paths  ();
 use Lazysite::Egress ();
+use Lazysite::Timing ();
+
+# n986 (ruling 370): this engine's own timing phases, declared to the generic hook
+# when the module loads (the endpoint declares them too, before its stopwatch starts).
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply));
 
 our $DOCROOT = '';
 
