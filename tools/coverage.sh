@@ -272,7 +272,7 @@ else
     REAPER_PID=$!
     # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
     PERL5OPT="-MDevel::Cover=-db,$DB,-silent,1,+ignore,^/usr/,+ignore,^/tmp/,+ignore,/t/,+ignore,Devel" \
-        $HEAVY_RUN prove -l -j"$JOBS" $TESTS > "$SUITE_LOG" 2>&1 && SUITE_RC=0 || SUITE_RC=$?
+        $HEAVY_RUN prove $HEAVY_PROVE_EXEC -l -j"$JOBS" $TESTS > "$SUITE_LOG" 2>&1 && SUITE_RC=0 || SUITE_RC=$?
     kill "$REAPER_PID" 2>/dev/null || true
     wait "$REAPER_PID" 2>/dev/null || true
 fi
@@ -335,7 +335,7 @@ if [ "$SUITE_RC" -ne 0 ]; then
         for tf in $failed; do
             # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
             if PERL5OPT="-MDevel::Cover=-db,$DB,-silent,1,+ignore,^/usr/,+ignore,^/tmp/,+ignore,/t/,+ignore,Devel" \
-                $HEAVY_RUN prove -l "$tf" >> "$SUITE_LOG" 2>&1; then
+                $HEAVY_RUN prove $HEAVY_PROVE_EXEC -l "$tf" >> "$SUITE_LOG" 2>&1; then
                 RERUN="$RERUN $tf"
             else
                 rerun_rc=1

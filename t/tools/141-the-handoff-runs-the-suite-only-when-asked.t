@@ -91,7 +91,7 @@ subtest '--full runs the whole suite, through tools/suite.sh' => sub {
     my $d = repo();
     my ( $rc, $out ) = handoff( $d, '--full' );
     is( $rc, 0, 'READY' ) or diag($out);
-    like( slurp("$d/calls"), qr/\APRECHECK main\nPROVE -lr -j\d+ t\/\n\z/, 'precheck, then prove -lr -j<nproc> t/ once' );
+    like( slurp("$d/calls"), qr/\APRECHECK main\nPROVE --exec \S+ -lr -j\d+ t\/\n\z/, 'precheck, then prove -lr -j<nproc> t/ once' );
     like( $out, qr/^==> suite: prove -lr/m, '...started by suite.sh' );
     ok( -e "$d/.git/lazysite-suite.lock", '...which took the lock in the common git dir' );
     like( $out, qr/^READY FOR REVIEW: feature [0-9a-f]+ \(precheck passed; suite passed\)$/m, 'READY says both' );
@@ -101,7 +101,7 @@ subtest '--release implies --full, and adds the bench' => sub {
     my $d = repo();
     my ( $rc, $out ) = handoff( $d, '--release' );
     is( $rc, 0, 'READY' ) or diag($out);
-    like( slurp("$d/calls"), qr/\APRECHECK main\nPROVE -lr -j\d+ t\/\nBENCH\n\z/, 'precheck, the suite, the bench' );
+    like( slurp("$d/calls"), qr/\APRECHECK main\nPROVE --exec \S+ -lr -j\d+ t\/\nBENCH\n\z/, 'precheck, the suite, the bench' );
     like( $out, qr/^==> suite: prove -lr/m, 'the suite through suite.sh' );
     like( $out, qr/^READY FOR REVIEW: feature [0-9a-f]+ \(precheck passed; suite passed, bench passed\)$/m,
         'READY says all three' );

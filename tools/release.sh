@@ -1258,7 +1258,7 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
     elif [ "$SUITE_MODE" = patch ]; then
         echo "==> Running the patch gate's tests: t/lint/ and ${#SUITE_TESTS[@]} selected"
         # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove -lr -j"$SUITE_JOBS" t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
+        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$SUITE_JOBS" t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
             abort_build "test suite failed; not releasing."
         fi
     else
@@ -1266,7 +1266,7 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
         # SM950 (1): the suite is parallel-safe (SM269 phase 1). n983: two jobs, not four, and
         # limited as above. prove's summary line is the same either way.
         # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove -lr -j"$SUITE_JOBS" t/ 2>&1 | tee "$GATE_OUT" ); then
+        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$SUITE_JOBS" t/ 2>&1 | tee "$GATE_OUT" ); then
             abort_build "test suite failed; not releasing."
         fi
     fi

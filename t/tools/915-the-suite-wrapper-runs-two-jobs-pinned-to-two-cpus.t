@@ -90,7 +90,7 @@ subtest 'the default is two jobs, pinned to CPUs 0,1' => sub {
     my $d = repo();
     my ( $rc, $out, $calls ) = suite( $d, [] );
     is( $rc, 0, 'exit 0' ) or diag($out);
-    like( $calls, qr/^PROVE -lr -j2 t\/$/m, 'prove -lr -j2 t/, whatever nproc says' );
+    like( $calls, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m, 'prove -lr -j2 t/, whatever nproc says' );
     like( $calls, qr/^TASKSET -c 0,1 prove$/m, 'run under taskset -c 0,1' );
     like( $out, qr/prove -lr -j2 t\//, 'and the banner says -j2' );
     unlike( $calls, qr/-j(?:[3-9]|\d\d)/, 'never a job per core' );
@@ -100,7 +100,7 @@ subtest 'the nightly keeps the same limits' => sub {
     my $d = repo();
     my ( $rc, $out, $calls ) = suite( $d, ['--nightly'] );
     is( $rc, 0, 'exit 0' ) or diag($out);
-    like( $calls, qr/^PROVE -lr -j2 t\/$/m,    'two jobs' );
+    like( $calls, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m,    'two jobs' );
     like( $calls, qr/^TASKSET -c 0,1 prove$/m, 'pinned to CPUs 0,1' );
 };
 
@@ -108,7 +108,7 @@ subtest 'LAZYSITE_SUITE_JOBS raises the jobs; nonsense is refused' => sub {
     my $d = repo();
     my ( $rc, $out, $calls ) = suite( $d, [], LAZYSITE_SUITE_JOBS => 4 );
     is( $rc, 0, 'exit 0' ) or diag($out);
-    like( $calls, qr/^PROVE -lr -j4 t\/$/m, 'four jobs when asked' );
+    like( $calls, qr/^PROVE --exec \S+ -lr -j4 t\/$/m, 'four jobs when asked' );
     for my $bad ( 'x', '0', '2;3' ) {
         ( $rc, $out, $calls ) = suite( $d, [], LAZYSITE_SUITE_JOBS => $bad );
         is( $rc, 2, "'$bad' is refused" );
@@ -121,7 +121,7 @@ subtest 'a host of its own (an HPS machine) runs a job per CPU with no pin' => s
     chomp( my $n = `nproc` );
     my ( $rc, $out, $calls ) = suite( $d, [], LAZYSITE_HOST_SHARED => 0 );
     is( $rc, 0, 'exit 0' ) or diag($out);
-    like( $calls, qr/^PROVE -lr -j\Q$n\E t\/$/m, "one job per CPU ($n)" );
+    like( $calls, qr/^PROVE --exec \S+ -lr -j\Q$n\E t\/$/m, "one job per CPU ($n)" );
     unlike( $calls, qr/^TASKSET/m, 'and no pin' );
 };
 
@@ -132,7 +132,7 @@ subtest 'LAZYSITE_SUITE_CPUS changes the pin; empty means none' => sub {
     like( $calls, qr/^TASKSET -c 2,3 prove$/m, 'the given CPU list' );
     ( $rc, $out, $calls ) = suite( $d, [], LAZYSITE_SUITE_CPUS => '' );
     is( $rc, 0, 'exit 0 with no pin' ) or diag($out);
-    like( $calls, qr/^PROVE -lr -j2 t\/$/m, 'prove still ran' );
+    like( $calls, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m, 'prove still ran' );
     unlike( $calls, qr/TASKSET/, 'and without taskset' );
 };
 

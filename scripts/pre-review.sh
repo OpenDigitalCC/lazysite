@@ -48,7 +48,7 @@ case "$TIER" in
       done
     )
     # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-    $HEAVY_RUN prove -l -j"$JOBS" "${FAST[@]}" || rc=1
+    $HEAVY_RUN prove $HEAVY_PROVE_EXEC -l -j"$JOBS" "${FAST[@]}" || rc=1
     ;;
 
   review)
@@ -58,7 +58,7 @@ case "$TIER" in
     # stray backup file, a new docs directory and a new tool in one session.
     say "review: the full lint tier ($(ls t/lint/*.t | wc -l) files)"
     # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-    $HEAVY_RUN prove -l -j"$JOBS" -r t/lint/ || rc=1
+    $HEAVY_RUN prove $HEAVY_PROVE_EXEC -l -j"$JOBS" -r t/lint/ || rc=1
 
     say "review: the manifest build (refuses an unclassified file)"
     perl tools/build-manifest.pl >/dev/null 2>&1 \

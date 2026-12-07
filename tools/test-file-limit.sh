@@ -1,0 +1,47 @@
+#!/bin/bash
+# tools/test-file-limit.sh - run ONE test file under a time limit (n984).
+#
+# This is what every suite runner hands to `prove --exec` (tools/heavy-lock.sh sets
+# HEAVY_PROVE_EXEC; tools/heavy-run.sh adds it to a `prove` it is given). prove calls it as
+#
+#   tools/test-file-limit.sh [-Ilib ...] t/some/file.t
+#
+# On 18 November 2025 one hung test file cost a whole night, because the only limit was the
+# whole run's. Now each file has its own:
+#
+#   LAZYSITE_TEST_FILE_LIMIT  seconds one file may run. Default 900; 3600 under Devel::Cover,
+#                             whose instrumented children run several times slower. A value
+#                             that is not a positive whole number is refused (exit 2).
+#
+# A file that runs past it is killed with every process it started (timeout signals the whole
+# group; a child that ignores TERM gets KILL 30 s later) and is reported as a FAILED TEST that
+# names the file - a `not ok` line in the TAP stream, and a line on stderr - so prove lists it
+# in its summary and goes on with the rest of the run.
+set -uo pipefail
+
+LIMIT=${LAZYSITE_TEST_FILE_LIMIT:-}
+if [ -z "$LIMIT" ]; then
+    LIMIT=900
+    case "${PERL5OPT:-} ${HARNESS_PERL_SWITCHES:-}" in
+        *Devel::Cover*) LIMIT=3600 ;;
+    esac
+fi
+case "$LIMIT" in
+    '' | *[!0-9]* | 0)
+        echo "test-file-limit: LAZYSITE_TEST_FILE_LIMIT must be a positive number of seconds, not '$LIMIT'" >&2
+        exit 2
+        ;;
+esac
+
+# prove puts the switches it was given (-I from -l) before the file; the file is the last word.
+FILE=${!#}
+
+# shellcheck disable=SC2086  # HARNESS_PERL_SWITCHES is a list of switches
+timeout --kill-after=30 "$LIMIT" "${LAZYSITE_TEST_PERL:-perl}" ${HARNESS_PERL_SWITCHES:-} "$@"
+rc=$?
+if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
+    printf '\nnot ok 9999 - %s timed out after %s s (LAZYSITE_TEST_FILE_LIMIT) and was killed\n' "$FILE" "$LIMIT"
+    echo "test-file-limit: $FILE ran past its ${LIMIT} s limit and was killed (LAZYSITE_TEST_FILE_LIMIT overrides)" >&2
+    exit 124
+fi
+exit "$rc"

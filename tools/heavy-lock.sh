@@ -43,7 +43,9 @@ heavy_lock() {
 #                      (no T: no timeout). CPUS is LAZYSITE_SUITE_CPUS, default 0,1; set but
 #                      empty means no pin (a machine of its own). Run a heavy command UNQUOTED
 #                      so it splits (shellcheck SC2086 is disabled on that line):
-#                          $HEAVY_RUN prove -lr -j"$JOBS" t/
+#                          $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/
+#                      and HEAVY_PROVE_EXEC, `--exec <tools>/test-file-limit.sh`: the per-file limit
+#                      (LAZYSITE_TEST_FILE_LIMIT, default 900 s) every prove run is given.
 #   heavy_shared       true on a shared host, where the two-core defaults apply. The host is
 #                      shared when LAZYSITE_HOST_SHARED is 1, or, with it unset, when the short
 #                      hostname is one of LAZYSITE_SHARED_HOSTS (default: ai-dev). Elsewhere (an
@@ -84,5 +86,10 @@ heavy_limits() {
     if [ -n "$cpus" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$cpus" true 2>/dev/null; then
         HEAVY_RUN="$HEAVY_RUN taskset -c $cpus"
     fi
+    # n984: every test file runs under its own limit (tools/test-file-limit.sh), so one hung file
+    # is a failure that names it and not a lost night (18 November: 5 h). A runner passes this to
+    # prove, unquoted: `$HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/`.
+    # LAZYSITE_TEST_FILE_LIMIT (seconds, default 900; 3600 under Devel::Cover) overrides it.
+    HEAVY_PROVE_EXEC="--exec $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-file-limit.sh"
     return 0
 }

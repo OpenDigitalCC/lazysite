@@ -71,7 +71,7 @@ sub gate {
 subtest 'the default is two jobs, pinned to CPUS 0,1, at nice 19, under a 6 h timeout' => sub {
     my ( $rc, $out, $c ) = gate( {} );
     is( $rc, 0, 'the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE -lr -j2 t\/$/m,       'prove -lr -j2 t/' );
+    like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m,       'prove -lr -j2 t/' );
     like( $c, qr/^TASKSET -c 0,1 prove$/m,    'under taskset -c 0,1' );
     like( $c, qr/^TIMEOUT --kill-after=60 6h$/m, 'under a 6 h timeout' );
     unlike( $c, qr/-j(?:[3-9]|\d\d)/, 'never above two jobs' );
@@ -80,12 +80,12 @@ subtest 'the default is two jobs, pinned to CPUS 0,1, at nice 19, under a 6 h ti
 subtest 'LAZYSITE_SUITE_JOBS, LAZYSITE_SUITE_CPUS and LAZYSITE_GATE_LIMIT change it' => sub {
     my ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 4, LAZYSITE_SUITE_CPUS => '2,3', LAZYSITE_GATE_LIMIT => '2h' } );
     is( $rc, 0, 'the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE -lr -j4 t\/$/m,       'four jobs when asked' );
+    like( $c, qr/^PROVE --exec \S+ -lr -j4 t\/$/m,       'four jobs when asked' );
     like( $c, qr/^TASKSET -c 2,3 prove$/m,    'the given CPU list' );
     like( $c, qr/^TIMEOUT --kill-after=60 2h$/m, 'the given limit' );
     ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_CPUS => '' } );
     is( $rc, 0, 'an empty CPU list: the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE -lr -j2 t\/$/m, 'prove still ran' );
+    like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m, 'prove still ran' );
     unlike( $c, qr/TASKSET/, '...without taskset' );
 };
 
@@ -93,7 +93,7 @@ subtest 'a job count that is not a number refuses the gate before the suite runs
     my ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 'x' } );
     isnt( $rc, 0, 'the gate fails' );
     like( $out, qr/LAZYSITE_SUITE_JOBS/, 'naming the variable' );
-    unlike( $c, qr/^PROVE -lr/m, 'and no suite ran' );
+    unlike( $c, qr/^PROVE (?:--exec \S+ )?-lr/m, 'and no suite ran' );
 };
 
 subtest 'the suite runner is given two jobs, pinned, under the timeout' => sub {
@@ -101,7 +101,7 @@ subtest 'the suite runner is given two jobs, pinned, under the timeout' => sub {
     is( $rc, 0, 'the gate passes' ) or diag($out);
     like( $c, qr/^RUNNER jobs=2$/m, 'the runner got 2 jobs' );
     like( $c, qr/^TASKSET -c 0,1 \S*runner$/m, 'pinned to CPUs 0,1' );
-    unlike( $c, qr/^PROVE -lr -j\d+ t\/$/m, 'and the local suite did not run' );
+    unlike( $c, qr/^PROVE (?:--exec \S+ )?-lr -j\d+ t\/$/m, 'and the local suite did not run' );
 };
 
 done_testing();

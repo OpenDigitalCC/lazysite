@@ -95,7 +95,7 @@ subtest 'a pass runs on main in tmp/wt-nightly, quietly, and files nothing' => s
     my ( $rc, $out ) = nightly($d);
     is( $rc, 0, 'exit 0' ) or diag($out);
     my $main = git( $d, 'rev-parse', 'main' );
-    like( slurp("$d/calls"), qr/^PROVE -lr -j\d+ t\/ in \Q$d\E\/tmp\/wt-nightly at $main nice 19$/m,
+    like( slurp("$d/calls"), qr/^PROVE --exec \S+ -lr -j\d+ t\/ in \Q$d\E\/tmp\/wt-nightly at $main nice 19$/m,
         'prove -lr ran once, in the nightly worktree, at main, at nice 19' );
     like( slurp("$d/tmp/nightly/$day.log"), qr/nightly: prove exit 0/, 'the log is tmp/nightly/DATE.log' );
     ok( !glob("$d/inbox/*"), 'and nothing is filed in the inbox' );

@@ -123,6 +123,7 @@ sub run_child {
         unless ref $mode || $mode =~ /^(?:pipe|merge|inherit|discard)\z/;
     my $timeout = $opt{timeout} // child_timeout();
     my $label   = $opt{label} // _child_label($argv);
+    _bound_child_starts($label);
     my $stdin   = defined $opt{stdin} ? "$opt{stdin}" : '';
     # What print would have sent down a handle without layers.
     utf8::downgrade( $stdin, 1 ) or utf8::encode($stdin);
@@ -250,6 +251,68 @@ sub _reap {
         _child_timed_out( $pid, $label, $t0, $got ) if Time::HiRes::time() >= $deadline;
         Time::HiRes::sleep(0.02);
     }
+}
+
+# n984: HOW MANY CHILDREN A TEST FILE STARTS, AND HOW FAST. run_child bounded how long one
+# child may run (above) but not how many a file starts: on 7 December the process counter rose
+# by over 100 a second for twenty minutes, and nothing in the suite could say whether a loop
+# of starts was the cause. Two bounds, both counted per test file (per process):
+#
+#   a rate     more than BURST starts inside WINDOW seconds: the next start waits PAUSE seconds
+#              first (the window then begins afresh). A loop that starts children flat out is
+#              slowed to BURST per (WINDOW + PAUSE), which no sequential test notices.
+#   a ceiling  more than MAX starts in the file: the start is refused and the test DIES, naming
+#              the ceiling and the command. A test that needs more starts fewer and does more in each.
+#
+# The defaults sit well above what the heaviest current files start (measured; the heaviest,
+# t/unit/manager/228, starts about 120). Overrides, for a file that has a reason:
+#   LAZYSITE_TEST_CHILD_MAX     (default 2000; 0 = no ceiling)
+#   LAZYSITE_TEST_CHILD_BURST   (default 60)
+#   LAZYSITE_TEST_CHILD_WINDOW  seconds (default 2)
+#   LAZYSITE_TEST_CHILD_PAUSE   seconds (default 1)
+#   LAZYSITE_TEST_CHILD_STATS=1 prints the file's starts, peak rate and pauses at its end (stderr).
+my ( $child_starts, $child_pauses, $child_peak, @child_times ) = ( 0, 0, 0 );
+
+sub child_start_bounds {
+    my $env = sub {
+        my ( $k, $d ) = @_;
+        return ( $ENV{$k} // '' ) =~ /^\d+(?:\.\d+)?\z/ ? $ENV{$k} + 0 : $d;
+    };
+    return (
+        max    => $env->( 'LAZYSITE_TEST_CHILD_MAX',    2000 ),
+        burst  => $env->( 'LAZYSITE_TEST_CHILD_BURST',  60 ),
+        window => $env->( 'LAZYSITE_TEST_CHILD_WINDOW', 2 ),
+        pause  => $env->( 'LAZYSITE_TEST_CHILD_PAUSE',  1 ),
+    );
+}
+
+sub _bound_child_starts {
+    my ($label) = @_;
+    require Time::HiRes;
+    my %b = child_start_bounds();
+    $child_starts++;
+    die sprintf(
+        "%s: run_child has started %d child processes in this test file and the ceiling is %d "
+            . "(LAZYSITE_TEST_CHILD_MAX); refusing to start '%s'. A test that needs more starts "
+            . "fewer and does more in each, or raises the ceiling for itself.\n",
+        $0, $child_starts, $b{max}, $label )
+        if $b{max} && $child_starts > $b{max};
+    my $now = Time::HiRes::time();
+    @child_times = grep { $_ > $now - $b{window} } @child_times;
+    push @child_times, $now;
+    $child_peak = @child_times if @child_times > $child_peak;
+    if ( @child_times > $b{burst} ) {
+        $child_pauses++;
+        Time::HiRes::sleep( $b{pause} );
+        @child_times = ();
+    }
+    return;
+}
+
+END {
+    printf STDERR "# run_child: %d starts, peak %d in one window, %d pauses (%s)\n",
+        $child_starts, $child_peak, $child_pauses, $0
+        if ( $ENV{LAZYSITE_TEST_CHILD_STATS} // '' ) eq '1' && $child_starts;
 }
 
 # SM1245: how long a test waits for one child. A test's child is one CGI request

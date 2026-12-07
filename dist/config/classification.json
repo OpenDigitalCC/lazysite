@@ -304,6 +304,7 @@
     "^tools/gate-main\\.sh$",
     "^tools/heavy-lock\\.sh$",
     "^tools/heavy-run\\.sh$",
+    "^tools/test-file-limit\\.sh$",
     "^tools/nightly-remote\\.sh$",
     "^tools/preflight\\.sh$",
     "^tools/stage-default\\.sh$",

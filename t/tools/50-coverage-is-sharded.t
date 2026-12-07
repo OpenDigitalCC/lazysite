@@ -42,7 +42,7 @@ my $src = do { open my $fh, '<', $COV or die $!; local $/; <$fh> };
 my $code = join "\n", grep { !/^\s*#/ } split /\n/, $src;
 
 subtest 'the suite runs in parallel under coverage' => sub {
-    like( $src, qr/prove -l -j"\$JOBS" \$TESTS/, 'prove is given a job count' );
+    like( $src, qr/prove \$HEAVY_PROVE_EXEC -l -j"\$JOBS" \$TESTS/, 'prove is given a job count' );
     like( $src, qr/^\s*TESTS="-r t\/"$/m, 'and the whole tree unless a group names its tests (SM1083)' )
         or diag( 'Serial coverage is 92% of an eighty-minute gate and no other '
             . 'lever moves it.' );
@@ -53,7 +53,7 @@ subtest 'the suite runs in parallel under coverage' => sub {
     # "Can't locate", which reads as a missing module and is nothing of the
     # kind. Their coverage was absent from every report for as long as the flag
     # was missing.
-    like( $src, qr/prove -l\b/, 'and the engine lib, which is not optional' );
+    like( $src, qr/prove (?:\$HEAVY_PROVE_EXEC )?-l\b/, 'and the engine lib, which is not optional' );
     like( $src, qr/JOBS=\$\{LAZYSITE_COVER_JOBS:-[^}]+\}/,
         'with a default and an override' );
 };
@@ -63,7 +63,7 @@ subtest 'and the shared database is still the merge point' => sub {
     # that already counts the CGI subprocesses.
     # `|| true` is gone (SM478): the suite's exit code is recorded now, because
     # a report about a run that did not finish is not a measurement.
-    my ($cmd) = $src =~ /(PERL5OPT=.*?prove -l -j.*?SUITE_RC=\$\?)/s;
+    my ($cmd) = $src =~ /(PERL5OPT=.*?prove (?:\$HEAVY_PROVE_EXEC )?-l -j.*?SUITE_RC=\$\?)/s;
     ok( $cmd, 'the run is identifiable' ) or return;
     like( $cmd, qr/-db,\$DB/, 'every writer targets the one db' );
     unlike( $code, qr/cover\s.*-add\b/,

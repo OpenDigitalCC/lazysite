@@ -22,5 +22,11 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # shellcheck source=tools/heavy-lock.sh
 . "$HERE/heavy-lock.sh"
 heavy_limits "$LIMIT"
+# n984: a prove run gives every test file its own time limit (tools/test-file-limit.sh).
+if [ "$1" = prove ]; then
+    shift
+    # shellcheck disable=SC2086  # HEAVY_PROVE_EXEC is a list of words
+    set -- prove $HEAVY_PROVE_EXEC "$@"
+fi
 # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
 exec $HEAVY_RUN "$@"
