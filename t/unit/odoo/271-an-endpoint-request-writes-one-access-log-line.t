@@ -102,7 +102,7 @@ subtest 'a write is one line with its phases' => sub {
     is( $line->{ch}, 'odoo',        'on the odoo channel, which the stats extension does not count as a visit' );
     is( $line->{h},  'shop.example', 'the host' );
     like( $line->{ms}, qr/\A\d+(?:\.\d+)?\z/, 'the request\'s milliseconds' );
-    for my $ph (qw(config identity render call plan plan-store prune approve apply)) {
+    for my $ph (qw(config identity render call plan plan-store approve apply)) {
         ok( defined $line->{tm}{$ph}, "tm names the $ph phase" ) or diag $l[-1];
     }
     diag "an example line: $l[-1]";

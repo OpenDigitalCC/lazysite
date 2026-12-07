@@ -113,7 +113,9 @@ subtest 'an unconfirmed plan loses everything when it expires, as before' => sub
     open my $fh, '>', $mf or die $!;
     print {$fh} encode_json($m);
     close $fh;
-    plan_it();    # making a plan prunes
+    plan_it();    # making a plan no longer prunes (n987)
+    unlink Lazysite::Odoo::prune_stamp();
+    Lazysite::Odoo::prune_if_due();
     ok( !-d pdir( $r->{plan} ), 'the expired plan is gone' );
 };
 

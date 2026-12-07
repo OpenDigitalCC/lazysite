@@ -3484,7 +3484,7 @@ sub _cap_unknown {
 # lazysite/odoo/plans/<id>/ - the plan, its owner, and (once applied) OOM's
 # journal and audit beside it. PRIVATE: under the engine tree, which the front
 # door never serves. The id is 128 random bits, never a timestamp or a counter,
-# so a plan cannot be found by counting. Pruned by age on each new plan.
+# so a plan cannot be found by counting. Pruned by age at most hourly, after a reply (n987).
 sub _new_plan_dir {
     # n986: $back is the phase the caller is in (plan-store); the prune is its own phase
     # inside it, and the call goes back to $back after.
@@ -3502,10 +3502,62 @@ sub _new_plan_dir {
         File::Path::remove_tree($dir);
     }
     make_path( $dir, { mode => 0770 } );
-    _phase('prune') if defined $back;
-    _prune_plans();
-    _phase($back) if defined $back;
+
+    # n987: NO PRUNE HERE. It opened and decoded every plan's meta.json, statted every
+    # run folder and deleted what was old, inside a customer's basket write; the first
+    # write after a quiet spell paid for every deletion. The endpoint prunes after its
+    # answer is sent (prune_if_due, called by lazysite-odoo.pl's reply).
     return ( $pid, $dir );
+}
+
+# n987: THE PRUNE, OFF THE REQUEST PATH. At most once an hour per site, after the
+# reply has been sent and flushed; one pass removes at most $PRUNE_MAX entries.
+#
+#   - a stamp file (odoo/prune.stamp) decides: one stat. A stamp newer than
+#     $PRUNE_EVERY seconds means nothing is due, and nothing else is read.
+#   - only the process that wins an exclusive NON-BLOCKING flock on the stamp prunes;
+#     a busy lock means another process is pruning (skip, never wait).
+#   - the stamp's mtime is set BEFORE the prune starts, so a prune that crashes or
+#     is killed is not tried again on every request (no storm); the next one is an
+#     hour away.
+#   - it never dies into the caller: the pass is in an eval and one line is logged
+#     on error. Returns the number of entries removed, or undef when nothing ran.
+#
+# $PRUNE_MAX is 500: a plan folder holds a few small files, so removing 500 is well
+# under a second of disk work, and a shop making a plan a minute leaves about 60 an
+# hour to remove, so 500 per pass never falls behind it; a backlog (a site that
+# was never pruned) clears over the next passes, an hour apart, and never as one
+# long pause.
+our $PRUNE_EVERY = 3600;
+our $PRUNE_MAX   = 500;
+sub prune_stamp { return store_dir() . '/prune.stamp' }
+
+sub prune_if_due {
+    my $removed;
+    eval {
+        my $stamp = prune_stamp();
+        return unless -d store_dir();
+        my @st = stat $stamp;
+        return if @st && $st[9] > time - $PRUNE_EVERY;    # the cheap decision: one stat
+
+        require Fcntl;
+        sysopen my $fh, $stamp, Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0660
+            or die "cannot open $stamp: $!\n";
+        return unless flock $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB(); # another process is pruning
+        @st = stat $fh;    # it may have just finished while this one waited to open
+        return if $st[9] > time - $PRUNE_EVERY && $st[7] > 0;
+        truncate $fh, 0;
+        syswrite $fh, time . "\n" or die "cannot write $stamp: $!\n"; # stamp BEFORE the pass
+        _phase('prune');
+        $removed = _prune_plans($PRUNE_MAX);
+        close $fh;
+    };
+    if ( my $e = $@ ) {
+        $e =~ s/\s+\z//;
+        log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" );
+        return undef;
+    }
+    return $removed;
 }
 
 # SM1279 (ruling 10c): A RUN LEFT UNKNOWN IS KEPT UNTIL IT IS SETTLED OR DISMISSED,
@@ -3518,8 +3570,10 @@ sub _open_unknown {
 }
 
 sub _prune_plans {
+    my ($max) = @_; # n987: the most entries (plans and runs together) one pass removes; undef = no bound
     my $root = plans_dir();
-    opendir my $dh, $root or return _prune_runs( {} );
+    my $left = $max;
+    opendir my $dh, $root or return _prune_runs( {}, \$left );
     my $cut = time - $PLAN_KEEP_DAYS * 86400;
     my %keep;
     for my $e ( grep { /\A[0-9a-f]{32}\z/ } readdir $dh ) {
@@ -3529,19 +3583,22 @@ sub _prune_plans {
             next;
         }
         next unless ref $m eq 'HASH' && ( $m->{created} // $cut ) < $cut;
+        next if defined $left        && $left <= 0;    # the rest wait for the next pass
         require File::Path;
         File::Path::remove_tree("$root/$e");
+        $left-- if defined $left;
     }
     closedir $dh;
-    _prune_runs( \%keep );
-    return;
+    _prune_runs( \%keep, \$left );
+    return defined $max ? $max - $left : undef;
 }
 
 # SM1164 D3: the daemon's run folders (plans it made, journals it kept) go on the
 # plans' schedule - a run older than the keep is removed. SM1279: except the run of
 # a plan left unknown and still open ($keep).
 sub _prune_runs {
-    my ($keep) = @_;
+    my ( $keep, $left ) = @_; # n987: $left, a reference to the removals still allowed (or undef)
+    $left = \my $unbounded unless $left;
     my $root = store_dir() . '/runs';
     opendir my $dh, $root or return;
     my $cut = time - $PLAN_KEEP_DAYS * 86400;
@@ -3549,8 +3606,10 @@ sub _prune_runs {
         next if $keep && $keep->{$e};
         my @st = stat "$root/$e" or next;
         next unless $st[9] < $cut;
+        last if defined $$left && $$left <= 0;
         require File::Path;
         File::Path::remove_tree("$root/$e");
+        $$left-- if defined $$left;
     }
     closedir $dh;
     return;

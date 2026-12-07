@@ -648,8 +648,7 @@ systemctl restart lazysited@<domain>
   request at a time, pinned to one CPU at the lowest priority (a development tool, in the source tree, not installed on a site).
   The Odoo endpoint (`lazysite-odoo.pl`) says what its `call` phase was made of, for a
   write: `plan` (oomd's `run`, or the operation run in the process), `plan-store` (the
-  plan's folder, `plan.json` and `meta.json`), `prune` (the old plans cleared on the way,
-  counted apart from `plan-store`), `approve` and `apply`; `call` is what is left (the
+  plan's folder, `plan.json` and `meta.json`), `approve` and `apply`; `call` is what is left (the
   gate, the binding, the answer). They are in the `Server-Timing` header where that is
   shown, and each endpoint request is now one line of the access log too, in the same
   `lazysite/logs/access-YYYYMMDD.jsonl`: `t`, `p` (the path, no query), `s`, `ch`
@@ -657,6 +656,13 @@ systemctl restart lazysited@<domain>
   carries no cookie, token, session id, address, agent, account or body, follows
   `first_party: off` and `retention_days` in `stats.conf` as the processor's lines do,
   and is written only for a site whose log is on.
+  **Old plans are pruned after the answer, at most once an hour** (n987): a plan older
+  than 7 days (and a daemon run folder of that age; an open unknown-outcome run is kept)
+  is removed by the endpoint after its reply has been sent, never inside the write that
+  made a plan. `lazysite/odoo/prune.stamp` holds the hour: one process at a time prunes,
+  one pass removes at most 500 entries and the rest wait for the next hour, and a pass that
+  fails is one `the plan prune failed` line in the log and changes no answer. The pass is
+  the `prune` phase in the access-log line's `tm`, not in `Server-Timing`.
 
 ### The visitor log names signed-in accounts (SM1219)
 

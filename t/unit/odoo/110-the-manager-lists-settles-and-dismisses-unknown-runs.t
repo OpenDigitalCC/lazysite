@@ -99,6 +99,8 @@ subtest 'a dismissed run goes on the plan store\'s schedule' => sub {
     $meta->{created} = time - ( $Lazysite::Odoo::PLAN_KEEP_DAYS + 1 ) * 86400;
     Lazysite::Odoo::_write_json_file( $p, $meta );
     quiet( sub { my ($b) = Lazysite::Odoo::find_binding('mix'); Lazysite::Odoo::call( $b, { title => 'p' }, strict => 1, %SAM ) } );
+    unlink Lazysite::Odoo::prune_stamp();
+    Lazysite::Odoo::prune_if_due();    # n987: the endpoint prunes after its reply, not a new plan
     ok( !-e $p, 'pruned' );
 };
 

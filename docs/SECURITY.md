@@ -8509,3 +8509,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-07 - n987 (0.17.14, PENDING): the Odoo plan prune runs after the reply, at most hourly, bounded
+
+Assessment drafted by the developer agent (n987); awaiting the release manager's confirmation. A runtime change inside the Odoo extension (`Lazysite::Odoo`) and `lazysite-odoo.pl`; core is unchanged.
+
+what changed
+: Removing plans older than 7 days (and daemon run folders of that age) moved out of `_new_plan_dir`, where it ran inside a customer's write, to `Lazysite::Odoo::prune_if_due`, which `lazysite-odoo.pl` calls after the answer is sent and flushed. It runs at most once an hour per site, decided by the mtime of the new file `lazysite/odoo/prune.stamp` (mode 0660, under the engine tree the front door never serves), and removes at most 500 entries per pass.
+
+threat delta
+: One new file, the stamp, holding a timestamp and no secret. The set of things removed is the one the prune always removed: a plan or run folder older than `$PLAN_KEEP_DAYS` that is not an open unknown-outcome run (SM1279 is unchanged: such a run is kept, and so is the run folder it names). Plans and their stored file bytes now outlive their expiry by up to an hour plus the passes a backlog needs, so a plan past 7 days can remain on disk for a little longer than before. A plan is still unusable once its `$PLAN_TTL` (an hour) has passed: the confirm checks the age, not the prune.
+
+controls
+: A non-blocking exclusive `flock` on the stamp lets one process prune at a time; a busy lock skips and never waits. The stamp is updated before the pass, so a crash does not become a prune on every request. The pass is in an `eval`; a failure is one `the plan prune failed` line in the log and never changes the answer or its status. `t/unit/odoo/360` proves each of these and was sabotaged once per test.
+
+residual risk
+: A site that stops receiving requests stops pruning (nothing else runs it: the daemon's job list is closed and no extension can add to it). A flood of writes within one hour makes plans the pass cannot remove until later passes, bounded by 500 per hour; the plan store grows by what the shop writes meanwhile.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.

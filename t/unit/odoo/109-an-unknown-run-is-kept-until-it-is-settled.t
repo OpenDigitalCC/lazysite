@@ -81,7 +81,9 @@ subtest 'an open run outlives the plan store\'s days; a settled one does not' =>
     my $old = time - ( $Lazysite::Odoo::PLAN_KEEP_DAYS + 30 ) * 86400;
     utime $old, $old, "$runs/kept-run", "$runs/old-run";
 
-    prune();    # a new plan prunes
+    prune();    # a new plan no longer prunes (n987); the endpoint does, after its reply
+    unlink Lazysite::Odoo::prune_stamp();
+    Lazysite::Odoo::prune_if_due();
     ok( -d pdir( $open->{run} ), 'the open run is kept' );
     ok( !-d pdir( $done->{run} ), 'the settled one is pruned' );
     ok( !-d pdir( $plain->{plan} ), 'as is an ordinary plan' );

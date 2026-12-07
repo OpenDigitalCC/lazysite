@@ -130,8 +130,32 @@ sub reply {
     print "$_\r\n" for @EXTRA;
     print 'Content-Length: ' . length($body) . "\r\n\r\n";
     print $body;
+    STDOUT->flush;    # n987: the answer has left; nothing below is in the visitor's wait
+    _housekeeping();
     _access_log($status);
     return 0;
+}
+
+# n987: THE PLAN PRUNE RUNS HERE, AFTER THE ANSWER IS SENT AND FLUSHED, never inside the
+# write that made a plan: it decoded every plan's meta.json and removed what was old,
+# and the first write after a quiet spell paid for it. reply() is where the in-process
+# path, the oomd path and the warm-forked child all answer (the child exits after it).
+# Lazysite::Odoo::prune_if_due decides by one stat of a stamp file (at most once an
+# hour per site), lets one process at a time prune (a non-blocking flock), removes a
+# bounded number of entries, and never dies; an error is logged as one line here.
+# It is written BEFORE the access-log line, so that line's `tm` carries the `prune`
+# phase (it is not in the Server-Timing header, which had already been sent) and its
+# `ms` is the time the process really took; the visitor's wait is the header's phases.
+sub _housekeeping {
+    eval {
+        return unless $INC{'Lazysite/Odoo.pm'};
+        Lazysite::Odoo::prune_if_due();
+    };
+    if ( my $e = $@ ) {
+        $e =~ s/\s+\z//;
+        eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" ) };
+    }
+    return;
 }
 
 # n986: ONE ACCESS-LOG LINE PER REQUEST, in lazysite/logs/access-YYYYMMDD.jsonl beside the

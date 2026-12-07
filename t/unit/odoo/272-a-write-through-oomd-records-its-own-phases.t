@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# n986: A WRITE THROUGH oomd RECORDS plan, plan-store, prune, approve AND apply.
+# n986, n987: A WRITE THROUGH oomd RECORDS plan, plan-store, approve AND apply; THE PRUNE IS NOT IN IT.
 #
 # The endpoint timed one phase, `call`, around the whole engine call, so about 2.2
 # seconds between oomd's plan answer and the approve request of a first write could
@@ -7,13 +7,13 @@
 # the Lazysite::Timing stopwatch the endpoint already uses:
 #
 #   plan        oomd's `run` request
-#   plan-store  the plan's folder, plan.json and meta.json (the prune is its own phase)
-#   prune       the old plans cleared on the way
+#   plan-store  the plan's folder, plan.json and meta.json
+#   (prune)     n987: NOT inside the write; the endpoint prunes after its reply (t/unit/odoo/360)
 #   approve     oomd's `approve` request
 #   apply       oomd's `apply` request
 #
-# `apply: immediate` makes all five in one call; a plan that waits for its confirm
-# makes plan, plan-store and prune, and the confirm makes approve and apply. A read
+# `apply: immediate` makes all four in one call; a plan that waits for its confirm
+# makes plan and plan-store, and the confirm makes approve and apply. A read
 # makes none of them. The REAL oomd runs here, as in t/unit/odoo/61.
 use strict;
 use warnings;
@@ -57,7 +57,7 @@ sub phases_of {
     return ( { map { $_->[0] => $_->[1] } Lazysite::Timing::phases() }, $r[1] );
 }
 
-my @WRITE = qw(plan plan-store prune approve apply);
+my @WRITE = qw(plan plan-store approve apply);    # n987: prune is no longer inside the write
 
 subtest 'an apply: immediate write enters all five, in the daemon' => sub {
     my ( $ph, $r ) = phases_of( sub {
@@ -69,27 +69,28 @@ subtest 'an apply: immediate write enters all five, in the daemon' => sub {
     for my $p (@WRITE) {
         ok( defined $ph->{$p}, "the $p phase was recorded" ) or diag join ',', sort keys %$ph;
     }
+    ok( !defined $ph->{prune}, 'and no prune phase: the write own wait holds none (n987)' ) or diag join ',', sort keys %$ph;
     my @order = map { $_->[0] } Lazysite::Timing::phases();
     is_deeply( [ grep { my $n = $_; grep { $_ eq $n } @WRITE } @order ], [@WRITE], 'in the order they happen' );
     Lazysite::Timing::operator(1);
-    like( Lazysite::Timing::header_line(), qr/plan;dur=[\d.]+, plan-store;dur=[\d.]+, prune;dur=[\d.]+, approve;dur=[\d.]+, apply;dur=[\d.]+/,
+    like( Lazysite::Timing::header_line(), qr/plan;dur=[\d.]+, plan-store;dur=[\d.]+, approve;dur=[\d.]+, apply;dur=[\d.]+/,
         'and the Server-Timing header names them' );
 };
 
-subtest 'a plan that waits records plan, plan-store and prune; its confirm approve and apply' => sub {
+subtest 'a plan that waits records plan and plan-store; its confirm approve and apply' => sub {
     my $pid;
     my ( $ph, $r ) = phases_of( sub {
             my ($b) = Lazysite::Odoo::find_binding('rename_later');
             Lazysite::Odoo::call( $b, { id => 1, title => 'Later' }, %STAFF );
     } );
     ok( $r->{ok} && $r->{planned}, 'planned' ) or diag explain $r;
-    ok( defined $ph->{$_}, "the plan recorded $_" ) for qw(plan plan-store prune);
+    ok( defined $ph->{$_}, "the plan recorded $_" ) for qw(plan plan-store);
     ok( !defined $ph->{$_}, "and not $_, which waits for the confirm" ) for qw(approve apply);
 
     my ( $ph2, $c ) = phases_of( sub { Lazysite::Odoo::confirm( $r->{plan}, %STAFF ) } );
     ok( $c->{ok} && $c->{applied}, 'confirmed' ) or diag explain $c;
     ok( defined $ph2->{$_}, "the confirm recorded $_" ) for qw(approve apply);
-    ok( !defined $ph2->{$_}, "and not $_" ) for qw(plan plan-store prune);
+    ok( !defined $ph2->{$_}, "and not $_" ) for qw(plan plan-store);
 };
 
 subtest 'a read enters none of them' => sub {

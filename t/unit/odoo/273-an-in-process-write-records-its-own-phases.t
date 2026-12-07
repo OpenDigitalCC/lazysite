@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# n986: THE IN-PROCESS PATH RECORDS plan, plan-store, prune, approve AND apply TOO.
+# n986, n987: THE IN-PROCESS PATH RECORDS plan, plan-store, approve AND apply TOO; THE PRUNE IS NOT IN IT.
 #
 # t/unit/odoo/272 proves the daemon path. With no daemon the engine runs the
 # operation itself - the plan is the operation's own run, the plan folder is
@@ -7,8 +7,8 @@
 # phases are entered, so a site without oomd reads its write the same way
 # (Lazysite::Timing, the stopwatch the endpoint already uses):
 #
-#   an `apply: immediate` binding enters plan, plan-store, prune, approve, apply;
-#   a plan that waits enters plan, plan-store, prune, and its confirm approve, apply;
+#   an `apply: immediate` binding enters plan, plan-store, approve, apply;
+#   a plan that waits enters plan, plan-store, and its confirm approve, apply;
 #   a read enters none.
 use strict;
 use warnings;
@@ -30,7 +30,7 @@ bind( $d, id => 'staff-add', operation => 'shop.add', modes => 'authenticated', 
 bind( $d, id => 'list', operation => 'shop.products', modes => 'public', params => 'n=limit' );
 
 my %STAFF = ( mode => 'authenticated', actor => 'sam', groups => ['staff'] );
-my @WRITE = qw(plan plan-store prune approve apply);
+my @WRITE = qw(plan plan-store approve apply);    # n987: prune is no longer inside the write
 
 # The phases a block of work entered, as ( name => ms ), the stopwatch begun first.
 sub phases_of {
@@ -51,6 +51,7 @@ subtest 'an apply: immediate write enters all five' => sub {
     for my $p (@WRITE) {
         ok( defined $ph->{$p}, "the $p phase was recorded" ) or diag join ',', sort keys %$ph;
     }
+    ok( !defined $ph->{prune}, 'and no prune phase: the write own wait holds none (n987)' ) or diag join ',', sort keys %$ph;
     my @order = map { $_->[0] } Lazysite::Timing::phases();
     is_deeply( [ grep { my $n = $_; grep { $_ eq $n } @WRITE } @order ], [@WRITE], 'in the order they happen' );
 };
@@ -61,13 +62,13 @@ subtest 'a plan that waits, and its confirm' => sub {
             Lazysite::Odoo::call( $b, { product => 1 }, %STAFF, strict => 1 );
     } );
     ok( $r->{ok} && $r->{planned}, 'planned' ) or diag explain $r;
-    ok( defined $ph->{$_}, "the plan recorded $_" ) for qw(plan plan-store prune);
+    ok( defined $ph->{$_}, "the plan recorded $_" ) for qw(plan plan-store);
     ok( !defined $ph->{$_}, "and not $_, which waits for the confirm" ) for qw(approve apply);
 
     my ( $ph2, $c ) = phases_of( sub { Lazysite::Odoo::confirm( $r->{plan}, %STAFF ) } );
     ok( $c->{ok} && $c->{applied}, 'confirmed' ) or diag explain $c;
     ok( defined $ph2->{$_}, "the confirm recorded $_" ) for qw(approve apply);
-    ok( !defined $ph2->{$_}, "and not $_" ) for qw(plan plan-store prune);
+    ok( !defined $ph2->{$_}, "and not $_" ) for qw(plan plan-store);
 };
 
 subtest 'a read enters none of them' => sub {
