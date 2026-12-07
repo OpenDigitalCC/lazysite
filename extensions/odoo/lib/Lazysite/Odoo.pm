@@ -3577,7 +3577,10 @@ sub prune_run {
     my $removed;
     eval {
         my $delay = $ENV{LAZYSITE_ODOO_PRUNE_TEST_DELAY};
-        select( undef, undef, undef, $delay ) if defined $delay && $delay =~ /\A\d{1,2}(?:\.\d+)?\z/ && $delay <= 30;
+        if ( defined $delay && $delay =~ /\A\d{1,2}(?:\.\d+)?\z/ && $delay <= 30 ) {
+            require Time::HiRes;
+            Time::HiRes::sleep($delay);
+        }
         $removed = _prune_plans($PRUNE_MAX);
     };
     if ( my $e = $@ ) {

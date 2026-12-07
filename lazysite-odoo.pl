@@ -164,7 +164,7 @@ sub _housekeeping {
     my $fh = eval { $INC{'Lazysite/Odoo.pm'} ? Lazysite::Odoo::prune_claim() : undef };
     my $e  = $@;
     if ( !$e && $fh ) {
-        eval { _detach_prune($fh); 1 } or $e = $@ || 'unknown';
+        eval { _detach_prune($fh); 1 } or do { $e = $@ || 'unknown' };
     }
     if ($e) {
         $e =~ s/\s+\z//;
@@ -214,10 +214,12 @@ sub _prune_detached {
     close $lf   if fileno($lf) > 2 && fileno($lf) != fileno($null);
     close $null if fileno($null) > 2;
     eval { untie *STDIN };
-    open STDIN, '<&=', 0; # the Perl handles follow the descriptors (a test or the warm child may have moved them)
-    open STDOUT, '>&=', 1;
-    open STDERR, '>&=', 2;
-    { my $was = select(STDERR); $| = 1; select($was) }    # _exit flushes nothing
+    open( STDIN,  '<&=', 0 ) or POSIX::_exit(1);    # the handles follow the descriptors
+    open( STDOUT, '>&=', 1 ) or POSIX::_exit(1);
+    open( STDERR, '>&=', 2 ) or POSIX::_exit(1);
+    require IO::Handle;
+    STDOUT->autoflush(1);                           # _exit flushes nothing
+    STDERR->autoflush(1);
     require Lazysite::Util;
     my $n = Lazysite::Odoo::prune_run($fh);         # logs its own failure
     Lazysite::Util::log_event( 'INFO', 'odoo', 'the plan prune ran',
