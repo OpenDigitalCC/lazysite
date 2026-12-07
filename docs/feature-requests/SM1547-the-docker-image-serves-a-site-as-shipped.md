@@ -4,7 +4,7 @@ title: "SM1547: the docker image serves a site as shipped, and a smoke test prov
 subtitle: "The shipped compose hardening, entrypoint and pool start-up work together in a container; a test starts the image with one site and fetches a page and a static file."
 brand: plain
 standard-margins: true
-status: accepted
+status: candidate
 raised: 2026-12-06
 raised-by: "BOOM Lab (odoo/boomlab, rig-1), 6 December 2026: inbox note 'lazysite 0.17.13 docker image: seven things needed to serve two sites'"
 area: install

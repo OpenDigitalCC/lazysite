@@ -4,7 +4,7 @@ title: "SM1546: an Odoo binding carries a request secret to perform(), and retur
 subtitle: "A binding's secrets: field reaches only an operation that declares secret_names; a returned secret goes back to the immediate apply's requester and never to disk."
 brand: plain
 standard-margins: true
-status: accepted
+status: candidate
 raised: 2026-12-04
 raised-by: "BOOM Lab (odoo/boomlab), 4 December 2026: inbox note 'odoo binding cannot carry a secret parameter or return a secret'"
 area: odoo
