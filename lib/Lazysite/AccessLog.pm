@@ -88,7 +88,7 @@ sub record {
         $line .= ',"h":"' . _field( $host, 253 ) . '"' if length $host;
         $line .= ',"ms":' . sprintf( '%.2f', $a{ms} ) if defined $a{ms} && $a{ms} =~ /\A\d+(?:\.\d+)?\z/;
         my $tm = $a{tm} // '';
-        $line .= ',"tm":' . $tm if $tm =~ /\A\{(?:"[a-z-]+":\d+(?:\.\d+)?(?:,"[a-z-]+":\d+(?:\.\d+)?)*)?\}\z/ && length $tm > 2;
+        $line .= ',"tm":' . $tm if $tm =~ /\A\{(?:"[a-z0-9-]{1,32}":\d+(?:\.\d+)?(?:,"[a-z0-9-]{1,32}":\d+(?:\.\d+)?)*)?\}\z/ && length $tm > 2;
         $line .= "}\n";
         sysopen( my $fh, $file, Fcntl::O_WRONLY() | Fcntl::O_APPEND() | Fcntl::O_CREAT(), 0664 )
             or return 0;
