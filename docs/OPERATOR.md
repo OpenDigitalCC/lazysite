@@ -646,6 +646,17 @@ systemctl restart lazysited@<domain>
   first-party access log carries the same phases in a `tm` object on each line,
   whatever the setting says. `tools/bench-surfaces.sh` reads them per surface, one
   request at a time, pinned to one CPU at the lowest priority (a development tool, in the source tree, not installed on a site).
+  The Odoo endpoint (`lazysite-odoo.pl`) says what its `call` phase was made of, for a
+  write: `plan` (oomd's `run`, or the operation run in the process), `plan-store` (the
+  plan's folder, `plan.json` and `meta.json`), `prune` (the old plans cleared on the way,
+  counted apart from `plan-store`), `approve` and `apply`; `call` is what is left (the
+  gate, the binding, the answer). They are in the `Server-Timing` header where that is
+  shown, and each endpoint request is now one line of the access log too, in the same
+  `lazysite/logs/access-YYYYMMDD.jsonl`: `t`, `p` (the path, no query), `s`, `ch`
+  (`odoo`, which the stats extension does not count as a visit), `h`, `ms` and `tm`. It
+  carries no cookie, token, session id, address, agent, account or body, follows
+  `first_party: off` and `retention_days` in `stats.conf` as the processor's lines do,
+  and is written only for a site whose log is on.
 
 ### The visitor log names signed-in accounts (SM1219)
 

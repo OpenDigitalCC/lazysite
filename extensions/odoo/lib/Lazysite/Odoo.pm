@@ -1038,6 +1038,18 @@ our $LAST_VIA;
 sub last_via  { return $LAST_VIA }
 sub reset_via { $LAST_VIA = undef; return }
 
+# n986: THE PHASES INSIDE AN ENGINE CALL (Lazysite::Timing): plan, plan-store, prune,
+# approve, apply. The endpoint's `call` phase was the whole engine call, and where a
+# write's 2.2 seconds went could not be read off its records. A no-op in a process
+# that never started a stopwatch (the manager, cron, a test), and where Timing is not
+# loaded. `call` is entered again when a phase ends, so the engine's other work (the
+# gate, the binding, the answer) stays in `call`.
+sub _phase {
+    return unless $INC{'Lazysite/Timing.pm'};
+    Lazysite::Timing::to( $_[0] );
+    return;
+}
+
 # The OOM client for this site's daemon, ( $client ) when the call should be
 # tried there, () when it should run in-process (odoo_daemon off, or on without
 # a client). With `required` and no client the call is refused with OOM's
@@ -1787,8 +1799,11 @@ sub confirm {
             }
             $claim->bind( $pid, undef ) unless $claim->run;
         }
+        _phase('approve');
         _approve( $dir, $plan, $meta->{owner}, 'confirmed in lazysite by its maker' );
+        _phase('apply');
         my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $plan, dir => $dir ) } );
+        _phase('call');
         _take_result_secrets($result); # SM1546: never written to the result file; a confirm hands none back
         $result->save("$dir/result.json") if $claim;
         { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $pid, result => _result_summary($result) };
@@ -2554,8 +2569,10 @@ sub _run {
         }
     }
 
+    _phase('plan');
     my $plan = $op->run;
-    my ( $pid, $dir ) = _new_plan_dir( defined $idem ? _idem_pid($idem) : undef );
+    _phase('plan-store');
+    my ( $pid, $dir ) = _new_plan_dir( ( defined $idem ? _idem_pid($idem) : undef ), 'plan-store' );
     $ctx->use_run_dir($dir);
     $plan->save("$dir/plan.json");
     _write_json_file( "$dir/meta.json",
@@ -2563,8 +2580,11 @@ sub _run {
             created => time, fingerprint => $plan->fingerprint, ( defined $idem ? ( idem => $idem ) : () ) } );
     $claim->bind( $pid, $digest ) if $claim;
     if ( $b->{apply} eq 'immediate' ) {
+        _phase('approve');
         _approve( $dir, $plan, "binding:$b->{id}", 'apply: immediate on the binding' );
+        _phase('apply');
         my $result = with_site_ops( $conn, sub { Odoo::Ops::Runner->apply( $ctx, $plan, dir => $dir ) } );
+        _phase('call');
 
         # SM1546: a value the operation marks secret is taken out of the result NOW,
         # before the file below is written, and goes back in the answer to this one
@@ -2574,6 +2594,7 @@ sub _run {
         return { ok => ( $result->ok ? 1 : 0 ), applied => 1, plan => $pid,
             result => _result_summary( $result, secrets => $held, give => 1 ) };
     }
+    _phase('call');
     return { ok => 1, planned => 1, plan => $pid, preview => _preview($plan) };
 }
 
@@ -2592,7 +2613,9 @@ sub _run_daemon {
     # the approve and the apply of the same run, which OOM binds to the one key.
     my $idem = $class->writes ? $c->{idem}        : undef;
     my %ik   = defined $idem  ? ( idem => $idem ) : ();
-    my $r    = $cl->run( $b->{operation}, $params, %req, %ik );
+    _phase('plan') if $class->writes;
+    my $r = $cl->run( $b->{operation}, $params, %req, %ik );
+    _phase('call');
     unless ( $class->writes ) {
         my $report = $r->{report};
         require Lazysite::Odoo::Fields;
@@ -2609,6 +2632,7 @@ sub _run_daemon {
         or die "the daemon answered a write without a plan\n";
     my $run_id = $r->{run_id} // '';
     my ( $pid, $dir, $reuse );
+    _phase('plan-store');
     if ( defined $idem ) {
         ( $pid, $dir ) = ( _idem_pid($idem), plans_dir() . '/' . _idem_pid($idem) );
         my $m = _read_json_file("$dir/meta.json");
@@ -2616,9 +2640,9 @@ sub _run_daemon {
             die _idem_error( 'idem-withdrawn', 'the plan of this key was withdrawn' ) if $m->{withdrawn};
             $reuse = 1;    # the plan it made is still here, with its age
         }
-        else { ( $pid, $dir ) = _new_plan_dir($pid) }
+        else { ( $pid, $dir ) = _new_plan_dir( $pid, 'plan-store' ) }
     }
-    else { ( $pid, $dir ) = _new_plan_dir() }
+    else { ( $pid, $dir ) = _new_plan_dir( undef, 'plan-store' ) }
     my $res = eval {
         unless ($reuse) {
             $plan->save("$dir/plan.json");
@@ -2628,12 +2652,16 @@ sub _run_daemon {
                     ( length $run_id ? ( run_id => $run_id ) : () ), ( defined $idem ? ( idem => $idem ) : () ) } );
         }
         if ( $b->{apply} eq 'immediate' ) {
+            _phase('approve');
             $cl->approve( $run_id, %req, %ik, actor => "binding:$b->{id}", note => 'apply: immediate on the binding' );
+            _phase('apply');
             my $ar = $cl->apply( $run_id, %req, %ik );
+            _phase('call');
             my $a = _applied_answer( $pid, $ar, give => 1 ); # SM1546: the immediate apply's own answer
             $a->{repeat} = 1 if $again;
             return $a;
         }
+        _phase('call');
         { ok => 1, planned => 1, plan => $pid, preview => _preview($plan), ( $again ? ( repeat => 1 ) : () ) };
     };
     unless ($res) {
@@ -2693,8 +2721,12 @@ sub _confirm_daemon {
     my %req = ( credential => _daemon_credential( $b, $c->{conn}, $c ), actor => _actor_label(%$c) );
     my $run = $meta->{run_id};
     my %ik = defined $c->{idem} ? ( idem => $c->{idem} ) : (); # SM1223: the plan's key, or the confirm's own
+    _phase('approve');
     $cl->approve( $run, %req, %ik, actor => $meta->{owner}, note => 'confirmed in lazysite by its maker' );
-    return _applied_answer( $pid, $cl->apply( $run, %req, %ik ) );
+    _phase('apply');
+    my $ar = $cl->apply( $run, %req, %ik );
+    _phase('call');
+    return _applied_answer( $pid, $ar );
 }
 
 sub _finish {
@@ -3449,7 +3481,10 @@ sub _cap_unknown {
 # door never serves. The id is 128 random bits, never a timestamp or a counter,
 # so a plan cannot be found by counting. Pruned by age on each new plan.
 sub _new_plan_dir {
-    my ($given) = @_;    # SM1223: the folder an idempotency key makes, else a random one
+    # n986: $back is the phase the caller is in (plan-store); the prune is its own phase
+    # inside it, and the call goes back to $back after.
+    # $given: SM1223, the folder an idempotency key makes, else a random one
+    my ( $given, $back ) = @_;
     require Lazysite::Odoo::Visitor;
     my $pid = $given // Lazysite::Odoo::Visitor::random_hex(16)
         or die Odoo::Error->new( kind => 'config', message => 'no CSPRNG for a plan id' );
@@ -3462,7 +3497,9 @@ sub _new_plan_dir {
         File::Path::remove_tree($dir);
     }
     make_path( $dir, { mode => 0770 } );
+    _phase('prune') if defined $back;
     _prune_plans();
+    _phase($back) if defined $back;
     return ( $pid, $dir );
 }
 

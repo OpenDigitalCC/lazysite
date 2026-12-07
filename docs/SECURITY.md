@@ -8487,3 +8487,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-07 - n986 (0.17.14, PENDING): the Odoo endpoint writes one access-log line per request, with its phases and no secret
+
+Assessment drafted by the developer agent (n986); awaiting the release manager's confirmation. A new first-party log writer in core (`lib/Lazysite/AccessLog.pm`), called by `lazysite-odoo.pl` alone.
+
+what changed
+: Every answer of `lazysite-odoo.pl` now appends one line to `lazysite/logs/access-YYYYMMDD.jsonl`, the processor's own file, after the body is sent. The fields, all named by the endpoint one by one: `t` (epoch seconds), `p` (the request path with the query cut off, control characters removed, 200 characters), `s` (the status number), `ch` (the fixed word `odoo`), `h` (the sanitised request host), `ms` (the request's milliseconds) and `tm` (the `Lazysite::Timing` phases, numbers only: config, identity, load, render, call and, for a write, plan, plan-store, prune, approve, apply). Nothing else is passed to the writer. The five new phase names are in `Lazysite::Timing`'s fixed list, and the engine enters them inside an Odoo write's call.
+
+threat delta
+: A new file write on a public endpoint's every request, into a log the processor already writes, under the same directory and mode (0664, the `logs/` directory made if absent). The line carries no cookie, bearer or other header, token, session id, visitor key, address, user agent, referrer, account name or body; the query string, where a read's parameters and a binding's id are, is cut off; a binding's secret is a POST body field and never in a URL (SM1546). `tm` is a JSON object whose keys and values the writer checks against a pattern of lower-case names and numbers before it writes, and `ch` is checked to a short fixed word, so a caller's text cannot reach the line other than as `p` and `h`, which are stripped of control characters and escaped as JSON. A request that is refused (a wrong method, a missing token) is a line too, so a flood of refused requests grows the file; it is the processor's own retention that bounds it.
+
+controls
+: The line is written only when the site's access log is on: `first_party: off` in `lazysite/stats.conf` writes none, and `retention_days` prunes the day-files on the first line of a new day, as the processor's writer does. Writing never breaks the answer: it runs in an `eval` after the body is sent and returns whether it wrote. The channel is `odoo`, which `extensions/stats.pl` leaves out of visits. `t/unit/odoo/271` sends a cookie, a bearer header, a query parameter and a body field that each carry a marker and requires that none of them, the visitor token or the address is in the log, that the line has exactly the fields above, that a refused request and a read are one line each, and that a site with the log off has none; it fails when the writer is not called, when the query is kept, and when `first_party: off` is ignored. `t/unit/odoo/272` and `273` prove the phases on the oomd and in-process paths.
+
+residual risk
+: The path and host are the request's own, so a client chooses them within the limits above (a long path is cut at 200 characters). The file is the operator's, as the processor's is; a person who can read `lazysite/logs/` can see when each Odoo request was made, how long it took and its status, and for a write which phases it spent time in. The processor's own writer (`lazysite-processor/access-log.pm`) is a second copy of the `stats.conf` reading and the retention rule, because the processor loads no module (ADR 0001); a change to one has to be made in the other.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path, and nothing the endpoint did not already know is written.
+
+verdict
+: awaiting the release manager's confirmation.

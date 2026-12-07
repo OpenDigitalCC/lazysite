@@ -24,6 +24,18 @@ package Lazysite::Timing;
 #   call       an Odoo or connector call, made on this request's behalf
 #   write      persisting: a cache file, a row, a file written over DAV
 #
+# n986: the Odoo endpoint says what its `call` was made of. These five are entered
+# inside a call, in this order, and `call` is what is left of it (the gate, the
+# binding, the answer):
+#
+#   plan        the operation's plan: oomd's `run` request, or the operation run here
+#   plan-store  the plan kept for its confirm: the plan's folder, plan.json, meta.json
+#   prune       the old plans cleared on the way (inside plan-store, counted apart)
+#   approve     the approval recorded
+#   apply       the change made in Odoo
+#
+# The stopwatch is sequential, so `prune` is not also in `plan-store`.
+#
 # ONLY PHASES THAT HAPPENED. A phase nothing entered is absent, not zero, so a
 # zero in a report means "too quick to show" and an absence means "not this
 # request".
@@ -49,7 +61,7 @@ use strict;
 use warnings;
 use Time::HiRes ();
 
-our @PHASES = qw(config identity load render call write);
+our @PHASES = ( qw(config identity load render call), 'plan', 'plan-store', 'prune', 'approve', 'apply', 'write' );
 my %KNOWN = map { $_ => 1 } @PHASES;
 
 # When this file was loaded: the start of the `load` phase. A `my` with an

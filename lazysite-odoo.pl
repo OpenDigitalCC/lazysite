@@ -95,6 +95,7 @@ BEGIN {
 }
 
 use Lazysite::Timing (); # SM1144: after the lib search, so its load phase covers what is loaded below
+use Time::HiRes      ();
 
 # File-scope state is set BEFORE the line that runs main(): below it, an
 # assignment never runs when this is the program (n981, t/lint/675).
@@ -103,6 +104,8 @@ our $MAX_BATCH = 10;    # calls one API.batch holds (SM1146)
 our $SITE_SESSION;
 # n923b: why the site session could not be CHECKED (not why there is none)
 our $SITE_FAULT = '';
+# n986: when this request began (Time::HiRes seconds), for the access-log line's `ms`
+our $STARTED;
 
 exit main() if !caller;
 
@@ -123,7 +126,39 @@ sub reply {
     print "$_\r\n" for @EXTRA;
     print 'Content-Length: ' . length($body) . "\r\n\r\n";
     print $body;
+    _access_log($status);
     return 0;
+}
+
+# n986: ONE ACCESS-LOG LINE PER REQUEST, in lazysite/logs/access-YYYYMMDD.jsonl beside the
+# processor's. Until now nothing recorded an endpoint request, and the phases of
+# SM1144 were in a Server-Timing header only an operator was sent. Written at the one
+# place every answer leaves (reply), after the body is sent, by Lazysite::AccessLog,
+# which keeps the site's own switches (stats.conf `first_party: off` writes nothing;
+# `retention_days` prunes). The values are named here, one by one: the path (the query
+# cut off - a binding's id and a read's parameters are in it), the status, the channel
+# `odoo` (the stats extension counts only `page` visits), the host, the request's
+# milliseconds and the phases. No cookie, token, session id, header or body is passed.
+sub _access_log {
+    my ($status) = @_;
+    eval {
+        my $docroot = $ENV{DOCUMENT_ROOT} // '';
+        return unless length $docroot && -d $docroot;
+        require Lazysite::AccessLog;
+        require Lazysite::Paths;
+        require Lazysite::Util;
+        Lazysite::Timing::finish();
+        Lazysite::AccessLog::record(
+            dir     => Lazysite::Paths::lazysite_dir($docroot),
+            path    => ( $ENV{REDIRECT_URL} || $ENV{REQUEST_URI} || '' ),
+            status  => $status,
+            channel => 'odoo',
+            host    => Lazysite::Util::request_host(),
+            ms => ( defined $STARTED ? ( Time::HiRes::time() - $STARTED ) * 1000 : undef ),
+            tm => Lazysite::Timing::log_object(),
+        );
+    };
+    return;
 }
 
 # A refusal's status comes from its kind, by the one map every surface uses.
@@ -177,6 +212,7 @@ sub _timed {
 sub main {
     local @EXTRA = ();
     my $docroot = $ENV{DOCUMENT_ROOT} // '';
+    local $STARTED = Time::HiRes::time();    # n986
     Lazysite::Timing::begin();      # SM1144: where this request's time goes
     return reply( '500 Internal Server Error', { ok => 0, error => 'no document root' } )
         unless length $docroot && -d $docroot;
