@@ -38,7 +38,7 @@ my $tpl = do {
 my ($source_route) = $tpl =~ m{^(\s*RewriteCond \%\{REQUEST_URI\} !\^/\(\?:cgi-bin\|dav\|lazysite\)\(\?:/\|\$\)\n\s*RewriteRule \\\.\(\?:md\|[^\n]*\[NC,PT,L\])$}m;
 my ($fallback)     = $tpl =~ m{^(\s*FallbackResource /cgi-bin/lazysite-auth\.pl)$}m;
 ok( $source_route && $fallback, 'the template carries the source-type rule and FallbackResource' )
-    or BAIL_OUT('cannot read the routes out of the template');
+    or TestHelper::cannot_run('cannot read the routes out of the template');
 
 my $d = site_tempdir();
 setup_test_site("$d/docroot");

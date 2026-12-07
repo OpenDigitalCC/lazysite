@@ -153,7 +153,7 @@ for ( 1 .. 50 ) {
     sleep 0.1;
 }
 ok( $up, 'the pool worker is up and serves a static of this site' )
-    or BAIL_OUT('no pool worker');
+    or TestHelper::cannot_run('no pool worker');
 
 # Each case: a label, the URI, extra params, and what the answer must be (so the
 # comparison cannot pass by both sides being wrong in the same way).

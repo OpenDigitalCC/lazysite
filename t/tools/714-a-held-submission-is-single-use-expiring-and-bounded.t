@@ -20,7 +20,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir);
 use lib repo_root() . '/lib';
-use_ok('Lazysite::FormVerify') or BAIL_OUT('no Lazysite::FormVerify');
+use_ok('Lazysite::FormVerify') or TestHelper::cannot_run('no Lazysite::FormVerify');
 
 sub slurp { my ($p) = @_; open my $fh, '<', $p or return ''; local $/; my $t = <$fh>; close $fh; return $t // '' }
 

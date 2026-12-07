@@ -117,7 +117,7 @@ post( 'plain', name => 'Carol', email => 'carol@example.org' );
 post( 'register', name => 'Zed', email => 'zzz@example.org' );
 
 is( scalar( () = rows('register') ), 7, 'the canary: the real handler stored seven registrations' )
-    or BAIL_OUT('the form handler did not store the fixture');
+    or TestHelper::cannot_run('the form handler did not store the fixture');
 
 # --- the gate ----------------------------------------------------------------
 

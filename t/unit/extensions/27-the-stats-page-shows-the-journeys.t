@@ -105,7 +105,7 @@ sub run_action {
 
     my $desc = run_action( $d, '--describe' );
     my ($act) = grep { $_->{id} eq 'trails' } @{ $desc->{actions} || [] };
-    ok( $act, 'the extension declares a trails action' ) or BAIL_OUT('no trails action');
+    ok( $act, 'the extension declares a trails action' ) or TestHelper::cannot_run('no trails action');
     is( $act->{run}, 'action', 'as a parameterised action' );
     is_deeply( [ map { $_->{id} } @{ $act->{choices} || [] } ], [$today],
         'and offers the day as a CHOICE, built from the file that exists' );

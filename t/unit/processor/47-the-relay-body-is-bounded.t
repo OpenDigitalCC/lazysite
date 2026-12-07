@@ -37,7 +37,7 @@ my $src  = do { open my $fh, '<', $part or die "$part: $!"; local $/; <$fh> };
 my ($reader) = $src =~ /(sub _read_request_body \{.*?\n\}\n)/s;
 my ($capper) = $src =~ /(sub _front_body_cap \{.*?\n\}\n)/s;
 ok( $reader, 'the body reader can be isolated' );
-ok( $capper, 'the cap can be isolated' ) or BAIL_OUT('cannot extract');
+ok( $capper, 'the cap can be isolated' ) or TestHelper::cannot_run('cannot extract');
 
 # Run the extracted code in a child with a real STDIN and a real lazysite.conf.
 sub drive {

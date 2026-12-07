@@ -23,7 +23,7 @@ my $cdir = "$docroot/lazysite/templates/components";
 make_path($cdir);
 copy( "$FindBin::Bin/../../../starter/lazysite/templates/components/qr.tt",
     "$cdir/qr.tt" )
-    or BAIL_OUT("cannot stage qr.tt: $!");
+    or TestHelper::cannot_run("cannot stage qr.tt: $!");
 
 # A layout dir that ships NO components/ of its own - the built-in must still win.
 my $layout = "$docroot/lazysite/layouts/base";
@@ -49,7 +49,7 @@ unlike( $out2, qr/class="lz-qr"/, 'no data attribute renders no QR container' );
 
 # A same-named LAYOUT component overrides the built-in.
 make_path("$layout/components");
-open my $lc, '>', "$layout/components/qr.tt" or BAIL_OUT($!);
+open my $lc, '>', "$layout/components/qr.tt" or TestHelper::cannot_run($!);
 print {$lc} 'LAYOUT-QR-OVERRIDE';
 close $lc;
 my $out3 = main::convert_fenced_components(

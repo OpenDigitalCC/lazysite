@@ -30,14 +30,14 @@ my $src = do { open my $f, '<', $fh_p or die $!; local $/; <$f> };
 # The check, lifted and compiled - not reimplemented. A local copy would pass
 # with the shipped one deleted.
 my ($sub) = $src =~ /(sub check_timestamp \{.*?\n\})/s;
-ok( $sub, 'check_timestamp was extracted' ) or BAIL_OUT('nothing to test');
+ok( $sub, 'check_timestamp was extracted' ) or TestHelper::cannot_run('nothing to test');
 
 # SM1124: the timing refusals are raised through `refuse`, which builds the
 # message from the handler's %REFUSAL_SAID - lifted too, so the words matched
 # below are still the handler's own.
-my ($refuse) = $src =~ /^(sub refuse \{.*?^\})/ms or BAIL_OUT('no refuse');
-my ($rtext)  = $src =~ /^(sub refusal_text \{.*?^\})/ms or BAIL_OUT('no refusal_text');
-my ($table)  = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms or BAIL_OUT('no table');
+my ($refuse) = $src =~ /^(sub refuse \{.*?^\})/ms or TestHelper::cannot_run('no refuse');
+my ($rtext)  = $src =~ /^(sub refusal_text \{.*?^\})/ms or TestHelper::cannot_run('no refusal_text');
+my ($table)  = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms or TestHelper::cannot_run('no table');
 
 our @rejected;    # package, not lexical - see below
 
@@ -61,7 +61,7 @@ my $pkg = q{
 # instead creates a DIFFERENT array that never receives anything, so every call
 # appears to be accepted and the permissive assertions pass while the refusals
 # fail. That is what the first run of this file did.
-eval "$pkg 1" or BAIL_OUT("could not compile check_timestamp: $@");
+eval "$pkg 1" or TestHelper::cannot_run("could not compile check_timestamp: $@");
 
 my $SECRET = 'a-test-secret';
 sub try {

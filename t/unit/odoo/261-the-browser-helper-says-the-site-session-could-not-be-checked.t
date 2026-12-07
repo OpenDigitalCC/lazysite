@@ -19,7 +19,7 @@ plan skip_all => 'node is not installed' unless length $node && -x $node;
 
 my $out = `$node "$root/t/lib/odoo-helper-harness.js" "$asset" 2>&1`;
 my $f   = eval { decode_json($out) };
-ok( $f && !$f->{error}, 'the behaviour harness ran' ) or BAIL_OUT("harness: $out");
+ok( $f && !$f->{error}, 'the behaviour harness ran' ) or TestHelper::cannot_run("harness: $out");
 
 my $u = $f->{site_unchecked};
 like( $u->{text}, qr/site session could not be checked/, 'an unchecked site session is said, in the page\'s node' );

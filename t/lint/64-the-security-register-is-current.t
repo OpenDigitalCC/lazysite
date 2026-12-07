@@ -28,11 +28,11 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $path = repo_root() . '/security/audit-register.json';
-ok( -f $path, 'the security register is present' ) or BAIL_OUT('no register');
+ok( -f $path, 'the security register is present' ) or TestHelper::cannot_run('no register');
 
 my $raw = do { open my $fh, '<', $path or die $!; local $/; <$fh> };
 my $reg = eval { decode_json($raw) };
-ok( $reg, 'it is valid JSON' ) or BAIL_OUT("unparseable: $@");
+ok( $reg, 'it is valid JSON' ) or TestHelper::cannot_run("unparseable: $@");
 
 my @areas  = @{ $reg->{areas}  || [] };
 my @rounds = @{ $reg->{rounds} || [] };

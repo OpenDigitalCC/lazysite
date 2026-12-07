@@ -169,7 +169,7 @@ SKIP: {
     put( "$tmp/forced.js", $forced );
     my $res = `$node "$root/t/lib/app-offline-harness.js" "$tmp/now.js" "$tmp/wait.js" "$tmp/forced.js" 2>&1`;
     my $f = eval { decode_json($res) };
-    ok( $f && !$f->{error}, 'the worker harness ran' ) or BAIL_OUT("harness: $res");
+    ok( $f && !$f->{error}, 'the worker harness ran' ) or TestHelper::cannot_run("harness: $res");
 
     subtest 'a listed page is network first, and the last good copy opens offline' => sub {
         is_deeply( $f->{pages}, [ '/portal/', '/portal/new' ], 'the worker names the pages' );
@@ -241,7 +241,7 @@ SKIP: {
 
     my $reg = `$node "$root/t/lib/app-register-harness.js" "$root/starter/assets/lazysite-app.js" 2>&1`;
     my $r = eval { decode_json($reg) };
-    ok( $r && !$r->{error}, 'the registration harness ran' ) or BAIL_OUT("register harness: $reg");
+    ok( $r && !$r->{error}, 'the registration harness ran' ) or TestHelper::cannot_run("register harness: $reg");
 
     subtest 'lazysite-app.js says why a registration failed' => sub {
         like( join( ' ', @{ $r->{rejected_404} } ), qr/404/, 'a 404 is named' );

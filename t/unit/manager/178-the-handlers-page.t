@@ -33,7 +33,7 @@ plan skip_all => 'node not installed' unless length $node && -x $node;
 my $page     = PageScript::page_source("$root/starter/manager/handlers.md");
 my $dir      = File::Temp->newdir;    # scratch for the node script, not a docroot
 my ($script) = $page =~ /<script>(.*)<\/script>/s;
-ok( $script, 'the page has its script' ) or BAIL_OUT('no script');
+ok( $script, 'the page has its script' ) or TestHelper::cannot_run('no script');
 # Everything but the boot calls at the end.
 ( my $defs = $script ) =~ s/\nloadChoices\(\);\nload\(\);\n\s*\z/\n/;
 

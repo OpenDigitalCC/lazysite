@@ -39,7 +39,7 @@ sub parse {
 
 my ($section) = $text =~ /^## The nav\.conf format\n(.*?)^## /ms;
 ok( defined $section, 'site-context.md has the nav.conf format note' )
-    or BAIL_OUT('no note to test');
+    or TestHelper::cannot_run('no note to test');
 my $c4_pos   = index( $text, '| C4 |' );
 my $note_pos = index( $text, '## The nav.conf format' );
 ok( $c4_pos >= 0 && $note_pos > $c4_pos, 'the note is BELOW the C4 row that points to it' );

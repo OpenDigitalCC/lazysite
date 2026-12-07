@@ -39,7 +39,7 @@ spit( "$priv/sites/dest/members/handbook.md", "# Handbook\nTHE-PROTECTED-COPY\n"
 }
 
 my $made = package_create('src.test');
-ok( $made->{ok}, 'the canary: the source domain packages' ) or BAIL_OUT( $made->{error} // 'no package' );
+ok( $made->{ok}, 'the canary: the source domain packages' ) or TestHelper::cannot_run( $made->{error} // 'no package' );
 
 my $r = package_apply( "$d/lazysite/backups/$made->{name}", content_root => 'sites/dest' );
 ok( $r->{ok}, 'applied' ) or diag explain $r;

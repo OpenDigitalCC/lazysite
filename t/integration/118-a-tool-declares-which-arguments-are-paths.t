@@ -82,7 +82,7 @@ sub result      { return $_[0]->{result} ? $_[0]->{result}{structuredContent} ||
 # --- the grant is genuinely scoped -----------------------------------------
 my $w = mcp( 'write_file', { path => '/sites/beta/x.md', content => 'hi' }, scoped => 1 );
 like( rpc_refusal($w), qr/outside your assigned scope/, 'write_file outside the scope is refused (the grant IS scoped)' )
-    or BAIL_OUT('the fixture is not confined - nothing below would test anything');
+    or TestHelper::cannot_run('the fixture is not confined - nothing below would test anything');
 
 # --- replace_text: old and new are text ------------------------------------
 spit( 'sites/alpha/p.md', "---\ntitle: Plain\n---\nSee sites/beta/elsewhere and lazysite/nav.conf.\n" );

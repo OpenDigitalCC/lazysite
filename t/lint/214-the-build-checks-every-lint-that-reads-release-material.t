@@ -20,7 +20,7 @@ my $root = repo_root();
 my $gen  = "$root/tools/release-material.pl";
 
 my @paths = split /\n/, run_cmd( $^X, $gen, '--paths' );
-ok( scalar @paths >= 9, 'the generator publishes its allowlist' ) or BAIL_OUT('no allowlist to check against');
+ok( scalar @paths >= 9, 'the generator publishes its allowlist' ) or TestHelper::cannot_run('no allowlist to check against');
 my $listed = run_cmd( $^X, $gen, '--lints', '--dir', $root );
 is( $?, 0, 'and its checks, every one a file in this tree' ) or diag($listed);
 my %listed = map { $_ => 1 } split /\n/, $listed;

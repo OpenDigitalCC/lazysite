@@ -51,7 +51,7 @@ subtest 'the documented minimum layout renders all of it' => sub {
         local $/;
         <$fh>;
     };
-    $doc =~ /^## Minimum layout\.tt\n\n((?:    .*\n|\n)+)/m or BAIL_OUT('the briefing has no Minimum layout.tt');
+    $doc =~ /^## Minimum layout\.tt\n\n((?:    .*\n|\n)+)/m or TestHelper::cannot_run('the briefing has no Minimum layout.tt');
     ( my $src = $1 ) =~ s/^    //mg;
     my $r = renders_of($src);
     is( $r->{nav},        1, 'nav (IF nav.size, then the FOREACH loop)' );

@@ -38,7 +38,7 @@ my $proc = do {
 # on the loop that fills it, so the lint fails loudly if the shape moves.
 my ($list) = $proc =~ /for\s+my\s+\$cap\s*\(\s*qw\(([^)]*)\)/s;
 ok( defined $list, 'found the manager_caps derivation qw() list' )
-    or BAIL_OUT('the derivation moved; re-anchor this lint, do not delete it');
+    or TestHelper::cannot_run('the derivation moved; re-anchor this lint, do not delete it');
 my %derived = map { $_ => 1 } split ' ', $list;
 
 for my $cap ( sort keys %gated ) {

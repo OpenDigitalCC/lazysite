@@ -15,6 +15,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use File::Temp qw(tempdir);
 use JSON::PP;
 use FindBin;
@@ -45,7 +48,7 @@ my $d = load_descriptor(
         },
     }
 );
-ok( $d->{ok}, 'fixture descriptor loads' ) or BAIL_OUT( $d->{error} );
+ok( $d->{ok}, 'fixture descriptor loads' ) or TestHelper::cannot_run( $d->{error} );
 
 subtest 'the measurement the format exists for' => sub {
     my $j = JSON::PP->new;

@@ -41,7 +41,7 @@ my $page = do { open my $fh, '<', $pagef or die $!; local $/; <$fh> };
 # function is a section that escaped.
 my ($render) = $page =~ m{\nfunction renderStats\(d\)\s*\{(.*?)\n\}\n}s;
 ok( length( $render // '' ), 'renderStats can be isolated' )
-    or BAIL_OUT( 'renderStats not found - every assertion below would be vacuous' );
+    or TestHelper::cannot_run( 'renderStats not found - every assertion below would be vacuous' );
 
 my @loose = ( $render =~ m{'<div class="mg-sec">([^<]*)</div>}g );
 is_deeply( \@loose, [],

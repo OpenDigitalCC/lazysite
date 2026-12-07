@@ -18,7 +18,7 @@ use TestHelper qw(repo_root);
 my $root = repo_root();
 
 # Load the declared globs.
-open my $fh, '<', "$root/dist/config/sbom-deps.json" or BAIL_OUT("no sbom-deps.json: $!");
+open my $fh, '<', "$root/dist/config/sbom-deps.json" or TestHelper::cannot_run("no sbom-deps.json: $!");
 my $deps = decode_json( do { local $/; <$fh> } );
 close $fh;
 my @globs = grep { defined && length }

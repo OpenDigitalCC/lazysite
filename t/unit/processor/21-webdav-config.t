@@ -34,7 +34,7 @@ like( $cfg, qr/key:\s*'webdav_enabled'/,
 # --- the retired coupling stays retired ---------------------------------------
 my $out = `$^X $root/lazysite-processor.pl --describe 2>/dev/null`;
 my $d   = eval { decode_json($out) }
-    or BAIL_OUT("lazysite-processor.pl --describe did not return JSON");
+    or TestHelper::cannot_run("lazysite-processor.pl --describe did not return JSON");
 ok( !exists $d->{config_schema} && !exists $d->{config_keys},
     'the processor --describe no longer carries the site-config schema (SM042: config-set/read own it)' );
 unlike( $cfg, qr/mirrors\s+lazysite-processor\.pl/i,

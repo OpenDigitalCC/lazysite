@@ -90,7 +90,7 @@ make_path("$LZ/auth");
 grant_caps( $d, 'boss', 'ui' );    # a secured site: the verifier makes no Odoo person anyone on an unsecured one
 { open my $sf, '>', "$LZ/auth/.secret" or die $!; print {$sf} 'a' x 64, "\n"; close $sf }
 my $oomd = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
-ok( wait_until( sub { oomd_up($d) }, 30, $oomd ), 'oomd is up' ) or BAIL_OUT('oomd did not start');
+ok( wait_until( sub { oomd_up($d) }, 30, $oomd ), 'oomd is up' ) or TestHelper::cannot_run('oomd did not start');
 bind( $d, id => 'mine', operation => 'oomd.pid', credential => 'session', modes => 'authenticated', params => 'e=echo' );
 bind( $d, id => 'my-add', operation => 'core.set', credential => 'session', modes => 'authenticated',
     apply => 'immediate', params => 'id=id,title=set.name', fixed => 'model=res.partner' );
@@ -130,7 +130,7 @@ sub warm_up {
 my $WARM_LOG = "$base/warm.log";    # the parent's and its children's event log, read below
 my $warm = oomd_start( sub { open STDERR, '>>', $WARM_LOG or die $!; Lazysite::Daemon::Service::OdooEndpoint::run( docroot => $d ) } );
 ok( wait_until( \&warm_up, 30 ), 'the warm-fork parent is up, started by its service' )
-    or BAIL_OUT('the warm-fork parent did not start');
+    or TestHelper::cannot_run('the warm-fork parent did not start');
 
 my $sock = "$base/pool.sock";
 socket( my $lsock, AF_UNIX, SOCK_STREAM, 0 ) or die "socket: $!";

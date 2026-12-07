@@ -25,7 +25,7 @@ my $root  = repo_root();
 my $spawn = "$root/installers/docker/lazysite-spawn";
 my $t     = site_tempdir() =~ s{/site/public_html\z}{}r;
 
-ok( -f $spawn, 'installers/docker/lazysite-spawn exists' ) or BAIL_OUT('no spawner');
+ok( -f $spawn, 'installers/docker/lazysite-spawn exists' ) or TestHelper::cannot_run('no spawner');
 
 my $n = 0;
 

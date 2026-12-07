@@ -246,7 +246,7 @@ is( starts_of('alpha'), 0, 'asking status did not start one' );
 
 # ===================================================================== cold start
 my $t0   = time;
-my $c    = request('alpha') or BAIL_OUT('cannot connect to the held socket');
+my $c    = request('alpha') or TestHelper::cannot_run('cannot connect to the held socket');
 my $ans  = answer( $c, $BUDGET + 5 );
 my $took = time - $t0;
 like( $ans, qr/hello alpha/, 'a cold first request is answered' );

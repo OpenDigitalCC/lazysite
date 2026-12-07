@@ -418,9 +418,13 @@ sub cannot_run {
     my ($why) = @_;
     require Test::More;
     my $tb = Test::More->builder;
-    Test::More::plan( tests => 1 ) unless $tb->has_plan;
+    # A file that already ran assertions has no plan to add to: it is closed with
+    # done_testing after the failure. One that has not planned plans the one failure.
+    my $ran = $tb->current_test;
+    Test::More::plan( tests => 1 ) unless $tb->has_plan || $ran;
     Test::More::fail( "the test could not do its work: $why" );
     Test::More::diag( "A test that cannot do its work FAILS (n984): $why" );
+    Test::More::done_testing() unless $tb->has_plan;
     exit 1;
 }
 

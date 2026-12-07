@@ -144,7 +144,7 @@ sub audit_names {
 {
     my $d = site();
     my $c = sign_in($d);
-    ok( length $c, 'gone signs in for real' ) or BAIL_OUT('no cookie - nothing below would measure anything');
+    ok( length $c, 'gone signs in for real' ) or TestHelper::cannot_run('no cookie - nothing below would measure anything');
     my ( $st, $b ) = manager( $d, $c, 'me' );
     is( $st, 200, 'live: /account answers' );
     ( $st, $b ) = page( $d, $c, '/members' );

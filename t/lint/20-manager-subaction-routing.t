@@ -14,7 +14,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $dir = repo_root() . '/starter/manager';
-opendir my $dh, $dir or BAIL_OUT("no starter/manager dir");
+opendir my $dh, $dir or TestHelper::cannot_run("no starter/manager dir");
 my @pages = sort grep { /\.md\z/ } readdir $dh;
 closedir $dh;
 ok( @pages, 'manager pages found' );

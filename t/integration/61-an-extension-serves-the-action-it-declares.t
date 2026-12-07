@@ -40,7 +40,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my @extensions = sort glob("$root/extensions/*.pl");
-ok( scalar @extensions, 'there are extensions to check' ) or BAIL_OUT('no extensions found');
+ok( scalar @extensions, 'there are extensions to check' ) or TestHelper::cannot_run('no extensions found');
 
 my $docroot = tempdir( CLEANUP => 1 );
 make_path("$docroot/lazysite");

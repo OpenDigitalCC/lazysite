@@ -45,7 +45,7 @@ cli( $d, 'setup-sysop', '--user', 'boss' );
 # The store as an older release left it: neither capability decided anywhere.
 my $gs = gs_read($d);
 my ($mgr) = grep { ref $gs->{$_} eq 'HASH' && $gs->{$_}{manager} } sort keys %$gs;
-ok( $mgr, "the site has a manager group ($mgr)" ) or BAIL_OUT('no manager group');
+ok( $mgr, "the site has a manager group ($mgr)" ) or TestHelper::cannot_run('no manager group');
 for my $g ( keys %$gs ) {
     next unless ref $gs->{$g} eq 'HASH';
     delete @{ $gs->{$g} }{qw(manage_odoo publish_copies)};

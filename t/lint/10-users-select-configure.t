@@ -16,7 +16,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $page = repo_root() . '/starter/manager/users.md';
-open my $fh, '<', $page or BAIL_OUT("cannot read $page: $!");
+open my $fh, '<', $page or TestHelper::cannot_run("cannot read $page: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 
@@ -50,7 +50,7 @@ like( $src, qr/mg-acc-kids/, 'sub-users nest under an indented tree container' )
 
 # The CSS backs it: a fixed, accent-headed sheet (not a nested shrinking panel).
 my $css = repo_root() . '/starter/lazysite/manager/assets/manager-classic.css';
-open my $cf, '<', $css or BAIL_OUT("cannot read $css: $!");
+open my $cf, '<', $css or TestHelper::cannot_run("cannot read $css: $!");
 my $csrc = do { local $/; <$cf> };
 close $cf;
 like( $csrc, qr/\.mg-sheet\s*\{[^}]*position:\s*fixed/s, 'the sheet is a fixed overlay (consistent position)' );

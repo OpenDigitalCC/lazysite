@@ -22,6 +22,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
@@ -36,10 +39,10 @@ $Lazysite::Auth::Acl::DOCROOT      = $d;
 
 my $ok = Lazysite::Auth::Acl::save_acls(
     { 'upcoming' => { owner => 'op', read => ['members'] } } );
-ok( $ok, 'the store was written' ) or BAIL_OUT('save_acls failed');
+ok( $ok, 'the store was written' ) or TestHelper::cannot_run('save_acls failed');
 
 my $path = "$d/lazysite/auth/acls.json";
-ok( -f $path, 'acls.json exists' ) or BAIL_OUT('no store');
+ok( -f $path, 'acls.json exists' ) or TestHelper::cannot_run('no store');
 my $mode = ( stat $path )[2] & 07777;
 
 subtest 'both identities can write it' => sub {

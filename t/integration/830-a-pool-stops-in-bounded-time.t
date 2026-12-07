@@ -67,7 +67,7 @@ sub start_pool {
     symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );
     open my $m, '>', "$engine/SHARED-ENGINE" or die "mark: $!";
     close $m;
-    my $pid = fork() // BAIL_OUT("fork: $!");
+    my $pid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$pid ) {
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $doc, USER => scalar( getpwuid($<) ), WORKERS => $WORKERS,
             MAX_REQUESTS => 500, CGIBIN => $root, SOCKET => $sock );

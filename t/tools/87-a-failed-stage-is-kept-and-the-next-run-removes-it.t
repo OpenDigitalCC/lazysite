@@ -35,7 +35,7 @@ my ($prune)   = $src =~ /^(prune_dead_stages\(\) \{\n.*?\n\})\n/ms;
 ok( defined $cleanup, 'release.sh defines cleanup_stage()' );
 ok( defined $report,  'release.sh defines stage_disposition()' );
 ok( defined $prune,   'release.sh defines prune_dead_stages()' )
-    or BAIL_OUT('nothing to drive');
+    or TestHelper::cannot_run('nothing to drive');
 like( $src, qr/^trap 'cleanup_stage \$\?' EXIT$/m,
     'the trap hands cleanup_stage the exit status - that is what it decides on' );
 

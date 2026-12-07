@@ -19,6 +19,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 use File::Temp qw(tempdir);
 
@@ -30,7 +33,7 @@ plan skip_all => 'node is not installed; cannot parse page scripts'
 my $root = "$FindBin::Bin/../..";
 my $dir  = tempdir( CLEANUP => 1 );
 my @pages = sort glob "$root/starter/manager/*.md";
-ok( scalar @pages, 'manager pages were found' ) or BAIL_OUT('no pages');
+ok( scalar @pages, 'manager pages were found' ) or TestHelper::cannot_run('no pages');
 
 my @broken;
 for my $f (@pages) {

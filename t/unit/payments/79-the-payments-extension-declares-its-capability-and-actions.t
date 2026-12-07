@@ -34,7 +34,7 @@ sub spit { my ( $p, $c ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh}
 
 subtest 'the descriptor is sound' => sub {
     my $x = eval { decode_json( scalar run_cmd( $^X, "$root/extensions/payments.pl", '--describe' ) ) };
-    ok( ref $x eq 'HASH', '--describe answers JSON' ) or BAIL_OUT('no descriptor');
+    ok( ref $x eq 'HASH', '--describe answers JSON' ) or TestHelper::cannot_run('no descriptor');
     is( $x->{id}, 'payments', 'id' );
     ok( $x->{contract}, 'a contract extension: born disabled, executes only while listed' );
     is_deeply( [ validate_owns( $x->{id}, $x->{owns} ) ], [], 'owns validates' );

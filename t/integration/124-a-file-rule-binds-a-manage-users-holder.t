@@ -234,7 +234,7 @@ post( 'contact',  name => 'Cy',  email => 'cy@example.org', message => 'private+
 my $REG = 'lazysite/forms/submissions/register.jsonl';
 my $CON = 'lazysite/forms/submissions/contact.jsonl';
 ok( -s "$d/$REG" && -s "$d/$CON", 'the canary: the real handler stored both forms' )
-    or BAIL_OUT('the form handler did not store the fixture');
+    or TestHelper::cannot_run('the form handler did not store the fixture');
 
 sub rows_of { my ( $u, $q ) = @_; return call( $u, 'form-submissions', query => "action=form-submissions&$q" ) }
 

@@ -19,7 +19,7 @@ sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return scalar 
 
 my $tool = slurp("$root/tools/lazysite-hestia-domain.pl");
 my ($block) = $tool =~ /(my \$conf = pool_conf_path\(\$domain\);.*?write_kv_file\(.*?\n        \);)/s;
-ok( $block, 'found the block that writes the pool conf' ) or BAIL_OUT('the tool changed shape');
+ok( $block, 'found the block that writes the pool conf' ) or TestHelper::cannot_run('the tool changed shape');
 my @keys = $block =~ /\[ (\w+)\s*=>/g;
 is_deeply( [ sort @keys ], [ sort qw(DOCROOT USER GROUP CGIBIN WORKERS MAX_REQUESTS FRONT_DOOR) ],
     'the pool conf carries its keys, CGIBIN (n957) and FRONT_DOOR' ) or diag "@keys";

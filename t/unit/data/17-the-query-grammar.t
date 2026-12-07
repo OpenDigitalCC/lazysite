@@ -14,6 +14,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 
@@ -38,7 +41,7 @@ my $d = load_descriptor(
         },
     }
 );
-ok( $d->{ok}, 'the fixture descriptor loads' ) or BAIL_OUT( $d->{error} );
+ok( $d->{ok}, 'the fixture descriptor loads' ) or TestHelper::cannot_run( $d->{error} );
 
 subtest 'the shapes an author writes' => sub {
     my $q = parse_binding( 'db:tasks', $d );

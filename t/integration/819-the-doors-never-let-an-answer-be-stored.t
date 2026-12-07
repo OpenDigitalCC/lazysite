@@ -33,7 +33,7 @@ $ms->users( 'group-add',   'agent', 'agents' );
 $ms->users( 'group-set',   'agents', $_, 'on' ) for qw(api mcp manage_content);
 $ms->users( 'set',         'agent', 'ui', 'off' );
 my ($tok) = $ms->users( 'token', 'agent' ) =~ /^(lzs_\S+)/m;
-ok( $tok, 'the agent holds a real credential' ) or BAIL_OUT('no token');
+ok( $tok, 'the agent holds a real credential' ) or TestHelper::cannot_run('no token');
 
 # One answer: ( status, header block ).
 sub parse { my ($out) = @_; my ($st) = $out =~ /^Status:\s*(\d+)/m; my ($head) = split /\r?\n\r?\n/, $out // '', 2; return ( $st // 0, $head // '' ) }

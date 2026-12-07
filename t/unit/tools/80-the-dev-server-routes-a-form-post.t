@@ -20,7 +20,7 @@ my $root   = repo_root();
 my $server = "$root/tools/lazysite-server.pl";
 require $server;
 
-can_ok( 'main', 'cgi_target_for' ) or BAIL_OUT('no routing function');
+can_ok( 'main', 'cgi_target_for' ) or TestHelper::cannot_run('no routing function');
 my $proc = "$root/lazysite-processor.pl";
 
 sub route { my @r = main::cgi_target_for( $_[0], "$root/tools", $proc ); return \@r }

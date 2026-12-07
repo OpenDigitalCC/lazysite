@@ -95,7 +95,7 @@ open my $o, '>', "$dir/t.js" or die $!;
 print {$o} $dom, $defs, "\n", $drive;
 close $o;
 my $raw = `\Q$node\E \Q$dir/t.js\E 2>&1`;
-my $r   = eval { decode_json($raw) } or BAIL_OUT("the viewer did not run: $raw");
+my $r   = eval { decode_json($raw) } or TestHelper::cannot_run("the viewer did not run: $raw");
 my $P   = $r->{payload};
 
 ok( ( grep { $_ eq 'table' } @{ $r->{tags} } ), 'the canary: the viewer drew its table' );

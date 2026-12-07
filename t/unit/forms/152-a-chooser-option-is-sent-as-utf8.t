@@ -56,9 +56,9 @@ sub make_site {
 my $src = do { open my $fh, '<:raw', "$root/extensions/form-handler.pl" or die $!; local $/; <$fh> };
 my %lift;
 for my $n (qw(reject_invalid validate_fields refuse refusal_text value_is_offered)) {
-    ( $lift{$n} ) = $src =~ /^(sub \Q$n\E \{.*?^\})/ms or BAIL_OUT("could not lift $n");
+    ( $lift{$n} ) = $src =~ /^(sub \Q$n\E \{.*?^\})/ms or TestHelper::cannot_run("could not lift $n");
 }
-my ($table) = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms or BAIL_OUT('no %REFUSAL_SAID');
+my ($table) = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms or TestHelper::cannot_run('no %REFUSAL_SAID');
 our @REJECTED;
 {
     ## no critic
@@ -75,7 +75,7 @@ our @REJECTED;
         $lift{value_is_offered}
         $lift{validate_fields}
         1;
-    " or BAIL_OUT("could not compile the lifted subs: $@");
+    " or TestHelper::cannot_run("could not compile the lifted subs: $@");
 }
 unshift @INC, "$root/lib";
 
@@ -142,7 +142,7 @@ sub check_page {
 {
     my $doc = make_site();
     my $out = run_processor( $doc, '/poll' );
-    like( $out, qr/<form /, 'cgi: the page rendered a form' ) or BAIL_OUT($out);
+    like( $out, qr/<form /, 'cgi: the page rendered a form' ) or TestHelper::cannot_run($out);
 
     subtest 'the sidecar holds the characters, as UTF-8' => sub {
         my $raw  = do { open my $fh, '<:raw', "$doc/lazysite/forms/poll.rules" or die $!; local $/; <$fh> };
@@ -191,7 +191,7 @@ SKIP: {
         select( undef, undef, undef, 0.1 );
     }
     if ( !$reaped ) { kill 'KILL', $pid; waitpid( $pid, 0 ) }
-    ok( $r, 'pool: the worker answered' ) or BAIL_OUT('no answer from the pool worker');
+    ok( $r, 'pool: the worker answered' ) or TestHelper::cannot_run('no answer from the pool worker');
     check_page( 'pool', $doc, $r->{stdout} );
 }
 

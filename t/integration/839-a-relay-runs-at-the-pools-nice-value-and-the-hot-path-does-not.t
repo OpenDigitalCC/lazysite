@@ -64,7 +64,7 @@ sub start_pool {
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );
     spit( "$engine/SHARED-ENGINE", '' );
-    my $pid = fork() // BAIL_OUT("fork: $!");
+    my $pid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$pid ) {
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $site, USER => scalar( getpwuid($<) ), WORKERS => 2,
             MAX_REQUESTS => 500, CGIBIN => $cgi, SOCKET => $sock, FRONT_DOOR => 1, %env );
@@ -179,7 +179,7 @@ stop_pool($empty_pid);
 
 my $want = $room ? ( $mine + 5 > 19 ? 19 : $mine + 5 ) : 19;
 my ( $pid, $sock, $out ) = start_pool( RELAY_NICE => $want );
-ok( -S $sock, "a pool with RELAY_NICE=$want is up" ) or BAIL_OUT( 'no pool: ' . slurp($out) );
+ok( -S $sock, "a pool with RELAY_NICE=$want is up" ) or TestHelper::cannot_run( 'no pool: ' . slurp($out) );
 
 subtest "RELAY_NICE=$want: the relay's child is at it, the workers are not" => sub {
     my $r = ask( $sock, '/cgi-bin/lazysite-nice.pl' );

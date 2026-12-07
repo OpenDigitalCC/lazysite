@@ -73,7 +73,7 @@ sub post {
 like( post( $ue, 'application/x-www-form-urlencoded' ), qr/"ok":1/, 'urlencoded post accepted' );
 like( post( $mp, "multipart/form-data; boundary=$B" ), qr/"ok":1/, 'multipart post accepted' );
 
-open my $rf, '<', "$docroot/subs/contact.jsonl" or BAIL_OUT('no records written');
+open my $rf, '<', "$docroot/subs/contact.jsonl" or TestHelper::cannot_run('no records written');
 my @rows = map { decode_json($_) } <$rf>;
 close $rf;
 is( scalar @rows, 2, 'two records stored' );

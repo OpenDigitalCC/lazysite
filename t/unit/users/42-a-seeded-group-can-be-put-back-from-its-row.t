@@ -68,7 +68,7 @@ run( 'group-set', 'mine-own', 'ui', 'on' );
 # lives.
 my $SEEDED = 'cap-content';
 ok( settings_for()->{$SEEDED}, "the fixture has the seeded group $SEEDED" )
-    or BAIL_OUT('nothing below tests anything without it');
+    or TestHelper::cannot_run('nothing below tests anything without it');
 
 subtest 'an operator-made group has no defaults to return to' => sub {
     my $r = api( { action => 'group-reset', group => 'mine-own' } );

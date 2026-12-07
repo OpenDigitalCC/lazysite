@@ -35,7 +35,7 @@ sub slurp {
 
 my $validate = slurp('lib/Lazysite/Validate.pm');
 ok( length $validate, 'Lazysite::Validate is present' )
-    or BAIL_OUT('no lib/Lazysite/Validate.pm');
+    or TestHelper::cannot_run('no lib/Lazysite/Validate.pm');
 
 like( $validate, qr/sub \s+ html_pattern_problem/x,
     'the helper is defined in Lazysite::Validate' );

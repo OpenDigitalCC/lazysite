@@ -35,11 +35,11 @@ plan skip_all => "no $extension" unless -f $extension;
 my $src      = do { open my $fh, '<', $extension or die $!; local $/; <$fh> };
 my ($writer) = $src =~ /(sub _write_file_atomic \{.*?\n\}\n)/s;
 my ($json)   = $src =~ /(sub _write_json_atomic \{.*?\n\}\n)/s;
-ok( $writer, 'the checked writer can be isolated' ) or BAIL_OUT('cannot extract');
+ok( $writer, 'the checked writer can be isolated' ) or TestHelper::cannot_run('cannot extract');
 ok( $json,   'and the json wrapper' );
 
 ## no critic (BuiltinFunctions::ProhibitStringyEval)
-eval "use JSON::PP; $writer $json 1" or BAIL_OUT("cannot load: $@");
+eval "use JSON::PP; $writer $json 1" or TestHelper::cannot_run("cannot load: $@");
 ## use critic
 
 my $d = tempdir( 'lazysite-write-XXXXXX', TMPDIR => 1, CLEANUP => 1 );

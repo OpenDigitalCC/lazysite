@@ -67,7 +67,7 @@ like(
     'a self-flagged post is accepted (the flags are simply not the visitor\'s)'
 );
 
-open my $rf, '<', "$docroot/subs/contact.jsonl" or BAIL_OUT('no records written');
+open my $rf, '<', "$docroot/subs/contact.jsonl" or TestHelper::cannot_run('no records written');
 my @rows = map { decode_json($_) } <$rf>;
 close $rf;
 is( scalar @rows, 2, 'two records stored' );

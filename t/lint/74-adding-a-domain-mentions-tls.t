@@ -27,7 +27,7 @@ plan skip_all => 'domains page missing' unless -f $page;
 my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
 
 my ($create) = $src =~ /function createDomain\(\)\s*\{(.*?)\n\}/s;
-ok( defined $create, 'createDomain is present' ) or BAIL_OUT('cannot find it');
+ok( defined $create, 'createDomain is present' ) or TestHelper::cannot_run('cannot find it');
 
 like( $create, qr/showTlsNotice\(host\)/,
     'a successful add prompts the reachability check' )

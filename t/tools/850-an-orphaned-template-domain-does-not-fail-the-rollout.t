@@ -47,7 +47,7 @@ my ($excl)    = $u =~ /(^declare -A _IN_TPL=\(\)\n.*?^done < <\(bash "\$LISTER" 
 for ( [ helpers => $helpers ], [ in_list => $in_list ], [ 'deploy loop' => $loop ], [ 'the lists' => $lists ],
     [ summary => $summary ], [ verdict => $verdict ], [ 'excluded set' => $excl ] )
 {
-    ok( $_->[1], "found in the updater: $_->[0]" ) or BAIL_OUT("the updater changed shape: $_->[0]");
+    ok( $_->[1], "found in the updater: $_->[0]" ) or TestHelper::cannot_run("the updater changed shape: $_->[0]");
 }
 ok( $orph, 'found in the updater: the orphan check (split_orphans)' );
 $orph //= '';

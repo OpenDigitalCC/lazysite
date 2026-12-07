@@ -20,6 +20,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use JSON::PP;
 use FindBin;
 
@@ -28,7 +31,7 @@ my $extension = "$root/extensions/data.pl";
 plan skip_all => 'extension not present' unless -f $extension;
 
 my $d = eval { decode_json(`$^X \Q$extension\E --describe`) };
-ok( ref $d eq 'HASH', '--describe returns JSON' ) or BAIL_OUT($@);
+ok( ref $d eq 'HASH', '--describe returns JSON' ) or TestHelper::cannot_run($@);
 
 subtest 'it describes itself even with no Lazysite tree' => sub {
     # An extension that cannot describe itself cannot be listed, and an operator
@@ -40,7 +43,7 @@ subtest 'it describes itself even with no Lazysite tree' => sub {
 };
 
 my $owns = $d->{owns};
-ok( ref $owns eq 'HASH', 'it carries an owns declaration' ) or BAIL_OUT('no owns');
+ok( ref $owns eq 'HASH', 'it carries an owns declaration' ) or TestHelper::cannot_run('no owns');
 
 subtest 'config_keys names exactly what config_schema offers' => sub {
     my @schema = sort map { $_->{key} } @{ $d->{config_schema} || [] };

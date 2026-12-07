@@ -28,10 +28,10 @@ plan skip_all => "no $handler" unless -f $handler;
 my $src = do { open my $fh, '<', $handler or die $!; local $/; <$fh> };
 
 my ($fold) = $src =~ /(sub _fold_quantities \{.*?\n\}\n)/s;
-ok( $fold, 'the quantity fold can be isolated' ) or BAIL_OUT('cannot extract');
+ok( $fold, 'the quantity fold can be isolated' ) or TestHelper::cannot_run('cannot extract');
 
 ## no critic (BuiltinFunctions::ProhibitStringyEval)
-eval "$fold 1" or BAIL_OUT("cannot load the fold: $@");
+eval "$fold 1" or TestHelper::cannot_run("cannot load the fold: $@");
 ## use critic
 
 # --- the fold ---------------------------------------------------------

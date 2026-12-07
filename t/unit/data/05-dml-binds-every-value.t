@@ -19,6 +19,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
@@ -41,7 +44,7 @@ my $d = load_descriptor(
         },
     }
 );
-ok( $d->{ok}, 'fixture descriptor loads' ) or BAIL_OUT( $d->{error} );
+ok( $d->{ok}, 'fixture descriptor loads' ) or TestHelper::cannot_run( $d->{error} );
 
 # Values chosen to break a generator that concatenates.
 my %HOSTILE = (

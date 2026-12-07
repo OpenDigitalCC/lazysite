@@ -62,7 +62,7 @@ my $token = do {
         stdin => encode_json( { action => 'token', username => 'mcu' } ) )->{out};
     ( eval { decode_json($out) } || {} )->{token} // '';
 };
-ok( length $token, 'the grant has a token' ) or BAIL_OUT('no token');
+ok( length $token, 'the grant has a token' ) or TestHelper::cannot_run('no token');
 
 # The wrapper: the END block runs after MCP has answered and exited, in its
 # process, and records what that process holds.

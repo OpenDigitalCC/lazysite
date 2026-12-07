@@ -30,7 +30,7 @@ my $origin_main = git( $d, 'rev-parse', 'main' );
 my $tip = rig_patch_branch( $d, 'patch', from => 'main' );
 rig_receipt( $d, sha => $tip, channel => 'stable', suite => 'patch (base v0.1.0, 2 files)', suite_base => 'v0.1.0' );
 my ( $brc, $bout ) = rig_release( $d, {}, 'build', '0.1.1', '--notes', rig_notes(), '--final', '--ref', 'patch' );
-is( $brc, 0, 'the patch is built on its branch' ) or BAIL_OUT($bout);
+is( $brc, 0, 'the patch is built on its branch' ) or TestHelper::cannot_run($bout);
 my $new_tip = git( $d, 'rev-parse', 'patch' );
 
 sub publish { my $out = run_cmd( 'bash', "$d/tools/release.sh", 'publish', '0.1.1' ); return ( $? >> 8, $out ) }

@@ -35,7 +35,7 @@ plan skip_all => "no $mcp" unless -f $mcp;
 my $src = do { open my $fh, '<', $mcp or die $!; local $/; <$fh> };
 my ($tools) = $src =~ /\nmy %TOOLS = \((.*?)\n\);\n/s;
 ok( $tools, 'the tool table was found' )
-    or BAIL_OUT('no %TOOLS - this test would pass while checking nothing');
+    or TestHelper::cannot_run('no %TOOLS - this test would pass while checking nothing');
 
 # Names that are never a content path, on any tool. Each is here because
 # somebody decided it. The path-shaped names (path, to, from, slug, old, new,

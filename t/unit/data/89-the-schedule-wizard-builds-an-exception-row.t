@@ -39,7 +39,7 @@ my $page = do {
     <$fh>;
 };
 my ($def) = $page =~ /saved as `opening_hours` over the table.*?```yaml\n(.*?)```/s;
-ok( defined $def && $def =~ /\Atitle: /, 'the docs give the schedule wizard' ) or BAIL_OUT('no wizard in the docs');
+ok( defined $def && $def =~ /\Atitle: /, 'the docs give the schedule wizard' ) or TestHelper::cannot_run('no wizard in the docs');
 
 my $d = site_tempdir();
 setup_test_site($d);

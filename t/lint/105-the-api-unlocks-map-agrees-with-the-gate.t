@@ -37,7 +37,7 @@ my $api  = do {
 
 my %need = gate_caps($api);
 cmp_ok( scalar keys %need, '>=', 60, 'the gate table was read' )
-    or BAIL_OUT('no gate table - nothing to compare the map against');
+    or TestHelper::cannot_run('no gate table - nothing to compare the map against');
 
 require Lazysite::Capabilities;
 # Through describe(), which is what the control API actually publishes - so
@@ -45,7 +45,7 @@ require Lazysite::Capabilities;
 # structure that might differ from it.
 my $CAPS = Lazysite::Capabilities::describe()->{capabilities};
 ok( ref $CAPS eq 'HASH' && keys %{$CAPS}, 'the capability map was read' )
-    or BAIL_OUT('no capability map');
+    or TestHelper::cannot_run('no capability map');
 
 # What the GATE says each capability opens: every action whose declared list
 # names it. An action needing no capability belongs to nobody in particular and

@@ -70,7 +70,7 @@ my $TOKEN = do {
     $out =~ s/\A.*?\r?\n\r?\n//s;
     ( eval { decode_json($out) } || {} )->{token};
 };
-ok( $TOKEN, 'a CSRF token was obtained' ) or BAIL_OUT('no token, nothing below is testing acl-set');
+ok( $TOKEN, 'a CSRF token was obtained' ) or TestHelper::cannot_run('no token, nothing below is testing acl-set');
 
 sub api {
     my ( $qs, $body ) = @_;

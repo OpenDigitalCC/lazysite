@@ -24,7 +24,7 @@ use TestHelper qw(repo_root);
 
 my $root  = repo_root();
 my $asset = "$root/extensions/odoo/assets/lazysite-odoo.js";
-ok( -f $asset, 'the helper is a shipped asset' ) or BAIL_OUT('extensions/odoo/assets/lazysite-odoo.js is missing');
+ok( -f $asset, 'the helper is a shipped asset' ) or TestHelper::cannot_run('extensions/odoo/assets/lazysite-odoo.js is missing');
 
 my $js = do { open my $fh, '<', $asset or die $!; local $/; <$fh> };
 
@@ -53,7 +53,7 @@ SKIP: {
 
     my $out = `$node "$root/t/lib/odoo-helper-harness.js" "$asset" 2>&1`;
     my $f   = eval { decode_json($out) };
-    ok( $f && !$f->{error}, 'the behaviour harness ran' ) or BAIL_OUT("harness: $out");
+    ok( $f && !$f->{error}, 'the behaviour harness ran' ) or TestHelper::cannot_run("harness: $out");
 
     subtest 'a read is a GET, same-origin, with the fields as the query' => sub {
         is( $f->{read}{n},      1,     'one request' );

@@ -26,7 +26,7 @@ sub slurp { my ($p) = @_; open my $fh, '<', $p or die "$p: $!"; local $/; my $t 
 
 my $up = slurp("$root/UPGRADE.md");
 my ($i) = $up =~ /(- The Groups page adds the two roles too.*?)(?=\n- )/s;
-ok( defined $i, 'the note is there' ) or BAIL_OUT('no note');
+ok( defined $i, 'the note is there' ) or TestHelper::cannot_run('no note');
 $i =~ s/\s+/ /g;
 like( $i, qr/at least one shipped bundle group/,                  'it names the bundle group the roles need' );
 like( $i, qr/a site without the bundle layer gets neither/,       'and says a site without the layer gets none' );

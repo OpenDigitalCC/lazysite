@@ -32,7 +32,7 @@ my @fns = map { extract_function( $src, $_, $page ) }
 my @vars;
 for my $v (qw(PICK_KEYS EDIT_KEYS CFG_PICKER_CLASS)) {
     my ($decl) = $src =~ /^(var \Q$v\E = .*?;)\s*$/ms;
-    ok( $decl, "the page declares $v" ) or BAIL_OUT("no $v to run");
+    ok( $decl, "the page declares $v" ) or TestHelper::cannot_run("no $v to run");
     push @vars, $decl;
 }
 # SM1014: the pills name a group through the layout's mgGroupLabel/mgGroupName.

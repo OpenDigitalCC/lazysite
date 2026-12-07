@@ -19,7 +19,7 @@ plan skip_all => 'node is not installed' unless length $node && -x $node;
 
 my $out = `$node "$root/t/lib/odoo-helper-harness.js" "$asset" 2>&1`;
 my $f   = eval { decode_json($out) };
-ok( $f && !$f->{error}, 'the behaviour harness ran' ) or BAIL_OUT("harness: $out");
+ok( $f && !$f->{error}, 'the behaviour harness ran' ) or TestHelper::cannot_run("harness: $out");
 
 subtest 'the name is filled from the token fetch, as text, and only where there is a place for it' => sub {
     is( $f->{name}{text}, '<b>Jane</b>', 'the display name, as text (the characters, not markup)' );

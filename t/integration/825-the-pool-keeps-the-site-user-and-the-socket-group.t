@@ -20,14 +20,14 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $launcher = repo_root() . '/tools/lazysite-pool.pl';
-open my $fh, '<', $launcher or BAIL_OUT("cannot read $launcher: $!");
+open my $fh, '<', $launcher or TestHelper::cannot_run("cannot read $launcher: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 
 my ( $list_sub, $ok_sub ) = ( $src =~ /^(sub drop_group_list \{.*?^\})/ms, $src =~ /^(sub group_set_ok \{.*?^\})/ms );
 ok( $list_sub && $ok_sub, 'the launcher states the group list and its check as two subs' )
-    or BAIL_OUT('no drop_group_list / group_set_ok in the launcher (the drop still collapses the groups)');
-eval "package LauncherUnderTest; $list_sub\n$ok_sub\n1" or BAIL_OUT("the subs do not compile: $@");
+    or TestHelper::cannot_run('no drop_group_list / group_set_ok in the launcher (the drop still collapses the groups)');
+eval "package LauncherUnderTest; $list_sub\n$ok_sub\n1" or TestHelper::cannot_run("the subs do not compile: $@");
 
 is( LauncherUnderTest::drop_group_list( 1001, 33 ), '1001 1001 33', 'the effective gid, the primary group, the socket group' );
 is( LauncherUnderTest::drop_group_list( 33, 33 ),   '33 33',        'the same group twice is kept once' );

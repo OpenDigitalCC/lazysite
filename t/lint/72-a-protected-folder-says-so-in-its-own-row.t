@@ -38,7 +38,7 @@ my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
 # function's own DEFINITION, so deleting the call site left it passing - the
 # sabotage caught the test, not the code. Assert the call inside permsCard.
 my ($perms) = $src =~ /function permsCard\(f\)\s*\{(.*?)\n\}/s;
-ok( defined $perms, 'permsCard is present' ) or BAIL_OUT('cannot find permsCard');
+ok( defined $perms, 'permsCard is present' ) or TestHelper::cannot_run('cannot find permsCard');
 like( $perms, qr/\+\s+protectionBlock\(f\)/,
     'the per-file expansion CALLS the protection block' )
     or diag( 'Without the call the only answer is in a card at the foot of '
@@ -71,7 +71,7 @@ like( $src, qr/return \{ rule: PROTECTED_BY_PREFIX\[anc\], via: anc \}/,
 # comes BEFORE the bare return within the function.
 my ($block) = $src =~ /function protectionBlock\(f\)\s*\{(.*?)\n\}/s;
 ok( defined $block, 'protectionBlock is present' )
-    or BAIL_OUT('cannot find protectionBlock');
+    or TestHelper::cannot_run('cannot find protectionBlock');
 # SM635: it no longer returns early at all - an uncovered row is TOLD it is
 # open, because an empty expansion is indistinguishable from one that failed to
 # load. The intent this asserted (never imply "open" on a site where everything
@@ -119,7 +119,7 @@ like( $src, qr/paintFiles\(\);\s*\/\/ re-render/,
 {
     my $banner = PageScript::extract_function( $src, 'updateHereProtection', 'updateHereProtection in its page' );
     ok( length( $banner // '' ), 'the here-banner can be isolated' )
-        or BAIL_OUT('no updateHereProtection - the assertions below are vacuous');
+        or TestHelper::cannot_run('no updateHereProtection - the assertions below are vacuous');
 
     like( $banner, qr/protectionFor\(/,
         'it reuses the listing\'s own resolver, so the banner and the padlocks '

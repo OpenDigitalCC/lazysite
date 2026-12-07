@@ -58,7 +58,7 @@ print {$cf} "site_name: T\n";
 close $cf;
 users_api( $d, { action => 'add', username => 'newbie', password => '' } );
 my $c = users_api( $d, { action => 'claim-create', username => 'newbie' } );
-ok( $c->{ok} && $c->{claim}, 'a claim was minted' ) or BAIL_OUT('no claim');
+ok( $c->{ok} && $c->{claim}, 'a claim was minted' ) or TestHelper::cannot_run('no claim');
 
 subtest 'over plain HTTP from another machine, the refusal names the transport' => sub {
     my %seen;

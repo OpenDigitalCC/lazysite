@@ -118,13 +118,13 @@ my $file = "$d/lazysite/stats/trails/"
     . do { my @t = gmtime($now); sprintf '%04d-%02d-%02d', $t[5] + 1900, $t[4] + 1, $t[3] }
     . '.json';
 ok( -f $file, 'a trail file was written for today' )
-    or BAIL_OUT('no trail file - nothing below can be judged');
+    or TestHelper::cannot_run('no trail file - nothing below can be judged');
 
 my $doc = decode_json( do { open my $fh, '<', $file or die $!; local $/; <$fh> } );
 ok( $doc->{retention_days} >= 1, 'the file states its own retention' );
 
 my ($reader) = grep { @{ $_->{steps} } == 4 } @{ $doc->{trails} };
-ok( $reader, 'the four-step visit was recorded' ) or BAIL_OUT('no reader trail');
+ok( $reader, 'the four-step visit was recorded' ) or TestHelper::cannot_run('no reader trail');
 
 is_deeply(
     [ map { $_->{p} } @{ $reader->{steps} } ],

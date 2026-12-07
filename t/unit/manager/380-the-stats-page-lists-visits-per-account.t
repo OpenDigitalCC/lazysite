@@ -35,7 +35,7 @@ my ($fn)   = $page =~ /(function loadAccounts\(\) \{.*?\n\}\n)/s;
 my ($sesc) = $page =~ /(function sesc\([^)]*\) \{[^\n]*\})/;
 my ($num)  = $page =~ /(function fmtNum\([^)]*\) \{[^\n]*\})/;
 ok( $fn && $sesc && $num, 'the card\'s function and the helpers it uses are in the page' )
-    or BAIL_OUT('nothing to run');
+    or TestHelper::cannot_run('nothing to run');
 
 like( $page, qr/id="accounts-card" hidden/, 'the card is hidden until there is something to say' );
 like( $page, qr/Visits by account/,         'and is titled for what it lists' );

@@ -63,7 +63,7 @@ sub plan_dirs { opendir my $dh, "$d/lazysite/odoo/plans" or return 0; return sca
 
 my $svc = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
 ok( wait_until( sub { oomd_up($d) }, 30, $svc ), 'the real oomd is up' )
-    or BAIL_OUT( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+    or TestHelper::cannot_run( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
 
 subtest 'a repeat with the same key does not write twice (immediate apply)' => sub {
     my $n0 = partners();

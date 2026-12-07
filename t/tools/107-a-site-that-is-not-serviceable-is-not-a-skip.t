@@ -53,7 +53,7 @@ for ( [ helpers => $helpers ], [ in_list => $in_list ], [ 'deploy loop' => $loop
     [ summary => $summary ], [ verdict => $verdict ], [ "deploy's install verdict" => $irc ],
     [ "deploy's final check" => $final ] )
 {
-    ok( $_->[1], "found in the scripts: $_->[0]" ) or BAIL_OUT("the scripts changed shape: $_->[0]");
+    ok( $_->[1], "found in the scripts: $_->[0]" ) or TestHelper::cannot_run("the scripts changed shape: $_->[0]");
 }
 
 my $dir = site_tempdir();

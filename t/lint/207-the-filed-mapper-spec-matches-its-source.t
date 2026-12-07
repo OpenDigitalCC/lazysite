@@ -73,7 +73,7 @@ like( $text, qr/t\/lint\/207/,
 # --- 2. the copy is compared with the vendored spec - always there -------------
 my $path = "$root/t/vendor/oom/docs/MAPPER-SPEC.md";
 ok( -r $path, 'the vendored spec is in the repository' )
-    or BAIL_OUT("$path is missing - run tools/vendor-oom.sh (t/lint/261 says what else)");
+    or TestHelper::cannot_run("$path is missing - run tools/vendor-oom.sh (t/lint/261 says what else)");
 
 my $live = do {
     open my $fh, '<:raw', $path or die "$path: $!";

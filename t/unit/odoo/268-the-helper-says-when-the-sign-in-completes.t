@@ -26,7 +26,7 @@ plan skip_all => 'node is not installed' unless length $node && -x $node;
 
 my $out = `$node "$root/t/lib/odoo-signin-event-harness.js" "$asset" 2>&1`;
 my $f   = eval { decode_json($out) };
-ok( $f && !$f->{error}, 'the harness ran' ) or BAIL_OUT("harness: $out");
+ok( $f && !$f->{error}, 'the harness ran' ) or TestHelper::cannot_run("harness: $out");
 
 subtest 'a page\'s own prompt() fires it once, with the name' => sub {
     my $p = $f->{page_prompt};

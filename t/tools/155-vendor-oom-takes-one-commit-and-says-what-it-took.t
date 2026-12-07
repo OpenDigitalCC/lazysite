@@ -19,7 +19,7 @@ use TestHelper qw(repo_root run_child);
 
 my $root   = repo_root();
 my $script = "$root/tools/vendor-oom.sh";
-ok( -x $script, 'the tool is there and executable' ) or BAIL_OUT('tools/vendor-oom.sh');
+ok( -x $script, 'the tool is there and executable' ) or TestHelper::cannot_run('tools/vendor-oom.sh');
 
 my $t    = tempdir( CLEANUP => 1 );
 my $repo = "$t/oom";

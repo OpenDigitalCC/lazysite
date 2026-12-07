@@ -62,7 +62,7 @@ my ($OPERATORS) = do {
     require Lazysite::Auth::Settings;
     Lazysite::Auth::Settings::operator_groups();
 };
-ok( length( $OPERATORS // '' ), "the site has an operator group ($OPERATORS)" ) or BAIL_OUT('no operator group');
+ok( length( $OPERATORS // '' ), "the site has an operator group ($OPERATORS)" ) or TestHelper::cannot_run('no operator group');
 
 sub rule {
     my (%o) = @_;

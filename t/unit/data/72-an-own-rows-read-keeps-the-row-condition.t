@@ -49,7 +49,7 @@ spit( "$docroot/lazysite/db/tables/posts.yaml",
 spit( "$docroot/lazysite/auth/acls.json",
     encode_json( { 'lazysite/db/tables/posts' => { read => ['@editors'] } } ) );
 my $loaded = Lazysite::Data::Tables::load_table( $docroot, 'posts' );
-ok( $loaded->{ok}, 'the descriptor with a row condition loads' ) or BAIL_OUT( $loaded->{error} // '' );
+ok( $loaded->{ok}, 'the descriptor with a row condition loads' ) or TestHelper::cannot_run( $loaded->{error} // '' );
 apply_schema( $docroot, 'posts' );
 
 my %key;

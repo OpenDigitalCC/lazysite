@@ -14,12 +14,15 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 
 my $root   = "$FindBin::Bin/../..";
 my $layout = "$root/starter/lazysite/manager/layout.tt";
 my $assets = "$root/starter/lazysite/manager/assets";
-ok( -f $layout, 'the manager layout is present' ) or BAIL_OUT("no $layout");
+ok( -f $layout, 'the manager layout is present' ) or TestHelper::cannot_run("no $layout");
 
 my $tt = do { open my $fh, '<', $layout or die $!; local $/; <$fh> };
 

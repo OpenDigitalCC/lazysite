@@ -14,7 +14,7 @@
 # way t/tools/66 and 811 read them.
 use strict;
 use warnings;
-use Test::More import => [qw(ok is isnt like unlike is_deeply subtest done_testing diag BAIL_OUT)];    # not `fail`: the tool defines its own
+use Test::More import => [qw(ok is isnt like unlike is_deeply subtest done_testing diag)];    # not `fail`: the tool defines its own
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
@@ -32,7 +32,7 @@ my $src = slurp($TOOL);
 subtest 'the tool can be loaded without running a verb' => sub {
     like( $src, qr/^unless \(caller\) \{/m, 'dispatch runs only when the file is the program' );
 };
-BAIL_OUT('the tool still dispatches on load') unless $src =~ /^unless \(caller\) \{/m;
+TestHelper::cannot_run('the tool still dispatches on load') unless $src =~ /^unless \(caller\) \{/m;
 
 $ENV{LAZYSITE_REGISTRY_DIR}    = "$T/registry";
 $ENV{LAZYSITE_INSTALL_ORIGIN}  = "$T/state/install-origin";

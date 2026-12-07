@@ -41,7 +41,7 @@ close $cf;
 # The shipped asset, as install puts it into a site.
 my $asset = "$root/starter/assets/lazysite-data.js";
 ok( -f $asset, 'the helper is a shipped asset' )
-    or BAIL_OUT('starter/assets/lazysite-data.js is missing');
+    or TestHelper::cannot_run('starter/assets/lazysite-data.js is missing');
 open my $src, '<', $asset or die $!;
 my $js = do { local $/; <$src> };
 close $src;
@@ -180,7 +180,7 @@ subtest 'SM382: THE ASSET RESOLVES ON A CONTENT-ROOTED DOMAIN' => sub {
     # the first, and both are held to "exact paths, not a prefix".
     my ($sub) = $src =~ /sub _is_engine_asset \{(.*?)\n\}/s;
     my ($core) = $src =~ /sub _is_core_engine_asset \{(.*?)\n\}/s;
-    ok( $sub && $core, 'the engine-asset list is found' ) or BAIL_OUT('cannot read it');
+    ok( $sub && $core, 'the engine-asset list is found' ) or TestHelper::cannot_run('cannot read it');
     like( $sub, qr/_is_core_engine_asset\(/, 'and the public check asks it' );
     $sub .= $core;
     like( $sub, qr{/assets/lazysite-data\.js},

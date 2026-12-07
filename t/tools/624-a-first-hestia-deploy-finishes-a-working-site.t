@@ -59,7 +59,7 @@ sub deploy { my $args = join ' ', @_; my $o = qx(bash \Q$deploy\E $args 2>&1); r
 # --- the functions, against stubs --------------------------------------------
 my $T = Cwd::realpath( site_tempdir() );
 my $block = slurp($deploy);
-$block =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or BAIL_OUT('the deploy lost its n807 function block');
+$block =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or TestHelper::cannot_run('the deploy lost its n807 function block');
 spit( "$T/functions.sh", $1 );
 
 make_path("$T/bin");

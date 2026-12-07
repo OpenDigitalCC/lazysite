@@ -99,7 +99,7 @@ my ( $sup, $first_pid );
 
 subtest 'with every gate on the supervisor starts oomd and Status lists it' => sub {
     $sup = run_supervisor();
-    ok( wait_until( sub { oomd_up($d) }, 40 ), 'oomd is up' ) or BAIL_OUT( 'no oomd: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+    ok( wait_until( sub { oomd_up($d) }, 40 ), 'oomd is up' ) or TestHelper::cannot_run( 'no oomd: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
     $first_pid = oomd_up($d)->{pid};
     ok( $first_pid && kill( 0, $first_pid ), 'a process of its own' );
     my $st = Lazysite::Daemon::Supervisor::status($d);

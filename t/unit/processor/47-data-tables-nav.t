@@ -27,7 +27,7 @@ use TestHelper qw(repo_root);
 
 my $root   = repo_root();
 my $layout = "$root/starter/lazysite/manager/layout.tt";
-ok( -f $layout, 'manager layout present' ) or BAIL_OUT('no layout to render');
+ok( -f $layout, 'manager layout present' ) or TestHelper::cannot_run('no layout to render');
 
 sub render {
     my (%extra) = @_;

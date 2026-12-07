@@ -31,7 +31,7 @@ use TestHelper qw(repo_root);
 my $root = repo_root();
 my $sh   = "$root/tools/release.sh";
 
-open my $fh, '<', $sh or BAIL_OUT("no release.sh: $!");
+open my $fh, '<', $sh or TestHelper::cannot_run("no release.sh: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 

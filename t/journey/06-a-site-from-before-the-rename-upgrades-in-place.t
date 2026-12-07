@@ -34,7 +34,7 @@ make_pre_rename( $docroot, $cgibin, $root, qw(data.pl daemon.pl form-smtp.pl sta
 opendir my $dh, $root or die $!;
 my ($old) = grep { -d "$root/$_" && $_ ne 'extensions' && -f "$root/$_/stats.pl" } readdir $dh;
 closedir $dh;
-ok( defined $old, 'the fixture has its extensions in the old directory' ) or BAIL_OUT('no fixture');
+ok( defined $old, 'the fixture has its extensions in the old directory' ) or TestHelper::cannot_run('no fixture');
 spit( "$root/$old/stats.pl", slurp("$root/$old/stats.pl") . "\n# the site's own note\n" );
 
 ( $rc, $out ) = install( $docroot, $cgibin, 'upgrade' );

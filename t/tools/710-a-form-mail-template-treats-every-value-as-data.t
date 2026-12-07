@@ -19,7 +19,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 use lib repo_root() . '/lib';
-use_ok('Lazysite::FormMail') or BAIL_OUT('no Lazysite::FormMail');
+use_ok('Lazysite::FormMail') or TestHelper::cannot_run('no Lazysite::FormMail');
 
 my $TPL = "Subject: Thanks {{name}}\n\nHello **{{name}}**.\n\nYou wrote: {{message}}\n\n[Confirm]({{confirm_link}})\n";
 my %V = (

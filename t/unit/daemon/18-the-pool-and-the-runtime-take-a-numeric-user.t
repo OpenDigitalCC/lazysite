@@ -98,7 +98,7 @@ subtest 'a pool for the test\'s own numeric user starts and serves its socket' =
     plan skip_all => 'no /proc' unless -r "/proc/$$/stat";
     plan skip_all => 'running as root - the launcher would drop' if $> == 0;
     my $dir = engine();
-    my $pid = fork() // BAIL_OUT("fork: $!");
+    my $pid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$pid ) {
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => "$dir/doc", CGIBIN => $root, WORKERS => 1,
             USER => "$me:$gid", GROUP => $gid );
@@ -126,7 +126,7 @@ subtest 'the drop keeps the site\'s own group and, unless told not to, the socke
     my $src = slurp($pool);
     my ( $list_sub, $ok_sub ) = ( $src =~ /^(sub drop_group_list \{.*?^\})/ms, $src =~ /^(sub group_set_ok \{.*?^\})/ms );
     ok( $list_sub && $ok_sub, 'the launcher states the group list and its check' ) or return;
-    eval "package LauncherUnderTest; $list_sub\n$ok_sub\n1" or BAIL_OUT("the subs do not compile: $@");
+    eval "package LauncherUnderTest; $list_sub\n$ok_sub\n1" or TestHelper::cannot_run("the subs do not compile: $@");
     is( LauncherUnderTest::drop_group_list( 20001, 19000 ), '20001 20001 19000', 'the site gid and the socket group' );
     is( LauncherUnderTest::drop_group_list( 20001, 20001 ), '20001 20001', 'or the site gid alone' );
     ok( LauncherUnderTest::group_set_ok( 20001, 20001, '20001 20001' ), 'the site gid alone is accepted when it is what was asked' );

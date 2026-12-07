@@ -68,7 +68,7 @@ my $out = run_js( $stubs . $fn . "\nacquireLock();\n"
         . "setTimeout(function () { console.log(JSON.stringify({ sent: SENT,"
         . " save: document.getElementById('ed-save-btn').disabled,"
         . " label: document.getElementById('ed-lock-label').textContent })); }, 50);\n" );
-my $r = eval { decode_json($out) } or BAIL_OUT("node said: $out");
+my $r = eval { decode_json($out) } or TestHelper::cannot_run("node said: $out");
 
 my %by = map { ( $_->{url} =~ /action=([a-z-]+)/ )[0] => $_->{method} } @{ $r->{sent} };
 is( $by{lock},         'POST', 'opening the editor takes its lock with a POST' ) or diag explain $r;

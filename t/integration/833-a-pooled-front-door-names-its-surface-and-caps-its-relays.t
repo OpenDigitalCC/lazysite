@@ -84,7 +84,7 @@ sub start_pool {
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );
     spit( "$engine/SHARED-ENGINE", '' );
-    my $pid = fork() // BAIL_OUT("fork: $!");
+    my $pid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$pid ) {
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $site, USER => scalar( getpwuid($<) ), WORKERS => 2,
             MAX_REQUESTS => 500, CGIBIN => $cgi, SOCKET => $sock, FRONT_DOOR => 1, %env );
@@ -138,7 +138,7 @@ sub ask {
 }
 
 my ( $pid, $sock, $out ) = start_pool( RELAY_WAIT => 0 );    # no wait: the cap's own answer is what the first subtests read
-ok( -S $sock, 'the pool (two workers, the front door on) is up' ) or BAIL_OUT( 'no pool: ' . slurp($out) );
+ok( -S $sock, 'the pool (two workers, the front door on) is up' ) or TestHelper::cannot_run( 'no pool: ' . slurp($out) );
 
 subtest 'a surface is told its own SCRIPT_NAME and PATH_INFO, not the proxy\'s' => sub {
     my $r = ask( $sock, '/cgi-bin/lazysite-envprobe.pl?x=1' );
@@ -154,7 +154,7 @@ subtest 'a surface is told its own SCRIPT_NAME and PATH_INFO, not the proxy\'s' 
 
 subtest 'RELAY_MAX: the relay beyond the cap (no wait) is 503 with Retry-After, and a page is answered meanwhile' => sub {
     unlink $release, $started;
-    my $kid = fork() // BAIL_OUT("fork: $!");
+    my $kid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$kid ) {
         my $r = ask( $sock, '/cgi-bin/lazysite-slow.pl' );
         spit( "$base/slow-answer", $r->{stdout} );
@@ -187,7 +187,7 @@ subtest 'RELAY_WAIT: a request over the cap waits for a free slot and is served;
     ok( -S $s4, 'a pool with RELAY_WAIT=2 is up' );
     my $hold = sub {
         unlink $release, $started;
-        my $k = fork() // BAIL_OUT("fork: $!");
+        my $k = fork() // TestHelper::cannot_run("fork: $!");
         if ( !$k ) { ask( $s4, '/cgi-bin/lazysite-slow.pl' ); POSIX::_exit(0) }
         for ( 1 .. 200 ) { last if -e $started; select( undef, undef, undef, 0.05 ) }
         return $k;
@@ -195,7 +195,7 @@ subtest 'RELAY_WAIT: a request over the cap waits for a free slot and is served;
 
     # The first finishes inside the wait: the second is served, and only after it.
     my $k = $hold->();
-    my $w = fork() // BAIL_OUT("fork: $!");
+    my $w = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$w ) {
         my $t0 = time;
         my $r = ask( $s4, '/cgi-bin/lazysite-envprobe.pl' );
@@ -230,7 +230,7 @@ subtest 'RELAY_MAX=0 is no cap, and a value that is not a number is refused at s
     unlink $release, $started;
     my ( $p2, $s2 ) = start_pool( RELAY_MAX => 0 );
     ok( -S $s2, 'a pool with RELAY_MAX=0 is up' );
-    my $kid = fork() // BAIL_OUT("fork: $!");
+    my $kid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$kid ) { ask( $s2, '/cgi-bin/lazysite-slow.pl' ); POSIX::_exit(0) }
     for ( 1 .. 200 ) { last if -e $started; select( undef, undef, undef, 0.05 ) }
     my $b = ask( $s2, '/cgi-bin/lazysite-envprobe.pl' );

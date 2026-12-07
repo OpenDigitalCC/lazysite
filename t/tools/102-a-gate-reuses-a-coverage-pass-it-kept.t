@@ -35,7 +35,7 @@ my ($origin)     = $src =~ /^(coverage_origin\(\) \{\n.*?\n\})\n/ms;
 my ($store)      = $src =~ /^(coverage_store\(\) \{\n.*?\n\})\n/ms;
 my ($detached)   = $src =~ /^(detached\(\) \{.*\})$/m;
 my ($block)      = $src =~ /^(COV_DIGEST=\$\(perl .*?\n)\nfi    # gate$/ms;
-ok( $_->[1], "release.sh has $_->[0]" ) or BAIL_OUT('nothing to drive')
+ok( $_->[1], "release.sh has $_->[0]" ) or TestHelper::cannot_run('nothing to drive')
     for [ 'the store path', $store_line ], [ 'coverage_offer()', $offer ], [ 'coverage_origin()', $origin ],
     [ 'coverage_store()', $store ], [ 'detached()', $detached ], [ 'the coverage block', $block ];
 

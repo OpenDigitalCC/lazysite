@@ -14,6 +14,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
@@ -48,7 +51,7 @@ subtest 'a read handle on a store that does not exist yet is nothing, not a deat
 
 subtest 'the write handle creates the store and can write' => sub {
     my $w = write_handle($d);
-    ok( $w, 'connected' ) or BAIL_OUT('cannot open a write handle');
+    ok( $w, 'connected' ) or TestHelper::cannot_run('cannot open a write handle');
     $w->do('CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)');
     $w->do( 'INSERT INTO t (v) VALUES (?)', undef, 'one' );
     is( $w->selectrow_array('SELECT COUNT(*) FROM t'), 1, 'a row went in' );

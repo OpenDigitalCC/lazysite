@@ -24,13 +24,13 @@ my $root = repo_root();
 
 # The processor's copy, read from its source rather than by running it - the
 # render path is a CGI and this is a lint.
-open my $fh, '<', "$root/lazysite-processor.pl" or BAIL_OUT("processor: $!");
+open my $fh, '<', "$root/lazysite-processor.pl" or TestHelper::cannot_run("processor: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 
 my ($block) = $src =~ /our \s+ %ENV_ALLOWLIST \s* = \s* map \s* \{[^}]*\} \s* qw\( ([^)]*) \)/xs;
 ok( defined $block, 'the processor still carries its own %ENV_ALLOWLIST' )
-    or BAIL_OUT('the processor copy could not be found - this lint is now blind');
+    or TestHelper::cannot_run('the processor copy could not be found - this lint is now blind');
 
 my @processor = sort grep { length } split /\s+/, $block;
 my @util      = Lazysite::Util::env_allowlist();
@@ -73,7 +73,7 @@ ok( ( grep { $_ eq 'SERVER_NAME' } @util ), 'SERVER_NAME is' );
 # And Notify must not grow a fourth copy: it may read the allowlist, never define
 # one. The defect was a private reader; a private allowlist would be the same
 # mistake one level down.
-open my $nf, '<', "$root/lib/Lazysite/Notify.pm" or BAIL_OUT("Notify: $!");
+open my $nf, '<', "$root/lib/Lazysite/Notify.pm" or TestHelper::cannot_run("Notify: $!");
 my $nsrc = do { local $/; <$nf> };
 close $nf;
 unlike( $nsrc, qr/%ENV_ALLOWLIST\s*=/,

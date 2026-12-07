@@ -7,6 +7,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
@@ -21,7 +24,7 @@ sub gate { my ($d) = @_; rig_release( $d, { STUB_RUN_LOG => $LOG }, 'gate', '0.1
 
 my $d = rig_repo();
 my ( $rc, $out ) = gate($d);
-is( $rc, 0, 'the first gate passes' ) or BAIL_OUT($out);
+is( $rc, 0, 'the first gate passes' ) or TestHelper::cannot_run($out);
 unlike( $out, qr/reused/, 'and reuses nothing' );
 my $r1 = slurp("$d/tmp/release-gate/0.1.1/receipt");
 unlike( $r1, qr/^suite_passed_at=/m, 'its receipt names no reused pass' );

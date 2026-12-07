@@ -72,7 +72,7 @@ close $lf;
 my $cmd = qq{DOCUMENT_ROOT=\Q$d\E $^X \Q$EXTENSION\E --export --window 30};
 my $out = `$cmd 2>/dev/null`;
 my $res = eval { decode_json($out) };
-ok( ref $res eq 'HASH', 'the export ran' ) or BAIL_OUT('no export');
+ok( ref $res eq 'HASH', 'the export ran' ) or TestHelper::cannot_run('no export');
 
 my $day = do {
     my @t = gmtime($rec);    # SM600: the records' day, not the clock's

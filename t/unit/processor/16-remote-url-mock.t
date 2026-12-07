@@ -37,11 +37,11 @@ my $server = IO::Socket::INET->new(
     Proto     => 'tcp',
     Listen    => 5,
     ReuseAddr => 1,
-) or BAIL_OUT("cannot bind mock server: $!");
+) or TestHelper::cannot_run("cannot bind mock server: $!");
 my $port = $server->sockport;
 
 my $pid = fork();
-BAIL_OUT("fork failed: $!") unless defined $pid;
+TestHelper::cannot_run("fork failed: $!") unless defined $pid;
 
 if ( $pid == 0 ) {
     # Child: serve a small set of canned responses then exit

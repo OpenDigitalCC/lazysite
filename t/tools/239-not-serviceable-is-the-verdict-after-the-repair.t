@@ -32,7 +32,7 @@ my ($verdict) = $u =~ /(\n# SM344:.*)\z/s;
 for ( [ helpers => $helpers ], [ in_list => $in_list ], [ 'deploy loop' => $loop ], [ 'repair loop' => $repair ],
     [ lists => $lists ], [ summary => $summary ], [ verdict => $verdict ] )
 {
-    ok( $_->[1], "found in the updater: $_->[0]" ) or BAIL_OUT("the updater changed shape: $_->[0]");
+    ok( $_->[1], "found in the updater: $_->[0]" ) or TestHelper::cannot_run("the updater changed shape: $_->[0]");
 }
 ok( index( $u, $repair ) < index( $u, $lists ), 'the lists print after the repair has run' );
 

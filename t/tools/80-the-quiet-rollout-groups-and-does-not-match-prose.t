@@ -35,7 +35,7 @@ use TestHelper qw(repo_root);
 my $root   = repo_root();
 my $script = "$root/installers/hestia/lazysite-hestia-update-all.sh";
 
-open my $fh, '<', $script or BAIL_OUT("no updater: $!");
+open my $fh, '<', $script or TestHelper::cannot_run("no updater: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 

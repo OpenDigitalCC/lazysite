@@ -53,14 +53,14 @@ my $mcp = do {
 # edit rather than five.
 my %need_caps = gate_caps($api);
 ok( scalar keys %need_caps, 'the token gate table was found' )
-    or BAIL_OUT('no gate table - nothing below compares anything');
+    or TestHelper::cannot_run('no gate table - nothing below compares anything');
 # SM943: the cookie gate is DERIVED from Lazysite::ControlApi::Actions (each
 # action's `cookie_cap`); the CGI is held to building %COOKIE_CAP from it.
 like( $api, qr/my %COOKIE_CAP = Lazysite::ControlApi::Actions::cookie_caps\(\);/,
     'the CGI builds its cookie gate from the declaration' );
 require Lazysite::ControlApi::Actions;
 my %cookie = Lazysite::ControlApi::Actions::cookie_caps();
-ok( scalar keys %cookie, 'the cookie gate table was found' ) or BAIL_OUT('no %COOKIE_CAP');
+ok( scalar keys %cookie, 'the cookie gate table was found' ) or TestHelper::cannot_run('no %COOKIE_CAP');
 
 for my $act (qw(form-submissions form-list)) {
     my $caps = $need_caps{$act};

@@ -5,6 +5,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use IO::Socket::INET;
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";    # repo lib/ for Lazysite::Fetch
@@ -46,11 +49,11 @@ ok( Lazysite::Fetch::is_safe_url('http://8.8.8.8/'),
 my $server = IO::Socket::INET->new(
     LocalAddr => '127.0.0.1', LocalPort => 0,
     Proto     => 'tcp', Listen => 5, ReuseAddr => 1,
-) or BAIL_OUT("cannot bind mock server: $!");
+) or TestHelper::cannot_run("cannot bind mock server: $!");
 my $port = $server->sockport;
 
 my $pid = fork();
-BAIL_OUT("fork failed: $!") unless defined $pid;
+TestHelper::cannot_run("fork failed: $!") unless defined $pid;
 if ( $pid == 0 ) {
     my $handled = 0;
     while ( $handled < 3 ) {

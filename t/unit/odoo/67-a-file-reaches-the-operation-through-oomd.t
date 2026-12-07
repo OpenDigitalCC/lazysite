@@ -50,7 +50,7 @@ sub run_b {
 
 my $svc = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
 ok( wait_until( sub { oomd_up($d) }, 30, $svc ), 'the real oomd is up' )
-    or BAIL_OUT( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+    or TestHelper::cannot_run( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
 
 subtest 'a file and a list reach the operation in the daemon with their bytes' => sub {
     my ( $r, $log ) = run_b( 'filed', {

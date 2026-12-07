@@ -78,7 +78,7 @@ for ( 1 .. 50 ) {
     select( undef, undef, undef, 0.1 );
 }
 like( $up // '', qr/HOME BODY/, 'the one-worker pool is up with the front door on' )
-    or BAIL_OUT( slurp($LOG) );
+    or TestHelper::cannot_run( slurp($LOG) );
 
 my $log0 = length slurp($LOG);
 my ( $out, $err ) = request('/cgi-bin/lazysite-mcp.pl');

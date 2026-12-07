@@ -13,6 +13,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
@@ -33,7 +36,7 @@ require Odoo::Ops::Registry;
 }
 
 my ($conn) = Lazysite::Odoo::connection();
-ok( $conn, 'the shop site has a connection' ) or BAIL_OUT('no connection');
+ok( $conn, 'the shop site has a connection' ) or TestHelper::cannot_run('no connection');
 
 subtest 'one request that asks for an operation twice builds the registry once' => sub {
     $builds = 0;

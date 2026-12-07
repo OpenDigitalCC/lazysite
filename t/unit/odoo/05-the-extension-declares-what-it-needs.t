@@ -20,7 +20,7 @@ use Lazysite::Extensions::Owns qw(validate_owns parse_dep);
 my $root   = repo_root();
 my $extension = "$root/extensions/odoo.pl";
 my $d      = eval { decode_json( scalar run_cmd( $^X, $extension, '--describe' ) ) };
-ok( ref $d eq 'HASH', '--describe answers JSON' ) or BAIL_OUT('no descriptor');
+ok( ref $d eq 'HASH', '--describe answers JSON' ) or TestHelper::cannot_run('no descriptor');
 
 subtest 'the declaration is sound' => sub {
     is_deeply( [ validate_owns( $d->{id}, $d->{owns} ) ], [], 'owns validates' );

@@ -28,7 +28,7 @@ my $src = do { open my $fh, '<', $mcp or die $!; local $/; <$fh> };
 my $api = do { open my $fh, '<', "$root/lazysite-manager-api.pl" or die $!; local $/; <$fh> };
 
 my ($bind) = $src =~ /\n    bind_form => \{(.*?)\n    \},\n/s;
-ok( $bind, 'the bind_form tool is present' ) or BAIL_OUT('cannot find bind_form');
+ok( $bind, 'the bind_form tool is present' ) or TestHelper::cannot_run('cannot find bind_form');
 
 unlike( $bind, qr/\btarget\s*=>\s*\{/, 'its schema offers no inline target' );
 like( $bind, qr/there is no inline target/i, 'and its description says so, and what to do instead' );

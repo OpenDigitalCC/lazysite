@@ -21,6 +21,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use Lazysite::Capabilities        ();
@@ -43,7 +46,7 @@ for my $c ( keys %{$caps} ) {
 my $actions = \%Lazysite::ControlApi::Actions::ACTION;
 ok( ref $actions eq 'HASH' && %{$actions},
     'the action table was found' )
-    or BAIL_OUT( 'no action table - this test cannot check anything, and '
+    or TestHelper::cannot_run( 'no action table - this test cannot check anything, and '
         . 'must not pass quietly while pretending otherwise' );
 
 my %missing;

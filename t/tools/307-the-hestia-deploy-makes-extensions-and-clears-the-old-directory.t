@@ -31,7 +31,7 @@ my $deploy = slurp("$root/installers/hestia/lazysite-hestia-deploy.sh");
 my @lines  = split /\n/, $deploy;
 my ($install_at) = grep { $lines[$_] =~ /^sudo -u "\$U" perl "\$STAGE\/install\.pl" --mode/ } 0 .. $#lines;
 my ($mkdir_at)   = grep { $lines[$_] =~ /^mkdir -p "\$DOM\/extensions"$/ } 0 .. $#lines;
-ok( defined $install_at, 'found the deploy\'s install call' ) or BAIL_OUT('the deploy changed shape');
+ok( defined $install_at, 'found the deploy\'s install call' ) or TestHelper::cannot_run('the deploy changed shape');
 ok( defined $mkdir_at, 'the deploy makes extensions/ beside the docroot' );
 cmp_ok( $mkdir_at // 1e9, '<', $install_at, 'before the user-run install, on every run' );
 like( $deploy, qr/^for tgt in [^\n]*"\$DOM\/extensions"[^\n]*; do$/m,

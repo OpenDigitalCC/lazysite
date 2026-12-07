@@ -28,7 +28,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $page = repo_root() . '/starter/manager/stats.md';
-open my $fh, '<', $page or BAIL_OUT("no stats page at $page: $!");
+open my $fh, '<', $page or TestHelper::cannot_run("no stats page at $page: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 

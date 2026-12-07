@@ -33,7 +33,7 @@ my $src = do { open my $fh, '<', $release or die $!; local $/; <$fh> };
 # --- the shape: one helper, every abort path calls it ---------------------
 my ($helper) = $src =~ /^(stage_disposition\(\) \{\n.*?\n\})\n/ms;
 ok( defined $helper, 'release.sh defines stage_disposition()' )
-    or BAIL_OUT('no helper to lift - the eleven literals are still inline');
+    or TestHelper::cannot_run('no helper to lift - the eleven literals are still inline');
 
 my ($trap) = $src =~ /^(cleanup_stage\(\) \{\n.*?\n\})\n/ms;
 ok( defined $trap, 'and the SM328 cleanup trap is still there' );

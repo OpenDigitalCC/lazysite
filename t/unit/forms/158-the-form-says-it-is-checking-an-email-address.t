@@ -52,7 +52,7 @@ SKIP: {
     subtest 'the page script says it, and holds the button while the reply is awaited' => sub {
         my $r = run_child( [ $node, "$root/t/lib/form-submit-harness.js", "$root/starter/assets/lazysite-chrome.js" ],
             stderr => 'merge' );
-        my $f = eval { decode_json( $r->{out} ) } or BAIL_OUT( "the harness said: $r->{out}" );
+        my $f = eval { decode_json( $r->{out} ) } or TestHelper::cannot_run( "the harness said: $r->{out}" );
 
         is( $f->{checking}{during}{status}, "Checking your email address\x{2026}",
             'a form that checks: "Checking your email address…" while it waits' )

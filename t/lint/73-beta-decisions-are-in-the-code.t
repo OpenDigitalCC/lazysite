@@ -34,7 +34,7 @@ my $plug = do { open my $fh, '<', $ppage or die $!; local $/; <$fh> };
 
 subtest 'SM462: a new principal gets read AND write' => sub {
     my ($fn) = $src =~ /function addPrincipal\(sel\)\s*\{(.*?)\n\}/s;
-    ok( defined $fn, 'addPrincipal is present' ) or BAIL_OUT('cannot find it');
+    ok( defined $fn, 'addPrincipal is present' ) or TestHelper::cannot_run('cannot find it');
     like( $fn, qr/chipHtml\(name, 1, 1\)/,
         'both rights are on by default' )
         or diag( 'read-on/write-off stores an EMPTY write list, and an empty '

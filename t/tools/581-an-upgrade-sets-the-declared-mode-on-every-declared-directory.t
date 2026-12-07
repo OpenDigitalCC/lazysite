@@ -44,7 +44,7 @@ my $fe = "$lz/stats/form-events";
 my $state = slurp("$lz/.install-state.json");
 my ($other) = grep { $_ ne $fe && index( $_, "$lz/" ) == 0 && -d $_ && $_ !~ m{/(?:auth|forms|git)\z} }
     $state =~ m{"(\Q$docroot\E/[^"]+)"\s*:\s*"2775"}g;
-ok( defined $other, 'the install state declares another 2775 directory' ) or BAIL_OUT('no declared directory to test');
+ok( defined $other, 'the install state declares another 2775 directory' ) or TestHelper::cannot_run('no declared directory to test');
 my $undeclared = "$docroot/not-declared-by-the-model";
 make_path($undeclared);
 

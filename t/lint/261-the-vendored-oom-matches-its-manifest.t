@@ -25,7 +25,7 @@ use TestHelper qw(repo_root);
 my $dir      = repo_root() . '/t/vendor/oom';
 my $manifest = "$dir/MANIFEST";
 ok( -d $dir && -f $manifest, 'the vendored OOM and its MANIFEST are in the repository' )
-    or BAIL_OUT('t/vendor/oom/MANIFEST is missing - run tools/vendor-oom.sh');
+    or TestHelper::cannot_run('t/vendor/oom/MANIFEST is missing - run tools/vendor-oom.sh');
 
 my ( %want, %meta );
 open my $fh, '<', $manifest or die "$manifest: $!";

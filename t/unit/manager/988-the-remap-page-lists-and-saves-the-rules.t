@@ -34,7 +34,7 @@ use PageScript ();
 
 my $root = repo_root();
 my $file = "$root/starter/manager/remap.md";
-ok( -f $file, 'the URL remapper has a manager page' ) or BAIL_OUT('no page');
+ok( -f $file, 'the URL remapper has a manager page' ) or TestHelper::cannot_run('no page');
 
 # --- the page renders ---------------------------------------------------------
 subtest 'the page renders' => sub {
@@ -61,7 +61,7 @@ SKIP: {
     skip 'node not installed', 6 unless $node;
     my $page     = PageScript::page_source($file);
     my ($script) = $page =~ /<script>(.*)<\/script>/s;
-    ok( $script, 'the page has its script' ) or BAIL_OUT('no script');
+    ok( $script, 'the page has its script' ) or TestHelper::cannot_run('no script');
     ( my $defs = $script ) =~ s/\nloadRemap\(\);\s*\z/\n/;
 
     my $dom = <<'JS';

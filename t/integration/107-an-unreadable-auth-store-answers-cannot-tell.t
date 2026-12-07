@@ -48,7 +48,7 @@ $ms->users( 'group-add',   'agent',  'agents' );
 $ms->users( 'group-set',   'agents', $_,   'on' ) for qw(api mcp manage_content);
 $ms->users( 'set',         'agent',  'ui', 'off' );    # an agent account (SM127)
 my ($tok) = $ms->users( 'token', 'agent' ) =~ /^(lzs_\S+)/m;
-ok( $tok, 'the agent holds a real credential' ) or BAIL_OUT('no token');
+ok( $tok, 'the agent holds a real credential' ) or TestHelper::cannot_run('no token');
 
 # A second agent, disabled, for the fail-closed case.
 $ms->users( 'add',       'gone', 'pw123456789-long-enough' );
@@ -125,7 +125,7 @@ subtest 'THE CONTROL: readable stores answer exactly as before' => sub {
 
 for my $store (qw(groups-settings.json groups user-settings.json)) {
     subtest "UNREADABLE $store: every door says it cannot tell" => sub {
-        chmod 0000, "$auth/$store" or BAIL_OUT("chmod $store: $!");
+        chmod 0000, "$auth/$store" or TestHelper::cannot_run("chmod $store: $!");
         is_cannot_tell( 'token whoami',       token_api('action=whoami'), $store );
         is_cannot_tell( 'token gated action', token_api('action=pages'),  $store );
         my $r = $ms->call( 'ada', 'whoami' );
@@ -140,21 +140,21 @@ for my $store (qw(groups-settings.json groups user-settings.json)) {
         is( $m->{error}{data}{store}, "lazysite/auth/$store", 'the store' );
         ( $s, $m ) = mcp_call('whoami');
         is( $m->{error}{code}, -32003, 'MCP whoami too: no empty grant' );
-        chmod 0660, "$auth/$store" or BAIL_OUT("chmod back $store: $!");
+        chmod 0660, "$auth/$store" or TestHelper::cannot_run("chmod back $store: $!");
     };
 }
 
 subtest 'UNREADABLE users: the cookie session cannot be resolved either' => sub {
-    chmod 0000, "$auth/users" or BAIL_OUT("chmod users: $!");
+    chmod 0000, "$auth/users" or TestHelper::cannot_run("chmod users: $!");
     my $r = $ms->call( 'ada', 'whoami' );
     is_cannot_tell( 'cookie whoami', $ms->last_status, $r, 'users' );
-    chmod 0660, "$auth/users" or BAIL_OUT("chmod back users: $!");
+    chmod 0660, "$auth/users" or TestHelper::cannot_run("chmod back users: $!");
 };
 
 subtest 'UNREADABLE users, token caller: cannot-tell, naming nothing (ruled 2026-10-07)' => sub {
     # The secret cannot be checked, so the caller has proved nothing: it is told
     # this is not a verdict on its credential, and nothing about the host.
-    chmod 0000, "$auth/users" or BAIL_OUT("chmod users: $!");
+    chmod 0000, "$auth/users" or TestHelper::cannot_run("chmod users: $!");
     my ( $s, $b ) = token_api('action=whoami');
     is( $s, 503, 'the API answers 503, not 400 "Invalid credentials"' );
     is( $b->{kind}, 'cannot-tell', 'kind cannot-tell' );
@@ -165,22 +165,22 @@ subtest 'UNREADABLE users, token caller: cannot-tell, naming nothing (ruled 2026
     is( $ms, 503, 'MCP answers 503 too' );
     is( $m->{error}{code}, -32003, 'with -32003, not -32001 "reissue the token"' );
     ok( !exists $m->{error}{data}{store}, 'and names no store' );
-    chmod 0660, "$auth/users" or BAIL_OUT("chmod back users: $!");
+    chmod 0660, "$auth/users" or TestHelper::cannot_run("chmod back users: $!");
     my ( $s2, $b2 ) = token_api( 'action=whoami', 'agent', 'not-the-secret' );
     isnt( $s2, 503, 'a wrong secret on a readable store is still an ordinary refusal' );
 };
 
 subtest 'FAIL CLOSED: cannot-tell grants nothing a readable store refuses' => sub {
-    chmod 0000, "$auth/user-settings.json" or BAIL_OUT("chmod: $!");
+    chmod 0000, "$auth/user-settings.json" or TestHelper::cannot_run("chmod: $!");
     my ( $s, $b ) = token_api( 'action=pages', 'gone', $gone_tok );
     isnt( $s, 200, "a disabled account's token is not served" );
     is( $b->{kind}, 'cannot-tell', 'it is told the engine cannot tell' );
     ok( !exists $b->{pages} && !exists $b->{urls}, 'and gets no content' );
-    chmod 0660, "$auth/user-settings.json" or BAIL_OUT("chmod back: $!");
+    chmod 0660, "$auth/user-settings.json" or TestHelper::cannot_run("chmod back: $!");
 
     # An unauthenticated caller learns nothing about the host's stores: a wrong
     # secret is still just invalid, whatever is unreadable.
-    chmod 0000, "$auth/groups-settings.json" or BAIL_OUT("chmod: $!");
+    chmod 0000, "$auth/groups-settings.json" or TestHelper::cannot_run("chmod: $!");
     ( $s, $b ) = token_api( 'action=whoami', 'agent', 'lzs_wrong' );
     is( $b->{error}, 'Invalid credentials', 'a wrong secret is invalid, not cannot-tell' );
     ok( !exists $b->{store}, 'and names no store' );
@@ -194,7 +194,7 @@ subtest 'FAIL CLOSED: cannot-tell grants nothing a readable store refuses' => su
         is( Lazysite::Auth::Settings::site_grants_manager(), 1,
             'an unreadable group store reads as SECURED' );
     }
-    chmod 0660, "$auth/groups-settings.json" or BAIL_OUT("chmod back: $!");
+    chmod 0660, "$auth/groups-settings.json" or TestHelper::cannot_run("chmod back: $!");
 };
 
 subtest 'an ABSENT store is still an answer' => sub {

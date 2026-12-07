@@ -99,7 +99,7 @@ sub read_decl_for { my ($id) = @_; open my $fh, '<', "$d/lazysite/odoo/decl/$id.
 
 my $svc = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
 ok( wait_until( sub { oomd_up($d) }, 30, $svc ), 'the real oomd is up' )
-    or BAIL_OUT( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+    or TestHelper::cannot_run( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
 
 subtest 'a daemon-path call loads no registry, no service, no OOM client' => sub {
     my $r = child();

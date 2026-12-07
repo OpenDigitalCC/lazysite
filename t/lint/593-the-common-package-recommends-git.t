@@ -20,10 +20,10 @@ my $control = do { local $/; <$fh> };
 close $fh;
 
 my ($stanza) = grep { /^Package:\s*lazysite-common$/m } split /\n\n+/, $control;
-ok( defined $stanza, 'a lazysite-common stanza' ) or BAIL_OUT('no stanza');
+ok( defined $stanza, 'a lazysite-common stanza' ) or TestHelper::cannot_run('no stanza');
 
 my ($recommends) = $stanza =~ /^Recommends:\n((?:[ \t].*\n?)*)/m;
-ok( defined $recommends, 'it has a Recommends field' ) or BAIL_OUT('no Recommends');
+ok( defined $recommends, 'it has a Recommends field' ) or TestHelper::cannot_run('no Recommends');
 like( $recommends, qr/^\s*git,?\s*$/m, 'git is recommended' );
 
 my ($depends) = $stanza =~ /^Depends:\n((?:[ \t].*\n?)*)/m;

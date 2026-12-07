@@ -12,6 +12,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 
 my $root = "$FindBin::Bin/../..";
@@ -28,7 +31,7 @@ for my $f (@files) {
         $subs{$2} = $3;
     }
 }
-ok( exists $subs{_acl_map}, 'the shared reader exists' ) or BAIL_OUT('_acl_map not found - rename this lint with it');
+ok( exists $subs{_acl_map}, 'the shared reader exists' ) or TestHelper::cannot_run('_acl_map not found - rename this lint with it');
 
 my @decoders = sort grep {
     my $b = $subs{$_};

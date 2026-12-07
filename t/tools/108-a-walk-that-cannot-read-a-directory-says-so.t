@@ -19,7 +19,7 @@ plan skip_all => 'root reads every directory, so nothing is unreadable' if $> ==
 
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-check.pl";
-ok( -f $script, 'the check tool is present' ) or BAIL_OUT('no check tool');
+ok( -f $script, 'the check tool is present' ) or TestHelper::cannot_run('no check tool');
 
 my $doc  = site_tempdir();
 my $cgi  = "$doc/../cgi-bin";

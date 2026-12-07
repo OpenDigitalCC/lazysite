@@ -18,11 +18,14 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 
 my $root  = "$FindBin::Bin/../..";
 my $guide = "$root/starter/manager/style-guide.md";
-ok( -f $guide, 'the style guide is present' ) or BAIL_OUT("no $guide");
+ok( -f $guide, 'the style guide is present' ) or TestHelper::cannot_run("no $guide");
 
 # Words with no remaining legitimate use in the manager, and what to use.
 # A word earns a place here only once every occurrence has been reconciled -

@@ -40,7 +40,7 @@ sub count { my ( $re, $s ) = @_; my @m = $s =~ /$re/mg; return scalar @m }
 
 my $T     = Cwd::realpath( site_tempdir() );
 my $block = slurp($deploy);
-$block =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or BAIL_OUT('the deploy lost its function block');
+$block =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or TestHelper::cannot_run('the deploy lost its function block');
 spit( "$T/functions.sh", $1 );
 
 my $H = "$T/hestia";
@@ -503,7 +503,7 @@ sub start_real_pool {
     symlink( "$root/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
     symlink( "$root/lazysite-processor",    "$engine/lazysite-processor" );
     spit( "$engine/SHARED-ENGINE", '' ) unless $o{no_mark};
-    my $pid = fork() // BAIL_OUT("fork: $!");
+    my $pid = fork() // TestHelper::cannot_run("fork: $!");
     if ( !$pid ) {
         local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $doc, USER => scalar( getpwuid($<) ), WORKERS => 2,
             MAX_REQUESTS => 500, CGIBIN => $root, SOCKET => $sock, %{ $o{env} // {} } );
@@ -560,7 +560,7 @@ subtest 'the probe is a real request: pool_answers against a REAL pool' => sub {
     make_path("$T/dom/public_html/lazysite");
 
     my ( $pid, $sock ) = start_real_pool('good');
-    ok( -S $sock, 'the pool started and bound its socket' ) or BAIL_OUT('no pool');
+    ok( -S $sock, 'the pool started and bound its socket' ) or TestHelper::cannot_run('no pool');
     my ( $rc, $out );
     # The workers need a moment to reach accept(); the deploy's wait loop covers that, so does this.
     for ( 1 .. 10 ) {
@@ -597,7 +597,7 @@ subtest 'the probe is a real request: pool_answers against a REAL pool' => sub {
     # Something that listens and is not FastCGI (a web server on the wrong socket).
     my $web = "$T/web.sock";
     unlink $web;
-    my $ws = IO::Socket::UNIX->new( Local => $web, Listen => 5 ) or BAIL_OUT("socket: $!");
+    my $ws = IO::Socket::UNIX->new( Local => $web, Listen => 5 ) or TestHelper::cannot_run("socket: $!");
     my $wpid = fork();
     if ( !$wpid ) {
         while ( my $c = $ws->accept ) { sysread( $c, my $in, 64 ); syswrite( $c, "HTTP/1.1 400 Bad Request\r\n\r\n" ); close $c }
@@ -719,7 +719,7 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     # SM1534 (ruling 341): the pool's front door is on, as the template needs it, and its cgi-bin is
     # the one above, so the wrapper stand-in is what a relay of the wrapper surface runs.
     my ( $ppid, $psock ) = start_real_pool( 'realapache-pool', doc => $doc, env => { FRONT_DOOR => 1, CGIBIN => $cgi } );
-    ok( -S $psock, 'the pool is up' ) or BAIL_OUT('no pool');
+    ok( -S $psock, 'the pool is up' ) or TestHelper::cannot_run('no pool');
 
     # N909: every Apache run takes its own free port, so a predecessor that has not let go of
     # its port yet cannot make the next one fail to bind.
@@ -744,7 +744,7 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
     $tpl =~ s{/run/lazysite/site\.test\.sock}{$psock}g;
     unlike( $tpl, qr/%\w+%/, 'every Hestia variable in the template was filled in' ) or diag join ' ', $tpl =~ /(%\w+%)/g;
     my ($rule) = $tpl =~ m{^(\s*RewriteCond %\{REQUEST_URI\} !\^/\(\?:cgi-bin\|dav\|lazysite\|lazysite-pool\)\(\?:/\|\$\)\n(?:\s*#[^\n]*\n|\s*RewriteCond [^\n]*\n)*\s*RewriteRule \^ /lazysite-pool \[PT,L\]\n)}m;
-    ok( $rule, 'the template carries the pool rewrite' ) or BAIL_OUT('no rewrite in the template');
+    ok( $rule, 'the template carries the pool rewrite' ) or TestHelper::cannot_run('no rewrite in the template');
     ( my $without = $tpl ) =~ s/\Q$rule\E//;
     my ($fallback) = $tpl =~ m{^\s*(FallbackResource /lazysite-pool)$}m;
     ok( $fallback, 'and keeps FallbackResource after it, as a backstop' );
@@ -886,7 +886,7 @@ subtest 'SM1534: a form post, a manager call and a signed-in page reach the pool
     ( my $tmp = $dom ) =~ s{/site\z}{};
     my $home = "$tmp/h";
     make_path("$home/u/web");
-    symlink( $dom, "$home/u/web/site.test" ) or BAIL_OUT("symlink: $!");
+    symlink( $dom, "$home/u/web/site.test" ) or TestHelper::cannot_run("symlink: $!");
     make_path( "$tmp/logs", "$dom/cgi-bin", "$site/lazysite/auth", "$site/lazysite/forms", "$dom/stats", "$dom/document_errors" );
     my $cgi = "$dom/cgi-bin";
     # The surfaces, each a one-line shim that runs the checkout's own file with the perl that is running this
@@ -922,7 +922,7 @@ subtest 'SM1534: a form post, a manager call and a signed-in page reach the pool
     my $gid_of = sub { my @st = stat $_[0]; return @st ? $st[5] : undef };
     my ( $apid, $psock ) = start_real_pool( 'realapache-sm1534-pool', doc => $site, group => $altname,
         env => { FRONT_DOOR => 1, CGIBIN => $cgi } );
-    ok( -S $psock, 'the pool is up, in its own group' ) or BAIL_OUT('no pool');
+    ok( -S $psock, 'the pool is up, in its own group' ) or TestHelper::cannot_run('no pool');
 
     my $PORT;
     my @started;

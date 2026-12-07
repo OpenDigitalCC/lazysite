@@ -91,7 +91,7 @@ subtest 'the updater refuses --force-security for a payload that does not declar
 # Hestia stood in. Prints what each array holds.
 my $u = slurp($updater);
 my ($scope) = $u =~ /(^USERS=\(\); DOMAINS=\(\); DOCS=\(\); VERS=\(\); EXCLUDED=\(\)\n.*?)^\[ "\$LIST" = 1 \] && exit 0$/ms;
-ok( $scope, 'the discovery and scope blocks are found in the updater' ) or BAIL_OUT('the updater changed shape');
+ok( $scope, 'the discovery and scope blocks are found in the updater' ) or TestHelper::cannot_run('the updater changed shape');
 
 sub fleet {
     my (%o) = @_;

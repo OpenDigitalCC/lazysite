@@ -59,7 +59,7 @@ open my $fh, '>', $file or die $!;
 print {$fh} "$js\n$wrapper\n$drive\n";
 close $fh;
 my $o = `$node $file 2>&1`;
-my $r = eval { decode_json( ( split /\n/, $o )[-1] ) } or BAIL_OUT("node said: $o");
+my $r = eval { decode_json( ( split /\n/, $o )[-1] ) } or TestHelper::cannot_run("node said: $o");
 is( $r->{s401}, 1, 'a 401 raises the sign-in-again warning, once however many calls meet it' );
 like( $r->{text}, qr/sign in again/, 'in words that say what to do' );
 is( $r->{$_}, 0, "a $_ does not" ) for map { "s$_" } qw(200 400 403 503);

@@ -38,7 +38,7 @@ my $api  = do {
 
 my %need_caps = gate_caps($api);
 ok( scalar keys %need_caps, 'the token gate table was found' )
-    or BAIL_OUT('no gate table - nothing below compares anything');
+    or TestHelper::cannot_run('no gate table - nothing below compares anything');
 
 subtest 'the two deletes are reachable with the grant, and only with it' => sub {
     for my $act (qw(form-submission-delete form-submissions-delete-bulk)) {

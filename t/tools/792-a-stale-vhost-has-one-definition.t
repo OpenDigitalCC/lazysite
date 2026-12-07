@@ -47,7 +47,7 @@ for my $n (qw(template_rev domain_uses_template vhost_state)) {
     ( $fn{$n} ) = $upd =~ /^(\Q$n\E\(\) \{\n.*?^\}\n)/ms;
     ok( $fn{$n}, "the updater defines $n" ) or do { done_testing; exit };
 }
-$dep =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or BAIL_OUT('the deploy lost its function block');
+$dep =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or TestHelper::cannot_run('the deploy lost its function block');
 spit( "$R/deploy-functions.sh", $1 );
 
 make_path( "$R/home/u/conf/web", "$R/hestia/u" );

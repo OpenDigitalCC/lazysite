@@ -20,7 +20,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $EXTENSION = repo_root() . '/extensions/audit.pl';
-ok( -f $EXTENSION, 'the audit extension is present' ) or BAIL_OUT('no extension');
+ok( -f $EXTENSION, 'the audit extension is present' ) or TestHelper::cannot_run('no extension');
 
 sub w {
     my ( $p, @lines ) = @_;

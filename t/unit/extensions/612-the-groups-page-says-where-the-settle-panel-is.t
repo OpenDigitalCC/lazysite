@@ -25,7 +25,7 @@ my $PHRASE = 'its card on Extensions - configure';
 
 mirror_engine();
 my $cap = Lazysite::Capabilities::describe()->{capabilities}{settle_odoo_writes};
-ok( $cap, 'the capability is declared' ) or BAIL_OUT('no settle_odoo_writes');
+ok( $cap, 'the capability is declared' ) or TestHelper::cannot_run('no settle_odoo_writes');
 like( $cap->{grants} // '', qr/\Q$PHRASE\E/, 'the "what this grants" label names where the panel is linked' );
 like( $cap->{grants} // '', qr/Unknown Odoo writes/, 'and which panel it is' );
 like( join( ' ', @{ $cap->{unlocks}{ui} || [] } ), qr/\Q$PHRASE\E/, 'the unlocks say the same' );

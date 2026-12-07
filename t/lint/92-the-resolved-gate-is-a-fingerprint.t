@@ -50,7 +50,7 @@ my $src = do { open my $fh, '<', $api or die $!; local $/; <$fh> };
 # script's own rebuild cannot cancel itself out and agree with a broken gate.
 my %need = gate_predicates($src);
 ok( scalar keys %need, 'the token gate table was extracted' )
-    or BAIL_OUT('no gate table - the fingerprint cannot be taken');
+    or TestHelper::cannot_run('no gate table - the fingerprint cannot be taken');
 
 # The capability vocabulary, from the store's own list rather than a copy here -
 # a hand-kept list would be the seventh place (SM662's own subject).

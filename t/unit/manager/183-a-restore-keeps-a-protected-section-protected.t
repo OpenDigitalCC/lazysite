@@ -37,7 +37,7 @@ spit( "$d/members/handbook.md",    "# Handbook\nFROM-THE-BACKUP\n" );
 }
 
 my $b = action_backup_create('manual');
-ok( $b->{ok}, 'the canary: a backup is taken while members/ is public' ) or BAIL_OUT( $b->{error} // '' );
+ok( $b->{ok}, 'the canary: a backup is taken while members/ is public' ) or TestHelper::cannot_run( $b->{error} // '' );
 
 # Now protect members/: the section moves into the private store, and is edited.
 make_path("$priv/members");

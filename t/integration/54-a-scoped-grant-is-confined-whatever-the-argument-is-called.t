@@ -76,7 +76,7 @@ sub refused { return ( $_[0]->{error} && $_[0]->{error}{message} ) ? 1 : 0 }
 my $w = mcp( 'write_file',
     { path => '/sites/beta/x.md', content => 'hi' }, scoped => 1 );
 ok( refused($w), 'write_file outside the scope is refused (the grant IS scoped)' )
-    or BAIL_OUT('the fixture is not confined - nothing below would test anything');
+    or TestHelper::cannot_run('the fixture is not confined - nothing below would test anything');
 like( $w->{error}{message}, qr/outside your assigned scope/,
     'and says so' );
 

@@ -54,7 +54,7 @@ like( $plain, qr/=== Health check ===/, 'without the flag install.pl still runs 
 # --- the deploy ---------------------------------------------------------------
 my $d = slurp($deploy);
 my ($call) = $d =~ /^(sudo -u "\$U" perl "\$STAGE\/install\.pl" --mode "\$MODE"[^\n]*)$/m;
-ok( $call, 'found the deploy\'s install call' ) or BAIL_OUT('the deploy changed shape');
+ok( $call, 'found the deploy\'s install call' ) or TestHelper::cannot_run('the deploy changed shape');
 like( $call, qr/--health-check-by-caller/, 'the deploy\'s install call leaves the check to its own root pass' );
 
 my $dir = site_tempdir();

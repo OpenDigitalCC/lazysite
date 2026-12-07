@@ -74,7 +74,7 @@ $s->users( 'group-set', 'sysops', 'manager', 'on' );
     my $acls = Lazysite::Auth::Acl::load_acls();
     $acls->{'lazysite/db/tables/categories'} = { owner => 'ed', write => ['@editors'] };
     $acls->{'lazysite/db/tables/people'} = { owner => 'hal', read => ['@hr'], write => ['@hr'] };
-    Lazysite::Auth::Acl::save_acls($acls) or BAIL_OUT('cannot write the ACL store');
+    Lazysite::Auth::Acl::save_acls($acls) or TestHelper::cannot_run('cannot write the ACL store');
 }
 
 sub row_of {

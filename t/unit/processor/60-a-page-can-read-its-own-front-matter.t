@@ -73,7 +73,7 @@ subtest 'the reserved list is declared ONCE and shared' => sub {
 subtest 'custom keys reach the stash, escaped and prefixed' => sub {
     my ($stash) = $render =~ /(page_title\s*=> _esc_html.*?keys %\{\$meta\})/s;
     ok( defined $stash, 'the stash block is present' )
-        or BAIL_OUT('cannot find the custom-key block');
+        or TestHelper::cannot_run('cannot find the custom-key block');
 
     like( $stash, qr/"page_\$_"/,
         'exposed as page_<key>, not bare' )

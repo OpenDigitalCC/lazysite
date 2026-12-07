@@ -22,7 +22,7 @@ sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return scalar 
 sub spit  { my ( $p, $b ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $b; close $fh; return }
 
 my ($code) = slurp("$ROOT/tools/lazysite-cli.pl") =~ /^(sub registry_dir \{.*?)^sub site_owner \{/ms;
-ok( $code, 'found the registry subs' ) or BAIL_OUT('the CLI changed shape');
+ok( $code, 'found the registry subs' ) or TestHelper::cannot_run('the CLI changed shape');
 {
     ## no critic
     eval "package CliRegistry; use File::Basename qw(basename dirname); use Cwd qw(abs_path);\n"

@@ -86,7 +86,8 @@ sub rig_repo {
     git( $d, 'config', 'user.email', 't@example.invalid' );
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
-    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(release.sh release-material.pl bump-version.pl heavy-lock.sh), @{ $o{tools} // [] };
+    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(release.sh release-material.pl bump-version.pl heavy-lock.sh test-file-limit.sh), @{ $o{tools} // [] };
+    chmod 0755, "$d/tools/test-file-limit.sh";    # n984: prove runs every file through it (--exec), so it must be there and executable
     spit( "$d/$_", $STANDIN{$_} ) for keys %STANDIN;
     spit( "$d/$_", $LINT ) for map { "$_-stub.t" } split /\n/, run_cmd( $^X, "$root/tools/release-material.pl", '--lints' ) =~ s/-[^\n]*\.t$/-/mgr;
 # The suite proves it ran on the tree WITH the release material in it, and logs, and can fail.

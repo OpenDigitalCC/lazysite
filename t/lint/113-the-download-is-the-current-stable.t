@@ -31,7 +31,7 @@ plan skip_all => 'no download directory' unless -d $dir;
 
 # --- the newest stable, from the release log -------------------------------
 my $gate = "$root/docs/releases/GATE-LOG.md";
-open my $gh, '<', $gate or BAIL_OUT("no gate log: $!");
+open my $gh, '<', $gate or TestHelper::cannot_run("no gate log: $!");
 my @stable;
 while ( my $line = <$gh> ) {
     next unless $line =~ /^\|\s*(\d+\.\d+\.\d+)\s*\|\s*stable\s*\|/;
@@ -47,14 +47,14 @@ close $gh;
 
 my $want = $stable[-1];
 ok( defined $want, 'the gate log records at least one stable release' )
-    or BAIL_OUT( 'no stable row in GATE-LOG - this test would otherwise pass '
+    or TestHelper::cannot_run( 'no stable row in GATE-LOG - this test would otherwise pass '
         . 'by having nothing to compare against, which is the failure mode it '
         . 'exists to catch one level down' );
 
 diag("newest stable per GATE-LOG: $want");
 
 # --- what is actually there -------------------------------------------------
-opendir my $dh, $dir or BAIL_OUT("cannot read download/: $!");
+opendir my $dh, $dir or TestHelper::cannot_run("cannot read download/: $!");
 my @files = sort grep { !/\A\.\.?\z/ && $_ ne 'README.md' } readdir $dh;
 closedir $dh;
 

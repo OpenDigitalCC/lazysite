@@ -153,8 +153,8 @@ sub pool_gone {
 
 # --- a page through a real pool, a 404 from it, and the pool's exit with the server ---
 my $live = start_server('--pool');
-ok( $live->{up}, 'the server with --pool came up' ) or BAIL_OUT( "no server:\n" . $live->{text} );
-ok( defined $live->{pool_pid}, 'it reports the pool it started' ) or BAIL_OUT( $live->{text} );
+ok( $live->{up}, 'the server with --pool came up' ) or TestHelper::cannot_run( "no server:\n" . $live->{text} );
+ok( defined $live->{pool_pid}, 'it reports the pool it started' ) or TestHelper::cannot_run( $live->{text} );
 ok( -S $live->{sock}, 'the pool\'s socket exists' );
 is( ( stat $live->{rundir} )[2] & 07777, 0700, 'in a private (0700) run directory' );
 ok( kill( 0, $live->{pool_pid} ), 'and the pool is running' );
@@ -189,7 +189,7 @@ ok( !-d $live->{rundir}, 'and its run directory is gone' );
 # --- the server's exit takes the pool with it ---
 for my $sig (qw(TERM INT)) {
     my $s = start_server('--pool');
-    ok( $s->{up} && defined $s->{pool_pid}, "$sig: a server with a pool came up" ) or BAIL_OUT( $s->{text} );
+    ok( $s->{up} && defined $s->{pool_pid}, "$sig: a server with a pool came up" ) or TestHelper::cannot_run( $s->{text} );
     my ( $st, undef ) = http_get( $s->{port}, '/hello' );
     is( $st, 200, "$sig: and answers through the pool" );
     ok( kill( 0, -$s->{pool_pid} ), "$sig: the pool's group has processes" );
@@ -201,7 +201,7 @@ for my $sig (qw(TERM INT)) {
 # --- HUP stops the server and the pool as TERM and INT do ---
 {
     my $s = start_server('--pool');
-    ok( $s->{up} && defined $s->{pool_pid}, 'HUP: a server with a pool came up' ) or BAIL_OUT( $s->{text} );
+    ok( $s->{up} && defined $s->{pool_pid}, 'HUP: a server with a pool came up' ) or TestHelper::cannot_run( $s->{text} );
     ok( stop_server( $s, 'HUP' ), 'HUP: the server exits' );
     ok( pool_gone($s), 'HUP: no pool process, no socket and no run directory is left' )
         or diag "group alive: " . ( kill( 0, -$s->{pool_pid} ) ? 1 : 0 ) . ", socket: " . ( -e $s->{sock} ? 1 : 0 );
@@ -215,7 +215,7 @@ for my $sig (qw(TERM INT)) {
 for my $sigs ( [ 'TERM' ], [ 'INT' ], [ 'HUP' ], [ 'TERM', 'TERM' ] ) {
     my $label = 'pool dead, then ' . join( ' and ', @$sigs );
     my $s = start_server('--pool');
-    ok( $s->{up} && defined $s->{pool_pid}, "$label: a server with a pool came up" ) or BAIL_OUT( $s->{text} );
+    ok( $s->{up} && defined $s->{pool_pid}, "$label: a server with a pool came up" ) or TestHelper::cannot_run( $s->{text} );
     kill 'KILL', -$s->{pool_pid};
     my $st = 0;
     for ( 1 .. 100 ) {
@@ -278,7 +278,7 @@ STANDIN
     delete $ENV{SSL_CERT_DIR};
     for my $mode ( 'pool', 'ordinary' ) {
         my $s = start_server( $mode eq 'pool' ? '--pool' : (), '--extensions', $extdir );
-        ok( $s->{up}, "$mode: the server came up" ) or BAIL_OUT( $s->{text} );
+        ok( $s->{up}, "$mode: the server came up" ) or TestHelper::cannot_run( $s->{text} );
         my ( $st, $raw ) = http_get( $s->{port}, '/cgi-bin/lazysite-odoo.pl' );
         is( $st, 200, "$mode: the endpoint call is answered" ) or diag $raw;
         like( $raw, qr{^ENV-SSL_CERT_FILE=/nonexistent/test-ca\.pem$}m, "$mode: the endpoint sees the server's SSL_CERT_FILE" );
@@ -306,7 +306,7 @@ STANDIN
 # --- and without --pool nothing is started ---
 {
     my $s = start_server();
-    ok( $s->{up}, 'the server without --pool comes up' ) or BAIL_OUT( $s->{text} );
+    ok( $s->{up}, 'the server without --pool comes up' ) or TestHelper::cannot_run( $s->{text} );
     unlike( $s->{text}, qr/pool:/, 'and starts no pool' );
     my ( $st, $raw ) = http_get( $s->{port}, '/hello' );
     is( $st, 200, 'and answers a page as before' );

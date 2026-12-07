@@ -74,7 +74,7 @@ ok( cli( $d, 'group-add', 'agent', 'agent-ai' ), 'holding real capabilities' );
 my $t     = api( $d, { action => 'token', username => 'agent' } );
 my $token = $t->{token};
 ok( $token && $token =~ /^lzs_/, 'which holds a machine credential' )
-    or BAIL_OUT('no token minted; the rest of this test would be vacuous');
+    or TestHelper::cannot_run('no token minted; the rest of this test would be vacuous');
 
 no warnings 'once';    # the module declares it; this only sets it
 local $Lazysite::Auth::Settings::AUTH_DIR = "$d/lazysite/auth";

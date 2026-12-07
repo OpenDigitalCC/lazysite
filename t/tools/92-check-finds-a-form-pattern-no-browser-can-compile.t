@@ -20,7 +20,7 @@ use TestHelper qw(repo_root run_cmd site_tempdir);
 
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-check.pl";
-ok( -f $script, 'the check tool is present' ) or BAIL_OUT('no check tool');
+ok( -f $script, 'the check tool is present' ) or TestHelper::cannot_run('no check tool');
 
 # site_tempdir, not a bare tempdir: t/lint/118 keeps a ratcheting ceiling on tests
 # that hand the engine a tempdir root as a docroot, because a docroot IS a leaf of a

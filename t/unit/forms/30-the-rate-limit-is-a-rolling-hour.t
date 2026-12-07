@@ -46,7 +46,7 @@ my $src = do {
 };
 my $sub = join "\n", map {
     my ($one) = $src =~ /^(sub \Q$_\E \{.*?^\})/ms
-        or BAIL_OUT("could not lift $_ out of extensions/form-handler.pl");
+        or TestHelper::cannot_run("could not lift $_ out of extensions/form-handler.pl");
     $one;
 } qw(check_rate_limit record_rate_stamp _rate_key _rate_stamps _rate_db _audit_rate_refusal);
 
@@ -64,7 +64,7 @@ sub reject { push @main::REJECTED, $_[1] // 'rate'; die "REJECTED\n" }
 sub reject_user { push @main::REJECTED, $_[1] // 'rate'; die "REJECTED\n" }
 our $LAZYSITE_DIR;    # undef: the audit helper writes nothing here (SM1115)
 HEAD
-eval $code or BAIL_OUT("lifted rate limiter did not compile: $@");
+eval $code or TestHelper::cannot_run("lifted rate limiter did not compile: $@");
 $RL::FORMS_DIR = "$doc/lazysite/forms";
 
 # Returns 1 if the submission was accepted, 0 if the limiter refused it. An
@@ -143,7 +143,7 @@ subtest 'the stored row stays bounded' => sub {
     my %db;
     tie( %db, 'DB_File', "$RL::FORMS_DIR/.rate-limit.db",
         O_RDWR | O_CREAT, 0o600, $DB_File::DB_HASH )
-        or BAIL_OUT('tie failed');
+        or TestHelper::cannot_run('tie failed');
     my @s = split /,/, ( $db{'contact 10.0.0.1'} // '' );
     untie %db;
     cmp_ok( scalar @s, '<=', 5, 'at most `limit` times are kept per address' );
@@ -157,7 +157,7 @@ subtest 'a row left by the OLD scheme is cleared, not trusted' => sub {
     my %db;
     tie( %db, 'DB_File', "$RL::FORMS_DIR/.rate-limit.db",
         O_RDWR | O_CREAT, 0o600, $DB_File::DB_HASH )
-        or BAIL_OUT('tie failed');
+        or TestHelper::cannot_run('tie failed');
     my $old_hour = int( time() / 3600 ) - 1;
     $db{"10.9.9.9:$old_hour"} = 99;
     delete $db{_purged_hour};    # make the next call run the purge
@@ -168,7 +168,7 @@ subtest 'a row left by the OLD scheme is cleared, not trusted' => sub {
 
     tie( %db, 'DB_File', "$RL::FORMS_DIR/.rate-limit.db",
         O_RDWR | O_CREAT, 0o600, $DB_File::DB_HASH )
-        or BAIL_OUT('tie failed');
+        or TestHelper::cannot_run('tie failed');
     ok( !exists $db{"10.9.9.9:$old_hour"}, 'and the legacy key is gone' );
     untie %db;
 };

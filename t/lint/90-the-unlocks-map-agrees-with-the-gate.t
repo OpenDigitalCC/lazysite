@@ -48,7 +48,7 @@ my $src = do { open my $fh, '<', $mcp or die $!; local $/; <$fh> };
 # prose about it.
 my ($tools_block) = $src =~ /\nmy %TOOLS = \((.*?)\n\);\n/s;
 ok( defined $tools_block, 'the tool table was found' )
-    or BAIL_OUT( 'no %TOOLS in lazysite-mcp.pl - this test would pass while '
+    or TestHelper::cannot_run( 'no %TOOLS in lazysite-mcp.pl - this test would pass while '
         . 'comparing nothing, which is the failure mode it exists to catch' );
 
 # ONE PASS. Two while(/g) loops over the same string do not both work: the
@@ -107,7 +107,7 @@ for my $tool ( sort keys %wide ) {
 my $info = Lazysite::Capabilities::describe()->{capabilities};
 ok( ref $info eq 'HASH' && keys %$info,
     'the capability map was found inside describe()' )
-    or BAIL_OUT('no capabilities in describe() - nothing below would compare anything');
+    or TestHelper::cannot_run('no capabilities in describe() - nothing below would compare anything');
 
 # --- every declared gate appears in that capability's unlocks.mcp -----------
 # This is the read_nav case: a tool the gate admits, absent from the map, so an

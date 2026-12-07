@@ -49,7 +49,7 @@ subtest 'a USER that is not a plain name is refused, exit 2' => sub {
 # The Hestia question, through the function the script runs, against a stub v-list-user.
 my $T = Cwd::realpath( site_tempdir() );
 my $block = slurp($deploy);
-$block =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or BAIL_OUT('the deploy lost its function block');
+$block =~ /^# n807: functions begin.*?\n(.*?)^# n807: functions end\n/ms or TestHelper::cannot_run('the deploy lost its function block');
 spit( "$T/functions.sh", $1 );
 make_path("$T/h/bin");
 spit( "$T/harness.sh", "set -e\nsource '$T/functions.sh'\ncheck_hestia_user\necho passed\n" );

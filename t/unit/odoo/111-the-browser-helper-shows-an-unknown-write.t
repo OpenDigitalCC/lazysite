@@ -22,7 +22,7 @@ plan skip_all => 'node is not installed' unless $node;
 
 my $r = run_child( [ $node, "$root/t/lib/odoo-unknown-harness.js", $asset ], stderr => 'merge' );
 my $f = eval { decode_json( $r->{out} ) };
-ok( $f && !$f->{error}, 'the harness ran' ) or BAIL_OUT( 'harness: ' . $r->{out} );
+ok( $f && !$f->{error}, 'the harness ran' ) or TestHelper::cannot_run( 'harness: ' . $r->{out} );
 
 my $RUN = 'a' x 32;
 is_deeply( $f->{resume}, [

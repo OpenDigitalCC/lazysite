@@ -108,7 +108,7 @@ close $o;
 sub run_mode {
     my ($mode) = @_;
     my $raw = `\Q$node\E \Q$dir/t.js\E \Q$mode\E 2>&1`;
-    return eval { decode_json($raw) } || BAIL_OUT("the viewer did not run: $raw");
+    return eval { decode_json($raw) } || TestHelper::cannot_run("the viewer did not run: $raw");
 }
 
 my $r = run_mode('declared');

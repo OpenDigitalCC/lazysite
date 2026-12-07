@@ -39,7 +39,7 @@ $s->add_user('bot');
 $s->users( 'group-add', 'bot', 'bots' );
 $s->users( 'group-set', 'bots', $_, 'on' ) for qw(api mcp manage_content analytics manage_forms);
 my ($tok) = $s->users( 'token', 'bot' ) =~ /(lzs_\S+)/;
-ok( $tok, 'a token for the control-API and MCP cases' ) or BAIL_OUT('no token');
+ok( $tok, 'a token for the control-API and MCP cases' ) or TestHelper::cannot_run('no token');
 {
     open my $p, '>', "$d/index.md" or die;
     print {$p} "---\ntitle: Home\n---\nHello wire.\n";

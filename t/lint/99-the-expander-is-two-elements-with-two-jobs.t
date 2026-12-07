@@ -17,11 +17,14 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 
 my $root = "$FindBin::Bin/../..";
 my @pages = glob "$root/starter/manager/*.md";
-ok( scalar @pages, 'manager pages were found' ) or BAIL_OUT('no pages');
+ok( scalar @pages, 'manager pages were found' ) or TestHelper::cannot_run('no pages');
 
 my ( @nested, @ambiguous );
 for my $f (@pages) {

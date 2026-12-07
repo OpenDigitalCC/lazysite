@@ -103,7 +103,7 @@ my $tmp = tempdir( 'lazysite-installdirs-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 my $mf  = "$tmp/manifest.json";
 is( system( $^X, $BUILD_MF, '--version', '0.0.0-test', '--out', $mf ), 0,
     'built a manifest to check against' )
-    or BAIL_OUT('cannot build a manifest');
+    or TestHelper::cannot_run('cannot build a manifest');
 
 my $manifest = slurp_json($mf);
 

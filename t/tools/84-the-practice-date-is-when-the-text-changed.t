@@ -45,7 +45,7 @@ make_path("$d/practice");
 use File::Copy qw(copy);
 for my $f (qw(authoring-practice.md app-practice.md)) {
     copy( "$root/docs/practice/$f", "$d/practice/$f" )
-        or BAIL_OUT("copy $f: $!");
+        or TestHelper::cannot_run("copy $f: $!");
 }
 
 my $OLD = '2026-03-04';
@@ -96,7 +96,7 @@ subtest 'no repository: the mtime is the fallback, not "unknown"' => sub {
     my $bare = site_tempdir();
     make_path("$bare/practice");
     copy( "$root/docs/practice/$_", "$bare/practice/$_" )
-        or BAIL_OUT("copy $_: $!")
+        or TestHelper::cannot_run("copy $_: $!")
         for qw(authoring-practice.md app-practice.md);
 
     my $o = run_cmd(

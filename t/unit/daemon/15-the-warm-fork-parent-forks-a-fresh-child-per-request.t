@@ -96,7 +96,7 @@ $Lazysite::Daemon::Service::OdooEndpoint::SCRIPT       = $probe;
 @Lazysite::Daemon::Service::OdooEndpoint::PROGRAM_ARGS = ( '--check-every', 1, '--settle', 1 );
 
 my ($sock) = Lazysite::WarmFork::Wire::socket_for( $LZ, 'lazysite-odoo.pl' );
-ok( defined $sock, 'the site has a socket path' ) or BAIL_OUT('no socket path');
+ok( defined $sock, 'the site has a socket path' ) or TestHelper::cannot_run('no socket path');
 like( $sock, qr{\A\Q$LZ\E/run/odoo-endpoint\.sock\z}, 'in the site\'s own lazysite/run' );
 
 # --- the gate ------------------------------------------------------------------
@@ -150,7 +150,7 @@ sub ask {
 }
 
 my $svc = start_service();
-ok( wait_for( \&answers, 30 ), 'the parent answers on the socket' ) or BAIL_OUT('the warm-fork parent did not start');
+ok( wait_for( \&answers, 30 ), 'the parent answers on the socket' ) or TestHelper::cannot_run('the warm-fork parent did not start');
 is( ( stat $sock )[2] & 07777,     0600, 'the socket is the site user\'s alone' );
 is( ( stat "$LZ/run" )[2] & 07777, 0700, '...in a directory only that user enters' );
 

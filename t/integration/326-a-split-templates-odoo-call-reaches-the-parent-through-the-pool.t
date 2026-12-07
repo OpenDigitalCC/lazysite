@@ -109,7 +109,7 @@ symlink "$root/lazysite-processor.pl", "$cgibin/lazysite-processor.pl" or die "s
 
 # --- oomd, the warm-fork parent, the pool -------------------------------------------
 my $oomd = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
-ok( wait_until( sub { oomd_up($d) }, 30, $oomd ), 'oomd is up' ) or BAIL_OUT('oomd did not start');
+ok( wait_until( sub { oomd_up($d) }, 30, $oomd ), 'oomd is up' ) or TestHelper::cannot_run('oomd did not start');
 
 no warnings 'once';
 $Lazysite::Daemon::Service::OdooEndpoint::SCRIPT = "$root/lazysite-odoo.pl";
@@ -121,7 +121,7 @@ sub warm_up {
 }
 my $warm = oomd_start( sub { Lazysite::Daemon::Service::OdooEndpoint::run( docroot => $d ) } );
 ok( wait_until( \&warm_up, 30 ), 'the warm-fork parent is up, started by its service' )
-    or BAIL_OUT('the warm-fork parent did not start');
+    or TestHelper::cannot_run('the warm-fork parent did not start');
 
 my $sock = "$base/pool.sock";
 socket( my $lsock, AF_UNIX, SOCK_STREAM, 0 ) or die "socket: $!";

@@ -65,7 +65,7 @@ JS
 close $o;
 my $raw = `\Q$node\E \Q$dir/run.js\E 2>&1`;
 require JSON::PP;
-my $r = eval { JSON::PP->new->decode($raw) } or BAIL_OUT("node said: $raw");
+my $r = eval { JSON::PP->new->decode($raw) } or TestHelper::cannot_run("node said: $raw");
 
 is_deeply( $r->{'operator theme'}{sent}, ['/api?action=theme-activate&theme=two'],
     'the operator activates the instance\'s theme, as before - no host' );

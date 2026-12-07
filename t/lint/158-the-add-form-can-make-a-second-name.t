@@ -40,7 +40,7 @@ close $fh;
 # first rather than letting a string of `like`s pass on emptiness.
 ok( $src =~ qr/function createDomain\s*\(/,
     'the page still holds the create form this test is about' )
-    or BAIL_OUT('domains.md does not contain createDomain - nothing below is meaningful');
+    or TestHelper::cannot_run('domains.md does not contain createDomain - nothing below is meaningful');
 
 subtest 'THE CONTROL EXISTS, in the picker that already asks the question' => sub {
     ok( $src =~ qr/function aliasOptionsHtml\s*\(/, 'the alias choices are built' );

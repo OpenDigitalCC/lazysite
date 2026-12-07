@@ -37,7 +37,7 @@ console.log(JSON.stringify({ withApp: withApp, none: none, zero: zero }));
 JS
 close $o;
 my $out = `$node $dir/t.js 2>&1`;
-my $r   = eval { JSON::PP::decode_json($out) } or BAIL_OUT("node said: $out");
+my $r   = eval { JSON::PP::decode_json($out) } or TestHelper::cannot_run("node said: $out");
 like( $r->{withApp}, qr/>12<.*App page refreshes/s, 'the figure is drawn with its label' );
 is( $r->{none}, '', 'no tile when the payload has no app_hits' );
 is( $r->{zero}, '', 'and none for a zero' );

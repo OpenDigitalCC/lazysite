@@ -35,13 +35,13 @@ my $src = do {
 };
 my $sub = join "\n", map {
     my ($one) = $src =~ /^(sub \Q$_\E \{.*?^\})/ms
-        or BAIL_OUT("could not lift $_ out of extensions/form-handler.pl");
+        or TestHelper::cannot_run("could not lift $_ out of extensions/form-handler.pl");
     $one;
 } qw(check_rate_limit refuse refusal_text record_rate_stamp _rate_key _rate_stamps _rate_db _audit_rate_refusal);
 
 # SM1124: the sentences are a table in the handler, which `refuse` reads.
 my ($table) = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms
-    or BAIL_OUT('could not lift %REFUSAL_SAID out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift %REFUSAL_SAID out of extensions/form-handler.pl');
 
 our ( @SAID, @REASON );
 my $code = <<'HEAD' . $table . "\n" . $sub . "\n1;\n";
@@ -56,7 +56,7 @@ sub _ensure_dir_for { return 1 }
 sub reject      { push @main::SAID, "PLAIN:$_[0]"; push @main::REASON, $_[1]; die "REJECTED\n" }
 sub reject_user { push @main::SAID, "USER:$_[0]";  push @main::REASON, $_[1]; die "REJECTED\n" }
 HEAD
-eval $code or BAIL_OUT("lifted rate limiter did not compile: $@");
+eval $code or TestHelper::cannot_run("lifted rate limiter did not compile: $@");
 $RL::FORMS_DIR    = "$doc/lazysite/forms";
 $RL::LAZYSITE_DIR = "$doc/lazysite";
 

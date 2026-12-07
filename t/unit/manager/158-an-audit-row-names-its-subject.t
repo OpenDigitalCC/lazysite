@@ -37,7 +37,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
 
 my $api = repo_root() . '/lazysite-manager-api.pl';
-open my $fh, '<', $api or BAIL_OUT("no manager api: $!");
+open my $fh, '<', $api or TestHelper::cannot_run("no manager api: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 
@@ -48,7 +48,7 @@ close $fh;
 # SM944 S31: the resolver is Manager::AuditTrail's; the audit block that calls it
 # stays in the script.
 my $at = repo_root() . '/lib/Lazysite/Manager/AuditTrail.pm';
-open my $afh, '<', $at or BAIL_OUT("no audit trail module: $!");
+open my $afh, '<', $at or TestHelper::cannot_run("no audit trail module: $!");
 ( my $at_code = do { local $/; <$afh> } ) =~ s/^\s*#.*$//mg;
 close $afh;
 my ($implicit) = $at_code =~ /sub _audit_implicit_target\b(.*?)\n\}/s;

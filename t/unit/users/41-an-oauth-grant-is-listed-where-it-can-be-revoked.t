@@ -90,7 +90,7 @@ api( { action => 'key-revoke', username => 'oauthonly' } );
     my ($cred) = $store =~ /^oauthonly:(.*)$/m;
     ok( !length( $cred // '' ),
         'the fixture account holds NO stored credential' )
-        or BAIL_OUT( 'it holds one, so nothing below tests the OAuth-only case '
+        or TestHelper::cannot_run( 'it holds one, so nothing below tests the OAuth-only case '
             . '- which is the entire subject of SM668' );
 }
 

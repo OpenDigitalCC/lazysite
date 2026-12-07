@@ -18,6 +18,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 
 my $root = "$FindBin::Bin/../..";
@@ -38,7 +41,7 @@ my $root = "$FindBin::Bin/../..";
 my @sheets = sort glob("$root/starter/lazysite/manager/assets/manager-*.css");
 ok( scalar @sheets,
     'the shipped manager stylesheets were found' )
-    or BAIL_OUT( 'No manager-*.css under starter/lazysite/manager/assets. '
+    or TestHelper::cannot_run( 'No manager-*.css under starter/lazysite/manager/assets. '
         . 'If the sheets moved again, point this test at them - do not let it '
         . 'skip, which is how it went silent for a whole release.' );
 

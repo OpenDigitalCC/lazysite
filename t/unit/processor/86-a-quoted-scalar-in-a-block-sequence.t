@@ -49,11 +49,11 @@ my @want = qw(_parse_sections _yaml_block _yaml_value _yaml_scalar
 my $code = "package SecProbe;\nuse strict;\nuse warnings;\n";
 for my $name (@want) {
     $src =~ /^(sub \Q$name\E \{.*?^\})/ms
-        or BAIL_OUT("could not lift $name out of lazysite-processor/front-matter.pm");
+        or TestHelper::cannot_run("could not lift $name out of lazysite-processor/front-matter.pm");
     $code .= "$1\n";
 }
 $code .= "1;\n";
-eval $code or BAIL_OUT("lifted subs did not compile: $@");
+eval $code or TestHelper::cannot_run("lifted subs did not compile: $@");
 
 # _parse_sections takes the block UNDER `sections:`, not the key line. Feeding it
 # the key line makes it parse a mapping and return [] - which reads as "cannot

@@ -36,12 +36,12 @@ my $kit    = "$root/extensions/app-offline/assets/kit.js";
 my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null`;
 chomp $node;
 plan skip_all => 'node is not installed' unless length $node && -x $node;
-ok( -f $kit, 'the kit is the extension\'s own asset' ) or BAIL_OUT('extensions/app-offline/assets/kit.js is missing');
+ok( -f $kit, 'the kit is the extension\'s own asset' ) or TestHelper::cannot_run('extensions/app-offline/assets/kit.js is missing');
 
 my $r   = run_child( [ $node, "$root/t/lib/app-offline-kit-harness.js", $helper, $kit ], stderr => 'merge', timeout => 60 );
 my $out = $r->{out} // '';
 my $f   = eval { decode_json($out) };
-ok( $f && !$f->{error}, 'the harness ran against its 127.0.0.1 endpoint' ) or BAIL_OUT( "harness: " . ( $f->{error} // $out ) );
+ok( $f && !$f->{error}, 'the harness ran against its 127.0.0.1 endpoint' ) or TestHelper::cannot_run( "harness: " . ( $f->{error} // $out ) );
 
 is( $f->{owner_learnt}, 'signin:0123456789abcdef', 'the owner is learnt from the endpoint\'s label, never a login' );
 

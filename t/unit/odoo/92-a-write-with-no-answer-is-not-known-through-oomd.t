@@ -45,7 +45,7 @@ sub the_change { my ($r) = @_; return ( grep { ( $_->{outcome} // '' ) eq 'unkno
 
 my $svc = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
 ok( wait_until( sub { oomd_up($d) }, 30, $svc ), 'the real oomd is up' )
-    or BAIL_OUT( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+    or TestHelper::cannot_run( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
 
 sub says_unknown {
     my ( $r, $label ) = @_;
@@ -53,7 +53,7 @@ sub says_unknown {
     is( $r->{unknown},                 1, "$label: unknown => 1" );
     is( $r->{result}{counts}{unknown}, 1, "$label: counts.unknown" );
     ok( !$r->{result}{counts}{failed}, "$label: not counted failed" );
-    my $c = the_change($r) or BAIL_OUT("$label: no unknown change");
+    my $c = the_change($r) or TestHelper::cannot_run("$label: no unknown change");
     ok( $c->{unknown}, "$label: flagged" );
     is( $c->{key},   'submit:81',          "$label: key" );
     is( $c->{model}, 'hr_timesheet.sheet', "$label: model" );
@@ -79,7 +79,7 @@ subtest 'a confirm says the same' => sub {
 
 subtest 'a reason with a path is not passed' => sub {
     my $r = run_b( 'timeout', { why => 'read timeout on /var/run/odoo/x.sock' } );
-    my $c = the_change($r) or BAIL_OUT('no unknown change');
+    my $c = the_change($r) or TestHelper::cannot_run('no unknown change');
     ok( $c->{withheld}, 'the message is withheld' ) or diag explain $r;
     unlike( join( ' ', map { $_ // '' } values %$c ), qr{/var}, 'no path in the change' );
 };

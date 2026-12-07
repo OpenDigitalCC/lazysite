@@ -51,10 +51,10 @@ PAGE
 close $pg;
 
 my $html = run_processor( $doc, '/poll' );
-like( $html, qr/<form /, 'the page rendered a form' ) or BAIL_OUT($html);
+like( $html, qr/<form /, 'the page rendered a form' ) or TestHelper::cannot_run($html);
 
 my $rules_path = "$doc/lazysite/forms/poll.rules";
-ok( -f $rules_path, 'rendering wrote the rules sidecar' ) or BAIL_OUT('no sidecar');
+ok( -f $rules_path, 'rendering wrote the rules sidecar' ) or TestHelper::cannot_run('no sidecar');
 my $spec = decode_json( do { open my $fh, '<:raw', $rules_path or die $!; local $/; <$fh> } );
 my %by = map { $_->{name} => $_ } @{ $spec->{fields} };
 
@@ -72,12 +72,12 @@ subtest 'the sidecar records the options the render parsed' => sub {
 my $src = do { open my $fh, '<:raw', "$root/extensions/form-handler.pl" or die $!; local $/; <$fh> };
 my %lift;
 for my $n (qw(reject_invalid validate_fields refuse refusal_text)) {
-    ( $lift{$n} ) = $src =~ /^(sub \Q$n\E \{.*?^\})/ms or BAIL_OUT("could not lift $n");
+    ( $lift{$n} ) = $src =~ /^(sub \Q$n\E \{.*?^\})/ms or TestHelper::cannot_run("could not lift $n");
 }
 # Not a BAIL: a handler without it (the code before SM1526) must FAIL the assertions below, not stop the file.
 ( $lift{value_is_offered} ) = $src =~ /^(sub value_is_offered \{.*?^\})/ms;
 $lift{value_is_offered} //= '';
-my ($table) = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms or BAIL_OUT('no %REFUSAL_SAID');
+my ($table) = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms or TestHelper::cannot_run('no %REFUSAL_SAID');
 
 our @REJECTED;
 {
@@ -95,7 +95,7 @@ our @REJECTED;
         $lift{value_is_offered}
         $lift{validate_fields}
         1;
-    " or BAIL_OUT("could not compile the lifted subs: $@");
+    " or TestHelper::cannot_run("could not compile the lifted subs: $@");
 }
 {
     no warnings 'once';
@@ -114,7 +114,7 @@ sub refusals {
 my %GOOD = ( topic => 'Sales enquiry', size => 'Large (L)', need => 'Yes', pick => 'Only' );
 
 is( scalar @{ refusals( %GOOD, topic => '' ) }, 1, 'the lifted sub reaches the sidecar (an empty required select is refused)' )
-    or BAIL_OUT('validate_fields is not reading the rules; the rest would pass vacuously');
+    or TestHelper::cannot_run('validate_fields is not reading the rules; the rest would pass vacuously');
 
 subtest 'a good submission passes' => sub {
     is_deeply( refusals(%GOOD), [], 'nothing refused' );

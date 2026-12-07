@@ -56,7 +56,7 @@ sub run_site {
         ( $apply ? ( apply => 'immediate' ) : () ), params => 'file=file' );
     my $svc = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
     ok( wait_until( sub { oomd_up($d) }, 30, $svc ), "$label: the real oomd is up" )
-        or BAIL_OUT( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+        or TestHelper::cannot_run( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
     my $mark = "$d/mark-$label.txt";
     my ($b) = Lazysite::Odoo::find_binding('mark');
     my ( undef, $r ) = quiet( sub { Lazysite::Odoo::call( $b, { file => $mark }, %WHO ) } );

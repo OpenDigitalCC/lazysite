@@ -22,7 +22,7 @@ use TestHelper qw(repo_root run_cmd site_tempdir);
 plan skip_all => 'root reads every file, so nothing is unreadable' if $> == 0;
 
 my $script = repo_root() . '/tools/lazysite-check.pl';
-ok( -f $script, 'the check tool is present' ) or BAIL_OUT('no check tool');
+ok( -f $script, 'the check tool is present' ) or TestHelper::cannot_run('no check tool');
 
 my $doc  = site_tempdir();
 my $cgi  = "$doc/../cgi-bin";

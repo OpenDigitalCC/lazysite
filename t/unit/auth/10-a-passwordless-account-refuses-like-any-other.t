@@ -77,7 +77,7 @@ my $empty  = login( docroot => $d, username => 'nopw',   password => '' );
 
 # --- the two refusals that were always alike ---------------------------------
 like( $absent, qr/\?error=1/, 'an absent account is refused with ?error=1' )
-    or BAIL_OUT('the baseline refusal changed; the comparison below would be vacuous');
+    or TestHelper::cannot_run('the baseline refusal changed; the comparison below would be vacuous');
 is( $wrong, $absent, 'a wrong password is refused identically to an absent account' );
 
 # --- and the one that was not ------------------------------------------------

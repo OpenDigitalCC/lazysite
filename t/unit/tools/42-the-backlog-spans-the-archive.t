@@ -49,7 +49,7 @@ cmp_ok( $open_n, '>', 0,      'and it is not empty' );
 my $json = qx($^X \Q$tool\E --all --json 2>/dev/null);
 my $data = eval { decode_json($json) };
 ok( ref $data eq 'ARRAY', 'the JSON parses as an array' )
-    or BAIL_OUT("--json did not produce parseable JSON");
+    or TestHelper::cannot_run("--json did not produce parseable JSON");
 is( scalar @$data, $count, 'JSON carries the same records as the listing' );
 
 for my $r ( @{$data}[ 0 .. 4 ] ) {

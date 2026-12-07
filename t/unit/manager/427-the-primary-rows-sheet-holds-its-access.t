@@ -25,7 +25,7 @@ my @fns = map { extract_function( $src, $_, $page ) }
 my @vars;
 for my $v (qw(LABELS EDIT_SECTIONS EDIT_HINTS CREATE_HINTS EDIT_OPTIONS PICK_KEYS PRIMARY_HINTS)) {
     my ($decl) = $src =~ /^(var \Q$v\E = .*?;)\s*$/ms;
-    ok( $decl, "the page declares $v" ) or BAIL_OUT("no $v to run");
+    ok( $decl, "the page declares $v" ) or TestHelper::cannot_run("no $v to run");
     push @vars, $decl;
 }
 my $js_src = join "\n", layout_js(qw(mgGroupLabel mgGroupName)),

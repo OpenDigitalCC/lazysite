@@ -74,7 +74,7 @@ my $made = Lazysite::Manager::Backups::action_backup_create('full');
 ok( $made->{ok}, 'a full backup is taken' ) or diag explain $made;
 my $name = $made->{name} // '';
 File::Copy::copy( "$sa/lazysite/backups/$name", "$kept/$name" )
-    or BAIL_OUT("cannot copy the backup out: $!");
+    or TestHelper::cannot_run("cannot copy the backup out: $!");
 
 # ---- destroy the site ----
 remove_tree( dirname($sa), { safe => 0 } );
@@ -118,7 +118,7 @@ subtest 'the install state records what the restore laid' => sub {
     open my $vf, '<', "$ROOT/VERSION" or die $!;
     chomp( my $version = <$vf> );
     close $vf;
-    open my $sf, '<', "$sb/lazysite/.install-state.json" or BAIL_OUT("no install state: $!");
+    open my $sf, '<', "$sb/lazysite/.install-state.json" or TestHelper::cannot_run("no install state: $!");
     my $state = JSON::PP::decode_json( do { local $/; <$sf> } );
     close $sf;
     is( $state->{version}, $version, 'it records this release, not the backup\'s' );
@@ -152,7 +152,7 @@ subtest 'a backup whose lazysite/ is a symlink is refused, with nothing changed'
     chmod 0755, $outside;
     my $stage = "$tmp/linkstage";
     make_path($stage);
-    symlink( $outside, "$stage/lazysite" ) or BAIL_OUT("symlink: $!");
+    symlink( $outside, "$stage/lazysite" ) or TestHelper::cannot_run("symlink: $!");
     my $bad = "$tmp/linked-backup.tar.gz";
     my ( $tout, $trc ) = run( 'tar', '-czf', $bad, '-C', $stage, 'lazysite' );
     is( $trc, 0, 'the archive is built' ) or diag $tout;

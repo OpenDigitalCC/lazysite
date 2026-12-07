@@ -35,7 +35,7 @@ use TestHelper qw(repo_root);
 my $root   = repo_root();
 my $deploy = "$root/installers/hestia/lazysite-hestia-deploy.sh";
 
-open my $fh, '<', $deploy or BAIL_OUT("no deploy script: $!");
+open my $fh, '<', $deploy or TestHelper::cannot_run("no deploy script: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 

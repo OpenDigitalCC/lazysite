@@ -103,7 +103,7 @@ bind( $d, id => 'my-add', operation => 'core.set', credential => 'session', mode
 
 delete @ENV{qw(LAZYSITE_DEV_SERVER LAZYSITE_EXTENSION_DIRS)} unless ( $ENV{N923_MODE} // '' ) eq 'process';    # no process of the pool has either
 my $oomd = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
-ok( wait_until( sub { oomd_up($d) }, 30, $oomd ), 'oomd is up' ) or BAIL_OUT('oomd did not start');
+ok( wait_until( sub { oomd_up($d) }, 30, $oomd ), 'oomd is up' ) or TestHelper::cannot_run('oomd did not start');
 sub slurp { open my $fh, '<', $_[0] or return ''; local $/; return scalar <$fh> // '' }
 sub spit {
     my ( $p, $t ) = @_;
@@ -139,7 +139,7 @@ sub warm_up {
 my $WARM_LOG = "$base/warm.log";    # the parent's and its children's event log, read below
 my $warm = oomd_start( sub { open STDERR, '>>', $WARM_LOG or die $!; Lazysite::Daemon::Service::OdooEndpoint::run( docroot => $d ) } );
 ok( wait_until( \&warm_up, 30 ), 'the warm-fork parent is up, started by its service' )
-    or BAIL_OUT('the warm-fork parent did not start');
+    or TestHelper::cannot_run('the warm-fork parent did not start');
 
 my $sock = "$base/pool.sock";
 socket( my $lsock, AF_UNIX, SOCK_STREAM, 0 ) or die "socket: $!";

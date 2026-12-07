@@ -134,7 +134,7 @@ sub warm_up {
 }
 my $warm = oomd_start( sub { Lazysite::Daemon::Service::OdooEndpoint::run( docroot => $d ) } );
 ok( wait_until( \&warm_up, 30 ), 'the warm-fork parent is up, started by its service' )
-    or BAIL_OUT('the warm-fork parent did not start');
+    or TestHelper::cannot_run('the warm-fork parent did not start');
 
 my $sock = "$base/pool.sock";
 socket( my $lsock, AF_UNIX, SOCK_STREAM, 0 ) or die "socket: $!";

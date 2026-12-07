@@ -34,7 +34,7 @@ use TestHelper qw(repo_root run_processor site_tempdir setup_test_site);
 my $root = repo_root();
 my $page = "$root/starter/manager/config.md";
 
-open my $in, '<', $page or BAIL_OUT("no config.md: $!");
+open my $in, '<', $page or TestHelper::cannot_run("no config.md: $!");
 my $src = do { local $/; <$in> };
 close $in;
 

@@ -47,13 +47,13 @@ sub the_change { my ($r) = @_; return ( grep { ( $_->{outcome} // '' ) eq 'faile
 
 my $svc = oomd_start( sub { Lazysite::Daemon::Service::Oomd::run( docroot => $d ) } );
 ok( wait_until( sub { oomd_up($d) }, 30, $svc ), 'the real oomd is up' )
-    or BAIL_OUT( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
+    or TestHelper::cannot_run( 'oomd did not start: ' . Lazysite::Daemon::Service::Oomd::failure_reason($d) );
 
 subtest 'an immediate apply Odoo refuses says which change and why' => sub {
     my $r = run_b( 'refuse', { why => 'The period is closed' } );
     is( Lazysite::Odoo::last_via(), 'daemon', 'it went through the daemon' );
     is( $r->{kind}, 'apply-incomplete', 'apply-incomplete' ) or diag explain $r;
-    my $c = the_change($r) or BAIL_OUT('no failed change');
+    my $c = the_change($r) or TestHelper::cannot_run('no failed change');
     is( $c->{key}, 'refuse:7', 'key' );
     is( $c->{model}, 'purchase.order', 'model' );
     is( $c->{action}, 'custom', 'action' );
@@ -103,7 +103,7 @@ subtest 'a failed change\'s code, when the entry has one, reaches the change' =>
 subtest 'a refusal\'s code through oomd' => sub {
     my $r = run_b( 'coded', { why => 'Not yours' } );
     is( $r->{kind}, 'apply-incomplete', 'apply-incomplete' ) or diag explain $r;
-    my $c = the_change($r) or BAIL_OUT('no failed change');
+    my $c = the_change($r) or TestHelper::cannot_run('no failed change');
     is( $c->{message}, 'Not yours', 'its message arrives' );
     is( $c->{code},    'not-yours', 'and its code' );
 };

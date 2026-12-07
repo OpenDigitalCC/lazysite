@@ -36,7 +36,7 @@ my $src  = do {
 
 my ($block) = $src =~ /my \@CAPS = qw\(\s*(.*?)\s*\);/s;
 ok( defined $block, 'the local capability list was found' )
-    or BAIL_OUT( 'no @CAPS in lazysite-check.pl - this test would pass while '
+    or TestHelper::cannot_run( 'no @CAPS in lazysite-check.pl - this test would pass while '
         . 'checking nothing, which is the failure mode it exists to catch one '
         . 'level down' );
 

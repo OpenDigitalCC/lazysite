@@ -46,7 +46,7 @@ my $script = 'use strict; use warnings; use JSON::PP; require Odoo::Ops; require
     . ' my @m = eval { require Odoo::Ops::Matrix; Odoo::Ops::Matrix->default_files };'
     . ' print encode_json({ v => $Odoo::Ops::VERSION, b => [ Odoo::Ops::Behaviour->core_dirs ], p => [ Odoo::Ops::Profile->core_dirs ], m => \@m }), "\n";';
 my $out = run_child( [ $^X, '-I' . oom_lib(), '-e', $script ], stderr => 'inherit' )->{out};
-my $r = eval { JSON::PP::decode_json($out) } or BAIL_OUT("child said: $out");
+my $r = eval { JSON::PP::decode_json($out) } or TestHelper::cannot_run("child said: $out");
 
 sub names { my ($d) = @_; opendir my $dh, $d or return (); my @n = sort grep { !/^\./ } readdir $dh; closedir $dh; return @n }
 

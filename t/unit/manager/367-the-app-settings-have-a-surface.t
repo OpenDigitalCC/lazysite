@@ -196,7 +196,7 @@ subtest 'the Config page offers the section' => sub {
     my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null`; chomp $node;
     plan skip_all => 'node not installed' unless length $node;
     my $out = `\Q$node\E \Q$t\E 2>&1`;
-    my $got = eval { decode_json($out) } or BAIL_OUT("page script did not run: $out");
+    my $got = eval { decode_json($out) } or TestHelper::cannot_run("page script did not run: $out");
     like( $got->{html}, qr/Install as an app/, 'the section is headed "Install as an app"' );
     for my $k (qw(app_name app_short_name app_scope app_start_url app_theme_colour app_background_colour
         app_icon_64 app_icon_192 app_icon_512 app_icon_maskable app_shell)) {

@@ -233,7 +233,7 @@ subtest 'the Config page offers both' => sub {
     my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null`; chomp $node;
     plan skip_all => 'node not installed' unless length $node;
     my $out = `\Q$node\E \Q$t\E 2>&1`;
-    my $got = eval { decode_json($out) } or BAIL_OUT("page script did not run: $out");
+    my $got = eval { decode_json($out) } or TestHelper::cannot_run("page script did not run: $out");
     for my $k (qw(app_offline_pages app_update)) {
         ok( ( grep { $_ eq $k } @{ $got->{keys} } ), "$k is a field" );
         like( $got->{html}, qr/name="\Q$k\E"/, "$k is rendered" );

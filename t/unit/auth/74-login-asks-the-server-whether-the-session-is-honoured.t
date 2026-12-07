@@ -181,7 +181,7 @@ SKIP: {
         my $r = run_child( [ $node, "$root/t/lib/auth-check-harness.js", "$root/starter/assets/lazysite-chrome.js" ],
             stderr => 'merge' );
         my $f = eval { decode_json( $r->{out} ) };
-        ok( $f && !$f->{error}, 'the harness ran' ) or BAIL_OUT( 'harness: ' . ( $r->{out} // '' ) );
+        ok( $f && !$f->{error}, 'the harness ran' ) or TestHelper::cannot_run( 'harness: ' . ( $r->{out} // '' ) );
 
         is_deeply( $f->{refused_before}, { panel => '', form => 'none' }, 'the marker draws "signed in" first' );
         is( scalar @{ $f->{refused}{fetched} }, 1, 'the page asks once' );

@@ -23,6 +23,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 
 my $root  = "$FindBin::Bin/../..";
@@ -34,8 +37,8 @@ my $cssf  = "$root/starter/lazysite/manager/assets/manager-classic.css";
 # a reason to fall silent. t/lint/95 skipped on exactly this shape, and when
 # 0.11.8 renamed manager.css that skip turned a dead check into a passing suite
 # for a whole release.
-ok( -f $guide, 'the style guide is present' ) or BAIL_OUT("no $guide");
-ok( -f $cssf,  'the classic stylesheet is present' ) or BAIL_OUT("no $cssf");
+ok( -f $guide, 'the style guide is present' ) or TestHelper::cannot_run("no $guide");
+ok( -f $cssf,  'the classic stylesheet is present' ) or TestHelper::cannot_run("no $cssf");
 
 my $g   = do { open my $fh, '<', $guide or die $!; local $/; <$fh> };
 my $css = do { open my $fh, '<', $cssf  or die $!; local $/; <$fh> };

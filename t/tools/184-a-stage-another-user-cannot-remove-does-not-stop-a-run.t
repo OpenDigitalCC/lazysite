@@ -36,7 +36,7 @@ my ($cleanup) = $src =~ /^(cleanup_stage\(\) \{\n.*?\n\})\n/ms;
 my ($report)  = $src =~ /^(stage_disposition\(\) \{\n.*?\n\})\n/ms;
 my ($prune)   = $src =~ /^(prune_dead_stages\(\) \{\n.*?\n\})\n/ms;
 ok( defined $prune && defined $report && defined $cleanup, 'release.sh defines the three stage functions' )
-    or BAIL_OUT('nothing to drive');
+    or TestHelper::cannot_run('nothing to drive');
 
 sub _write { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh }
 

@@ -19,7 +19,7 @@ plan skip_all => 'node is not installed' unless length $node && -x $node;
 
 my $out = `$node "$root/t/lib/odoo-idem-harness.js" "$asset" 2>&1`;
 my $f   = eval { decode_json($out) };
-ok( $f && !$f->{error}, 'the idem harness ran' ) or BAIL_OUT("harness: $out");
+ok( $f && !$f->{error}, 'the idem harness ran' ) or TestHelper::cannot_run("harness: $out");
 
 is( $f->{write}{n},   1,                      'a keyed write is one POST' );
 is( $f->{write}{key}, 'queue-item-0001-aaaa', 'carrying the Idempotency-Key header' );

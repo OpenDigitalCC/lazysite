@@ -23,7 +23,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
 
 my $tool = repo_root() . '/tools/lazysite-server.pl';
-open my $fh, '<', $tool or BAIL_OUT("no dev server at $tool: $!");
+open my $fh, '<', $tool or TestHelper::cannot_run("no dev server at $tool: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
 

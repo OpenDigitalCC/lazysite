@@ -15,7 +15,7 @@ my $TOOL = repo_root() . '/tools/lazysite-fix-perms.pl';
 ok( -f $TOOL, 'fix-perms tool present' );
 
 # --- secure_write_perms: mode is applied; no die ------------------------------
-use_ok('Lazysite::Util') or BAIL_OUT('Util will not load');
+use_ok('Lazysite::Util') or TestHelper::cannot_run('Util will not load');
 {
     my $d = tempdir( CLEANUP => 1 );
     my $f = "$d/probe";

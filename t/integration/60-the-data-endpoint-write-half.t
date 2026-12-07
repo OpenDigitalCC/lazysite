@@ -132,7 +132,7 @@ my $WRITER = cookie_for('writer');
 # NOT skip_all. A test that quietly stops testing is worse than no test, and
 # this file's whole subject is what the endpoint refuses.
 ok( length $WRITER, 'a session cookie can be minted for the test' )
-    or BAIL_OUT('no cookie - every assertion below would be meaningless');
+    or TestHelper::cannot_run('no cookie - every assertion below would be meaningless');
 
 subtest 'an ANONYMOUS write is refused' => sub {
     my ( $st, $d ) = hit(

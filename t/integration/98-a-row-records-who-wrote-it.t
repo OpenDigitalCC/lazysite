@@ -105,12 +105,12 @@ sub hit {
 
 my $COOKIE = cookie_for('writer');
 ok( length $COOKIE, 'a session cookie can be minted' )
-    or BAIL_OUT('no cookie - every assertion below would be meaningless');
+    or TestHelper::cannot_run('no cookie - every assertion below would be meaningless');
 
 my ( undef, $g ) = hit( qs => 'csrf=1', cookie => $COOKIE );
 my $csrf = $g->{token} // '';
 ok( length $csrf, 'a CSRF token is minted for the verified account' )
-    or BAIL_OUT('no CSRF token - the write below could not be attempted');
+    or TestHelper::cannot_run('no CSRF token - the write below could not be attempted');
 
 # NO key in the body: Manager::Data picks insert over update on "is there a
 # key", and an insert is what stamps created_by (update passes partial => 1).

@@ -39,7 +39,7 @@ sub odoo_site {
 my $docroot = odoo_site();
 
 my $asset = "$root/extensions/odoo/assets/lazysite-odoo.js";
-ok( -f $asset, 'the helper is a shipped asset' ) or BAIL_OUT('extensions/odoo/assets/lazysite-odoo.js is missing');
+ok( -f $asset, 'the helper is a shipped asset' ) or TestHelper::cannot_run('extensions/odoo/assets/lazysite-odoo.js is missing');
 
 sub page {
     my ( $dir, $path, $body ) = @_;

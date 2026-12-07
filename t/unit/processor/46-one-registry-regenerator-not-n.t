@@ -36,7 +36,7 @@ my $src = do { open my $fh, '<', $processor or die $!; local $/; <$fh> };
 
 # The regenerator, taken out and run on its own so this is behaviour, not text.
 my ($sub) = $src =~ /(sub _regenerate_registries_once \{.*?\n\}\n)/s;
-ok( $sub, 'the regenerator can be isolated' ) or BAIL_OUT('cannot extract the sub');
+ok( $sub, 'the regenerator can be isolated' ) or TestHelper::cannot_run('cannot extract the sub');
 
 # Fork $n children that all call the regenerator at the same moment; return how
 # many times the work actually ran.

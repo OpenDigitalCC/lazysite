@@ -42,7 +42,7 @@ subtest 'every MCP tool the docs name exists' => sub {
     };
     my %tool = map { $_ => 1 } $mcp =~ /^    (\w+) => \{$/mg;
     ok( scalar keys %tool, 'the tool table was found (test not vacuous)' )
-        or BAIL_OUT('no tools parsed - this test would pass while checking nothing');
+        or TestHelper::cannot_run('no tools parsed - this test would pass while checking nothing');
 
     # ANY backticked snake_case token that mentions `data`, plus the one tool
     # that does not. An earlier version matched only names beginning with a
@@ -78,7 +78,7 @@ subtest 'every MCP tool the docs name exists' => sub {
 subtest 'every control-API action the docs name exists' => sub {
     my $actions = \%Lazysite::ControlApi::Actions::ACTION;
     ok( scalar keys %{$actions}, 'the action table was found' )
-        or BAIL_OUT('no actions - this test would prove nothing');
+        or TestHelper::cannot_run('no actions - this test would prove nothing');
 
     # `data-ls-*` IS AN HTML ATTRIBUTE, NOT AN ACTION, and the two have the
     # same shape. This pattern was written when every backticked `data-...` in

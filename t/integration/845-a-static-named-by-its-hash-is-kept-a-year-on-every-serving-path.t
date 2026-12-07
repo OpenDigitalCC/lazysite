@@ -205,7 +205,7 @@ sub direct_contract {
 my $acl_site   = make_site( 'acl',   1 );
 my $plain_site = make_site( 'plain', 0 );
 my $acl_pool   = pool_fetcher($acl_site);
-ok( wait_up( $acl_pool, '/shop/assets/app.js' ), 'the pool worker (site with an ACL store) is up' ) or BAIL_OUT('no worker');
+ok( wait_up( $acl_pool, '/shop/assets/app.js' ), 'the pool worker (site with an ACL store) is up' ) or TestHelper::cannot_run('no worker');
 
 # install.pl lays lazysite/auth/acls.json on EVERY site it installs (0660, empty
 # until something is protected), so "a site with an ACL store" is every installed

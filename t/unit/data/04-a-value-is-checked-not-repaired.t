@@ -24,6 +24,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 use lib "$FindBin::Bin/../../../lib";
 use Lazysite::Data::Descriptor qw(load_descriptor);
@@ -45,7 +48,7 @@ my $d = load_descriptor(
         },
     }
 );
-ok( $d->{ok}, 'the fixture descriptor loads' ) or BAIL_OUT( $d->{error} );
+ok( $d->{ok}, 'the fixture descriptor loads' ) or TestHelper::cannot_run( $d->{error} );
 
 sub ok_row { my $r = coerce_row( $d, $_[0] ); return $r->{ok} ? $r->{values} : undef }
 sub why    { my $r = coerce_row( $d, $_[0] ); return $r->{ok} ? undef : $r }

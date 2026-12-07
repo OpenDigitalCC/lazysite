@@ -28,7 +28,7 @@ use TestHelper qw(repo_root);
 my $root    = repo_root();
 my @starter = glob("$root/starter/*.md");
 ok( scalar @starter, 'there are starter pages to check' )
-    or BAIL_OUT('no starter pages found');
+    or TestHelper::cannot_run('no starter pages found');
 
 sub front_matter {
     my ($p) = @_;

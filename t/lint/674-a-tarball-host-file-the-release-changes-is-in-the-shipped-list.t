@@ -32,7 +32,7 @@ sub sha_of {
 }
 
 my $list = "$root/installers/hestia/tarball-shipped.sha256";
-ok( -f $list, 'the list of shipped copies exists' ) or BAIL_OUT("no $list");
+ok( -f $list, 'the list of shipped copies exists' ) or TestHelper::cannot_run("no $list");
 
 my ( %listed, @bad );
 open my $fh, '<', $list or die "$list: $!";

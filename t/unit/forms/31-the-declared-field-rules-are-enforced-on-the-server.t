@@ -68,7 +68,7 @@ PAGE
 close $pg;
 
 my $html = run_processor( $doc, '/contact' );
-like( $html, qr/<form /, 'the page rendered a form' ) or BAIL_OUT($html);
+like( $html, qr/<form /, 'the page rendered a form' ) or TestHelper::cannot_run($html);
 
 # --- part 1: what the render WROTE -------------------------------------------
 my $rules_path = "$doc/lazysite/forms/enquiry.rules";
@@ -130,7 +130,7 @@ my $src = do {
     <$fh>;
 };
 my ($sub) = $src =~ /^(sub validate_fields \{.*?^\})/ms
-    or BAIL_OUT('could not lift validate_fields out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift validate_fields out of extensions/form-handler.pl');
 
 # BOTH SUBS, because validate_fields refuses THROUGH reject_invalid and a stub
 # written here would be a second definition of the thing under test. Lifting it
@@ -143,19 +143,19 @@ my ($sub) = $src =~ /^(sub validate_fields \{.*?^\})/ms
 # every assertion would have passed vacuously. The guard below is what caught it.
 # SM1526: validate_fields calls value_is_offered for a chooser's options.
 my ($offered) = $src =~ /^(sub value_is_offered \{.*?^\})/ms
-    or BAIL_OUT('could not lift value_is_offered out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift value_is_offered out of extensions/form-handler.pl');
 my ($rej) = $src =~ /^(sub reject_invalid \{.*?^\})/ms
-    or BAIL_OUT('could not lift reject_invalid out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift reject_invalid out of extensions/form-handler.pl');
 
 # SM1124: reject_invalid now refuses through `refuse`, which builds the message
 # from the handler's %REFUSAL_SAID table - lifted too, so the wording asserted
 # below is still the handler's own.
 my ($refuse) = $src =~ /^(sub refuse \{.*?^\})/ms
-    or BAIL_OUT('could not lift refuse out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift refuse out of extensions/form-handler.pl');
 my ($rtext) = $src =~ /^(sub refusal_text \{.*?^\})/ms
-    or BAIL_OUT('could not lift refusal_text out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift refusal_text out of extensions/form-handler.pl');
 my ($table) = $src =~ /^(our %REFUSAL_SAID = \(.*?\n\);)/ms
-    or BAIL_OUT('could not lift %REFUSAL_SAID out of extensions/form-handler.pl');
+    or TestHelper::cannot_run('could not lift %REFUSAL_SAID out of extensions/form-handler.pl');
 
 our @REJECTED;
 {
@@ -174,7 +174,7 @@ our @REJECTED;
         $rej
         $sub
         1;
-    " or BAIL_OUT("could not compile the lifted sub: $@");
+    " or TestHelper::cannot_run("could not compile the lifted sub: $@");
 }
 # The lifted sub reads $FORMS_DIR from its own package, and `our` inside the
 # eval binds it there. `no warnings 'once'` because this file assigns it and
@@ -195,7 +195,7 @@ sub refusals;
 # refuse nothing, passing the whole file.
 is( scalar @{ refusals( %{ { name => '' } } ) }, 1,
     'the lifted sub can see the rules file - a refusal happens at all' )
-    or BAIL_OUT( 'validate_fields refused nothing on an empty required field, '
+    or TestHelper::cannot_run( 'validate_fields refused nothing on an empty required field, '
         . "so it is not reading $doc/lazysite/forms/enquiry.rules and every "
         . 'subtest below would pass vacuously.' );
 

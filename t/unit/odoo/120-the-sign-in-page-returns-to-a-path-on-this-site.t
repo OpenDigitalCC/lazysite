@@ -23,7 +23,7 @@ plan skip_all => 'node is not installed' unless length $node && -x $node;
 my $r = run_child( [ $node, "$root/t/lib/odoo-next-harness.js", "$root/extensions/odoo/assets/lazysite-odoo.js" ],
     stderr => 'merge' );
 my $f = eval { decode_json( $r->{out} ) };
-ok( $f && !$f->{error}, 'the harness ran' ) or BAIL_OUT( "harness: " . ( $r->{out} // '' ) );
+ok( $f && !$f->{error}, 'the harness ran' ) or TestHelper::cannot_run( "harness: " . ( $r->{out} // '' ) );
 
 is( $f->{same}{sent}, '/wholesale', 'the page\'s ?next= is sent with the sign-in, decoded' );
 is_deeply( $f->{same}{went}, ['/wholesale'], 'and a path on this site is where it goes' );

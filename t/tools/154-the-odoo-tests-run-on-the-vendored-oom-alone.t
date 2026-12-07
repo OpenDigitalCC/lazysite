@@ -28,7 +28,7 @@ use TestHelper qw(repo_root run_child);
 
 my $root   = repo_root();
 my $vendor = "$root/t/vendor/oom";
-ok( -d "$vendor/lib/Odoo", 'the snapshot is in the repository' ) or BAIL_OUT('t/vendor/oom is missing');
+ok( -d "$vendor/lib/Odoo", 'the snapshot is in the repository' ) or TestHelper::cannot_run('t/vendor/oom is missing');
 
 my $t = tempdir( CLEANUP => 1 );
 sub spit { my ( $p, $c ) = @_; make_path( $p =~ s{/[^/]+\z}{}r ); open my $f, '>', $p or die "$p: $!"; print {$f} $c; close $f }

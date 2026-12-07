@@ -50,7 +50,7 @@ sub conf {
     return;
 }
 conf();
-Lazysite::Git::init( $d, 'local' )->{ok} or BAIL_OUT('git init failed');
+Lazysite::Git::init( $d, 'local' )->{ok} or TestHelper::cannot_run('git init failed');
 
 # MCP: a stub users-tool grants 'agent' content reads.
 my $stub = "$d/users-stub.pl";
@@ -125,7 +125,7 @@ sub rows_since {
 sub mark { my @all = rows_since( 0, $_[0] ); return scalar @all }
 
 # A version to view: content history on, and one save through MCP.
-ok( $tok, 'a token for the control API' ) or BAIL_OUT('no token');
+ok( $tok, 'a token for the control API' ) or TestHelper::cannot_run('no token');
 {
     my $w = call( 'write_file', { path => '/hist.md', content => "---\ntitle: H\n---\nv1\n" } );
     ok( $w && $w->{result} && !$w->{result}{isError}, 'a page to version' ) or diag encode_json($w);

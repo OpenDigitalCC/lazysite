@@ -38,7 +38,7 @@ our %TOOLS;
     my $src = <$fh>;
     close $fh;
     ok( $src =~ /sub _path_only_for/, 'the derived predicate exists' )
-        or BAIL_OUT('SM653 note has no rule to derive from');
+        or TestHelper::cannot_run('SM653 note has no rule to derive from');
     like( $src, qr/_path_only_for\(\s*\$name,\s*\$TOOLS\{\$name\},\s*\$caps\s*\)/,
         'and the listing calls it' );
     # SM1392 (ruling 152): the rule answers WHERE - theme and layout paths, a
@@ -54,7 +54,7 @@ our %TOOLS;
     # against three lines that push a name onto an array.
     my ($block) = $src
         =~ /defined \$caps && \( my \$reach = _path_only_for\( \$name, \$TOOLS\{\$name\}, \$caps \) \) \) \{(.*?)\n        \}/s;
-    ok( defined $block, 'the note block was found' ) or BAIL_OUT('cannot read it');
+    ok( defined $block, 'the note block was found' ) or TestHelper::cannot_run('cannot read it');
     like( $block, qr/\$TOOLS\{\$name\}\{cap\}/,
         'the note names the tool\'s own capability, not a hardcoded one' )
         or diag( 'A literal here is right for most tools and wrong for some, '
@@ -81,18 +81,18 @@ my $po;
     close $fh;
     my ($sub) = $src =~ /(sub _path_only_for \{.*?\n\})/s;
     ok( defined $sub, 'the predicate was extracted from the script' )
-        or BAIL_OUT('cannot test the real rule, and will not test a copy');
+        or TestHelper::cannot_run('cannot test the real rule, and will not test a copy');
     # SM842: the predicate reads cap_also through one helper (a capability or a
     # list of them), so the helper comes with it.
     my ($also) = $src =~ /(sub _cap_also \{.*?\n\})/s;
     ok( defined $also, 'and the cap_also reader it calls' )
-        or BAIL_OUT('cannot test the real rule, and will not test a copy');
+        or TestHelper::cannot_run('cannot test the real rule, and will not test a copy');
     # SM1392 (ruling 152): and the cap_path reader, the same way.
     my ($paths) = $src =~ /(sub _cap_paths \{.*?\n\})/s;
     ok( defined $paths, 'and the cap_path reader it calls' )
-        or BAIL_OUT('cannot test the real rule, and will not test a copy');
+        or TestHelper::cannot_run('cannot test the real rule, and will not test a copy');
     $po = eval "package SM653Real; $also; $paths; $sub; \\&_path_only_for"
-        or BAIL_OUT("could not compile the extracted sub: $@");
+        or TestHelper::cannot_run("could not compile the extracted sub: $@");
 }
 sub _po { return $po->(@_) }
 

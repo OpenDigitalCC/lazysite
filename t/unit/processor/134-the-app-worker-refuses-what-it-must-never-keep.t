@@ -27,7 +27,7 @@ close $cf;
 
 my $out = run_processor( $d, '/lazysite-sw.js' );
 my ( $head, $js ) = split /\r?\n\r?\n/, $out, 2;
-like( $head, qr{Content-Type: text/javascript}i, 'the worker is generated' ) or BAIL_OUT('no worker');
+like( $head, qr{Content-Type: text/javascript}i, 'the worker is generated' ) or TestHelper::cannot_run('no worker');
 my $file = "$d/sw.js";
 open my $o, '>', $file or die $!;
 print {$o} $js;
@@ -58,7 +58,7 @@ SKIP: {
 
     my $res = `$node "$root/t/lib/app-worker-harness.js" "$file" 2>&1`;
     my $f   = eval { decode_json($res) };
-    ok( $f && !$f->{error}, 'the behaviour harness ran' ) or BAIL_OUT("harness: $res");
+    ok( $f && !$f->{error}, 'the behaviour harness ran' ) or TestHelper::cannot_run("harness: $res");
 
     subtest 'the routing table refuses the Odoo endpoint, the manager, the auth endpoints and every page' => sub {
         my $a = $f->{answered};

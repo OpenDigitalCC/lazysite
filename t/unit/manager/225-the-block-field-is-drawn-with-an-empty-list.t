@@ -24,7 +24,7 @@ chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;
 
 my ($fn) = $src =~ /(function loadBlocked\s*\(.*?\n\}\n)/s;
-ok( $fn, 'the page carries loadBlocked' ) or BAIL_OUT('no loadBlocked to run');
+ok( $fn, 'the page carries loadBlocked' ) or TestHelper::cannot_run('no loadBlocked to run');
 
 my $dir = site_tempdir();
 

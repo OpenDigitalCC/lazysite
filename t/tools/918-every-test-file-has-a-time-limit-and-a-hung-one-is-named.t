@@ -25,7 +25,7 @@ use TestHelper qw(repo_root run_child);
 
 my $root = repo_root();
 my $wrap = "$root/tools/test-file-limit.sh";
-ok( -x $wrap, 'tools/test-file-limit.sh exists and is executable' ) or BAIL_OUT('no wrapper');
+ok( -x $wrap, 'tools/test-file-limit.sh exists and is executable' ) or TestHelper::cannot_run('no wrapper');
 
 my $d = tempdir( CLEANUP => 1 );
 make_path("$d/t");

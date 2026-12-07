@@ -23,6 +23,9 @@
 use strict;
 use warnings;
 use Test::More;
+use FindBin ();
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
@@ -41,7 +44,7 @@ my $d = load_descriptor( 'tasks', {
         indexes    => [ ['done'], [ 'priority', 'due' ] ],
         timestamps => 1,
 } );
-ok( $d->{ok}, 'fixture descriptor loads' ) or BAIL_OUT('bad fixture');
+ok( $d->{ok}, 'fixture descriptor loads' ) or TestHelper::cannot_run('bad fixture');
 
 subtest 'money is never a float, and a boolean is never text' => sub {
     is( column_type( { type => 'decimal', digits => 10, places => 2 } ), 'TEXT',

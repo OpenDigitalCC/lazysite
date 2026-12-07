@@ -22,7 +22,7 @@ plan skip_all => 'node is not installed' unless length $node && -x $node;
 
 my $out = `$node "$root/t/lib/odoo-file-harness.js" "$asset" 2>&1`;
 my $f   = eval { decode_json($out) };
-ok( $f && !$f->{error}, 'the file harness ran' ) or BAIL_OUT("harness: $out");
+ok( $f && !$f->{error}, 'the file harness ran' ) or TestHelper::cannot_run("harness: $out");
 
 subtest 'a File among the params goes as multipart/form-data' => sub {
     is( $f->{upload}{status}, 200, 'answered' );
