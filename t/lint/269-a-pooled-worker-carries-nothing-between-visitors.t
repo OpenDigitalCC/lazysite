@@ -432,7 +432,8 @@ my %T = (
         '$LOADED' => [ exempt => 'whether CryptX loads: a property of the install, the same for every visitor' ],
     },
     'lib/Lazysite/Timing.pm' => {
-        '%KNOWN'    => [ exempt => 'derived from a constant list' ],
+        '@PHASES'  => [ exempt => 'the built-in phase names, plus the names a surface registers at load (register_phases), in registration order: the same for every request the process serves' ],
+        '%KNOWN'    => [ exempt => 'the built-in phase names, plus the names a surface registers at load (register_phases): the same for every request the process serves' ],
         '$LOADED'   => [ exempt => 'when the file loaded; worker_started() moves it at a fork' ],
         '$BEGUN'    => [ exempt => 'whether a first request has begun, per process on purpose (the `load` phase)' ],
         '%CONF'     => [ exempt => $KEYED ],

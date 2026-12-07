@@ -24,17 +24,12 @@ package Lazysite::Timing;
 #   call       an Odoo or connector call, made on this request's behalf
 #   write      persisting: a cache file, a row, a file written over DAV
 #
-# n986: the Odoo endpoint says what its `call` was made of. These five are entered
-# inside a call, in this order, and `call` is what is left of it (the gate, the
-# binding, the answer):
-#
-#   plan        the operation's plan: oomd's `run` request, or the operation run here
-#   plan-store  the plan kept for its confirm: the plan's folder, plan.json, meta.json
-#   prune       the old plans cleared on the way (inside plan-store, counted apart)
-#   approve     the approval recorded
-#   apply       the change made in Odoo
-#
-# The stopwatch is sequential, so `prune` is not also in `plan-store`.
+# A SURFACE MAY DECLARE PHASES OF ITS OWN (n986, ruling 370): register_phases(@names)
+# adds them after the six above, in the order given, so a surface can say what its
+# `call` or `write` was made of without core naming its features. They are entered
+# with to() and reported exactly like the built-in ones, in Server-Timing and in the
+# access log's `tm`. The registered set is per process and fixed once registered
+# (a module registers at load), so it is the same for every request a worker serves.
 #
 # ONLY PHASES THAT HAPPENED. A phase nothing entered is absent, not zero, so a
 # zero in a report means "too quick to show" and an absence means "not this
@@ -61,8 +56,27 @@ use strict;
 use warnings;
 use Time::HiRes ();
 
-our @PHASES = ( qw(config identity load render call), 'plan', 'plan-store', 'prune', 'approve', 'apply', 'write' );
+our @PHASES = qw(config identity load render call write);
 my %KNOWN = map { $_ => 1 } @PHASES;
+
+# Declare phases a surface enters. Each name is lower-case letters, digits and '-',
+# 1 to 32 characters; a name already known (built in, or registered before) is a
+# no-op, so a module may register at every load. An invalid name is not registered
+# and is answered: the return is the list of refusals, each naming the name, empty
+# when every name was accepted. It never dies - a typo costs a figure, never a request.
+sub register_phases {
+    my @refused;
+    for my $name (@_) {
+        unless ( defined $name && $name =~ /\A[a-z0-9-]{1,32}\z/ ) {
+            push @refused, 'phase name ' . ( defined $name ? "'$name'" : '(undef)' ) . ' is refused: lower-case letters, digits and - only, 1 to 32 characters';
+            next;
+        }
+        next if $KNOWN{$name};
+        $KNOWN{$name} = 1;
+        push @PHASES, $name;
+    }
+    return @refused;
+}
 
 # When this file was loaded: the start of the `load` phase. A `my` with an
 # initialiser, so it runs once when the file is required, not per request.

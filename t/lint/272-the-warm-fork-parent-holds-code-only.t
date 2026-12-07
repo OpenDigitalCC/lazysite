@@ -156,7 +156,7 @@ my %T       = (
     'extensions/odoo/lib/Lazysite/Odoo/Fields.pm' => { '%TYPE' => 'derived at load from the module\'s constant TYPES()' },
     'lib/Lazysite/Outbox.pm' => { '$MAIL_SENDER' => $SEAM },
     'lib/Lazysite/Timing.pm' => {
-        '%KNOWN' => $DERIVED,
+        '%KNOWN' => 'the built-in phase names, plus those a surface registers once at load (register_phases); code and names only, no visitor data',
         '$LOADED' => 'the clock when the file compiled; the child moves it to the fork (worker_started), which starts its `load` phase',
     },
     'lib/Lazysite/Util.pm' => { '%LINK_SAFE_SCHEME' => $DERIVED, '%ENV_ALLOWLIST' => $DERIVED },
