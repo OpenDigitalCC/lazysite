@@ -4,7 +4,7 @@ title: "SM1551: the target - fewer, truer tests where the faults are"
 subtitle: "Load, soak and production-shape smoke tests on HPS machines take over from thousands of unit assertions; SM1548-SM1550 make the room."
 brand: plain
 standard-margins: true
-status: accepted
+status: candidate
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat): '5 looks like the right target'"
 area: tests

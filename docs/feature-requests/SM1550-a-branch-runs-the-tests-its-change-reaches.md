@@ -4,7 +4,7 @@ title: "SM1550: a branch's handoff runs the lints and the tests its change reach
 subtitle: "The handoff selects tests by the files a branch changed; the whole suite runs on the build machine each night and at the release gate."
 brand: plain
 standard-margins: true
-status: accepted
+status: candidate
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat), after the test-suite review: 'go 1, 2 and 3'"
 area: tests

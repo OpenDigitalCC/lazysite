@@ -4,7 +4,7 @@ title: "SM1549: prune the suite by what each file alone covers"
 subtitle: "Per-file coverage on the build machine finds test files that cover nothing no other file covers; those are merged, moved to a monthly run, or deleted."
 brand: plain
 standard-margins: true
-status: accepted
+status: candidate
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat), after the test-suite review: 'go 1, 2 and 3'"
 area: tests
