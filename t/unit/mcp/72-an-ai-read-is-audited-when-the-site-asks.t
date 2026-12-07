@@ -32,7 +32,9 @@ my $root = repo_root();
 my $mcp  = "$root/lazysite-mcp.pl";
 my $mapi = "$root/lazysite-manager-api.pl";
 my $tool = "$root/tools/lazysite-users.pl";
-plan skip_all => 'no engine scripts' unless -f $mcp && -f $mapi && -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mapi ) unless -f $mapi;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 plan skip_all => 'git not installed on this host' unless Lazysite::Git::git_available();
 
 my $d = site_tempdir();

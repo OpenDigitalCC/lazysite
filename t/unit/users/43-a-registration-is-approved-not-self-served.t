@@ -26,7 +26,7 @@ use JSON::PP;
 
 my $root  = repo_root();
 my $users = "$root/tools/lazysite-users.pl";
-plan skip_all => 'users tool missing' unless -f $users;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $users ) unless -f $users;
 
 my $d = tempdir( CLEANUP => 1 );
 make_path("$d/lazysite/auth");

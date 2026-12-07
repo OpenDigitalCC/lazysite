@@ -22,8 +22,8 @@ use TestHelper qw(repo_root site_tempdir);
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-check.pl";
 my $docs   = "$root/starter/lazysite/templates/docs";
-plan skip_all => 'lazysite-check.pl missing' unless -f $script;
-plan skip_all => 'shipped docs missing'      unless -d $docs;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $docs ) unless -d $docs;
 
 my $d = site_tempdir();
 make_path("$d/lazysite/$_") for qw(auth cache logs manager);

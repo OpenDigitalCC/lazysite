@@ -31,7 +31,7 @@ use PageScript ();
 use TestHelper qw(repo_root);
 
 my $page = repo_root() . '/starter/manager/files.md';
-plan skip_all => 'files page missing' unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
 
 # STRUCTURAL, not a bare grep. `qr/protectionBlock\(f\)/` matches the

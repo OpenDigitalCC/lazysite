@@ -28,7 +28,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $src = repo_root() . '/tools/commit-staged.sh';
-plan skip_all => "no $src" unless -f $src;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $src ) unless -f $src;
 
 # The script's first act is `cd "$(dirname "$0")/.."` - it always operates on
 # the repository it lives in, and resolves the message path from there. So it is

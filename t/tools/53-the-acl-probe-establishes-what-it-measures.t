@@ -31,7 +31,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $tool = "$root/tools/lazysite-check.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my $src = do { open my $fh, '<', $tool or die $!; local $/; <$fh> };
 

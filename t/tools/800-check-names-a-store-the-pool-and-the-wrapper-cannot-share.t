@@ -18,7 +18,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir run_cmd);
 
 my $script = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => "no $script" unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 plan skip_all => 'running as root' if $> == 0;
 
 # A group other than the user's own that the user is in.

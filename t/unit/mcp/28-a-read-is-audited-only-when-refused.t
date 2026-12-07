@@ -23,7 +23,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir run_child);
 
 my $mcp = repo_root() . '/lazysite-mcp.pl';
-plan skip_all => "no $mcp" unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
 
 my $d = site_tempdir();
 make_path( "$d/lazysite/manager/locks", "$d/lazysite/auth", "$d/lazysite/logs" );

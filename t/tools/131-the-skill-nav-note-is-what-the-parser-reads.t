@@ -16,7 +16,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root load_processor setup_minimal_site site_tempdir);
 
 my $doc = repo_root() . '/skills/claude-ai/lazysite/reference/site-context.md';
-plan skip_all => "no $doc" unless -f $doc;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $doc ) unless -f $doc;
 
 my $text = do {
     open my $fh, '<', $doc or die "$doc: $!";

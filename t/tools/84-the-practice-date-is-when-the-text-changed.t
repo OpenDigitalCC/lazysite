@@ -30,7 +30,7 @@ use TestHelper qw(repo_root site_tempdir run_cmd);
 
 my $root = repo_root();
 my $tool = "$root/tools/import-field-practice.pl";
-plan skip_all => "no importer at $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 plan skip_all => 'git not available'
     unless grep { -x "$_/git" } split /:/, ( $ENV{PATH} // '' );
 

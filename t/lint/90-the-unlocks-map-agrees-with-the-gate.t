@@ -40,7 +40,7 @@ use Lazysite::ControlApi::Actions ();
 
 my $root = repo_root();
 my $mcp  = "$root/lazysite-mcp.pl";
-plan skip_all => "no $mcp" unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
 
 my $src = do { open my $fh, '<', $mcp or die $!; local $/; <$fh> };
 

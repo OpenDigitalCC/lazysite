@@ -27,7 +27,7 @@ use TestHelper qw(repo_root);
 
 my $root    = repo_root();
 my $release = "$root/tools/release.sh";
-plan skip_all => 'release.sh missing' unless -f $release;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $release ) unless -f $release;
 
 my $src = do { open my $fh, '<', $release or die $!; local $/; <$fh> };
 

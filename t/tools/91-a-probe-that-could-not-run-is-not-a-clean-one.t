@@ -43,7 +43,7 @@ sub a_site {
 }
 
 subtest 'P1: the probe protects its fixture on a site that HAS accounts' => sub {
-    plan skip_all => "no $CHECK"                            unless -f $CHECK;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $CHECK ) unless -f $CHECK;
     plan skip_all => 'running as root - the probe declines' if $> == 0;
 
     # An unreachable URL, deliberately: the protect step happens BEFORE any
@@ -82,7 +82,7 @@ subtest 'P1: the probe protects its fixture on a site that HAS accounts' => sub 
 # docroot.
 
 subtest 'P2: a probe that could not run exits 3, not 0' => sub {
-    plan skip_all => "no $CLI"                              unless -f $CLI;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $CLI ) unless -f $CLI;
     plan skip_all => 'running as root - the probe declines' if $> == 0;
 
     # Addressed through the REGISTRY, which is what this verb accepts:
@@ -110,7 +110,7 @@ subtest 'P2: a probe that could not run exits 3, not 0' => sub {
 
 subtest 'P2: the fleet summary counts the third state' => sub {
     my $sh = "$root/installers/hestia/lazysite-hestia-update-all.sh";
-    plan skip_all => "no $sh" unless -f $sh;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $sh ) unless -f $sh;
     my $src = do { open my $fh, '<', $sh or die $!; local $/; <$fh> };
 
     like( $src, qr/_probe_none/, 'a third counter exists' );

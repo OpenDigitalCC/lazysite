@@ -34,7 +34,7 @@ use Lazysite::Capabilities ();
 
 my $root = "$FindBin::Bin/../../..";
 my $tool = "$root/tools/lazysite-users.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my $d = tempdir( CLEANUP => 1 );
 make_path("$d/lazysite");

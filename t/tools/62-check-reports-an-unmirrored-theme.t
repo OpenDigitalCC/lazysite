@@ -22,7 +22,7 @@ use TestHelper qw(repo_root);
 
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-check.pl";
-plan skip_all => 'lazysite-check.pl missing' unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 my $base = tempdir( CLEANUP => 1 );
 my $doc  = "$base/public_html";

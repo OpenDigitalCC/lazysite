@@ -27,10 +27,8 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $repo = repo_root();
-plan skip_all => "no $repo/tools/lazysite-compliance.pl"
-    unless -f "$repo/tools/lazysite-compliance.pl";
-plan skip_all => 'no SIGNOFF.md'
-    unless -f "$repo/docs/compliance/SIGNOFF.md";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$repo/tools/lazysite-compliance.pl" ) unless -f "$repo/tools/lazysite-compliance.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$repo/docs/compliance/SIGNOFF.md" ) unless -f "$repo/docs/compliance/SIGNOFF.md";
 
 # SM1210: THIS TEST NEVER WRITES THE CHECKOUT. Until then it wrote 99.0.0 into
 # the tracked VERSION (and edited SIGNOFF.md) for the length of its run, behind

@@ -78,7 +78,7 @@ subtest 'then OOM: absent, and too old, each by name' => sub {
 };
 
 subtest 'then the connection, and then through' => sub {
-    plan skip_all => 'no OOM tree' unless -f oom_lib() . '/Odoo/Ops.pm';
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . oom_lib() . '/Odoo/Ops.pm' ) unless -f oom_lib() . '/Odoo/Ops.pm';
     unshift @INC, oom_lib() unless grep { $_ eq oom_lib() } @INC;
     pretend_released();
     my ( $ok, $r ) = Lazysite::Odoo::gate( $binding, mode => 'authenticated', groups => ['staff'] );

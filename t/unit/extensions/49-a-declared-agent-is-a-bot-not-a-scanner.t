@@ -20,7 +20,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $extension = repo_root() . '/extensions/stats.pl';
-plan skip_all => "no $extension" unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 my $BASE = int( time() / 86400 ) * 86400 - 86400 + 3600;
 

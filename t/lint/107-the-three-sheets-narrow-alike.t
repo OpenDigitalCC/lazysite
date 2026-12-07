@@ -30,7 +30,7 @@ my @SHEETS = qw(manager-classic.css manager-modern.css manager-accessible.css);
 my %rules;
 for my $s (@SHEETS) {
     my $path = "$asset/$s";
-    plan skip_all => "no $s" unless -f $path;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $path ) unless -f $path;
     my $css = do { open my $fh, '<', $path or die $!; local $/; <$fh> };
 
     # Width-based blocks only: a colour-scheme or reduced-motion query says

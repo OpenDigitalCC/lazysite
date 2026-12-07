@@ -19,7 +19,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $page = repo_root() . '/starter/manager/domains.md';
-plan skip_all => 'domains page missing' unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
 
 like( $src, qr/action=list&path=\//,

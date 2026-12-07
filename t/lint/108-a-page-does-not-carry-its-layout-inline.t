@@ -32,10 +32,10 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $dir = repo_root() . '/starter/manager';
-opendir my $dh, $dir or plan skip_all => "no $dir";
+opendir my $dh, $dir or TestHelper::cannot_run( 'a directory the repository ships is missing: ' . $dir );
 my @pages = sort grep { /\.md\z/ } readdir $dh;
 closedir $dh;
-plan skip_all => 'no manager pages' unless @pages;
+TestHelper::cannot_run( 'no manager page in the repository: ' . $dir . '/*.md' ) unless @pages;
 
 # Measured 2026-08-31. Lower a number when you remove one; never raise one.
 my %CEILING = (

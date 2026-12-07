@@ -24,7 +24,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
 
 my $EXTENSION = repo_root() . '/extensions/stats.pl';
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 my $now = time();
 # Q14g (SM974): AND THE RECORDS ARE ONE DAY. They span a few minutes after

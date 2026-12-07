@@ -35,8 +35,8 @@ my $ROOT    = "$FindBin::Bin/../..";
 my $INSTALL = "$ROOT/install.pl";
 my $CHECK   = "$ROOT/tools/lazysite-check.pl";
 
-plan skip_all => 'install.pl not found'        unless -f $INSTALL;
-plan skip_all => 'lazysite-check.pl not found' unless -f $CHECK;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $INSTALL ) unless -f $INSTALL;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $CHECK ) unless -f $CHECK;
 
 my $MF_GUARD = repo_manifest_guard();
 

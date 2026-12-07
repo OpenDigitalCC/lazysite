@@ -15,7 +15,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper     qw(repo_root);
 use ManagerSession qw(new_site);
 
-plan skip_all => 'manager api missing' unless -f repo_root() . '/lazysite-manager-api.pl';
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . repo_root() . '/lazysite-manager-api.pl' ) unless -f repo_root() . '/lazysite-manager-api.pl';
 plan skip_all => 'root writes anywhere' if $> == 0;
 
 my @ALL = qw(ui manage_content);

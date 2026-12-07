@@ -29,7 +29,7 @@ use TestHelper qw(repo_root run_child);
 
 my $root = repo_root();
 my $tool = "$root/tools/lazysite-users.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 sub uapi {
     my ( $d, $p ) = @_;

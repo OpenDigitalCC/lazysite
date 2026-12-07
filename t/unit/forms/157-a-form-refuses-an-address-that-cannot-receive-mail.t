@@ -31,7 +31,7 @@ use EmailCheckStandIn;
 
 my $root    = repo_root();
 my $handler = "$root/extensions/form-handler.pl";
-plan skip_all => "no $handler" unless -f $handler;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $handler ) unless -f $handler;
 
 my $d = site_tempdir();
 make_path( "$d/lazysite/forms", "$d/subs" );

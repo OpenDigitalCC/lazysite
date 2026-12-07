@@ -18,7 +18,8 @@ use TestHelper qw(repo_root site_tempdir);
 my $root  = repo_root();
 my $lab   = "$root/tools/suite-lab.sh";
 my $local = "$root/tools/suite-local.sh";
-plan skip_all => "no $lab" unless -f $lab && -f $local;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $lab ) unless -f $lab;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $local ) unless -f $local;
 
 sub spit {
     my ( $p, $t, $mode ) = @_;

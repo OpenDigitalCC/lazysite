@@ -27,7 +27,8 @@ use TestHelper qw(repo_root repo_manifest_guard site_tempdir);
 my $root    = repo_root();
 my $install = "$root/install.pl";
 my $deploy  = "$root/installers/hestia/lazysite-hestia-deploy.sh";
-plan skip_all => 'install.pl or the Hestia deploy is not here' unless -f $install && -f $deploy;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $install ) unless -f $install;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $deploy ) unless -f $deploy;
 
 sub slurp { open my $f, '<', $_[0] or die "$_[0]: $!"; local $/; my $t = <$f>; close $f; $t }
 sub spit { my ( $p, $t ) = @_; open my $f, '>', $p or die "$p: $!"; print {$f} $t; close $f; chmod 0755, $p }

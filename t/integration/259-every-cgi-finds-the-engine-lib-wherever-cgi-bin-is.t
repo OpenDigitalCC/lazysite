@@ -31,7 +31,7 @@ use TestHelper qw(repo_root repo_manifest_guard site_tempdir run_child);
 
 my $root    = repo_root();
 my $INSTALL = "$root/install.pl";
-plan skip_all => 'install.pl not found' unless -f $INSTALL;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $INSTALL ) unless -f $INSTALL;
 my $MF_GUARD = repo_manifest_guard();
 my $GROUP    = getgrgid( $) + 0 ) // ( $) + 0 );
 

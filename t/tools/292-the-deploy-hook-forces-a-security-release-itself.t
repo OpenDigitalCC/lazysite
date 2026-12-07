@@ -24,7 +24,7 @@ use TestHelper qw(repo_root run_child);
 
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-deploy.sh";
-plan skip_all => "no $script" unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 sub spit { my ( $p, $t ) = @_; open my $f, '>', $p or die "$p: $!"; print {$f} $t; close $f }
 sub slurp { open my $f, '<', $_[0] or return ''; local $/; my $t = <$f>; close $f; $t }

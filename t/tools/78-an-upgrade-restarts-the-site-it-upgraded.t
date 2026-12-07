@@ -42,7 +42,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $cli = repo_root() . '/tools/lazysite-cli.pl';
-plan skip_all => "no $cli" unless -f $cli;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cli ) unless -f $cli;
 
 # --- the decision, read from the source --------------------------------------
 #

@@ -33,7 +33,8 @@ use TestHelper qw(repo_root);
 my $root   = repo_root();
 my $extension = "$root/extensions/stats.pl";
 my $pagef  = "$root/starter/manager/stats.md";
-plan skip_all => "no $extension" unless -f $extension && -f $pagef;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $pagef ) unless -f $pagef;
 
 my $page = do { open my $fh, '<', $pagef or die $!; local $/; <$fh> };
 

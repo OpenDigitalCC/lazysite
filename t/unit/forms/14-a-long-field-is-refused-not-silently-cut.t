@@ -34,7 +34,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(site_tempdir);
 
 my $EXTENSION = 'extensions/form-handler.pl';
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 # A real docroot a level down, not a bare tempdir: $d is handed to the engine as
 # DOCUMENT_ROOT below, which is exactly what t/lint/118 is about.

@@ -34,7 +34,7 @@ use Lazysite::Git ();
 my $root = repo_root();
 local $ENV{LAZYSITE_LOG_LEVEL}           = 'ERROR';  # this process; the MCP run sets INFO
 local $ENV{LAZYSITE_FORWARD_DIAGNOSTICS} = 'off';
-plan skip_all => 'mcp script missing' unless -f "$root/lazysite-mcp.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-mcp.pl" ) unless -f "$root/lazysite-mcp.pl";
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
 

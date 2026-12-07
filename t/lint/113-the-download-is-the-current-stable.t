@@ -27,7 +27,7 @@ use TestHelper qw(repo_root);
 my $root = repo_root();
 my $dir  = "$root/download";
 
-plan skip_all => 'no download directory' unless -d $dir;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $dir ) unless -d $dir;
 
 # --- the newest stable, from the release log -------------------------------
 my $gate = "$root/docs/releases/GATE-LOG.md";

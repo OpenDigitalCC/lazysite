@@ -18,7 +18,7 @@ use File::Path qw(make_path);
 use TestHelper qw(repo_root site_tempdir run_child);
 
 my $root = repo_root();
-plan skip_all => 'mcp missing' unless -f "$root/lazysite-mcp.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-mcp.pl" ) unless -f "$root/lazysite-mcp.pl";
 
 my $d = site_tempdir();
 make_path("$d/lazysite/auth");

@@ -29,10 +29,10 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $dir  = "$root/starter/manager";
-opendir my $dh, $dir or plan skip_all => "no $dir";
+opendir my $dh, $dir or TestHelper::cannot_run( 'a directory the repository ships is missing: ' . $dir );
 my @pages = sort grep { /\.md$/ } readdir $dh;
 closedir $dh;
-plan skip_all => 'no manager pages' unless @pages;
+TestHelper::cannot_run( 'no manager page in the repository: ' . $dir . '/*.md' ) unless @pages;
 
 my @unnamed;
 my $checked = 0;

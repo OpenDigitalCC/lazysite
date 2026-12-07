@@ -32,7 +32,7 @@ use TestHelper qw(repo_manifest_guard site_tempdir);
 
 my $ROOT    = "$FindBin::Bin/../..";
 my $INSTALL = "$ROOT/install.pl";
-plan skip_all => 'install.pl not found' unless -f $INSTALL;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $INSTALL ) unless -f $INSTALL;
 
 # A group the user is in that is not their primary one. chgrp into it needs no
 # root, which is what lets this run anywhere the suite runs.

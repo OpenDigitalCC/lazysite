@@ -22,9 +22,11 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $dir = "$FindBin::Bin/../../../lib/Lazysite/Data";
-plan skip_all => 'data modules not present' unless -d $dir;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $dir ) unless -d $dir;
 
 # The adapter pair. Adding a name here is a deliberate act and should be
 # argued for in review, which is the point of the list being short.

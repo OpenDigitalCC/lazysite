@@ -26,7 +26,7 @@ use Lazysite::Handlers         ();
 
 my $EXTENSION = repo_root() . '/extensions/form-handler.pl';
 alarm 60;    # a lock that is never released must fail this file, not hang the suite
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 my $SECRET = 'test-secret-961';
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }

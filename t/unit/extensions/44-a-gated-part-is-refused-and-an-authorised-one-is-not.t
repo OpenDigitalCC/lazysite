@@ -20,9 +20,10 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
+use TestHelper ();
 
 my $extension = "$FindBin::Bin/../../../extensions/pandoc.pl";
-plan skip_all => 'the extension is not present' unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 # Loaded, not run: `run(@ARGV) unless caller` guards its entry point.
 do $extension;

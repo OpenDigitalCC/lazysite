@@ -25,7 +25,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $bench = repo_root() . '/tools/bench.pl';
-plan skip_all => "no $bench" unless -f $bench;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $bench ) unless -f $bench;
 
 my $src = do { open my $fh, '<', $bench or die $!; local $/; <$fh> };
 

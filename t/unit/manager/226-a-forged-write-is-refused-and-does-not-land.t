@@ -58,7 +58,7 @@ use Lazysite::ControlApi::Actions ();
 
 my $root = repo_root();
 my $mapi = "$root/lazysite-manager-api.pl";
-plan skip_all => 'manager api missing' unless -f $mapi;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mapi ) unless -f $mapi;
 my $secret = 'f' x 64;
 my $ERRDIR = File::Temp::tempdir( CLEANUP => 1 );
 

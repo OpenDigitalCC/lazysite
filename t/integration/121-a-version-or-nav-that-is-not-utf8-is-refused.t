@@ -24,7 +24,7 @@ use ManagerSession qw(new_site);
 use Lazysite::Git  ();
 
 my $root = repo_root();
-plan skip_all => 'manager api missing' unless -f "$root/lazysite-manager-api.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-manager-api.pl" ) unless -f "$root/lazysite-manager-api.pl";
 
 my @ALL = qw(api ui mcp manage_content manage_nav);
 my $s   = new_site( root => $root,

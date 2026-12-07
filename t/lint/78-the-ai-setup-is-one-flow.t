@@ -27,7 +27,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $page = repo_root() . '/starter/manager/users.md';
-plan skip_all => 'users page missing' unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
 
 subtest 'the picker no longer waits for the capability' => sub {

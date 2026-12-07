@@ -23,7 +23,7 @@ use TestHelper     qw(repo_root run_child);
 use ManagerSession qw(new_site);
 
 my $root = repo_root();
-plan skip_all => 'mcp missing' unless -f "$root/lazysite-mcp.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-mcp.pl" ) unless -f "$root/lazysite-mcp.pl";
 local $ENV{LAZYSITE_PROCESSOR} = "$root/lazysite-processor.pl";
 
 my @ALL  = qw(ui api mcp manage_users);

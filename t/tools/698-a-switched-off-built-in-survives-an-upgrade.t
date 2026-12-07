@@ -21,7 +21,7 @@ use TestHelper qw(repo_root site_tempdir repo_manifest_guard cannot_run);
 use Lazysite::BadUrl ();
 
 my $root = repo_root();
-plan skip_all => 'no install.pl' unless -f "$root/install.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/install.pl" ) unless -f "$root/install.pl";
 
 my $docroot = site_tempdir();    # a level down: <tmp>/site/public_html
 my $cgibin  = dirname($docroot) . '/cgi-bin';

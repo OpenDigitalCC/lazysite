@@ -32,7 +32,8 @@ my $root = repo_root();
 my $cov  = "$root/tools/coverage.sh";
 my $inp  = "$root/tools/coverage-inputs.pl";
 
-plan skip_all => 'no coverage tooling' unless -f $cov && -f $inp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cov ) unless -f $cov;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $inp ) unless -f $inp;
 
 my $dir = tempdir( CLEANUP => 1 );
 

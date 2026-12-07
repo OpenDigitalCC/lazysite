@@ -29,7 +29,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my @sheets = sort glob "$root/starter/lazysite/manager/assets/manager-*.css";
-plan skip_all => 'no manager stylesheets' unless @sheets;
+TestHelper::cannot_run( 'no manager stylesheet in the repository: ' . "$root/starter/lazysite/manager/assets/manager-*.css" ) unless @sheets;
 
 my %template;
 for my $f (@sheets) {

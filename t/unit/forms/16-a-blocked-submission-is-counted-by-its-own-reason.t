@@ -42,7 +42,7 @@ use TestHelper qw(repo_root env_passthrough site_tempdir);
 
 my $root    = repo_root();
 my $handler = "$root/extensions/form-handler.pl";
-plan skip_all => "no $handler" unless -f $handler;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $handler ) unless -f $handler;
 my $SECRET = 'b' x 64;
 
 # A FRESH SITE PER CASE. The events file is append-only by design, so a shared

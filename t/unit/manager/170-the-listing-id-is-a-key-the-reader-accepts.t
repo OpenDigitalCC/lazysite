@@ -25,7 +25,7 @@ use TestHelper qw(repo_root);
 use Lazysite::Manager::Extensions ();
 
 my $root = repo_root();
-plan skip_all => 'no extensions/ in this tree' unless -d "$root/extensions";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/extensions" ) unless -d "$root/extensions";
 
 # extension_registry scans realpath("$DOCROOT/..")/extensions, so point DOCROOT one
 # level below the repository root and it finds the shipped extensions directly.

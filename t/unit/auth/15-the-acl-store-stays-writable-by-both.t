@@ -30,6 +30,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
+use TestHelper ();
 use Lazysite::Auth::Acl ();
 
 my $d = tempdir( CLEANUP => 1 );
@@ -64,7 +65,7 @@ subtest 'the mode matches the sibling files the checker treats the same way' => 
     # and the checker from drifting apart, which is the defect itself.
     my $chk = "$FindBin::Bin/../../../tools/lazysite-check.pl";
 SKIP: {
-        skip 'no lazysite-check.pl', 1 unless -f $chk;
+        TestHelper::cannot_run( 'a file the repository ships is missing: ' . $chk ) unless -f $chk;
         open my $fh, '<', $chk or die $!;
         my $src = do { local $/; <$fh> };
         close $fh;

@@ -19,7 +19,7 @@ use TestHelper qw(repo_root site_tempdir);
 
 my $root      = repo_root();
 my $EXTENSION = "$root/extensions/form-handler.pl";
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 my $d = site_tempdir();
 make_path("$d/lazysite/forms");

@@ -28,7 +28,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $mcp  = "$root/lazysite-mcp.pl";
-plan skip_all => 'mcp missing' unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
 
 # Load the script's tables without running it as a CGI.
 our %TOOLS;

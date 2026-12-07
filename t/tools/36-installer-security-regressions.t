@@ -36,7 +36,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $INSTALL = repo_root() . '/install.pl';
-plan skip_all => 'install.pl not found' unless -f $INSTALL;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $INSTALL ) unless -f $INSTALL;
 
 # The subs are extracted and driven directly - the same modulino trick
 # t/tools/34 uses - so the guards can be exercised without a whole install.

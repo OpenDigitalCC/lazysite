@@ -25,7 +25,7 @@ use TestHelper     qw(repo_root run_child);
 use ManagerSession qw(new_site);
 
 my $api = repo_root() . '/lazysite-manager-api.pl';
-plan skip_all => 'manager api missing' unless -f $api;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $api ) unless -f $api;
 
 sub put {
     my ( $d, $rel, $text ) = @_;

@@ -20,7 +20,7 @@ use ManagerSession qw(new_site);
 use lib repo_root() . '/lib';
 use Lazysite::Manager::Domains ();
 
-plan skip_all => 'manager api missing' unless -f repo_root() . '/lazysite-manager-api.pl';
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . repo_root() . '/lazysite-manager-api.pl' ) unless -f repo_root() . '/lazysite-manager-api.pl';
 
 my @ALL = qw(ui manage_domains manage_users manage_config manage_content);
 my $s   = new_site( root => repo_root() );

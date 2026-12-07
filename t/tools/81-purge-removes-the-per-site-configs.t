@@ -31,7 +31,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $postrm = repo_root() . '/debian/lazysite-common.postrm';
-plan skip_all => "no postrm at $postrm" unless -f $postrm;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $postrm ) unless -f $postrm;
 
 # The script uses absolute /etc/lazysite paths, so it is run against a fake
 # root: a copy with the prefix rewritten. Rewriting one string is honest about

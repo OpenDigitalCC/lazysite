@@ -67,7 +67,7 @@ subtest 'the Odoo tests pass on the snapshot alone' => sub {
 };
 
 subtest 'tools/ext-compat.sh is advisory: a broken OOM is a FAIL line and a note, never an exit' => sub {
-    plan skip_all => 'tools/ext-compat.sh is missing' unless -x "$root/tools/ext-compat.sh";
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/tools/ext-compat.sh" ) unless -x "$root/tools/ext-compat.sh";
     my $tree  = "$t/broken-oom";
     my $inbox = "$t/inbox";
     make_path($inbox);

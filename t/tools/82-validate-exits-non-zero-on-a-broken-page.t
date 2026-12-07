@@ -26,7 +26,7 @@ use TestHelper qw(repo_root site_tempdir);
 my $root = repo_root();
 my $tool = "$root/tools/lazysite-validate.pl";
 my $cli  = "$root/tools/lazysite-cli.pl";
-plan skip_all => "no validate tool at $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my $d = site_tempdir();
 

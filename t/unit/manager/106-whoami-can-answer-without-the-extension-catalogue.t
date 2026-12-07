@@ -16,9 +16,11 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $api = "$FindBin::Bin/../../../lazysite-manager-api.pl";
-plan skip_all => "no $api" unless -f $api;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $api ) unless -f $api;
 my $src = do { open my $fh, '<', $api or die $!; local $/; <$fh> };
 # SM944 S32: the action is Manager::Users'; the dispatch stays in the script.
 my $users = do {

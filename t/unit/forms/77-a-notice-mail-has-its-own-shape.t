@@ -29,7 +29,7 @@ use TestHelper qw(repo_root site_tempdir);
 use lib repo_root() . '/lib';
 use Lazysite::Notify ();
 
-plan skip_all => 'no extensions/form-smtp.pl' unless -f repo_root() . '/extensions/form-smtp.pl';
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . repo_root() . '/extensions/form-smtp.pl' ) unless -f repo_root() . '/extensions/form-smtp.pl';
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
 sub slurp { my ($p) = @_; open my $fh, '<', $p or return ''; local $/; my $t = <$fh>; close $fh; return $t // '' }

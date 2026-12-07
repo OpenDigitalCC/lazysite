@@ -25,10 +25,12 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use JSON::PP;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $root   = "$FindBin::Bin/../../..";
 my $extension = "$root/extensions/data.pl";
-plan skip_all => 'extension not present' unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 my $d = eval { decode_json(`$^X \Q$extension\E --describe`) };
 ok( ref $d eq 'HASH', '--describe returns JSON' ) or TestHelper::cannot_run($@);

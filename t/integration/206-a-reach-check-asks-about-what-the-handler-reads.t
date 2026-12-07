@@ -23,7 +23,7 @@ use TestHelper     qw(repo_root);
 use ManagerSession qw(new_site);
 
 my $root = repo_root();
-plan skip_all => 'manager api missing' unless -f "$root/lazysite-manager-api.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-manager-api.pl" ) unless -f "$root/lazysite-manager-api.pl";
 plan skip_all => 'DBI / DBD::SQLite / YAML::PP not available'
     unless eval { require DBI; require DBD::SQLite; require YAML::PP; 1 };
 local $ENV{LAZYSITE_PROCESSOR} = "$root/lazysite-processor.pl";

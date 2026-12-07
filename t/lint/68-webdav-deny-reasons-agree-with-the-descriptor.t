@@ -28,10 +28,12 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();
 use Lazysite::Capabilities ();
 
 my $dav = "$FindBin::Bin/../../lazysite-dav.pl";
-open my $fh, '<', $dav or plan skip_all => "cannot read $dav: $!";
+open my $fh, '<', $dav or TestHelper::cannot_run( 'a file the repository ships cannot be read: ' . $dav . ": $!" );
 my $src = do { local $/; <$fh> };
 close $fh;
 

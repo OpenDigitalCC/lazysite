@@ -25,7 +25,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $EXTENSION = repo_root() . '/extensions/form-handler.pl';
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 my $SECRET   = 'test-secret-762-abcdefghij';
 my $BOUNDARY = 'Sbnd762';

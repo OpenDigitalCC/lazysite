@@ -29,7 +29,7 @@ plan skip_all => 'running as root - the tools drop or refuse' if $> == 0;
 
 my $root   = repo_root();
 my $deploy = "$root/installers/hestia/lazysite-hestia-deploy.sh";
-plan skip_all => 'the Hestia deploy is not here' unless -f $deploy;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $deploy ) unless -f $deploy;
 
 sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; my $s = <$fh>; close $fh; return $s }
 sub spit  { my ( $p, $b, $m ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $b; close $fh; chmod $m // 0644, $p; return }

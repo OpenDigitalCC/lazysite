@@ -28,7 +28,7 @@ BEGIN {
 use Lazysite::Data::Tables qw(apply_schema insert_row);
 
 my $script = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => 'lazysite-check.pl missing' unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
 

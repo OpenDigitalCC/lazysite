@@ -28,7 +28,8 @@ use TestHelper qw(repo_root run_cmd);
 my $root = repo_root();
 my $acl  = "$root/tools/lazysite-acl.pl";
 my $usr  = "$root/tools/lazysite-users.pl";
-plan skip_all => 'tools missing' unless -f $acl && -f $usr;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $acl ) unless -f $acl;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $usr ) unless -f $usr;
 
 my $d = tempdir( 'lazysite-reach-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 make_path("$d/upcoming");

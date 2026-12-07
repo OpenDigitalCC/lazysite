@@ -17,7 +17,7 @@ use TestHelper   qw(repo_root run_child);
 use ManagerSession qw(new_site);
 
 my $root = repo_root();
-plan skip_all => 'manager api missing' unless -f "$root/lazysite-manager-api.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-manager-api.pl" ) unless -f "$root/lazysite-manager-api.pl";
 local $ENV{LAZYSITE_PROCESSOR} = "$root/lazysite-processor.pl";
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }

@@ -23,7 +23,7 @@ use TestHelper qw(repo_root);
 
 my $root   = repo_root();
 my $extension = "$root/extensions/stats.pl";
-plan skip_all => "no $extension" unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 # --- the processor must record the hit at all -------------------------
 {

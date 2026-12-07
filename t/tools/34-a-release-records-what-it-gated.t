@@ -32,7 +32,8 @@ use TestHelper qw(repo_root);
 my $root     = repo_root();
 my $manifest = "$root/tools/build-manifest.pl";
 my $release  = "$root/tools/release.sh";
-plan skip_all => 'tools missing' unless -f $manifest && -f $release;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $manifest ) unless -f $manifest;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $release ) unless -f $release;
 
 my $rel_src = do { open my $fh, '<', $release or die $!; local $/; <$fh> };
 

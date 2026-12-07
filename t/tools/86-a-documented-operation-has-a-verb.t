@@ -29,7 +29,7 @@ use TestHelper qw(repo_root site_tempdir run_cmd repo_manifest_guard);
 
 my $root = repo_root();
 my $cli  = "$root/tools/lazysite-cli.pl";
-plan skip_all => "no cli at $cli" unless -f $cli;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cli ) unless -f $cli;
 
 my $guard = repo_manifest_guard();
 

@@ -43,7 +43,7 @@ use TestHelper qw(repo_root);
 my $root   = repo_root();
 my $filing = "$root/docs/feature-requests/SM747-a-site-app-reads-live-facts-from-odoo.md";
 
-plan skip_all => "no $filing" unless -f $filing;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $filing ) unless -f $filing;
 
 my $text = do {
     open my $fh, '<:utf8', $filing or die "$filing: $!";

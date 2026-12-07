@@ -15,7 +15,7 @@ use File::Temp ();
 my $root = repo_root();
 chomp( my $critic = `which perlcritic 2>/dev/null` );
 plan skip_all => 'perlcritic not installed' unless $critic;
-plan skip_all => 'no profile'               unless -f "$root/.perlcriticrc";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/.perlcriticrc" ) unless -f "$root/.perlcriticrc";
 
 # Review F2.2: the extensions' payload libs (extensions/<id>/lib, any depth) are production code too.
 my @scripts = sort ( glob("$root/*.pl $root/tools/*.pl $root/extensions/*.pl $root/lib/Lazysite/*.pm $root/lib/Lazysite/*/*.pm $root/lazysite-processor/*.pm"), ext_lib_modules($root) );

@@ -28,7 +28,7 @@ use TestHelper qw(repo_root site_tempdir);
 
 my $root      = repo_root();
 my $EXTENSION = "$root/extensions/form-handler.pl";
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 my $SECRET   = 'test-secret-1518-abcdefghij';
 my $BOUNDARY = 'Sbnd1518';

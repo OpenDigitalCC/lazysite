@@ -30,7 +30,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $mcp  = "$root/lazysite-mcp.pl";
-plan skip_all => "no $mcp" unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
 
 my $src = do { open my $fh, '<', $mcp or die $!; local $/; <$fh> };
 my ($tools) = $src =~ /\nmy %TOOLS = \((.*?)\n\);\n/s;

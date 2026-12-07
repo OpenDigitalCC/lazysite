@@ -35,8 +35,8 @@ use TestHelper qw(repo_root preserve_tracked);
 my $root = repo_root();
 my $tool = "$root/tools/import-field-practice.pl";
 my $out  = "$root/starter/lazysite/templates/docs/ai-briefing-practice.md";
-plan skip_all => "no $tool" unless -f $tool;
-plan skip_all => "no $out"  unless -f $out;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $out ) unless -f $out;
 
 # The generator writes in place, so preserve and restore. A test that left the
 # repo's briefing stamped 9.9.9 would fail the next release rather than this one.

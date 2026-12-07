@@ -28,7 +28,7 @@ use TestHelper qw(repo_root);
 
 my $root      = repo_root();
 my $processor = "$root/lazysite-processor.pl";
-plan skip_all => "no $processor" unless -f $processor;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $processor ) unless -f $processor;
 
 # SM944 S9: the relay's subs are in the processor's front-door part.
 my $part = "$root/lazysite-processor/front-door.pm";

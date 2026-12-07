@@ -131,7 +131,7 @@ for my $scope ( 'sites/alpha', 'sites/beta' ) {
 {
     my $check = TestHelper::repo_root() . '/tools/lazysite-check.pl';
 SKIP: {
-        skip 'no check tool', 6 unless -f $check;
+        TestHelper::cannot_run( 'a file the repository ships is missing: ' . $check ) unless -f $check;
         # SEVERAL DOMAINS IS NOT SEVERAL PARTIES. Confinement comes from a
         # domain naming a group in allowed_groups (SM165), and every scope is
         # derived from that - so where no domain names one, nobody is confined

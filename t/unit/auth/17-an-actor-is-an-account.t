@@ -33,7 +33,8 @@ use TestHelper qw(repo_root env_passthrough run_child);
 my $root = repo_root();
 my $auth = "$root/lazysite-auth.pl";
 my $utl  = "$root/tools/lazysite-users.pl";
-plan skip_all => "no $auth" unless -f $auth && -f $utl;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $auth ) unless -f $auth;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $utl ) unless -f $utl;
 
 sub users_api {
     my ( $docroot, $payload ) = @_;
@@ -214,7 +215,7 @@ like( $api, qr/Lazysite::Auth::Settings::account_names/,
 # stops being offered as a link to a user page that does not exist.
 SKIP: {
     my $mapi = "$root/lazysite-manager-api.pl";
-    skip 'no manager api', 5 unless -f $mapi;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mapi ) unless -f $mapi;
 
     # The token door is off by default (SM633's manage_services switch), and
     # this section reads through it.
@@ -267,7 +268,7 @@ SKIP: {
 # ---------------------------------------------------------------------
 my $pagef = "$root/starter/manager/audit.md";
 SKIP: {
-    skip 'no audit page', 3 unless -f $pagef;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $pagef ) unless -f $pagef;
     my $page = do { open my $fh, '<', $pagef or die $!; local $/; <$fh> };
     like( $page, qr/if \(auditAccounts && !auditAccounts\[u\]\)/,
         'a non-account actor is not rendered as a link' );

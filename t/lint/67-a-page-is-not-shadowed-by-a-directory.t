@@ -31,7 +31,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $docs = "$root/starter/lazysite/templates/docs";
-plan skip_all => 'no starter/lazysite/templates/docs' unless -d $docs;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $docs ) unless -d $docs;
 
 # The known collision, awaiting the SM432 decision. Adding to this list is a
 # deliberate act with a URL consequence, which is the point of it being a list.

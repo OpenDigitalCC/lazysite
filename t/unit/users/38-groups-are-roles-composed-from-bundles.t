@@ -20,10 +20,11 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
+use TestHelper ();
 
 my $root = "$FindBin::Bin/../../..";
 my $tool = "$root/tools/lazysite-users.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my $d = tempdir( CLEANUP => 1 );
 make_path("$d/lazysite");

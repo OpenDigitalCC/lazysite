@@ -25,7 +25,7 @@ use TestHelper qw(repo_root);
 my $root = repo_root();
 my $unit = "$root/installers/systemd/lazysited\@.service";    # SM757: in the tarball too
 
-plan skip_all => 'no packaging tree' unless -f $unit;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $unit ) unless -f $unit;
 
 my $src = do {
     open my $fh, '<', $unit or die "$unit: $!";

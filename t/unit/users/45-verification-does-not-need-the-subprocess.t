@@ -38,7 +38,7 @@ use TestHelper qw(repo_root site_tempdir run_child);
 
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-users.pl";
-plan skip_all => "no $script" unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 require Lazysite::Auth::Verify;
 require Lazysite::Auth::Settings;

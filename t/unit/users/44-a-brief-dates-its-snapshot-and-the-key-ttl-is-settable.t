@@ -20,9 +20,11 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $tool = "$FindBin::Bin/../../../tools/lazysite-users.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my $src = do { open my $fh, '<', $tool or die $!; local $/; <$fh> };
 

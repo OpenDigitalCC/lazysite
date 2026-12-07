@@ -22,7 +22,7 @@ use TestHelper qw(repo_root run_cmd);
 
 my $root  = repo_root();
 my $check = "$root/tools/tracked-tree-check.pl";
-plan skip_all => "no $check" unless -f $check;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $check ) unless -f $check;
 
 # A scratch git repository with one tracked file, so the check script has a
 # real `git status` to read and nothing in the project's own tree is touched.

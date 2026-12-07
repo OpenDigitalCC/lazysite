@@ -30,7 +30,8 @@ use TestHelper qw(repo_root);
 my $root  = repo_root();
 my $check = "$root/tools/lazysite-check.pl";
 my $users = "$root/tools/lazysite-users.pl";
-plan skip_all => 'tools missing' unless -f $check && -f $users;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $check ) unless -f $check;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $users ) unless -f $users;
 
 sub site {
     my $d = tempdir( CLEANUP => 1 );

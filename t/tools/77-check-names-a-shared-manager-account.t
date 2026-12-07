@@ -30,7 +30,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $check = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => "no $check" unless -f $check;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $check ) unless -f $check;
 
 sub site {
     my (@users) = @_;

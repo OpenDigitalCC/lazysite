@@ -21,7 +21,7 @@ use TestHelper                    qw(repo_root site_tempdir);
 use Lazysite::Manager::Extensions ();
 
 my $root = repo_root();
-plan skip_all => 'no extensions/ in this tree' unless -d "$root/extensions";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/extensions" ) unless -d "$root/extensions";
 
 my $d = site_tempdir();
 make_path("$d/lazysite/forms");

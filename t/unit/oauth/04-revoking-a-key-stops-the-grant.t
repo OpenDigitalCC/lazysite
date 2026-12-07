@@ -24,6 +24,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
+use TestHelper ();
 use Lazysite::Auth::OAuth ();
 
 sub fixture {
@@ -87,7 +88,7 @@ subtest 'the revoke command calls it' => sub {
     # The function is useless unless the operator-facing verb uses it, and
     # this is the seam the original defect lived in.
     my $tool = "$FindBin::Bin/../../../tools/lazysite-users.pl";
-    plan skip_all => 'users tool missing' unless -f $tool;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
     open my $fh, '<', $tool or die $!;
     my $src = do { local $/; <$fh> };
     close $fh;

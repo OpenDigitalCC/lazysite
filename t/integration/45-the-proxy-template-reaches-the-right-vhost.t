@@ -47,7 +47,7 @@ eval { require IO::Socket::SSL; 1 } or plan skip_all => 'IO::Socket::SSL not ins
 
 my $root = repo_root();
 my $tpl  = "$root/installers/hestia/lazysite-proxy.stpl";
-plan skip_all => "no $tpl" unless -f $tpl;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tpl ) unless -f $tpl;
 
 my $prefix = tempdir( 'lazysite-sni-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 my $certs  = "$prefix/certs";

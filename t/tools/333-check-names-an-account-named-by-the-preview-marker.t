@@ -16,7 +16,7 @@ use TestHelper qw(repo_root site_tempdir);
 use Lazysite::Auth::Session ();
 
 my $script = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => 'lazysite-check.pl missing' unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 my $marker = Lazysite::Auth::Session::PREVIEW_MARKER();
 
 sub site {

@@ -34,7 +34,7 @@ use TestHelper qw(repo_root);
 
 my $root    = repo_root();
 my $handler = "$root/extensions/form-handler.pl";
-plan skip_all => "no $handler" unless -f $handler;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $handler ) unless -f $handler;
 
 my $src = do { open my $fh, '<', $handler or die $!; local $/; <$fh> };
 
@@ -101,7 +101,7 @@ cmp_ok( scalar @users, '>=', 3,
 
 my $smtp = "$root/extensions/form-smtp.pl";
 SKIP: {
-    skip 'no form-smtp extension', 1 unless -f $smtp;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $smtp ) unless -f $smtp;
     my $s = do { open my $fh, '<', $smtp or die $!; local $/; <$fh> };
     like( $s, qr/for my \$k \( sort keys %\$form \) \{\s*next if \$k =~/,
         'and so does the separate SMTP extension' );

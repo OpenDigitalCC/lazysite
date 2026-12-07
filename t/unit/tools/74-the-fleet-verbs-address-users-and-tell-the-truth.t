@@ -22,10 +22,12 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $root = "$FindBin::Bin/../../..";
 my $cli  = "$root/tools/lazysite-cli.pl";
-plan skip_all => "no $cli" unless -f $cli;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cli ) unless -f $cli;
 
 my $src = do { open my $fh, '<', $cli or die $!; local $/; <$fh> };
 

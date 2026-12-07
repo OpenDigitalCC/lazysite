@@ -22,7 +22,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
 
 my $extension = repo_root() . '/extensions/stats.pl';
-plan skip_all => "no $extension" unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 my $d = tempdir( CLEANUP => 1 );
 make_path("$d/lazysite");

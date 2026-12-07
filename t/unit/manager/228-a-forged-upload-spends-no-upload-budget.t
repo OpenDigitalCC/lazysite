@@ -32,7 +32,7 @@ use TestHelper  qw(repo_root site_tempdir grant_caps run_child);
 
 my $root = repo_root();
 my $mapi = "$root/lazysite-manager-api.pl";
-plan skip_all => 'manager api missing' unless -f $mapi;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mapi ) unless -f $mapi;
 plan skip_all => 'DB_File missing: the upload budget fails open without it'
     unless eval { require DB_File; 1 };
 my $secret = 'c' x 64;

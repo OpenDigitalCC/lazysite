@@ -21,6 +21,8 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();
 
 BEGIN {
     eval { require Text::MultiMarkdown; 1 }
@@ -29,7 +31,7 @@ BEGIN {
 
 my $root = "$FindBin::Bin/../..";
 my @pages = sort glob("$root/starter/manager/*.md");
-plan skip_all => 'no manager pages' unless @pages;
+TestHelper::cannot_run( 'no manager page in the repository: ' . "$root/starter/manager/*.md" ) unless @pages;
 
 # Mirror the processor's protection so this measures the render the engine
 # actually performs. Kept in step by t/unit/render/70, which asserts the

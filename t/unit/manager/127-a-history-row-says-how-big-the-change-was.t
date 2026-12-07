@@ -24,6 +24,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 use PageScript ();
 use lib "$FindBin::Bin/../../../lib";
 
@@ -95,7 +96,7 @@ SKIP: {
     skip 'node not installed', 6 unless length $node && -x $node;
 
     my $page = "$root/starter/manager/files.md";
-    skip "no $page", 6 unless -f $page;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
     my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
     # The signature is matched loosely on purpose. SM683 added a third argument
     # (whether the file is protected), and a regex pinned to the exact two-arg

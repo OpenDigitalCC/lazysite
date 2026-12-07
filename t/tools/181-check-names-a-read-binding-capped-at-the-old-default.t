@@ -16,7 +16,7 @@ use OdooTest qw(oom_or_skip shop_ready bind oom_lib oom_test_lib);
 BEGIN { oom_or_skip() }
 
 my $script = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => 'lazysite-check.pl missing' unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 my ($d) = shop_ready();
 

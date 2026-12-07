@@ -20,9 +20,9 @@ use TestHelper qw(repo_root preserve_tracked);
 
 my $root = repo_root();
 my $tool = "$root/tools/lazysite-compliance.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 my $switch = "$root/docs/compliance/SIGNOFF.md";
-plan skip_all => 'no SIGNOFF.md' unless -f $switch;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $switch ) unless -f $switch;
 
 # The switch is a real file the tool really reads, so the test sets it rather
 # than mocking - and SM894 gave that lifecycle one owner, preserve_tracked,

@@ -31,8 +31,9 @@ my $files  = "$root/starter/manager/files.md";
 # pages are still read here - the guard being tested is a property of the
 # FETCH and has to hold wherever the fetch lives.
 my $plug   = "$root/starter/manager/extension-config.md";
-plan skip_all => 'manager pages missing'
-    unless -f $layout && -f $files && -f $plug;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $layout ) unless -f $layout;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $files ) unless -f $files;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $plug ) unless -f $plug;
 
 sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; <$fh> }
 my $lt = slurp($layout);

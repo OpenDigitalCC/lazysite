@@ -26,7 +26,7 @@ use TestHelper qw(repo_root);
 
 my $root   = repo_root();
 my $script = "$root/tools/lazysite-deploy.sh";
-plan skip_all => "no $script" unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 chomp( my $bash = `sh -c 'command -v bash' 2>/dev/null` );
 plan skip_all => 'bash not installed' unless length $bash && -x $bash;

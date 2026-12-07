@@ -25,7 +25,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $layout = repo_root() . '/starter/lazysite/manager/layout.tt';
-plan skip_all => 'manager layout missing' unless -f $layout;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $layout ) unless -f $layout;
 
 my $src = do { open my $fh, '<', $layout or die $!; local $/; <$fh> };
 

@@ -25,10 +25,11 @@ use Test::More;
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 use PageScript ();
 
 my $page = "$FindBin::Bin/../../../starter/manager/config.md";
-plan skip_all => "no $page" unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;
 

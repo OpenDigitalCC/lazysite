@@ -31,7 +31,7 @@ use TestHelper qw(repo_root);
 use File::Temp qw(tempdir);
 
 my $script = repo_root() . '/installers/hestia/lazysite-hestia-update-all.sh';
-plan skip_all => "no $script" unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 my $src = do { open my $fh, '<', $script or die $!; local $/; <$fh> };
 

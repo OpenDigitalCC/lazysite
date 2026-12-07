@@ -29,6 +29,7 @@ use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 BEGIN {
     eval { require YAML::PP; 1 } or plan skip_all => 'YAML::PP not available';
@@ -112,7 +113,7 @@ subtest 'the control API refuses the four cases the field measured' => sub {
     eval { require ManagerSession; ManagerSession->import('new_site'); 1 }
         or plan skip_all => 'ManagerSession not available';
     my $root = "$FindBin::Bin/../../..";
-    plan skip_all => 'manager api missing' unless -f "$root/lazysite-manager-api.pl";
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-manager-api.pl" ) unless -f "$root/lazysite-manager-api.pl";
 
     my @ALL = qw(ui manage_data write_data);
     my $site = new_site(

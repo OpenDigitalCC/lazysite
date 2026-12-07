@@ -23,7 +23,7 @@ use TestHelper qw(repo_root site_tempdir run_child);
 my $root  = repo_root();
 my $check = "$root/tools/lazysite-check.pl";
 my $cli   = "$root/tools/lazysite-cli.pl";
-plan skip_all => "no $check" unless -f $check;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $check ) unless -f $check;
 
 sub spit { my ( $p, $t ) = @_; open my $f, '>', $p or die "$p: $!"; print {$f} $t; close $f }
 

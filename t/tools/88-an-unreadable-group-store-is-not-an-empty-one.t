@@ -31,7 +31,7 @@ my $root  = repo_root();
 my $users = "$root/tools/lazysite-users.pl";
 my $check = "$root/tools/lazysite-check.pl";
 plan skip_all => 'running as root - file modes do not bind' if $> == 0;
-plan skip_all => "no $users" unless -f $users;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $users ) unless -f $users;
 
 sub spit { open my $h, '>', $_[0] or die "$_[0]: $!"; print {$h} $_[1]; close $h }
 

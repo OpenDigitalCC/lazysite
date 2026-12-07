@@ -17,6 +17,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 BEGIN {
     eval { require Text::MultiMarkdown; 1 }
@@ -24,7 +25,7 @@ BEGIN {
 }
 
 my $processor = "$FindBin::Bin/../../../lazysite-processor.pl";
-plan skip_all => "no $processor" unless -f $processor;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $processor ) unless -f $processor;
 
 # SM944 S10: convert_md is in the processor's include part.
 my $part = "$FindBin::Bin/../../../lazysite-processor/include.pm";
@@ -81,7 +82,7 @@ my @WATCH = qw(rows-panel rows-table rows-title rows-note import-panel);
 
 subtest 'the defect is real, so the fix is not decoration' => sub {
     my $body = data_page();
-    plan skip_all => 'no data.md' unless defined $body;
+    TestHelper::cannot_run( 'a file the repository ships is missing: starter/manager/data.md' ) unless defined $body;
     my $before = render( $body, 0 );
     my @lost = grep { $before !~ /id="\Q$_\E"/ } @WATCH;
     ok( scalar(@lost),
@@ -98,7 +99,7 @@ subtest 'the defect is real, so the fix is not decoration' => sub {
 # in positions no minimal case reproduces.
 subtest 'the Data page keeps the elements its own script looks for' => sub {
     my $data = "$FindBin::Bin/../../../starter/manager/data.md";
-    plan skip_all => "no $data" unless -f $data;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $data ) unless -f $data;
     my $body = do { open my $fh, '<', $data or die $!; local $/; <$fh> };
     $body =~ s/\A---\n.*?\n---\n//s;
     my $out = render( $body, 1 );

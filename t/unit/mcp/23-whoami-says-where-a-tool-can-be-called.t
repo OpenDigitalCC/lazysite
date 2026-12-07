@@ -20,9 +20,10 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $mcp = "$FindBin::Bin/../../../lazysite-mcp.pl";
-plan skip_all => "no $mcp" unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
 my $src = do { open my $fh, '<', $mcp or die $!; local $/; <$fh> };
 
 subtest 'the split is derived, not listed' => sub {

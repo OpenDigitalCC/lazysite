@@ -24,7 +24,7 @@ use TestHelper     qw(repo_root site_tempdir run_cmd run_child);
 use ManagerSession qw(new_site);
 
 my $tool = repo_root() . '/tools/lazysite-users.pl';
-plan skip_all => 'users tool missing' unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 sub site {
     my $d = site_tempdir();
@@ -154,7 +154,7 @@ subtest 'when every placement takes, unplaced is present and empty' => sub {
 
 my $EXTENSION = repo_root() . '/extensions/form-handler.pl';
 SKIP: {
-    skip "no $EXTENSION", 1 unless -f $EXTENSION;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
     subtest 'the approve button reports it, and its trail records it' => sub {
         my $s = new_site( root => repo_root() );
         my $d = $s->docroot;

@@ -55,7 +55,7 @@ subtest 'the definition' => sub {
 
 subtest 'the header writer refuses rather than repairs' => sub {
     my $script = repo_root() . '/extensions/form-smtp.pl';
-    plan skip_all => "no $script" unless -f $script;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
     my $d = site_tempdir();
     make_path("$d/lazysite/forms");
     my $out  = "$d/mail.out";

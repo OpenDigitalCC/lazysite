@@ -10,10 +10,12 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $lay = "$FindBin::Bin/../../../starter/lazysite/manager/layout.tt";
 my $css = "$FindBin::Bin/../../../starter/lazysite/manager/assets/manager-classic.css";
-plan skip_all => "no layout" unless -f $lay;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $lay ) unless -f $lay;
 
 my $l = do { open my $fh, '<', $lay or die $!; local $/; <$fh> };
 my $c = do { open my $fh, '<', $css or die $!; local $/; <$fh> };

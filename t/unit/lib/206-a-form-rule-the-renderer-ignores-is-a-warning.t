@@ -90,7 +90,7 @@ my $pg = page( 'x | X | required maxx:5', 'y | Y | requierd' );
     like( $out, qr/maxx:5/, 'and prints the warning' );
 }
 SKIP: {
-    skip 'manager api missing', 2 unless -f repo_root() . '/lazysite-manager-api.pl';
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . repo_root() . '/lazysite-manager-api.pl' ) unless -f repo_root() . '/lazysite-manager-api.pl';
     my $s = new_site( root => repo_root() );
     $s->add_user('writer');
     $s->grant( 'writer', 'editors', [qw(ui manage_content)], [qw(ui manage_content)] );

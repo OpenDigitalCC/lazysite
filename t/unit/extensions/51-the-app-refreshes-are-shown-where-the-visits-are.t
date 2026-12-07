@@ -15,7 +15,7 @@ use TestHelper qw(repo_root site_tempdir run_child);
 
 my $root   = repo_root();
 my $extension = "$root/extensions/stats.pl";
-plan skip_all => "no $extension" unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 # Two days, 90 minutes back and a day and a half back, clear of UTC midnight.
 my $now = time();

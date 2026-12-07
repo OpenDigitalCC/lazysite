@@ -26,7 +26,7 @@ BEGIN {
 }
 
 my $mcp = "$FindBin::Bin/../../../lazysite-mcp.pl";
-plan skip_all => 'mcp entry point missing' unless -f $mcp;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $mcp ) unless -f $mcp;
 
 my $d = tempdir( CLEANUP => 1 );
 # SM470: no lazysite/db. The table is declared through save_data_table below,

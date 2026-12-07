@@ -20,6 +20,8 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $root = "$FindBin::Bin/../../..";
 # SM944 S17: _manager_style is in the processor's layout part. No skip when the
@@ -79,7 +81,7 @@ subtest 'the old served sheet is cleaned up on upgrade' => sub {
 
 subtest 'the dev server carries every sheet, not just one' => sub {
     my $dev = "$root/tools/lazysite-server.pl";
-    plan skip_all => 'no dev server' unless -f $dev;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $dev ) unless -f $dev;
     my $d = do { open my $fh, '<', $dev or die $!; local $/; <$fh> };
     # The assertion is that the copy is not narrowed to ONE file. It used to
     # name `manager-*.css`, which was the spelling at the time; the server has

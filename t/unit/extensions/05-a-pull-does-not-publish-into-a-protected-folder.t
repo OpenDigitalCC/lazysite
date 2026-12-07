@@ -34,7 +34,7 @@ use Lazysite::Private ();
 
 my $ROOT   = "$FindBin::Bin/../../..";
 my $EXTENSION = "$ROOT/extensions/git-sync.pl";
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 plan skip_all => 'git not installed on this host'
     unless Lazysite::Git::git_available();
 

@@ -26,9 +26,11 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $plug = "$FindBin::Bin/../../../extensions/pandoc.pl";
-plan skip_all => "no $plug" unless -f $plug;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $plug ) unless -f $plug;
 require $plug;
 
 # THE RENDER IS ASSERTED HERE, NOT THE PRODUCTION CEILING (n355). Under a host

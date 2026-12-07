@@ -31,7 +31,7 @@ use JSON::PP   ();
 
 my $root   = repo_root();
 my $extension = "$root/extensions/daemon.pl";
-plan skip_all => 'no daemon extension' unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 sub status_for {
     my ($docroot) = @_;

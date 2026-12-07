@@ -19,7 +19,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $cli  = "$root/tools/lazysite-cli.pl";
-plan skip_all => 'the CLI is missing' unless -f $cli;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cli ) unless -f $cli;
 
 # Two registered sites: one the check can examine (and will find fault with,
 # as a bare fixture always does), one with no engine tree at all.

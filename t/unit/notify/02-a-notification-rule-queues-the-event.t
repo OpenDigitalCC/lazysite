@@ -20,7 +20,7 @@ use TestHelper qw(repo_root site_tempdir env_passthrough run_cmd);
 
 my $root    = repo_root();
 my $handler = "$root/extensions/form-handler.pl";
-plan skip_all => "no $handler" unless -f $handler;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $handler ) unless -f $handler;
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
 sub slurp { my ($p) = @_; open my $fh, '<', $p or return ''; local $/; my $t = <$fh>; close $fh; return $t // '' }

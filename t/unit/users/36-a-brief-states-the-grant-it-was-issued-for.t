@@ -24,7 +24,7 @@ use TestHelper               qw(repo_root grant_caps run_child);
 use Lazysite::Auth::Settings qw(@CAP_KEYS);
 
 my $utool = repo_root() . '/tools/lazysite-users.pl';
-plan skip_all => "no $utool" unless -f $utool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $utool ) unless -f $utool;
 
 sub uapi {
     my ( $d, $p ) = @_;

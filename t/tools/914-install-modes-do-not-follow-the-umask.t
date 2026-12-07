@@ -28,7 +28,7 @@ my $ROOT    = "$FindBin::Bin/../..";
 my $INSTALL = "$ROOT/install.pl";
 my $CLASS   = "$ROOT/dist/config/classification.json";
 
-plan skip_all => 'install.pl not found' unless -f $INSTALL;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $INSTALL ) unless -f $INSTALL;
 
 my $MF_GUARD = repo_manifest_guard();
 

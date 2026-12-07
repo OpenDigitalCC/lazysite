@@ -28,7 +28,7 @@ use TestHelper qw(repo_root);
 my $root  = repo_root();
 my $pagef = "$root/starter/manager/stats.md";
 my $cssf  = "$root/starter/lazysite/manager/assets/manager-classic.css";
-plan skip_all => "no $pagef" unless -f $pagef;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $pagef ) unless -f $pagef;
 
 my $page = do { open my $fh, '<', $pagef or die $!; local $/; <$fh> };
 
@@ -233,7 +233,7 @@ like( $page, qr/body\.innerHTML = h;\s*\n\s*bindBlocks\(\);/,
 # 7. It is styled, or it renders as a bare disclosure triangle
 # ---------------------------------------------------------------------
 SKIP: {
-    skip 'no manager.css', 2 unless -f $cssf;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cssf ) unless -f $cssf;
     my $css = do { open my $fh, '<', $cssf or die $!; local $/; <$fh> };
     like( $css, qr/\.mg-stat-block\b/, 'the block class exists in the stylesheet' );
     like( $css, qr/\.mg-stat-block > summary[^}]*cursor:\s*pointer/,

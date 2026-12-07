@@ -26,7 +26,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir run_child);
 
 my $tool = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my $profiles = {
     office  => { kind => 'allow', entries => [ { cidr => '203.0.113.0/24', note => '' } ] },    # a kind left by hand

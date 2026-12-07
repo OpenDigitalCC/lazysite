@@ -25,7 +25,8 @@ use Lazysite::Data::Descriptor    ();
 my $root = repo_root();
 my @docs = ( "$root/starter/lazysite/templates/docs/data-tables.md",
     "$root/starter/lazysite/templates/docs/ai-briefing-data.md" );
-plan skip_all => 'data docs missing' unless -f $docs[0] && -f $docs[1];
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $docs[0] ) unless -f $docs[0];
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $docs[1] ) unless -f $docs[1];
 
 my $text = '';
 for my $d (@docs) {

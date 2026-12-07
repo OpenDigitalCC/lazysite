@@ -19,11 +19,13 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 my $root = "$FindBin::Bin/../../..";
 my $doc  = "$root/docs/OPERATOR.md";
 my $cli  = "$root/tools/lazysite-cli.pl";
-plan skip_all => "no $doc" unless -f $doc;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $doc ) unless -f $doc;
 
 my $d = do { open my $fh, '<', $doc or die $!; local $/; <$fh> };
 my $c = do { open my $fh, '<', $cli or die $!; local $/; <$fh> };
@@ -88,7 +90,7 @@ like( $c, qr/repair --docroot D \| --domain NAME \| --all/,
 # source containing a string is not the tool saying it.
 SKIP: {
     my $fp = "$root/tools/lazysite-fix-perms.pl";
-    skip 'no fix-perms', 3 unless -f $fp;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $fp ) unless -f $fp;
     require File::Temp;
     my $d = File::Temp::tempdir( CLEANUP => 1 );
     mkdir "$d/lazysite";

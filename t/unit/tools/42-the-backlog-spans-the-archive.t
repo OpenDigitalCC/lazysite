@@ -25,7 +25,7 @@ use TestHelper qw(repo_root);
 my $root = repo_root();
 my $tool = "$root/tools/backlog.pl";
 my $dir  = "$root/docs/feature-requests";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 my @top     = glob("$dir/SM*.md");
 my @archive = glob("$dir/archive/SM*.md");

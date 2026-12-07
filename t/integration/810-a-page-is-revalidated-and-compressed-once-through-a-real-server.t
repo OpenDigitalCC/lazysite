@@ -30,7 +30,7 @@ our $DEADLINE = 60;    # seconds one answer may take
 
 my $root = repo_root();
 my $dev  = "$root/tools/lazysite-server.pl";
-plan skip_all => "no $dev" unless -f $dev;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $dev ) unless -f $dev;
 
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
 

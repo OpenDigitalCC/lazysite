@@ -24,7 +24,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(site_tempdir);
 
 my $plug = "$FindBin::Bin/../../../extensions/pandoc.pl";
-plan skip_all => "no $plug" unless -f $plug;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $plug ) unless -f $plug;
 require $plug;
 
 # THE RENDER IS ASSERTED HERE, NOT THE PRODUCTION CEILING. The extension kills a

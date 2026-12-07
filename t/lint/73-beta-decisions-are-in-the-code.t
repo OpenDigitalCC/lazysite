@@ -28,7 +28,8 @@ my $page = repo_root() . '/starter/manager/files.md';
 # recorded below is now held across two files - one that must NOT carry it, and
 # one that must.
 my $ppage = repo_root() . '/starter/manager/extension-config.md';
-plan skip_all => 'manager pages missing' unless -f $page && -f $ppage;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $ppage ) unless -f $ppage;
 my $src  = do { open my $fh, '<', $page  or die $!; local $/; <$fh> };
 my $plug = do { open my $fh, '<', $ppage or die $!; local $/; <$fh> };
 

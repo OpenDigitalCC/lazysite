@@ -115,7 +115,7 @@ subtest 'a server-log stamp is read with its own offset' => sub {
 };
 
 subtest 'a form outcome is recorded on the UTC day' => sub {
-    plan skip_all => "no $handler" unless -f $handler;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $handler ) unless -f $handler;
     my $SECRET  = 'c' x 64;
     my $docroot = site_tempdir();
     make_path("$docroot/lazysite/$_") for qw(forms auth);

@@ -35,7 +35,7 @@ subtest 'AT6: the MAIN access log already refused correctly - protect that' => s
     # was never the lie. An unreadable access log does not report a quiet site; it
     # refuses and says which fault it is. This subtest exists so that stays true.
     my $stats = "$root/extensions/stats.pl";
-    plan skip_all => "no $stats" unless -f $stats;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $stats ) unless -f $stats;
 
     my $d   = site_tempdir();
     my $log = "$d/access.log";

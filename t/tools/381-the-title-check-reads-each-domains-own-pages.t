@@ -22,7 +22,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $script = repo_root() . '/tools/lazysite-check.pl';
-plan skip_all => 'lazysite-check.pl missing' unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 
 sub spit {
     my ( $p, $t ) = @_;

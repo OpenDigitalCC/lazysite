@@ -17,7 +17,7 @@ use JSON::PP   qw(decode_json);
 use TestHelper qw(repo_root site_tempdir);
 
 my $page = repo_root() . '/starter/manager/extension-config.md';
-plan skip_all => "no $page" unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 my $src = do { open my $fh, '<', $page or die "$page: $!"; local $/; <$fh> };
 
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );

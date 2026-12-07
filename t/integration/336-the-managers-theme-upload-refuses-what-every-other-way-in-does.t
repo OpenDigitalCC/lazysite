@@ -22,7 +22,7 @@ use ManagerSession ();
 
 plan skip_all => 'Archive::Zip is not installed' unless eval { require Archive::Zip; 1 };
 my $root = repo_root();
-plan skip_all => 'manager api missing' unless -f "$root/lazysite-manager-api.pl";
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . "$root/lazysite-manager-api.pl" ) unless -f "$root/lazysite-manager-api.pl";
 
 my $ms = ManagerSession::new_site( root => $root,
     conf => "control_api_enabled: true\nsite_name: T\nlayout: default\nmanager_upload_max_mb: 1\n" );

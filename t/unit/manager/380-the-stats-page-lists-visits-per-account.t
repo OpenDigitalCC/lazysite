@@ -25,7 +25,7 @@ use TestHelper qw(repo_root);
 
 my $root  = repo_root();
 my $pagef = "$root/starter/manager/stats.md";
-plan skip_all => "no $pagef" unless -f $pagef;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $pagef ) unless -f $pagef;
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;
 

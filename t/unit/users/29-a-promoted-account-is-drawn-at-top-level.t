@@ -29,7 +29,7 @@ use TestHelper qw(repo_root);
 
 my $root = repo_root();
 my $page = "$root/starter/manager/users.md";
-plan skip_all => "no $page" unless -f $page;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;

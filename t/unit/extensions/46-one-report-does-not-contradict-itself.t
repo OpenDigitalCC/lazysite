@@ -34,7 +34,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root site_tempdir);
 
 my $extension = repo_root() . '/extensions/stats.pl';
-plan skip_all => "no $extension" unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 # SM754 / lint 118: site_tempdir, not a bare tempdir. The engine writes BESIDE
 # a docroot (the private store, and ../extensions on the Hestia layout) and

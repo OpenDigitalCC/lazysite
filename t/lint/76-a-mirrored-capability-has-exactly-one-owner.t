@@ -40,7 +40,7 @@ use Lazysite::Capabilities   ();
 
 my $root       = "$FindBin::Bin/../..";
 my $extensions = "$root/extensions";
-plan skip_all => 'no extensions directory' unless -d $extensions;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extensions ) unless -d $extensions;
 
 my @core_literal = Lazysite::Auth::Settings::core_capability_keys();
 

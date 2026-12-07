@@ -24,11 +24,12 @@ use JSON::PP;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 use Lazysite::ControlApi::Actions ();
 
 my $root    = "$FindBin::Bin/../..";
 my $extensions = "$root/extensions";
-plan skip_all => 'no extensions directory' unless -d $extensions;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extensions ) unless -d $extensions;
 
 # Which capabilities are extension-owned, and which module answers for them.
 my %owner;

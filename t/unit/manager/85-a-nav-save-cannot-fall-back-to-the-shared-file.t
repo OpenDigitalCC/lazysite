@@ -24,6 +24,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
+use TestHelper ();
 use Lazysite::Manager::Nav     ();
 use Lazysite::Manager::Domains ();
 use Lazysite::Manager::Themes  ();
@@ -120,7 +121,7 @@ subtest 'the dispatcher reads host from the QUERY as well as the body' => sub {
     # The plumbing half. nav-read declares host in the query; nav-save
     # declared it only in the body, so passing it consistently lost it.
     my $api = "$FindBin::Bin/../../../lazysite-manager-api.pl";
-    plan skip_all => 'api missing' unless -f $api;
+    TestHelper::cannot_run( 'a file the repository ships is missing: ' . $api ) unless -f $api;
     open my $fh, '<', $api or die $!;
     my $src = do { local $/; <$fh> };
     close $fh;

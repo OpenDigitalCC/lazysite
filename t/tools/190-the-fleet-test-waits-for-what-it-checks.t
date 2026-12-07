@@ -19,7 +19,7 @@ use TestHelper qw(repo_root preserve_tracked);
 
 my $root = repo_root();
 my $t29  = "$root/t/tools/29-cli-fleet.t";
-plan skip_all => "no $t29" unless -f $t29;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $t29 ) unless -f $t29;
 
 my ( $ofh, $out ) = tempfile( 'fleet-wait-XXXXXX', TMPDIR => 1, UNLINK => 1 );
 close $ofh;

@@ -28,7 +28,7 @@ use TestHelper qw(repo_root repo_manifest_guard site_tempdir run_child);
 my $ROOT    = repo_root();
 my $INSTALL = "$ROOT/install.pl";
 my $CLI     = "$ROOT/tools/lazysite-cli.pl";
-plan skip_all => 'install.pl not found' unless -f $INSTALL;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $INSTALL ) unless -f $INSTALL;
 
 my $MF_GUARD = repo_manifest_guard();
 my $GROUP    = getgrgid( $) + 0 ) // ( $) + 0 );

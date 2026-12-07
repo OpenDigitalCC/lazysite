@@ -32,7 +32,7 @@ use TestHelper qw(grant_caps run_child);
 my $root  = "$FindBin::Bin/../../..";
 my $tool  = "$root/tools/lazysite-users.pl";
 my $mapil = "$root/lazysite-manager-api.pl";
-plan skip_all => "no $tool" unless -f $tool;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $tool ) unless -f $tool;
 
 # Same harness shape as t/unit/manager/17 - the two files exercise the same
 # door, and section 2b below is the half of THIS rule that 17 cannot carry.

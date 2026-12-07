@@ -41,7 +41,7 @@ use ManagerSession qw(new_site);
 
 my $root   = repo_root();
 my $EXTENSION = "$root/extensions/form-handler.pl";
-plan skip_all => "no $EXTENSION" unless -f $EXTENSION;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $EXTENSION ) unless -f $EXTENSION;
 
 my $s = new_site( root => $root );
 my $d = $s->docroot;

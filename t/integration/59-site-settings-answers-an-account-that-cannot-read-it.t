@@ -38,7 +38,7 @@ use File::Path qw(make_path);
 
 my $root = repo_root();
 my $src  = "$root/starter/manager/config.md";
-plan skip_all => "no $src" unless -f $src;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $src ) unless -f $src;
 
 my $d = site_tempdir();
 setup_test_site($d);

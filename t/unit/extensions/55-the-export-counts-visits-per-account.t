@@ -22,7 +22,7 @@ use TestHelper qw(repo_root site_tempdir run_child);
 
 my $root   = repo_root();
 my $extension = "$root/extensions/stats.pl";
-plan skip_all => "no $extension" unless -f $extension;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $extension ) unless -f $extension;
 
 my $d = site_tempdir();
 make_path( "$d/lazysite/logs", "$d/lazysite/stats", "$d/lazysite/cache" );

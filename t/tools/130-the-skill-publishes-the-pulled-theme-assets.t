@@ -19,7 +19,7 @@ use TestHelper qw(repo_root site_tempdir);
 
 my $root  = repo_root();
 my $skill = "$root/skills/claude-ai/lazysite";
-plan skip_all => "no skill folder at $skill" unless -d $skill;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $skill ) unless -d $skill;
 
 sub spew {
     my ( $p, $c ) = @_;

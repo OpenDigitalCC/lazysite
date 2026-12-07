@@ -30,7 +30,7 @@ my $root = repo_root();
 plan skip_all => 'no curl' unless system('sh -c "command -v curl >/dev/null 2>&1"') == 0;
 
 my $dev = "$root/tools/lazysite-server.pl";
-plan skip_all => "no $dev" unless -f $dev;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $dev ) unless -f $dev;
 
 # A real installed site, because the check reads the docroot to choose an asset.
 my $docroot = tempdir( 'lazysite-routing-XXXXXX',     TMPDIR => 1, CLEANUP => 1 );

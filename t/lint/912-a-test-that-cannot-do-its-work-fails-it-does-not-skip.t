@@ -94,4 +94,66 @@ is( scalar @bail, 0, "no test calls BAIL_OUT (it stops every other file)" )
 is( scalar @nohelper, 0, "a file that calls TestHelper::cannot_run loads TestHelper" )
     or diag( join "\n", "Add 'use TestHelper ();' to:", @nohelper );
 
+# n985: a file the repository ships cannot be missing from a checkout, so a skip because one is
+# missing only ever hides a rename or a deletion: the test passes while it checks nothing. A skip
+# guarded by a file test on a path of the repository is a failure now (TestHelper::cannot_run names
+# the path). What stays a skip is a path of the HOST (apache and nginx modules, a tool on PATH,
+# /etc, /usr, /proc), a thing the test itself or the installer produced, and a checkout without
+# .git (a release tarball). A new host path is added to $host_path when it is found.
+my $host_path = qr{
+      \$MODS | \$mods | \$node\b | \$bash\b | \$NGINX_BIN | \$analyze | \$cache\b | \$APACHE
+    | \$about\b | \$d/ | \$half
+    | /usr/ | /etc/ | /proc/ | /\.git\b | apache
+}ix;
+my $str   = qr/'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"/;
+my $ftest = qr/-[fdxe]\s+[^;&|]+?/;
+my $guard = qr/$ftest(?:\s*&&\s*$ftest)*/;
+
+# The reasons a skip gives when the guard is not a file test but a listing of the repository.
+my $listing_empty = qr/
+      no\ manager\ pages
+    | no\ manager\ stylesheets
+    | no\ data\.md
+    | cannot\ read\ \$dav
+/x;
+
+my @repo_skip;
+File::Find::find(
+    {
+        no_chdir => 1,
+        wanted   => sub {
+            return unless /\.t\z/ && -f;
+            return if $File::Find::name =~ m{/t/(?:lint/912-|vendor/)};
+            open my $fh, '<', $_ or return;
+            my $src = do { local $/; <$fh> };
+            ( my $rel = $File::Find::name ) =~ s{^\Q$root\E/}{};
+            while (
+                $src =~ m{
+                    ^[ \t]*(?:plan\s+skip_all\s*=>|skip\s*\(?)\s*($str)   # the skip and its reason
+                    (?:\s*,\s*[^;]*?)?                                       # a SKIP block's count
+                    \s+unless\s+($guard)\s*\)?\s*;                           # guarded by a file test
+                }xmg
+                )
+            {
+                my ( $reason, $cond, $at ) = ( $1, $2, $-[0] );
+                next if $cond =~ $host_path;
+                next if $reason =~ /in\ this\ install|fresh\ install/x;
+                my $line = ( substr( $src, 0, $at ) =~ tr/\n// ) + 1;
+                push @repo_skip, "$rel:$line: skip $reason unless $cond";
+            }
+            while ( $src =~ /^[^#\n]*\bskip_all\b[^\n]*(?:$listing_empty)/mg ) {
+                my $line = ( substr( $src, 0, $-[0] ) =~ tr/\n// ) + 1;
+                push @repo_skip, "$rel:$line: a skip because a listing of the repository is empty";
+            }
+        },
+    },
+    "$root/t"
+);
+
+is( scalar @repo_skip, 0, 'no test skips because a file of the repository is missing' )
+    or diag( join "\n",
+    'Fail instead, naming the path (TestHelper::cannot_run), or add a host path to $host_path:',
+    @repo_skip );
+
 done_testing();
+

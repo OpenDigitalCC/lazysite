@@ -27,11 +27,13 @@ use strict;
 use warnings;
 use Test::More;
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();
 
 BEGIN { eval { require JSON::PP; 1 } or plan skip_all => 'JSON::PP not available' }
 
 my $script = "$FindBin::Bin/../../../lazysite-data.pl";
-plan skip_all => "no $script" unless -f $script;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $script ) unless -f $script;
 my $src = do { open my $fh, '<', $script or die $!; local $/; <$fh> };
 
 # The string from the report, as SQLite hands it over: CHARACTERS, not bytes.

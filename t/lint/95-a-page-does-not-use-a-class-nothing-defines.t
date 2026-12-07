@@ -22,6 +22,8 @@ use FindBin ();
 use lib "$FindBin::Bin/../lib";
 use TestHelper ();    # n984: a file that cannot do its work fails through TestHelper::cannot_run
 use FindBin;
+use lib "$FindBin::Bin/../lib";
+use TestHelper ();
 
 my $root = "$FindBin::Bin/../..";
 
@@ -74,7 +76,7 @@ my %scripting_only = map { $_ => 1 } qw(
 my %known_debt = ();
 
 my @pages = sort glob("$root/starter/manager/*.md");
-plan skip_all => 'no manager pages' unless @pages;
+TestHelper::cannot_run( 'no manager page in the repository: ' . "$root/starter/manager/*.md" ) unless @pages;
 
 my @undefined;
 for my $page (@pages) {

@@ -28,7 +28,7 @@ use TestHelper qw(repo_root env_passthrough site_tempdir run_child);
 my $root = repo_root();
 my $auth = "$root/lazysite-auth.pl";
 my $utl  = "$root/tools/lazysite-users.pl";
-plan skip_all => "no $auth" unless -f $auth;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $auth ) unless -f $auth;
 
 sub users_api {
     my ( $docroot, $payload ) = @_;

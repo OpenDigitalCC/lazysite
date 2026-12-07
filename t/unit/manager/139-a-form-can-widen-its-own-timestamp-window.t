@@ -23,7 +23,7 @@ use Digest::SHA qw(hmac_sha256_hex);
 
 my $root = repo_root();
 my $fh_p = "$root/extensions/form-handler.pl";
-plan skip_all => 'form handler missing' unless -f $fh_p;
+TestHelper::cannot_run( 'a file the repository ships is missing: ' . $fh_p ) unless -f $fh_p;
 
 my $src = do { open my $f, '<', $fh_p or die $!; local $/; <$f> };
 
