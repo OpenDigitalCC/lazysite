@@ -44,8 +44,27 @@ heavy_lock() {
 #                      empty means no pin (a machine of its own). Run a heavy command UNQUOTED
 #                      so it splits (shellcheck SC2086 is disabled on that line):
 #                          $HEAVY_RUN prove -lr -j"$JOBS" t/
+#   heavy_shared       true on a shared host, where the two-core defaults apply. The host is
+#                      shared when LAZYSITE_HOST_SHARED is 1, or, with it unset, when the short
+#                      hostname is one of LAZYSITE_SHARED_HOSTS (default: ai-dev). Elsewhere (an
+#                      HPS build machine or lab VM: resources of its own) the job count defaults
+#                      to the CPU count and there is no pin; nice and the timeout still apply.
+heavy_shared() {
+    case "${LAZYSITE_HOST_SHARED:-}" in
+        1) return 0 ;;
+        0) return 1 ;;
+    esac
+    local h
+    h=$(hostname -s 2>/dev/null || hostname)
+    case " ${LAZYSITE_SHARED_HOSTS:-ai-dev} " in
+        *" $h "*) return 0 ;;
+    esac
+    return 1
+}
 heavy_jobs() {
-    local j=${LAZYSITE_SUITE_JOBS:-2}
+    local d=2
+    heavy_shared || d=$(nproc 2>/dev/null || echo 4)
+    local j=${LAZYSITE_SUITE_JOBS:-$d}
     case "$j" in
         '' | *[!0-9]* | 0)
             echo "heavy: LAZYSITE_SUITE_JOBS must be a positive number, not '$j'" >&2
@@ -55,7 +74,9 @@ heavy_jobs() {
     echo "$j"
 }
 heavy_limits() {
-    local cpus=${LAZYSITE_SUITE_CPUS-0,1}
+    local d=0,1
+    heavy_shared || d=''
+    local cpus=${LAZYSITE_SUITE_CPUS-$d}
     HEAVY_RUN=""
     [ -n "${1:-}" ] && HEAVY_RUN="timeout --kill-after=60 $1"
     command -v nice >/dev/null 2>&1 && HEAVY_RUN="$HEAVY_RUN nice -n 19"

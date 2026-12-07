@@ -10,6 +10,10 @@
 use strict;
 use warnings;
 use Test::More;
+
+# The two-core defaults are a shared host's (tools/heavy-lock.sh heavy_shared); say this is one,
+# so the test holds on a build machine too.
+$ENV{LAZYSITE_HOST_SHARED} = 1;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root site_tempdir run_cmd);

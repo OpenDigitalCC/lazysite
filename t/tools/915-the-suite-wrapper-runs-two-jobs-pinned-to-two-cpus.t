@@ -14,6 +14,10 @@
 use strict;
 use warnings;
 use Test::More;
+
+# The two-core defaults are a shared host's (tools/heavy-lock.sh heavy_shared); say this is one,
+# so the test holds on a build machine too.
+$ENV{LAZYSITE_HOST_SHARED} = 1;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
@@ -110,6 +114,15 @@ subtest 'LAZYSITE_SUITE_JOBS raises the jobs; nonsense is refused' => sub {
         is( $rc, 2, "'$bad' is refused" );
         is( $calls, '', '...and nothing ran' );
     }
+};
+
+subtest 'a host of its own (an HPS machine) runs a job per CPU with no pin' => sub {
+    my $d = repo();
+    chomp( my $n = `nproc` );
+    my ( $rc, $out, $calls ) = suite( $d, [], LAZYSITE_HOST_SHARED => 0 );
+    is( $rc, 0, 'exit 0' ) or diag($out);
+    like( $calls, qr/^PROVE -lr -j\Q$n\E t\/$/m, "one job per CPU ($n)" );
+    unlike( $calls, qr/^TASKSET/m, 'and no pin' );
 };
 
 subtest 'LAZYSITE_SUITE_CPUS changes the pin; empty means none' => sub {
