@@ -62,6 +62,13 @@ names_of() {
     return 0
 }
 
+# W-2: the compatibility tests run at nice 19 on CPUs 0,1 (they are prove -j2).
+LIGHT=()
+command -v nice >/dev/null 2>&1 && LIGHT+=(nice -n 19)
+if command -v taskset >/dev/null 2>&1 && taskset -c 0,1 true 2>/dev/null; then
+    LIGHT+=(taskset -c 0,1)
+fi
+
 # report LABEL VERSION LIBDIR TESTLIBDIR-or-empty OOMD SHARE-or-empty
 # SM1330: each target is the target ALONE - its library, its test doubles, its oomd
 # (bin/oomd puts the lib beside it first, so the snapshot's would run the snapshot's
@@ -72,7 +79,7 @@ names_of() {
 report() {
     local label="$1" ver="$2" lib="$3" tl="$4" oomd="$5" share="$6" out rc failed n note
     out="$(cd "$ROOT" && env LAZYSITE_OOM_LIB="$lib" ${tl:+LAZYSITE_OOM_TEST_LIB="$tl"} LAZYSITE_OOMD="$oomd" \
-        ${share:+ODOO_OOM_SHARE="$share"} timeout 900 prove -j2 -I"$ROOT/lib" "${TESTS[@]}" 2>&1)"
+        ${share:+ODOO_OOM_SHARE="$share"} timeout 900 "${LIGHT[@]}" prove -j2 -I"$ROOT/lib" "${TESTS[@]}" 2>&1)"
     rc=$?
     if [ "$rc" = 0 ]; then
         echo "ext-compat: $label ($ver): PASS - $(echo "$out" | grep -E '^Files=' | sed 's/,.*//')"

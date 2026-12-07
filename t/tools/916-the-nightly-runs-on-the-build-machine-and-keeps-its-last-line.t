@@ -1,0 +1,203 @@
+#!/usr/bin/perl
+# n982: THE NIGHTLY RUNS ON THE BUILD MACHINE, AND ITS LOG KEEPS ITS LAST LINE.
+#
+# tools/nightly-remote.sh bundles main with the tags, pushes the archive with
+# dispatcher-push, starts `build-run ARCHIVE main 4` with dispatcher-run --async,
+# waits for it with dispatcher-wait (bounded), and writes tmp/nightly/DATE.log whose
+# LAST LINE is `DATE TIME nightly: prove exit N` - tools/overnight.sh reads it. On a
+# failure it reads the build machine's log with build-log and writes the failing
+# files and their first failed assertions, as the local nightly did.
+#
+# Driven in a scratch repository with the real nightly-remote.sh and failure-digest.pl
+# and stand-ins for the three dispatcher commands named through
+# LAZYSITE_DISPATCHER_PUSH / _RUN / _WAIT. THE REAL DISPATCHER IS NEVER CALLED.
+use strict;
+use warnings;
+use Test::More;
+use File::Path qw(make_path);
+use File::Temp qw(tempdir);
+use File::Copy qw(copy);
+use POSIX qw(strftime);
+use FindBin;
+use lib "$FindBin::Bin/../lib";
+use TestHelper qw(repo_root run_cmd run_child);
+
+delete @ENV{ grep { /^LAZYSITE_(?:NIGHTLY_|DISPATCHER_)/ } keys %ENV };
+my $root = repo_root();
+my $day  = strftime( '%Y-%m-%d', localtime );
+
+sub spit {
+    my ( $p, $t ) = @_;
+    ( my $d = $p ) =~ s{/[^/]+$}{};
+    make_path($d);
+    open my $f, '>', $p or die "$p: $!";
+    print {$f} $t;
+    close $f;
+}
+sub slurp { open my $f, '<', $_[0] or return ''; local $/; my $t = <$f>; close $f; $t }
+
+sub git {
+    my ( $d, @a ) = @_;
+    my $o = run_child( [ 'git', '-C', $d, @a ], stderr => 'inherit' )->{out};
+    die "git @a: exit $?" if $?;
+    chomp $o;
+    return $o;
+}
+
+my $RESULT_PASS = <<'EOT';
+==> aidev-lzs-build-1  [OK  exit:0  3ms  req:0123456789abcdef]
+run: 20261207T003000Z-0123456789ab (main at 0123456789ab, -j 4)
+prove exit 0 after 600 s
+Files=2, Tests=5,  0 wallclock secs
+Result: PASS
+log: 5 lines; read with build-log 20261207T003000Z-0123456789ab <from-line> <lines>
+EOT
+
+my $RESULT_FAIL = <<'EOT';
+==> aidev-lzs-build-1  [OK  exit:1  3ms  req:0123456789abcdef]
+run: 20261207T003000Z-0123456789ab (main at 0123456789ab, -j 4)
+prove exit 1 after 600 s
+Files=2, Tests=5,  0 wallclock secs
+Result: FAIL
+t/unit/x/01-a.t (Wstat: 256 (exited 1) Tests: 3 Failed: 2)
+log: 9 lines; read with build-log 20261207T003000Z-0123456789ab <from-line> <lines>
+EOT
+
+my $BUILD_LOG = <<'EOT';
+t/unit/x/01-a.t ..
+#   Failed test 'the widget renders'
+#   at t/unit/x/01-a.t line 12.
+#   Failed test 'a later one'
+#   at t/unit/x/01-a.t line 40.
+Test Summary Report
+-------------------
+t/unit/x/01-a.t (Wstat: 256 (exited 1) Tests: 3 Failed: 2)
+Files=2, Tests=5,  0 wallclock secs
+EOT
+
+# A scratch repository on main with the real script, and the three stand-ins.
+sub rig {
+    my $d = tempdir( CLEANUP => 1 );
+    git( $d, 'init',   '-q',         '-b', 'main' );
+    git( $d, 'config', 'user.email', 't@example.invalid' );
+    git( $d, 'config', 'user.name',  't' );
+    make_path("$d/tools");
+    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(nightly-remote.sh failure-digest.pl);
+    spit( "$d/.gitignore", "tmp/\nstub/\ninbox/\n" );
+    make_path("$d/stub");
+    spit( "$d/stub/push", <<'SH' );
+#!/bin/sh
+echo "push $*" >> "$STUB_DIR/calls"
+cp "$3" "$STUB_DIR/pushed.tar.gz"
+if [ -n "${STUB_PUSH_FAIL:-}" ]; then echo "Error: the dispatcher is not there"; exit 1; fi
+echo "Sent 1 file"
+echo "SHA-256 0000"
+SH
+    spit( "$d/stub/run", <<'SH' );
+#!/bin/sh
+echo "run $*" >> "$STUB_DIR/calls"
+if [ "$1" = --async ]; then
+  echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:0123456789abcdef]"
+  exit 0
+fi
+# build-log TENANT MACHINE build-log ID FROM N
+echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:1111111111111111]"
+sed -n "$5,$(( $5 + $6 - 1 ))p" "$STUB_DIR/build-log.txt"
+SH
+    spit( "$d/stub/wait", <<'SH' );
+#!/bin/sh
+echo "wait $*" >> "$STUB_DIR/calls"
+if [ "$3" = stop ]; then echo "stopped"; exit 0; fi
+if [ -n "${STUB_NEVER_DONE:-}" ]; then echo "request $4 is still running"; exit 0; fi
+cat "$STUB_DIR/result.txt"
+SH
+    chmod 0755, "$d/stub/push", "$d/stub/run", "$d/stub/wait";
+    spit( "$d/stub/result.txt",    $RESULT_PASS );
+    spit( "$d/stub/build-log.txt", $BUILD_LOG );
+    git( $d, 'add', '-A' );
+    git( $d, 'commit', '-q', '-m', 'base' );
+    git( $d, 'tag', 'v0.0.1' );
+    return $d;
+}
+
+sub nightly {
+    my ( $d, %env ) = @_;
+    local $ENV{STUB_DIR}                 = "$d/stub";
+    local $ENV{LAZYSITE_DISPATCHER_PUSH} = "$d/stub/push";
+    local $ENV{LAZYSITE_DISPATCHER_RUN}  = "$d/stub/run";
+    local $ENV{LAZYSITE_DISPATCHER_WAIT} = "$d/stub/wait";
+    local $ENV{LAZYSITE_NIGHTLY_INBOX}   = "$d/inbox";
+    local $ENV{LAZYSITE_NIGHTLY_PAUSE}   = 0;
+    local $ENV{LAZYSITE_NIGHTLY_WAIT_SECS} = 7;
+    local $ENV{LAZYSITE_NIGHTLY_MAX_WAITS} = 3;
+    local @ENV{ keys %env } = values %env;
+    unlink "$d/stub/calls";
+    my $out = run_cmd( 'bash', "$d/tools/nightly-remote.sh" );
+    return ( $? >> 8, $out, slurp("$d/stub/calls"), slurp("$d/tmp/nightly/$day.log") );
+}
+
+sub last_line { my ($t) = @_; my @l = split /\n/, $t; return $l[-1] // '' }
+
+subtest 'a pass: main is bundled, pushed, built with 4 jobs, and the last line says exit 0' => sub {
+    my $d = rig();
+    my ( $rc, $out, $calls, $log ) = nightly($d);
+    is( $rc, 0, 'exit 0' ) or diag( $out, $log );
+    my $sha = git( $d, 'rev-parse', '--short=12', 'main' );
+    like( $calls, qr/^push lazysite aidev-lzs-build-1 \Q$d\E\/tmp\/nightly-remote\/nightly-$sha\.tar\.gz \S+\/nightly-$sha\.tar\.gz 7450 1800$/m,
+        'the archive of main is pushed' );
+    like( $calls, qr/^run --async lazysite aidev-lzs-build-1 build-run nightly-$sha\.tar\.gz main 4$/m,
+        'build-run starts asynchronously on main with 4 jobs' );
+    like( $calls, qr/^wait lazysite aidev-lzs-build-1 wait 0123456789abcdef 7$/m, 'and the wait is on that request' );
+    unlike( $calls, qr/build-log/, 'a pass reads no log' );
+    my $tar = run_cmd( 'tar', '-tzf', "$d/stub/pushed.tar.gz" );
+    like( $tar, qr/nightly\.bundle/, 'the archive holds the bundle' );
+    my $v = run_cmd( 'git', 'bundle', 'list-heads', "$d/tmp/nightly-remote/bundle/nightly.bundle" );
+    like( $v, qr{refs/heads/main}, 'the bundle carries main' );
+    like( $v, qr{refs/tags/v0\.0\.1}, '...and the tags' );
+    like( last_line($log), qr/^\Q$day\E \d\d:\d\d:\d\d nightly: prove exit 0$/, 'the last line of tmp/nightly/DATE.log' );
+    ok( !-e "$d/inbox", 'and nothing is filed in the inbox' );
+};
+
+subtest 'a fail: the last line says exit 1 and the log names the failing file and its first failed assertion' => sub {
+    my $d = rig();
+    spit( "$d/stub/result.txt", $RESULT_FAIL );
+    my ( $rc, $out, $calls, $log ) = nightly($d);
+    is( $rc, 1, 'exit 1' ) or diag( $out, $log );
+    like( last_line($log), qr/^\Q$day\E \d\d:\d\d:\d\d nightly: prove exit 1$/, 'the last line' );
+    like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log 20261207T003000Z-0123456789ab 1 1000$/m,
+        'the build machine log was read, from line 1' );
+    like( $log, qr/^t\/unit\/x\/01-a\.t \| the widget renders \|/m, 'the failing file with its first failed assertion' );
+    unlike( $log, qr/a later one/, 'and only the first' );
+    my $sha = git( $d, 'rev-parse', '--short=12', 'main' );
+    my $rep = "$d/inbox/$day-nightly-suite-failed-on-$sha.md";
+    ok( -f $rep, 'a report is filed in the inbox, named as the local nightly named it' ) or diag( join ' ', glob("$d/inbox/*") );
+    like( slurp($rep), qr/^t\/unit\/x\/01-a\.t \| the widget renders \|/m, 'with the same digest' );
+};
+
+subtest 'a run that never ends is stopped at the bound, and its last line says 124' => sub {
+    my $d = rig();
+    my ( $rc, $out, $calls, $log ) = nightly( $d, STUB_NEVER_DONE => 1, LAZYSITE_NIGHTLY_MAX_WAITS => 2 );
+    is( $rc, 1, 'exit 1' ) or diag( $out, $log );
+    my @w = $calls =~ /^wait lazysite aidev-lzs-build-1 wait /mg;
+    is( scalar @w, 2, 'exactly the allowed number of waits' );
+    like( $calls, qr/^wait lazysite aidev-lzs-build-1 stop 0123456789abcdef$/m, 'then the run is asked to stop' );
+    like( last_line($log), qr/nightly: prove exit 124$/, 'the last line' );
+};
+
+subtest 'a push that fails stops the night: no build-run, last line exit 98' => sub {
+    my $d = rig();
+    my ( $rc, $out, $calls, $log ) = nightly( $d, STUB_PUSH_FAIL => 1 );
+    is( $rc, 1, 'exit 1' ) or diag( $out, $log );
+    unlike( $calls, qr/^run /m, 'build-run was not started' );
+    like( last_line($log), qr/nightly: prove exit 98$/, 'the last line' );
+};
+
+subtest 'an answer with no prove line is a failure, never a pass' => sub {
+    my $d = rig();
+    spit( "$d/stub/result.txt", "the dispatcher answered nothing useful\n" );
+    my ( $rc, $out, $calls, $log ) = nightly($d);
+    is( $rc, 1, 'exit 1' ) or diag( $out, $log );
+    like( last_line($log), qr/nightly: prove exit 98$/, 'the last line' );
+};
+
+done_testing();

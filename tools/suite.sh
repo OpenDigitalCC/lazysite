@@ -4,7 +4,12 @@
 #   bash tools/suite.sh             # this worktree, now; waits for the lock
 #   bash tools/suite.sh --nightly   # current main, in tmp/wt-nightly; skips if locked
 #
-# Runs `prove -lr -j<nproc> t/`, ONE RUN AT A TIME ON THE HOST. On 2026-10-12
+# Runs `prove -lr -j2 t/` (2 jobs, pinned to CPUs 0,1, at nice 19), ONE RUN AT A
+# TIME ON THE HOST. LAZYSITE_SUITE_JOBS raises the job count and LAZYSITE_SUITE_CPUS
+# is the taskset CPU list (empty: no pin) - for a machine of its own, such as the
+# build machine; on ai-dev leave both alone (W-2, W-3: the shared 8-vCPU VM wedged
+# on 2026-12-07 under a nightly of -j8). An on-demand run stops at
+# $LAZYSITE_SUITE_LIMIT (default 3h). On 2026-10-12
 # four agents each ran the whole suite in their handoff at once on an 8-core
 # host: the load reached 26-30 and every suite took ~1,950 s instead of
 # ~1,080 s. The release manager ruled: a targeted subset (the precheck) on each
@@ -44,7 +49,7 @@ NIGHTLY=0
 TREE=0
 case "${1:-}" in
   -h | --help)
-    sed -n '2,39p' "$0" | sed 's/^# \?//'
+    sed -n '2,45p' "$0" | sed 's/^# \?//'
     exit 0
     ;;
   --nightly) NIGHTLY=1 ;;
@@ -68,7 +73,20 @@ COMMON=$(git rev-parse --path-format=absolute --git-common-dir) || {
 }
 LOCK="$COMMON/lazysite-suite.lock"
 NOTE="$LOCK.holder"
-JOBS=$(nproc 2>/dev/null || echo 4)
+# W-3 (home-tech, 2026-12-07): two jobs, never one per core.
+JOBS=${LAZYSITE_SUITE_JOBS:-2}
+case "$JOBS" in
+  '' | *[!0-9]* | 0)
+    echo "suite: LAZYSITE_SUITE_JOBS must be a positive number, not '$JOBS'" >&2
+    exit 2
+    ;;
+esac
+# W-2: CPUs 0,1 unless LAZYSITE_SUITE_CPUS says otherwise (set but empty: no pin).
+CPUS=${LAZYSITE_SUITE_CPUS-0,1}
+PIN=()
+if [ -n "$CPUS" ] && command -v taskset >/dev/null 2>&1 && taskset -c "$CPUS" true 2>/dev/null; then
+  PIN=(taskset -c "$CPUS")
+fi
 
 exec 9>>"$LOCK" || {
   echo "suite: cannot open $LOCK" >&2
@@ -137,6 +155,7 @@ nightly() {
   local -a quiet=()
   command -v nice >/dev/null 2>&1 && quiet+=(nice -n 19)
   command -v ionice >/dev/null 2>&1 && quiet+=(ionice -c3)
+  quiet+=("${PIN[@]}")
   echo "$(date '+%F %T') nightly: main at $sha, prove -lr -j$JOBS t/ in $wt (limit $limit)" >>"$log"
   timeout --kill-after=60 "$limit" "${quiet[@]}" prove -lr -j"$JOBS" t/ >>"$log" 2>&1 9>&- 7>&-
   rc=$?
@@ -173,16 +192,18 @@ fi
 # --- on demand, or in a prepared tree ------------------------------------------
 LOG=tmp/suite.log
 mkdir -p tmp
-RUN=()
+LIMIT=${LAZYSITE_SUITE_LIMIT:-3h}
+[ "$TREE" = 1 ] && LIMIT=${LAZYSITE_NIGHTLY_LIMIT:-5h}
+RUN=(timeout --kill-after=60 "$LIMIT")
+command -v nice >/dev/null 2>&1 && RUN+=(nice -n 19)
+command -v ionice >/dev/null 2>&1 && RUN+=(ionice -c3)
+RUN+=("${PIN[@]}")
 if [ "$TREE" = 1 ]; then
   if ! flock -n 9; then
     echo "suite: skipped - another whole-suite run holds $LOCK:"
     show_holder
     exit 75
   fi
-  RUN=(timeout --kill-after=60 "${LAZYSITE_NIGHTLY_LIMIT:-5h}")
-  command -v nice >/dev/null 2>&1 && RUN+=(nice -n 19)
-  command -v ionice >/dev/null 2>&1 && RUN+=(ionice -c3)
 elif ! flock -n 9; then
   echo "suite: another whole-suite run holds $LOCK - waiting for it."
   show_holder

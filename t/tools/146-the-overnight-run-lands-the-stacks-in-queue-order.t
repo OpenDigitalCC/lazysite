@@ -52,7 +52,7 @@ subtest 'a green night lands the stacks in queue order' => sub {
     is( git( "$d/tmp/wt-integration", 'branch', '--show-current' ), '', 'with the worktree detached' );
     ok( !-e "$d/inbox", 'a green night files nothing in the inbox' );
     is( slurp("$d/tmp/overnight/queue.txt"), '', 'the queue is taken' );
-    unlike( $calls, qr/wt-nightly/, 'and the plain nightly did not run as well' );
+    unlike( $calls, qr/NIGHTLY-REMOTE/, 'and the plain nightly did not run as well' );
 };
 
 subtest 'a stack landed in part: what is on main is skipped' => sub {

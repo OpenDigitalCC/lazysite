@@ -1,8 +1,8 @@
 #!/usr/bin/perl
 # SM1062: AN EMPTY QUEUE STILL CHECKS MAIN, AND NO QUEUED BRANCH STAYS CHECKED OUT.
 #
-# With nothing queued the overnight run is the plain nightly - tools/suite.sh
-# --nightly on main - so main is checked every night. With a queue, every
+# With nothing queued the overnight run is the plain nightly - tools/nightly-remote.sh
+# (n982: the build machine, main's tip) - so main is checked every night. With a queue, every
 # queued worktree, and any worktree holding a branch of a queued stack, is
 # detached at main before the integration tree is built, so vcs-review (which
 # does not offer a checked-out branch) can offer them in the morning; one with
@@ -25,8 +25,8 @@ subtest 'an empty queue runs the plain nightly on main' => sub {
     is( $rc, 0, 'exit 0' ) or diag($out);
     like( $res, qr/no queued stacks/,      'the results say the queue was empty' );
     like( $res, qr/nightly suite: exit 0/, 'and give the nightly suite\'s result' );
-    like( slurp("$d/calls"), qr/\APROVE -lr -j\d+ t\/ in \Q$d\E\/tmp\/wt-nightly\n\z/,
-        'one whole suite, on main in tmp/wt-nightly' );
+    like( slurp("$d/calls"), qr/\ANIGHTLY-REMOTE in \Q$d\E\n\z/,
+        'one whole suite, through tools/nightly-remote.sh (the build machine), and none here' );
     ok( !defined eval { git( $d, 'rev-parse', '--verify', '-q', 'review/assess/integration' ) },
         'and no integration branch' );
 };

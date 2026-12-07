@@ -3,7 +3,7 @@ package OvernightRig;
 # tools/integration.pl without running a real suite or precheck.
 #
 # The repository has the real overnight.sh, integration.pl and suite.sh, a
-# stand-in tools/precheck.sh that records where it ran and fails when the tree
+# stand-in tools/nightly-remote.sh and tools/precheck.sh that record where it ran and fails when the tree
 # holds PRECHECK-FAILS or OLD-BUG (a fault an older main had and a later one fixed), and a `prove` on PATH that runs each named test file (or
 # every t/*.t, for -r t/) as a shell script, records the call, and prints
 # prove's Wstat line for a file that exits non-zero. A test file is therefore a
@@ -59,6 +59,18 @@ sub scratch {
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
     copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh integration.pl suite.sh heavy-lock.sh);
+    # n982: the plain nightly is tools/nightly-remote.sh, which would reach the build
+    # machine. The rig's stand-in records its call and writes the log's last line.
+    spit( "$d/tools/nightly-remote.sh", <<'SH' );
+#!/bin/sh
+cd "$(dirname "$0")/.." || exit 2
+echo "NIGHTLY-REMOTE in $PWD" >> "$STUB_CALLS"
+d=$PWD/tmp/nightly
+mkdir -p "$d"
+echo "$(date '+%F %T') nightly: prove exit ${STUB_NIGHTLY_RC:-0}" >> "$d/$(date +%F).log"
+exit "${STUB_NIGHTLY_RC:-0}"
+SH
+    chmod 0755, "$d/tools/nightly-remote.sh";
     spit( "$d/tools/precheck.sh", <<'SH' );
 cd "$(dirname "$0")/.." || exit 2
 echo "PRECHECK $(git log -1 --format=%s) against $(git log -1 --format=%s "$1")" >> "$STUB_CALLS"

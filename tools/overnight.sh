@@ -25,8 +25,9 @@
 #   every stack gets the whole suite, and the bench is the release gate's.
 #
 #   AN EMPTY QUEUE (or one where every stack is left out) runs the plain
-#   nightly instead, `tools/suite.sh --nightly` on main, so main is still
-#   checked every night.
+#   nightly instead, `tools/nightly-remote.sh`: main's whole suite on the BUILD
+#   MACHINE (n982, after the dev VM wedged on 2026-12-07 under a local one), so main
+#   is still checked every night. The dev VM does only the bundle and the wait.
 #
 # One run at a time: a second overnight run finds tmp/overnight/.runner.lock
 # held and logs a skip rather than queueing. The whole run keeps to
@@ -114,8 +115,8 @@ else
 fi
 
 if [ "$RC" = 3 ]; then
-  stamp "nightly suite: tools/suite.sh --nightly"
-  bash "$ROOT/tools/suite.sh" --nightly 8>&- </dev/null
+  stamp "nightly suite: tools/nightly-remote.sh (on the build machine)"
+  bash "$ROOT/tools/nightly-remote.sh" 8>&- </dev/null
   NRC=$?
   stamp "nightly suite: exit $NRC (log in $STATE/tmp/nightly/$DAY.log)"
   # Only a run that tested main and passed is recorded (a skipped run exits 0
