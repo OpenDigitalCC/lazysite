@@ -173,6 +173,10 @@ before work starts.
 - **The release gate on the build machine** - filed as [[SM1545]] (the gate runs on aidev-lzs-build-1; ai-dev checks the receipt and builds).
 - **An Odoo binding carries a request secret** - filed as [[SM1546]] (a binding's secrets reach only perform(); a returned secret goes only to its requester; accepted 6 December 2026).
 - **The docker image serves a site as shipped** - filed as [[SM1547]] (BOOM Lab's seven findings on the 0.17.13 image, with a smoke test; accepted 6 December 2026).
+- **Each run records each test file's result and time** - filed as [[SM1548]] (the evidence for pruning and tiering; accepted 7 December 2026).
+- **Prune the suite by unique coverage** - filed as [[SM1549]] (per-file coverage on the build machine; candidates listed for the release manager; accepted 7 December 2026).
+- **A branch runs the tests its change reaches** - filed as [[SM1550]] (selected tests at handoff; the full suite nightly and at the gate; accepted 7 December 2026).
+- **Fewer, truer tests where the faults are** - filed as [[SM1551]] (the target: load, soak and production-shape smoke tests on HPS; accepted 7 December 2026).
 
 
 ## Notes
