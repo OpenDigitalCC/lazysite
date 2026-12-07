@@ -176,7 +176,7 @@ sub cache_keys {
         require version;
         if ( defined $have && !eval { version->parse($have) >= version->parse('0.50') } ) {
             $say->( 'WARN',
-                "the Odoo site sets cache_ttl_fields_unstamped or cache_ttl_stamp_denied and the OOM it loads is $have: "
+                "the Odoo site sets odoo_cache_ttl_fields_unstamped or odoo_cache_ttl_stamp_denied and the OOM it loads is $have: "
                     . 'OOM older than 0.50 does not know them and refuses a config that carries one',
                 'install OOM 0.50 or later (libodoo-oom-perl and odoo-oom-tools), or clear them' );
         }
@@ -185,17 +185,17 @@ sub cache_keys {
         my $p = Lazysite::Odoo::stamp_conf_path( $v->{cache_stamp_conf} );
         unless ( -r $p ) {
             $say->( 'WARN',
-                "cache_stamp_conf names the ops config '$v->{cache_stamp_conf}' and lazysite/odoo/ops/$v->{cache_stamp_conf}.conf "
+                "odoo_cache_stamp_conf names the ops config '$v->{cache_stamp_conf}' and lazysite/odoo/ops/$v->{cache_stamp_conf}.conf "
                     . 'is not there or cannot be read, so OOM reads the schema state through no login and keeps no field definitions for a login that may not read it',
-                "place the ops config at lazysite/odoo/ops/$v->{cache_stamp_conf}.conf, readable by the web server user only, or clear cache_stamp_conf" );
+                "place the ops config at lazysite/odoo/ops/$v->{cache_stamp_conf}.conf, readable by the web server user only, or clear odoo_cache_stamp_conf" );
         }
     }
     my ($mode) = Lazysite::Odoo::Daemon::mode_from( $kv->{odoo_daemon} );
     if ( defined $mode && $mode ne 'off' && !exists $v->{cache_stamp_conf} && !exists $v->{cache_ttl_fields_unstamped} ) {
         $say->( 'OK',
-            "odoo_daemon is $mode and neither cache_stamp_conf nor cache_ttl_fields_unstamped is set: if the connection login may not "
+            "odoo_daemon is $mode and neither odoo_cache_stamp_conf nor odoo_cache_ttl_fields_unstamped is set: if the connection login may not "
                 . 'read ir.model.fields (a portal user), oomd fetches every model\'s field definitions again after 300 s of quiet '
-                . '(the check does not ask Odoo which login this is); cache_stamp_conf, or cache_ttl_fields_unstamped and cache_ttl_stamp_denied at 3600, keep them longer' );
+                . '(the check does not ask Odoo which login this is); odoo_cache_stamp_conf, or odoo_cache_ttl_fields_unstamped and odoo_cache_ttl_stamp_denied at 3600, keep them longer' );
     }
     return;
 }

@@ -146,11 +146,11 @@ sub oom_check {
 # n988: the line each key of the last read_conf stood on, so a refusal can name it.
 our %CONF_LINE;
 
-# n988: THE FIVE OOM CACHE KEYS A SITE MAY SET. Each is read under OOM's own name and
-# under the extension's `odoo_` spelling (n973 shipped odoo_data_cache first); both
-# set with different values is refused, one set is used. ( \%value, \@refusals ):
-# %value holds only what the site set, by OOM's key; a refusal names the key as the
-# line spells it and the line. An unset key is absent, so OOM's own default applies.
+# n988: THE FIVE OOM CACHE KEYS A SITE MAY SET, as odoo_<OOM key> (n973's spelling):
+# odoo_data_cache, odoo_data_cache_max_mb, odoo_cache_ttl_fields_unstamped,
+# odoo_cache_ttl_stamp_denied, odoo_cache_stamp_conf. ( \%value, \@refusals, \%spelled ):
+# %value holds only what the site set, by OOM's key; a refusal names the key and its
+# line. An unset key is absent, so OOM's own default applies.
 sub cache_settings_from {
     my ($kv) = @_;
     require Lazysite::Odoo::Daemon;
@@ -164,21 +164,13 @@ sub cache_settings_from {
     my ( %val, %spelled, @why );
     for my $k (@CACHE_KEYS) {
         my ( $key, $from ) = @$k;
-        my @set = grep { defined $kv->{$_} && $kv->{$_} =~ /\S/ } ( $key, "odoo_$key" );
-        next unless @set;
-        if ( @set == 2 ) {
-            my ( $x, $y ) = map { ( my $t = $kv->{$_} ) =~ s/^\s+|\s+$//g; $t } @set;
-            if ( $x ne $y ) {
-                push @why, "$key and odoo_$key are both set to different values (lines $CONF_LINE{$set[0]} and "
-                    . "$CONF_LINE{$set[1]} of lazysite/odoo.conf): set one of them";
-                next;
-            }
-        }
-        my ( $v, $why ) = $from->( $kv->{ $set[0] }, $set[0] );
-        if ( length $why ) { push @why, "$why (line " . ( $CONF_LINE{ $set[0] } // '?' ) . ' of lazysite/odoo.conf)'; next }
+        my $name = "odoo_$key";
+        next unless defined $kv->{$name} && $kv->{$name} =~ /\S/;
+        my ( $v, $why ) = $from->( $kv->{$name}, $name );
+        if ( length $why ) { push @why, "$why (line " . ( $CONF_LINE{$name} // '?' ) . ' of lazysite/odoo.conf)'; next }
         next unless defined $v;
         $val{$key}     = $v;
-        $spelled{$key} = $set[0];
+        $spelled{$key} = $name;
     }
     return ( \%val, \@why, \%spelled );
 }

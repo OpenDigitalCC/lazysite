@@ -43,7 +43,7 @@ subtest 'not running: the status says so, and check names the site' => sub {
     is( $s->{running}, 0, 'not running' );
     is( $s->{installed}, 1, 'installed' );
     is( $s->{socket_in}, 'site', 'its socket is under the site' );
-    my @l = grep { !/neither cache_stamp_conf nor/ } check_lines();    # n988: its own note, tested in 994
+    my @l = grep { !/neither odoo_cache_stamp_conf nor/ } check_lines();    # n988: its own note, tested in 994
     is( scalar @l, 2, 'check says it in a line and a hint' ) or diag explain \@l;
     like( $l[0] // '', qr/odoo_daemon: on and oomd \(\Q$name\E\) is not running/, 'and names the site\'s daemon' );
     like( $l[0] // '', qr/WARN|!|warn/i, 'as a warning' );
