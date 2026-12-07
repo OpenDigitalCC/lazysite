@@ -33,7 +33,8 @@ for my $f (@files) {
     next unless $s =~ /\btempdir\s*\(/;
     # SM1284: a REPO path under starter/lazysite/ (the engine docs' source, which
     # release tests write fixtures into) builds no docroot.
-    next unless $s =~ m{DOCUMENT_ROOT|DOCROOT|--docroot|(?<!starter/)lazysite/};
+    # n984: a classification rule's {DOCROOT} placeholder (install_to) names no docroot.
+    next unless $s =~ m{DOCUMENT_ROOT|(?<!\x7b)DOCROOT|--docroot|(?<!starter/)lazysite/};
     next if $s =~ /\bsite_tempdir\s*\(/;
     ( my $rel = $f ) =~ s{^\Q$root\E/}{};
     push @bare, $rel;
