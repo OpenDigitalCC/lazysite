@@ -36,8 +36,19 @@ esac
 # prove puts the switches it was given (-I from -l) before the file; the file is the last word.
 FILE=${!#}
 
+# With `--exec` prove does NOT hand over its own `-l` or `-I DIR` (it runs this program with the
+# file name alone), so a test that relies on them for @INC would die with "Can't locate ..."
+# (exit 2). Put back what they would have given, as absolute paths (a test may chdir):
+#   -l   every runner passes it: lib/ of the directory prove runs in, which is this one.
+#   -I   tools/heavy-run.sh turns a prove `-I DIR` into HARNESS_PERL_SWITCHES (absolute); a
+#        runner that calls prove itself puts the dir there, as `-I/abs/dir`.
+INC=()
+if [ -d "$PWD/lib" ]; then
+    INC=("-I$PWD/lib")
+fi
+
 # shellcheck disable=SC2086  # HARNESS_PERL_SWITCHES is a list of switches
-timeout --kill-after=30 "$LIMIT" "${LAZYSITE_TEST_PERL:-perl}" ${HARNESS_PERL_SWITCHES:-} "$@"
+timeout --kill-after=30 "$LIMIT" "${LAZYSITE_TEST_PERL:-perl}" ${INC[@]+"${INC[@]}"} ${HARNESS_PERL_SWITCHES:-} "$@"
 rc=$?
 if [ "$rc" -eq 124 ] || [ "$rc" -eq 137 ]; then
     printf '\nnot ok 9999 - %s timed out after %s s (LAZYSITE_TEST_FILE_LIMIT) and was killed\n' "$FILE" "$LIMIT"

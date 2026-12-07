@@ -25,6 +25,22 @@ heavy_limits "$LIMIT"
 # n984: a prove run gives every test file its own time limit (tools/test-file-limit.sh).
 if [ "$1" = prove ]; then
     shift
+    # `--exec` stops prove passing its -I DIR to the test file; hand each one to the wrapper as an
+    # absolute -I in HARNESS_PERL_SWITCHES instead (tools/test-file-limit.sh).
+    prev=""
+    for a in "$@"; do
+        d=""
+        if [ "$prev" = -I ]; then
+            d=$a
+        else
+            case "$a" in -I?*) d=${a#-I} ;; esac
+        fi
+        prev=$a
+        if [ -n "$d" ]; then
+            case "$d" in /*) ;; *) d="$PWD/$d" ;; esac
+            export HARNESS_PERL_SWITCHES="${HARNESS_PERL_SWITCHES:+$HARNESS_PERL_SWITCHES }-I$d"
+        fi
+    done
     # shellcheck disable=SC2086  # HEAVY_PROVE_EXEC is a list of words
     set -- prove $HEAVY_PROVE_EXEC "$@"
 fi

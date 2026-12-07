@@ -46,8 +46,10 @@ sub rig {
     print {$out} $sh;
     close $out;
     chmod 0755, "$d/tools/coverage.sh";
-    # SM1083: coverage.sh sources the heavy lock and the preflight guard.
-    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh);
+    # SM1083: coverage.sh sources the heavy lock and the preflight guard; n984: its prove runs
+    # every file through test-file-limit.sh.
+    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh test-file-limit.sh);
+    chmod 0755, "$d/tools/test-file-limit.sh";    # copy() does not keep the execute bit
 
     open my $fl, '>', "$d/dist/config/coverage-floor" or die $!;
     print {$fl} "floor=75\nbranch_floor=62\n";

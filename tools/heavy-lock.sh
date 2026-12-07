@@ -75,6 +75,10 @@ heavy_jobs() {
     esac
     echo "$j"
 }
+# n984: the directory this file sits in, found once when it is sourced (cwd may change later). Bash
+# has BASH_SOURCE; POSIX sh (tools/coverage.sh runs under it) has only $0, the script that sources
+# this file, which sits beside it.
+_HEAVY_LOCK_DIR=$(cd "$(dirname "${BASH_SOURCE:-$0}")" && pwd)
 heavy_limits() {
     local d=0,1
     heavy_shared || d=''
@@ -90,6 +94,6 @@ heavy_limits() {
     # is a failure that names it and not a lost night (18 November: 5 h). A runner passes this to
     # prove, unquoted: `$HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/`.
     # LAZYSITE_TEST_FILE_LIMIT (seconds, default 900; 3600 under Devel::Cover) overrides it.
-    HEAVY_PROVE_EXEC="--exec $(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/test-file-limit.sh"
+    HEAVY_PROVE_EXEC="--exec $_HEAVY_LOCK_DIR/test-file-limit.sh"
     return 0
 }
