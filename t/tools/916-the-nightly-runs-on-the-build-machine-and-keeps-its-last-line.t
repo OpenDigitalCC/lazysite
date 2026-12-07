@@ -6,7 +6,8 @@
 # waits for it with dispatcher-wait (bounded), and writes tmp/nightly/DATE.log whose
 # LAST LINE is `DATE TIME nightly: prove exit N` - tools/overnight.sh reads it. On a
 # failure it reads the build machine's log with build-log and writes the failing
-# files and their first failed assertions, as the local nightly did.
+# files and their first failed assertions, as the local nightly did. SM1548: it reads the log after a pass
+# too, and records one row per test file in the test history (tmp/test-history/).
 #
 # Driven in a scratch repository with the real nightly-remote.sh and failure-digest.pl
 # and stand-ins for the three dispatcher commands named through
@@ -17,7 +18,7 @@ use Test::More;
 use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use File::Copy qw(copy);
-use POSIX qw(strftime);
+use POSIX      qw(strftime);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd run_child);
@@ -50,7 +51,7 @@ run: 20261207T003000Z-0123456789ab (main at 0123456789ab, -j 4)
 prove exit 0 after 600 s
 Files=2, Tests=5,  0 wallclock secs
 Result: PASS
-log: 5 lines; read with build-log 20261207T003000Z-0123456789ab <from-line> <lines>
+log: 4 lines; read with build-log 20261207T003000Z-0123456789ab <from-line> <lines>
 EOT
 
 my $RESULT_FAIL = <<'EOT';
@@ -61,6 +62,14 @@ Files=2, Tests=5,  0 wallclock secs
 Result: FAIL
 t/unit/x/01-a.t (Wstat: 256 (exited 1) Tests: 3 Failed: 2)
 log: 9 lines; read with build-log 20261207T003000Z-0123456789ab <from-line> <lines>
+EOT
+
+# What build-run's prove logged for the pass, with --timer.
+my $PASS_LOG = <<'EOT';
+[00:30:07] t/unit/x/01-a.t .. ok      812 ms
+[00:30:08] t/unit/x/02-b.t .. skipped: no nginx
+Files=2, Tests=5,  1 wallclock secs
+Result: PASS
 EOT
 
 my $BUILD_LOG = <<'EOT';
@@ -82,7 +91,9 @@ sub rig {
     git( $d, 'config', 'user.email', 't@example.invalid' );
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
-    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(nightly-remote.sh failure-digest.pl);
+    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(nightly-remote.sh failure-digest.pl test-history.pl);
+    make_path("$d/tools/lib/TestHistory");
+    copy( "$root/tools/lib/$_", "$d/tools/lib/$_" ) or die "$_: $!" for qw(TestHistory/Store.pm TestHistory/Log.pm);
     spit( "$d/.gitignore", "tmp/\nstub/\ninbox/\n" );
     make_path("$d/stub");
     spit( "$d/stub/push", <<'SH' );
@@ -113,24 +124,25 @@ cat "$STUB_DIR/result.txt"
 SH
     chmod 0755, "$d/stub/push", "$d/stub/run", "$d/stub/wait";
     spit( "$d/stub/result.txt",    $RESULT_PASS );
-    spit( "$d/stub/build-log.txt", $BUILD_LOG );
-    git( $d, 'add', '-A' );
+    spit( "$d/stub/build-log.txt", $PASS_LOG );
+    git( $d, 'add',    '-A' );
     git( $d, 'commit', '-q', '-m', 'base' );
-    git( $d, 'tag', 'v0.0.1' );
+    git( $d, 'tag',    'v0.0.1' );
     return $d;
 }
 
 sub nightly {
     my ( $d, %env ) = @_;
-    local $ENV{STUB_DIR}                 = "$d/stub";
-    local $ENV{LAZYSITE_DISPATCHER_PUSH} = "$d/stub/push";
-    local $ENV{LAZYSITE_DISPATCHER_RUN}  = "$d/stub/run";
-    local $ENV{LAZYSITE_DISPATCHER_WAIT} = "$d/stub/wait";
-    local $ENV{LAZYSITE_NIGHTLY_INBOX}   = "$d/inbox";
-    local $ENV{LAZYSITE_NIGHTLY_PAUSE}   = 0;
+    local $ENV{STUB_DIR}                   = "$d/stub";
+    local $ENV{LAZYSITE_DISPATCHER_PUSH}   = "$d/stub/push";
+    local $ENV{LAZYSITE_DISPATCHER_RUN}    = "$d/stub/run";
+    local $ENV{LAZYSITE_DISPATCHER_WAIT}   = "$d/stub/wait";
+    local $ENV{LAZYSITE_NIGHTLY_INBOX}     = "$d/inbox";
+    local $ENV{LAZYSITE_TEST_HISTORY}      = "$d/tmp/test-history";
+    local $ENV{LAZYSITE_NIGHTLY_PAUSE}     = 0;
     local $ENV{LAZYSITE_NIGHTLY_WAIT_SECS} = 7;
     local $ENV{LAZYSITE_NIGHTLY_MAX_WAITS} = 3;
-    local @ENV{ keys %env } = values %env;
+    local @ENV{ keys %env }                = values %env;
     unlink "$d/stub/calls";
     my $out = run_cmd( 'bash', "$d/tools/nightly-remote.sh" );
     return ( $? >> 8, $out, slurp("$d/stub/calls"), slurp("$d/tmp/nightly/$day.log") );
@@ -148,11 +160,16 @@ subtest 'a pass: main is bundled, pushed, built with 4 jobs, and the last line s
     like( $calls, qr/^run --async lazysite aidev-lzs-build-1 build-run nightly-$sha\.tar\.gz main 4$/m,
         'build-run starts asynchronously on main with 4 jobs' );
     like( $calls, qr/^wait lazysite aidev-lzs-build-1 wait 0123456789abcdef 7$/m, 'and the wait is on that request' );
-    unlike( $calls, qr/build-log/, 'a pass reads no log' );
+    like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log 20261207T003000Z-0123456789ab 1 1000$/m, 'a pass reads the log too, for the test history' );
+    my $sha0 = git( $d, 'rev-parse', '--short=12', 'main' );
+    my @rows = grep { length } split /\n/, slurp( glob("$d/tmp/test-history/*.tsv") );
+    is( scalar @rows, 2, 'one row per test file in the history' ) or diag( join "\n", @rows );
+    like( $rows[0], qr/^\d{4}-\d\d-\d\dT[\d:]+Z\tnightly\taidev-lzs-build-1\t\Q$sha0\E\tt\/unit\/x\/01-a\.t\tpass\t-\t0\.812$/, 'a pass with the time the log gave, the test count unknown' );
+    like( $rows[1], qr/\tnightly\taidev-lzs-build-1\t\Q$sha0\E\tt\/unit\/x\/02-b\.t\tskip\t-\t-$/, 'a skip, its time unknown' );
     my $tar = run_cmd( 'tar', '-tzf', "$d/stub/pushed.tar.gz" );
     like( $tar, qr/nightly\.bundle/, 'the archive holds the bundle' );
     my $v = run_cmd( 'git', 'bundle', 'list-heads', "$d/tmp/nightly-remote/bundle/nightly.bundle" );
-    like( $v, qr{refs/heads/main}, 'the bundle carries main' );
+    like( $v, qr{refs/heads/main},    'the bundle carries main' );
     like( $v, qr{refs/tags/v0\.0\.1}, '...and the tags' );
     like( last_line($log), qr/^\Q$day\E \d\d:\d\d:\d\d nightly: prove exit 0$/, 'the last line of tmp/nightly/DATE.log' );
     ok( !-e "$d/inbox", 'and nothing is filed in the inbox' );
@@ -160,13 +177,15 @@ subtest 'a pass: main is bundled, pushed, built with 4 jobs, and the last line s
 
 subtest 'a fail: the last line says exit 1 and the log names the failing file and its first failed assertion' => sub {
     my $d = rig();
-    spit( "$d/stub/result.txt", $RESULT_FAIL );
+    spit( "$d/stub/result.txt",    $RESULT_FAIL );
+    spit( "$d/stub/build-log.txt", $BUILD_LOG );
     my ( $rc, $out, $calls, $log ) = nightly($d);
     is( $rc, 1, 'exit 1' ) or diag( $out, $log );
     like( last_line($log), qr/^\Q$day\E \d\d:\d\d:\d\d nightly: prove exit 1$/, 'the last line' );
     like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log 20261207T003000Z-0123456789ab 1 1000$/m,
         'the build machine log was read, from line 1' );
     like( $log, qr/^t\/unit\/x\/01-a\.t \| the widget renders \|/m, 'the failing file with its first failed assertion' );
+    like( slurp( glob("$d/tmp/test-history/*.tsv") ), qr/\tt\/unit\/x\/01-a\.t\tfail\t3\t-\n/, 'and the failure is a row in the history, with its 3 tests' );
     unlike( $log, qr/a later one/, 'and only the first' );
     my $sha = git( $d, 'rev-parse', '--short=12', 'main' );
     my $rep = "$d/inbox/$day-nightly-suite-failed-on-$sha.md";

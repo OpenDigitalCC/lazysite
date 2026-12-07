@@ -1244,6 +1244,8 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
     . "$ORIGIN/tools/heavy-lock.sh" || abort_build "cannot read $ORIGIN/tools/heavy-lock.sh (the run limits)."
     SUITE_JOBS=$(heavy_jobs) || abort_build "LAZYSITE_SUITE_JOBS is not a positive number."
     heavy_limits "${LAZYSITE_GATE_LIMIT:-6h}"
+    # SM1548: the gate's files go in the test history (tools/test-history.pl), at the commit it tests.
+    export LAZYSITE_TEST_RUN_KIND=gate LAZYSITE_TEST_RUN_COMMIT="$TARGET_SHA"
     # SM1454 (the lab runner): LAZYSITE_SUITE_RUNNER takes the FULL suite - see the
     # header. Its status and OUTFILE are read as the local run's are, below.
     if [ "$SUITE_MODE" = full ] && [ -n "${LAZYSITE_SUITE_RUNNER:-}" ]; then
@@ -1258,7 +1260,7 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
     elif [ "$SUITE_MODE" = patch ]; then
         echo "==> Running the patch gate's tests: t/lint/ and ${#SUITE_TESTS[@]} selected"
         # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$SUITE_JOBS" t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
+        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -lr -j"$SUITE_JOBS" t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
             abort_build "test suite failed; not releasing."
         fi
     else
@@ -1266,7 +1268,7 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
         # SM950 (1): the suite is parallel-safe (SM269 phase 1). n983: two jobs, not four, and
         # limited as above. prove's summary line is the same either way.
         # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$SUITE_JOBS" t/ 2>&1 | tee "$GATE_OUT" ); then
+        if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -lr -j"$SUITE_JOBS" t/ 2>&1 | tee "$GATE_OUT" ); then
             abort_build "test suite failed; not releasing."
         fi
     fi

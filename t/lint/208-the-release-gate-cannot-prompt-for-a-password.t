@@ -37,7 +37,7 @@ subtest 'every gate step runs without a terminal' => sub {
     like( $rel, qr/^detached\(\) \{ setsid -w "\$\@" <\/dev\/null; \}$/m,
         '`detached` is setsid -w with stdin from /dev/null' );
     my @code = code_lines($rel);
-    for my $step ( [ 'the suite', qr/\bprove (?:\$HEAVY_PROVE_EXEC )?-lr (?:-j(?:\d+|"\$SUITE_JOBS") )?t\// ], [ 'the bench', qr/tools\/bench\.pl" --check/ ],
+    for my $step ( [ 'the suite', qr/\bprove (?:\$HEAVY_PROVE_EXEC )?(?:\$HEAVY_PROVE_RECORD )?-lr (?:-j(?:\d+|"\$SUITE_JOBS") )?t\// ], [ 'the bench', qr/tools\/bench\.pl" --check/ ],
         [ 'the coverage run', qr/tools\/coverage\.sh" --check/ ] )
     {
         my @uses = grep { $_ =~ $step->[1] } @code;
@@ -74,7 +74,7 @@ subtest 'the gate on main runs detached too' => sub {
 # SM971: the build runs the checks on the release material (and a stable cut's
 # download set) itself, unattended, so they are detached the same way.
 subtest 'the build\'s own checks run detached too' => sub {
-    my @runs = grep { /\bprove (?:\$HEAVY_PROVE_EXEC )?-l\b/ && !/\bprove (?:\$HEAVY_PROVE_EXEC )?-lr\b/ } code_lines($rel);
+    my @runs = grep { /\bprove (?:\$HEAVY_PROVE_EXEC )?(?:\$HEAVY_PROVE_RECORD )?-l\b/ && !/\bprove (?:\$HEAVY_PROVE_EXEC )?(?:\$HEAVY_PROVE_RECORD )?-lr\b/ } code_lines($rel);
     ok( scalar @runs >= 2, 'the release-material checks and the download check are in the build' ) or return;
     is( scalar( grep { !/\bdetached prove\b/ } @runs ), 0, 'and each is detached' )
         or diag( join "\n", @runs );

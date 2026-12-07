@@ -21,6 +21,8 @@
 #      build-log and writes the failing files and their first failed assertions
 #      (tools/failure-digest.pl) to the log and, as the local nightly did, to
 #      DATE-nightly-suite-failed-on-SHA.md in the inbox ($LAZYSITE_NIGHTLY_INBOX).
+#      SM1548: it reads that log after EVERY run, a pass too, and records one row per test
+#      file in the test history (tools/test-history.pl record-log; tmp/test-history/).
 #
 # The newest 14 logs are kept. Exit: 0 when the suite passed, 1 when it did not,
 # 2 on a setup fault.
@@ -72,20 +74,43 @@ finish() {
   exit 1
 }
 
-# A failure: the report goes in the log BEFORE its last line, so the last line stays
-# the verdict. Arguments: the exit, the sha, the run id, the build machine's log length.
-report_failure() {
-  local rc=$1 sha=$2 id=$3 total=$4 got="$STAGE/suite-$DAY.log" start=1 chunks=0 report
-  : >"$got"
+# The build machine's prove log, read back with build-log in chunks of 1000 lines into $GOT.
+# Arguments: the run id, the log length. SM1548: read after EVERY run, a pass too, for the
+# test history; build-run is not lazysite's, so the history is made from what it logged.
+GOT="$STAGE/suite-$DAY.log"
+fetch_log() {
+  local id=$1 total=$2 start=1 chunks=0
+  : >"$GOT"
   if [ -n "$id" ] && [ "${total:-0}" -gt 0 ]; then
     while [ "$start" -le "$total" ] && [ "$chunks" -lt 40 ]; do
       "$RUN" "$TENANT" "$MACHINE" build-log "$id" "$start" 1000 2>&1 </dev/null |
-        grep -v -e '^==> ' -e '^Wide character' >>"$got"
+        grep -v -e '^==> ' -e '^Wide character' >>"$GOT"
       start=$((start + 1000))
       chunks=$((chunks + 1))
       [ "$PAUSE" = 0 ] || sleep 1
     done
   fi
+}
+
+# SM1548: one row per test file of that log in the test history (tools/test-history.pl), kind
+# nightly, the build machine's name as host. A fault here is a line in the log, never a verdict.
+record_history() {
+  local sha=$1
+  case "${LAZYSITE_TEST_HISTORY-unset}" in off | '') return 0 ;; esac
+  [ -s "$GOT" ] || {
+    say "no build log came back; nothing recorded in the test history"
+    return 0
+  }
+  perl "$ROOT/tools/test-history.pl" --store "${LAZYSITE_TEST_HISTORY:-$STATE/tmp/test-history}" record-log \
+    --kind nightly --host "$MACHINE" --commit "$sha" "$GOT" 2>&1 | sed 's/^/test-history: /' >>"$LOG"
+  return 0
+}
+
+# A failure: the report goes in the log BEFORE its last line, so the last line stays
+# the verdict. Arguments: the exit, the sha (the build machine's log is in $GOT).
+report_failure() {
+  local rc=$1 sha=$2 got="$GOT" report
+  [ -f "$got" ] || : >"$got"
   {
     echo "nightly: FAILED (prove exit $rc) on main at $sha; the failing files and their first failed assertions:"
     echo "file | first failed assertion | first diagnostic | class (ENV host, TEST code)"
@@ -165,7 +190,7 @@ done
 if [ "$DONE" = 0 ]; then
   "$WAIT" "$TENANT" "$MACHINE" stop "$REQ" >>"$LOG" 2>&1 </dev/null
   say "STOPPED: still running after $((WAIT_SECS * MAX_WAITS)) s; asked the build machine to stop request $REQ"
-  report_failure 124 "$SHA" '' 0
+  report_failure 124 "$SHA"
   finish 124
 fi
 
@@ -176,10 +201,12 @@ ID=$(echo "$RESULT" | sed -n 's/^run: \([0-9]\{8\}T[0-9]\{6\}Z-[0-9a-f]*\).*/\1/
 TOTAL=$(echo "$RESULT" | sed -n 's/^log: \([0-9][0-9]*\) lines.*/\1/p' | head -n 1)
 if [ -z "$RC" ]; then
   say "no 'prove exit' line came back for request $REQ"
-  report_failure 98 "$SHA" '' 0
+  report_failure 98 "$SHA"
   finish 98
 fi
+fetch_log "$ID" "${TOTAL:-0}"
+record_history "$SHA"
 if [ "$RC" != 0 ]; then
-  report_failure "$RC" "$SHA" "$ID" "${TOTAL:-0}"
+  report_failure "$RC" "$SHA"
 fi
 finish "$RC"

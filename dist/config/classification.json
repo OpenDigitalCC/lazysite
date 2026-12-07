@@ -305,6 +305,8 @@
     "^tools/heavy-lock\\.sh$",
     "^tools/heavy-run\\.sh$",
     "^tools/test-file-limit\\.sh$",
+    "^tools/test-history\\.pl$",
+    "^tools/lib/TestHistory(?:/[A-Za-z]+)?\\.pm$",
     "^tools/nightly-remote\\.sh$",
     "^tools/preflight\\.sh$",
     "^tools/stage-default\\.sh$",

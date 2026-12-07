@@ -151,7 +151,7 @@ if [ "$RC" = 0 ]; then
       fail "$b: the diff carries the mangled literal (gh, a dot, 072103) - repair it"
     fi
     say "==> precheck $b against $parent (lints + related tests, ~10 s)"
-    if [ "$RC" != 0 ] || ! bash tools/precheck.sh "$parent"; then
+    if [ "$RC" != 0 ] || ! LAZYSITE_TEST_RUN_KIND=branch bash tools/precheck.sh "$parent"; then
       fail "precheck failed on $b - fix it and run the handoff again (tmp/precheck.log)"
       [ "$b" = "$BRANCH" ] || git checkout -q "$BRANCH"
       say "NOT READY: $b $(git rev-parse --short "$b") - the stack stops there"
@@ -166,7 +166,7 @@ fi
 #    run on the host (SM1061). By default the suite is main's, once per landing.
 if [ "$FULL" = 1 ] && [ "$RC" = 0 ]; then
   say "==> the whole plain suite on $BRANCH (tools/suite.sh, one run at a time on the host)"
-  if ! bash tools/suite.sh; then
+  if ! LAZYSITE_TEST_RUN_KIND=branch bash tools/suite.sh; then
     fail "the suite did not pass - tmp/suite.log"
   fi
 fi

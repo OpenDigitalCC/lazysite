@@ -1,0 +1,213 @@
+#!/usr/bin/perl
+# tools/test-history.pl - the test history: what each test file did in each whole-suite run (SM1548).
+#
+#   perl tools/test-history.pl never-failed DAYS      files that ran in the last DAYS days and never failed
+#   perl tools/test-history.pl failures [DAYS]        files that failed (default 30 days): how often, which commits
+#   perl tools/test-history.pl slowest [N]            the N slowest files (default 20), by mean wall seconds
+#   perl tools/test-history.pl flaky [DAYS]           files that failed and then passed on the SAME commit
+#   perl tools/test-history.pl file PATH              one file's own record, run by run
+#
+#   perl tools/test-history.pl record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG
+#                                                     rows from a prove log that came back from the build
+#                                                     machine (build-log); LOG '-' reads standard input
+#   perl tools/test-history.pl prune                  drop rows older than 180 days
+#
+# The store is one TSV a month under tmp/test-history/ of the main checkout (LAZYSITE_TEST_HISTORY, or
+# --store DIR, names another); a row is `ts kind host commit file result tests secs` (see
+# tools/lib/TestHistory/Store.pm). The runners write it: tools/suite.sh, the release gate, tools/precheck.sh
+# and tools/handoff.sh through prove's `--formatter TestHistory`; the build machine's runs through
+# `record-log`, because build-run is not lazysite's. Rows are kept 180 days (LAZYSITE_TEST_HISTORY_DAYS).
+# A time unknown is "-". Output is plain text. Exit 0; 2 for a usage error or no store.
+use strict;
+use warnings;
+use FindBin;
+use lib "$FindBin::Bin/lib";
+use TestHistory::Store;
+use TestHistory::Log;
+
+my @args = @ARGV;
+my $dir;
+if ( @args >= 2 && $args[0] eq '--store' ) { ( undef, $dir ) = splice @args, 0, 2 }
+my $cmd = shift @args // '';
+
+sub usage {
+    print STDERR "usage: test-history.pl [--store DIR] never-failed DAYS | failures [DAYS] | slowest [N] | flaky [DAYS] | file PATH\n"
+        . "       test-history.pl [--store DIR] record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG | prune\n";
+    exit 2;
+}
+
+sub number {
+    my ( $v, $default ) = @_;
+    return $default unless defined $v;
+    usage()         unless $v =~ /^[1-9]\d*$/;
+    return $v;
+}
+
+$dir //= TestHistory::Store::default_dir();
+if ( !defined $dir ) {
+    print STDERR "test-history: no store: not in a git checkout and LAZYSITE_TEST_HISTORY is not set\n";
+    exit 2;
+}
+
+if ( $cmd eq 'record-log' ) {
+    record_log();
+}
+elsif ( $cmd eq 'prune' ) {
+    my $n = TestHistory::Store::prune($dir);
+    print "pruned $n rows older than " . TestHistory::Store::keep_days() . " days from $dir\n";
+}
+elsif ( $cmd eq 'never-failed' ) { usage() unless @args == 1; never_failed( number( $args[0] ) ) }
+elsif ( $cmd eq 'failures' ) { failures( number( $args[0], 30 ) ) }
+elsif ( $cmd eq 'slowest' )  { slowest( number( $args[0], 20 ) ) }
+elsif ( $cmd eq 'flaky' ) { flaky( number( $args[0], TestHistory::Store::keep_days() ) ) }
+elsif ( $cmd eq 'file' )  { usage() unless @args == 1; one_file( $args[0] ) }
+else                      { usage() }
+exit 0;
+
+sub record_log {
+    my %o;
+    while ( @args >= 2 && $args[0] =~ /^--(kind|host|commit|ts)$/ ) {
+        my ( $k, $v ) = splice @args, 0, 2;
+        $k =~ s/^--//;
+        $o{$k} = $v;
+    }
+    usage() unless @args == 1;
+    my $kind = $o{kind} // 'local';
+    usage() unless grep { $_ eq $kind } @TestHistory::Store::KINDS;
+    my $ts = defined $o{ts} ? $o{ts} : TestHistory::Store::iso( TestHistory::Store::now() );
+    usage() unless defined TestHistory::Store::epoch($ts);
+    my $text;
+    {
+        local $/;
+        if ( $args[0] eq '-' ) { $text = <STDIN> }
+        else {
+            open my $f, '<', $args[0] or do { print STDERR "test-history: $args[0]: $!\n"; exit 2 };
+            $text = <$f>;
+            close $f;
+        }
+    }
+    my @rows = TestHistory::Log::parse( $text // '' );
+    TestHistory::Store::prune($dir);
+    TestHistory::Store::append( $dir, map { [ $ts, $kind, $o{host} // TestHistory::Store::host(), $o{commit} // 'unknown', @{$_}{qw(file result tests secs)} ] } @rows );
+    my %n;
+    $n{ $_->{result} }++ for @rows;
+    printf "recorded %d files from %s (%s)\n", scalar @rows, $args[0], join( ', ', map { "$n{$_} $_" } grep { $n{$_} } @TestHistory::Store::RESULTS ) || 'none';
+    return;
+}
+
+sub since { return TestHistory::Store::now() - $_[0] * 86400 }
+sub bad   { return $_[0] eq 'fail' || $_[0] eq 'timeout' }
+sub day   { return substr( $_[0], 0, 10 ) }
+
+sub never_failed {
+    my ($days) = @_;
+    my ( %runs, %last, %bad );
+    TestHistory::Store::each_row(
+        $dir,
+        since($days),
+        sub {
+            my ($r) = @_;
+            $runs{ $r->{file} }++;
+            $last{ $r->{file} } = $r->{ts};
+            $bad{ $r->{file} }++ if bad( $r->{result} );
+        }
+    );
+    my @ok = sort grep { !$bad{$_} } keys %runs;
+    printf "%d of %d files that ran in the last %d days never failed\n", scalar @ok, scalar keys %runs, $days;
+    printf "%-70s %5d runs  last %s\n", $_, $runs{$_}, day( $last{$_} ) for @ok;
+    return;
+}
+
+sub failures {
+    my ($days) = @_;
+    my ( %runs, %n, %commits, %last );
+    TestHistory::Store::each_row(
+        $dir,
+        since($days),
+        sub {
+            my ($r) = @_;
+            $runs{ $r->{file} }++;
+            return unless bad( $r->{result} );
+            $n{ $r->{file} }++;
+            $commits{ $r->{file} }{ $r->{commit} }++;
+            $last{ $r->{file} } = $r->{ts};
+        }
+    );
+    my @f = sort { $n{$b} <=> $n{$a} || $a cmp $b } keys %n;
+    printf "%d files failed in the last %d days (of %d that ran)\n", scalar @f, $days, scalar keys %runs;
+    for my $f (@f) {
+        my @c = sort { $commits{$f}{$b} <=> $commits{$f}{$a} || $a cmp $b } keys %{ $commits{$f} };
+        my $more = @c > 8 ? sprintf( ' +%d more', @c - 8 ) : '';
+        @c = @c[ 0 .. 7 ] if @c > 8;
+        printf "%-70s %3d failures in %d runs  last %s  commits: %s%s\n", $f, $n{$f}, $runs{$f}, day( $last{$f} ),
+            join( ', ', map { "$_ ($commits{$f}{$_})" } @c ), $more;
+    }
+    return;
+}
+
+sub slowest {
+    my ($top) = @_;
+    my ( %sum, %n, %max );
+    TestHistory::Store::each_row(
+        $dir, undef,
+        sub {
+            my ($r) = @_;
+            return unless $r->{secs} =~ /^\d+(?:\.\d+)?$/ && $r->{result} ne 'skip';
+            $sum{ $r->{file} } += $r->{secs};
+            $n{ $r->{file} }++;
+            $max{ $r->{file} } = $r->{secs} if !defined $max{ $r->{file} } || $r->{secs} > $max{ $r->{file} };
+        }
+    );
+    my %mean = map  { $_ => $sum{$_} / $n{$_} } keys %sum;
+    my @f    = sort { $mean{$b} <=> $mean{$a} || $a cmp $b } keys %mean;
+    @f = @f[ 0 .. $top - 1 ] if @f > $top;
+    printf "the %d slowest of %d files with a time, by mean wall seconds\n", scalar @f, scalar keys %mean;
+    printf "%-70s mean %8.2f s  max %8.2f s  %4d runs\n", $_, $mean{$_}, $max{$_}, $n{$_} for @f;
+    return;
+}
+
+sub flaky {
+    my ($days) = @_;
+    my %seq;    # file => commit => [rows in time order]
+    TestHistory::Store::each_row( $dir, since($days), sub { push @{ $seq{ $_[0]{file} }{ $_[0]{commit} } }, $_[0] } );
+    my @out;
+    for my $f ( sort keys %seq ) {
+        for my $c ( sort keys %{ $seq{$f} } ) {
+            next if $c eq 'unknown';
+            my ( $failed, $came_back ) = ( 0, 0 );
+            for my $r ( @{ $seq{$f}{$c} } ) {
+                $failed    = 1 if bad( $r->{result} );
+                $came_back = 1 if $failed && $r->{result} eq 'pass';
+            }
+            next unless $came_back;
+            push @out, [ $f, $c, $seq{$f}{$c} ];
+        }
+    }
+    printf "%d file/commit pairs failed and then passed on the same commit in the last %d days\n", scalar @out, $days;
+    for my $o (@out) {
+        my ( $f, $c, $rows ) = @$o;
+        printf "%-70s commit %s  %s\n", $f, $c, join( ' ', map { "$_->{result}\@$_->{kind}/$_->{host}" } @$rows );
+    }
+    return;
+}
+
+sub one_file {
+    my ($path) = @_;
+    $path =~ s{^\./}{};
+    my ( %n, $sum, $timed, $count );
+    TestHistory::Store::each_row(
+        $dir, undef,
+        sub {
+            my ($r) = @_;
+            return unless $r->{file} eq $path;
+            printf "%s  %-7s %-22s %-12s %-7s %6s tests %9s s\n", @{$r}{qw(ts kind host commit result tests secs)};
+            $n{ $r->{result} }++;
+            $count++;
+            if ( $r->{secs} =~ /^\d+(?:\.\d+)?$/ ) { $sum += $r->{secs}; $timed++ }
+        }
+    );
+    if ( !$count ) { print "$path: no rows\n"; return }
+    printf "%s: %d runs (%s)%s\n", $path, $count, join( ', ', map { "$n{$_} $_" } grep { $n{$_} } @TestHistory::Store::RESULTS ),
+        $timed ? sprintf( ', mean %.2f s', $sum / $timed ) : '';
+    return;
+}

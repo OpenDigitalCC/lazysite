@@ -145,8 +145,10 @@ nightly() {
 
   heavy_limits "$limit"
   echo "$(date '+%F %T') nightly: main at $sha, prove -lr -j$JOBS t/ in $wt (limit $limit)" >>"$log"
+  # SM1548: the run's files go in the test history (tools/test-history.pl): kind nightly.
+  export LAZYSITE_TEST_RUN_KIND=nightly
   # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-  $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/ >>"$log" 2>&1 9>&- 7>&-
+  $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -lr -j"$JOBS" t/ >>"$log" 2>&1 9>&- 7>&-
   rc=$?
   : >"$NOTE"
   if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
@@ -212,8 +214,11 @@ write_note
 echo "==> suite: prove -lr -j$JOBS t/ in $PWD (log: $LOG)"
 # 9>&- : the lock is this script's. A process a test leaves behind must not
 # hold it for ever and stop every later suite on the host.
+# SM1548: the run's files go in the test history (tools/test-history.pl): a handoff or tree run is a
+# branch run, anything else local.
+if [ "$TREE" = 1 ]; then export LAZYSITE_TEST_RUN_KIND="${LAZYSITE_TEST_RUN_KIND:-branch}"; else export LAZYSITE_TEST_RUN_KIND="${LAZYSITE_TEST_RUN_KIND:-local}"; fi
 # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-$HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/ >"$LOG" 2>&1 9>&- 7>&-
+$HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -lr -j"$JOBS" t/ >"$LOG" 2>&1 9>&- 7>&-
 RC=$?
 : >"$NOTE"
 

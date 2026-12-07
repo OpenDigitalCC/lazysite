@@ -46,6 +46,8 @@ heavy_lock() {
 #                          $HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/
 #                      and HEAVY_PROVE_EXEC, `--exec <tools>/test-file-limit.sh`: the per-file limit
 #                      (LAZYSITE_TEST_FILE_LIMIT, default 900 s) every prove run is given.
+#                      HEAVY_PROVE_RECORD (SM1548), `--formatter TestHistory`, goes after it in the whole-suite
+#                      runners only: it records each file's result and time (tools/test-history.pl).
 #   heavy_shared       true on a shared host, where the two-core defaults apply. The host is
 #                      shared when LAZYSITE_HOST_SHARED is 1, or, with it unset, when the short
 #                      hostname is one of LAZYSITE_SHARED_HOSTS (default: ai-dev). Elsewhere (an
@@ -95,5 +97,22 @@ heavy_limits() {
     # prove, unquoted: `$HEAVY_RUN prove $HEAVY_PROVE_EXEC -lr -j"$JOBS" t/`.
     # LAZYSITE_TEST_FILE_LIMIT (seconds, default 900; 3600 under Devel::Cover) overrides it.
     HEAVY_PROVE_EXEC="--exec $_HEAVY_LOCK_DIR/test-file-limit.sh"
+    # SM1548: a WHOLE-SUITE runner also gives prove `$HEAVY_PROVE_RECORD`, `--formatter TestHistory`: one
+    # row per test file (run kind, host, commit, file, result, tests, seconds) in the test history,
+    # tmp/test-history/ of the main checkout (LAZYSITE_TEST_HISTORY overrides; empty or "off" records
+    # nothing). prove loads the formatter before it reads -I, so tools/lib goes on PERL5LIB.
+    local tools th common
+    tools=$_HEAVY_LOCK_DIR
+    HEAVY_PROVE_RECORD="--formatter TestHistory"
+    case ":${PERL5LIB:-}:" in
+        *":$tools/lib:"*) ;;
+        *) export PERL5LIB="$tools/lib${PERL5LIB:+:$PERL5LIB}" ;;
+    esac
+    if [ -z "${LAZYSITE_TEST_HISTORY+x}" ]; then
+        common=$(git -C "$tools" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || common=""
+        th=""
+        [ -n "$common" ] && th="$(dirname "$common")/tmp/test-history"
+        export LAZYSITE_TEST_HISTORY="$th"
+    fi
     return 0
 }

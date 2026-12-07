@@ -18,6 +18,32 @@ standard-margins: true
 | **gate** | `tools/gate-main.sh` (runs `tools/release.sh gate`) | the suite, bench and coverage: **~6 min**, **~75 min** when coverage is re-measured | Required for a release: after a landing, before a cut |
 | **build** | `tools/release.sh build X --notes FILE` | **minutes**: the release-material checks, then packaging | When the cut is called |
 
+# The test history (SM1548)
+
+Every whole-suite run records one row per test file: the run kind (`nightly`,
+`branch`, `gate` or `local`), the host, the commit, the file, the result (`pass`,
+`fail`, `skip` or `timeout`), the number of tests and the wall seconds. The rows
+are one append-only TSV a month under `tmp/test-history/` of the main checkout
+(gitignored), kept for 180 days (`LAZYSITE_TEST_HISTORY_DAYS`); older rows are
+pruned when a run writes.
+
+- **Where the data comes from.** `tools/suite.sh` (nightly, local and `--tree`),
+  the release gate, `tools/precheck.sh` and `tools/handoff.sh` give prove
+  `--formatter TestHistory` (`tools/lib/TestHistory.pm`, `HEAVY_PROVE_RECORD` in
+  `tools/heavy-lock.sh`). It is prove's own file output, and writes a row when a
+  file's TAP ends, from the parser's plan, tests, exit and clock. Nothing extra
+  runs. A file `tools/test-file-limit.sh` killed is a `timeout`. A store that cannot be
+  written is one warning, never a failed run.
+- **The build machine.** `build-run` is not lazysite's, so its prove log, read
+  back with `build-log`, is parsed on ai-dev: `tools/nightly-remote.sh` does it
+  after every nightly, a pass too, and `perl tools/test-history.pl record-log --kind branch --host HOST --commit SHA LOG`
+  does it for a branch run's log. A result and a failed file's test count are in
+  any prove log; a passing file's test count is not, and its seconds are there only
+  if `build-run` runs prove with `--timer`. What a log lacks is recorded as `-`.
+- **The questions.** `perl tools/test-history.pl never-failed DAYS`,
+  `failures [DAYS]`, `slowest [N]`, `flaky` (failed, then passed on the same
+  commit) and `file PATH`.
+
 # Why these boundaries and not others
 
 **The tiers come from timings, not from taste.** Across the 110 lint files:

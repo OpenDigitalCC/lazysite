@@ -71,7 +71,7 @@ sub gate {
 subtest 'the default is two jobs, pinned to CPUS 0,1, at nice 19, under a 6 h timeout' => sub {
     my ( $rc, $out, $c ) = gate( {} );
     is( $rc, 0, 'the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m,       'prove -lr -j2 t/' );
+    like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh --formatter TestHistory -lr -j2 t\/$/m,       'prove -lr -j2 t/' );
     like( $c, qr/^TASKSET -c 0,1 prove$/m,    'under taskset -c 0,1' );
     like( $c, qr/^TIMEOUT --kill-after=60 6h$/m, 'under a 6 h timeout' );
     unlike( $c, qr/-j(?:[3-9]|\d\d)/, 'never above two jobs' );
@@ -80,12 +80,12 @@ subtest 'the default is two jobs, pinned to CPUS 0,1, at nice 19, under a 6 h ti
 subtest 'LAZYSITE_SUITE_JOBS, LAZYSITE_SUITE_CPUS and LAZYSITE_GATE_LIMIT change it' => sub {
     my ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 4, LAZYSITE_SUITE_CPUS => '2,3', LAZYSITE_GATE_LIMIT => '2h' } );
     is( $rc, 0, 'the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE --exec \S+ -lr -j4 t\/$/m,       'four jobs when asked' );
+    like( $c, qr/^PROVE --exec \S+ --formatter TestHistory -lr -j4 t\/$/m,       'four jobs when asked' );
     like( $c, qr/^TASKSET -c 2,3 prove$/m,    'the given CPU list' );
     like( $c, qr/^TIMEOUT --kill-after=60 2h$/m, 'the given limit' );
     ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_CPUS => '' } );
     is( $rc, 0, 'an empty CPU list: the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh -lr -j2 t\/$/m, 'prove still ran' );
+    like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh --formatter TestHistory -lr -j2 t\/$/m, 'prove still ran' );
     unlike( $c, qr/TASKSET/, '...without taskset' );
 };
 
