@@ -133,7 +133,7 @@ sub hit {
         open STDOUT, '>', \$out or die $!;
         no warnings 'redefine';
         my $orig = \&Lazysite::Odoo::prune_if_due;
-        local *Lazysite::Odoo::prune_if_due = $o{prune} || sub { $SAW = $out; return $orig->(@_) };
+        local *Lazysite::Odoo::prune_if_due = $o{prune} || sub { $SAW //= $out; return $orig->(@_) };
         quiet( sub { main::main() } );
     }
     my ( $head, $payload ) = split /\r\n\r\n/, $out, 2;
