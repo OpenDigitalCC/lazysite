@@ -31,8 +31,8 @@ like( $out, qr/Home|Test/i, 'page rendered' );
 
 subtest 'cache/tt dirs are group-writable despite umask 0022' => sub {
     my $tt = "$d/lazysite/cache/tt";
-    plan skip_all => 'no compile cache written (TT built without COMPILE_DIR?)'
-        unless -d $tt;
+    # n984: nothing written means the test measured nothing: that FAILS, it does not skip.
+    return fail('no compile cache written (TT built without COMPILE_DIR?)') unless -d $tt;
     my @bad;
     File::Find::find(
         { no_chdir => 1, wanted => sub {
@@ -51,7 +51,7 @@ subtest 'cached .html is group-writable despite umask 0022' => sub {
         { no_chdir => 1, wanted => sub {
                 push @html, $File::Find::name if /\.html\z/ && -f;
         } }, $d );
-    plan skip_all => 'no cached html produced' unless @html;
+    return fail('no cached html produced') unless @html;    # n984
     for my $h (@html) {
         my $m = ( stat $h )[2] & 07777;
         ok( $m & 0020, sprintf( '%s group-writable (%04o)', $h =~ s{^\Q$d/\E}{}r, $m ) );

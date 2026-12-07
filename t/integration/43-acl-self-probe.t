@@ -75,7 +75,7 @@ for ( 1 .. 60 ) {
 }
 
 SKIP: {
-    skip 'the dev server did not come up', 4 unless $up;
+    if ( !$up ) { fail('the dev server did not come up'); last SKIP }    # n984: set-up that fails FAILS
 
     my $out = run_check("http://127.0.0.1:$dev_port");
     like( $out, qr/protected content is not reachable anonymously/,
@@ -102,7 +102,7 @@ SKIP: {
 # --- nginx serving statics by extension: SM283, reproduced -------------------
 SKIP: {
     skip 'nginx not installed (apt install nginx-light)', 4 unless $NGINX;
-    skip 'the dev server did not come up',                4 unless $up;
+    if ( !$up ) { fail('the dev server did not come up'); last SKIP }    # n984
 
     my $prefix = tempdir( CLEANUP => 1 );
     make_path("$prefix/logs");
@@ -125,7 +125,7 @@ server {
 SITE
     write_conf( $prefix, $conf );
     my ( $rc, $err ) = start_nginx( $NGINX, $prefix );
-    skip "nginx would not start: $err", 4 unless $rc == 0;
+    if ( $rc != 0 ) { fail("nginx is installed but would not start: $err"); last SKIP }    # n984
     END { stop_nginx( $NGINX, $prefix ) if $NGINX && $prefix }
 
     my $out = run_check("http://127.0.0.1:$port");

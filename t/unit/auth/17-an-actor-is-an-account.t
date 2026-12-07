@@ -233,7 +233,7 @@ SKIP: {
             key => $_, value => 'on' } ) for qw(audit api);
     users_api( $d, { action => 'group-add', username => 'reader', group => 'auditors' } );
     my $tok = users_api( $d, { action => 'token', username => 'reader' } )->{token};
-    skip 'could not mint an audit token', 5 unless $tok;
+    if ( !$tok ) { fail('could not mint an audit token'); last SKIP }    # n984
 
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT      => $d,

@@ -31,7 +31,7 @@ open my $c, '>', "$d/lazysite/lazysite.conf" or die $!;
 print {$c} "manager_groups: sysops\n";
 close $c;
 system( $^X, $tool, '--docroot', $d, 'setup-sysop', '--user', 'sjm' ) == 0
-    or plan skip_all => 'setup-sysop failed';
+    or do { require TestHelper; TestHelper::cannot_run('setup-sysop failed') };
 
 $Lazysite::Auth::Settings::AUTH_DIR = "$d/lazysite/auth";
 require Lazysite::Auth::Settings;

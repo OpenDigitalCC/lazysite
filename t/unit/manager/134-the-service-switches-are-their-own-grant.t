@@ -193,7 +193,7 @@ sub settings {
         do { open my $fh, '<', "$d/lazysite/auth/groups-settings.json" or die $!; local $/; <$fh> } );
 }
 
-my $d = fresh() or plan skip_all => 'setup-sysop failed';
+my $d = fresh() or TestHelper::cannot_run('setup-sysop failed');
 {
     my $gs = settings($d);
     ok( $gs->{'sysops'}{manage_services},

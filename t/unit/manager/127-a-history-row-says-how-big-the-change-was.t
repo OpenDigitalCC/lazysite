@@ -41,9 +41,10 @@ SKIP: {
     close $c;
 
     my @g = ( "--git-dir=$d/lazysite/git", "--work-tree=$d" );
-    system( 'git', @g, 'init', '-q' ) == 0 or skip 'git init failed', 10;
-    system( 'git', @g, 'config', 'user.email', 't@t' ) == 0 or skip 'git config failed', 10;
-    system( 'git', @g, 'config', 'user.name', 't' ) == 0 or skip 'git config failed', 10;
+    # n984: a failed set-up FAILS, it does not skip.
+    system( 'git', @g, 'init', '-q' ) == 0 or do { fail('git init failed'); last SKIP };
+    system( 'git', @g, 'config', 'user.email', 't@t' ) == 0 or do { fail('git config failed'); last SKIP };
+    system( 'git', @g, 'config', 'user.name', 't' ) == 0 or do { fail('git config failed'); last SKIP };
 
     sub commit {
         my ( $dir, $gr, $body, $msg ) = @_;

@@ -176,7 +176,7 @@ subtest 'a front end serving by EXTENSION is named as that' => sub {
     my $doc = site();
     my ( $pid, $port ) = start_front( $doc, 'extension' );
 SKIP: {
-        skip 'stub front end did not come up', 3 unless $pid;
+        if ( !$pid ) { fail('the stub front end did not come up'); last SKIP }    # n984
         my $out = probe( $doc, $port );
         kill 'TERM', $pid;
 
@@ -214,7 +214,7 @@ subtest 'a front end still holding a CACHE is named as that, and is not a FAIL'
     my $doc = site();
     my ( $pid, $port ) = start_front( $doc, 'cache' );
 SKIP: {
-        skip 'stub front end did not come up', 4 unless $pid;
+        if ( !$pid ) { fail('the stub front end did not come up'); last SKIP }    # n984
         my $out = probe( $doc, $port );
         kill 'TERM', $pid;
 

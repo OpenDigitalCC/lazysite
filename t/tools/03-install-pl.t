@@ -939,6 +939,8 @@ subtest 'fresh install: every 4b CGI-writable file is group-writable' => sub {
     for my $rel (@rels) {
         my $p = "$docroot/$rel";
     SKIP: {
+            # n984: a skip kept on purpose. The 4b list names files the CGI creates on first use (auth/users,
+            # groups, acls, the audit-reads log); a fresh install legitimately has not made them yet.
             skip "$rel not created by a fresh install", 1 unless -f $p;
             my $mode = ( stat $p )[2] & 07777;
             ok( $mode & 0020,

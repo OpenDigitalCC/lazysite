@@ -20,6 +20,7 @@ use Test::More;
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
+use lib "$FindBin::Bin/../../lib";
 
 my $root = "$FindBin::Bin/../../..";
 my $tool = "$root/tools/lazysite-users.pl";
@@ -31,7 +32,7 @@ open my $c, '>', "$d/lazysite/lazysite.conf" or die $!;
 print {$c} "manager_groups: sysops\n";
 close $c;
 system( $^X, $tool, '--docroot', $d, 'setup-sysop', '--user', 'sjm' ) == 0
-    or plan skip_all => 'setup-sysop failed';
+    or do { require TestHelper; TestHelper::cannot_run('setup-sysop failed') };
 
 require JSON::PP;
 my $gs = JSON::PP::decode_json(

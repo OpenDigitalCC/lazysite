@@ -111,7 +111,7 @@ SKIP: {
         unless ( ( stat "$stage/evil.sh" )[2] & 0o4000 );
     my $tb = "$d/lazysite/backups/manual-evilperms.tar.gz";
     system( 'tar', 'czf', $tb, '-C', $stage, 'evil.sh' ) == 0
-        or skip 'tar create failed', 2;
+        or do { fail('tar create failed'); last SKIP };    # n984: a failed set-up FAILS
 
     my $er = op( $d, 'action=backup-restore&name=manual-evilperms.tar.gz' );
     ok( $er->{ok}, 'restore of the crafted tarball runs' );

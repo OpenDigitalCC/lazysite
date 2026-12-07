@@ -91,7 +91,7 @@ if ( !$up && $TIMED_OUT ) {
     done_testing;
     exit;
 }
-plan skip_all => 'the dev server did not come up' unless $up;
+TestHelper::cannot_run('the dev server did not come up') unless $up;    # n984: set-up that fails FAILS
 
 # Fill the cache. A timeout here fails the file (req says so); the answer is
 # also held to be a page, so an empty one cannot pass by default.
@@ -175,7 +175,7 @@ server {
 SITE
     write_conf( $prefix, $conf, extra_http => 'gzip on; gzip_types text/html text/css; gzip_min_length 1; gzip_proxied any;' );
     my ( $nrc, $err ) = start_nginx( $nginx, $prefix );
-    skip "nginx would not start: $err", 1 unless $nrc == 0;
+    if ( $nrc != 0 ) { fail("nginx is installed but would not start: $err"); last SKIP }    # n984
 
     subtest 'nginx with gzip on leaves the engine\'s compressed page alone' => sub {
         my ( $s, $h, $b, $raw ) = req( $nport, '/big', 'Accept-Encoding: gzip' );

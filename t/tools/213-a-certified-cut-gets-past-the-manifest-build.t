@@ -37,7 +37,8 @@ sub build {
 my ( $rc, $log, $out ) = build('certified');
 is( $rc, 0, 'a certified build gets past the channel check' ) or diag $log;
 SKIP: {
-    skip 'no manifest written', 1 unless -f $out;
+    # n984: no manifest is a failure, not a skip.
+    if ( !-f $out ) { fail('the manifest records the channel it was cut on: no manifest was written'); last SKIP }
     open my $fh, '<:raw', $out or die $!;
     my $m = decode_json( do { local $/; <$fh> } );
     close $fh;

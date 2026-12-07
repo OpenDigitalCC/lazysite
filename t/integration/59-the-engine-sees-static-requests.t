@@ -24,7 +24,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use NginxHarness qw(nginx_bin free_port write_conf start_nginx stop_nginx);
-use TestHelper   qw(repo_root);
+use TestHelper   qw(repo_root repo_manifest_guard cannot_run);
 
 my $root = repo_root();
 plan skip_all => 'no curl' unless system('sh -c "command -v curl >/dev/null 2>&1"') == 0;
@@ -35,13 +35,16 @@ plan skip_all => "no $dev" unless -f $dev;
 # A real installed site, because the check reads the docroot to choose an asset.
 my $docroot = tempdir( 'lazysite-routing-XXXXXX',     TMPDIR => 1, CLEANUP => 1 );
 my $cgibin  = tempdir( 'lazysite-routing-cgi-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
-my $mf      = "$root/release-manifest.json";
-my $had_mf  = -f $mf;
-system( $^X, "$root/tools/build-manifest.pl", '--out', $mf ) == 0
-    or plan skip_all => 'could not build a manifest';
-my $rc = system( $^X, "$root/install.pl", '--docroot', $docroot, '--cgibin', $cgibin );
-unlink $mf unless $had_mf;
-plan skip_all => 'install did not complete' unless $rc == 0;
+# n984: set-up that cannot finish FAILS (it used to skip, and skipped in every nightly).
+# The manifest comes from the shared cache; a refused build dies naming the files.
+my $rc;
+{
+    my $guard = repo_manifest_guard();
+    # --mode is required (SM892): this call had no mode since then, exited 2, and the test skipped on it in every nightly.
+    $rc = system( $^X, "$root/install.pl", '--mode', 'provision', '--docroot', $docroot, '--cgibin', $cgibin ) >> 8;
+}
+# 4: installed, the health check named a fault this user cannot fix; the files are in place.
+cannot_run("install.pl did not complete (exit $rc)") unless $rc == 0 || $rc == 4;
 
 make_path("$docroot/lazysite-assets/probe");
 open my $css, '>', "$docroot/lazysite-assets/probe/site.css" or die $!;
@@ -65,7 +68,7 @@ for ( 1 .. 60 ) {
     if ( ( $c // '' ) =~ /^[23]/ ) { $up = 1; last }
     select undef, undef, undef, 0.25;
 }
-plan skip_all => 'the dev server did not come up' unless $up;
+cannot_run('the dev server did not come up') unless $up;
 
 sub check_against {
     my ($url) = @_;
@@ -100,7 +103,7 @@ server {
 SITE
     write_conf( $prefix, $conf );
     my ( $nrc, $err ) = start_nginx( $nginx, $prefix );
-    skip "nginx would not start: $err", 1 unless $nrc == 0;
+    if ( $nrc != 0 ) { fail("nginx is installed but would not start: $err"); last SKIP }    # n984
 
     subtest 'a front end serving statics directly is detected' => sub {
         my $out = check_against("http://127.0.0.1:$port");
@@ -158,7 +161,7 @@ SITE
 
     write_conf( $prefix, $conf );
     my ( $nrc, $err ) = start_nginx( $nginx, $prefix );
-    skip "nginx would not start: $err", 1 unless $nrc == 0;
+    if ( $nrc != 0 ) { fail("nginx is installed but would not start: $err"); last SKIP }    # n984
 
     subtest 'an engine that answers nothing is not reported as a bypass' => sub {
         my $out = check_against("http://127.0.0.1:$port");

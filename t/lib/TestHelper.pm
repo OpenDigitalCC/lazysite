@@ -9,6 +9,7 @@ use File::Copy   ();
 use File::Basename qw(dirname);                   # SM1369 X2: link_engine_extensions
 use Digest::SHA  qw(sha256_hex);
 use Scalar::Util qw(weaken);
+use ManifestCache ();
 use FindBin;
 use Exporter 'import';
 
@@ -22,7 +23,7 @@ our @EXPORT_OK = qw(
     setup_dav_site dav_users_tool setup_multi_domain_site
     grant_caps add_account revoke_caps
     env_passthrough
-    repo_manifest_guard repo_root_lock
+    repo_manifest_guard repo_root_lock cannot_run
     run_cmd run_child child_timeout feed_child reap_child
     preserve_tracked
     changelog_text ext_lib_modules
@@ -344,6 +345,23 @@ sub repo_root_lock {
     }
 }
 
+# n984: A TEST THAT CANNOT DO ITS WORK FAILS; IT NEVER SKIPS. A skip is for a
+# host that lacks something the test is not about (docker, apache, root). When the
+# test's own set-up fails - the manifest will not build, the install does not
+# finish, the server it started does not answer - that is a defect in the tree or
+# the rig, and a skip reports it as a pass: on 7 December 2026 a whole suite passed
+# while every test that builds a manifest was silent. This plans one test, fails
+# it with the cause, and ends the file, so the failure carries the file's name.
+sub cannot_run {
+    my ($why) = @_;
+    require Test::More;
+    my $tb = Test::More->builder;
+    Test::More::plan( tests => 1 ) unless $tb->has_plan;
+    Test::More::fail( "the test could not do its work: $why" );
+    Test::More::diag( "A test that cannot do its work FAILS (n984): $why" );
+    exit 1;
+}
+
 sub repo_manifest_guard {
     my $root = repo_root();
     my $lock = "$root/.manifest-test.lock";
@@ -383,10 +401,15 @@ sub repo_manifest_guard {
             or die "TestHelper: cannot set aside $mf: $!";
     }
 
-    my $rc = system( $^X, "$root/tools/build-manifest.pl" );
-    if ( $rc != 0 || !-f $mf ) {
+    # n984: the manifest is built once per tree state (t/lib/ManifestCache.pm), and
+    # a refused build DIES here, naming the files the builder refused. A caller
+    # never skips on it: a suite that cannot build its manifest is a failed suite.
+    my $cached = eval { ManifestCache::cached_manifest( root => $root ) };
+    my $why    = $@;
+    if ( !defined $cached || !File::Copy::copy( $cached, $mf ) || !-s $mf ) {
         File::Copy::move( $saved, $mf ) if $saved && -f $saved;
-        die "TestHelper: failed to build $mf (rc=$rc)\n";
+        die "TestHelper: no release manifest for $root: "
+            . ( length $why ? $why : "cannot copy the cached $cached to $mf: $!\n" );
     }
     $built = 1;
 

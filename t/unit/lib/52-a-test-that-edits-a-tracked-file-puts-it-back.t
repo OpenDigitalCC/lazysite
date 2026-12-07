@@ -28,7 +28,7 @@ plan skip_all => "no $check" unless -f $check;
 # real `git status` to read and nothing in the project's own tree is touched.
 my $dir = tempdir( CLEANUP => 1 );
 my $out = run_cmd( 'git', '-C', $dir, 'init', '-q' );
-plan skip_all => "git init failed: $out" if $? != 0;
+TestHelper::cannot_run("git init failed: $out") if $? != 0;    # n984: a failed set-up FAILS
 run_cmd( 'git', '-C', $dir, 'config', 'user.email', 't@example.invalid' );
 run_cmd( 'git', '-C', $dir, 'config', 'user.name',  'suite' );
 my $file = "$dir/RECORD";

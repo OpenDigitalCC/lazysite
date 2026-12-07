@@ -17,7 +17,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
-use TestHelper qw(repo_root site_tempdir);
+use TestHelper qw(repo_root site_tempdir repo_manifest_guard cannot_run);
 use Lazysite::BadUrl ();
 
 my $root = repo_root();
@@ -26,11 +26,9 @@ plan skip_all => 'no install.pl' unless -f "$root/install.pl";
 my $docroot = site_tempdir();    # a level down: <tmp>/site/public_html
 my $cgibin  = dirname($docroot) . '/cgi-bin';
 make_path($cgibin);
-my $mf      = "$root/release-manifest.json";
-my $had_mf  = -f $mf;
-system( $^X, "$root/tools/build-manifest.pl", '--out', $mf ) == 0
-    or plan skip_all => 'could not build a manifest';
-END { unlink $mf if defined $mf && !$had_mf }
+# n984: set-up that cannot finish FAILS. The manifest is the shared cached build; a refused
+# build dies naming the files it refused (it used to skip).
+my $guard = repo_manifest_guard();
 
 my $group = getgrgid( $) + 0 ) // ( $) + 0 );
 sub install {
@@ -40,10 +38,10 @@ sub install {
     return $rc >> 8;    # 4: installed, and the health check named a fault the test user cannot fix
 }
 my $rc0 = install('provision');
-plan skip_all => "the install did not complete (rc $rc0)" unless $rc0 == 0 || $rc0 == 4;
+cannot_run("the install did not complete (rc $rc0)") unless $rc0 == 0 || $rc0 == 4;
 
 my $conf = "$docroot/lazysite/lazysite.conf";
-plan skip_all => 'no lazysite.conf after install' unless -f $conf;
+cannot_run('no lazysite.conf after install') unless -f $conf;
 open my $fh, '>>', $conf or die "$conf: $!";
 print {$fh} "bad_url_builtin_off: console/\nbad_url_extra: /console/login\nbad_url_threshold: 1\n";
 close $fh;
