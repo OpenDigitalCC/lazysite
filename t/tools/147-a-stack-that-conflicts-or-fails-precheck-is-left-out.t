@@ -47,8 +47,9 @@ subtest 'a conflict with main says so' => sub {
     my ( $rc, $out, $res ) = overnight($d);
     like( $res, qr/^CONFLICT with main: m1 left out - Z$/m, 'CONFLICT with main' ) or diag( $res, $out );
     like( $res, qr/^NOTHING INTEGRATED/m, 'nothing was left to integrate' );
-    like( slurp("$d/calls"), qr/^PROVE -lr\S* -j\d+ t\/ in \Q$d\E\/tmp\/wt-nightly$/m,
-        'so the plain nightly suite ran on main' );
+    my $calls = slurp("$d/calls");
+    like( $calls, qr/^NIGHTLY-REMOTE in \Q$d\E$/m, 'so the plain nightly ran on main, through tools/nightly-remote.sh' );
+    unlike( $calls, qr/^PROVE -lr/m, 'and no suite ran on this machine' );
 };
 
 subtest 'a stack failing its precheck is left out' => sub {
