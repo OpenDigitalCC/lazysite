@@ -154,6 +154,17 @@ sub describe {
             { key => 'odoo_data_cache_max_mb', label => 'Data cache size per login (MB)', type => 'text',
                 note => 'Leave blank for OOM\'s own 200. Whole megabytes above 0; the oldest files go first. '
                     . 'Used only when the data cache above is 1.' },
+            { key => 'cache_ttl_fields_unstamped', label => 'Field definitions kept for a login that cannot read the schema (seconds)', type => 'text',
+                note => 'Leave blank for OOM\'s own 300. For a shop whose connection login is a portal user that may not '
+                    . 'read ir.model.fields: how long its field definitions are used before they are fetched again '
+                    . '(whole seconds; 3600 keeps them an hour). A field added in Odoo is seen up to this long later.' },
+            { key => 'cache_ttl_stamp_denied', label => 'Odoo\'s refusal to read the schema is remembered (seconds)', type => 'text',
+                note => 'Leave blank for OOM\'s own 300. How long a refusal to read ir.model.fields is remembered so '
+                    . 'it is not asked again (whole seconds); set it with the setting above.' },
+            { key => 'cache_stamp_conf', label => 'Ops config that reads the schema (name)', type => 'text',
+                note => 'Leave blank unless your operator has placed an ops config whose login may read ir.model.fields in '
+                    . 'lazysite/odoo/ops/. A NAME only (letters, digits, _ and -), never a path, a URL or a password: '
+                    . 'OOM then keeps every login\'s field definitions until the schema changes.' },
             { key => 'odoo_daemon_workers', label => 'Resident OOM workers', type => 'text',
                 default => '4',
                 note => 'How many requests oomd serves at once (1 to 64). Set it to match the number of workers '
@@ -170,7 +181,7 @@ sub describe {
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb cache_ttl_fields_unstamped cache_ttl_stamp_denied cache_stamp_conf)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package

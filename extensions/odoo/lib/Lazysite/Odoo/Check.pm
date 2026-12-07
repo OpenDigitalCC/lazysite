@@ -35,6 +35,7 @@ sub run {
     daemon( $docroot, $lz, $say );
     service_credential( $docroot, $say );
     data_cache( $docroot, $say );
+    cache_keys( $docroot, $say );
     site_signin( $lz, $say );
     read_caps( $docroot, $say );
     return \@out;
@@ -114,13 +115,14 @@ sub data_cache {
     no warnings 'once';
     local $Lazysite::Odoo::DOCROOT = $docroot;
     my $kv = Lazysite::Odoo::read_conf() or return;
-    my ( $on, $why ) = Lazysite::Odoo::Daemon::data_cache_from( $kv->{odoo_data_cache} );
-    my ( $mb, $mwhy ) = Lazysite::Odoo::Daemon::data_cache_max_mb_from( $kv->{odoo_data_cache_max_mb} );
-    my $fix = 'set it on the Odoo page, or clear it';
-    for my $w ( grep { length } $why, $mwhy ) {
+    my ( $v, $refused, $spelled ) = Lazysite::Odoo::cache_settings_from($kv);
+    my ( $on, $mb ) = @$v{qw(data_cache data_cache_max_mb)};
+    my $fix  = 'set it on the Odoo page, or clear it';
+    my @mine = grep { /\b(?:odoo_)?data_cache(?:_max_mb)?\b/ } @$refused;
+    for my $w (@mine) {
         $say->( 'FAIL', "the Odoo data cache setting is refused, so every Odoo call is refused: $w", $fix );
     }
-    return if length $why || length $mwhy;
+    return if @mine;
     if ($on) {
         my $dir    = Lazysite::Odoo::store_dir() . '/cache';
         my $parent = Lazysite::Odoo::store_dir();
@@ -136,7 +138,64 @@ sub data_cache {
         }
     }
     elsif ( defined $mb ) {
-        $say->( 'OK', "odoo_data_cache_max_mb is set ($mb) but the data cache is off, so a binding's max_age does nothing" );
+        $say->( 'OK', "$spelled->{data_cache_max_mb} is set ($mb) but the data cache is off, so a binding's max_age does nothing" );
+    }
+    return;
+}
+
+# n988: THE OOM CACHE KEYS A SITE SETS, and the one gap a shop with oomd leaves. Reads
+# odoo.conf and the OOM version the site loads (a stat of its ops config); asks Odoo
+# nothing. Said only when the daemon is on or a key is set.
+#  - a key OOM would refuse is a FAIL naming it and its line (the data cache's two
+#    are said by data_cache above);
+#  - which of the five are set, by value (the stamp config by its name);
+#  - a key OOM before 0.50 does not know (the two lifetimes) is a WARN: oomd refuses
+#    a config with a key it does not know;
+#  - cache_stamp_conf whose file is not there is a WARN: OOM then reads no state
+#    through it, and oomd's own credential is not used instead;
+#  - odoo_daemon on, neither cache_stamp_conf nor cache_ttl_fields_unstamped set:
+#    said as a note. Whether the connection login may read ir.model.fields is not
+#    known without a call to Odoo, so it is not a WARN; a login that may not (a
+#    portal user) has its field definitions fetched again every 300 s.
+sub cache_keys {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Odoo;
+    require Lazysite::Odoo::Daemon;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my $kv = Lazysite::Odoo::read_conf() or return;
+    my ( $v, $refused, $spelled ) = Lazysite::Odoo::cache_settings_from($kv);
+    for my $w ( grep { !/\b(?:odoo_)?data_cache(?:_max_mb)?\b/ } @$refused ) {
+        $say->( 'FAIL', "an Odoo cache setting is refused, so every Odoo call is refused: $w", 'set it on the Odoo page, or clear it' );
+    }
+    my @set = grep { exists $v->{$_} } qw(data_cache data_cache_max_mb cache_ttl_fields_unstamped cache_ttl_stamp_denied cache_stamp_conf);
+    $say->( 'OK', 'the Odoo site sets these OOM cache keys: ' . join( ', ', map { "$spelled->{$_} = $v->{$_}" } @set ) ) if @set;
+
+    if ( grep { exists $v->{$_} } qw(cache_ttl_fields_unstamped cache_ttl_stamp_denied) ) {
+        my $have = eval { require Odoo::Ops::Version; $Odoo::Ops::Version::VERSION };
+        require version;
+        if ( defined $have && !eval { version->parse($have) >= version->parse('0.50') } ) {
+            $say->( 'WARN',
+                "the Odoo site sets cache_ttl_fields_unstamped or cache_ttl_stamp_denied and the OOM it loads is $have: "
+                    . 'OOM older than 0.50 does not know them and refuses a config that carries one',
+                'install OOM 0.50 or later (libodoo-oom-perl and odoo-oom-tools), or clear them' );
+        }
+    }
+    if ( defined $v->{cache_stamp_conf} ) {
+        my $p = Lazysite::Odoo::stamp_conf_path( $v->{cache_stamp_conf} );
+        unless ( -r $p ) {
+            $say->( 'WARN',
+                "cache_stamp_conf names the ops config '$v->{cache_stamp_conf}' and lazysite/odoo/ops/$v->{cache_stamp_conf}.conf "
+                    . 'is not there or cannot be read, so OOM reads the schema state through no login and keeps no field definitions for a login that may not read it',
+                "place the ops config at lazysite/odoo/ops/$v->{cache_stamp_conf}.conf, readable by the web server user only, or clear cache_stamp_conf" );
+        }
+    }
+    my ($mode) = Lazysite::Odoo::Daemon::mode_from( $kv->{odoo_daemon} );
+    if ( defined $mode && $mode ne 'off' && !exists $v->{cache_stamp_conf} && !exists $v->{cache_ttl_fields_unstamped} ) {
+        $say->( 'OK',
+            "odoo_daemon is $mode and neither cache_stamp_conf nor cache_ttl_fields_unstamped is set: if the connection login may not "
+                . 'read ir.model.fields (a portal user), oomd fetches every model\'s field definitions again after 300 s of quiet '
+                . '(the check does not ask Odoo which login this is); cache_stamp_conf, or cache_ttl_fields_unstamped and cache_ttl_stamp_denied at 3600, keep them longer' );
     }
     return;
 }

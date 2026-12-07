@@ -143,6 +143,47 @@ page:
 : Most megabytes of cached data kept per login, a whole number above 0; unset is
   OOM's own 200. The oldest files go first. Used only when `odoo_data_cache` is `1`.
 
+The five OOM cache keys are each passed to OOM, in the process and in `oomd`'s
+config, only when the site sets them; an unset key is not written, so OOM's own
+default applies. Each is read under OOM's name (`data_cache`, `data_cache_max_mb`,
+`cache_ttl_fields_unstamped`, `cache_ttl_stamp_denied`, `cache_stamp_conf`) and
+each also with an `odoo_` prefix (the first two are documented above that way);
+one key set in both spellings to different values is refused. A bad value is
+refused naming the key and its line in `lazysite/odoo.conf`.
+`cache_ttl_fields_unstamped` and `cache_ttl_stamp_denied` need OOM 0.50: an older
+`oomd` refuses a config carrying a key it does not know, and `lazysite check` says so.
+
+`data_cache`
+: `0` or `1`, as `odoo_data_cache` above: a shop wants it when a wallboard or a
+  catalogue reads the same data on every refresh and a few seconds' age is fine.
+
+`data_cache_max_mb`
+: A whole number of megabytes from 1 to 1048576, as `odoo_data_cache_max_mb`
+  above: a shop sets it when the cache must stay small on a shared disk.
+
+`cache_ttl_fields_unstamped`
+: Whole seconds, 0 to 2592000; unset is OOM's 300. How long the field
+  definitions of a login that may not read `ir.model.fields` are used before they
+  are fetched again. A shop whose connection login is a portal user wants it at
+  `3600`, so a quiet spell does not make the next catalogue call fetch every
+  model's definitions again. A field added in Odoo is seen up to this long later.
+
+`cache_ttl_stamp_denied`
+: Whole seconds, 0 to 2592000; unset is OOM's 300. How long Odoo's refusal to
+  read `ir.model.fields` is remembered. A shop sets it with the key above, to the
+  same value.
+
+`cache_stamp_conf`
+: The plain NAME of an ops config (letters, digits, `_` and `-`, at most 64, no
+  dot, slash, `:` or `@`), never a path, a URL or a password: a value that is not a
+  name is refused, and the refusal does not repeat it. lazysite resolves the name
+  to `lazysite/odoo/ops/NAME.conf` in the site's own tree, the file the operator
+  places there (mode `0600`) whose login may read `ir.model.fields`; OOM reads
+  the schema state through it and keeps every login's definitions until the
+  schema changes. A shop wants it when its connection login may not read the schema
+  and a changed definition must show at once. `lazysite check` says when the
+  file is not there.
+
 `odoo_remember_device`
 : Off by default. On, a person whose Odoo account has two-factor authentication is
   offered Odoo's own "don't ask again on this device" at the code step, over

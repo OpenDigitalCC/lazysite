@@ -90,23 +90,69 @@ sub fields_stamp_ttl_from {
 # site opts in with odoo_data_cache = 1 in its odoo.conf. Unset is ( undef, '' ):
 # nothing is passed and OOM's own default stands. The values are held to what
 # OOM's Config accepts, so a bad one is refused here, by name, and never reaches OOM.
+#
+# n988: each validator takes the key's spelling as the second argument (the site may
+# set `data_cache` or `odoo_data_cache`), so a refusal names the line's own key.
 sub data_cache_from {
-    my ($v) = @_;
+    my ( $v, $name ) = @_;
+    $name //= 'odoo_data_cache';
     $v = '' unless defined $v;
     $v =~ s/^\s+|\s+$//g;
     return ( undef,  '' ) if $v eq '';
-    return ( undef,  'odoo_data_cache must be 0 or 1' ) unless $v =~ /\A[01]\z/;
+    return ( undef,  "$name must be 0 or 1" ) unless $v =~ /\A[01]\z/;
     return ( 0 + $v, '' );
 }
 
 sub data_cache_max_mb_from {
-    my ($v) = @_;
+    my ( $v, $name ) = @_;
+    $name //= 'odoo_data_cache_max_mb';
     $v = '' unless defined $v;
     $v =~ s/^\s+|\s+$//g;
     return ( undef, '' ) if $v eq '';
-    return ( undef, 'odoo_data_cache_max_mb must be a whole number of megabytes above 0 (at most 1048576)' )
+    return ( undef, "$name must be a whole number of megabytes above 0 (at most 1048576)" )
         unless $v =~ /\A[1-9][0-9]{0,6}\z/ && $v <= 1048576;
     return ( 0 + $v, '' );
+}
+
+# n988: OOM's cache_ttl_fields_unstamped and cache_ttl_stamp_denied (OOM 0.50 and
+# later): whole seconds, OOM accepts any run of digits and 0 is a value (0 fetches
+# every time). Held here to 30 days, which is more than any cache wants. Unset is
+# ( undef, '' ): nothing is written and OOM's own 300 s stands.
+sub cache_ttl_from {
+    my ( $v, $name ) = @_;
+    $v = '' unless defined $v;
+    $v =~ s/^\s+|\s+$//g;
+    return ( undef, '' ) if $v eq '';
+    return ( undef, "$name must be a whole number of seconds from 0 to 2592000" )
+        unless $v =~ /\A[0-9]{1,7}\z/ && $v <= 2592000;
+    return ( 0 + $v, '' );
+}
+
+# n988: cache_stamp_conf is the NAME of an ops config (a file the operator places
+# in lazysite/odoo/ops/NAME.conf), never a path, a URL or a login:password. OOM
+# takes a path; lazysite resolves the name to one inside the site's own tree. The
+# value is never echoed in a refusal: a mistyped line may carry a secret.
+sub cache_stamp_conf_from {
+    my ( $v, $name ) = @_;
+    $v = '' unless defined $v;
+    $v =~ s/^\s+|\s+$//g;
+    return ( undef, '' ) if $v eq '';
+    return ( undef, "$name must be the plain name of an ops config (letters, digits, _ and -, at most 64 characters, "
+            . 'starting with a letter or digit): never a path, a URL or a user:password' )
+        unless $v =~ /\A[A-Za-z0-9][A-Za-z0-9_-]{0,63}\z/;
+    return ( $v, '' );
+}
+
+# The four settings besides the data cache's two, as OOM Config pairs, only what
+# the site set. cache_stamp_conf is the resolved path (the connection holds the name).
+sub fields_cache_settings {
+    my ($c) = @_;
+    require Lazysite::Odoo;
+    return (
+        ( defined $c->{cache_ttl_fields_unstamped} ? ( cache_ttl_fields_unstamped => $c->{cache_ttl_fields_unstamped} ) : () ),
+        ( defined $c->{cache_ttl_stamp_denied} ? ( cache_ttl_stamp_denied => $c->{cache_ttl_stamp_denied} ) : () ),
+        ( defined $c->{cache_stamp_conf} ? ( cache_stamp_conf => Lazysite::Odoo::stamp_conf_path( $c->{cache_stamp_conf} ) ) : () ),
+    );
 }
 
 # The two settings as OOM Config key/value pairs: only what the site set.
@@ -257,6 +303,7 @@ sub render_conf {
         "cache_ttl_version = $CACHE_TTL",
         "cache_ttl_fields_stamp = $c->{fields_stamp_ttl}", # SM1472: the site's own, as the in-process path passes it
         ( map { "$_->[0] = $_->[1]" } _pairs( data_cache_settings($c) ) ), # n973: only what the site set
+        ( map { "$_->[0] = $_->[1]" } _pairs( fields_cache_settings($c) ) ), # n988: likewise
         ( @{ $c->{pack_dirs} || [] } ? 'pack_dirs = ' . join( ':', @{ $c->{pack_dirs} } ) : () ),
         ( @{ $c->{packs} || [] } && reloads_namespaces() ? 'namespaces = ' . join( ',', @{ $c->{packs} } ) : () ),
         "workers = $c->{daemon_workers}",

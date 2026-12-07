@@ -143,6 +143,51 @@ sub oom_check {
 
 # --- the connection -----------------------------------------------------------
 
+# n988: the line each key of the last read_conf stood on, so a refusal can name it.
+our %CONF_LINE;
+
+# n988: THE FIVE OOM CACHE KEYS A SITE MAY SET. Each is read under OOM's own name and
+# under the extension's `odoo_` spelling (n973 shipped odoo_data_cache first); both
+# set with different values is refused, one set is used. ( \%value, \@refusals ):
+# %value holds only what the site set, by OOM's key; a refusal names the key as the
+# line spells it and the line. An unset key is absent, so OOM's own default applies.
+sub cache_settings_from {
+    my ($kv) = @_;
+    require Lazysite::Odoo::Daemon;
+    my @CACHE_KEYS = (
+        [ data_cache        => \&Lazysite::Odoo::Daemon::data_cache_from ],
+        [ data_cache_max_mb => \&Lazysite::Odoo::Daemon::data_cache_max_mb_from ],
+        [ cache_ttl_fields_unstamped => \&Lazysite::Odoo::Daemon::cache_ttl_from ],
+        [ cache_ttl_stamp_denied     => \&Lazysite::Odoo::Daemon::cache_ttl_from ],
+        [ cache_stamp_conf           => \&Lazysite::Odoo::Daemon::cache_stamp_conf_from ],
+    );
+    my ( %val, %spelled, @why );
+    for my $k (@CACHE_KEYS) {
+        my ( $key, $from ) = @$k;
+        my @set = grep { defined $kv->{$_} && $kv->{$_} =~ /\S/ } ( $key, "odoo_$key" );
+        next unless @set;
+        if ( @set == 2 ) {
+            my ( $x, $y ) = map { ( my $t = $kv->{$_} ) =~ s/^\s+|\s+$//g; $t } @set;
+            if ( $x ne $y ) {
+                push @why, "$key and odoo_$key are both set to different values (lines $CONF_LINE{$set[0]} and "
+                    . "$CONF_LINE{$set[1]} of lazysite/odoo.conf): set one of them";
+                next;
+            }
+        }
+        my ( $v, $why ) = $from->( $kv->{ $set[0] }, $set[0] );
+        if ( length $why ) { push @why, "$why (line " . ( $CONF_LINE{ $set[0] } // '?' ) . ' of lazysite/odoo.conf)'; next }
+        next unless defined $v;
+        $val{$key}     = $v;
+        $spelled{$key} = $set[0];
+    }
+    return ( \%val, \@why, \%spelled );
+}
+
+# n988: the ops config cache_stamp_conf names, as OOM wants it, a path: inside the
+# site's own lazysite/odoo/ops/, where the operator places it. Never a path from the
+# site's file (the name is checked to be a plain one).
+sub stamp_conf_path { return store_dir() . '/ops/' . $_[0] . '.conf' }
+
 # The extension's config as key => value, {} when there is no file, undef when
 # it exists and cannot be read (SM768: unopenable is not empty).
 sub read_conf {
@@ -153,12 +198,13 @@ sub read_conf {
         return undef;
     };
     my %kv;
+    %CONF_LINE = ();
     while ( my $l = <$fh> ) {
         chomp $l;
         $l =~ s/^\s+|\s+$//g;
         next if $l =~ /^#/ || !length $l;
         my ( $k, $v ) = split /\s*:\s*/, $l, 2;
-        $kv{$k} = $v // '' if defined $k && length $k;
+        if ( defined $k && length $k ) { $kv{$k} = $v // ''; $CONF_LINE{$k} = $. }
     }
     close $fh;
     return \%kv;
@@ -363,12 +409,12 @@ sub connection {
 
     # n973: OOM's data cache, which a binding's max_age needs. Unset passes
     # nothing (OOM's own: off); a bad value is refused here, by name.
-    my ( $dc, $dcwhy ) = Lazysite::Odoo::Daemon::data_cache_from( $kv->{odoo_data_cache} );
-    return ( undef, $dcwhy ) if length $dcwhy;
-    my ( $dcm, $dcmwhy ) = Lazysite::Odoo::Daemon::data_cache_max_mb_from( $kv->{odoo_data_cache_max_mb} );
-    return ( undef, $dcmwhy ) if length $dcmwhy;
-    $c{data_cache}        = $dc  if defined $dc;
-    $c{data_cache_max_mb} = $dcm if defined $dcm;
+    # n988: and the other four cache keys (data_cache_max_mb, the two field-definition
+    # lifetimes and the name of the ops config that reads the schema state), by the
+    # same rule: unset is absent, a bad one is refused naming the key and the line.
+    my ( $cv, $cwhy ) = cache_settings_from($kv);
+    return ( undef, $cwhy->[0] ) if @$cwhy;
+    $c{$_} = $cv->{$_} for keys %$cv;
     return ( \%c, '' );
 }
 
@@ -1249,11 +1295,12 @@ sub data_cache_dir {
 sub _data_cache_conf {
     my ($conn) = @_;
     require Lazysite::Odoo::Daemon;
+    my %f = Lazysite::Odoo::Daemon::fields_cache_settings($conn); # n988: the field-definition keys, whatever the data cache says
     my %s = Lazysite::Odoo::Daemon::data_cache_settings($conn);
-    return %s unless $s{data_cache};
+    return ( %f, %s ) unless $s{data_cache};
     my $dir = data_cache_dir();
-    unless ( length $dir ) { $s{data_cache} = 0; return %s }
-    return ( %s, cache_dir => $dir );
+    unless ( length $dir ) { $s{data_cache} = 0; return ( %f, %s ) }
+    return ( %f, %s, cache_dir => $dir );
 }
 
 sub context {
