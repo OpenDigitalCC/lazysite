@@ -303,6 +303,8 @@
     "^tools/coverage-parts\\.sh$",
     "^tools/gate-main\\.sh$",
     "^tools/heavy-lock\\.sh$",
+    "^tools/heavy-run\\.sh$",
+    "^tools/nightly-remote\\.sh$",
     "^tools/preflight\\.sh$",
     "^tools/stage-default\\.sh$",
     "^tools/release-material\\.pl$",
