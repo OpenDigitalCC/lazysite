@@ -28,6 +28,7 @@ use Fcntl      qw(:flock);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 $ENV{$_} = 0 for qw(LAZYSITE_PF_MIN_MEM_KB LAZYSITE_PF_MAX_SWAP_KB LAZYSITE_PF_MIN_DISK_KB LAZYSITE_PF_MIN_INODES); # SM1083: the guard is not under test here
 $ENV{LAZYSITE_PF_MAX_SWAP_KB} = 999_999_999;
 $ENV{LAZYSITE_STAGE_DEFAULT} = "/tmp/n589-101-stage-$$";
@@ -83,6 +84,7 @@ sub repo {
     spit( "$d/tools/release.sh", $STANDIN );
     copy( "$root/tools/gate-main.sh", "$d/tools/gate-main.sh" ) or die $!;
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl); # SM1083
+copy_recorder( $root, $d );    # SM1548
     git( $d, 'add',    '-A' );
     git( $d, 'commit', '-q', '-m', 'one' );
     git( $d, 'tag',    'v0.1.0' );

@@ -21,6 +21,7 @@ use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd run_child);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 
@@ -53,6 +54,7 @@ sub stack {
     copy( "$root/tools/handoff.sh", "$d/tools/handoff.sh" ) or die $!;
     copy( "$root/tools/suite.sh",   "$d/tools/suite.sh" )   or die $!;
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl); # SM1083
+copy_recorder( $root, $d );    # SM1548
     spit( "$d/tools/precheck.sh", <<'SH' );
 b=$(git branch --show-current)
 echo "PRECHECK $b $1" >> calls

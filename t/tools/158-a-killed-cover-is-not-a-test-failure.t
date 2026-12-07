@@ -10,6 +10,7 @@ use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 # SM1083: the gate exports LAZYSITE_STAGE_DIR (and may export other LAZYSITE_*
@@ -32,6 +33,7 @@ mkdir "$tmp/fx/tools";
 for my $s (qw(coverage.sh heavy-lock.sh preflight.sh)) {
     copy( "$root/tools/$s", "$tmp/fx/tools/$s" ) or die "copy $s: $!";
 }
+copy_recorder( $root, "$tmp/fx" );    # SM1548
 for my $rc ( 143, 137, 1 ) {
     open my $f, '>', "$tmp/bin/cover" or die;
     print {$f} "#!/bin/sh\nexit $rc\n";

@@ -24,6 +24,7 @@ use Digest::SHA qw(sha256_hex);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 plan skip_all => 'setsid missing' unless grep { -x "$_/setsid" } split /:/, $ENV{PATH};
@@ -87,6 +88,7 @@ sub repo {
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(release.sh release-material.pl bump-version.pl heavy-lock.sh test-file-limit.sh);
+copy_recorder( $root, $d );    # SM1548
     chmod 0755, "$d/tools/test-file-limit.sh";    # n984: prove runs every file through it (--exec)
     spit( "$d/$_", $STANDIN{$_} ) for keys %STANDIN;
     spit( "$d/$_", $LINT ) for map { "$_-stub.t" } split /\n/, run_cmd( $^X, "$root/tools/release-material.pl", '--lints' ) =~ s/-[^\n]*\.t$/-/mgr;

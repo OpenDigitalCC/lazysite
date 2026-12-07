@@ -11,6 +11,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 # SM1083: the gate exports LAZYSITE_STAGE_DIR (and may export other LAZYSITE_*
@@ -25,6 +26,7 @@ git( 'config', 'user.name',  't' );
 make_path("$d/tools");
 # n983: overnight.sh sources tools/heavy-lock.sh for its nice, ionice and CPU pin.
 copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh heavy-lock.sh);
+copy_recorder( $root, $d );    # SM1548
 for my $s (qw(nightly-remote.sh ext-compat.sh)) {
     open my $f, '>', "$d/tools/$s" or die;
     print {$f} "#!/bin/sh\necho ran >> $d/ran-$s\nexit 0\n";

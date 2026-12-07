@@ -19,6 +19,7 @@ use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 
@@ -54,6 +55,7 @@ git( $d, 'config', 'user.name',  't' );
 make_path("$d/tools");
 copy( "$root/tools/suite.sh", "$d/tools/suite.sh" ) or die $!;
 copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl); # SM1083
+copy_recorder( $root, $d );    # SM1548
 spit( "$d/bin/prove", <<'SH' );
 #!/bin/sh
 echo "start $STUB_ID" >> "$STUB_CALLS"
@@ -73,6 +75,7 @@ git( $d, 'worktree', 'add', '-q', '--detach', $wt );
 make_path("$wt/tools");
 copy( "$root/tools/suite.sh", "$wt/tools/suite.sh" ) or die $!;
 copy( "$root/tools/$_", "$wt/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl); # SM1083
+copy_recorder( $root, $wt );    # SM1548
 
 sub start {
     my ( $dir, $id ) = @_;

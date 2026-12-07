@@ -29,6 +29,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 
@@ -50,6 +51,7 @@ sub rig {
     # every file through test-file-limit.sh.
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh test-file-limit.sh);
     chmod 0755, "$d/tools/test-file-limit.sh";    # copy() does not keep the execute bit
+    copy_recorder( $root, $d );    # SM1548
 
     open my $fl, '>', "$d/dist/config/coverage-floor" or die $!;
     print {$fl} "floor=75\nbranch_floor=62\n";

@@ -26,6 +26,7 @@ use POSIX      qw(strftime);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd run_child);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 my $day  = strftime( '%Y-%m-%d', localtime );
@@ -56,6 +57,7 @@ sub repo {
     make_path("$d/tools");
     copy( "$root/tools/suite.sh", "$d/tools/suite.sh" ) or die $!;
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl); # SM1083
+copy_recorder( $root, $d );    # SM1548
     spit( "$d/.gitignore", "tmp/\ncalls\nbin/\ninbox/\n" );
     spit( "$d/bin/prove",  <<'SH' );
 #!/bin/sh

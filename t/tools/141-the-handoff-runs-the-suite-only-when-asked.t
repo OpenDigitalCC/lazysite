@@ -19,6 +19,7 @@ use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd run_child);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 
@@ -49,6 +50,7 @@ sub repo {
     copy( "$root/tools/handoff.sh", "$d/tools/handoff.sh" ) or die $!;
     copy( "$root/tools/suite.sh",   "$d/tools/suite.sh" )   or die $!;
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl); # SM1083
+copy_recorder( $root, $d );    # SM1548
     spit( "$d/tools/precheck.sh",           qq{echo "PRECHECK \$1" >> calls\n} );
     spit( "$d/tools/regen-generated.sh",    "exit 0\n" );
     spit( "$d/tools/tracked-tree-check.pl", "exit 0;\n" );

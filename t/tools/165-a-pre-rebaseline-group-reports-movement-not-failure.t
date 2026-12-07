@@ -12,6 +12,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 
@@ -33,6 +34,7 @@ sub verdict {
     my $d = tempdir( CLEANUP => 1 );
     make_path( "$d/tools", "$d/bin", "$d/db", "$d/t" );
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(coverage.sh heavy-lock.sh preflight.sh);
+copy_recorder( $root, $d );    # SM1548
     spit( "$d/bin/cover", $COVER );
     chmod 0755, "$d/bin/cover";
     spit( "$d/lazysite-processor.pl", "print 1;\n" );
@@ -86,6 +88,7 @@ subtest 'a pre-rebaseline group records its measure (a real miniature run)' => s
     my $d = tempdir( CLEANUP => 1 );
     make_path( "$d/tools", "$d/bin", "$d/t/unit/processor" );
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(coverage.sh heavy-lock.sh preflight.sh coverage-groups.pl precheck-areas.pl);
+copy_recorder( $root, $d );    # SM1548
     spit( "$d/bin/cover", $COVER );
     chmod 0755, "$d/bin/cover";
     spit( "$d/lazysite-processor.pl",   "print 1;\n" );

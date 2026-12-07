@@ -17,6 +17,7 @@ use File::Spec;
 use File::Temp  qw(tempdir);
 use Digest::SHA qw(sha256_hex);
 use TestHelper  qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 
 our @EXPORT_OK = qw(spit slurp git commit logger rig_repo rig_release rig_receipt rig_base_receipt rig_notes rig_tags rig_runs rig_patch_branch);
 
@@ -88,6 +89,7 @@ sub rig_repo {
     make_path("$d/tools");
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(release.sh release-material.pl bump-version.pl heavy-lock.sh test-file-limit.sh), @{ $o{tools} // [] };
     chmod 0755, "$d/tools/test-file-limit.sh";    # n984: prove runs every file through it (--exec), so it must be there and executable
+    copy_recorder( $root, $d );    # SM1548: the scratch tree runs the same recorder as a real one
     spit( "$d/$_", $STANDIN{$_} ) for keys %STANDIN;
     spit( "$d/$_", $LINT ) for map { "$_-stub.t" } split /\n/, run_cmd( $^X, "$root/tools/release-material.pl", '--lints' ) =~ s/-[^\n]*\.t$/-/mgr;
 # The suite proves it ran on the tree WITH the release material in it, and logs, and can fail.

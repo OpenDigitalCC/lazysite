@@ -13,6 +13,7 @@ use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
+use RecorderCopy qw(copy_recorder);
 
 our @EXPORT_OK = qw(rig parts groups digest spit slurp);
 
@@ -42,6 +43,7 @@ sub rig {
     make_path("$d/tools");
     copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!"
         for qw(coverage-groups.pl coverage-parts.sh precheck-areas.pl heavy-lock.sh preflight.sh);
+    copy_recorder( $ROOT, $d );    # SM1548
     spit( "$d/tools/coverage.sh", $STUB );
     chmod 0755, "$d/tools/coverage.sh", "$d/tools/coverage-parts.sh";
     spit( "$d/lazysite-processor.pl",      "print 1;\n" );

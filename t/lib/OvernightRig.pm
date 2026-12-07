@@ -16,6 +16,7 @@ use File::Path qw(make_path);
 use File::Temp qw(tempdir);
 use POSIX      qw(strftime);
 use TestHelper qw(repo_root run_cmd run_child);
+use RecorderCopy qw(copy_recorder);
 
 our @EXPORT_OK = qw(scratch stack overnight queue git spit slurp today);
 
@@ -59,6 +60,7 @@ sub scratch {
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
     copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh integration.pl suite.sh heavy-lock.sh heavy-run.sh);
+    copy_recorder( $ROOT, $d );    # SM1548
     # n982: the plain nightly is tools/nightly-remote.sh, which would reach the build
     # machine. The rig's stand-in records its call and writes the log's last line.
     spit( "$d/tools/nightly-remote.sh", <<'SH' );
@@ -80,15 +82,23 @@ echo "Files=1, Tests=1"
 SH
     spit( "$d/bin/prove", <<'SH' );
 #!/bin/sh
-echo "PROVE $* in $PWD" >> "$STUB_CALLS"
 files=
+skip=
+kept=
 for a in "$@"; do
+  # SM1548: --exec and --formatter (and their values) are how the runner runs prove, not what it runs.
+  if [ -n "$skip" ]; then skip=; continue; fi
+  case "$a" in
+    --exec|--formatter) skip=1; continue ;;
+  esac
+  kept="$kept $a"
   case "$a" in
     -*) ;;
     t/) files="$files $(ls t/*.t 2>/dev/null)" ;;
     *) files="$files $a" ;;
   esac
 done
+echo "PROVE${kept} in $PWD" >> "$STUB_CALLS"
 rc=0
 for f in $files; do
   if ! sh "$f"; then

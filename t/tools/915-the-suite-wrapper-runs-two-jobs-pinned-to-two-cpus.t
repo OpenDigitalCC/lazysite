@@ -24,6 +24,7 @@ use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd run_child);
+use RecorderCopy qw(copy_recorder);
 
 delete @ENV{ grep { /^LAZYSITE_(?:STAGE_|PF_|HEAVY_|COVER_|NIGHTLY_|SUITE_)/ } keys %ENV };
 my $root = repo_root();
@@ -54,6 +55,7 @@ sub repo {
     make_path("$d/tools");
     copy( "$root/tools/suite.sh", "$d/tools/suite.sh" ) or die $!;
     copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(heavy-lock.sh preflight.sh stage-default.sh failure-digest.pl);
+copy_recorder( $root, $d );    # SM1548
     spit( "$d/.gitignore", "tmp/\ncalls\nbin/\ninbox/\n" );
     spit( "$d/bin/prove", <<'SH' );
 #!/bin/sh

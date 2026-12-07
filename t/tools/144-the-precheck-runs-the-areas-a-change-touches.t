@@ -20,6 +20,7 @@ use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd run_child);
+use RecorderCopy qw(copy_recorder);
 
 my $root = repo_root();
 
@@ -109,6 +110,7 @@ sub precheck_runs {
     copy( "$root/tools/precheck-areas.pl", "$d/tools/precheck-areas.pl" ) or die $!;
     copy( "$root/tools/precheck-select.sh", "$d/tools/precheck-select.sh" ) or die $!;
     copy( "$root/tools/heavy-lock.sh",       "$d/tools/heavy-lock.sh" )       or die $!;  # n983: precheck.sh takes its limits from it
+    copy_recorder( $root, $d );    # SM1548
     spit( "$d/$_",                 $base->{$_} ) for keys %$base;
     spit( "$d/t/lint/01-a-lint.t", "1;\n" );
     spit( "$d/bin/prove", qq{#!/bin/sh\necho "\$*" > "\$STUB_CALLS"\necho "Files=1, Tests=1"\n} );
