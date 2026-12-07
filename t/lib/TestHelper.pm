@@ -9,7 +9,6 @@ use File::Copy   ();
 use File::Basename qw(dirname);                   # SM1369 X2: link_engine_extensions
 use Digest::SHA  qw(sha256_hex);
 use Scalar::Util qw(weaken);
-use ManifestCache ();
 use FindBin;
 use Exporter 'import';
 
@@ -467,7 +466,9 @@ sub repo_manifest_guard {
     # n984: the manifest is built once per tree state (t/lib/ManifestCache.pm), and
     # a refused build DIES here, naming the files the builder refused. A caller
     # never skips on it: a suite that cannot build its manifest is a failed suite.
-    my $cached = eval { ManifestCache::cached_manifest( root => $root ) };
+    # Loaded here, not at the top: a scratch tree that copies this file but not
+    # ManifestCache.pm still works for everything that never needs the manifest.
+    my $cached = eval { require ManifestCache; ManifestCache::cached_manifest( root => $root ) };
     my $why    = $@;
     if ( !defined $cached || !File::Copy::copy( $cached, $mf ) || !-s $mf ) {
         File::Copy::move( $saved, $mf ) if $saved && -f $saved;

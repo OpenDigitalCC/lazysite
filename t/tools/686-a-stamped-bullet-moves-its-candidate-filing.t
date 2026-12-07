@@ -56,6 +56,7 @@ copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(release-material.
 make_path("$d/t/lib");
 make_path("$d/t/lint");
 copy( "$root/t/lib/TestHelper.pm", "$d/t/lib/TestHelper.pm" ) or die $!;
+copy( "$root/t/lib/ManifestCache.pm", "$d/t/lib/ManifestCache.pm" ) or die $!;
 for my $n (qw(09 26)) {
     my ($src) = glob "$root/t/lint/$n-*.t";
     ( my $base = $src ) =~ s{.*/}{};
