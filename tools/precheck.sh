@@ -80,6 +80,12 @@ SELECTION=$(bash tools/precheck-select.sh --why $WIDEN $CHANGED) || { echo "prec
 # The lints are named once, below: a widened selection lists them too.
 SELECTION=$(printf '%s\n' "$SELECTION" | grep -v '^t/lint/')
 RELATED=$(printf '%s\n' "$SELECTION" | grep -v '^#' | cut -f1)
+# SM1550: a widened handoff selection is the whole suite, and that part runs on the build machine
+# (tools/handoff.sh): here, the lints only. RELATED stays whole, for the record.
+RUN_RELATED=$RELATED
+if [ "$HANDOFF" = 1 ] && printf '%s\n' "$SELECTION" | grep -q '^# widened'; then
+  RUN_RELATED=""
+fi
 
 # The three changelog lints read the whole 1 MB CHANGELOG (lint 53 alone ~57 s);
 # they matter only when it changed.
@@ -111,6 +117,7 @@ if [ "$HANDOFF" = 1 ]; then
   printf '%s\n' "$SELECTION" | grep '^#' | sed 's/^# /    /' || true
   if printf '%s\n' "$SELECTION" | grep -q '^# widened'; then
     echo "    every test file is in the selection: see tmp/handoff-selection.txt"
+    echo "    the whole-suite part runs on the build machine (tools/handoff.sh); the lints run here"
   else
     printf '%s\n' "$SELECTION" | grep -v '^#' | grep . | awk -F'\t' '{ print "    " $1 "  (" $2 ")" }' || true
   fi
@@ -132,7 +139,7 @@ LAZYSITE_LINT_FILES=$(printf '%s\n' $PERL | grep -v '^t/' | tr '\n' ' ')
 export LAZYSITE_TEST_RUN_KIND="${LAZYSITE_TEST_RUN_KIND:-local}"
 # shellcheck disable=SC2086
 # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
-if ! $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -l -j"$JOBS" $LINTS $RELATED > tmp/precheck.log 2>&1; then
+if ! $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -l -j"$JOBS" $LINTS $RUN_RELATED > tmp/precheck.log 2>&1; then
   echo "precheck: FAIL - tmp/precheck.log"
   grep -E "^#   Failed test|\(Wstat|^# TIDY" tmp/precheck.log | head -15
   RC=1

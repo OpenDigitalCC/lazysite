@@ -62,10 +62,26 @@ echo "PRECHECK $b $1" >> calls
 SH
     spit( "$d/tools/regen-generated.sh",    "exit 0\n" );
     spit( "$d/tools/tracked-tree-check.pl", "exit 0;\n" );
+    # SM1550: --full runs the whole suite on the build machine, through tools/integration-suite-remote.sh;
+    # this stand-in records the call and answers as it does (t/tools/930 drives the real one).
+    spit( "$d/tools/integration-suite-remote.sh", <<'SH' );
+#!/bin/bash
+while [ $# -gt 0 ]; do
+  case "$1" in --ref) ref=$2 ;; --result) res=$2 ;; --out-log) olog=$2 ;; esac
+  shift
+done
+echo "SUITE $ref" >> calls
+: > "$olog"
+[ -n "${STUB_LAND:-}" ] && git branch -q -D "$STUB_LAND"
+if [ -n "${STUB_PROVE_FAIL:-}" ]; then
+  printf 'status=failed\nmachine=stub-build\nrun=RUN1\nprove_exit=1\nreason=the whole suite failed on stub-build\n' > "$res"
+  exit 1
+fi
+printf 'status=ok\nmachine=stub-build\nrun=RUN1\nprove_exit=0\nreason=the whole suite passed on stub-build\n' > "$res"
+SH
     spit( "$d/bin/prove", <<'SH' );
 #!/bin/sh
-echo "SUITE $(git branch --show-current)" >> calls
-if [ -n "${STUB_LAND:-}" ]; then git branch -q -D "$STUB_LAND"; fi
+echo "PROVE LOCAL $*" >> calls
 echo "Files=1, Tests=1,  0 wallclock secs"
 SH
     chmod 0755, "$d/bin/prove";

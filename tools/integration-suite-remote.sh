@@ -31,7 +31,8 @@
 # Exit: 0 status ok, 1 failed, 4 timeout, 3 anything else (the suite did not run to an answer), 2 a bad argument.
 # Overridable: LAZYSITE_DISPATCHER_DIR, or LAZYSITE_DISPATCHER_PUSH / _RUN / _WAIT (the three
 # commands), LAZYSITE_INTEGRATION_TENANT, _MACHINE, _WAIT_SECS (one wait, default 300),
-# _PAUSE (seconds between waits, default 5).
+# _PAUSE (seconds between waits, default 5). _STAGE (where the bundle is made;
+# tools/handoff.sh gives each worktree its own, SM1550).
 set -uo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 
@@ -72,7 +73,7 @@ case "$MAX_SECS$JOBS" in '' | *[!0-9]*) refuse "--max-secs and --jobs want whole
 
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || refuse "$ROOT is not in a git repository"
 STATE=$(dirname "$COMMON")
-STAGE="$STATE/tmp/integration-remote"
+STAGE=${LAZYSITE_INTEGRATION_STAGE:-"$STATE/tmp/integration-remote"}
 WAIT_SECS=${LAZYSITE_INTEGRATION_WAIT_SECS:-300}
 PAUSE=${LAZYSITE_INTEGRATION_PAUSE:-5}
 MAX_WAITS=$((MAX_SECS / WAIT_SECS))

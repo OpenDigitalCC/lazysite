@@ -94,6 +94,18 @@ sub handoff_precheck {
     return { ran => { map { $_ => 1 } split ' ', slurp("$d/calls") }, out => $out, dir => $d, commit => git( $d, 'rev-parse', '--short=12', 'HEAD' ) };
 }
 
+# A widened selection lists every test in the selection file; its whole-suite part runs on the build machine
+# (tools/handoff.sh, t/tools/930), so here prove is given the lints only.
+sub whole_suite_selected {
+    my ( $r, $what ) = @_;
+    my $sel = slurp("$r->{dir}/tmp/handoff-selection.txt");
+    like( $sel, qr{^t/unit/payments/01-a-payments-test\.t\t}m, "$what: the selection holds every test" );
+    like( $sel, qr{^t/unit/odoo/01-an-odoo-test\.t\t}m, "$what: unrelated areas too" );
+    ok( $r->{ran}{'t/lint/01-a-lint.t'}, "$what: the lints run here" );
+    ok( !$r->{ran}{'t/unit/payments/01-a-payments-test.t'}, "$what: the suite is not run here" );
+    return;
+}
+
 subtest "a change to one extension's file selects that extension's tests and all of t/lint/" => sub {
     my $r = handoff_precheck( { 'extensions/odoo/lib/Engine.pm' => "package Engine;\n2;\n" } );
     ok( $r->{ran}{'t/unit/odoo/01-an-odoo-test.t'}, 'the extension tests ran' );
@@ -109,22 +121,21 @@ subtest "a change to one extension's file selects that extension's tests and all
 subtest 'a change under lib/ widens to the whole suite and says why' => sub {
     my $r = handoff_precheck( { 'lib/Lazysite/Thing.pm' => "package Lazysite::Thing;\n2;\n" } );
     like( $r->{out}, qr{widened to the whole suite: lib/Lazysite/Thing\.pm is shared library code}, 'the reason names the path' );
-    ok( $r->{ran}{$_}, "$_ ran" ) for grep { m{^t/.*\.t$} } sort keys %TREE;
-    ok( $r->{ran}{'t/unit/payments/01-a-payments-test.t'}, 'including an unrelated area' );
+    whole_suite_selected( $r, 'a library change' );
 };
 
 subtest 'a test helper, and a runner or harness file, widen too' => sub {
     for my $path ( 't/lib/Helper.pm', 'tools/suite.sh', 'tools/heavy-extra.sh' ) {
         my $r = handoff_precheck( { $path => $TREE{$path} . ( $path =~ /\.pm$/ ? "2;\n" : "# changed\n" ) } );
         like( $r->{out}, qr{widened to the whole suite: \Q$path\E is }, "$path widens" );
-        ok( $r->{ran}{'t/unit/payments/01-a-payments-test.t'}, "$path: the whole suite ran" );
+        whole_suite_selected( $r, $path );
     }
 };
 
 subtest 'a path the map does not know widens' => sub {
     my $r = handoff_precheck( { 'starter/unmapped.dat' => "data\n" } );
     like( $r->{out}, qr{widened to the whole suite: starter/unmapped\.dat is a path the area map does not know}, 'it says so' );
-    ok( $r->{ran}{'t/unit/odoo/01-an-odoo-test.t'} && $r->{ran}{'t/unit/payments/01-a-payments-test.t'}, 'and the whole suite ran' );
+    whole_suite_selected( $r, 'an unknown path' );
 };
 
 subtest 'a document alone does not widen' => sub {

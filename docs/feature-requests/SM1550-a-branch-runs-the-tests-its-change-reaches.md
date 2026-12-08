@@ -8,7 +8,7 @@ status: partial
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat), after the test-suite review: 'go 1, 2 and 3'"
 area: tests
-status-note: "Built, held for review: the handoff runs all of t/lint/ plus the tests its changed files reach, widens to the whole suite on lib/, t/lib/, a runner or an unknown path, and keeps the selection; test-history.pl map-faults reports misses. PARTIAL: the build-machine run of each offered branch (item 3) is SM1545's and not wired here."
+status-note: "Built, held for review: the handoff runs all of t/lint/ plus the tests its changed files reach; a selection that widens (lib/, t/lib/, runners, unknown paths), and --full, run the whole suite on the build machine, never here. Selection kept; test-history.pl map-faults reports misses. PARTIAL: the release gate and nightly full runs are SM1545's."
 ---
 
 # What is asked

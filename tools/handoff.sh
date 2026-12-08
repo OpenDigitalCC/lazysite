@@ -50,7 +50,13 @@
 # printed with each test's reason and kept as tmp/handoff-selection.txt and, in the test
 # history's store, selections/COMMIT.txt; `perl tools/test-history.pl map-faults` reads those
 # against the full runs (build machine, nightly, gate) and names a file the selection missed.
-# The whole suite itself is the build machine's and the release gate's, as before.
+# A selection that widens, and --full, run the whole suite ON THE BUILD MACHINE, not here: the
+# lints stay here, the suite goes through tools/integration-suite-remote.sh (bundle, push,
+# build-run --async with 6 jobs, wait, the `prove exit` line and the log), which shares
+# tools/remote-build-lib.sh with nightly-remote.sh. Its answer decides READY; the run id is
+# printed and kept in the selection file as `remote-run: ID`, and the machine's log goes into the
+# test history so that map-faults has data. There is no fallback: a machine that cannot be reached,
+# or gives no `prove exit`, fails the handoff and nothing runs here.
 #
 # Exit 0 = READY. Anything else = not ready, and it says what.
 set -u
@@ -111,6 +117,8 @@ fi
 
 # 3. The stack: the local branches between BASE and this one, lowest first, each
 #    with the branch below it as its parent. Without --stack, just this branch.
+REMOTE=0
+REMOTE_WHY=""
 STACK=()
 PARENTS=()
 if [ "$STACKED" = 1 ] && [ "$RC" = 0 ]; then
@@ -160,23 +168,63 @@ if [ "$RC" = 0 ]; then
       fail "$b: the diff carries the mangled literal (gh, a dot, 072103) - repair it"
     fi
     say "==> precheck $b against $parent (lints + related tests, ~10 s)"
+    rm -f tmp/handoff-selection.txt
     if [ "$RC" != 0 ] || ! LAZYSITE_PRECHECK_HANDOFF=1 LAZYSITE_TEST_RUN_KIND=branch bash tools/precheck.sh "$parent"; then
       fail "precheck failed on $b - fix it and run the handoff again (tmp/precheck.log)"
       [ "$b" = "$BRANCH" ] || git checkout -q "$BRANCH"
       say "NOT READY: $b $(git rev-parse --short "$b") - the stack stops there"
       exit 1
     fi
+    if [ -f tmp/handoff-selection.txt ] && grep -q '^# widened' tmp/handoff-selection.txt; then
+      REMOTE=1
+      REMOTE_WHY=$(grep -m1 '^# widened' tmp/handoff-selection.txt | sed 's/^# //')
+    fi
   done
   [ "$(git branch --show-current)" = "$BRANCH" ] || git checkout -q "$BRANCH"
 fi
 
-# 5. With --full (or --release) only: the whole plain suite, ONCE, on the tip,
-#    through tools/suite.sh - so it waits its turn behind any other whole-suite
-#    run on the host (SM1061). By default the suite is main's, once per landing.
-if [ "$FULL" = 1 ] && [ "$RC" = 0 ]; then
-  say "==> the whole plain suite on $BRANCH (tools/suite.sh, one run at a time on the host)"
-  if ! LAZYSITE_TEST_RUN_KIND=branch bash tools/suite.sh; then
-    fail "the suite did not pass - tmp/suite.log"
+# 5. The whole plain suite, ONCE, on the tip - for --full (or --release), and when the selection
+#    widened (SM1550) - on the BUILD MACHINE (the owner's ruling of 7 December 2026: heavy work
+#    moves there). tools/integration-suite-remote.sh does the dispatcher calls, through the one
+#    tools/remote-build-lib.sh. NO FALLBACK: when it gives no answer, nothing runs here.
+if { [ "$FULL" = 1 ] || [ "$REMOTE" = 1 ]; } && [ "$RC" = 0 ]; then
+  [ "$REMOTE" = 1 ] && say "==> $REMOTE_WHY"
+  say "==> the whole plain suite of $BRANCH on the build machine (tools/integration-suite-remote.sh, 6 jobs)"
+  mkdir -p tmp
+  if LAZYSITE_INTEGRATION_STAGE="$PWD/tmp/handoff-remote" \
+    bash tools/integration-suite-remote.sh --ref "$BRANCH" --jobs 6 --result tmp/handoff-remote.result \
+    --out-log tmp/handoff-remote.log --log tmp/handoff-remote-run.log; then
+    REMOTE_OK=1
+  else
+    REMOTE_OK=0
+  fi
+  RRUN=$(sed -n 's/^run=//p' tmp/handoff-remote.result 2>/dev/null | head -n 1)
+  RMACHINE=$(sed -n 's/^machine=//p' tmp/handoff-remote.result 2>/dev/null | head -n 1)
+  RREASON=$(sed -n 's/^reason=//p' tmp/handoff-remote.result 2>/dev/null | head -n 1)
+  say "    build machine ${RMACHINE:-unknown}: ${RREASON:-no answer}"
+  say "    build machine run id: ${RRUN:-none named}"
+  if [ -n "$RRUN" ] && [ -f tmp/handoff-selection.txt ]; then
+    echo "remote-run: $RRUN" >>tmp/handoff-selection.txt
+    STORE=${LAZYSITE_TEST_HISTORY-unset}
+    if [ "$STORE" = unset ]; then
+      STORE="$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")/tmp/test-history"
+    fi
+    case "$STORE" in
+      '' | off) ;;
+      *)
+        # The remote run's log is the history of that commit; record it with the commit, and file the
+        # selection under it as the precheck did, with the run id added.
+        TIPSHA=$(git rev-parse --short=12 HEAD)
+        mkdir -p "$STORE/selections" && cp tmp/handoff-selection.txt "$STORE/selections/$TIPSHA.txt"
+        if [ -s tmp/handoff-remote.log ]; then
+          perl tools/test-history.pl --store "$STORE" record-log --kind branch --host "${RMACHINE:-build}" \
+            --commit "$TIPSHA" tmp/handoff-remote.log 2>&1 | sed 's/^/test-history: /'
+        fi
+        ;;
+    esac
+  fi
+  if [ "$REMOTE_OK" != 1 ]; then
+    fail "the whole suite did not pass on the build machine: ${RREASON:-no answer}. It was NOT run on this machine (no fallback); log tmp/handoff-remote-run.log"
   fi
 fi
 
@@ -201,7 +249,7 @@ fi
 # What the READY line says passed: the precheck always; the suite (and bench)
 # only when they ran - on the tip, which a stack names.
 WHAT="precheck passed"
-if [ "$FULL" = 1 ]; then
+if [ "$FULL" = 1 ] || [ "$REMOTE" = 1 ]; then
   WHAT="$WHAT; suite passed"
   [ "$RELEASE" = 1 ] && WHAT="$WHAT, bench passed"
   [ "${#STACK[@]}" -gt 1 ] && WHAT="$WHAT on $BRANCH"

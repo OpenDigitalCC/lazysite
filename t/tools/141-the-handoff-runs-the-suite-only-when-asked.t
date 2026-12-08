@@ -55,6 +55,23 @@ copy_recorder( $root, $d );    # SM1548
     spit( "$d/tools/regen-generated.sh",    "exit 0\n" );
     spit( "$d/tools/tracked-tree-check.pl", "exit 0;\n" );
     spit( "$d/tools/bench.pl", qq{open my \$f, '>>', 'calls' or die; print {\$f} "BENCH\\n";\n} );
+    # SM1550: --full runs the whole suite on the build machine, through tools/integration-suite-remote.sh;
+    # this stand-in records the call and answers as it does (t/tools/930 drives the real one).
+    spit( "$d/tools/integration-suite-remote.sh", <<'SH' );
+#!/bin/bash
+while [ $# -gt 0 ]; do
+  case "$1" in --ref) ref=$2 ;; --result) res=$2 ;; --out-log) olog=$2 ;; esac
+  shift
+done
+echo "SUITE $ref" >> calls
+: > "$olog"
+[ -n "${STUB_LAND:-}" ] && git branch -q -D "$STUB_LAND"
+if [ -n "${STUB_PROVE_FAIL:-}" ]; then
+  printf 'status=failed\nmachine=stub-build\nrun=RUN1\nprove_exit=1\nreason=the whole suite failed on stub-build\n' > "$res"
+  exit 1
+fi
+printf 'status=ok\nmachine=stub-build\nrun=RUN1\nprove_exit=0\nreason=the whole suite passed on stub-build\n' > "$res"
+SH
     spit( "$d/bin/prove", <<'SH' );
 #!/bin/sh
 echo "PROVE $*" >> calls
@@ -93,9 +110,9 @@ subtest '--full runs the whole suite, through tools/suite.sh' => sub {
     my $d = repo();
     my ( $rc, $out ) = handoff( $d, '--full' );
     is( $rc, 0, 'READY' ) or diag($out);
-    like( slurp("$d/calls"), qr/\APRECHECK main\nPROVE --exec \S+ --formatter TestHistory -lr -j\d+ t\/\n\z/, 'precheck, then prove -lr -j<nproc> t/ once' );
-    like( $out, qr/^==> suite: prove -lr/m, '...started by suite.sh' );
-    ok( -e "$d/.git/lazysite-suite.lock", '...which took the lock in the common git dir' );
+    like( slurp("$d/calls"), qr/\APRECHECK main\nSUITE feature\n\z/, 'precheck, then the whole suite once, on the build machine, and no local prove' );
+    like( $out, qr/^==> the whole plain suite of feature on the build machine/m, '...started on the build machine' );
+    ok( !-e "$d/.git/lazysite-suite.lock", '...and no local suite lock was taken' );
     like( $out, qr/^READY FOR REVIEW: feature [0-9a-f]+ \(precheck passed; suite passed\)$/m, 'READY says both' );
 };
 
@@ -103,8 +120,8 @@ subtest '--release implies --full, and adds the bench' => sub {
     my $d = repo();
     my ( $rc, $out ) = handoff( $d, '--release' );
     is( $rc, 0, 'READY' ) or diag($out);
-    like( slurp("$d/calls"), qr/\APRECHECK main\nPROVE --exec \S+ --formatter TestHistory -lr -j\d+ t\/\nBENCH\n\z/, 'precheck, the suite, the bench' );
-    like( $out, qr/^==> suite: prove -lr/m, 'the suite through suite.sh' );
+    like( slurp("$d/calls"), qr/\APRECHECK main\nSUITE feature\nBENCH\n\z/, 'precheck, the suite, the bench' );
+    like( $out, qr/^==> the whole plain suite of feature on the build machine/m, 'the suite on the build machine' );
     like( $out, qr/^READY FOR REVIEW: feature [0-9a-f]+ \(precheck passed; suite passed, bench passed\)$/m,
         'READY says all three' );
 };
@@ -114,7 +131,7 @@ subtest 'a failing --full suite is NOT READY, and names the log' => sub {
     local $ENV{STUB_PROVE_FAIL} = 1;
     my ( $rc, $out ) = handoff( $d, '--full' );
     is( $rc, 1, 'not ready' );
-    like( $out, qr/the suite did not pass - tmp\/suite\.log/, 'naming the log' );
+    like( $out, qr/the whole suite did not pass on the build machine: the whole suite failed on stub-build/, 'naming the log' );
     unlike( $out, qr/READY FOR REVIEW/, 'and nothing is called ready' );
     is( git( $d, 'branch', '--show-current' ), 'feature', 'the branch stays checked out' );
 };

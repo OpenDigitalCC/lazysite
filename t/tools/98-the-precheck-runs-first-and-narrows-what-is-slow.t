@@ -30,8 +30,8 @@ my $p = slurp("$root/tools/precheck.sh") . slurp("$root/tools/precheck-select.sh
 # through tools/suite.sh - so the pre-check is what a default handoff tests with.
 subtest 'handoff runs the pre-check before any suite, and stops on it' => sub {
     my $pre   = index( $h, 'bash tools/precheck.sh' );
-    my $suite = index( $h, 'bash tools/suite.sh' );
-    ok( $pre > 0 && $suite > $pre, 'the pre-check comes before the --full suite' );
+    my $suite = index( $h, 'bash tools/integration-suite-remote.sh' );
+    ok( $pre > 0 && $suite > $pre, 'the pre-check comes before the whole suite (on the build machine, SM1550)' );
     unlike( $h, qr/^[^#\n]*\bprove -lr/m, 'and the handoff runs no prove -lr of its own' );
     like( $h, qr/precheck failed.*?exit 1/s, 'and a failure ends the handoff there' );
 };
