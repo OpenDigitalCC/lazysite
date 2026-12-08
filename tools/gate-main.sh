@@ -167,7 +167,7 @@ receipt_serves() { [ "$PATCH" = 1 ] || case "$(field suite)" in patch*) return 1
 # "already gated".
 if [ -f "$RECEIPT" ] && [ "$(field sha)" = "$SHA" ] && [ "$(field version)" = "$VERSION" ] \
     && [ "$(field channel)" = "$CHANNEL" ] && [ "$(field result)" = pass ] \
-    && [ -n "$(field material_tool)" ] && receipt_serves; then
+    && [ -n "$(field material_tool)" ] && [ -n "$(field tree)" ] && [ -n "$(field host)" ] && receipt_serves; then
     echo "gate-main: ${SHA:0:12} ($VERSION, $CHANNEL) is already gated - not running it again:"
     sed 's/^/    /' "$RECEIPT"
     exit 0

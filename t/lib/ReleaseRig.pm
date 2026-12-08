@@ -134,7 +134,9 @@ sub rig_receipt {
     spit( "$dir/coverage-last.json", qq({"inputs_digest":"c","result":"pass"}\n) );
     my %f = ( sha => git( $d, 'rev-parse', 'main' ), version => '0.1.1', channel => 'edge', files => 10,
         tests => 20, result => 'pass', coverage => 'reused', coverage_from => 'sha=x', material_tool => $tool,
-        finished => 'now', %o );
+        finished => 'now', host => 'rig-host', %o );
+    # SM1545: a receipt names the tree of the commit it gated, as release.sh writes it.
+    $f{tree} = git( $d, 'rev-parse', "$f{sha}^{tree}" ) if !exists $f{tree} && defined $f{sha};
     delete $f{$_} for grep { !defined $f{$_} } keys %f;
     spit( "$dir/receipt", join '', map { "$_=$f{$_}\n" } sort keys %f );
     return $f{sha};

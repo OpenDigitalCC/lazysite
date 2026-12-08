@@ -65,7 +65,7 @@ for a in "$@"; do
 done
 STATE=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir); STATE=$(dirname "$STATE")    # as release.sh (Q14b)
 mkdir -p "$STATE/tmp/release-gate/$V"
-printf 'sha=%s\nversion=%s\nchannel=%s\nresult=pass\ncoverage=reused\ncoverage_from=sha=abc\nmaterial_tool=abc\nfinished=now\n' \
+printf 'sha=%s\ntree=abc\nhost=h\nversion=%s\nchannel=%s\nresult=pass\ncoverage=reused\ncoverage_from=sha=abc\nmaterial_tool=abc\nfinished=now\n' \
     "$SHA" "$V" "$CH" > "$STATE/tmp/release-gate/$V/receipt"
 SH
 

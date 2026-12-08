@@ -526,14 +526,27 @@ if [ "$MODE" = build ]; then
         exit 1
     fi
     TARGET_SHA=$(receipt_field sha)
-    if [ "$(receipt_field version)" != "$VERSION" ] || [ "$(receipt_field channel)" != "$CHANNEL" ] \
-        || [ "$(receipt_field result)" != pass ] || [ -z "$(receipt_field material_tool)" ]; then
-        echo "release.sh: the gate receipt does not match this build:" >&2
-        echo "release.sh:   receipt: sha=$TARGET_SHA version=$(receipt_field version) channel=$(receipt_field channel) result=$(receipt_field result) material_tool=$(receipt_field material_tool)" >&2
-        echo "release.sh:   build:   version=$VERSION channel=$CHANNEL (a receipt with no material_tool" >&2
-        echo "release.sh:            is from a gate that did not test the release material)" >&2
+    # SM1545: A RECEIPT IS CHECKED, NOT TRUSTED - whichever host gated it (this one, or the
+    # build machine through tools/gate-remote.sh). It must name the commit, the tree, the
+    # version, the channel and the host; the refusal names the field that differs.
+    receipt_refuse() {
+        echo "release.sh: the gate receipt does not match this build: its $1 differs." >&2
+        echo "release.sh:   receipt $1: ${2:-none}" >&2
+        echo "release.sh:   build   $1: $3" >&2
+        echo "release.sh: Gate main's tip again: tools/gate-main.sh --version $VERSION, or tools/gate-remote.sh --version $VERSION" >&2
         exit 1
+    }
+    [ "$(receipt_field version)" = "$VERSION" ] || receipt_refuse version "$(receipt_field version)" "$VERSION"
+    [ "$(receipt_field channel)" = "$CHANNEL" ] || receipt_refuse channel "$(receipt_field channel)" "$CHANNEL"
+    if [ "$(receipt_field result)" != pass ]; then receipt_refuse result "$(receipt_field result)" "pass"; fi
+    [ -n "$(receipt_field material_tool)" ] \
+        || receipt_refuse material_tool "" "a receipt from a gate that tested the release material"
+    if [ -z "$TARGET_SHA" ] || ! git -C "$ORIGIN" cat-file -e "$TARGET_SHA^{commit}" 2>/dev/null; then
+        receipt_refuse sha "$TARGET_SHA" "a commit in $ORIGIN"
     fi
+    TARGET_TREE=$(git -C "$ORIGIN" rev-parse "$TARGET_SHA^{tree}")
+    [ "$(receipt_field tree)" = "$TARGET_TREE" ] || receipt_refuse tree "$(receipt_field tree)" "$TARGET_TREE (the tree of ${TARGET_SHA:0:12})"
+    [ -n "$(receipt_field host)" ] || receipt_refuse host "" "the name of the host that gated"
     # SM1083 ruling 2026-10-16: an edge or beta receipt may say "coverage=not
     # run"; a stable or certified one may not.
     case "$CHANNEL" in
@@ -602,14 +615,14 @@ if [ "$MODE" = build ]; then
     # changes nothing the hour-long gate measured. Anything else needs a gate.
     if [ "$TARGET_SHA" != "$BASE_SHA" ]; then
         if ! git -C "$ORIGIN" merge-base --is-ancestor "$TARGET_SHA" "$BASE_SHA" 2>/dev/null; then
-            echo "release.sh: main ($BASE_SHA) does not descend from the gated commit" >&2
-            echo "release.sh: ($TARGET_SHA). Gate main's tip: tools/gate-main.sh --version $VERSION" >&2
+            echo "release.sh: the gate receipt's sha differs: main ($BASE_SHA) does not descend from the gated commit" >&2
+            echo "release.sh: ($TARGET_SHA). Gate main's tip: tools/gate-main.sh --version $VERSION (or tools/gate-remote.sh)" >&2
             exit 1
         fi
         MOVED=$(git -C "$ORIGIN" log --format= --name-only "$TARGET_SHA..$BASE_SHA" | sort -u | grep . || true)
         OUTSIDE=$(printf '%s\n' "$MOVED" | grep -vxF -f <(material_at_base --paths) || true)
         if [ -n "$OUTSIDE" ]; then
-            echo "release.sh: main has moved past the gated commit ${TARGET_SHA:0:12} and changed" >&2
+            echo "release.sh: the gate receipt's sha differs: main has moved past the gated commit ${TARGET_SHA:0:12} and changed" >&2
             echo "release.sh: more than release material - a new gate is needed:" >&2
             printf '%s\n' "$OUTSIDE" | sed 's/^/release.sh:   /' >&2
             echo "release.sh: tools/gate-main.sh --version $VERSION" >&2
@@ -1557,6 +1570,7 @@ cp "$COV_LOG" "$RECEIPT_DIR/coverage.txt"
 git -C "$STAGE" show --stat --format='%H %s' "$MATERIAL_SHA" > "$RECEIPT_DIR/material.txt"
 {
     echo "sha=$TARGET_SHA"
+    echo "tree=$SUITE_TREE"
     echo "version=$VERSION"
     echo "channel=$CHANNEL"
     echo "files=$GATE_FILES"
