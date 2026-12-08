@@ -133,7 +133,7 @@ is( scalar @lines, 6, 'a second run appends its row, and changes none' );
     like( $suite, qr/export LAZYSITE_TEST_RUN_KIND=nightly/, 'the nightly says nightly' );
     like( $suite, qr/LAZYSITE_TEST_RUN_KIND:-branch.*LAZYSITE_TEST_RUN_KIND:-local/s, 'a tree run says branch, any other local' );
     like( slurp("$root/tools/release.sh"), qr/LAZYSITE_TEST_RUN_KIND=gate LAZYSITE_TEST_RUN_COMMIT="\$TARGET_SHA"/, 'the gate says gate, at the commit it tests' );
-    like( slurp("$root/tools/handoff.sh"), qr/LAZYSITE_TEST_RUN_KIND=branch bash tools\/suite\.sh/, 'a handoff suite run says branch' );
+    like( slurp("$root/tools/handoff.sh"), qr/record-log --kind branch\b/, 'a handoff suite run (on the build machine, SM1550) says branch' );
     like( slurp("$root/tools/handoff.sh"), qr/LAZYSITE_TEST_RUN_KIND=branch bash tools\/precheck\.sh/, 'and so does its precheck' );
 }
 

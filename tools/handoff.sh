@@ -3,7 +3,7 @@
 #
 #   bash tools/handoff.sh                 # the checked-out branch against main
 #   bash tools/handoff.sh --stack BASE    # every branch from BASE to this one
-#   bash tools/handoff.sh --full          # also the whole plain suite (tools/suite.sh)
+#   bash tools/handoff.sh --full          # also the whole suite, on the build machine (SM1550)
 #   bash tools/handoff.sh --release       # --full plus bench, for a branch bound for a cut
 #
 # SM1061: THE HANDOFF IS THE PRECHECK. By default it runs only what is per
@@ -15,8 +15,8 @@
 # their handoffs at once took an 8-core host to a load of 26-30 and every suite
 # from ~1,080 s to ~1,950 s, and the handoff suite caught nothing that day -
 # precheck caught every handoff fault, and the one cross-stack clash was found
-# by the run on main. `--full` keeps the suite here, through tools/suite.sh so it
-# takes the lock; `--release` implies it.
+# by the run on main. `--full` sends the whole suite to the build machine
+# (SM1550), never to this host; `--release` implies it.
 #
 # History: SM764 made the whole suite the handoff, after two faults reached a
 # cut that the suite on the branch would have found. SM971 ran it once per
