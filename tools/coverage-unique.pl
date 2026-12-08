@@ -37,8 +37,8 @@ if ( !@sets ) {
 my ( %items, %holders );    # file => { item => 1 }; item => number of files holding it
 for my $s (@sets) {
     ( my $name = $s ) =~ s{.*/}{};
-    $name =~ s/\.tsv$//;
-    $name =~ s{__}{/}g;
+    $name             =~ s/\.tsv$//;
+    $name             =~ s{__}{/}g;
     open my $in, '<', $s or do { print STDERR "coverage-unique: $s: $!\n"; exit 2 };
     while ( my $l = <$in> ) {
         chomp $l;

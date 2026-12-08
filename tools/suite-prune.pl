@@ -35,13 +35,13 @@ use TestHistory::Store;
 my $MONTHLY_SECS = 10;
 my $RISK = qr{(^t/integration/|bench|load|concurr|race|lock|timing|timeout|parallel)}ix;
 
-my ( $days, $unique, $store ) = ( 60 );
+my ( $days, $unique, $store ) = (60);
 my @args = @ARGV;
 while (@args) {
     my $o = shift @args;
-    if    ( $o eq '--days' )   { $days   = shift @args }
+    if    ( $o eq '--days' )   { $days = shift @args }
     elsif ( $o eq '--unique' ) { $unique = shift @args }
-    elsif ( $o eq '--store' )  { $store  = shift @args }
+    elsif ( $o eq '--store' )  { $store = shift @args }
     else                       { usage() }
 }
 usage() unless defined $days && $days =~ /^[1-9]\d*$/;
@@ -77,8 +77,8 @@ while ( my $l = <$in> ) {
     next unless @f >= 7 && $f[3] =~ /^\d+$/ && $f[4] =~ /^\d+$/;
     push @rows,
         {
-        file => $f[0], lines => $f[1], branches => $f[2], ul => $f[3], ub => $f[4],
-        result => $f[5], secs => $f[6], covered_by => $f[7] // '-'
+        file   => $f[0], lines => $f[1], branches   => $f[2], ul => $f[3], ub => $f[4],
+        result => $f[5], secs  => $f[6], covered_by => $f[7] // '-'
         };
 }
 close $in;
@@ -105,7 +105,7 @@ if ( defined $store ) {
         }
     );
 }
-sub mean { my ($f) = @_; return $timed{$f} ? $sum{$f} / $timed{$f} : undef }
+sub mean      { my ($f) = @_; return $timed{$f} ? $sum{$f} / $timed{$f}   : undef }
 sub secs_text { my ($m) = @_; return defined $m ? sprintf( '%.1f s', $m ) : 'time unknown' }
 
 my ( @cand, @risk, @lint, @nohist, $failed, $notpassed );
@@ -113,10 +113,10 @@ for my $r ( sort { $a->{file} cmp $b->{file} } @rows ) {
     my $f = $r->{file};
     if ( $f =~ m{^t/lint/} ) { push @lint, $r; next }
     next if $r->{ul} || $r->{ub};
-    if ( $f =~ $RISK ) { push @risk, $r; next }
-    if ( !$seen{$f} )             { push @nohist, $r; next }
-    if ( $bad{$f} )               { $failed++;        next }
-    if ( $r->{result} !~ /^(?:pass|-)$/ ) { $notpassed++; next }
+    if ( $f =~ $RISK )                    { push @risk, $r;   next }
+    if ( !$seen{$f} )                     { push @nohist, $r; next }
+    if ( $bad{$f} )                       { $failed++;        next }
+    if ( $r->{result} !~ /^(?:pass|-)$/ ) { $notpassed++;     next }
     push @cand, $r;
 }
 
@@ -147,7 +147,7 @@ for my $r (@cand) {
 
 printf "\n== kept on risk (%d): no unique coverage, but a timing, load, concurrency or integration file; never deleted on coverage ==\n", scalar @risk;
 for my $r (@risk) {
-    my $f = $r->{file};
+    my $f     = $r->{file};
     my ($why) = $f =~ $RISK;
     $why = 'integration' if $f =~ m{^t/integration/};
     printf "%-70s kept     matches '%s'  [%s, %d runs, %s]\n", $f, lc( $why // '' ), secs_text( mean($f) ), $runs{$f} // 0, $bad{$f} ? "$bad{$f} failures in $days days" : 'no failure in the window';

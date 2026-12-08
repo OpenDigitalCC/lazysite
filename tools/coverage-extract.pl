@@ -33,14 +33,14 @@ $db = $db->merge_runs;
 my %set;
 my $cover = eval { $db->cover };
 if ( !$cover ) {
-    # An empty database (a test that ran no production code) has nothing covered: an empty set.
+# An empty database (a test that ran no production code) has nothing covered: an empty set.
     $cover = undef;
 }
 
 sub production {
     my ($file) = @_;
-    my $abs = $file =~ m{^/} ? $file : "$root/$file";
-    my $real = abs_path($abs) // $abs;
+    my $abs    = $file =~ m{^/} ? $file : "$root/$file";
+    my $real   = abs_path($abs) // $abs;
     return unless index( $real, "$root/" ) == 0;
     my $rel = substr( $real, length($root) + 1 );
     return if $rel =~ m{^(?:t|tmp|cover_db)/};
