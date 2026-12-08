@@ -11,7 +11,9 @@
 # The fixture: t/main.t fails on main; t/one.t fails when x1's file is there;
 # t/clash.t fails only when y1's file AND y2's file are both there, so each of
 # y1 and y2 passes alone and the pair fails; z1 touches nothing a test reads.
-# Driven in a scratch repository (t/lib/OvernightRig.pm); no real suite runs.
+# Driven in a scratch repository (t/lib/OvernightRig.pm); no real suite runs. n989: the whole suite
+# is the build machine's (a fake dispatcher here), and its log names the failing files; the
+# re-runs that attribute them stay on this host, as single files.
 use strict;
 use warnings;
 use Test::More;
@@ -52,8 +54,17 @@ my $report = slurp( "$d/inbox/" . today() . '-overnight-integration-red.md' );
 like( $report, qr/FAIL t\/clash\.t: stacks y1\+y2 together \(clash\)/, 'a red night files an inbox report with the verdict' );
 
 my $calls = slurp("$d/calls");
-my @whole = $calls =~ /^PROVE -lr\S* -j\d+ t\/ in (\S+)$/mg;
-is( scalar @whole, 1, 'one whole suite; the attribution runs single files' );
+my @whole = $calls =~ /^REMOTE-SUITE (\S+) jobs \d+ ran:/mg;
+is_deeply( \@whole, ['review/assess/integration'], 'one whole suite, on the build machine' );
+my @local = $calls =~ /^PROVE -lr\S* .*t\/ in /mg;
+is( scalar @local, 0, 'none on this machine: the attribution runs single files' );
 like( $calls, qr/^PROVE -l t\/clash\.t in \Q$d\E\/tmp\/wt-integration$/m, 'in the integration worktree' );
+# n989: tonight's attribution re-runs, counted: all single files, here, one at a time, each its own file.
+my @reruns = $calls =~ /^PROVE (-l t\/\S+\.t) in /mg;
+ok( scalar(@reruns) > 0 && scalar(@reruns) <= 24, 'the attribution re-runs are single files, within the night\'s budget of 24' )
+    or diag( scalar @reruns );
+is( scalar( () = $calls =~ /^DISPATCH run --async /mg ), 1, 'and the build machine was asked for ONE run in all, not one per re-run' );
+like( $res, qr/^BUILD RUN: run 20261208T003000Z-\w+ on aidev-lzs-build-1, whole suite of review\/assess\/integration \Q$integ\E$/m,
+    'the verdict names the build machine\'s run id' );
 
 done_testing();

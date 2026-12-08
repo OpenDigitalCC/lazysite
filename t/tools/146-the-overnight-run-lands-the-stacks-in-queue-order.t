@@ -11,8 +11,8 @@
 # on main (a stack landed in part) is skipped, as vcs-review skips it.
 #
 # Driven in a scratch repository (t/lib/OvernightRig.pm) with the real
-# overnight.sh, integration.pl and suite.sh, a stand-in precheck and a stand-in
-# prove. No real suite runs.
+# overnight.sh, integration.pl and integration-suite-remote.sh, a stand-in precheck and a
+# fake dispatcher for the build machine (n989: the whole suite runs there). No real suite runs.
 use strict;
 use warnings;
 use Test::More;
@@ -45,8 +45,13 @@ subtest 'a green night lands the stacks in queue order' => sub {
     my $calls = slurp("$d/calls");
     like( $calls, qr/^PRECHECK t1 against base\nPRECHECK s1 against t1\nPRECHECK s2 against s1\n/m,
         'each branch was prechecked on the integration tree, against the tree before its commits' );
-    my @suite = $calls =~ /^PROVE -lr\S* -j\d+ t\/ in (\S+)$/mg;
-    is_deeply( \@suite, ["$d/tmp/wt-integration"], 'ONE whole suite, in tmp/wt-integration' );
+    # n989: the whole suite runs on the build machine, once, on the integration branch.
+    my @suite = $calls =~ /^REMOTE-SUITE (\S+) jobs \d+ ran:/mg;
+    is_deeply( \@suite, ['review/assess/integration'], 'ONE whole suite, on the build machine, on the integration branch' );
+    my @local = $calls =~ /^PROVE -lr\S* .*t\/ in /mg;
+    is( scalar @local, 0, 'and no whole suite ran on this machine' );
+    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\Q$integ\E\w* on aidev-lzs-build-1, whole suite of review\/assess\/integration \Q$integ\E$/m,
+        'the verdict names the build machine\'s run id' );
     is( git( "$d/tmp/wt-integration", 'rev-parse', 'HEAD' ), git( $d, 'rev-parse', 'review/assess/integration' ),
         'on the integration tip' );
     is( git( "$d/tmp/wt-integration", 'branch', '--show-current' ), '', 'with the worktree detached' );

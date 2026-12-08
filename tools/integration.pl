@@ -26,21 +26,37 @@
 #      "CONFLICT with <earlier stack>: files" (or with main) and left out; the
 #      rest continue. The tip is kept as review/assess/integration, a name
 #      vcs-review never offers (it skips review/assess/).
-#   4. ONE WHOLE SUITE on that tip: tools/suite.sh --tree, through the host-wide
-#      suite lock, at nice 19 and idle I/O, inside the $LAZYSITE_NIGHTLY_LIMIT
-#      (default 5h) the whole run keeps to. A held lock is a skip: the stacks go
-#      back on the queue for the next night.
+#   4. ONE WHOLE SUITE on that tip, ON THE BUILD MACHINE (n989, home-tech W-2 to
+#      W-5): tools/integration-suite-remote.sh bundles the tip, pushes it, starts
+#      build-run, waits (inside the $LAZYSITE_NIGHTLY_LIMIT, default 5h, and 3 h
+#      at most) and reads the machine's log back. The dev VM does only the
+#      bundle and the wait; the suite has no ai-dev limit there. THERE IS NO
+#      LOCAL FALLBACK: when the machine cannot be reached the verdict is "NO
+#      VERDICT: the build machine ... gave no answer ... the suite was NOT run
+#      on this machine", the stacks go back on the queue, and the run exits 4.
+#      What stays on this host, being light git work: the queue, the merge of
+#      the stacks, each stack's targeted precheck (tools/precheck.sh: compiles
+#      and lints what changed and runs the tests that cover it, two jobs at
+#      nice 19 on CPUs 0,1 - a medium run, not the whole suite), the conflicts,
+#      the landing decisions and the attribution below.
 #   5. THE VERDICT, in the results file. GREEN: "LAND IN THIS ORDER:" and a
 #      READY FOR REVIEW line per branch, as handoff.sh prints it. RED: each
 #      failing test file is run again alone on main, on each stack applied
 #      alone on main, and (when no single stack fails it) on each pair, and is
 #      put down to "main itself", "stack X" or "stacks X+Y together (clash)".
-#      Only the stacks it names are NOT READY. A red night, or any CONFLICT,
+#      Only the stacks it names are NOT READY. Those re-runs are single test
+#      files, one at a time, here, at nice 19 on CPUs 0,1 (tools/heavy-run.sh):
+#      per failing file at most 2 + N + N(N-1)/2 for N stacks, and at most
+#      $LAZYSITE_ATTRIBUTE_RUNS (default 24) in the night. When that budget is
+#      spent the rest are "not attributed" and every stack is implicated, so a
+#      night that fails many files never becomes a long run on the dev VM. The
+#      verdict carries the build machine's run id ("BUILD RUN: ..."). A red
+#      night, or any CONFLICT,
 #      also files DATE-overnight-integration-red|green.md in the inbox
 #      ($LAZYSITE_NIGHTLY_INBOX overrides); a green night files nothing there.
 #
 # Exit 0 GREEN; 1 RED; 3 nothing to integrate (the caller runs the plain
-# nightly on main); 4 no verdict (the suite lock was held); 2 a bad argument.
+# nightly on main); 4 no verdict (the build machine gave no answer); 2 a bad argument.
 use strict;
 use warnings;
 use Cwd          qw(abs_path);
@@ -70,9 +86,11 @@ my $LOG   = "$D/integration-$DAY.log";
 my $INBOX = $ENV{LAZYSITE_NIGHTLY_INBOX} // "$STATE/inbox";
 my $LIMIT = $ENV{LAZYSITE_NIGHTLY_LIMIT} // '5h';
 my $END   = time + seconds($LIMIT);
+my $BUDGET = $ENV{LAZYSITE_ATTRIBUTE_RUNS} // 24; # n989: single-file re-runs allowed here in the night
+my $REMOTE_MAX = 3 * 3600;    # n989: the longest wait for the build machine
 make_path($D);
 
-my @OUT;    # the verdict lines, in the order they are decided
+my @OUT;                      # the verdict lines, in the order they are decided
 my $CONFLICT = 0;
 
 sub say_line { push @OUT, @_ }
@@ -375,6 +393,7 @@ sub build {
 sub fails_with {
     my ( $file, $tree, @stacks ) = @_;
     return undef if left() <= 60;
+    return undef if $BUDGET-- <= 0;   # n989: the night's re-runs on this host are bounded
     reset_wt($tree);
     for my $s (@stacks) {
         return undef if apply_stack($s);
@@ -387,29 +406,54 @@ sub fails_with {
 sub attribute {
     my ( $file, $tip, @in ) = @_;
     my $all = fails_with( $file, $tip );
-    return ( "not attributed - the run reached its $LIMIT limit", @in ) unless defined $all;
+    return ( "not attributed - the re-run budget or the run's $LIMIT limit was reached", @in ) unless defined $all;
     return ('not reproduced - it passed when run again on the integration tip') unless $all;
     my $main = fails_with( $file, $BASE );
-    return ( "not attributed - the run reached its $LIMIT limit", @in ) unless defined $main;
+    return ( "not attributed - the re-run budget or the run's $LIMIT limit was reached", @in ) unless defined $main;
     return ('main itself') if $main;
-    my @alone = grep { fails_with( $file, $BASE, $_ ) } @in;
+    my $gave_up = 0; # n989: a re-run that was not made (the budget, the time) is not a pass
+    my @alone = grep { my $r = fails_with( $file, $BASE, $_ ); $gave_up ||= !defined $r; $r } @in;
     return ( join( '; ', map { "stack $_->{tip}" } @alone ), @alone ) if @alone;
     my @pairs;
     for my $i ( 0 .. $#in - 1 ) {
         for my $j ( $i + 1 .. $#in ) {
-            push @pairs, [ @in[ $i, $j ] ] if fails_with( $file, $BASE, @in[ $i, $j ] );
+            my $r = fails_with( $file, $BASE, @in[ $i, $j ] );
+            $gave_up ||= !defined $r;
+            push @pairs, [ @in[ $i, $j ] ] if $r;
         }
     }
     my %hit;
     $hit{ $_->{tip} } = $_ for map { @$_ } @pairs;
     return ( join( '; ', map { "stacks $_->[0]{tip}+$_->[1]{tip} together (clash)" } @pairs ), values %hit )
         if @pairs;
+    return ( "not attributed - the re-run budget or the run's $LIMIT limit was reached", @in ) if $gave_up;
     return ( 'stacks ' . join( '+', map { $_->{tip} } @in ) . ' together (clash)', @in );
+}
+
+# n989: the build machine's prove log, read back by tools/integration-suite-remote.sh.
+my $SUITE_LOG = "$D/integration-suite-$DAY.log";
+my $SUITE_RES = "$D/integration-suite-$DAY.result";
+
+# Run the whole suite of the integration tip on the build machine. Returns the result file's fields.
+sub remote_suite {
+    my $secs = left() < $REMOTE_MAX ? left() : $REMOTE_MAX;
+    $secs = 1 if $secs < 1;
+    unlink $SUITE_RES;
+    my $rc = run( 'bash', "$ROOT/tools/integration-suite-remote.sh", '--ref', $INTEG, '--result', $SUITE_RES,
+        '--out-log', $SUITE_LOG, '--log', $LOG, '--max-secs', int($secs) );
+    my %r;
+    if ( open my $h, '<', $SUITE_RES ) {
+        while ( my $l = <$h> ) { chomp $l; $r{$1} = $2 if $l =~ /\A(\w+)=(.*)\z/ }
+        close $h;
+    }
+    $r{status} //= 'noresult';
+    $r{reason} //= 'tools/integration-suite-remote.sh gave no result (exit ' . ( $rc >> 8 ) . '); the suite did NOT run';
+    return %r;
 }
 
 sub failing_files {
     my %seen;
-    open my $f, '<', "$WT/tmp/suite.log" or return ();
+    open my $f, '<', $SUITE_LOG or return ();
     my @files = grep { !$seen{$_}++ } map { m{\A(t/\S+\.t)\s+\(Wstat:} ? $1 : () } <$f>;
     close $f;
     return @files;
@@ -421,14 +465,14 @@ sub finish {
     open my $r, '>>', $RESULTS or die "integration: $RESULTS: $!\n";
     print {$r} map { "$_\n" } @OUT;
     close $r;
-    if ( $colour && ( $colour eq 'red' || $CONFLICT ) ) {
+    if ( $colour && ( $colour eq 'red' || $colour eq 'no-verdict' || $CONFLICT ) ) {
         make_path($INBOX);
         my $file = "$INBOX/$DAY-overnight-integration-$colour.md";
         open my $m, '>', $file or die "integration: $file: $!\n";
         print {$m} "# Overnight integration $DAY: $colour"
             . ( $CONFLICT ? ', with a conflict' : '' ) . "\n\n"
             . "tools/overnight.sh built $INTEG from $BASE and tonight's queue, and ran the\n"
-            . "whole suite on it. The verdict lines, as in $RESULTS:\n\n"
+            . "whole suite on it, on the build machine. The verdict lines, as in $RESULTS:\n\n"
             . join( '', map { "    $_\n" } @OUT )
             . "\nThe run's log: $LOG\n";
         close $m;
@@ -463,21 +507,25 @@ my $tip = git( $WT, 'rev-parse', 'HEAD' );
 git_ok( $STATE, 'branch', '-f', $INTEG, $tip );
 my $TIP = short($tip);
 
-my $rc = run_in(
-    undef,
-    { LAZYSITE_NIGHTLY_LIMIT => ( left() > 0 ? left() : 1 ) . 's' },
-    'bash', "$ROOT/tools/suite.sh", '--tree', $WT
-) >> 8;
+my %suite = remote_suite();
+my $rc    = $suite{status} eq 'ok' ? 0
+    : $suite{status} eq 'timeout' ? 124
+    : $suite{status} eq 'failed'  ? ( $suite{prove_exit} || 1 )
+    :                               undef;
+my $machine = $suite{machine} || 'the build machine';
 
-if ( $rc == 75 ) {
+# n989: NO LOCAL FALLBACK. No answer from the build machine is no verdict, never a suite run here.
+if ( !defined $rc ) {
     open my $q, '>>', $REQUEUE or die "integration: $REQUEUE: $!\n";
     print {$q} map { "$_->{line}\n" } @in;
     close $q;
-    say_line( "NO VERDICT: another whole-suite run held the suite lock; "
+    say_line( "NO VERDICT: the build machine gave no answer ($suite{status}): $suite{reason}; "
+            . 'the suite was NOT run on this machine; '
             . join( ' ', map { $_->{tip} } @in )
             . ' went back on the queue for the next night' );
-    finish( 4, undef );
+    finish( 4, 'no-verdict' );
 }
+say_line( 'BUILD RUN: ' . ( $suite{run} ? "run $suite{run}" : 'no run id' ) . " on $machine, whole suite of $INTEG $TIP" );
 
 if ( $rc == 0 ) {
     say_line("GREEN: the whole suite passed on $INTEG $TIP");
@@ -497,8 +545,8 @@ if ( $rc == 0 ) {
 my %why;    # stack tip -> the reasons it is NOT READY
 my @files = failing_files();
 if ( $rc == 124 || $rc == 137 ) {
-    say_line("RED: the whole suite stopped at the $LIMIT limit on $INTEG $TIP");
-    push @{ $why{ $_->{tip} } }, "the suite stopped at the $LIMIT limit on the integration tip" for @in;
+    say_line("RED: the whole suite did not finish on the build machine within its wait, on $INTEG $TIP");
+    push @{ $why{ $_->{tip} } }, "the suite did not finish on the build machine within its wait" for @in;
 }
 elsif ( !@files ) {
     say_line("RED: the whole suite failed (exit $rc) on $INTEG $TIP and named no file");

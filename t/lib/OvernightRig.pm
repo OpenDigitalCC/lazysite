@@ -50,6 +50,72 @@ sub git {
     return $o;
 }
 
+# n989: THE FAKE DISPATCHER (the style of t/tools/916 and 925). Three stand-ins for dispatcher-push,
+# -run and -wait; the real dispatcher is never called. The "build machine" is a directory of its own
+# under stub/: build-run unpacks the pushed bundle, clones the branch it was given, runs every t/*.t
+# of that clone as a shell script (a test file is a one-line shell condition on the files a stack
+# adds), and answers as build-run does - `prove exit N`, `run: ID`, a log of the failing files. Every
+# call is a "DISPATCH" line of $STUB_CALLS, and a suite run is one "REMOTE-SUITE" line, so a test can
+# see what was asked of the build machine. STUB_UNREACHABLE makes the push fail; STUB_NEVER_DONE makes
+# the wait never end.
+sub install_dispatcher {
+    my ($d) = @_;
+    spit( "$d/stub/push", <<'SH' );
+#!/bin/sh
+echo "DISPATCH push $*" >> "$STUB_CALLS"
+if [ -n "${STUB_UNREACHABLE:-}" ]; then echo "Error: the dispatcher is not there"; exit 1; fi
+mkdir -p "$STUB_DIR"
+cp "$3" "$STUB_DIR/pushed.tar.gz"
+echo "Sent 1 file"
+echo "SHA-256 0000"
+SH
+    spit( "$d/stub/run", <<'SH' );
+#!/bin/sh
+echo "DISPATCH run $*" >> "$STUB_CALLS"
+if [ "$1" = --async ]; then
+  # --async TENANT MACHINE build-run ARCHIVE REF JOBS
+  rm -rf "$STUB_DIR/machine"
+  mkdir -p "$STUB_DIR/machine"
+  tar -xzf "$STUB_DIR/pushed.tar.gz" -C "$STUB_DIR/machine" || exit 1
+  git clone -q --branch "$6" "$STUB_DIR/machine/integration.bundle" "$STUB_DIR/machine/tree" || exit 1
+  tree="$STUB_DIR/machine/tree"
+  id="20261208T003000Z-$(git -C "$tree" rev-parse --short=12 HEAD)"
+  : > "$STUB_DIR/build-log.txt"
+  rc=0
+  ran=
+  for f in $(cd "$tree" && ls t/*.t 2>/dev/null); do
+    ran="$ran $f"
+    if ! ( cd "$tree" && sh "$f" ) >/dev/null 2>&1; then
+      echo "$f (Wstat: 256 (exited 1) Tests: 1 Failed: 1)" >> "$STUB_DIR/build-log.txt"
+      rc=1
+    fi
+  done
+  echo "REMOTE-SUITE $6 jobs $7 ran:$ran" >> "$STUB_CALLS"
+  [ "$rc" = 0 ] && echo "Result: PASS" >> "$STUB_DIR/build-log.txt"
+  {
+    echo "==> aidev-lzs-build-1  [OK  exit:$rc  3ms  req:0123456789abcdef]"
+    echo "run: $id ($6 at the tip, -j $7)"
+    if [ -n "${STUB_NO_ANSWER:-}" ]; then echo "the build machine answered nothing useful"; else echo "prove exit $rc after 600 s"; fi
+    echo "log: $(wc -l < "$STUB_DIR/build-log.txt") lines; read with build-log $id <from-line> <lines>"
+  } > "$STUB_DIR/result.txt"
+  echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:0123456789abcdef]"
+  exit 0
+fi
+# TENANT MACHINE build-log ID FROM N
+echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:1111111111111111]"
+sed -n "$5,$(( $5 + $6 - 1 ))p" "$STUB_DIR/build-log.txt"
+SH
+    spit( "$d/stub/wait", <<'SH' );
+#!/bin/sh
+echo "DISPATCH wait $*" >> "$STUB_CALLS"
+if [ "$3" = stop ]; then echo "stopped"; exit 0; fi
+if [ -n "${STUB_NEVER_DONE:-}" ]; then echo "request $4 is still running"; exit 0; fi
+cat "$STUB_DIR/result.txt"
+SH
+    chmod 0755, "$d/stub/push", "$d/stub/run", "$d/stub/wait";
+    return;
+}
+
 # A repository on main with the tools, the stubs and the given test files
 # ({ 't/a.t' => 'shell condition' }).
 sub scratch {
@@ -59,8 +125,13 @@ sub scratch {
     git( $d, 'config', 'user.email', 't@example.invalid' );
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
-    copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(overnight.sh integration.pl suite.sh heavy-lock.sh heavy-run.sh);
+    # n989: the integration's whole suite goes through tools/integration-suite-remote.sh and the
+    # shared tools/remote-build-lib.sh, to the fake dispatcher below. suite.sh is still copied, so
+    # that a run which went back to a local suite would run the fake `prove -lr t/` and be caught.
+    copy( "$ROOT/tools/$_", "$d/tools/$_" ) or die "$_: $!"
+        for qw(overnight.sh integration.pl integration-suite-remote.sh remote-build-lib.sh suite.sh heavy-lock.sh heavy-run.sh);
     copy_recorder( $ROOT, $d );    # SM1548
+    install_dispatcher($d);
     # n982: the plain nightly is tools/nightly-remote.sh, which would reach the build
     # machine. The rig's stand-in records its call and writes the log's last line.
     spit( "$d/tools/nightly-remote.sh", <<'SH' );
@@ -111,7 +182,7 @@ exit $rc
 SH
     chmod 0755, "$d/bin/prove";
     spit( "$d/$_",         "$tests{$_}\n" ) for keys %tests;
-    spit( "$d/.gitignore", "tmp/\nbin/\ninbox/\ncalls\n" );
+    spit( "$d/.gitignore", "tmp/\nbin/\nstub/\ninbox/\ncalls\n" );
     git( $d, 'add', '-A' );
     git( $d, 'commit', '-q', '-m', 'base' );
     return $d;
@@ -146,6 +217,13 @@ sub overnight {
     local $ENV{PATH}                   = "$d/bin:$ENV{PATH}";
     local $ENV{STUB_CALLS}             = "$d/calls";
     local $ENV{LAZYSITE_NIGHTLY_INBOX} = "$d/inbox";
+    # n989: the three dispatcher commands are the fake ones; the real dispatcher is never called.
+    local $ENV{STUB_DIR}                      = "$d/stub";
+    local $ENV{LAZYSITE_DISPATCHER_PUSH}      = "$d/stub/push";
+    local $ENV{LAZYSITE_DISPATCHER_RUN}       = "$d/stub/run";
+    local $ENV{LAZYSITE_DISPATCHER_WAIT}      = "$d/stub/wait";
+    local $ENV{LAZYSITE_INTEGRATION_PAUSE}    = 0;
+    local $ENV{LAZYSITE_INTEGRATION_WAIT_SECS} = 5;
     my $out = run_cmd( 'bash', "$d/tools/overnight.sh", @args );
     my $rc  = $? >> 8;
     return ( $rc, $out, slurp( "$d/tmp/overnight/results-" . today() . '.txt' ) );

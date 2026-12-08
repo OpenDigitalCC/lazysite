@@ -133,7 +133,7 @@ get wrong. `make tiers` prints this.
 | `bash tools/handoff.sh --full` / `--release` | + the suite | a branch that wants the suite / a branch bound for a cut | the handoff plus `tools/suite.sh`; `--release` adds the bench |
 | `tools/gate-main.sh` | the release gate | **required for a release**: after a landing, before a cut | `tools/release.sh gate`: suite, bench, coverage on main's tip |
 | `make tier-release` | ~80 min | by hand, once per cut | suite (through `tools/suite.sh`), then bench, then coverage |
-| `bash tools/overnight.sh` | the night | 00:30, from claude's crontab | **where READY comes from**: the queued stacks prechecked, cherry-picked onto main in queue order and tested with one whole suite (`tools/integration.pl`, SM1062); an empty queue runs `tools/suite.sh --nightly` on main |
+| `bash tools/overnight.sh` | the night | 00:30, from claude's crontab | **where READY comes from**: the queued stacks prechecked, cherry-picked onto main in queue order and tested with one whole suite, run on the build machine (`tools/integration.pl`, SM1062, n989); an empty queue runs `tools/nightly-remote.sh` (the build machine) on main |
 
 **The whole suite is not the handoff (SM1061).** The release manager ruled on
 2026-10-12: *a targeted subset on each commit and handoff (precheck); the whole
@@ -179,22 +179,44 @@ the next night) and runs `tools/integration.pl` at nice 19 and idle I/O:
    already on main (a stack landed in part) is skipped. The tip is kept as
    `review/assess/integration`: vcs-review offers no `review/assess/` branch
    (`review/integration` it would offer).
-4. **One whole suite** on that tip, `tools/suite.sh --tree tmp/wt-integration`:
-   the host-wide suite lock, nice 19, idle I/O, inside the 5 h the whole run
-   keeps to. A held lock is a skip, and the stacks go back on the queue.
+4. **One whole suite** on that tip, **on the build machine** (n989, home-tech
+   W-2 to W-5, the owner's ruling of 2026-12-07). `tools/integration.pl` calls
+   `tools/integration-suite-remote.sh`, which bundles `review/assess/integration`
+   with main and the tags, pushes the archive with `dispatcher-push`, starts
+   `build-run ARCHIVE review/assess/integration 4` with `dispatcher-run --async`,
+   waits with `dispatcher-wait` (waits of 300 s, 3 h at most and inside the 5 h
+   the whole run keeps to; then it stops the run), and reads the machine's prove
+   log back with `build-log`. It uses `tools/remote-build-lib.sh`, as
+   `tools/nightly-remote.sh` does. There is no ai-dev limit on the build machine.
+   What stays on this host is light git work: the queue, the merge, each stack's
+   targeted precheck (`tools/precheck.sh`: compile, lint, and the tests that
+   cover the change, two jobs at nice 19 on CPUs 0,1 - a medium run, never the
+   whole suite), conflicts and the landing decisions. **There is no local
+   fallback.** When the build machine cannot be reached, or answers no `prove
+   exit` line, the results say `NO VERDICT: the build machine gave no answer
+   (unreachable|noresult): ...; the suite was NOT run on this machine`, the
+   stacks go back on the queue, `integration.pl` exits 4, and
+   `DATE-overnight-integration-no-verdict.md` is filed in `inbox/`. A run still
+   going after the wait is stopped and the night is RED for it.
 5. **The verdict**, in `tmp/overnight/results-DATE.txt`. GREEN: `LAND IN THIS
    ORDER:`, the stack tips with SHAs, and a `READY FOR REVIEW: BRANCH SHA (...)`
    line per branch, as `tools/handoff.sh` prints it. RED: each failing test file
    is run again alone - on main, on each stack applied alone on main, and, when
    no single stack fails it, on each pair - and put down to `main itself`,
    `stack X` or `stacks X+Y together (clash)`. Only the stacks named are NOT
-   READY; the rest are READY and say they were not implicated. A red night, or
+   READY; the rest are READY and say they were not implicated. These re-runs
+   are single test files, one at a time, on this host at nice 19 on CPUs 0,1:
+   at most `2 + N + N(N-1)/2` per failing file for N stacks, and at most
+   `LAZYSITE_ATTRIBUTE_RUNS` (default 24) in the night; a file left when that
+   budget is spent is `not attributed` and implicates every stack (it is never
+   read as a pass or a clash). The verdict carries a `BUILD RUN:` line with the
+   build machine's run id. A red night, or
    any CONFLICT, also files `DATE-overnight-integration-red|green.md` in
    `inbox/`; a green night files nothing there.
 
 An empty queue (or one where every stack was left out) runs the plain nightly
-instead: `tools/suite.sh --nightly`, the whole suite on main's tip in
-`tmp/wt-nightly`, logged to `tmp/nightly/DATE.log` (the newest 14 kept); a
+instead: `tools/nightly-remote.sh` (n982), the whole suite on main's tip on the
+build machine, logged to `tmp/nightly/DATE.log` (the newest 14 kept); a
 failure files `DATE-nightly-suite-failed-on-SHA.md` in `inbox/`. Either way main
 is checked every night. A second overnight run finds the runner lock held and
 logs a skip rather than queueing, so one night cannot overlap the next.

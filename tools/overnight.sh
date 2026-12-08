@@ -16,13 +16,22 @@
 #   at nice 19 and idle I/O. That releases every queued worktree (detached at
 #   main), prechecks each stack, cherry-picks the stacks in queue order onto
 #   main in tmp/wt-integration (kept as review/assess/integration), runs ONE
-#   whole suite there through tools/suite.sh --tree, and writes the verdict -
-#   GREEN with "LAND IN THIS ORDER:" and READY FOR REVIEW lines, or RED with
-#   each failing file put down to main, a stack or a clash of two - to
-#   tmp/overnight/results-DATE.txt. A red night or a conflict also files a
-#   report in the inbox. The whole suite is the integration tree's, so it
-#   checks main as well. FLAG is accepted as before and changes nothing now:
-#   every stack gets the whole suite, and the bench is the release gate's.
+#   whole suite on that tip, ON THE BUILD MACHINE (n989: tools/integration.pl
+#   calls tools/integration-suite-remote.sh, which bundles the tip, pushes it,
+#   starts build-run, waits and reads the log back; no ai-dev limit applies
+#   there), and writes the verdict - GREEN with "LAND IN THIS ORDER:" and READY
+#   FOR REVIEW lines, or RED with each failing file put down to main, a stack
+#   or a clash of two - to tmp/overnight/results-DATE.txt, with a "BUILD RUN:"
+#   line naming the build machine's run id. The queue, the merge, the
+#   per-stack precheck, conflicts and the per-file attribution re-runs (single
+#   files, at most LAZYSITE_ATTRIBUTE_RUNS, default 24, a night) stay on this host.
+#   When the build machine cannot be reached the night says "NO VERDICT: ...
+#   the suite was NOT run on this machine", the stacks go back on the queue and
+#   the integration exits 4: THERE IS NO LOCAL FALLBACK. A red night or a
+#   conflict also files a report in the inbox. The whole suite is the
+#   integration tree's, so it checks main as well. FLAG is accepted as before
+#   and changes nothing now: every stack gets the whole suite, and the bench is
+#   the release gate's.
 #
 #   AN EMPTY QUEUE (or one where every stack is left out) runs the plain
 #   nightly instead, `tools/nightly-remote.sh`: main's whole suite on the BUILD
@@ -67,7 +76,7 @@ if [ "${1:-}" = --queue ]; then
   echo "overnight: queued $3 in $2${4:+ ($4)} for tonight"
   exit 0
 elif [ "${1:-}" = -h ] || [ "${1:-}" = --help ]; then
-  sed -n '2,36p' "$0" | sed 's/^# \?//'
+  sed -n '2,47p' "$0" | sed 's/^# \?//'
   exit 0
 elif [ -n "${1:-}" ]; then
   echo "overnight: unknown argument '$1' (see --help)" >&2
@@ -95,7 +104,7 @@ if [ ! -s "$Q" ] && [ -s "$LAST" ] && [ "$(cat "$LAST")" = "$MAINSHA" ]; then
 fi
 
 # n983 (home-tech W-2 to W-5): nice 19, ionice and the taskset pin to CPUS 0,1 from tools/heavy-lock.sh, so
-# the integration and everything it starts keeps to two CPUs (the suite inside it, two jobs).
+# the integration and everything it starts here keeps to two CPUs (the prechecks, two jobs; the whole suite is on the build machine).
 # shellcheck source=tools/heavy-lock.sh
 . "$ROOT/tools/heavy-lock.sh"
 heavy_limits

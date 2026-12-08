@@ -6,15 +6,14 @@
 # queued worktree, and any worktree holding a branch of a queued stack, is
 # detached at main before the integration tree is built, so vcs-review (which
 # does not offer a checked-out branch) can offer them in the morning; one with
-# uncommitted changes is left alone and its stack is NOT READY. A whole-suite
-# run already holding the suite lock is a skip, never a wait: the stacks go
+# uncommitted changes is left alone and its stack is NOT READY. A build machine that
+# cannot be reached is no verdict, never a suite run here (n989): the stacks go
 # back on the queue for the next night.
 #
 # Driven in a scratch repository (t/lib/OvernightRig.pm); no real suite runs.
 use strict;
 use warnings;
 use Test::More;
-use Fcntl qw(:flock);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use OvernightRig qw(scratch stack overnight queue git spit slurp today);
@@ -54,17 +53,17 @@ subtest 'every queued worktree is released; a dirty one is left and NOT READY' =
     unlike( git( $d, 'log', '--format=%s', 'main..review/assess/integration' ), qr/v1/, 'and kept out of the tree' );
 };
 
-subtest 'a held suite lock is a skip: the stacks wait for the next night' => sub {
+# n989: the whole suite is the build machine's, so the host-wide suite lock no longer applies to it;
+# what stops a night with no verdict is a build machine that cannot be reached.
+subtest 'a build machine that cannot be reached is no verdict: the stacks wait for the next night' => sub {
     my $d  = scratch( 't/a.t' => 'true' );
     my $s1 = stack( $d, 's1', 'main', 'f' => "f\n" );
     queue( $d, "$s1 s1 --full" );
-    open my $lk, '>>', "$d/.git/lazysite-suite.lock" or die $!;
-    flock( $lk, LOCK_EX ) or die $!;
+    local $ENV{STUB_UNREACHABLE} = 1;
     my ( $rc, $out, $res ) = overnight($d);
-    close $lk;
     is( $rc, 0, 'exit 0' ) or diag($out);
-    like( $res, qr/^NO VERDICT: another whole-suite run held the suite lock; s1 went back on the queue/m,
-        'no verdict, and why' );
+    like( $res, qr/^NO VERDICT: the build machine gave no answer \(unreachable\): .*could not be reached.*; the suite was NOT run on this machine; s1 went back on the queue/m,
+        'no verdict, and why' ) or diag($res);
     is( slurp("$d/tmp/overnight/queue.txt"), "$s1 s1 --full\n", 'the queued line is back on the queue' );
     unlike( $res, qr/^(?:NOT )?READY/m, 'nothing is called READY or NOT READY' );
     is( slurp("$d/calls") =~ /^PROVE/m ? 'ran' : 'none', 'none', 'and no suite ran' );
