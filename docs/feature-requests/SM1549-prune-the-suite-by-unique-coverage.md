@@ -4,11 +4,11 @@ title: "SM1549: prune the suite by what each file alone covers"
 subtitle: "Per-file coverage on the build machine finds test files that cover nothing no other file covers; those are merged, moved to a monthly run, or deleted."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat), after the test-suite review: 'go 1, 2 and 3'"
 area: tests
-status-note: "Accepted in chat on 7 December 2026. Built after SM1548 and SM1550, using SM1548's history. Each deletion is listed for the release manager before it lands."
+status-note: "Built 8 December 2026: per-file coverage run, unique-coverage ranking, suite-prune.pl list, monthly tier (empty). The candidate list awaits the first build-machine run; nothing is removed before the release manager rules."
 ---
 
 # What is asked

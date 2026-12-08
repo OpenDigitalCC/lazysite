@@ -1,7 +1,7 @@
 #!/bin/bash
 # tools/integration-suite-remote.sh - the overnight integration tree's whole suite, run on the build machine (n989).
 #
-#   bash tools/integration-suite-remote.sh --ref BRANCH --result FILE --out-log FILE --log FILE [--max-secs N] [--jobs N]
+#   bash tools/integration-suite-remote.sh --ref BRANCH --result FILE --out-log FILE --log FILE [--max-secs N] [--jobs N] [--tier monthly]
 #
 # tools/integration.pl merges the night's queued stacks onto main on this host (light git work),
 # keeps the tip as a branch (review/assess/integration), and calls this for the ONE heavy step:
@@ -13,6 +13,10 @@
 #   2. starts `build-run ARCHIVE BRANCH JOBS` on the build machine with dispatcher-run --async;
 #   3. waits for it with dispatcher-wait in waits of 300 s, --max-secs in all (then it stops it);
 #   4. reads the machine's prove log back with build-log (OUT-LOG), a pass too.
+#
+# --tier monthly (SM1549) runs ONLY the files of t/tiers/monthly.list on the machine (build-run gets `monthly`
+# as its fourth word); without it the suite is every file except those. The list is empty until the release
+# manager moves files into it.
 #
 # The dispatcher calls are tools/remote-build-lib.sh's, shared with nightly-remote.sh and gate-remote.sh.
 # THERE IS NO LOCAL FALLBACK: when the machine cannot be reached, or answers nothing, the suite is NOT
@@ -47,9 +51,10 @@ OUT_LOG=""
 LOG=""
 MAX_SECS=10800
 JOBS=4
+TIER=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --ref | --result | --out-log | --log | --max-secs | --jobs)
+    --ref | --result | --out-log | --log | --max-secs | --jobs | --tier)
       [ $# -ge 2 ] || refuse "$1 needs a value"
       case "$1" in
         --ref) REF=$2 ;;
@@ -58,6 +63,7 @@ while [ $# -gt 0 ]; do
         --log) LOG=$2 ;;
         --max-secs) MAX_SECS=$2 ;;
         --jobs) JOBS=$2 ;;
+        --tier) TIER=$2 ;;
       esac
       shift 2
       ;;
@@ -69,6 +75,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$REF" ] && [ -n "$RESULT_FILE" ] && [ -n "$OUT_LOG" ] && [ -n "$LOG" ] || refuse "--ref, --result, --out-log and --log are all needed"
+case "$TIER" in "" | monthly) ;; *) refuse "--tier is monthly, or leave it out for the whole suite" ;; esac
 case "$MAX_SECS$JOBS" in '' | *[!0-9]*) refuse "--max-secs and --jobs want whole numbers" ;; esac
 
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || refuse "$ROOT is not in a git repository"
@@ -112,7 +119,7 @@ rm -rf "$STAGE/bundle"
 mkdir -p "$STAGE/bundle"
 rm -f "$STAGE"/integration-*.tar.gz
 
-say "$REF at $SHA12, whole suite on $MACHINE (build-run $ARCHIVE $REF $JOBS, wait at most $((WAIT_SECS * MAX_WAITS)) s)"
+say "$REF at $SHA12, ${TIER:-whole} suite on $MACHINE (build-run $ARCHIVE $REF $JOBS${TIER:+ $TIER}, wait at most $((WAIT_SECS * MAX_WAITS)) s)"
 
 REFS=()
 if git -C "$STATE" rev-parse --verify --quiet refs/heads/main >/dev/null; then REFS+=(refs/heads/main); fi
@@ -124,7 +131,7 @@ REFS+=("refs/heads/$REF")
 
 remote_push "$STAGE/$ARCHIVE" "$ARCHIVE" \
   || done_with unreachable 3 "the build machine $MACHINE could not be reached: the push of $ARCHIVE failed (exit $PRC); the suite did NOT run, here or there"
-remote_start build-run "$ARCHIVE" "$REF" "$JOBS" \
+remote_start build-run "$ARCHIVE" "$REF" "$JOBS" ${TIER:+"$TIER"} \
   || done_with unreachable 3 "the build machine $MACHINE could not be reached: build-run did not name a request id; the suite did NOT run, here or there"
 say "build-run started, request $REQ"
 

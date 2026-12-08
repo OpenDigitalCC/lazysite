@@ -315,6 +315,37 @@ of it passed; the first precheck that fails stops the run, naming the branch.
 When only part of a stack lands, rebase what is left onto the new main and run
 `--stack main` again on it.
 
+### Pruning the suite by what each file alone covers (SM1549)
+
+The suite grew a file per fix. To find the files that cover nothing no other file covers, the build machine runs each
+test file alone under Devel::Cover (children included, the way `tools/coverage.sh` does) and the result is joined with the
+test history (SM1548):
+
+```bash
+bash tools/coverage-remote.sh [--ref BRANCH] [--jobs 4]   # hours, on aidev-lzs-build-1; stores tmp/coverage-unique/COMMIT12.tsv
+perl tools/suite-prune.pl [--days 60]                      # the release manager's list; reads only
+```
+
+`coverage-remote.sh` bundles the ref, pushes it, starts `cover-run` (a build-machine script beside `build-run`; hps-tenant
+installs it) with `dispatcher-run --async`, waits, and keeps the ranking. It never runs the coverage here: when the machine
+cannot be reached it says so and stops. On the machine, `tools/coverage-per-file.sh` runs the files N at a time, writes one
+set per file (`tools/coverage-extract.pl`: `kind source item`, kind line or branch) and deletes each cover DB at once;
+`tools/coverage-unique.pl --siblings` ranks the sets: `file lines branches unique_lines unique_branches result secs covered_by`,
+where unique means no other file's set holds the item. `coverage-per-file.sh` refuses on a shared host (`heavy_shared`).
+
+`suite-prune.pl` prints four sections. **Candidates** have no unique line or branch, no failure in 60 days and are no timing, load,
+concurrency or integration file, each with `merge` (a file in the same directory covers every item of it), `monthly` (it costs
+10 s or more, or its time is unknown) or `delete`, and why. **Kept on risk** are the same files by path or name (`t/integration/`,
+bench, load, concurr, race, lock, timing, timeout, parallel): never proposed for deletion, because a test with no unique line can
+still guard an ordering or a concurrency path. **Lints** are all of `t/lint/`, with seconds and last failure, for the judgement
+"does the fact still matter". **No history** are files with no row in the test history. Removals go to the release manager first
+and land in batches by area, each with a build-machine full suite.
+
+The monthly tier is `t/tiers/monthly.list` (one test file a line; empty today; a move into it needs the release manager's approval).
+Every runner gives prove `tools/test-file-limit.sh` (`HEAVY_PROVE_EXEC`), and that wrapper reports a listed file as skipped, so the
+suite never runs it; `LAZYSITE_TIER=monthly` runs only the list and `LAZYSITE_TIER=all` everything. The build machine runs the tier with
+`bash tools/integration-suite-remote.sh --tier monthly ...` (`build-run`'s optional fourth word `monthly`).
+
 ### Strict dependency check
 
 `release.sh` runs `tools/manifest-to-sbom.pl --strict`. This:

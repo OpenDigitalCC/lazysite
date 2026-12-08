@@ -1,0 +1,9 @@
+# t/tiers/monthly.list - the test files the suite does NOT run every night: the monthly tier (SM1549).
+#
+# One test file a line (t/unit/x/01-a.t); # starts a comment. A file named here is skipped by every runner
+# (tools/test-file-limit.sh reports it as skipped) and run by `tools/integration-suite-remote.sh --tier monthly`
+# on the build machine, which runs ONLY these files.
+#
+# What goes here: a file with no unique coverage and no failure in 60 days that is still worth running now
+# and then (tools/suite-prune.pl lists them as "monthly"). A MOVE INTO THIS LIST NEEDS THE RELEASE MANAGER'S
+# APPROVAL: an agent does not add to it on its own.

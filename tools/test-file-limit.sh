@@ -36,6 +36,30 @@ esac
 # prove puts the switches it was given (-I from -l) before the file; the file is the last word.
 FILE=${!#}
 
+# SM1549: THE MONTHLY TIER. The files named in t/tiers/monthly.list (LAZYSITE_MONTHLY_LIST names another
+# list) are not run by the suite: a file there is reported as skipped (`1..0 # SKIP`, which prove counts as
+# a pass and the test history records as skip). LAZYSITE_TIER=monthly turns it round: ONLY those files run
+# and every other file is skipped; LAZYSITE_TIER=all runs everything (tools/coverage-per-file.sh does).
+# This is the one place the suite's file list is trimmed, because every runner gives prove this wrapper.
+TIER=${LAZYSITE_TIER:-}
+if [ "$TIER" != all ]; then
+    MLIST=${LAZYSITE_MONTHLY_LIST:-$PWD/t/tiers/monthly.list}
+    REL=${FILE#"$PWD"/}
+    REL=${REL#./}
+    IN_LIST=no
+    if [ -f "$MLIST" ] && grep -qxF -- "$REL" <(sed -e 's/[[:space:]]*#.*//' -e 's/[[:space:]]*$//' "$MLIST"); then
+        IN_LIST=yes
+    fi
+    if [ "$TIER" = monthly ] && [ "$IN_LIST" = no ]; then
+        echo "1..0 # SKIP not in the monthly tier"
+        exit 0
+    fi
+    if [ "$TIER" != monthly ] && [ "$IN_LIST" = yes ]; then
+        echo "1..0 # SKIP in the monthly tier (t/tiers/monthly.list)"
+        exit 0
+    fi
+fi
+
 # With `--exec` prove does NOT hand over its own `-l` or `-I DIR` (it runs this program with the
 # file name alone), so a test that relies on them for @INC would die with "Can't locate ..."
 # (exit 2). Put back what they would have given, as absolute paths (a test may chdir):
