@@ -10,6 +10,12 @@
 #   4. the tests that cover each area the change touches (SM1061,
 #      tools/precheck-areas.pl) - since SM1061 this is the handoff's test run;
 #      the whole suite is on demand (tools/suite.sh), for a release, and nightly
+#   SM1550: with LAZYSITE_PRECHECK_HANDOFF=1 (tools/handoff.sh sets it) the selection is the handoff's:
+#      ALL of t/lint/, plus the tests the change reaches, widened to the whole suite when a changed
+#      path is under lib/ or t/lib/, is a runner or test harness file, or is one the map does not
+#      know (precheck-select.sh --widen). It is printed with each test's reason and written to
+#      tmp/handoff-selection.txt and, beside the test history, to selections/COMMIT.txt there, so a
+#      reviewer sees what ran and `test-history.pl map-faults` can check the map against a full run.
 # Usage: tools/precheck.sh [--jobs N] [BASE]   (default main). Exit non-zero on any failure.
 # The test run is `prove -j2` unless told otherwise (SM1199, n983): --jobs N, or
 # LAZYSITE_PROVE_JOBS=N, sets it; the flag wins; LAZYSITE_SUITE_JOBS is the fallback. Never above 2 on
@@ -66,14 +72,58 @@ done
 # tests measured over 20 s (2026-10-07, prove --timer at -j4): the whole suite
 # still runs every one, nightly and for a release; the pre-check is for what can
 # be known in minutes.
+HANDOFF=${LAZYSITE_PRECHECK_HANDOFF:-0}
+WIDEN=""
+[ "$HANDOFF" = 1 ] && WIDEN="--widen"
 # shellcheck disable=SC2086
-RELATED=$(bash tools/precheck-select.sh $CHANGED) || { echo "precheck: tools/precheck-select.sh failed"; RC=1; }
+SELECTION=$(bash tools/precheck-select.sh --why $WIDEN $CHANGED) || { echo "precheck: tools/precheck-select.sh failed"; RC=1; }
+# The lints are named once, below: a widened selection lists them too.
+SELECTION=$(printf '%s\n' "$SELECTION" | grep -v '^t/lint/')
+RELATED=$(printf '%s\n' "$SELECTION" | grep -v '^#' | cut -f1)
 
 # The three changelog lints read the whole 1 MB CHANGELOG (lint 53 alone ~57 s);
 # they matter only when it changed.
 LINTS=$(ls t/lint/*.t)
-if ! printf '%s\n' $CHANGED | grep -qx CHANGELOG.md; then
+# SM1550: a handoff runs ALL of t/lint/.
+if [ "$HANDOFF" != 1 ] && ! printf '%s\n' $CHANGED | grep -qx CHANGELOG.md; then
   LINTS=$(printf '%s\n' $LINTS | grep -vE '^t/lint/(53|65|75)-')
+fi
+
+# SM1550: print the selection and keep it, so a reviewer sees what ran (handoff only).
+if [ "$HANDOFF" = 1 ]; then
+  COMMIT=$(git rev-parse --short=12 HEAD)
+  BRANCH=$(git branch --show-current)
+  MB=$(git merge-base "$BASE" HEAD 2>/dev/null || echo unknown)
+  NLINT=$(printf '%s\n' $LINTS | grep -c .)
+  NREL=$(printf '%s\n' $RELATED | grep -c . || true)
+  {
+    echo "# handoff selection: the tests this branch's changed files reach (tools/precheck.sh, SM1550)"
+    echo "branch: $BRANCH"
+    echo "commit: $COMMIT"
+    echo "base: $BASE"
+    echo "merge-base: $MB"
+    echo "changed: $(printf '%s\n' $CHANGED | grep -c .)"
+    printf '%s\n' "$SELECTION" | grep '^#' || true
+    printf '%s\n' $LINTS | awk '{ print $0 "\ta lint: all of t/lint/ always runs" }'
+    printf '%s\n' "$SELECTION" | grep -v '^#' | grep . || true
+  } > tmp/handoff-selection.txt
+  echo "==> selection: $NLINT lints (all of t/lint/) + $NREL reached tests ($BRANCH $COMMIT against $BASE, merge base $MB)"
+  printf '%s\n' "$SELECTION" | grep '^#' | sed 's/^# /    /' || true
+  if printf '%s\n' "$SELECTION" | grep -q '^# widened'; then
+    echo "    every test file is in the selection: see tmp/handoff-selection.txt"
+  else
+    printf '%s\n' "$SELECTION" | grep -v '^#' | grep . | awk -F'\t' '{ print "    " $1 "  (" $2 ")" }' || true
+  fi
+  case "${LAZYSITE_TEST_HISTORY:-}" in
+    '' | off) ;;
+    *)
+      if mkdir -p "$LAZYSITE_TEST_HISTORY/selections" 2>/dev/null && cp tmp/handoff-selection.txt "$LAZYSITE_TEST_HISTORY/selections/$COMMIT.txt" 2>/dev/null; then
+        echo "    recorded in $LAZYSITE_TEST_HISTORY/selections/$COMMIT.txt and tmp/handoff-selection.txt"
+      else
+        echo "    recorded in tmp/handoff-selection.txt; the history store ($LAZYSITE_TEST_HISTORY) could not be written"
+      fi
+      ;;
+  esac
 fi
 
 export LAZYSITE_LINT_FILES

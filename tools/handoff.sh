@@ -43,6 +43,15 @@
 # A stack landed in part: vcs-review rebases what it lands, so rebase what is
 # left onto the new main and run `--stack main` again on it.
 #
+# SM1550: THE HANDOFF RUNS THE LINTS AND THE TESTS ITS CHANGE REACHES. All of t/lint/, plus the
+# tests the branch's changed files reach (against the merge base with BASE), by the one map in
+# tools/precheck-areas.pl. A change under lib/ or t/lib/, a runner or test harness file, or a
+# path the map does not know widens it to the whole suite, and says why. The selection is
+# printed with each test's reason and kept as tmp/handoff-selection.txt and, in the test
+# history's store, selections/COMMIT.txt; `perl tools/test-history.pl map-faults` reads those
+# against the full runs (build machine, nightly, gate) and names a file the selection missed.
+# The whole suite itself is the build machine's and the release gate's, as before.
+#
 # Exit 0 = READY. Anything else = not ready, and it says what.
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -151,7 +160,7 @@ if [ "$RC" = 0 ]; then
       fail "$b: the diff carries the mangled literal (gh, a dot, 072103) - repair it"
     fi
     say "==> precheck $b against $parent (lints + related tests, ~10 s)"
-    if [ "$RC" != 0 ] || ! LAZYSITE_TEST_RUN_KIND=branch bash tools/precheck.sh "$parent"; then
+    if [ "$RC" != 0 ] || ! LAZYSITE_PRECHECK_HANDOFF=1 LAZYSITE_TEST_RUN_KIND=branch bash tools/precheck.sh "$parent"; then
       fail "precheck failed on $b - fix it and run the handoff again (tmp/precheck.log)"
       [ "$b" = "$BRANCH" ] || git checkout -q "$BRANCH"
       say "NOT READY: $b $(git rev-parse --short "$b") - the stack stops there"

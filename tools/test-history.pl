@@ -6,11 +6,17 @@
 #   perl tools/test-history.pl slowest [N]            the N slowest files (default 20), by mean wall seconds
 #   perl tools/test-history.pl flaky [DAYS]           files that failed and then passed on the SAME commit
 #   perl tools/test-history.pl file PATH              one file's own record, run by run
+#   perl tools/test-history.pl map-faults [DAYS]      files that failed in a full run on a commit whose handoff selection did not include them (SM1550)
 #
 #   perl tools/test-history.pl record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG
 #                                                     rows from a prove log that came back from the build
 #                                                     machine (build-log); LOG '-' reads standard input
 #   perl tools/test-history.pl prune                  drop rows older than 180 days
+#
+# map-faults reads the selections a handoff keeps beside the rows (selections/COMMIT.txt: the branch, the
+# commit, and each file it ran). A row that failed on a commit with a selection that lacks the file is a
+# fault in the map (tools/precheck-areas.pl): `map fault: FILE failed on SHA (BRANCH); the selection reached
+# N files and not this one`. Reading only.
 #
 # The store is one TSV a month under tmp/test-history/ of the main checkout (LAZYSITE_TEST_HISTORY, or
 # --store DIR, names another); a row is `ts kind host commit file result tests secs` (see
@@ -31,7 +37,7 @@ if ( @args >= 2 && $args[0] eq '--store' ) { ( undef, $dir ) = splice @args, 0, 
 my $cmd = shift @args // '';
 
 sub usage {
-    print STDERR "usage: test-history.pl [--store DIR] never-failed DAYS | failures [DAYS] | slowest [N] | flaky [DAYS] | file PATH\n"
+    print STDERR "usage: test-history.pl [--store DIR] never-failed DAYS | failures [DAYS] | slowest [N] | flaky [DAYS] | map-faults [DAYS] | file PATH\n"
         . "       test-history.pl [--store DIR] record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG | prune\n";
     exit 2;
 }
@@ -60,8 +66,9 @@ elsif ( $cmd eq 'never-failed' ) { usage() unless @args == 1; never_failed( numb
 elsif ( $cmd eq 'failures' ) { failures( number( $args[0], 30 ) ) }
 elsif ( $cmd eq 'slowest' )  { slowest( number( $args[0], 20 ) ) }
 elsif ( $cmd eq 'flaky' ) { flaky( number( $args[0], TestHistory::Store::keep_days() ) ) }
-elsif ( $cmd eq 'file' )  { usage() unless @args == 1; one_file( $args[0] ) }
-else                      { usage() }
+elsif ( $cmd eq 'map-faults' ) { map_faults( number( $args[0], 30 ) ) }
+elsif ( $cmd eq 'file' )       { usage() unless @args == 1; one_file( $args[0] ) }
+else                           { usage() }
 exit 0;
 
 sub record_log {
@@ -188,6 +195,50 @@ sub flaky {
         my ( $f, $c, $rows ) = @$o;
         printf "%-70s commit %s  %s\n", $f, $c, join( ' ', map { "$_->{result}\@$_->{kind}/$_->{host}" } @$rows );
     }
+    return;
+}
+
+# SM1550: the handoff selections in the store: [ { commit, branch, files => {file => 1} } ... ].
+sub selections {
+    my @sel;
+    for my $f ( sort glob("$dir/selections/*.txt") ) {
+        open my $in, '<', $f or next;
+        my ( %h, %files );
+        while ( my $l = <$in> ) {
+            chomp $l;
+            next if $l =~ /^#/;
+            if    ( $l =~ /^(branch|commit): (.*)$/ ) { $h{$1}     = $2 }
+            elsif ( $l =~ /^([^\t]+)\t/ )             { $files{$1} = 1 }
+        }
+        close $in;
+        next unless defined $h{commit} && length $h{commit};
+        push @sel, { commit => $h{commit}, branch => $h{branch} // 'unknown', files => \%files };
+    }
+    return @sel;
+}
+
+sub map_faults {
+    my ($days) = @_;
+    my @sel = selections();
+    my ( %seen, @out, $bad );
+    TestHistory::Store::each_row(
+        $dir,
+        since($days),
+        sub {
+            my ($r) = @_;
+            return unless bad( $r->{result} );
+            $bad++;
+            my $c = $r->{commit};
+            return unless length($c) >= 7;
+            # A row's commit and a selection's may be short forms of one SHA.
+            my ($s) = grep { index( $_->{commit}, $c ) == 0 || index( $c, $_->{commit} ) == 0 } reverse @sel;
+            return unless $s;
+            return if $s->{files}{ $r->{file} } || $seen{ $r->{file} }{$c}++;
+            push @out, sprintf( "map fault: %s failed on %s (%s); the selection reached %d files and not this one", $r->{file}, $c, $s->{branch}, scalar keys %{ $s->{files} } );
+        }
+    );
+    printf "%d failing rows in the last %d days checked against %d recorded handoff selections\n", $bad // 0, $days, scalar @sel;
+    print "$_\n" for @out;
     return;
 }
 

@@ -15,6 +15,8 @@ package TestHistory::Store;
 #   secs    wall seconds, "-" when not known
 #
 # Rows older than 180 days (LAZYSITE_TEST_HISTORY_DAYS) are pruned when a run writes.
+# A handoff also keeps the selection it ran, selections/COMMIT.txt (SM1550; tools/precheck.sh),
+# which `test-history.pl map-faults` reads.
 # A writer holds a shared lock on tmp/test-history/.lock for one append; the pruner holds
 # it exclusively while it rewrites a month file, so an append is never lost to a prune.
 use strict;
@@ -172,6 +174,12 @@ sub prune {
             if (@keep) { rename "$dir/$m.new", "$dir/$m" }
             else       { unlink "$dir/$m.new", "$dir/$m" }
         }
+    }
+    # SM1550: a handoff's selection records (selections/COMMIT.txt) age out with the rows.
+    for my $sel ( glob("$dir/selections/*.txt") ) {
+        my $mtime = ( stat $sel )[9];
+        next unless defined $mtime && $mtime < now() - keep_days() * 86400;
+        unlink $sel;
     }
     close $lk;
     return $dropped;

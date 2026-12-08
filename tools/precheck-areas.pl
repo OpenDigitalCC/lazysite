@@ -4,6 +4,8 @@
 #   perl tools/precheck-areas.pl FILE...   # the test files for the areas FILE... touch
 #   perl tools/precheck-areas.pl --rows    # the map, one row a line: PREFIX<TAB>SELECTORS
 #   perl tools/precheck-areas.pl --uncovered FILE...   # the FILEs the map says nothing of (SM1454)
+#   perl tools/precheck-areas.pl --why FILE...         # as the plain form: TEST<TAB>the changed path and row that reached it (SM1550)
+#   perl tools/precheck-areas.pl --widen FILE...       # PATH<TAB>REASON for each FILE that widens a selection to the whole suite (SM1550)
 #
 # The precheck ran the tests that NAME a changed file. That missed the case that
 # mattered on 2026-10-12: a change to lazysite-processor/sources.pm broke
@@ -191,11 +193,54 @@ sub covered {
     return 0;
 }
 
+# SM1550: the changed paths that make a handoff run the WHOLE suite, not an area. A path
+# under lib/ or t/lib/ is shared code that every area loads; a runner or test harness file
+# changes how every test is run; a path the map says nothing of (covered() above) is one
+# the selection cannot reason about, and the answer then is more tests, never fewer.
+my @RUNNER = (
+    [ qr{^tools/suite\.sh$}           => 'the whole-suite runner' ],
+    [ qr{^tools/heavy-[^/]+\.sh$}     => 'a heavy-run limit or lock every runner takes' ],
+    [ qr{^tools/test-file-limit\.sh$} => 'the per-file limit prove runs every test under' ],
+    [ qr{^tools/precheck(?:-[^/]+)?\.(?:sh|pl)$} => 'the precheck, which chooses the tests' ],
+    [ qr{^tools/handoff\.sh$}                    => 'the handoff gate itself' ],
+    [ qr{^tools/tracked-tree-check\.pl$}         => 'the check every handoff ends with' ],
+    [ qr{^tools/lib/TestHistory(?:\.pm|/)} => 'the formatter every recorded prove run loads' ],
+);
+
+sub widen_reason {
+    my ($path) = @_;
+    return 'shared library code (lib/) that every area loads' if $path =~ m{^lib/};
+    return 'a test helper (t/lib/) that the tests load'       if $path =~ m{^t/lib/};
+    for my $r (@RUNNER) { return $r->[1] if $path =~ $r->[0] }
+    return 'a path the area map does not know' unless covered($path);
+    return;
+}
+
 sub main {
     my @args = @_;
     if ( @args && $args[0] eq '--uncovered' ) {
         shift @args;
         print "$_\n" for grep { !covered($_) } @args;
+        return 0;
+    }
+    if ( @args && $args[0] eq '--widen' ) {
+        shift @args;
+        for my $p (@args) {
+            my $why = widen_reason($p) or next;
+            print "$p\t$why\n";
+        }
+        return 0;
+    }
+    if ( @args && $args[0] eq '--why' ) {
+        shift @args;
+        my %seen;
+        for my $path (@args) {
+            my $row = row_for($path) or next;
+            for my $t ( map { select_tests($_) } @{$row}[ 1 .. $#$row ] ) {
+                next if $seen{$t}++;
+                print "$t\tcovers $path (area row $row->[0])\n";
+            }
+        }
         return 0;
     }
     if ( @args && $args[0] eq '--rows' ) {

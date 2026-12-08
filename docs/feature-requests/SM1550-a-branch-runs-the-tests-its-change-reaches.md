@@ -4,11 +4,11 @@ title: "SM1550: a branch's handoff runs the lints and the tests its change reach
 subtitle: "The handoff selects tests by the files a branch changed; the whole suite runs on the build machine each night and at the release gate."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat), after the test-suite review: 'go 1, 2 and 3'"
 area: tests
-status-note: "Accepted in chat on 7 December 2026. Built after SM1548. The release gate's move to the build machine stays SM1545."
+status-note: "Built, held for review: the handoff runs all of t/lint/ plus the tests its changed files reach, widens to the whole suite on lib/, t/lib/, a runner or an unknown path, and keeps the selection; test-history.pl map-faults reports misses. PARTIAL: the build-machine run of each offered branch (item 3) is SM1545's and not wired here."
 ---
 
 # What is asked
