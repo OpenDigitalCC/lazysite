@@ -178,6 +178,7 @@ before work starts.
 - **A branch runs the tests its change reaches** - filed as [[SM1550]] (selected tests at handoff; the full suite nightly and at the gate; accepted 7 December 2026).
 - **Fewer, truer tests where the faults are** - filed as [[SM1551]] (the target: load, soak and production-shape smoke tests on HPS; accepted 7 December 2026).
 - **Identity costs about 200 ms on every signed-in request** - filed as [[SM1552]] (ascenta's measurements on 0.17.13: identity on every signed-in request, static files included, and 280 ms in the Odoo endpoint outside the call).
+- **An anonymous write leaves no join in any site record** - filed as [[SM1553]] (ascenta's feedback send on 0.17.13 joined to visitor, address and account from site files; reproduce with SM1395's anonymous: 1, then the access log and the timing join).
 
 
 ## Notes
