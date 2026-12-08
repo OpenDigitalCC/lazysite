@@ -86,7 +86,7 @@ for a test, and a release is one commit on main (SM971).
 | Step | Who | Command | Takes |
 | --- | --- | --- | --- |
 | land | release manager | vcs-review | - |
-| gate | Claude, after each landing | `tools/gate-main.sh [--version X.Y.Z] [--beta\|--final]` | the suite, bench and coverage (~6 min to ~75 min; coverage is reused when its inputs are unchanged) |
+| gate | Claude, after each landing | `tools/gate-remote.sh X.Y.Z [--commit REF] [--beta\|--final\|--certified]` (on the build machine), or `tools/gate-main.sh [--version X.Y.Z] [--beta\|--final]` (on ai-dev) - the release manager chooses | the suite, bench and coverage (~6 min to ~75 min; coverage is reused when its inputs are unchanged) |
 | cut | release manager | says "cut X" | - |
 | build | Claude | `tools/release.sh build X --notes FILE [--beta\|--final] [--security-critical]` (the last needs `--final`) | minutes |
 | publish | release manager | `tools/release.sh publish X` | seconds |
@@ -138,6 +138,72 @@ script as it runs, so switching branches under a running gate is unsafe:
 `git worktree add --detach tmp/wt-gate main`, then `tmp/wt-gate/tools/gate-main.sh`.
 Receipts, the coverage store and the lock are kept in the MAIN checkout's
 `tmp/release-gate/` wherever the gate runs from, so build finds them.
+
+#### The gate on the build machine (SM1545)
+
+`tools/gate-remote.sh X.Y.Z [--commit REF] [--beta|--final|--certified]` takes the
+arguments `release.sh gate` takes and runs the same gate on `aidev-lzs-build-1`
+(6 CPUs, its own disk, no other tenant), so ai-dev keeps only the build and the
+publish. It does only light work here: it bundles the commit (`git bundle` and `tar`
+at nice 19 on CPUs 0,1), pushes the archive, starts `gate-run ARCHIVE SHA VERSION
+CHANNEL` on the build machine with `dispatcher-run --async`, waits for it
+(`dispatcher-wait`, 300 s at a time, 8 hours at most), reads back the gate's answer
+and its log (`build-log`), checks the receipt, and writes
+`tmp/release-gate/VERSION/receipt` (with `coverage-last.json` when coverage ran,
+`gate-remote.log` and `gate-remote-run.log`) and `tmp/release-gate/suite-passes/KEY.json`
+in the main checkout, where `release.sh build` reads them. The dispatcher calls are
+`tools/remote-build-lib.sh`'s, shared with `tools/nightly-remote.sh`.
+
+On the build machine `gate-run` (installed by hps-tenant, not part of this repository)
+unpacks the bundle, checks the commit out and runs `tools/release.sh gate VERSION
+--commit SHA` there under the build user's own umask. The gate keeps no ai-dev limit
+there: `heavy_shared` in `tools/heavy-lock.sh` says "not shared" on that host, so the suite
+takes every CPU, with no pin and no two-job cap (nice 19 and the timeout still apply). The
+certified cut's coverage stage runs there too, as part of that gate.
+
+On a failure the script's last lines say `FAILED at step N name: why` (1 resolve, 2 bundle,
+3 push, 4 start, 5 wait, 6 result or gate, 7 log, 8 check, 9 write) and that nothing was written
+for build to read. `--patch` is not offered: a patch gate needs the base release's receipt, which
+is on this host; use `gate-main.sh --patch`.
+
+**Which gate runs is the release manager's choice.** `gate-main.sh` stays for when the build
+machine is down; `gate-remote.sh` never runs it and `gate-main.sh` never runs `gate-remote.sh`.
+A failed push is a failed gate, not a reason for either script to try the other.
+
+**The build checks the receipt; it does not trust it.** Whichever host gated, `release.sh build`
+refuses a receipt unless it names the commit (`sha`, a commit that exists here and that build's
+main still descends from by release material only), its `tree` (it must be the tree of that
+commit), the `version` and the `channel` this build is for, a `result` of `pass`, and the `host` it
+was gated on. The refusal names the field that differs. A receipt from before SM1545 names no tree
+and is refused: gate again.
+
+#### The bench baseline is per host
+
+A bench figure is compared only with a baseline captured on the same host, named in the
+baseline file (`host`). `dist/config/bench-baseline.json` and
+`dist/config/bench-counters-baseline.json` are ai-dev's; another host's file sits beside
+them with its host in the name (`bench-baseline.aidev-lzs-build-1.json`,
+`bench-counters-baseline.aidev-lzs-build-1.json`). `tools/bench.pl --check` and
+`tools/bench-surfaces.sh --counters --check` read the file that names the host they run on; on a
+host with none they refuse (exit 1), name the files they found and the host each names, and name
+the command that captures one. They never compare across hosts and never pass silently. A capture
+writes that host's file and leaves another host's alone (`tools/lib/BenchHost.pm`).
+
+The build machine's baseline is captured once, on a quiet machine, from a checkout of the commit to
+gate (this is a step for hps-tenant's operator and the release manager; the gate fails with the
+message above until the files are committed):
+
+```
+git clone <repository> /var/tmp/bench-capture
+cd /var/tmp/bench-capture
+perl tools/bench.pl --baseline
+tools/bench-surfaces.sh --counters --baseline
+```
+
+It writes `dist/config/bench-baseline.aidev-lzs-build-1.json` and
+`dist/config/bench-counters-baseline.aidev-lzs-build-1.json` there; copy them to a branch, commit
+them, and land that before the first remote gate. The `work_*` counters in the first file are counts
+of the code, so a change that moves one updates both files in its commit.
 
 The gate clones the commit into a stage, **runs the generator there** with a
 placeholder subtitle, commits that in the stage only, and runs the compliance

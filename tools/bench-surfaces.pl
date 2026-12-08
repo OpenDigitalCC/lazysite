@@ -69,6 +69,9 @@ BEGIN {
         if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
     }
 }
+use lib "$FindBin::Bin/lib";
+use BenchHost qw(baseline_for_check baseline_for_capture);   # SM1545: a baseline per host
+my $COUNTERS_CAPTURE = 'tools/bench-surfaces.sh --counters --baseline';
 use Lazysite::Paths      ();
 use Lazysite::Extensions ();
 
@@ -159,7 +162,18 @@ if ( $opt{counters} && !defined $ENV{BENCH_COUNTERS_STUB} ) {
             system( 'git', 'clone', '--quiet', $real, $tree ) == 0 or die "bench-surfaces: cannot clone $real into $tree\n";
             local $ENV{BENCH_COUNTERS_CLONE_OF} = $real;
             my @pass = @ORIG_ARGV;
-            push @pass, '--counters-file', "$real/dist/config/bench-counters-baseline.json" unless length $opt{counters_file};
+# SM1545: the clone's own dist/config is not the repository's: say which file is this host's.
+            if ( !length $opt{counters_file} ) {
+                my $def = "$real/dist/config/bench-counters-baseline.json";
+                my $file;
+                if ( $opt{baseline} ) { $file = baseline_for_capture($def) }
+                else {
+                    my $refusal;
+                    ( $file, $refusal ) = baseline_for_check( $def, '', $COUNTERS_CAPTURE );
+                    if ( !defined $file ) { print {*STDERR} $refusal; exit 1 }
+                }
+                push @pass, '--counters-file', $file;
+            }
             my $rc = system( $^X, "$tree/tools/bench-surfaces.pl", @pass ) >> 8;
             exit $rc;
         }
@@ -167,7 +181,8 @@ if ( $opt{counters} && !defined $ENV{BENCH_COUNTERS_STUB} ) {
     if ( my $why = place_problem($real) ) {
         die "bench-surfaces: refusing to take the counters in $real: $why.\n"
             . "bench-surfaces: a counter taken here would differ from the gate's. From a git checkout, run it from a clean clone: "
-            . "git clone $real /var/tmp/bench-clone; /var/tmp/bench-clone/tools/bench-surfaces.sh --counters --baseline --counters-file $real/dist/config/bench-counters-baseline.json\n";
+            . "git clone $real /var/tmp/bench-clone; /var/tmp/bench-clone/tools/bench-surfaces.sh --counters --baseline --counters-file "
+            . baseline_for_capture("$real/dist/config/bench-counters-baseline.json") . "\n";
     }
 }
 
@@ -985,7 +1000,10 @@ sub counters_main {
     return ( \%got, \%skip );
 }
 
-sub counters_file { return length $opt{counters_file} ? $opt{counters_file} : "$ROOT/dist/config/bench-counters-baseline.json" }
+# SM1545: the file a capture writes is THIS host's (--counters-file when given); the file a check reads is the
+# one that names this host, settled by counters_run before anything is measured.
+sub counters_default { return "$ROOT/dist/config/bench-counters-baseline.json" }
+sub counters_file { return baseline_for_capture( counters_default(), $opt{counters_file} ) }
 
 sub counters_labels { return map { ( "$_->[0]/$_->[1]" => $_->[3] ) } @COUNTER_CASES }
 
@@ -1077,14 +1095,9 @@ sub counters_compare {
 }
 
 sub counters_check {
-    my ( $got, $skip ) = @_;
-    my $file = counters_file();
-    die "bench-counters: no baseline ($file); take one with: tools/bench-surfaces.sh --counters --baseline\n" unless -f $file;
+    my ( $got, $skip, $file ) = @_;
     my $base = decode_json( do { open my $f, '<:raw', $file or die "$file: $!\n"; local $/; <$f> } );
-    require Sys::Hostname;
-    printf "bench-counters: baseline captured %s on %s (perl %s)\n", $base->{captured_at} // '?', $base->{host} // '?', $base->{perl} // '?';
-    print "bench-counters: WARNING the baseline host differs from this host (" . Sys::Hostname::hostname() . "); the module search and the CPU are host-relative\n"
-        if defined $base->{host} && $base->{host} ne Sys::Hostname::hostname();
+    printf "bench-counters: baseline captured %s on %s (perl %s), %s\n", $base->{captured_at} // '?', $base->{host} // '?', $base->{perl} // '?', $file;
     my %rep;
     my @fail    = counters_compare( $base, $got, \%rep );
     my @unbase  = grep { !$base->{surfaces}{$_} } sort keys %$got;
@@ -1109,10 +1122,18 @@ sub counters_check {
 sub counters_run {
     die "bench-surfaces: --counters takes no --with-pool or --with-warm-fork; it measures its own fixed set\n"
         if $opt{with_pool} || $opt{with_warm_fork};
+# SM1545: a check compares only with a baseline captured on this host. Settled BEFORE the run: a host
+# with none is refused (exit 1, the capture command named), and nothing is measured for nothing.
+    my $check_file;
+    if ( $opt{check} ) {
+        my $refusal;
+        ( $check_file, $refusal ) = baseline_for_check( counters_default(), $opt{counters_file}, $COUNTERS_CAPTURE );
+        if ( !defined $check_file ) { print {*STDERR} $refusal; return 1 }
+    }
     my ( $got, $skip ) = counters_main();
     counters_print( $got, $skip );
-    counters_baseline_write( $got, $skip ) if $opt{baseline};
-    return counters_check( $got, $skip )   if $opt{check};
+    counters_baseline_write( $got, $skip )            if $opt{baseline};
+    return counters_check( $got, $skip, $check_file ) if $opt{check};
     return 0;
 }
 exit counters_run() if $opt{counters};

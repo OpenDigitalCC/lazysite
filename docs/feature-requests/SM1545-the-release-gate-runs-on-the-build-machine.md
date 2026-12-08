@@ -4,11 +4,11 @@ title: "SM1545: the release gate runs on the build machine, and ai-dev keeps onl
 subtitle: "The gate's suite and bench run on aidev-lzs-build-1; ai-dev fetches the receipt, checks it is for the commit and tree it builds, and builds and publishes as before."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-04
 raised-by: "the release manager, 4 December 2026 (chat): can a HPS host be used for builds"
 area: release
-status-note: "Filed on the release manager's word in chat. Candidate, sized M; one approved change to the build-machine scripts is part of it."
+status-note: "Built on the ai-dev side, held for review: tools/gate-remote.sh, the receipt check in release.sh build, and the per-host bench baselines. PARTIAL: the build-machine script gate-run is written (tmp/build-node/gate-run, outside the repository) and awaits installation by hps-tenant into /opt/lazysite/bin, and the build machine's own bench baselines are captured once on a quiet machine (the command is in docs/development.md); until both are done a remote gate cannot pass. The release manager ruled on 7 December 2026: the certified cut's coverage runs there too, the gate keeps no ai-dev limits there, and gate-main.sh stays, the choice between the two being the release manager's, never a script's fallback."
 ---
 
 # What was seen
@@ -42,4 +42,4 @@ On that host, v0.17.11 and main measured the same, and both went over the `manag
 
 # Open
 
-- Is coverage, for a certified cut, also to run there? It is the longest step.
+- Is coverage, for a certified cut, also to run there? It is the longest step. Settled 7 December 2026: yes, as part of the remote gate, when the gate would run it.

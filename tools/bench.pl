@@ -2,10 +2,12 @@
 # tools/bench.pl - lazysite performance benchmark + regression gate. Measures
 # the hot paths - cache-hit serve, full render (cache miss) and credential
 # verification - and compares to a committed baseline. Numbers are
-# HOST-RELATIVE: re-capture on your CI/deploy host with --baseline (the
-# baseline records host/perl/date provenance, and --check warns on a host
-# mismatch). The gate fails on >2x the baseline by default; a per-op override
-# may be set in the baseline's tolerances map.
+# HOST-RELATIVE: capture on each host that gates, with --baseline (the baseline
+# records host/perl/date provenance). SM1545: --check compares ONLY with a baseline
+# captured on this host - dist/config/bench-baseline.json when it names this host, else
+# bench-baseline.HOST.json beside it - and REFUSES, naming the capture command, on a
+# host with none; --baseline writes this host's file. The gate fails on >2x the
+# baseline by default; a per-op override may be set in the baseline's tolerances map.
 #
 #   perl tools/bench.pl            # run + print ms/op
 #   perl tools/bench.pl --baseline # write dist/config/bench-baseline.json
@@ -37,6 +39,8 @@ BEGIN {
         if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
     }
 }
+use lib "$FindBin::Bin/lib";
+use BenchHost qw(baseline_for_check baseline_for_capture);   # SM1545: a baseline per host
 use Lazysite::Extensions   ();
 use Lazysite::Auth::Verify ();    # SM685: the credential path a request uses
 my $ITER = 20;
@@ -55,8 +59,9 @@ my $ITER = 20;
 # a wide one - and these are host-relative timings that SM342 deliberately
 # reports rather than fails on, precisely because a busy host and a slower
 # engine look identical in milliseconds.
-my $TOLERANCE = 1.25;
-my $BASELINE  = "$ROOT/dist/config/bench-baseline.json";
+my $TOLERANCE        = 1.25;
+my $BASELINE_DEFAULT = "$ROOT/dist/config/bench-baseline.json";
+my $BASELINE = $BASELINE_DEFAULT; # SM1545: the file for THIS host, settled where it is read or written (tools/lib/BenchHost.pm)
 # WORK-PLAN-0153 Q14a: --work prints the STATIC work counters - the ones read
 # from the source alone () - as JSON, and exits. They are about the
 # code, not the host and not a run, so a branch that changes one updates the
@@ -339,6 +344,7 @@ sub _loadavg {
 }
 
 if ( $mode eq 'baseline' ) {
+    $BASELINE = baseline_for_capture($BASELINE_DEFAULT);    # SM1545: this host's own file
 
     # SM327: RE-CAPTURING OVER A REGRESSION HAS TO BE SAID OUT LOUD.
     #
@@ -432,15 +438,20 @@ sub counters_gate {
 }
 
 if ( $mode eq 'check' ) {
-    die "no baseline ($BASELINE) - run --baseline first\n" unless -f $BASELINE;
+# SM1545: ONLY A BASELINE CAPTURED ON THIS HOST. Another host's figures say nothing about this one,
+# so the check refuses (exit 1), naming the capture command, and compares nothing.
+    my ( $bfile, $refusal ) = baseline_for_check( $BASELINE_DEFAULT, '', 'perl tools/bench.pl --baseline' );
+    if ( !defined $bfile ) {
+        print {*STDERR} $refusal;
+        exit 1;
+    }
+    $BASELINE = $bfile;
     open my $b, '<:raw', $BASELINE or die "$BASELINE: $!\n";
     my $base = decode_json( do { local $/; <$b> } ); close $b;
     my $tol  = $base->{tolerance} || $TOLERANCE;
-    printf "baseline: captured %s on %s (perl %s)\n",
+    printf "baseline: captured %s on %s (perl %s), %s\n",
         $base->{captured_at} // 'unknown-date', $base->{host} // 'unknown-host',
-        $base->{perl} // '?';
-    print "WARNING: baseline host differs from this host (" . hostname() . ") - numbers are host-relative\n"
-        if defined $base->{host} && $base->{host} ne hostname();
+        $base->{perl} // '?', $BASELINE;
     # SM342: TIME IS REPORTED, WORK IS CHECKED.
     #
     # The release manager's instruction, and it is the right shape: this should
