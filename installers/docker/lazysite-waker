@@ -3,16 +3,17 @@
 # for idleness (SM1477; rulings 332, 333).
 #
 # One process for the whole container. The supervisor (entrypoint.sh) talks to it
-# by files in the run directory, and the waker talks back by files and SIGUSR1:
+# by files in the run directory, and the waker talks back by files alone (SM1547: this is the
+# web server's user with no capability, and cannot signal the supervisor, which is root's; the
+# supervisor looks at wake/ and idle/ every half second instead):
 #
 #   guard/NAME    the supervisor wants NAME's socket held. The waker listens on
 #                 RUN/NAME.sock (bound beside it and renamed over it, so the path
 #                 never has a gap) and writes guarded/NAME once it does.
 #   wake/NAME     written by the waker when a connection arrives at a held socket:
-#                 the site is wanted. It signals the supervisor, and again each
-#                 second until the file is gone. One file, however many
-#                 connections: this is why concurrent first requests start one
-#                 instance.
+#                 the site is wanted. The supervisor sees the file and takes it away
+#                 when it starts the site. One file, however many connections: this
+#                 is why concurrent first requests start one instance.
 #   (guard gone)  the site is live: its pool has taken RUN/NAME.sock. The waker
 #                 relays each held connection to it, byte for byte, and lets go.
 #                 A connection held for longer than the budget, or one over the
@@ -55,16 +56,6 @@ my $poll = IO::Poll->new;
 my %site;     # NAME => { lis, path, dev, ino, pending => [ { fh, t } ] }
 my %by_fh;    # fileno => NAME
 my @relay;    # { c, p, cb, pb, ceof, peof, shut }
-
-# ---- the supervisor ----
-
-sub poke_supervisor {
-    open my $fh, '<', "$run/supervisor.pid" or return;
-    my $pid = <$fh>;
-    close $fh;
-    return unless defined $pid && $pid =~ /\A\s*([0-9]+)/;
-    kill 'USR1', $1;
-}
 
 sub touch_file {
     my ($path) = @_;
@@ -208,15 +199,10 @@ sub sync_guards {
 }
 
 sub signal_wakes {
-    my $any = 0;
     for my $n ( keys %site ) {
         next                       unless @{ $site{$n}{pending} };
         touch_file("$run/wake/$n") unless -e "$run/wake/$n";
-        $any = 1;
     }
-    my @asked = ( glob("$run/wake/*"), glob("$run/idle/*") );
-    $any = 1 if @asked;
-    poke_supervisor() if $any;
 }
 
 sub expire_pending {
@@ -285,7 +271,6 @@ while ( !$quit ) {
         }
         if ( $fresh && @{ $s->{pending} } ) {
             touch_file("$run/wake/$n");
-            poke_supervisor();
         }
     }
     my @live;

@@ -123,7 +123,10 @@ my $user    = $ENV{USER};
 my $group   = length( $ENV{GROUP} // '' ) ? $ENV{GROUP} : 'www-data';
 bail('DOCROOT= not set (missing/incomplete /etc/lazysite/pools/*.conf?)')
     unless length( $docroot // '' );
-bail("DOCROOT $docroot is not a directory") unless -d $docroot;
+# SM1547 item 2: a pool looks at its docroot AFTER it has dropped to the site's uid (below),
+# never before. The site's folder is the site's own (2770, its uid and group), and root, in the
+# container with no DAC_OVERRIDE or DAC_READ_SEARCH, cannot search it: checked before the drop,
+# every pool of the shared container exited "DOCROOT is not a directory".
 bail('USER= not set (missing/incomplete /etc/lazysite/pools/*.conf?)')
     unless length( $user // '' );
 bail('USER=root refused: lazysite pools never run as root (SM139)')
@@ -248,6 +251,13 @@ else {
             . ( defined $me ? $me : "uid$>" )
             . " but USER=$user; start as root (the unit does) or as $user" )
         unless $ok;
+}
+
+# The docroot, as the user the pool runs as (SM1547 item 2). The socket made above is taken
+# away when it is not there, so a pool that did not start leaves none behind.
+unless ( -d $docroot ) {
+    unlink $sock_path;
+    bail("DOCROOT $docroot is not a directory");
 }
 
 # --- environment for the worker (SM142 knobs) ---

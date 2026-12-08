@@ -179,6 +179,23 @@ SKIP: {
     }
 };
 
+# SM1547 item 2: a pool started as root checks its docroot AFTER it drops to the site's uid. The
+# site's folder is the site's own (2770), and the container's root cannot search it before the
+# drop: the pool exited "DOCROOT is not a directory" for every site.
+subtest 'the docroot is looked at after the drop, as the user the pool runs as' => sub {
+    my $src  = slurp($pool);
+    my $drop = index( $src, 'POSIX::setuid($uid)' );
+    my $late = index( $src, 'unless ( -d $docroot )' );
+    cmp_ok( $drop, '>', 0, 'the drop is in the launcher' );
+    cmp_ok( $late, '>', $drop, 'and the check that stops the pool for a missing docroot comes after it' );
+    is( scalar( () = $src =~ /bail\("DOCROOT \$docroot is not a directory"\)/g ), 1, 'and that is the only place it says so: nothing looks before the drop' );
+
+    my ( $rc, $out, $dir ) = refuses( USER => "$me:$gid", DOCROOT => '/nonexistent/docroot' );
+    is( $rc, 1, 'a pool that is its own user and has no docroot is refused' );
+    like( $out, qr{lazysite-pool: DOCROOT /nonexistent/docroot is not a directory}, 'saying which docroot' );
+    ok( !-e "$dir/p.sock", 'and the socket it had bound is taken away' );
+};
+
 subtest 'the runtime\'s drop keeps its own group only' => sub {
     my $src = slurp($daemon);
     like( $src, qr/\$\) = "\$gid \$gid";/, 'the gid list is the primary group, twice, and no other' );

@@ -65,18 +65,21 @@ services:
     # EACH SITE IS ITS OWN UNIX USER (SM1361 R1; rulings 359-362). The container's one root
     # process is the supervisor and its spawner (lazysite-spawn); it is in the web server's
     # group (19000), and every site, nginx and the waker run as another user. Root keeps
-    # four capabilities, to give a site its folder and become its user: SETUID, SETGID,
-    # CHOWN, FOWNER. No DAC_OVERRIDE: root here reads a site's folder only through the
-    # site's own group, and can open nothing a site keeps closed. `no-new-privileges`
-    # and the read-only root stay.
+    # four capabilities, each named below with its reason. No DAC_OVERRIDE and no
+    # DAC_READ_SEARCH: root here reads a site's folder only through the site's own group, and
+    # can open nothing a site keeps closed (the pool checks its docroot after it drops to the
+    # site's uid). No KILL (SM1547): root signals another user's process by becoming that
+    # user first (lazysite-spawn front|run, which SETUID allows), and the waker, which cannot
+    # signal root, leaves files the supervisor reads. `no-new-privileges` and the read-only
+    # root stay.
     user: "0:19000"
     cap_drop:
       - ALL
     cap_add:
-      - SETUID
-      - SETGID
-      - CHOWN
-      - FOWNER
+      - SETUID  # become a site's user (its install, its tools) and the web server's (nginx, the waker, a signal to either)
+      - SETGID  # take a site's group, and the web server's, with the user
+      - CHOWN   # give a site's folder, its files and its socket to the site's uid
+      - FOWNER  # set the modes of a site's folder (2770) without owning what a site made inside it
     security_opt:
       - no-new-privileges:true
     stop_grace_period: 30s

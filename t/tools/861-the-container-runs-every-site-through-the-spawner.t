@@ -276,6 +276,90 @@ subtest 'a TERM at any moment of an on-demand start leaves nothing running' => s
     is_deeply( \@leaks, [], 'six stops, each at its own moment: no process left behind' );
 };
 
+# SM1547 (items 1 and 3): the container's root holds no CAP_KILL. It signals another user's process
+# by becoming that user (SETUID, which it keeps), through the spawner; the real functions are read
+# out of the entrypoint and run with `kill` refused, as it is for root there.
+subtest 'a signal root cannot send is sent as the process\'s own user' => sub {
+    my $entry = slurp("$pkg/entrypoint.sh");
+    my @fn    = map { $entry =~ /^(\Q$_\E\(\) \{\n.*?^\})/ms ? $1 : '' } qw(alive sigpid);
+    ok( !( grep { !length } @fn ), 'alive and sigpid are in the entrypoint' ) or return;
+    my $s5 = "$t/sites5";
+    make_path($s5);
+    spit( "$s5/uids.conf", "alpha 20000\n" );
+    spit( "$t/sig.sh", join( "\n",
+            'TIMEOUT=timeout', "PERL='$^X'", "SPAWNER=('$^X' '$spawn')", @fn,
+            'kill() { return 1; }', 'sleep 60 &', 'p=$!',
+            'sigpid TERM "$p"; echo "plain=$?"; unset -f kill; alive "$p" && echo "still-alive"; kill() { return 1; }',
+            'sigpid TERM "$p" front; echo "front=$?"',
+            'wait "$p"; echo "status=$?"',
+            'sleep 60 &', 'q=$!',
+            'sigpid KILL "$q" alpha; echo "site=$?"',
+            'wait "$q"; echo "status=$?"', '' ) );
+    unlink $log;
+    my $out = do {
+        local @ENV{ keys %STUB } = values %STUB;
+        local $ENV{LAZYSITE_SITES} = $s5;
+        qx(bash \Q$t/sig.sh\E 2>&1);
+    };
+    like( $out, qr/^plain=1$/m,     'with no user named, a signal root cannot send is not sent' );
+    like( $out, qr/^still-alive$/m, 'and the process is as it was' );
+    like( $out, qr/^front=0$/m,     'named the web server\'s user, it is sent' );
+    like( $out, qr/^status=143$/m,  'and the process ended on it (TERM)' );
+    like( $out, qr/^site=0$/m,      'named a site, it is sent as that site' );
+    like( $out, qr/^status=137$/m,  'and the process ended on it (KILL)' );
+    my @c = calls();
+    ok( ( grep { /^setpriv --reuid 19000 --regid 19000 / } @c ), 'the web server\'s signal was sent as uid 19000' );
+    ok( ( grep { /^setpriv --reuid 20000 --regid 20000 / } @c ), 'the site\'s as uid 20000' );
+};
+
+subtest 'nothing here needs to signal another user by kill, and the waker signals nobody' => sub {
+    my $entry = slurp("$pkg/entrypoint.sh") =~ s/^\s*#[^\n]*\n//mgr;
+    my $body  = $entry =~ s/^sigpid\(\) \{\n.*?^\}\n//msr;
+    unlike( $body, qr/kill -0 /,                                           'no kill -0 (it is refused for another user\'s process): alive reads /proc' );
+    unlike( $body, qr/kill -(?:TERM|KILL|HUP) +"?\$(?:NGINX|WAKER|\{?pool)/, 'no signal to nginx, the waker or a pool except through sigpid' );
+    unlike( $body, qr/kill -\w+ +\$\(jobs/,                                'no signal to a job table of mixed users' );
+    my $waker = slurp("$pkg/lazysite-waker") =~ s/^\s*#[^\n]*\n//mgr;
+    unlike( $waker, qr/\bkill\b/, 'the waker (the web server\'s user) sends no signal: it leaves files, and the supervisor looks at them' );
+};
+
+# SM1547 item 6: a site refused for a failed health check says what failed, with the file the
+# refusal names (the check's own FAIL lines), and not only that "a failure" was named.
+subtest 'a refused health check says the failure and its file' => sub {
+    my $entry = slurp("$pkg/entrypoint.sh");
+    my ($fn) = $entry =~ /^(health_failures\(\) \{[^\n]*\n.*?^\})/ms;
+    ok( $fn, 'health_failures is in the entrypoint' ) or return;
+    like( $entry, qr/health check named a failure: \$\(health_failures "\$name"\)/, 'and the refused status carries it' );
+    my $key = '/srv/sites/shop/html-lazysite-private/svc.key';
+    spit( "$t/hf.out", "[  ok  ] pages\n[ FAIL ] the Odoo service credential's key file is not usable: odoo_service_key_file '$key' is mode 0644; it must deny group and other (chmod 600)\n         -> chmod 600\n[ warn ] x\n" );
+    spit( "$t/hf.sh", join( "\n", 'PERL=perl ENGINE=/e SITES=/srv/sites', "site_run() { cat '$t/hf.out'; }", $fn, 'health_failures shop', '' ) );
+    my $out = qx(bash \Q$t/hf.sh\E 2>&1);
+    like( $out, qr/\[ FAIL \].*odoo_service_key_file '\Q$key\E' is mode 0644/, 'the FAIL line is in the status, naming the file and its mode' );
+    unlike( $out, qr/\[  ok  \]|\[ warn \]/, 'and only the failures' );
+};
+
+# SM1547 (items 4, 5): nginx's access log is a file; a root tail carries it to the container's stdout.
+subtest 'the access log reaches the container\'s stdout through a root tail' => sub {
+    my $logd = "$t/nginxlog";
+    spit( "$t/nginx-log", ContainerStubs::nginx_stub() =~ s/(while :; do)/$1 echo "GET \/smoke 200" >> "\$LAZYSITE_NGINX_LOG_DIR\/access.log";/r );
+    chmod 0755, "$t/nginx-log";
+    my $s6 = "$t/sites6";
+    make_path($s6);
+    spit( "$s6/sites.conf", "alpha alpha.example.test\n" );
+    local $ENVS{LAZYSITE_SITES}         = $s6;
+    local $ENVS{LAZYSITE_ON_DEMAND}     = 0;
+    local $ENVS{LAZYSITE_RUN_DIR}       = "$t/run6";
+    local $ENVS{LAZYSITE_NGINX_LOG_DIR} = $logd;
+    local $ENVS{LAZYSITE_NGINX}         = "$t/nginx-log";
+    $run = "$t/run6";
+    start_container();
+    ok( wait_for( 'the access line on the container\'s stdout', sub { ( slurp("$t/run.log") // '' ) =~ /^GET \/smoke 200$/m } ), 'a line nginx wrote is on stdout' );
+    ok( -f "$logd/access.log", 'it was written to a file in the log directory' );
+    my $mode = ( stat "$logd/access.log" )[2] & 07777;
+    is( sprintf( '%04o', $mode ), '0660', 'which is the web server\'s group\'s (0660), and nobody else\'s' );
+    is( stop_container(), 0, 'stopped' );
+    is( $LEAKED, 0, 'and the forwarder is not left running' );
+};
+
 # Whatever the container started, none of it is left: nothing holds this test's directory.
 my @held = ContainerStubs::holding($t);
 is_deeply( \@held, [], 'no process is left holding the test\'s directory' )

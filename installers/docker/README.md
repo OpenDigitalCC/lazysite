@@ -420,8 +420,11 @@ write for the web server's group, which the waker and nginx need
 
 The container is unhealthy, and exits, only when nginx or its supervisor is
 down. One bad site never marks it unhealthy: watch `lazysite-sites status`
-(exit 1) for that. nginx's logs go to the container's streams
-(`docker compose logs`). Each site's own logs are in `NAME/html-lazysite/logs/`.
+(exit 1) for that. nginx's error log goes to the container's stderr, and its access log
+is a file under `/tmp/nginx/log` that the supervisor, which is root, carries to the container's stdout
+(`docker compose logs`): Docker's stdout and stderr are root's, mode 0600, and nginx runs as the web server's
+user, so it opens neither by path (that failed both its logs and the `nginx -t` of every reload). The file is
+emptied when it passes 8 MiB (it is in memory). Each site's own logs are in `NAME/html-lazysite/logs/`.
 
 `lazysited` exits at once while a site's `daemon` extension is off. It is tried
 again every five minutes (as `lazysited@.timer` does), so switching the
@@ -443,8 +446,13 @@ One process is root: the supervisor, and `lazysite-spawn`, which it goes through
 everything that touches a site. It starts each pool and runtime as root so that they bind
 their socket and drop themselves to the site's uid; it gives a site its folder; it runs a
 site's own code as the site. The container keeps four capabilities for it (`SETUID`,
-`SETGID`, `CHOWN`, `FOWNER`), and no `DAC_OVERRIDE`, so root reads a site's folder only
-through the site's own group and reads nothing inside it. The root filesystem is read-only,
+`SETGID`, `CHOWN`, `FOWNER`; each is named with its reason in `compose.yaml`), and no `DAC_OVERRIDE`, so root
+reads a site's folder only through the site's own group and reads nothing inside it. It has no `KILL` and no
+`DAC_READ_SEARCH` (SM1547), because the code does without them: root signals another user's process by
+becoming that user first (`lazysite-spawn front` or `run`, which `SETUID` allows), the waker leaves files in
+the run directory for the supervisor to read and signals nobody, and a pool looks at its docroot after it has
+dropped to its site's uid. A capability is added to `compose.yaml` only with a comment on its line that gives
+its reason (`t/tools/210`). The root filesystem is read-only,
 `no-new-privileges` is set, and the engine is root-owned in the image. Run
 `docker compose exec lazysite lazysite-sites ...` as the compose file's user (root); it is
 the same program.
@@ -462,6 +470,16 @@ each of them works that way is a check for the first container run, not one made
 Odoo: the image carries the Odoo extension, but not OOM (`libodoo-oom-perl` is
 not in Debian's archive). A site that switches Odoo on is told the package is
 missing.
+
+## The smoke test
+
+`bash tools/docker-smoke.sh` (a checkout; the file is not in the tarball) builds the image from the tree, starts it
+with this `compose.yaml` unchanged and one site, fetches a page and a static file through nginx in the container,
+checks each answers 200 with the expected body, then removes the container, its volume and the image it made.
+Its last line is `docker smoke: PASS` or `docker smoke: FAIL <why>`, and it exits 0 or 1. It uses `$DOCKER_HOST`
+when it is set (the build machine runs rootless Docker), refuses on a shared host (`LAZYSITE_SHARED_HOSTS`,
+`ai-dev` by default) before it calls docker, and is run by the build machine's `build-run` after the suite, never
+in the monthly tier, where Docker is present.
 
 ## Removing it
 

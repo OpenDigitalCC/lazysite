@@ -83,9 +83,14 @@ like( $compose, qr/^\s+image:\s*\$\{LAZYSITE_IMAGE:-lazysite:local\}/m, 'the tag
 like( $compose, qr/^\s+healthcheck:\n(?:\s+.*\n)*?\s+test:.*curl.*127\.0\.0\.1:8080\/lazysite-health/m,
     'a healthcheck on nginx\'s own health location, never a site (ruling 208)' );
 like( $compose, qr/^\s+cap_drop:\n\s+- ALL/m,  'all capabilities dropped' );
-my ($adds) = $compose =~ /^\s+cap_add:\n((?:\s+- \w+\n)+)/m;
-is_deeply( [ sort( ( $adds // '' ) =~ /- (\w+)/g ) ], [qw(CHOWN FOWNER SETGID SETUID)],
-    'and four added back, to give a site its folder and become its user - no DAC_OVERRIDE (ruling 360)' );
+# SM1547: every capability added back is named in the file with its reason, on its own line.
+my ($adds) = $compose =~ /^\s+cap_add:\n((?:\s+- \w+[^\n]*\n)+)/m;
+$adds //= '';
+is_deeply( [ sort( $adds =~ /^\s+- (\w+)/mg ) ], [qw(CHOWN FOWNER SETGID SETUID)],
+    'and four added back, to give a site its folder and become its user - no DAC_OVERRIDE (ruling 360), no KILL and no DAC_READ_SEARCH (SM1547)' );
+my @bare = grep { !/^\s+- \w+\s+# \S.{15,}$/ } split /\n/, $adds;
+is_deeply( \@bare, [], 'each capability it adds has a comment on its line that gives its reason' ) or diag "without a reason: @bare";
+unlike( $compose =~ s/^\s*#[^\n]*\n//mgr, qr/\bKILL\b|DAC_READ_SEARCH|DAC_OVERRIDE/, 'and no signalling or file-reading capability is added anywhere else' );
 like( $compose, qr/no-new-privileges:true/,    'no-new-privileges' );
 like( $compose, qr/restart:\s*unless-stopped/, 'restarts unless stopped' );
 like( $compose, qr/stop_grace_period:/,        'a stop grace period' );
@@ -127,15 +132,19 @@ like( $nginx, qr{^pid /tmp/}m, 'and keeps its pid where that user can write' );
 like( $nginx, qr{^\s*include /tmp/nginx/sites/\*\.conf;}m, 'and reads the server blocks the entrypoint writes at start' );
 # Ruling 220's walk: a block naming no log inherits nginx's compiled-in
 # /var/log/nginx/access.log, on the read-only root, and nginx refuses the lot.
-like( $nginx, qr{^\s*access_log /dev/stdout;}m, 'nginx.conf sends every inherited access log to the container\'s stream' );
+like( $nginx, qr{^\s*access_log /tmp/nginx/log/access\.log;}m, 'nginx.conf sends every inherited access log to the file the supervisor forwards (SM1547: /dev/stdout is root\'s 0600 pipe)' );
+unlike( $nginx =~ s/^\s*#[^\n]*\n//mgr, qr{/dev/std(?:out|err)}, 'and opens neither /dev/stdout nor /dev/stderr' );
 unlike( $nginx =~ s/^\s*#[^\n]*\n//mgr, qr{/var/log}, 'and names no /var/log path' );
 my @blocks = $entry =~ /printf '(server \{.*?\}\\n)'/g;
 cmp_ok( scalar @blocks, '>=', 2, 'the entrypoint writes its own server blocks (the 503, the default)' );
 for my $b (@blocks) {
     my ($what) = $b =~ /(default_server|return 503)/;
-    like( $b, qr{access_log /dev/stdout;}, 'the ' . ( $what // 'block' ) . ' block names its access log' );
+    like( $b, qr{access_log %s;}, 'the ' . ( $what // 'block' ) . ' block names its access log, the one file (%s: ACCESS_LOG)' );
     like( $b, qr{error_log stderr;},       'and its error log' );
 }
+unlike( $entry =~ s/^\s*#[^\n]*\n//mgr, qr{/dev/std(?:out|err)}, 'the entrypoint writes no block that opens /dev/stdout or /dev/stderr' );
+like( $entry, qr{ACCESS_LOG=\$LOG_DIR/access\.log}, 'its access log is a file the web server\'s group writes' );
+like( $entry, qr{"\$TAIL" -n \+1 -F "\$ACCESS_LOG"}, 'that a root tail carries to the container\'s stdout' );
 like( $entry, qr{NGINX_DIR=\$\{LAZYSITE_NGINX_DIR:-/tmp/nginx/sites\}}, 'which is where the entrypoint writes them' );
 like( $entry, qr{--engine shared}, 'the entrypoint lays every site on the shared engine' );
 

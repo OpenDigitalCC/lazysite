@@ -241,6 +241,49 @@ is( listing( $tg->{d}, $tg->{pv} ), $was, 'rollback: the site is as it was' );
 is( scalar( () = glob("$tg->{d}.before-import-*") ), 0, 'rollback: nothing is left beside it' );
 chmod 0755, $_ for glob("$base/*/html");
 
+# ---- SM1547 item 7: a site the dev server runs (no install state) exports ----------------------
+my $dev = site( fresh_dir(), 'external', host => 'dev.example.test', fresh => 1 );
+unlink "$dev->{lz}/.install-state.json";
+my $dpkg = "$base/dev.tar.gz";
+( $rc, $out ) = run( $^X, $tool, 'export', '--docroot', $dev->{d}, '--out', $dpkg );
+is( $rc, 0, 'dev site: a site with a conf and no install state exports' ) or diag $out;
+like( $out, qr/no install state in the site/, 'dev site: says the package carries one' );
+ok( !-e "$dev->{lz}/.install-state.json", 'dev site: and the site itself is not given one' );
+( $rc, $out ) = run( 'tar', '-tzf', $dpkg );
+like( $out, qr{^engine/\.install-state\.json$}m, 'dev site: the package holds an install state in its engine tree' );
+my $dstate = eval { decode_json( scalar qx(tar -xzOf \Q$dpkg\E engine/.install-state.json 2>/dev/null) ) } // {};
+is( $dstate->{version}, $version, 'dev site: at this engine\'s version' );
+my $dt = "$base/devt";
+( $rc, $out ) = run( $^X, $tool, 'import', '--docroot', "$dt/html", '--package', $dpkg );
+is( $rc, 0, 'dev site: the package imports as a site' ) or diag $out;
+ok( -f "$dt/html-lazysite/.install-state.json" && -f "$dt/html/index.md", 'dev site: laid with its state and its pages' );
+{
+    my $none = site( fresh_dir(), 'external', host => 'none.example.test', fresh => 1 );
+    unlink "$none->{lz}/.install-state.json", "$none->{lz}/lazysite.conf";
+    ( $rc, $out ) = run( $^X, $tool, 'export', '--docroot', $none->{d}, '--out', "$base/none.tar.gz" );
+    is( $rc, 1, 'dev site: a folder with no conf is still refused' );
+    like( $out, qr/holds no installed site/, 'dev site: says so' );
+}
+
+# ---- SM1547 item 6: the import makes key files 0600 -------------------------------------------
+{
+    my $kd = "$base/keyt";
+    my $ks = site( fresh_dir(), 'external', host => 'key.example.test', fresh => 1 );
+    put( "$ks->{lz}/odoo/keys/shop.key", "secret\n", 0644 );
+    put( "$ks->{pv}/secrets/service.key", "secret2\n", 0664 );
+    put( "$ks->{lz}/odoo.conf", "odoo_service_login: svc\nodoo_service_key_file: $kd/html-lazysite-private/secrets/service.key\n" );
+    put( "$ks->{d}/note.md", "x\n", 0644 );
+    my $kpkg = "$base/key.tar.gz";
+    ( $rc, $out ) = run( $^X, $tool, 'export', '--docroot', $ks->{d}, '--out', $kpkg );
+    is( $rc, 0, 'keys: the site exports' ) or diag $out;
+    ( $rc, $out ) = run( $^X, $tool, 'import', '--docroot', "$kd/html", '--package', $kpkg );
+    is( $rc, 0, 'keys: the package imports' ) or diag $out;
+    is( sprintf( '%04o', ( stat "$kd/html-lazysite/odoo/keys/shop.key" )[2] & 07777 ), '0600', 'keys: a key file under the engine tree is 0600' );
+    is( sprintf( '%04o', ( stat "$kd/html-lazysite-private/secrets/service.key" )[2] & 07777 ), '0600', 'keys: the file odoo_service_key_file names is 0600' );
+    like( $out, qr/key files made 0600: (?=[^\n]*shop\.key)(?=[^\n]*service\.key)/, 'keys: the import names each file it changed' );
+    isnt( sprintf( '%04o', ( stat "$kd/html/note.md" )[2] & 07777 ), '0600', 'keys: a page is left as it was' );
+}
+
 # ---- rehost ----------------------------------------------------------------------------------
 my $rh = site( fresh_dir(), 'external', host => 'one.example.test' );
 put( "$rh->{lz}/lazysite.conf", "site_name: Cafe Roma\nsite_url: \${REQUEST_SCHEME}://one.example.test\ndomain: one.example.test\nnote: one.example.test.au\n" );

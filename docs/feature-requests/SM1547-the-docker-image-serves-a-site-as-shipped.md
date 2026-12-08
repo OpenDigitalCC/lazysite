@@ -4,11 +4,11 @@ title: "SM1547: the docker image serves a site as shipped, and a smoke test prov
 subtitle: "The shipped compose hardening, entrypoint and pool start-up work together in a container; a test starts the image with one site and fetches a page and a static file."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-06
 raised-by: "BOOM Lab (odoo/boomlab, rig-1), 6 December 2026: inbox note 'lazysite 0.17.13 docker image: seven things needed to serve two sites'"
 area: install
-status-note: "Accepted by the release manager in chat on 6 December 2026 ('bugs first, then image'). The API.batch and static-file bugs from the same report are fixed separately, before this."
+status-note: "Built: code fixes for items 1-7, no capability added, tools/docker-smoke.sh and its build-run step. Awaits the first docker smoke on the build machine (rootless Docker), which no agent can run on ai-dev."
 ---
 
 # What was seen

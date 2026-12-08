@@ -346,6 +346,18 @@ Every runner gives prove `tools/test-file-limit.sh` (`HEAVY_PROVE_EXEC`), and th
 suite never runs it; `LAZYSITE_TIER=monthly` runs only the list and `LAZYSITE_TIER=all` everything. The build machine runs the tier with
 `bash tools/integration-suite-remote.sh --tier monthly ...` (`build-run`'s optional fourth word `monthly`).
 
+### The docker smoke (SM1547)
+
+`bash tools/docker-smoke.sh` proves the docker image serves a site as shipped: it builds the image from the tree, starts it with
+the shipped `installers/docker/compose.yaml` (read-only root, four capabilities) and one site, fetches a page and a static file from
+inside the container (curl against nginx, with the site's `Host`), checks each is 200 with the expected body, and removes the
+container, its volume and the image. The last line is `docker smoke: PASS` or `docker smoke: FAIL <why>` and the exit code is 0 or 1.
+It uses `$DOCKER_HOST` (the build machine's rootless Docker is `unix:///run/user/2002/docker.sock`), and it refuses on a shared host
+(`heavy_shared`, so never on ai-dev) before it calls docker; a machine without docker is a FAIL. `build-run` (a build-machine script
+beside the others, not in the repository) runs it after prove, when the checkout has it, docker is there and the tier is not
+`monthly`, with a 1800 s limit; its output goes into the suite log and its last line is printed after the `prove exit` line. The
+prove exit stays `build-run`'s own exit code. `t/tools/936` runs the script against a stand-in `docker` on PATH, so no test starts docker.
+
 ### Strict dependency check
 
 `release.sh` runs `tools/manifest-to-sbom.pl --strict`. This:

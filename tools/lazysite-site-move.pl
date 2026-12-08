@@ -202,10 +202,27 @@ sub do_export {
     my $e = $t->{engine};
     refuse("$docroot holds no installed site: $e has no lazysite.conf")
         unless -f "$e/lazysite.conf";
-    my $state = slurp_json("$e/.install-state.json");
-    refuse( "the install state ($e/.install-state.json) cannot be read as a lazysite install state.\n"
-            . "  Run: lazysite check --docroot $docroot  (it names the fault); nothing was packed." )
-        unless ref $state eq 'HASH' && length( $state->{version} // '' );
+    my $state;
+    my $synth = 0;
+    if ( -e "$e/.install-state.json" ) {
+        $state = slurp_json("$e/.install-state.json");
+        refuse( "the install state ($e/.install-state.json) cannot be read as a lazysite install state.\n"
+                . "  Run: lazysite check --docroot $docroot  (it names the fault); nothing was packed." )
+            unless ref $state eq 'HASH' && length( $state->{version} // '' );
+    }
+    else {
+        # SM1547 item 7: a site the dev server runs (lazysite-server.pl) has a conf and
+        # no install state. It is packed at this engine's version, with a state written
+        # into the package (never into the site), so the import and the container's
+        # first start read it as any other site's.
+        my $v = engine_version();
+        refuse( "$docroot has a lazysite.conf and no install state ($e/.install-state.json), and this engine's version cannot be read\n"
+                . "  ($ENGINE_ROOT/VERSION). Run: perl install.pl --docroot $docroot --mode provision  to install it, then export again;\n"
+                . "  nothing was packed." )
+            unless length $v;
+        $state = { version => $v, files => {}, exported_without_install_state => JSON::PP::true };
+        $synth = 1;
+    }
     refuse("$out exists; name a file that does not") if -e $out;
     refuse("the package would be written into the site's own tree ($out)")
         if index( Cwd::abs_path( dirname($out) ) // '', $docroot ) == 0
@@ -227,6 +244,7 @@ sub do_export {
 
     printf "site %s (version %s, host %s)\n", $docroot, $state->{version}, $host || '-';
     printf "  %-8s %7d files %10d bytes  %s\n", $_, $svy{$_}{files}, $svy{$_}{bytes}, $t->{$_} for qw(docroot engine private);
+    print "  note: no install state in the site (a dev-server site): the package carries one at version $state->{version}\n" if $synth;
     printf "  carries: %s accounts, %s content history, %d data tables, %d form submission files\n",
         ( $facts->{accounts} ? 'the' : 'no' ), ( $facts->{history} ? 'the' : 'no' ), $facts->{tables}, $facts->{submissions};
     if ( $opt{dry} ) {
@@ -249,6 +267,11 @@ sub do_export {
     open my $mf, '>', "$mdir/MANIFEST.json" or refuse("cannot write the manifest: $!");
     print {$mf} JSON::PP->new->canonical->pretty->encode($manifest);
     close $mf;
+    if ($synth) {
+        open my $sf, '>', "$mdir/.install-state.json" or refuse("cannot write the install state: $!");
+        print {$sf} JSON::PP->new->canonical->encode($state), "\n";
+        close $sf;
+    }
 
     my ( $eleaf, $pleaf ) = ( basename($e), basename( $t->{private} ) );
     for my $leaf ( $eleaf, $pleaf ) {
@@ -268,13 +291,14 @@ sub do_export {
     ( my $pq = quotemeta $pleaf ) =~ s/\\-/-/g;
     ( my $eq = quotemeta $eleaf ) =~ s/\\-/-/g;
     my @tr = (
+        q{--transform=s,^\.install-state\.json$,engine/.install-state.json,},
         q{--transform=s,^\.\(/\|$\),docroot\1,},
         "--transform=s,^\\(\\.\\./\\)\\?$pq\\(/\\|\$\\),private\\2,",
         "--transform=s,^\\(\\.\\./\\)\\?$eq\\(/\\|\$\\),engine\\2,",
         q{--transform=s,^lazysite\(/\|$\),engine\1,},
     );
     my @args = ( 'tar', '-czf', $part, '--exclude=*.tmp.[0-9]*', @excl, @tr,
-        '-C', $mdir, 'MANIFEST.json', '-C', $docroot, @members );
+        '-C', $mdir, 'MANIFEST.json', ( $synth ? '.install-state.json' : () ), '-C', $docroot, @members );
 
     my $rc = run_tar(@args);
     remove_tree($mdir);
@@ -434,10 +458,38 @@ sub do_import {
         remove_tree($stage);
         refuse("$failed. Everything moved was put back; the site is as it was.");
     }
+    my @keys = @{ tighten_keys( $e, $p, $d ) };
     remove_tree($stage);
+    printf "key files made 0600: %s\n", join( ', ', @keys ) if @keys;
     printf "laid %s\n", join ', ', map { $at{$_} } grep { -d $at{$_} } qw(docroot engine private);
     for my $s (@done) { printf "kept beside it: %s\n", $s->[2] if $s->[0] eq 'aside' }
     return;
+}
+
+# SM1547 item 6: a key file is 0600 whatever the package's tar left it (a package made by
+# hand, or unpacked by a umask that widened it), and the health check refuses one that is
+# not. Every `*.key` file in a laid tree is made so, and the file the Odoo extension's
+# `odoo_service_key_file` names when it is in one of the laid trees. Returns the paths.
+sub tighten_keys {
+    my (@roots) = @_;
+    my %seen;
+    my @done;
+    my $fix = sub {
+        my ($p) = @_;
+        my @st = lstat $p or return;
+        return if -l _ || !-f _ || $seen{$p}++;
+        return unless ( $st[2] & 07777 ) != 0600;
+        push @done, $p if chmod 0600, $p;
+    };
+    for my $r ( grep { defined && -d } @roots ) {
+        File::Find::find( { no_chdir => 1, wanted => sub { $fix->($File::Find::name) if /\.key\z/ } }, $r );
+        for my $conf ( "$r/odoo.conf", "$r/lazysite/odoo.conf" ) {
+            my $v = conf_value( $conf, 'odoo_service_key_file' ) // next;
+            $fix->($v) if length $v && grep { index( $v, "$_/" ) == 0 } grep { defined } @roots;
+        }
+    }
+    my @sorted = sort @done;
+    return \@sorted;
 }
 
 # ---------------------------------------------------------------------------
