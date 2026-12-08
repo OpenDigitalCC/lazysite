@@ -51,6 +51,14 @@ For a heavier reading (`approvals-mine`) the figures were 1691 ms in the browser
 4. **Split the 280 ms and cut it.** Once the phases are logged, cut whatever that time turns out to be.
 5. **Hold the gain.** Add a bench or timing check that pins the identity phase for a signed-in static request on the build machine, never on ai-dev.
 
+# A related case: the sign-in helper's token fetch
+
+BOOM Lab reported a related case on 8 December 2026. The Odoo extension's sign-in helper (`lazysite-odoo.js`, `getTokens`) requests `?csrf=1` from the site once per page load. That request returns the visitor and session tokens a POST must carry, and the signed-in person's display name. The helper keeps them in memory only, so every page asks again. On their dev-server shop the request took about 200 ms a page. Each page's first write waits for it, and so does the header's name (`who()`).
+
+That request is a signed-in request, so it pays the identity cost measured above. Their dev server also starts a process per request.
+
+6. **Measure the token fetch after items 1 and 2.** If it still costs real time on a pooled install, look at keeping the tokens between pages: for example, handing the current tokens to the page when it is rendered for a session, with the fetch only as a fallback when they are refused. Whatever the mechanism, it must hold under the token model. Keeping session tokens in `sessionStorage` would put them within reach of any script on the page, so it needs that weighed first.
+
 # Not measured
 
 - What inside `request_session` takes the 190 ms.
@@ -60,3 +68,4 @@ For a heavier reading (`approvals-mine`) the figures were 1691 ms in the browser
 # Source
 
 - project-ascenta's inbox note, 8 December 2026, and their task AS-567.
+- The odoo project's (BOOM Lab) inbox note, 8 December 2026: the sign-in helper fetches its tokens on every page. It was added here at the release manager's word, 8 December 2026 (chat).
