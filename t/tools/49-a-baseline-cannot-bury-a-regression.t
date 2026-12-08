@@ -29,7 +29,7 @@ ok( -f $BENCH, 'bench.pl is present' );
 my $src = do { open my $fh, '<', $BENCH or die $!; local $/; <$fh> };
 
 subtest 'the tolerance is deliberate, and stated' => sub {
-    my ($tol) = $src =~ /my \$TOLERANCE = ([\d.]+);/;
+    my ($tol) = $src =~ /my \$TOLERANCE\s+=\s+([\d.]+);/;    # perltidy aligns the =
     ok( defined $tol, 'a tolerance is set' ) or return;
     cmp_ok( $tol, '<', 2.0,
         'tighter than the 2x that passed a 26% drift on every release' );

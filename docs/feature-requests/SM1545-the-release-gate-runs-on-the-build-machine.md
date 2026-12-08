@@ -8,7 +8,7 @@ status: partial
 raised: 2026-12-04
 raised-by: "the release manager, 4 December 2026 (chat): can a HPS host be used for builds"
 area: release
-status-note: "Built on the ai-dev side, held for review: tools/gate-remote.sh, the receipt check in release.sh build, and the per-host bench baselines. PARTIAL: the build-machine script gate-run is written (tmp/build-node/gate-run, outside the repository) and awaits installation by hps-tenant into /opt/lazysite/bin, and the build machine's own bench baselines are captured once on a quiet machine (the command is in docs/development.md); until both are done a remote gate cannot pass. The release manager ruled on 7 December 2026: the certified cut's coverage runs there too, the gate keeps no ai-dev limits there, and gate-main.sh stays, the choice between the two being the release manager's, never a script's fallback."
+status-note: "Built, held for review: tools/gate-remote.sh, the receipt check in release.sh build, and per-host bench baselines. PARTIAL: gate-run (tmp/build-node/gate-run) awaits installation by hps-tenant, and the build machine's bench baselines are captured once on a quiet machine (docs/development.md); until both, a remote gate cannot pass. Rulings of 7 December 2026 are in the filing."
 ---
 
 # What was seen
@@ -43,3 +43,5 @@ On that host, v0.17.11 and main measured the same, and both went over the `manag
 # Open
 
 - Is coverage, for a certified cut, also to run there? It is the longest step. Settled 7 December 2026: yes, as part of the remote gate, when the gate would run it.
+- Does the gate keep ai-dev's limits on the build machine? Settled 7 December 2026: no; it runs with all CPUs, no pin and no two-job cap.
+- Does gate-main.sh stay? Settled 7 December 2026: yes, for when the build machine is down. Which gate runs is the release manager's choice; neither script falls back to the other.
