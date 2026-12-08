@@ -91,7 +91,7 @@ sub rig {
     git( $d, 'config', 'user.email', 't@example.invalid' );
     git( $d, 'config', 'user.name',  't' );
     make_path("$d/tools");
-    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(nightly-remote.sh failure-digest.pl test-history.pl);
+    copy( "$root/tools/$_", "$d/tools/$_" ) or die "$_: $!" for qw(nightly-remote.sh remote-build-lib.sh failure-digest.pl test-history.pl);
     make_path("$d/tools/lib/TestHistory");
     copy( "$root/tools/lib/$_", "$d/tools/lib/$_" ) or die "$_: $!" for qw(TestHistory/Store.pm TestHistory/Log.pm);
     spit( "$d/.gitignore", "tmp/\nstub/\ninbox/\n" );

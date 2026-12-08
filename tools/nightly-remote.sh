@@ -43,13 +43,6 @@ DIR="$STATE/tmp/nightly"
 LOG="$DIR/$DAY.log"
 STAGE="$STATE/tmp/nightly-remote"
 INBOX=${LAZYSITE_NIGHTLY_INBOX:-$STATE/inbox}
-TENANT=${LAZYSITE_NIGHTLY_TENANT:-lazysite}
-MACHINE=${LAZYSITE_NIGHTLY_MACHINE:-aidev-lzs-build-1}
-DDIR=${LAZYSITE_DISPATCHER_DIR:-/srv/projects/hps-tenant/dispatcher}
-PUSH=${LAZYSITE_DISPATCHER_PUSH:-$DDIR/dispatcher-push}
-RUN=${LAZYSITE_DISPATCHER_RUN:-$DDIR/dispatcher-run}
-WAIT=${LAZYSITE_DISPATCHER_WAIT:-$DDIR/dispatcher-wait}
-INBOUND=/srv/docker-vol/lazysite/transfer/in
 WAIT_SECS=${LAZYSITE_NIGHTLY_WAIT_SECS:-300}
 MAX_WAITS=${LAZYSITE_NIGHTLY_MAX_WAITS:-36}
 PAUSE=${LAZYSITE_NIGHTLY_PAUSE:-5}
@@ -58,12 +51,13 @@ mkdir -p "$DIR" "$STAGE"
 
 say() { echo "$(date '+%F %T') nightly: $*" >>"$LOG"; }
 
-# The heavy local steps run at nice 19 on CPUs 0,1 (W-2).
-HEAVY=()
-command -v nice >/dev/null 2>&1 && HEAVY+=(nice -n 19)
-if command -v taskset >/dev/null 2>&1 && taskset -c 0,1 true 2>/dev/null; then
-  HEAVY+=(taskset -c 0,1)
-fi
+# SM1545: the dispatcher calls (push, asynchronous start, bounded wait, log read) are
+# tools/remote-build-lib.sh's, shared with tools/gate-remote.sh. The heavy local steps
+# run at nice 19 on CPUs 0,1 (W-2).
+# shellcheck source=tools/remote-build-lib.sh
+. "$ROOT/tools/remote-build-lib.sh"
+remote_init "${LAZYSITE_NIGHTLY_TENANT:-lazysite}" "${LAZYSITE_NIGHTLY_MACHINE:-aidev-lzs-build-1}"
+remote_heavy
 
 # finish RC: the last line of the log, the retention, and the failure report.
 finish() {
@@ -78,19 +72,7 @@ finish() {
 # Arguments: the run id, the log length. SM1548: read after EVERY run, a pass too, for the
 # test history; build-run is not lazysite's, so the history is made from what it logged.
 GOT="$STAGE/suite-$DAY.log"
-fetch_log() {
-  local id=$1 total=$2 start=1 chunks=0
-  : >"$GOT"
-  if [ -n "$id" ] && [ "${total:-0}" -gt 0 ]; then
-    while [ "$start" -le "$total" ] && [ "$chunks" -lt 40 ]; do
-      "$RUN" "$TENANT" "$MACHINE" build-log "$id" "$start" 1000 2>&1 </dev/null |
-        grep -v -e '^==> ' -e '^Wide character' >>"$GOT"
-      start=$((start + 1000))
-      chunks=$((chunks + 1))
-      [ "$PAUSE" = 0 ] || sleep 1
-    done
-  fi
-}
+fetch_log() { remote_fetch_log "$1" "$2" "$GOT"; }
 
 # SM1548: one row per test file of that log in the test history (tools/test-history.pl), kind
 # nightly, the build machine's name as host. A fault here is a line in the log, never a verdict.
@@ -152,21 +134,14 @@ say "main at $SHA, suite on $MACHINE (build-run $ARCHIVE main $JOBS, wait at mos
   say "prove exit 98"
   exit 2
 }
-OUT=$("$PUSH" "$TENANT" "$MACHINE" "$STAGE/$ARCHIVE" "$INBOUND/$ARCHIVE" 7450 1800 2>&1 </dev/null)
-PRC=$?
-echo "$OUT" | grep -E 'Sent|Recvd|SHA-256|Error|in use' >>"$LOG"
-if [ "$PRC" != 0 ] || echo "$OUT" | grep -qE 'Error|in use'; then
+if ! remote_push "$STAGE/$ARCHIVE" "$ARCHIVE"; then
   say "the push of $ARCHIVE failed (exit $PRC)"
   say "prove exit 98"
   exit 1
 fi
 
 # 2. start build-run, asynchronously.
-OUT=$("$RUN" --async "$TENANT" "$MACHINE" build-run "$ARCHIVE" main "$JOBS" 2>&1 </dev/null)
-echo "$OUT" >>"$LOG"
-REQ=$(echo "$OUT" | grep -oE 'req[: ]+[0-9a-f]{8,64}' | grep -oE '[0-9a-f]{8,64}$' | head -n 1)
-[ -n "$REQ" ] || REQ=$(echo "$OUT" | grep -oE '\b[0-9a-f]{16}\b' | head -n 1)
-if [ -z "$REQ" ]; then
+if ! remote_start build-run "$ARCHIVE" main "$JOBS"; then
   say "build-run did not name a request id"
   say "prove exit 98"
   exit 1
@@ -174,21 +149,7 @@ fi
 say "build-run started, request $REQ"
 
 # 3. wait: MAX_WAITS waits of WAIT_SECS, a pause between them (W-5), no more.
-RESULT=''
-DONE=0
-n=0
-while [ "$n" -lt "$MAX_WAITS" ]; do
-  n=$((n + 1))
-  OUT=$("$WAIT" "$TENANT" "$MACHINE" wait "$REQ" "$WAIT_SECS" 2>&1 </dev/null)
-  if ! echo "$OUT" | grep -qiE 'running|timed out|still'; then
-    RESULT=$OUT
-    DONE=1
-    break
-  fi
-  [ "$PAUSE" = 0 ] || sleep "$PAUSE"
-done
-if [ "$DONE" = 0 ]; then
-  "$WAIT" "$TENANT" "$MACHINE" stop "$REQ" >>"$LOG" 2>&1 </dev/null
+if ! remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE"; then
   say "STOPPED: still running after $((WAIT_SECS * MAX_WAITS)) s; asked the build machine to stop request $REQ"
   report_failure 124 "$SHA"
   finish 124
