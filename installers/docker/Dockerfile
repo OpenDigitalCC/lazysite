@@ -55,6 +55,15 @@ RUN apt-get update \
 # beside itself.
 COPY . /usr/share/lazysite
 
+# SM1547: the release-manifest.json install.pl reads. A release tarball carries it; a checkout
+# (the smoke test builds from one) does not, and install.pl then makes one in memory from the
+# tree at every site's first start - which refuses the three files added below (SHARED-ENGINE
+# and the two endpoint links), so every site was refused and answered 503. Made here, from the
+# tree as it was copied and before those three are added, once.
+RUN if [ ! -f /usr/share/lazysite/release-manifest.json ]; then \
+        perl /usr/share/lazysite/tools/build-manifest.pl --staged /usr/share/lazysite --out /usr/share/lazysite/release-manifest.json; \
+    fi
+
 # The shared engine (SM1361):
 #   - the marker that makes it one. Lazysite::Extensions reads it: only the
 #     image's own extensions run, and a site's extension file is refused by

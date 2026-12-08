@@ -60,9 +60,21 @@ case "$1" in
         verb=$1
         case "$verb" in
             up) exit "${FAKE_UP_RC:-0}" ;;
-            down | logs) exit 0 ;;
+            down) exit 0 ;;
+            logs)
+                printf '%s\n' 'lazysite-1  | 127.0.0.1 - - [08/Dec/2026:17:24:40 +0000] "GET /smoke-page HTTP/1.1" 503 62 "-" "curl/8.14.1"' \
+                    'lazysite-1  | lazysite: site smoke: refused - install.pl provision failed (exit 255)' \
+                    'lazysite-1  | build-manifest: REFUSING - 3 unclassified file(s):' \
+                    'lazysite-1  | lazysite-pool: smoke: a pool line' \
+                    'lazysite-1  | 127.0.0.1 - - [08/Dec/2026:17:24:42 +0000] "GET /smoke-page HTTP/1.1" 503 62 "-" "curl/8.14.1"'
+                exit 0
+                ;;
             exec)
                 case "$*" in
+                    *"lazysite-sites status"*)
+                        printf 'SITE STATE HTTP WHY\nsmoke refused 503 install.pl provision failed\n'
+                        exit 1
+                        ;;
                     *curl*)
                         for last; do :; done
                         case "$last" in
@@ -151,6 +163,18 @@ for my $what ( sort keys %bad ) {
     like( $o2->[-1], $why,                        "$what: and says why" );
     cmp_ok( at( $c2, qr/ compose .* down -v/ ), '>=', 0, "$what: the container is removed" );
     cmp_ok( at( $c2, qr/ image rm -f lazysite-smoke:/ ), '>=', 0, "$what: and the image" );
+}
+{
+    # SM1547 item 4: a FAIL says the cause before it tears down, and the verdict is still last.
+    my ( $rc2, $o2, $c2 ) = smoke( FAKE_PAGE_CODE => 503 );
+    my $all = join "\n", @$o2;
+    like( $all, qr/docker smoke: status: smoke refused 503 install\.pl provision failed/, 'a FAIL prints lazysite-sites status from inside the container' );
+    like( $all, qr/docker smoke: log: lazysite-1  \| lazysite: site smoke: refused - install\.pl provision failed \(exit 255\)/, 'and the supervisor\'s line' );
+    like( $all, qr/docker smoke: log: lazysite-1  \| lazysite-pool: smoke: a pool line/, 'and the pool\'s line' );
+    like( $all, qr/docker smoke: container: lazysite-1  \| build-manifest: REFUSING/, 'and the last lines of the log that are not access lines' );
+    unlike( $all, qr/(?:log|container): [^\n]*"GET \/smoke-page/, 'with no access line among them' );
+    cmp_ok( at( $c2, qr/ exec -T lazysite lazysite-sites status/ ), '<', at( $c2, qr/ down -v/ ), 'read before the container is removed' );
+    like( $o2->[-1], qr/^docker smoke: FAIL /, 'the verdict is still the last line' );
 }
 {
     my ( $rc2, $o2, $c2 ) = smoke( FAKE_BUILD_RC => 1 );

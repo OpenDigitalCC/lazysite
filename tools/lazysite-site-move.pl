@@ -468,8 +468,8 @@ sub do_import {
 
 # SM1547 item 6: a key file is 0600 whatever the package's tar left it (a package made by
 # hand, or unpacked by a umask that widened it), and the health check refuses one that is
-# not. Every `*.key` file in a laid tree is made so, and the file the Odoo extension's
-# `odoo_service_key_file` names when it is in one of the laid trees. Returns the paths.
+# not. Every `*.key` file in a laid tree is made so, wherever in the tree it is and whichever
+# extension keeps it: core names no extension. Returns the paths.
 sub tighten_keys {
     my (@roots) = @_;
     my %seen;
@@ -483,10 +483,6 @@ sub tighten_keys {
     };
     for my $r ( grep { defined && -d } @roots ) {
         File::Find::find( { no_chdir => 1, wanted => sub { $fix->($File::Find::name) if /\.key\z/ } }, $r );
-        for my $conf ( "$r/odoo.conf", "$r/lazysite/odoo.conf" ) {
-            my $v = conf_value( $conf, 'odoo_service_key_file' ) // next;
-            $fix->($v) if length $v && grep { index( $v, "$_/" ) == 0 } grep { defined } @roots;
-        }
     }
     my @sorted = sort @done;
     return \@sorted;

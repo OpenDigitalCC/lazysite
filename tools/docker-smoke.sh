@@ -53,7 +53,7 @@ verdict() {    # FAIL-REASON or empty
 }
 
 if heavy_shared; then
-    verdict "refused: this is a shared host ($(hostname -s 2> /dev/null || hostname)), and a Docker build never runs here; run it on the build machine"
+    verdict "refused: this is a shared host ($(hostname -s 2> /dev/null || hostname)), and a Docker build never runs here; it belongs on the build machine"
 fi
 if ! command -v docker > /dev/null 2>&1; then
     verdict 'docker is not installed on this machine'
@@ -62,6 +62,22 @@ fi
 compose() {
     LAZYSITE_IMAGE=$IMAGE LAZYSITE_PORT=${LAZYSITE_SMOKE_PORT:-$((30000 + UNIQ % 20000))} \
         docker compose -p "$PROJECT" -f "$COMPOSE_FILE" "$@"
+}
+
+# On a FAIL, before the teardown: what the container says about why. The access lines tell nothing
+# of the cause (a refused site answers 503 and each try is a line), so they are left out, and what
+# remains is the site's state, the supervisor's and the pool's own lines, and the last of the
+# container's other output (an install's, nginx's, a failed step's).
+diagnose() {
+    local logs
+    [ "$UP" -eq 1 ] || return 0
+    printf 'docker smoke: lazysite-sites status, inside the container:\n'
+    compose exec -T lazysite lazysite-sites status 2>&1 | sed 's/^/docker smoke: status: /' || true
+    logs=$(compose logs --no-color 2>&1) || true
+    printf 'docker smoke: the supervisor and the pool, from the container log:\n'
+    printf '%s\n' "$logs" | grep -a -E 'lazysite(-pool)?: ' | grep -a -v -E '" [0-9]{3} [0-9]+ "' | tail -n 60 | sed 's/^/docker smoke: log: /' || true
+    printf 'docker smoke: the last lines of the container log that are not access lines:\n'
+    printf '%s\n' "$logs" | grep -a -v -E '" [0-9]{3} [0-9]+ "' | tail -n 60 | sed 's/^/docker smoke: container: /' || true
 }
 
 # Everything this made is removed, whatever happened: the container, its volume and network,
@@ -146,7 +162,7 @@ if run; then
     teardown
     verdict ''
 fi
-# What the container said, for whoever reads the log; the verdict comes last.
-if [ "$UP" -eq 1 ]; then compose logs --tail 40 2>&1 | sed 's/^/docker smoke: container: /' || true; fi
+# What tells the cause, for whoever reads the log, before everything is removed; the verdict comes last.
+diagnose
 teardown
 verdict "$WHY"

@@ -271,7 +271,6 @@ ok( -f "$dt/html-lazysite/.install-state.json" && -f "$dt/html/index.md", 'dev s
     my $ks = site( fresh_dir(), 'external', host => 'key.example.test', fresh => 1 );
     put( "$ks->{lz}/odoo/keys/shop.key", "secret\n", 0644 );
     put( "$ks->{pv}/secrets/service.key", "secret2\n", 0664 );
-    put( "$ks->{lz}/odoo.conf", "odoo_service_login: svc\nodoo_service_key_file: $kd/html-lazysite-private/secrets/service.key\n" );
     put( "$ks->{d}/note.md", "x\n", 0644 );
     my $kpkg = "$base/key.tar.gz";
     ( $rc, $out ) = run( $^X, $tool, 'export', '--docroot', $ks->{d}, '--out', $kpkg );
@@ -279,7 +278,7 @@ ok( -f "$dt/html-lazysite/.install-state.json" && -f "$dt/html/index.md", 'dev s
     ( $rc, $out ) = run( $^X, $tool, 'import', '--docroot', "$kd/html", '--package', $kpkg );
     is( $rc, 0, 'keys: the package imports' ) or diag $out;
     is( sprintf( '%04o', ( stat "$kd/html-lazysite/odoo/keys/shop.key" )[2] & 07777 ), '0600', 'keys: a key file under the engine tree is 0600' );
-    is( sprintf( '%04o', ( stat "$kd/html-lazysite-private/secrets/service.key" )[2] & 07777 ), '0600', 'keys: the file odoo_service_key_file names is 0600' );
+    is( sprintf( '%04o', ( stat "$kd/html-lazysite-private/secrets/service.key" )[2] & 07777 ), '0600', 'keys: a key file under the private tree is 0600' );
     like( $out, qr/key files made 0600: (?=[^\n]*shop\.key)(?=[^\n]*service\.key)/, 'keys: the import names each file it changed' );
     isnt( sprintf( '%04o', ( stat "$kd/html/note.md" )[2] & 07777 ), '0600', 'keys: a page is left as it was' );
 }
