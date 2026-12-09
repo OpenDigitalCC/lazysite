@@ -184,6 +184,7 @@ before work starts.
   - **Retire the unit tests the real boundary proves** - filed as [[SM1558]] (SM1551 part 5: area by area from the coverage ranking and the release manager's list).
 - **Identity costs about 200 ms on every signed-in request** - filed as [[SM1552]] (ascenta's measurements on 0.17.13: identity on every signed-in request, static files included, and 280 ms in the Odoo endpoint outside the call).
 - **An anonymous write leaves no join in any site record** - filed as [[SM1553]] (ascenta's feedback send on 0.17.13 joined to visitor, address and account from site files; reproduce with SM1395's anonymous: 1, then the access log and the timing join).
+- **A kept page is served while it re-renders** - filed as [[SM1559]] (BOOM Lab, 0.17.13: one warm visit in ten to a kept Odoo-backed shop page waits for a render, p90 11.7 s; measure the line-up with re-renders first, then stale-while-revalidate or a warmer that replaces the copy without marking it stale).
 
 
 ## Notes
