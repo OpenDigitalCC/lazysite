@@ -290,7 +290,10 @@ my %T = (
     },
     'lazysite-processor/auth.pm'      => { '%_peek_cache' => [ reset => '_reset_peek_cache' ] },
     'lazysite-processor/forms.pm'     => { '@FORM_FIELD_KINDS' => [ exempt => 'a table of code references, constant' ] },
-    'lazysite-processor/front-door.pm' => { '@POOL_PRELOAD' => [ exempt => 'the list of modules the pool loads before it forks' ] },
+    'lazysite-processor/front-door.pm' => {
+        '@POOL_PRELOAD'      => [ exempt => 'the list of modules the pool loads before it forks' ],
+        '%POOL_ENV_AT_START' => [ exempt => 'the pool\'s own PERL5LIB and SSL_CERT_FILE, read once at load, never from a request' ],
+    },
     'lazysite-processor/include.pm' => {
         '%URL_SAFE_SCHEME' => [ exempt => $BEGIN_CONST ],
         '%URL_SAFE_NAMED'  => [ exempt => $BEGIN_CONST ],

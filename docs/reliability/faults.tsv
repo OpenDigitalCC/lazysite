@@ -13,3 +13,4 @@ n979	2026-12-04	product	t/unit/dav/33-a-failed-put-leaves-nothing.t	a TERM landi
 n980	2026-12-04	test	t/integration/810-a-page-is-revalidated-and-compressed-once-through-a-real-server.t	a test read with no bound and hung the 0.17.13 gate for 2.5 hours
 n981	2026-12-06	product	field	static files of a docroot were a 404 on the one-rule front end without an ACL store (BOOM Lab, 0.17.13 pool)
 n981-batch	2026-12-06	product	field	API.batch refused every batch because a file-scope assignment sat below the line that runs main (BOOM Lab dev server)
+n990	2026-12-09	product	t/integration/848-a-relayed-cgi-keeps-the-pools-library-path-and-no-request-sets-it.t	a relayed CGI lost the pool PERL5LIB, so odoo_packs namespaces on it were refused no-operation (SM1561, BOOM Lab, 0.17.13 container)

@@ -200,6 +200,15 @@ reads the same data on every refresh and a few seconds' age is fine, and
 `odoo_packs`
 : Perl namespaces of operation packs installed beyond OOM's own, comma
   separated.
+  Each namespace must be on the engine's `@INC`: the system `@INC`, or `PERL5LIB`
+  given to the pool, which the pool passes to every CGI it relays (the Odoo
+  endpoint among them) from its own environment and never from a request.
+
+`odoo_pack_dirs`
+: OOM pack directories, comma separated. Each pack in one is a folder
+  holding a `pack.yaml`; a plain folder of Perl namespace modules is not a pack
+  directory (put its parent on `PERL5LIB` and list the namespace in
+  `odoo_packs`).
 
 `odoo_display_name`
 : The name a visitor or a manager is shown for Odoo, default `Odoo`: the sign-in

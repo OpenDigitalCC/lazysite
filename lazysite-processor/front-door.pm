@@ -48,6 +48,18 @@ use warnings;
 
 our ( $DOCROOT, $LAZYSITE_DIR, $FRONT_CGIBIN, $RELAY_TIMEOUT, $RELAY_MAX, $RELAY_WAIT, $RELAY_NICE, $REQUEST_IDENT, $TIMING, %ACCESS_REC );
 
+# SM1561: WHAT A RELAYED CGI TAKES FROM THE POOL'S OWN ENVIRONMENT, and only from there. A
+# relayed child execs a fresh perl whose environment is the FastCGI request's parameters, so
+# without this it lost the pool's library path. Generic: any relayed CGI gets it.
+#   PERL5LIB       the pool's module directories (a site's extra namespaces, for example the
+#                  Odoo endpoint's odoo_packs, live there); the dev server passes it too.
+#   SSL_CERT_FILE  the CA bundle the pool was given, for a relayed CGI that calls out over TLS.
+# The values are read ONCE, when this file loads (the pool's start, before it forks its
+# workers), because FCGI replaces a worker's %ENV with each request's parameters. A request
+# parameter or header of these names is dropped in the child and never sets or extends them.
+our @POOL_PASSED_ENV   = qw(PERL5LIB SSL_CERT_FILE);
+our %POOL_ENV_AT_START = map { $_ => $ENV{$_} } grep { defined $ENV{$_} } @POOL_PASSED_ENV;
+
 # --- Preload before fork (SM1169, SM1082 C1) ---
 
 # THE ENGINE MODULES A POOLED REQUEST LOADS ON FIRST USE, named once. Each is
@@ -568,6 +580,9 @@ sub _front_relay_run {
             Lazysite::Auth::Identity::write_identity_env( $decision->{identity} );
             Lazysite::Timing::handover() if $TIMING;
         }
+        # SM1561: the library path is the pool's, never the request's.
+        delete @ENV{@POOL_PASSED_ENV};
+        @ENV{ keys %POOL_ENV_AT_START } = values %POOL_ENV_AT_START;
         # _exit, not exit: this child is a fork of a FastCGI worker and must not
         # run its parent's END blocks or flush its parent's buffers on the way
         # out. The parent sees empty output and answers 500.
