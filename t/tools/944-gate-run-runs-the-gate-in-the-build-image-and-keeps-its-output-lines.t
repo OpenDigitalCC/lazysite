@@ -66,8 +66,8 @@ subtest 'a stable pass: the docker line, the output lines and the blocks' => sub
     my ($c)  = grep { join( ' ', @$_ ) =~ /tools\/release\.sh gate/ } @{ calls($r) };
     my $line = join ' ', @$c;
     like( $line, qr/ --user build --hostname aidev-ctr-1 --cpus 6 --memory 12g /, '--user build and the limits' );
-    like( $line, qr/ -v \Q$r->{home}\E\/work\/gate:\Q$r->{home}\E\/work\/gate /, 'the gate directory is mounted at its own path' );
-    like( $line, qr/ lazysite-build:current env LAZYSITE_SUITE_JOBS=6 timeout --kill-after=60 25200 bash tools\/release\.sh gate 1\.2\.3 --commit \Q$r->{sha}\E --final --stage-dir \Q$r->{home}\E\/work\/gate\/stage$/,
+    like( $line, qr/ -v \Q$r->{work}\E\/gate:\Q$r->{work}\E\/gate /, 'the gate directory is mounted at its own path' );
+    like( $line, qr/ lazysite-build:current env LAZYSITE_SUITE_JOBS=6 timeout --kill-after=60 25200 bash tools\/release\.sh gate 1\.2\.3 --commit \Q$r->{sha}\E --final --stage-dir \Q$r->{work}\E\/gate\/stage$/,
         'the image and the gate line, --final for stable' );
 };
 

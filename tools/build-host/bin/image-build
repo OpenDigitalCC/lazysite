@@ -23,7 +23,9 @@ archive=${1:-}
 ref=${2:-}
 [[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "image-build: bad archive name '$archive'" >&2; exit 2; }
 [[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "image-build: bad ref '$ref'" >&2; exit 2; }
-W=$HOME/work
+# The resolved path: on aidev-ctr-1 ~/work is a link to the data disk, and a checkout's .git names
+# the real path, so a mount of the link's path would leave git inside the container with no repository.
+W=$(readlink -f "$HOME/work")
 I=$W/image
 src=$IN/$archive
 [[ -f "$src" ]] || { echo "image-build: no such archive: $src" >&2; exit 2; }

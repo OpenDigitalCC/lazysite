@@ -34,7 +34,8 @@
 #   7. tools/coverage.sh, tools/coverage-per-file.sh: libdevel-cover-perl (Devel::Cover).
 #   8. the md-to-pdf path (extensions/pandoc.pl, t/unit/extensions/41, 44): pandoc,
 #      texlive-xetex, texlive-latex-recommended, texlive-fonts-recommended, lmodern,
-#      fonts-dejavu, chromium. The converter itself, md-to-pdf, is the tenant's
+#      fonts-dejavu, chromium, fonts-open-sans (the font pandoc-wrapper's plain brand names;
+#      1.2.9 only recommends it and this image installs no recommends). The converter itself, md-to-pdf, is the tenant's
 #      pandoc-wrapper.
 #   9. FROM THE TENANT, NOT DEBIAN: pandoc-wrapper (1.2.9) and libodoo-oom-perl (0.61),
 #      every *.deb in the build context's debs/, installed with apt so their dependencies
@@ -64,6 +65,7 @@ RUN apt-get update \
         fcgiwrap \
         file \
         fonts-dejavu \
+        fonts-open-sans \
         git \
         gnupg \
         libarchive-zip-perl \

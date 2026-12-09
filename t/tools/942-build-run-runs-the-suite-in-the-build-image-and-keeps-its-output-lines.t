@@ -48,10 +48,12 @@ subtest 'the docker run line: the image, --user build, the mounts, the limits; t
     my $line = join ' ', @$c;
     like( $line, qr/^docker run --rm --init --name lazysite-build-run-\S+ --user build --hostname aidev-ctr-1 --cpus 6 --memory 12g /, 'run --rm, --user build, 6 cpus, 12g' );
     like( $line, qr/ lazysite-build:current nice -n 10 timeout 10800 prove --timer -l -j 3 t\/a\.t$/, 'the image and the prove line, the monthly file left out' );
-    my $home = $r->{home};
-    like( $line, qr/ -v \Q$home\E\/work\/repo:\Q$home\E\/work\/repo /, 'the repository is mounted at its own path' );
-    like( $line, qr/ -v \Q$home\E\/work\/runs\/\d{8}T\d{6}Z-\Q$r->{sha7}\E:\S+runs\/\S+ /, 'the run directory is mounted' );
-    like( $line, qr/ -w \Q$home\E\/work\/runs\/\S+\/tree /, 'in the checkout' );
+    my $home = $r->{work};    # the real path, which git inside the container can follow
+    like( $line, qr/ -v \Q$home\E\/repo:\Q$home\E\/repo /, 'the repository is mounted at its own path' );
+    like( $line, qr/ -v \Q$home\E\/runs\/\d{8}T\d{6}Z-\Q$r->{sha7}\E:\S+runs\/\S+ /, 'the run directory is mounted' );
+    like( $line, qr/ -w \Q$home\E\/runs\/\S+\/tree /, 'in the checkout' );
+    unlike( $line, qr/ -v \Q$r->{home}\E\/work/, 'never the path through the ~/work link, which hides the repository from git' );
+    like( $line, qr/ --ulimit core=0 /, 'and no core files' );
     my @chown = grep { join( ' ', @$_ ) =~ /--user 0 .* chown -R 0:0 / } @{ calls($r) };
     ok( scalar @chown, 'and the files are handed back to the user after the run' );
     ok( -e "$r->{stub}/smoke-ran", 'the docker smoke ran on the host' );
@@ -91,9 +93,10 @@ subtest 'monthly runs only the monthly file and no smoke; soak runs inside the i
     unlike( $out, qr/^docker smoke:/m, 'and no smoke line' );
 
     my $s = rig(%SMOKE);
-    spit( "$s->{stub}/out.soak", "soak: PASS 1200 s\n" );
+    spit( "$s->{stub}/out.soak", "soak: [  70.3s] window restart start=+59.6s end=+61.7s\nsoak: PASS 1200 s\n" ); # a progress line first: only the verdict is reported
     my ( $src, $sout ) = run_script( $s, 'build-run', 'x.tar.gz', 'claude/x', 2, 'soak' );
     is( $src, 0, 'exit 0' );
+    unlike( $sout, qr/^soak: \[/m, 'and not its progress lines' );
     like( $sout, qr/^soak: PASS 1200 s$/m, 'the soak line' );
     my ($sc) = grep { join( ' ', @$_ ) =~ /tools\/soak\.sh/ } @{ calls($s) };
     like( join( ' ', @$sc ), qr/^docker run .* lazysite-build:current timeout --kill-after=120 2400 bash tools\/soak\.sh$/, 'the soak is a docker run of the image' );

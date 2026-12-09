@@ -58,7 +58,7 @@ subtest 'a pass: the id is DATE-SHA, the docker line, the output lines and the f
     my ($c)  = grep { join( ' ', @$_ ) =~ /bench\.pl --baseline/ } @{ calls($r) };
     my $line = join ' ', @$c;
     like( $line, qr/ --user build --hostname aidev-ctr-1 --cpus 6 --memory 12g /, '--user build and the limits' );
-    like( $line, qr/ -v \Q$r->{home}\E\/work\/bench:\Q$r->{home}\E\/work\/bench /, 'the bench directory is mounted at its own path' );
+    like( $line, qr/ -v \Q$r->{work}\E\/bench:\Q$r->{work}\E\/bench /, 'the bench directory is mounted at its own path' );
     like( $line, qr/ lazysite-build:current bash -c /, 'in the image' );
 };
 

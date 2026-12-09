@@ -45,7 +45,7 @@ subtest 'the docker lines and the output lines' => sub {
     my ($c)  = grep { join( ' ', @$_ ) =~ /coverage-per-file/ } @{ calls($r) };
     my $line = join ' ', @$c;
     like( $line, qr/ --user build --hostname aidev-ctr-1 --cpus 6 --memory 12g /, '--user build and the limits' );
-    like( $line, qr/ -v \Q$r->{home}\E\/work\/cover:\Q$r->{home}\E\/work\/cover /, 'the cover directory is mounted at its own path' );
+    like( $line, qr/ -v \Q$r->{work}\E\/cover:\Q$r->{work}\E\/cover /, 'the cover directory is mounted at its own path' );
     like( $line, qr/ lazysite-build:current timeout --kill-after=60 36000 bash tools\/coverage-per-file\.sh --jobs 3 --out \S+\/out$/, 'the image and the run line' );
     my ($u) = grep { join( ' ', @$_ ) =~ /coverage-unique/ } @{ calls($r) };
     like( join( ' ', @$u ), qr/ lazysite-build:current perl tools\/coverage-unique\.pl --siblings \S+\/out$/, 'the ranking is made in the image too' );

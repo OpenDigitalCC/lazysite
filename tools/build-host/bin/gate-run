@@ -46,13 +46,14 @@ reclaim() {
 prepare() {
   chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
 }
-# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded.
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded. No core
+# files: a crash writes one in its working directory, the checkout, and the manifest then refuses the tree.
 image_run() {
   local name=$1 secs=$2 wd=$3 rc
   shift 3
   mount_args
   timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
-    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" -e HOME=/home/build -w "$wd" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --ulimit core=0 -e HOME=/home/build -w "$wd" \
     "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
   rc=$?
   docker rm -f "$name" > /dev/null 2>&1
@@ -73,7 +74,9 @@ case "$channel" in
   certified) flag=(--certified) ;;
   *) echo "gate-run: channel must be edge, beta, stable or certified, not '$channel'" >&2; exit 2 ;;
 esac
-W=$HOME/work
+# The resolved path: on aidev-ctr-1 ~/work is a link to the data disk, and a checkout's .git names
+# the real path, so a mount of the link's path would leave git inside the container with no repository.
+W=$(readlink -f "$HOME/work")
 G=$W/gate
 src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
 [[ -f "$src" ]] || { echo "gate-run: no such archive: $src" >&2; exit 2; }

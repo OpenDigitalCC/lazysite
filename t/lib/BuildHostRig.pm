@@ -109,7 +109,9 @@ sub rig {
     git( $r, 'commit',   '-q', '-m', 'base' );
     git( $r, 'checkout', '-q', '-b', 'claude/x' );
     git( $r, 'tag',      'v0.0.1' );
-    make_path( "$d/in", "$d/home", "$d/stub", "$d/bin" );
+    make_path( "$d/in", "$d/home", "$d/stub", "$d/bin", "$d/data/work" );
+# ~/work is a link to the data disk, as on aidev-ctr-1: the scripts must mount the real path.
+    symlink "$d/data/work", "$d/home/work" or die "symlink: $!";
     git( $r, 'bundle', 'create', '-q', "$d/x.bundle", '--all' );
     my $o = run_child( [ 'tar', '-czf', "$d/in/x.tar.gz", '-C', $d, 'x.bundle' ], stderr => 'merge' )->{out};
     die "tar: $o" if $?;
@@ -117,6 +119,7 @@ sub rig {
     return {
         dir   => $d,
         home  => "$d/home",
+        work  => "$d/data/work",
         in    => "$d/in",
         stub  => "$d/stub",
         sha   => git( $r, 'rev-parse', 'HEAD' ),
