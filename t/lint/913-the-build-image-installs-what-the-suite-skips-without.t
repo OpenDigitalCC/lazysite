@@ -164,6 +164,16 @@ for my $s ( sort keys %seen ) {
     }
 }
 
+# The optional modules install.pl's print_dep_check names are what a test of a starter feature needs
+# without skipping: the build machine's first run of t/smoke/02 found /search-index answering its raw
+# template, because libtemplate-plugin-json-escape-perl was on no list the image was built from.
+{
+    my ($check) = slurp("$root/install.pl") =~ /^sub print_dep_check \{(.*?)^\}/ms;
+    my @pkgs    = ( $check // '' ) =~ /\[\s*'[\w:]+',\s*'([a-z0-9][a-z0-9+.-]+)'/g;
+    cmp_ok( scalar @pkgs, '>=', 2, 'found the packages install.pl names as optional (' . scalar(@pkgs) . ')' );
+    ok( $installed{$_}, "install.pl's optional $_: the Dockerfile installs it" ) for @pkgs;
+}
+
 is_deeply( [ sort keys %used_allowed ], [ sort keys %ALLOWED ], 'every allow-listed reason is still a reason the suite has' );
 like( $_, qr/.{30}/, 'an allow-listed reason has its why' ) for values %ALLOWED;
 

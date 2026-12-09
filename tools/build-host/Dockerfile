@@ -13,6 +13,8 @@
 #      libtext-multimarkdown-perl, libfcgi-perl, libfcgi-procmanager-perl, libarchive-zip-perl,
 #      libwww-perl, liburi-perl, libio-socket-ssl-perl, libnet-dns-perl, libcryptx-perl,
 #      tzdata, git. Suggests: libnet-xmpp-perl (a test requires Net::XMPP).
+#      And the optional modules install.pl's print_dep_check names: libtemplate-plugin-json-escape-perl
+#      (the starter's search index; without it /search-index answers its raw template).
 #   2. debian/control, Recommends of lazysite-nginx and lazysite-apache: nginx, fcgiwrap,
 #      apache2 (the suite's apache tests skip without it); lazysite-hestia Depends: sudo.
 #   3. debian/control Build-Depends and tools/build-deb.sh, tools/build-apt-repo.sh,
@@ -87,6 +89,7 @@ RUN apt-get update \
         libperl-critic-perl \
         libppi-perl \
         libtemplate-perl \
+        libtemplate-plugin-json-escape-perl \
         libtext-csv-perl \
         libtext-multimarkdown-perl \
         liburi-perl \
