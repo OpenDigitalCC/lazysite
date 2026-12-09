@@ -177,6 +177,11 @@ before work starts.
 - **Prune the suite by unique coverage** - filed as [[SM1549]] (per-file coverage on the build machine; candidates listed for the release manager; accepted 7 December 2026).
 - **A branch runs the tests its change reaches** - filed as [[SM1550]] (selected tests at handoff; the full suite nightly and at the gate; accepted 7 December 2026).
 - **Fewer, truer tests where the faults are** - filed as [[SM1551]] (the target: load, soak and production-shape smoke tests on HPS; accepted 7 December 2026).
+  - **Every shipped program answers when run as deployed** - filed as [[SM1554]] (SM1551 part 1: install to a scratch root, each CGI as the web server runs it, each tool in its plain form; a page, a static file and an API answer).
+  - **A load and soak tier on the build machine** - filed as [[SM1555]] (SM1551 part 2: concurrent requests, TERMs, restarts and timeouts for a bounded time; lost, wrong, leaked).
+  - **The deb installs and serves on a clean VM** - filed as [[SM1556]] (SM1551 part 3: a fresh lab VM, apt install, the three answers, nightly and before a cut).
+  - **Faults found per CPU-hour, each month** - filed as [[SM1557]] (SM1551 part 4: per tier, from the test history and a "caught by" field in the issue record).
+  - **Retire the unit tests the real boundary proves** - filed as [[SM1558]] (SM1551 part 5: area by area from the coverage ranking and the release manager's list).
 - **Identity costs about 200 ms on every signed-in request** - filed as [[SM1552]] (ascenta's measurements on 0.17.13: identity on every signed-in request, static files included, and 280 ms in the Odoo endpoint outside the call).
 - **An anonymous write leaves no join in any site record** - filed as [[SM1553]] (ascenta's feedback send on 0.17.13 joined to visitor, address and account from site files; reproduce with SM1395's anonymous: 1, then the access log and the timing join).
 

@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat): '5 looks like the right target'"
 area: tests
-status-note: "Accepted as the target in chat on 7 December 2026. SM1548 (history), SM1550 (selection) and SM1549 (pruning) come first; this is built as they free the cost."
+status-note: "Accepted as the target in chat on 7 December 2026. Split on 9 December 2026 into SM1554-SM1558, built one at a time alongside other work."
 ---
 
 # Why
@@ -31,3 +31,13 @@ status-note: "Accepted as the target in chat on 7 December 2026. SM1548 (history
    Each one fetches a page, a static file and an API answer.
 3. **As SM1549 frees cost,** unit tests that only re-prove what these tiers prove at the real boundary are retired, area by area, with the release manager's list.
 4. **A measure of success:** faults found per CPU-hour. SM1548's history and the issue record give it, reported each month.
+
+# Sub-items
+
+The docker image as shipped (item 2) is done by SM1547. The rest is built in this order:
+
+1. [[SM1554]]: every shipped program answers when it is run as deployed (item 2).
+2. [[SM1557]]: faults found per CPU-hour, each month (item 4).
+3. [[SM1555]]: a load and soak tier on the build machine (item 1).
+4. [[SM1556]]: the deb installs and serves on a clean VM (item 2).
+5. [[SM1558]]: retire the unit tests that the real boundary proves (item 3). It waits for SM1554 and a coverage ranking.
