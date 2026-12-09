@@ -41,6 +41,18 @@ use POSIX            ();
 use MIME::Base64     ();
 use FindBin;
 
+BEGIN {
+    # Locate the Lazysite module tree relative to this script (run-in-place,
+    # tar and Hestia installs), falling back to the system @INC (package
+    # installs). No configuration needed.
+    require Cwd;
+    require File::Basename;
+    my $bin = File::Basename::dirname( Cwd::abs_path(__FILE__) );
+    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib" ) {
+        if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
+    }
+}
+
 ( my $ROOT = $FindBin::Bin ) =~ s{/tools\z}{};
 use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../lib";
@@ -146,14 +158,15 @@ my @SURFACES = (
 sub http_request {
     my ( $r, $deadline ) = @_;
     my $s = IO::Socket::INET->new( PeerAddr => '127.0.0.1', PeerPort => $PORT, Proto => 'tcp', Timeout => 10 )
-        or return ( 0, '' );
+        or return ( 0, '', "connect failed: $!" );
     my $body = $r->{body} // '';
     my %h = ( Host => 'lazysite.test', Connection => 'close', %{ $r->{headers} // {} } );
     $h{'Content-Length'} = length $body if length $body || $r->{method} eq 'POST';
     print {$s} "$r->{method} $r->{url} HTTP/1.0\r\n" . join( '', map { "$_: $h{$_}\r\n" } sort keys %h ) . "\r\n$body";
     my ( $raw, $err ) = SocketRead::read_all( $s, deadline => $deadline // 20, what => "$r->{method} $r->{url}" );
     close $s;
-    return ( 0, '' ) unless defined $raw && length $raw;
+    return ( 0, '', defined $raw ? 'the connection closed with no answer' : "no answer: " . ( $err // 'read failed' ) )
+        unless defined $raw && length $raw;
     my ( $head, $rest ) = split /\r?\n\r?\n/, $raw, 2;
     my ($st) = ( $head // '' ) =~ m{\AHTTP/\S+\s+(\d+)};
     return ( $st // 0, $rest // '' );
@@ -184,11 +197,11 @@ for my $i ( 1 .. $opt{concurrency} ) {
         while ( time() < $DEADLINE ) {
             my $sf = $SURFACES[ int rand @SURFACES ];
             my $t0 = time();
-            my ( $st, $b ) = http_request($sf);
+            my ( $st, $b, $why ) = http_request($sf);
             my $t1 = time();
             print {$out} encode_json( {
                     id => "$i.$n", surface => $sf->{surface}, method => $sf->{method}, url => $sf->{url},
-                    t0 => $t0, t1 => $t1, status => $st,
+                    t0 => $t0, t1 => $t1, status => $st, ( defined $why ? ( why => $why ) : () ),
   # the marker is looked for in the WHOLE answer (a JSON object's key order is not fixed),
   # and a result keeps it, or else the first 600 bytes for the report
                     body => ( length $sf->{want_marker} && index( $b, $sf->{want_marker} ) >= 0 ) ? $sf->{want_marker} : substr( $b, 0, 600 ),
@@ -352,9 +365,19 @@ for my $f ( @all[ 0 .. ( $#all < 4 ? $#all : 4 ) ] ) {
     if ( my $r = $f->{result} ) {
         printf "  surface=%s request=%s %s at +%.2fs status=%s\n  body: %s\n", $r->{surface}, $r->{method}, $r->{url},
             $r->{t0} - $START, $r->{status}, substr( $r->{body} // q(), 0, $ENV{SOAK_BODY_CHARS} || 300 ) =~ s/\s+/ /gr;
+        print "  why: $r->{why}\n" if defined $r->{why};
     }
 }
 print "(" . ( @all - 5 ) . " more failures not shown)\n" if @all > 5;
+
+# A FAIL shows the pool's own log, the only place a lost request's cause is written (SM1555's first
+# build-machine run lost two whoami calls that the soak alone could not explain).
+if ( !$pass && -s "$tmp/pool-stderr.log" && open my $pl, '<', "$tmp/pool-stderr.log" ) {
+    my @pl = <$pl>;
+    close $pl;
+    my $from = @pl > 60 ? @pl - 60 : 0;
+    print "==== the pool's log, last " . ( @pl - $from ) . " of " . scalar(@pl) . " lines ====\n", @pl[ $from .. $#pl ], "==== end ====\n";
+}
 my $logline = log_text( $pass, $ran );
 print $logline;
 if ( length $opt{log} ) {

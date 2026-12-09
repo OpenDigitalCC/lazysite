@@ -170,7 +170,7 @@ fetch_log "$ID" "${TOTAL:-0}"
 record_history "$SHA"
 # SM1555: the soak's verdict is its own line; a FAIL is filed beside a suite failure, and the exit stays
 # prove's (tools/overnight.sh reads only that).
-SOAK=$(echo "$RESULT" | grep -a -m 1 '^soak: ' || true)
+SOAK=$(echo "$RESULT" | grep -a -m 1 -E '^soak: (PASS|FAIL|SKIP)' || true)
 if [ -n "$SOAK" ]; then
   say "$SOAK"
   case "$SOAK" in
