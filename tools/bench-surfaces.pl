@@ -46,12 +46,10 @@ use warnings;
 use Time::HiRes  qw(time sleep);
 use File::Temp   qw(tempdir);
 use File::Path   qw(make_path);
-use File::Copy   ();
 use JSON::PP     qw(encode_json decode_json);
 use IPC::Open3   ();
 use Symbol       ();
 use Socket       qw(AF_UNIX SOCK_STREAM sockaddr_un);
-use Digest::SHA  qw(hmac_sha256_hex);
 use MIME::Base64 ();
 use Getopt::Long ();
 use POSIX        ();
@@ -70,6 +68,7 @@ BEGIN {
     }
 }
 use lib "$FindBin::Bin/lib";
+use InstallRig ();
 use BenchHost qw(baseline_for_check baseline_for_capture);   # SM1545: a baseline per host
 my $COUNTERS_CAPTURE = 'tools/bench-surfaces.sh --counters --baseline';
 use Lazysite::Paths      ();
@@ -206,115 +205,18 @@ my $tmp;
 my ( $docroot, $LZ, %acct );
 my $own_site = !length $opt{docroot};
 
-sub users_api {
-    my ($p) = @_;
-    my $err = Symbol::gensym();
-    my $pid = IPC::Open3::open3( my $in, my $out, $err, $^X, "$ROOT/tools/lazysite-users.pl", '--api', '--docroot', $docroot );
-    print {$in} encode_json($p);
-    close $in;
-    my $o = do { local $/; <$out> } // '';
-    { local $/; my $e = <$err>; }
-    waitpid $pid, 0;
-    return eval { decode_json($o) } // {};
-}
+sub users_api { return InstallRig::users_api( $ROOT, $docroot, @_ ) }
 
-sub users_cli {
-    my (@a) = @_;
-    my $err = Symbol::gensym();
-    my $pid = IPC::Open3::open3( my $in, my $out, $err, $^X, "$ROOT/tools/lazysite-users.pl", '--docroot', $docroot, @a );
-    close $in;
-    my $o = do { local $/; <$out> };
-    { local $/; my $e = <$err>; }
-    waitpid $pid, 0;
-    return $? >> 8;
-}
+sub users_cli { return InstallRig::users_cli( $ROOT, $docroot, @_ ) }
 
-sub put {
-    my ( $path, $text ) = @_;
-    open my $fh, '>', $path or die "$path: $!";
-    print {$fh} $text;
-    close $fh;
-}
+sub put { return InstallRig::put(@_) }
 
+# The site is InstallRig's (tools/lib/InstallRig.pm), the one the soak drives too.
 sub build_site {
-    $tmp     = tempdir( CLEANUP => 1 );
-    $docroot = "$tmp/site/public_html";
-    my $ext = Lazysite::Extensions::extensions_dir("$tmp/site");
-    make_path( $docroot, $ext );
-    $LZ = Lazysite::Paths::lazysite_dir($docroot);    # asked, never built (t/lint/37)
-    make_path( "$LZ/auth", "$LZ/cache", "$LZ/layouts/bench" );
-# The extensions the registry looks for beside the docroot (copies: SM152 refuses a symlink).
-    my $shipped = Lazysite::Extensions::extensions_dir($ROOT);
-    opendir my $pd, $shipped or die "$shipped: $!";
-    for my $f ( grep { /\A[A-Za-z0-9_.-]+\.pl\z/ } readdir $pd ) {
-        File::Copy::copy( "$shipped/$f", "$ext/$f" );
-    }
-    closedir $pd;
-
-    my $sqlite = eval { require DBI; require DBD::SQLite; require YAML::PP; 1 } ? 1 : 0;
-    put( "$LZ/lazysite.conf",
-        "site_name: Bench\nsite_url: http://localhost\nlayout: bench\nserver_timing: on\n"
-            . "manager: enabled\ncontrol_api_enabled: true\nmcp_enabled: true\nwebdav_enabled: true\n"
-            . "extensions:\n  - extensions/odoo.pl\n" . ( $sqlite ? "  - extensions/data.pl\n" : '' ) );
-    put( "$LZ/layouts/bench/layout.tt",
-        '<!DOCTYPE html><html><head><title>[% page_title %]</title></head><body>[% content %]</body></html>' );
-    put( "$docroot/index.md",
-        "---\ntitle: Home\n---\n\n# Hello\n\nA page with **markdown**, a [link](/about), and a list:\n\n- one\n- two\n- three\n" );
-    put( "$docroot/404.md", "---\ntitle: Not Found\n---\nNot found.\n" );
-# SM1496: the manager's own page and layout, as an install lays them (the manager-page counters)
-    make_path( "$docroot/manager", "$LZ/manager" );
-    File::Copy::copy( "$ROOT/starter/manager/index.md", "$docroot/manager/index.md" );
-    File::Copy::copy( "$ROOT/starter/lazysite/manager/layout.tt", "$LZ/manager/layout.tt" );
-
-# n936: the install state an install writes (install.pl write_state: schema_version, version,
-# installed_at, files). A real site has one, so the processor's _asset_version reads the version
-# from it and never takes SM1533's dev-hash branch (a checkout run in place); without it this
-# bench measured that branch, which no install runs. The version is the tree's own, as the
-# installer takes it from the manifest (tools/build-manifest.pl: the VERSION file).
-    {
-        open my $vf, '<', "$ROOT/VERSION" or die "$ROOT/VERSION: $!";
-        chomp( my $ver = <$vf> // '' );
-        close $vf;
-        $ver =~ s/^\s+|\s+$//g;
-        die "bench-surfaces: $ROOT/VERSION is empty\n" unless length $ver;
-        put( "$LZ/.install-state.json",
-            JSON::PP->new->utf8(1)->pretty(1)->indent_length(2)->canonical(1)->encode( {
-                    schema_version => '1',
-                    version        => $ver,
-                    installed_at   => POSIX::strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime ),
-                    files          => {},
-            } ) );
-    }
-
-    # The secret before anything is signed or verified (an absent one signs nothing).
-    put( "$LZ/auth/.secret", 'b' x 64 );
-    chmod 0600, "$LZ/auth/.secret";
-    $acct{secret} = 'b' x 64;
-
-    # An operator (setup-sysop grants the manager's capabilities), a connector
-    # with the mcp capability and nothing else, and a WebDAV publisher.
-    users_cli( 'setup-sysop', '--user',  'bench', 'bench-pw-0123456789' );
-    users_cli( 'add',         'agent',   'agent-pw-0123456789' );
-    users_cli( 'group-add',   'agent',   'g-agent' );
-    users_cli( 'group-set',   'g-agent', 'mcp', 'on' );
-    $acct{token} = users_api( { action => 'token', username => 'agent' } )->{token} // '';
-    users_cli( 'add',       'davuser', 'dav-pw-0123456789' );
-    users_cli( 'group-add', 'davuser', 'g-dav' );
-    users_cli( 'group-set', 'g-dav',   $_, 'on' ) for qw(webdav manage_content);
-    $acct{dav} = 'Basic ' . MIME::Base64::encode_base64( 'davuser:dav-pw-0123456789', '' );
-
-    my $payload = 'bench:' . int( time() ) . ':';
-    $acct{cookie} = 'lazysite_auth=' . $payload . ':' . hmac_sha256_hex( $payload, $acct{secret} );
-
-    if ($sqlite) {
-        make_path("$LZ/db/tables");
-        put( "$LZ/db/tables/notes.yaml",
-            "public: true\nkey: code\nfields:\n  code:\n    type: text\n    required: true\n" );
-        unshift @INC, "$ROOT/lib";
-        require Lazysite::Data::Tables;
-        Lazysite::Data::Tables::apply_schema( $docroot, 'notes' );
-    }
-    $acct{sqlite} = $sqlite;
+    $tmp = tempdir( CLEANUP => 1 );
+    my $site = InstallRig::build_site( root => $ROOT, tmp => $tmp, name => 'Bench', layout => 'bench' );
+    ( $docroot, $LZ ) = @{$site}{qw(docroot lz)};
+    %acct = %{ $site->{acct} };
     return;
 }
 
@@ -640,64 +542,21 @@ sub run_pool {
 }
 
 # --- a pool of our own: one worker, started and stopped here --------------------
-my ( $pool_pid, $pool_traced );
+my $pool;
 sub start_pool {
     my (@prefix) = @_;    # a command that runs the launcher (strace, for the counters)
-    my $sock     = "$tmp/bench.sock";
-    $sock = "$tmp/bench-traced.sock" if @prefix;
-# The launcher serves a site from its own engine tree unless its engine root carries
-# SHARED-ENGINE, and a source tree has no installed layout, so a bare run answers 503. The
-# bench makes a throwaway engine root: a copy of the launcher (it finds its root from its own
-# path), the library and the processor linked, and the mark. Nothing is written to the tree.
-    my $engine = "$tmp/engine" . ( @prefix ? '-traced' : '' );
-    make_path("$engine/tools");
-    File::Copy::copy( "$ROOT/tools/lazysite-pool.pl", "$engine/tools/lazysite-pool.pl" );
-    chmod 0755, "$engine/tools/lazysite-pool.pl";
-    File::Copy::copy( "$ROOT/tools/pool-limits.defaults", "$engine/tools/pool-limits.defaults" );
-    symlink( "$ROOT/lib",                   "$engine/lib" );
-    symlink( "$ROOT/lazysite-processor.pl", "$engine/lazysite-processor.pl" );
-    put( "$engine/SHARED-ENGINE", '' );
-    my $pid = fork() // die "fork: $!";
-    if ( !$pid ) {
-        my $user = getpwuid($<) // $ENV{USER} // 'nobody';
-        local %ENV = ( PATH => $ENV{PATH}, DOCROOT => $docroot, USER => $user, WORKERS => 1, MAX_REQUESTS => ( $opt{cold_workers} ? 1 : 500 ),
-            FRONT_DOOR => 1, CGIBIN => $ROOT, SOCKET => $sock );
-        open STDOUT, '>', '/dev/null' or exit 127;
-        open STDERR, '>', '/dev/null' or exit 127;
-# Its own process group, so stop_pool can end every worker; and no inherited descriptor beyond
-# stderr: a caller's flock (agent-heavy.lock) is held by whoever has the descriptor open, and a
-# worker that outlives the bench must not hold it.
-        setpgrp( 0, 0 );
-        require POSIX;
-        POSIX::close($_) for 3 .. 255;
-        exec( @prefix, $^X, "$engine/tools/lazysite-pool.pl", '--instance', 'bench', '--socket', $sock, '--run-dir', $tmp )
-            or exit 127;
-    }
-    $pool_pid    = $pid;
-    $pool_traced = scalar @prefix;
-    for ( 1 .. 100 ) {
-        return $sock if -S $sock;
-        sleep 0.05;
-    }
-    stop_pool();
-    return undef;
+    my $sock     = "$tmp/bench" . ( @prefix ? '-traced' : '' ) . '.sock';
+    $pool = InstallRig::start_pool(
+        root   => $ROOT, tmp => $tmp, docroot => $docroot, cgibin => $ROOT, sock => $sock,
+        engine => "$tmp/engine" . ( @prefix ? '-traced' : '' ), prefix => \@prefix,
+        workers => 1, max_requests => ( $opt{cold_workers} ? 1 : 500 ),
+    );
+    return $pool ? $pool->{sock} : undef;
 }
 
 sub stop_pool {
-    return unless $pool_pid;
-    # Under strace the pid is strace's, and a TERM to strace detaches and leaves the pool
-    # running: stop what it traces first, then wait for strace to see it go.
-    kill 'TERM', ( $pool_traced ? children_of($pool_pid) : () ), $pool_pid;
-    kill 'TERM', -$pool_pid;    # the whole group: the workers too
-    my $gone = 0;
-    for ( 1 .. 100 ) {
-        $gone = waitpid( $pool_pid, 1 ) == $pool_pid ? 1 : 0;    # 1 = WNOHANG
-        last if $gone;
-        sleep 0.1;
-    }
-    kill 'KILL', -$pool_pid;    # any worker left after the master went
-    if ( !$gone ) { kill 'KILL', $pool_pid; waitpid $pool_pid, 0 }
-    $pool_pid = $pool_traced = undef;
+    InstallRig::stop_pool($pool);
+    $pool = undef;
     return;
 }
 
@@ -956,7 +815,7 @@ sub counters_main {
                 my $spec = spec_for($name);
                 my $r    = run_pool( $spec, $sock );    # the worker's first request
                 die "bench-surfaces: $label ($name) answered $r->{status}, not $want, so it is not measured\n" if $r->{status} != $want;
-                my @w = children_of($pool_pid);
+                my @w = InstallRig::children_of( $pool->{pid} );
 # Each request's on-CPU time on its own, and the LEAST of them: a pooled request is a few
 # milliseconds, and a contended host adds to one request what it adds to none of the others
 # (6.7 and 31 ms were both seen for the same request). The least is what the request costs.

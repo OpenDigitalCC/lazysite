@@ -8,6 +8,8 @@ package TestHistory::Log;
 #   t/unit/x/02-b.t ....... skipped: no nginx  skip
 #   t/unit/x/03-c.t ....... Dubious, test ...  fail (the name, then dots, then the first
 #                                              words prove prints for a failed file)
+#   soak/soak .. ok   1200000 ms              the soak (tools/soak.pl, SM1555): one row, named soak/soak,
+#                                              pass or fail, with its seconds
 #   Test Summary Report
 #   t/unit/x/03-c.t (Wstat: 256 (exited 1) Tests: 3 Failed: 2)
 #                                              a fail, and the file's test count; exit 124
@@ -28,7 +30,7 @@ sub parse {
     my $summary = 0;
     for my $l ( split /\n/, $text ) {
         $l =~ s/\r$//;
-        if ( $l =~ m{^(?:\[\d\d:\d\d:\d\d\]\s+)?(\S+\.t) \.{2,} ?(.*)$} ) {
+        if ( $l =~ m{^(?:\[\d\d:\d\d:\d\d\]\s+)?(\S+\.t|soak/soak) \.{2,} ?(.*)$} ) {
             my ( $f, $s ) = ( $1, $2 );
             push @order, $f unless $row{$f};
             my $r = $row{$f} = { file => $f, result => 'fail', tests => '-', secs => '-' };

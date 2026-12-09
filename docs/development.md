@@ -384,6 +384,38 @@ beside the others, not in the repository) runs it after prove, when the checkout
 `monthly`, with a 1800 s limit; its output goes into the suite log and its last line is printed after the `prove exit` line. The
 prove exit stays `build-run`'s own exit code. `t/tools/936` runs the script against a stand-in `docker` on PATH, so no test starts docker.
 
+### The load and soak tier (SM1555)
+
+The four product faults the suite caught by chance were timing or concurrency faults found under load. The soak looks for
+that class on purpose: `tools/soak.sh` builds a real install in a temporary directory (the pool launcher with the front door
+on, nginx in front of it with the shipped one-rule vhost, and the site `tools/lib/InstallRig.pm` builds, which the bench uses
+too) and, for `--seconds` (default 1200), sends it `--concurrency` (default 8) clients' requests over the page, static, API,
+form and WebDAV surfaces. At seeded-random intervals (`--seed`) it sends TERM to a pool worker, stops and starts the pool, and
+sends a request that times out; each disruption opens a window (kind, start, end), logged on stderr as `window KIND start=+Ns end=+Ns`.
+
+```bash
+tools/soak.sh [--seconds N] [--concurrency N] [--seed N] [--log FILE]   # the build machine only
+tools/soak.sh --dry-run [--seconds N]                                    # the one mode ai-dev may run
+```
+
+It runs nightly on the build machine, after the suite, and never on ai-dev: on a shared host (`heavy_shared`) a real soak is
+refused, exit 2, naming why. `--dry-run` forces concurrency 1 and at most 10 seconds, with a pause between requests; it proves the
+driver, and t/tools/936 is that run.
+
+The last lines read:
+
+```
+soak: PASS requests=N wrong=N lost=N leaked=N 5xx_outside=N seconds=S
+soak/soak .. ok   1200000 ms
+```
+
+`wrong` is an answer whose status or body marker is not the URL's; `lost` a request with no answer; `5xx_outside` a 5xx that
+did not overlap a window the soak caused (a second of grace after it); `leaked` a process of the install left at the end (its
+process group, or any process whose command line is in its directory) plus a worker above the pool's memory limit
+(`tools/pool-limits.defaults`). After a FAIL line come the first 5 failures in full (kind, request, status, start of the body).
+Exit 0 PASS, 1 FAIL, 2 a refusal or a set-up failure (the run never began; the message says what). The `soak/soak` line is the one
+`tools/test-history.pl record-log` reads: the soak is one row in the history, named `soak/soak`, with its result and seconds.
+
 ### Strict dependency check
 
 `release.sh` runs `tools/manifest-to-sbom.pl --strict`. This:
