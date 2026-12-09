@@ -192,6 +192,7 @@ before work starts.
 - **An app's static assets answer HEAD, are compressed, and can carry an import map** - filed as [[SM1568]] (BOOM Lab wall-2: HEAD on an existing asset answers 404, a 1.47 MB module is sent uncompressed, and an inline import map needs a hash or nonce under an enforced CSP).
 - **The deb recommends the search index's JSON::Escape plugin** - filed as [[SM1562]] (build machine, t/smoke/02: lazysite-common does not name libtemplate-plugin-json-escape-perl, which install.pl warns about; without it /search-index answers its raw template).
 - **An api: page with a template error is not answered 200** - filed as [[SM1563]] (build machine, t/smoke/02: the raw-body fallback answers an api: page 200 with a JSON content type and template source; a 500 with a short body, ordinary pages unchanged).
+- **A site waiting its turn to start is started and answered under load** - filed as [[SM1569]] (t/tools/810 on both build machines, 9 December 2026: two of four sites queued behind LAZYSITE_MAX_STARTS never started in 25 s, a request to an idled site could not connect, and the test hides that connect failure as an empty answer).
 
 
 ## Notes
