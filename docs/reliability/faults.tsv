@@ -1,0 +1,15 @@
+id	date	kind	caught_by	note
+SM1517	2026-11-28	product	t/integration/114-a-confined-caller-changes-no-instance-wide-setting.t	a full backup that finished before its request looked was refused and deleted (0.17.6 gate, under load)
+SM1522	2026-11-29	product	t/unit/processor/141-a-stale-registry-is-served-and-rebuilt-afterwards.t	a stale registry request could send the copy its own rebuild had just written (0.17.8 gate)
+n929	2026-11-30	product	field	a page with a non-ASCII letter went out as one Latin-1 byte under the pool (seen on edge 0.17.9)
+n931	2026-11-30	product	field	lazysite users --domain failed on every site with a cgibin (found by the sites agent on 0.17.9)
+n942	2026-11-30	product	t/tools/64-a-check-level-is-one-vocabulary.t	lazysite check reported a pooled site on sendmail as INFO, outside the one vocabulary
+r01712	2026-12-02	product	t/tools/393-one-container-serves-many-sites.t	a crashed site status said crashed before its 503 block was loaded
+n971	2026-12-02	product	t/tools/864-a-site-moves-to-its-own-uid-once-and-can-be-moved-back.t	the container supervisor could stop every site when a reload reached nginx before it was ready
+n973	2026-12-03	product	field	max_age did nothing on any site because the data cache was never switched on (OOM agent, BOOM Lab build)
+n977	2026-12-03	product	t/tools/36-check-verifies-install-dirs.t	a full restore left directories without group write under umask 022 (build machine run)
+n978	2026-12-03	test	t/tools/634-a-web-door-refusal-names-no-unix-user.t	a test depended on the Unix user name; the build machine runs as lazysite
+n979	2026-12-04	product	t/unit/dav/33-a-failed-put-leaves-nothing.t	a TERM landing before a WebDAV PUT blocking read was lost and the child hung (0.17.12 gate)
+n980	2026-12-04	test	t/integration/810-a-page-is-revalidated-and-compressed-once-through-a-real-server.t	a test read with no bound and hung the 0.17.13 gate for 2.5 hours
+n981	2026-12-06	product	field	static files of a docroot were a 404 on the one-rule front end without an ACL store (BOOM Lab, 0.17.13 pool)
+n981-batch	2026-12-06	product	field	API.batch refused every batch because a file-scope assignment sat below the line that runs main (BOOM Lab dev server)

@@ -7,6 +7,8 @@
 #   perl tools/test-history.pl flaky [DAYS]           files that failed and then passed on the SAME commit
 #   perl tools/test-history.pl file PATH              one file's own record, run by run
 #   perl tools/test-history.pl map-faults [DAYS]      files that failed in a full run on a commit whose handoff selection did not include them (SM1550)
+#   perl tools/test-history.pl report-faults --month YYYY-MM [--faults FILE]
+#                                                     faults found per CPU-hour, per tier, for one month (SM1557)
 #
 #   perl tools/test-history.pl record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG
 #                                                     rows from a prove log that came back from the build
@@ -23,6 +25,11 @@
 # tools/lib/TestHistory/Store.pm). The runners write it: tools/suite.sh, the release gate, tools/precheck.sh
 # and tools/handoff.sh through prove's `--formatter TestHistory`; the build machine's runs through
 # `record-log`, because build-run is not lazysite's. Rows are kept 180 days (LAZYSITE_TEST_HISTORY_DAYS).
+# report-faults divides the faults the suite found by the CPU-hours it spent. CPU-hours are the summed wall
+# seconds of each file's rows in the month, per tier (a file's tier is its top directory under t/; a row
+# that is not under t/, as a soak or deb run may be, is its own first path part). Faults are the rows of
+# docs/reliability/faults.tsv (--faults names another) dated in the month with kind product and a caught_by
+# that is a test file; `field` finds are counted apart. Reading only.
 # A time unknown is "-". Output is plain text. Exit 0; 2 for a usage error or no store.
 use strict;
 use warnings;
@@ -38,6 +45,7 @@ my $cmd = shift @args // '';
 
 sub usage {
     print STDERR "usage: test-history.pl [--store DIR] never-failed DAYS | failures [DAYS] | slowest [N] | flaky [DAYS] | map-faults [DAYS] | file PATH\n"
+        . "       test-history.pl [--store DIR] report-faults --month YYYY-MM [--faults FILE]\n"
         . "       test-history.pl [--store DIR] record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG | prune\n";
     exit 2;
 }
@@ -66,9 +74,10 @@ elsif ( $cmd eq 'never-failed' ) { usage() unless @args == 1; never_failed( numb
 elsif ( $cmd eq 'failures' ) { failures( number( $args[0], 30 ) ) }
 elsif ( $cmd eq 'slowest' )  { slowest( number( $args[0], 20 ) ) }
 elsif ( $cmd eq 'flaky' ) { flaky( number( $args[0], TestHistory::Store::keep_days() ) ) }
-elsif ( $cmd eq 'map-faults' ) { map_faults( number( $args[0], 30 ) ) }
-elsif ( $cmd eq 'file' )       { usage() unless @args == 1; one_file( $args[0] ) }
-else                           { usage() }
+elsif ( $cmd eq 'map-faults' )    { map_faults( number( $args[0], 30 ) ) }
+elsif ( $cmd eq 'file' )          { usage() unless @args == 1; one_file( $args[0] ) }
+elsif ( $cmd eq 'report-faults' ) { report_faults() }
+else                              { usage() }
 exit 0;
 
 sub record_log {
@@ -260,5 +269,82 @@ sub one_file {
     if ( !$count ) { print "$path: no rows\n"; return }
     printf "%s: %d runs (%s)%s\n", $path, $count, join( ', ', map { "$n{$_} $_" } grep { $n{$_} } @TestHistory::Store::RESULTS ),
         $timed ? sprintf( ', mean %.2f s', $sum / $timed ) : '';
+    return;
+}
+
+# SM1557: the tier of a test file is its top directory under t/ (unit, integration, smoke, lint, tools,
+# journey...). A row that is not under t/ (a soak or deb run) is its own first path part.
+sub tier {
+    my ($file) = @_;
+    return $1 if $file =~ m{^(?:\./)?t/([^/]+)/};
+    return $1 if $file =~ m{^(?:\./)?(?!t/)([^/\s]+)};
+    return 'other';
+}
+
+# The fault record: rows of id, date, kind, caught_by, note (docs/reliability/faults.tsv).
+sub read_faults {
+    my ($path) = @_;
+    open my $in, '<', $path or do { print STDERR "test-history: $path: $!\n"; exit 2 };
+    my @faults;
+    my $first = 1;
+    while ( my $l = <$in> ) {
+        chomp $l;
+        next unless length $l;
+        if ($first) { $first = 0; next }    # the header
+        my @f = split /\t/, $l, -1;
+        next unless @f >= 4;
+        push @faults, { id => $f[0], date => $f[1], kind => $f[2], caught_by => $f[3], note => $f[4] // '' };
+    }
+    close $in;
+    return @faults;
+}
+
+sub report_faults {
+    my ( $month, $faults );
+    while ( @args >= 2 && $args[0] =~ /^--(month|faults)$/ ) {
+        my ( $k, $v ) = splice @args, 0, 2;
+        if   ( $k eq '--month' ) { $month  = $v }
+        else                     { $faults = $v }
+    }
+    usage() if @args || !defined $month || $month !~ /^\d{4}-(?:0[1-9]|1[0-2])$/;
+    $faults //= "$FindBin::Bin/../docs/reliability/faults.tsv";
+
+    my ( %secs, %files );
+    TestHistory::Store::each_row(
+        $dir, TestHistory::Store::epoch("$month-01"),
+        sub {
+            my ($r) = @_;
+            return unless substr( $r->{ts}, 0, 7 ) eq $month;
+            my $t = tier( $r->{file} );
+            $files{$t}++;
+            $secs{$t} += $r->{secs} if $r->{secs} =~ /^\d+(?:\.\d+)?$/;
+        }
+    );
+
+    my ( %found, @caught, @field );
+    for my $f ( read_faults($faults) ) {
+        next unless substr( $f->{date}, 0, 7 ) eq $month && $f->{kind} eq 'product';
+        if ( $f->{caught_by} eq 'field' ) { push @field, $f; next }
+        $found{ tier( $f->{caught_by} ) }++;
+        push @caught, $f;
+    }
+
+    printf "faults found per CPU-hour, %s (CPU-hours: wall seconds of each test file's run, summed)\n", $month;
+    my %all_tiers = ( %secs, %found, %files );
+    printf "%-14s %10s %7s %18s\n", 'tier', 'CPU-hours', 'faults', 'faults per CPU-hour';
+    my ( $tsum, $tfound ) = ( 0, 0 );
+    for my $t ( sort { ( $secs{$b} // 0 ) <=> ( $secs{$a} // 0 ) || $a cmp $b } keys %all_tiers ) {
+        my $h = ( $secs{$t} // 0 ) / 3600;
+        my $n = $found{$t} // 0;
+        printf "%-14s %10.3f %7d %18s\n", $t, $h, $n, $h > 0 ? sprintf( '%.3f', $n / $h ) : '-';
+        $tsum   += $h;
+        $tfound += $n;
+    }
+    printf "%-14s %10.3f %7d %18s\n", 'all', $tsum, $tfound, $tsum > 0 ? sprintf( '%.3f', $tfound / $tsum ) : '-';
+    print "no history rows for this month in $dir: CPU-hours are 0\n" unless %files;
+    printf "found in the field, not by a test: %d\n", scalar @field;
+    print "\nfaults the suite found:\n";
+    print "  none\n" unless @caught;
+    printf "  %s  %s  %s  %s\n", $_->{date}, $_->{id}, $_->{caught_by}, $_->{note} for sort { $a->{date} cmp $b->{date} || $a->{id} cmp $b->{id} } @caught;
     return;
 }

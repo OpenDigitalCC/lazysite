@@ -73,6 +73,32 @@ If the working tree is clean (no edits), commit.sh exits 0
 without committing and leaves `.commit-message.md` in place
 for a future run.
 
+## Faults found per CPU-hour (SM1551, SM1557)
+
+`docs/reliability/faults.tsv` is the record of faults. When a fault is closed,
+add one row (tab-separated, columns `id date kind caught_by note`):
+
+- `id` - the changelog n-number (`n981`; a second fault of one entry takes a
+  lower-case suffix, `n981-batch`), or an SM or r number.
+- `date` - `YYYY-MM-DD`, the day the fault was found.
+- `kind` - `product` (the product was wrong), `test` (the test was wrong) or
+  `host` (the machine was wrong). Only `product` counts as a fault found.
+- `caught_by` - the repo-relative path of the test file that failed first, or
+  `field` when a user or a site found it. Never a guess: when no record names
+  the test, leave the fault out.
+- `note` - one line.
+
+`t/lint/996` checks the shape and that each named test file exists. The report
+reads that file and the test history (SM1548) and only reads:
+
+    perl tools/test-history.pl report-faults --month 2026-12
+
+It prints one table, per tier (the top directory under `t/`, or the name of a
+soak or deb row): CPU-hours (the summed wall seconds of each file's rows in the
+month), faults found by a test file in that tier, and faults per CPU-hour; then
+the files that caught each fault, and a count of faults found in the field.
+`--faults FILE` names another record, `--store DIR` another history.
+
 ## Releasing
 
     land -> (auto) gate -> "cut X" -> build -> publish
