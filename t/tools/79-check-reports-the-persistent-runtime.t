@@ -96,7 +96,13 @@ subtest 'not armed, extension ON: the dangerous cell, and it fails' => sub {
 # `not-found` for a template that is not installed and `disabled` for one that
 # is, and sending an operator to `systemctl enable` a unit that does not exist
 # wastes their time and reads as their mistake.
+# Check asks systemctl only where systemd is running (lazysite-check.pl's _have_systemctl: /run/systemd/system
+# and a systemctl); elsewhere, a container among them, it says the state could not be read. These two
+# subtests are about what systemd answers, so they need it.
+my $SYSTEMD = -d '/run/systemd/system' && ( -x '/usr/bin/systemctl' || -x '/bin/systemctl' );
+
 subtest 'armed, but the unit template is not installed' => sub {
+    plan skip_all => 'systemd not available: check cannot ask it about the unit template here' unless $SYSTEMD;
     set_conf(0);
     arm();
     my $out = check_output();
@@ -108,6 +114,7 @@ subtest 'armed, but the unit template is not installed' => sub {
 };
 
 subtest 'armed with the extension ON, template missing: still a failure' => sub {
+    plan skip_all => 'systemd not available: check cannot ask it about the unit template here' unless $SYSTEMD;
     set_conf(1);
     arm();
     my $out = check_output();

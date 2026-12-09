@@ -86,6 +86,7 @@ my %NEEDS = (
 
 # Reasons the image deliberately does not meet. Each is a subject and why.
 my %ALLOWED = (
+    'systemd' => 'two subtests of t/tools/79 read what systemctl answers about a unit template; a container runs no systemd, and check says it cannot ask',
     'systemd-analyze' => 'one test checks unit files with it; a container has no systemd, and installing systemd into the build image only for it would give the suite a second init to confuse',
 );
 
