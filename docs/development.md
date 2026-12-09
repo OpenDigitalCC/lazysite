@@ -226,7 +226,9 @@ and run `image-build ARCHIVE REF`. It builds on that daemon, tags `lazysite-buil
 the image in the daemon's own store (no registry) and prints `image: lazysite-build:SHA12 IMAGEID` and a
 `tool NAME VERSION` line for perl, prove, nginx, apache2, perltidy, perlcritic, pandoc-wrapper, chromium,
 shellcheck and strace. The two packages that are not Debian's, `pandoc-wrapper` and `libodoo-oom-perl`, are
-read from `transfer/in/debs/` (the build refuses, naming them, when either is missing).
+read from `transfer/in/debs/`, which is filled from `transfer/in/debs.tar.gz` when that is there (dispatcher-push
+delivers only archives; push the two `.deb` files at the top of one). The build refuses, naming them, when
+either is missing.
 
 **Add a tool:** add its package to the install list in `tools/build-host/Dockerfile` (say in the header where the
 need came from), then run `image-build`. The host is not remade. `t/lint/913` fails when a test skips for a

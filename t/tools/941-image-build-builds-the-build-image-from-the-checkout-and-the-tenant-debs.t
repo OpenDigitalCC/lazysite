@@ -12,6 +12,7 @@ use Fcntl qw(:flock);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use BuildHostRig qw(rig run_script calls slurp spit);
+use TestHelper   qw(run_child);
 
 delete @ENV{ grep { /^(?:LAZYSITE_BUILD_|STUB_)/ } keys %ENV };
 my %FILES = (
@@ -57,6 +58,19 @@ subtest 'a missing deb refuses, naming it, and builds nothing' => sub {
     unlink glob("$r->{in}/debs/*.deb");
     my ( $rc, undef, $err ) = run_script( $r, 'image-build', 'x.tar.gz', 'claude/x' );
     like( $err, qr/pandoc-wrapper .*\n.*libodoo-oom-perl /, 'both named when both are missing' );
+};
+
+subtest 'the debs can come as transfer/in/debs.tar.gz, as dispatcher-push delivers them' => sub {
+    my $r = image_rig();
+    unlink glob("$r->{in}/debs/*.deb");
+    my $pack = "$r->{in}/pack";
+    spit( "$pack/pandoc-wrapper_1.2.9_all.deb",  "x" );
+    spit( "$pack/libodoo-oom-perl_0.61_all.deb", "x" );
+    my $o = run_child( [ 'tar', '-czf', "$r->{in}/debs.tar.gz", '-C', $pack, 'pandoc-wrapper_1.2.9_all.deb', 'libodoo-oom-perl_0.61_all.deb' ], stderr => 'merge' )->{out};
+    is( $?, 0, 'the archive is made' ) or diag($o);
+    my ( $rc, $out, $err ) = run_script( $r, 'image-build', 'x.tar.gz', 'claude/x' );
+    is( $rc, 0, 'exit 0: the debs were unpacked and found' ) or diag( $out, $err );
+    ok( -f "$r->{in}/debs/libodoo-oom-perl_0.61_all.deb", 'into transfer/in/debs' );
 };
 
 subtest 'the build: context, tags, no push, the output lines' => sub {
