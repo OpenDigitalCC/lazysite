@@ -186,6 +186,8 @@ before work starts.
 - **An anonymous write leaves no join in any site record** - filed as [[SM1553]] (ascenta's feedback send on 0.17.13 joined to visitor, address and account from site files; reproduce with SM1395's anonymous: 1, then the access log and the timing join).
 - **A kept page is served while it re-renders** - filed as [[SM1559]] (BOOM Lab, 0.17.13, measured: a visitor during a re-render starts a second render, p90 11.7 s; and a render whose Odoo read fails is kept and served empty. One render per kept page at a time, and keep the last good copy).
 - **A relayed endpoint keeps the pool's PERL5LIB** - filed as [[SM1561]] (BOOM Lab, 0.17.13 container: the pool relays the Odoo endpoint as a fresh perl with the request's environment alone, so odoo_packs on PERL5LIB are lost and a site's operations are refused; the dev server passes it).
+- **The deb recommends the search index's JSON::Escape plugin** - filed as [[SM1562]] (build machine, t/smoke/02: lazysite-common does not name libtemplate-plugin-json-escape-perl, which install.pl warns about; without it /search-index answers its raw template).
+- **An api: page with a template error is not answered 200** - filed as [[SM1563]] (build machine, t/smoke/02: the raw-body fallback answers an api: page 200 with a JSON content type and template source; a 500 with a short body, ordinary pages unchanged).
 
 
 ## Notes
