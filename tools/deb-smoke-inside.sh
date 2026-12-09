@@ -5,8 +5,9 @@
 # unless DEB_SMOKE_CONTAINER=1: deb-smoke sets it for the container, and a test sets it with stub commands.
 #
 # Six steps, in order; each prints `step NAME: ok` or `step NAME: FAIL REASON` and the first failure ends the run:
-#   apt     apt-get update; install lazysite-common and lazysite-nginx from the mounted debs, so apt pulls
-#           what the packages declare (no Perl module is installed by hand: that is what is being tested)
+#   apt     apt-get update; install lazysite-common and lazysite-nginx from the mounted debs, Recommends on, so
+#           apt pulls what the packages declare (no Perl module is installed by hand: that is what is being
+#           tested); then curl alone, the smoke's own tool, which debian:13 does not have
 #   site    a site user; `lazysite provision` as that user, as the install guide's nginx path says
 #   vhost   `lazysite-nginx-vhost add`, then the enable step the command prints (link into sites-enabled)
 #   serve   fcgiwrap and nginx started directly (no systemd here), waited for within a bound
@@ -75,7 +76,12 @@ try apt apt-get update
 mapfile -t common < <(compgen -G "$DEBS/lazysite-common_*.deb")
 mapfile -t nginx < <(compgen -G "$DEBS/lazysite-nginx_*.deb")
 [[ ${#common[@]} -eq 1 && ${#nginx[@]} -eq 1 ]] || fail apt "want one lazysite-common and one lazysite-nginx deb in $DEBS, found ${#common[@]} and ${#nginx[@]}"
-try apt apt-get install -y "${common[0]}" "${nginx[0]}"
+# Recommends on, said rather than left to the image's apt settings: a Debian install takes them, and nginx
+# and fcgiwrap come only as lazysite-nginx's Recommends.
+try apt apt-get install -y -o APT::Install-Recommends=true "${common[0]}" "${nginx[0]}"
+# curl is the smoke's own tool (debian:13 has none), installed after the packages so that what they pull
+# is tested alone.
+try apt apt-get install -y --no-install-recommends curl
 ok apt
 
 # ---- site

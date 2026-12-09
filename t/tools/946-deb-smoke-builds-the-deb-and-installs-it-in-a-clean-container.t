@@ -252,7 +252,8 @@ subtest 'the six steps run in order, each says ok, and the commands are the inst
     my $d    = "$t/www/smoke.test/public_html";
     my @want = (
         qr/^apt-get update$/,
-        qr/^apt-get install -y \Q$t\E\/debs\/lazysite-common_1\.0_all\.deb \Q$t\E\/debs\/lazysite-nginx_1\.0_all\.deb$/,
+        qr/^apt-get install -y -o APT::Install-Recommends=true \Q$t\E\/debs\/lazysite-common_1\.0_all\.deb \Q$t\E\/debs\/lazysite-nginx_1\.0_all\.deb$/,
+        qr/^apt-get install -y --no-install-recommends curl$/,
         qr/^id siteuser$/,
         qr/^useradd --create-home --shell \/bin\/bash siteuser$/,
         qr/^chown siteuser:siteuser \Q$t\E\/www\/smoke\.test$/,
@@ -275,7 +276,7 @@ subtest 'the six steps run in order, each says ok, and the commands are the inst
         $found = 1 if $i <= $#c && do { my $j = $i; $j++ while $j <= $#c && $c[$j] !~ $w; $i = $j + 1 if $j <= $#c; $j <= $#c };
         ok( $found, "in order: $w" ) or diag join "\n", @c;
     }
-    is( scalar( grep { /^apt-get install/ } @c ), 1, 'one install, of the two debs only' );
+    is( scalar( grep { /^apt-get install/ } @c ), 2, 'two installs: the two debs with their Recommends, then curl alone, the smoke\'s own tool' );
     ok( -l "$t/nginx/sites-enabled/smoke.test.conf", 'the enable step the vhost command prints was done' );
 };
 
