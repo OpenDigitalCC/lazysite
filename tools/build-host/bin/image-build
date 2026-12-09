@@ -1,0 +1,84 @@
+#!/bin/bash
+# image-build <archive> <ref>
+# Builds lazysite's BUILD IMAGE (tools/build-host/Dockerfile) on aidev-ctr-1, as the user `lazysite`, with
+# `docker build` on the user's rootless Docker. The image stays in that daemon's own store: no registry, no push.
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
+#              *.bundle (git bundle), where dispatcher-push delivers it
+#   <ref>      the branch in the bundle whose tools/build-host/ is built
+# The build context is tools/build-host/ of that checkout plus a debs/ directory with the tenant's Debian
+# packages, copied from /srv/docker-vol/lazysite/transfer/in/debs/: pandoc-wrapper (1.2.9) and
+# libodoo-oom-perl (0.61). The build REFUSES (exit 2), naming them, when either is missing.
+# Tags the image <repo>:<sha12> and <repo>:current (repo: LAZYSITE_BUILD_REPO, default lazysite-build) and prints
+#   image: <repo>:<sha12> <image id>
+#   tool NAME VERSION          (perl, prove, nginx, apache2, perltidy, perlcritic, pandoc-wrapper, chromium,
+#                               the linter shellcheck and strace; from lazysite-tool-versions in the image)
+# Meant for `lazysite-run --async`. One image build at a time (exit 4 when another holds the lock). The build
+# log is ~/work/image/runs/<id>/build.log (two runs kept). LAZYSITE_BUILD_BASE sets the Dockerfile's BASE.
+set -u
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+REPO=${LAZYSITE_BUILD_REPO:-lazysite-build}
+IN=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}
+archive=${1:-}
+ref=${2:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "image-build: bad archive name '$archive'" >&2; exit 2; }
+[[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "image-build: bad ref '$ref'" >&2; exit 2; }
+W=$HOME/work
+I=$W/image
+src=$IN/$archive
+[[ -f "$src" ]] || { echo "image-build: no such archive: $src" >&2; exit 2; }
+# The tenant's two packages are not Debian's: the image cannot be built without them.
+missing=0
+for want in "pandoc-wrapper:pandoc-wrapper (1.2.9)" "libodoo-oom-perl:libodoo-oom-perl (0.61)"; do
+  pkg=${want%%:*}
+  compgen -G "$IN/debs/${pkg}_*.deb" > /dev/null || { echo "image-build: ${want#*:} is missing: no ${pkg}_*.deb in $IN/debs" >&2; missing=1; }
+done
+[[ $missing -eq 0 ]] || exit 2
+mkdir -p "$I/runs" "$I/repo"
+exec 9> "$I/image.lock"
+flock -n 9 || { echo "image-build: another image build is running here; wait for it" >&2; exit 4; }
+[[ -d "$I/repo/.git" ]] || git -C "$I/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$I/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "image-build: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 3; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "image-build: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$I/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "image-build: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$I/repo" fetch -q "$bundle" "+refs/heads/$ref:refs/heads/$ref" || { echo "image-build: $ref is not in the bundle" >&2; rm -rf "$tmp"; exit 3; }
+rm -rf "$tmp"
+sha=$(git -C "$I/repo" rev-parse --short=12 "refs/heads/$ref")
+id=$(date -u +%Y%m%dT%H%M%SZ)-$sha
+run=$I/runs/$id
+log=$run/build.log
+echo "run: $id ($ref at $sha)"
+git -C "$I/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+for f in Dockerfile lazysite-tool-versions; do
+  [[ -f "$run/tree/tools/build-host/$f" ]] || { echo "image-build: $ref has no tools/build-host/$f" >&2; exit 3; }
+done
+ctx=$run/ctx
+mkdir -p "$ctx/debs"
+cp "$run/tree/tools/build-host/Dockerfile" "$run/tree/tools/build-host/lazysite-tool-versions" "$ctx/" || exit 3
+cp "$IN"/debs/*.deb "$ctx/debs/" || exit 3
+start=$(date +%s)
+baseargs=()
+[[ -z "${LAZYSITE_BUILD_BASE:-}" ]] || baseargs=(--build-arg "BASE=$LAZYSITE_BUILD_BASE")
+fail() {
+  echo "image-build: $1" >&2
+  echo "==== the log's last 40 lines ===="
+  tail -n 40 "$log"
+  echo "==== end ===="
+  exit 5
+}
+timeout --kill-after=60 3600 docker build -f "$ctx/Dockerfile" "${baseargs[@]}" -t "$REPO:$sha" -t "$REPO:current" "$ctx" > "$log" 2>&1 < /dev/null || fail "docker build failed"
+imgid=$(docker inspect --format '{{.Id}}' "$REPO:$sha" 2> /dev/null)
+[[ -n "$imgid" ]] || fail "docker has no image $REPO:$sha after the build"
+echo "image: $REPO:$sha $imgid"
+versions=$(docker run --rm --user build "$REPO:$sha" lazysite-tool-versions 2>> "$log") || fail "the tool versions could not be read from the image"
+echo "$versions"
+echo "build took $(( $(date +%s) - start )) s; log $log"
+# keep the two newest runs
+for old in $(find "$I/runs" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2); do
+  git -C "$I/repo" worktree remove --force "${old%/}/tree" 2> /dev/null
+  rm -rf "$old"
+done
+git -C "$I/repo" worktree prune
+exit 0

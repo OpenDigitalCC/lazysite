@@ -1,0 +1,152 @@
+#!/bin/bash
+# gate-run <archive> <sha> <version> <channel>
+# lazysite's RELEASE GATE (tools/release.sh gate VERSION --commit SHA) on aidev-ctr-1, as the user `lazysite`;
+# the gate itself runs inside lazysite's build image (tools/build-host/Dockerfile) as the non-root user
+# `build`, under the image's own umask: none is set here (n977).
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
+#              *.bundle (git bundle) that carries the commit, where dispatcher-push delivers it
+#   <sha>      the commit to gate, the full 40 hex digits
+#   <version>  X.Y.Z
+#   <channel>  edge, beta, stable or certified
+# The gate runs with NO ai-dev limits of its own: tools/heavy-lock.sh's heavy_shared says "not
+# shared" here (the host's name is not in LAZYSITE_SHARED_HOSTS), so the suite gets a job per CPU of the
+# container (LAZYSITE_BUILD_CPUS, 6), no taskset pin and no two-job cap; nice and the timeout still apply.
+# Prints the run id first, then, when the gate ends, `gate exit N after S s`, the log length, and,
+# for a pass, the receipt, the suite-pass record(s) of that tree and coverage-last.json, each
+# between `==== NAME ====` and `==== end NAME ====` lines. Meant for `lazysite-run --async`, fetched by
+# lazysite's tools/gate-remote.sh. The log is ~/work/runs/<id>/suite.log, so build-log reads it.
+# The gate's state (receipts, suite-pass and coverage-pass records) is the repository's
+# tmp/release-gate, ~/work/gate/repo; its checkout is under ~/work/gate/runs/<id>/ (three kept).
+# One gate at a time (exit 4 when another holds the lock).
+#   LAZYSITE_BUILD_IMAGE, LAZYSITE_BUILD_CPUS, LAZYSITE_BUILD_MEMORY, LAZYSITE_BUILD_HOSTNAME: see build-run.
+set -u
+# ---- shared by the build-host scripts (t/tools/942 holds the copies identical) ----
+# An agent run has no login environment: the lazysite user's rootless Docker.
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+IMAGE=${LAZYSITE_BUILD_IMAGE:-lazysite-build:current}
+CPUS=${LAZYSITE_BUILD_CPUS:-6}
+MEMORY=${LAZYSITE_BUILD_MEMORY:-12g}
+BUILD_HOST=${LAZYSITE_BUILD_HOSTNAME:-aidev-ctr-1}
+MOUNTS=()
+MARGS=()
+RUN_TMP=/nonexistent
+mount_args() {
+  local m
+  MARGS=()
+  for m in "${MOUNTS[@]}"; do MARGS+=(-v "$m:$m"); done
+}
+# Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
+# write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
+# reclaim hands them back (container root is lazysite).
+reclaim() {
+  [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
+  mount_args
+  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+}
+prepare() {
+  chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
+}
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded.
+image_run() {
+  local name=$1 secs=$2 wd=$3 rc
+  shift 3
+  mount_args
+  timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" -e HOME=/home/build -w "$wd" \
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+  rc=$?
+  docker rm -f "$name" > /dev/null 2>&1
+  return $rc
+}
+# ---- end shared ----
+archive=${1:-}
+sha=${2:-}
+version=${3:-}
+channel=${4:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "gate-run: bad archive name '$archive'" >&2; exit 2; }
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "gate-run: sha must be the full 40 hex digits, not '$sha'" >&2; exit 2; }
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "gate-run: version must be X.Y.Z, not '$version'" >&2; exit 2; }
+case "$channel" in
+  edge) flag=() ;;
+  beta) flag=(--beta) ;;
+  stable) flag=(--final) ;;
+  certified) flag=(--certified) ;;
+  *) echo "gate-run: channel must be edge, beta, stable or certified, not '$channel'" >&2; exit 2 ;;
+esac
+W=$HOME/work
+G=$W/gate
+src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
+[[ -f "$src" ]] || { echo "gate-run: no such archive: $src" >&2; exit 2; }
+mkdir -p "$G/runs" "$G/repo" "$G/stage" "$W/runs"
+exec 9> "$G/gate.lock"
+flock -n 9 || { echo "gate-run: another gate is running here; wait for it" >&2; exit 4; }
+[[ -d "$G/repo/.git" ]] || git -C "$G/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$G/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "gate-run: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 3; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "gate-run: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$G/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "gate-run: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+# The release tests read main, other branches and the tags (the tag a gate refuses, the base of a patch): take all.
+git -C "$G/repo" fetch -q --update-head-ok "$bundle" "+refs/heads/*:refs/heads/*" 2> /dev/null
+git -C "$G/repo" fetch -q "$bundle" "+refs/tags/*:refs/tags/*" 2> /dev/null
+rm -rf "$tmp"
+git -C "$G/repo" cat-file -e "$sha^{commit}" 2> /dev/null || { echo "gate-run: the commit $sha is not in the bundle" >&2; exit 3; }
+id=$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}
+run=$G/runs/$id
+logdir=$W/runs/$id
+mkdir -p "$logdir"
+log=$logdir/suite.log
+echo "run: $id ($sha, $version, $channel)"
+git -C "$G/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+mkdir -p "$run/tmp"
+chmod 1777 "$run/tmp"
+# The gate's state (receipts, passes, the stage) is under $G, which the container mounts at the same path.
+MOUNTS=("$G")
+RUN_TMP=$run/tmp
+cd "$run/tree" || exit 3
+# Say what limits the gate will keep: the function is the repository's, not a value written here.
+if ( . tools/heavy-lock.sh && heavy_shared ); then shared=yes; else shared=no; fi
+echo "heavy: shared=$shared jobs=$( export LAZYSITE_SUITE_JOBS=$CPUS; . tools/heavy-lock.sh && heavy_jobs ) cpus=$CPUS"
+start=$(date +%s)
+prepare
+image_run "lazysite-build-gate-$id" 25500 "$run/tree" env LAZYSITE_SUITE_JOBS="$CPUS" timeout --kill-after=60 25200 bash tools/release.sh gate "$version" --commit "$sha" "${flag[@]}" --stage-dir "$G/stage" > "$log" 2>&1 < /dev/null
+rc=$?
+reclaim
+echo "gate exit $rc after $(( $(date +%s) - start )) s"
+echo "log: $(wc -l < "$log") lines; read with build-log $id <from-line> <lines>"
+state=$G/repo/tmp/release-gate
+receipt=$state/$version/receipt
+if [[ $rc -eq 0 && -f "$receipt" ]] && grep -qx "sha=$sha" "$receipt"; then
+  echo "==== receipt ===="
+  cat "$receipt"
+  echo "==== end receipt ===="
+  tree=$(sed -n 's/^tree=//p' "$receipt" | head -n 1)
+  # Which suite-pass records are this tree's, this version's and this channel's: read in the image, where perl and JSON::PP are.
+  mapfile -t passes < <(image_run "lazysite-build-passes-$id" 300 "$run/tree" perl -MJSON::PP -e '
+    my ( $dir, $tree, $ver, $chan ) = @ARGV;
+    for my $f ( sort glob("$dir/*.json") ) {
+      open my $h, "<", $f or next;
+      local $/;
+      my $j = eval { JSON::PP->new->decode(<$h>) } or next;
+      print "$f\n" if ( $j->{tree} // "" ) eq $tree && ( $j->{version} // "" ) eq $ver && ( $j->{channel} // "" ) eq $chan;
+    }' "$state/suite-passes" "$tree" "$version" "$channel" < /dev/null)
+  for f in "${passes[@]}"; do
+    [[ -f "$f" ]] || continue
+    echo "==== suite-pass $(basename "$f") ===="
+    cat "$f"
+    echo "==== end suite-pass $(basename "$f") ===="
+  done
+  if [[ -f "$state/$version/coverage-last.json" ]]; then
+    echo "==== coverage-last ===="
+    cat "$state/$version/coverage-last.json"
+    echo "==== end coverage-last ===="
+  fi
+fi
+# keep the three newest gate checkouts
+for old in $(ls -1d "$G"/runs/*/ 2>/dev/null | sort | head -n -3); do
+  git -C "$G/repo" worktree remove --force "${old%/}/tree" 2> /dev/null
+  rm -rf "$old"
+done
+git -C "$G/repo" worktree prune
+exit $rc

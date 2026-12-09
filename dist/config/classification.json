@@ -309,6 +309,7 @@
     "^tools/test-history\\.pl$",
     "^tools/lib/TestHistory(?:/[A-Za-z]+)?\\.pm$",
     "^tools/nightly-remote\\.sh$",
+    "^tools/build-host/",
     "^tools/remote-build-lib\\.sh$",
     "^tools/gate-remote\\.sh$",
     "^tools/integration-suite-remote\\.sh$",

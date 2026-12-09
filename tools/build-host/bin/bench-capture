@@ -1,0 +1,144 @@
+#!/bin/bash
+# bench-capture <archive> <ref>
+# lazysite's BENCH BASELINE CAPTURE on aidev-ctr-1, as the user `lazysite`; the bench itself runs inside
+# lazysite's build image (tools/build-host/Dockerfile) as the non-root user `build`: the step
+# docs/development.md ("The bench baseline is per host") names, run on a quiet machine.
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
+#              *.bundle (git bundle), where dispatcher-push delivers it
+#   <ref>      the branch in the bundle, e.g. main
+# The baseline is per HOST and the host is the container's name, LAZYSITE_BUILD_HOSTNAME (default aidev-ctr-1),
+# so the files are dist/config/bench-baseline.<that>.json and bench-counters-baseline.<that>.json.
+# Checks the commit out, runs `perl tools/bench.pl --baseline` and
+# `tools/bench-surfaces.sh --counters --baseline` there, and prints each file it wrote between
+# `==== <name> ====` and `==== end <name> ====`, so the release manager copies them into a commit.
+# A step that failed prints the log's last 40 lines between `==== the log's last 40 lines ====` and `==== end ====`.
+# Refuses (exit 4) while a gate-run or cover-run holds its lock or a build container of ours is running: a
+# baseline taken under load is wrong. The log is ~/work/runs/<id>/suite.log, so build-log reads it. Stopped after 3600 s.
+#   LAZYSITE_BUILD_IMAGE, LAZYSITE_BUILD_CPUS, LAZYSITE_BUILD_MEMORY, LAZYSITE_BUILD_HOSTNAME: see build-run.
+set -u
+# ---- shared by the build-host scripts (t/tools/942 holds the copies identical) ----
+# An agent run has no login environment: the lazysite user's rootless Docker.
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+IMAGE=${LAZYSITE_BUILD_IMAGE:-lazysite-build:current}
+CPUS=${LAZYSITE_BUILD_CPUS:-6}
+MEMORY=${LAZYSITE_BUILD_MEMORY:-12g}
+BUILD_HOST=${LAZYSITE_BUILD_HOSTNAME:-aidev-ctr-1}
+MOUNTS=()
+MARGS=()
+RUN_TMP=/nonexistent
+mount_args() {
+  local m
+  MARGS=()
+  for m in "${MOUNTS[@]}"; do MARGS+=(-v "$m:$m"); done
+}
+# Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
+# write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
+# reclaim hands them back (container root is lazysite).
+reclaim() {
+  [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
+  mount_args
+  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+}
+prepare() {
+  chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
+}
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded.
+image_run() {
+  local name=$1 secs=$2 wd=$3 rc
+  shift 3
+  mount_args
+  timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" -e HOME=/home/build -w "$wd" \
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+  rc=$?
+  docker rm -f "$name" > /dev/null 2>&1
+  return $rc
+}
+# ---- end shared ----
+
+archive=${1:-}
+ref=${2:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "bench-capture: bad archive name '$archive'" >&2; exit 2; }
+[[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "bench-capture: bad ref '$ref'" >&2; exit 2; }
+W=$HOME/work
+B=$W/bench
+src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
+[[ -f "$src" ]] || { echo "bench-capture: no such archive: $src" >&2; exit 2; }
+mkdir -p "$B/runs" "$B/repo" "$W/runs"
+exec 9> "$B/bench.lock"
+flock -n 9 || { echo "bench-capture: another capture is going here; wait for it" >&2; exit 4; }
+# The other runs' locks: held means the machine is not quiet.
+for other in "$W"/gate/gate.lock "$W"/cover/cover.lock; do
+  [[ -f "$other" ]] || continue
+  exec 8< "$other"
+  flock -n 8 || { echo "bench-capture: $other is held (a run is going); a baseline needs a quiet machine" >&2; exit 4; }
+  flock -u 8
+  exec 8<&-
+done
+# build-run holds no lock: a build container of ours running (its prove, its soak) means one is going.
+if [[ -n "$(docker ps -q --filter name=lazysite-build- 2> /dev/null)" ]]; then
+  echo "bench-capture: a build container is running (a build-run); a baseline needs a quiet machine" >&2; exit 4
+fi
+[[ -d "$B/repo/.git" ]] || git -C "$B/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$B/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "bench-capture: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 3; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "bench-capture: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$B/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "bench-capture: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$B/repo" fetch -q "$bundle" "+refs/heads/$ref:refs/heads/$ref" || { echo "bench-capture: $ref is not in the bundle" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$B/repo" fetch -q "$bundle" "+refs/tags/*:refs/tags/*" 2> /dev/null
+rm -rf "$tmp"
+sha=$(git -C "$B/repo" rev-parse --short=12 "refs/heads/$ref")
+# The id has build-run's shape, so build-log reads it (its rule: DATE-SHA).
+id=$(date -u +%Y%m%dT%H%M%SZ)-$sha
+run=$B/runs/$id
+logdir=$W/runs/$id
+mkdir -p "$logdir"
+log=$logdir/suite.log
+echo "run: $id ($ref at $sha)"
+git -C "$B/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+mkdir -p "$run/tmp"
+chmod 1777 "$run/tmp"
+MOUNTS=("$B")
+RUN_TMP=$run/tmp
+cd "$run/tree" || exit 3
+start=$(date +%s)
+prepare
+# One container for both steps, so the load before and after is one machine's reading.
+image_run "lazysite-build-bench-$id" 3900 "$run/tree" bash -c '
+  echo "load before: $(cut -d" " -f1-3 /proc/loadavg)"
+  timeout --kill-after=60 1800 perl tools/bench.pl --baseline
+  echo "bench.pl exit $?"
+  timeout --kill-after=60 1800 tools/bench-surfaces.sh --counters --baseline
+  echo "bench-surfaces exit $?"
+  echo "load after: $(cut -d" " -f1-3 /proc/loadavg)"
+' > "$log" 2>&1 < /dev/null
+reclaim
+grep -a -E '^(load|bench.pl exit|bench-surfaces exit)' "$log"
+# A step that failed: its own words, so no second call is needed to read why.
+if grep -a -q -E '^(bench.pl|bench-surfaces) exit [1-9]' "$log"; then
+  echo "==== the log's last 40 lines ===="
+  tail -n 40 "$log"
+  echo "==== end ===="
+fi
+rc=0
+for f in "dist/config/bench-baseline.$BUILD_HOST.json" "dist/config/bench-counters-baseline.$BUILD_HOST.json"; do
+  name=${f##*/}
+  if [[ -f "$f" ]]; then
+    echo "==== $name ===="
+    cat "$f"
+    echo "==== end $name ===="
+  else
+    echo "bench-capture: $f was not written"
+    rc=1
+  fi
+done
+echo "capture took $(( $(date +%s) - start )) s"
+echo "log: $(wc -l < "$log") lines; read with build-log $id <from-line> <lines>"
+for old in $(find "$B/runs" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2); do
+  git -C "$B/repo" worktree remove --force "${old%/}/tree" 2> /dev/null
+  rm -rf "$old" 2> /dev/null || { MOUNTS=("$old"); reclaim; rm -rf "$old"; }
+done
+git -C "$B/repo" worktree prune
+exit $rc

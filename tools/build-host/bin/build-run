@@ -1,0 +1,164 @@
+#!/bin/bash
+# build-run <archive> <ref> <jobs> [monthly|soak]
+# lazysite's test suite on aidev-ctr-1, as the user `lazysite`; the suite itself runs inside lazysite's
+# build image (tools/build-host/Dockerfile) as the non-root user `build`, with `docker run --rm` on the
+# user's rootless Docker. Nothing of lazysite's is installed on the host.
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
+#              *.bundle (git bundle), where dispatcher-push delivers it
+#   <ref>      the branch in the bundle, e.g. claude/r01718
+#   <jobs>     prove -j, 1 to 8
+#   monthly    (SM1549) run ONLY the files of t/tiers/monthly.list; without it, the whole suite except those files
+#   soak       (SM1555) the whole suite and the docker smoke as without a tier word, then the load and soak
+#              tier (tools/soak.sh, 20 minutes, stopped after 40), for a checkout that has it
+# Prints the run id first, then, when the suite ends, its summary. Meant for `lazysite-run --async`.
+# Keeps the three newest runs under ~/work/runs/<id>/ (checkout and suite.log).
+#   LAZYSITE_BUILD_IMAGE     the image (default lazysite-build:current)
+#   LAZYSITE_BUILD_CPUS      docker --cpus (default 6)           LAZYSITE_BUILD_MEMORY  --memory (default 12g)
+#   LAZYSITE_BUILD_HOSTNAME  the container's host name (default aidev-ctr-1): a bench baseline is per host
+# The docker smoke (tools/docker-smoke.sh) runs on the HOST: it builds and starts lazysite's product image
+# on the user's daemon. The soak runs in the build image (it needs nginx and the pool).
+set -u
+# ---- shared by the build-host scripts (t/tools/942 holds the copies identical) ----
+# An agent run has no login environment: the lazysite user's rootless Docker.
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+IMAGE=${LAZYSITE_BUILD_IMAGE:-lazysite-build:current}
+CPUS=${LAZYSITE_BUILD_CPUS:-6}
+MEMORY=${LAZYSITE_BUILD_MEMORY:-12g}
+BUILD_HOST=${LAZYSITE_BUILD_HOSTNAME:-aidev-ctr-1}
+MOUNTS=()
+MARGS=()
+RUN_TMP=/nonexistent
+mount_args() {
+  local m
+  MARGS=()
+  for m in "${MOUNTS[@]}"; do MARGS+=(-v "$m:$m"); done
+}
+# Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
+# write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
+# reclaim hands them back (container root is lazysite).
+reclaim() {
+  [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
+  mount_args
+  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+}
+prepare() {
+  chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
+}
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded.
+image_run() {
+  local name=$1 secs=$2 wd=$3 rc
+  shift 3
+  mount_args
+  timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" -e HOME=/home/build -w "$wd" \
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+  rc=$?
+  docker rm -f "$name" > /dev/null 2>&1
+  return $rc
+}
+# ---- end shared ----
+archive=${1:-}
+ref=${2:-}
+jobs=${3:-}
+tier=${4:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "build-run: bad archive name '$archive'" >&2; exit 2; }
+[[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "build-run: bad ref '$ref'" >&2; exit 2; }
+[[ "$jobs" =~ ^[1-8]$ ]] || { echo "build-run: jobs must be 1 to 8" >&2; exit 2; }
+[[ -z "$tier" || "$tier" == monthly || "$tier" == soak ]] || { echo "build-run: the tier is 'monthly', 'soak' or nothing" >&2; exit 2; }
+W=$HOME/work
+src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
+[[ -f "$src" ]] || { echo "build-run: no such archive: $src" >&2; exit 2; }
+mkdir -p "$W/runs" "$W/repo"
+[[ -d "$W/repo/.git" ]] || git -C "$W/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$W/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "build-run: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 3; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "build-run: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$W/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "build-run: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$W/repo" fetch -q "$bundle" "+refs/heads/$ref:refs/heads/$ref" || { echo "build-run: $ref is not in the bundle" >&2; rm -rf "$tmp"; exit 3; }
+# The release tests read main and other branches: take every branch the bundle carries.
+git -C "$W/repo" fetch -q --update-head-ok "$bundle" "+refs/heads/*:refs/heads/*" 2> /dev/null
+# The release tests read the tags (tidy base, VERSION, CHANGELOG refs): take every tag the bundle carries.
+git -C "$W/repo" fetch -q "$bundle" "+refs/tags/*:refs/tags/*" 2> /dev/null
+rm -rf "$tmp"
+sha=$(git -C "$W/repo" rev-parse --short "refs/heads/$ref")
+id=$(date -u +%Y%m%dT%H%M%SZ)-$sha
+run=$W/runs/$id
+echo "run: $id ($ref at $sha, -j $jobs)"
+git -C "$W/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+mkdir -p "$run/tmp"
+chmod 1777 "$run/tmp"
+MOUNTS=("$W/repo" "$run")
+RUN_TMP=$run/tmp
+cd "$run/tree" || exit 3
+start=$(date +%s)
+# SM1549: the monthly tier (t/tiers/monthly.list: one test file a line, # comments) is skipped by the whole
+# suite and run alone by `monthly`.
+mapfile -t monthly < <(sed -e 's/[[:space:]]*#.*//' -e 's/[[:space:]]*$//' -e '/^$/d' t/tiers/monthly.list 2> /dev/null)
+if [[ "$tier" == monthly ]]; then
+  files=("${monthly[@]}")
+  if [[ ${#files[@]} -eq 0 ]]; then
+    echo "the monthly tier is empty: nothing to run" > "$run/suite.log"
+    echo "prove exit 0 after 0 s"
+    echo "log: 1 lines; read with build-log $id <from-line> <lines>"
+    exit 0
+  fi
+else
+  mapfile -t files < <(find t -name '*.t' | LC_ALL=C sort)
+  if [[ ${#monthly[@]} -gt 0 ]]; then
+    mapfile -t files < <(printf '%s\n' "${files[@]}" | grep -vxF -f <(printf '%s\n' "${monthly[@]}"))
+  fi
+fi
+prepare
+image_run "lazysite-build-run-$id" 11100 "$run/tree" nice -n 10 timeout 10800 prove --timer -l -j "$jobs" "${files[@]}" > "$run/suite.log" 2>&1 < /dev/null
+rc=$?
+secs=$(( $(date +%s) - start ))
+reclaim
+# SM1547: the docker smoke (tools/docker-smoke.sh) runs after the suite, ON THIS HOST with the user's rootless
+# Docker (it builds and starts lazysite's product image; it never runs inside the build image), for a checkout
+# that has it and never in the monthly tier. Its output is appended to the suite log and its last line is
+# reported beside the prove exit; the prove exit stays this script's exit code.
+smoke_line=''
+if [[ "$tier" != monthly && -f tools/docker-smoke.sh ]]; then
+  if command -v docker > /dev/null 2>&1; then
+    timeout --kill-after=120 1800 bash tools/docker-smoke.sh > "$run/smoke.log" 2>&1
+    smoke_rc=$?
+    { echo "--- tools/docker-smoke.sh (exit $smoke_rc)"; cat "$run/smoke.log"; } >> "$run/suite.log"
+    smoke_line=$(tail -n 1 "$run/smoke.log")
+    [[ "$smoke_line" == "docker smoke: "* ]] || smoke_line="docker smoke: FAIL no verdict (exit $smoke_rc)"
+  else
+    smoke_line="docker smoke: SKIP docker is not on this machine"
+  fi
+fi
+# SM1555: the soak runs last, alone, so it is the only load on the machine, in the build image (it needs
+# nginx and the pool). Its output is appended to the suite log, where its `soak/soak` line becomes one row of
+# the test history; its summary line is reported.
+soak_line=''
+if [[ "$tier" == soak ]]; then
+  if [[ -f tools/soak.sh ]]; then
+    prepare
+    image_run "lazysite-build-soak-$id" 2700 "$run/tree" timeout --kill-after=120 2400 bash tools/soak.sh > "$run/soak.log" 2>&1 < /dev/null
+    soak_rc=$?
+    reclaim
+    { echo "--- tools/soak.sh (exit $soak_rc)"; cat "$run/soak.log"; } >> "$run/suite.log"
+    soak_line=$(grep -a -m 1 '^soak: ' "$run/soak.log")
+    [[ -n "$soak_line" ]] || soak_line="soak: FAIL no verdict (exit $soak_rc)"
+  else
+    soak_line="soak: SKIP this checkout has no tools/soak.sh"
+  fi
+fi
+echo "prove exit $rc after $secs s"
+[[ -z "$smoke_line" ]] || echo "$smoke_line"
+[[ -z "$soak_line" ]] || echo "$soak_line"
+grep -E '^(Files=|Result:)' "$run/suite.log"
+grep -E 'Wstat|^t/.*\(Wstat|Failed tests:|Parse errors' "$run/suite.log" | head -n 40
+echo "log: $(wc -l < "$run/suite.log") lines; read with build-log $id <from-line> <lines>"
+# keep the three newest runs
+# shellcheck disable=SC2012  # the run directories are named by this script, in a safe alphabet
+for old in $(ls -1d "$W"/runs/*/ 2>/dev/null | sort | head -n -3); do
+  git -C "$W/repo" worktree remove --force "${old%/}/tree" 2> /dev/null
+  rm -rf "$old" 2> /dev/null || { MOUNTS=("$old"); reclaim; rm -rf "$old"; }
+done
+git -C "$W/repo" worktree prune
+exit $rc

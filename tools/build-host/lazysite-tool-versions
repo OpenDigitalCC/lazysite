@@ -1,0 +1,20 @@
+#!/bin/bash
+# lazysite-tool-versions: the versions of the tools the build image carries, one line each,
+# `tool NAME VERSION`, which tools/build-host/bin/image-build prints after a build. Runs
+# inside the image. Package tools are read from dpkg, so the figure is the installed package's.
+set -u
+pkg() {
+  local name=$1 package=$2 v
+  v=$(dpkg-query -W -f '${Version}' "$package" 2> /dev/null)
+  echo "tool $name ${v:-MISSING}"
+}
+echo "tool perl $(perl -e 'printf "%vd", $^V')"
+echo "tool prove $(prove --version 2> /dev/null | head -n 1 | sed -n 's/^TAP::Harness v\([0-9._]*\).*/\1/p')"
+pkg nginx nginx
+pkg apache2 apache2
+pkg perltidy perltidy
+pkg perlcritic libperl-critic-perl
+pkg pandoc-wrapper pandoc-wrapper
+pkg chromium chromium
+pkg shellcheck shellcheck
+pkg strace strace

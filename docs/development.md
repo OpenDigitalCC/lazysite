@@ -203,6 +203,35 @@ commit), the `version` and the `channel` this build is for, a `result` of `pass`
 was gated on. The refusal names the field that differs. A receipt from before SM1545 names no tree
 and is refused: gate again.
 
+#### The build host and its image
+
+The suite, the release gate, per-file coverage, the bench capture and the soak run on the container host
+(`aidev-ctr-1`), as the user `lazysite`, with that user's rootless Docker. Nothing of lazysite's is installed
+on the host: every tool the build needs is in lazysite's own image, `tools/build-host/Dockerfile`, which runs the
+tests as the non-root user `build` (uid 1000). The agent entry is `lazysite-run SCRIPT ARGS`, which runs
+`/opt/lazysite/bin/SCRIPT` (the files of `tools/build-host/bin/`).
+
+| script | where the work runs |
+|---|---|
+| `build-run ARCHIVE REF JOBS [monthly\|soak]` | the suite and the soak in the image (`docker run --rm --user build`, bounded by `--cpus` and `--memory`); the docker smoke (SM1547) on the host, because it builds and starts the product image on the user's daemon |
+| `gate-run`, `cover-run`, `bench-capture` | in the image |
+| `build-log`, `image-build` | on the host |
+
+The image is `lazysite-build:current` (`LAZYSITE_BUILD_IMAGE`); the bound is 6 CPUs and 12g
+(`LAZYSITE_BUILD_CPUS`, `LAZYSITE_BUILD_MEMORY`); the container's host name, which names a bench baseline,
+is `aidev-ctr-1` (`LAZYSITE_BUILD_HOSTNAME`). The scripts print the same lines they always did.
+
+**Rebuild the image:** push a bundle archive of the branch with `tools/build-host/` to the host's `transfer/in`
+and run `image-build ARCHIVE REF`. It builds on that daemon, tags `lazysite-build:SHA12` and `:current`, keeps
+the image in the daemon's own store (no registry) and prints `image: lazysite-build:SHA12 IMAGEID` and a
+`tool NAME VERSION` line for perl, prove, nginx, apache2, perltidy, perlcritic, pandoc-wrapper, chromium,
+shellcheck and strace. The two packages that are not Debian's, `pandoc-wrapper` and `libodoo-oom-perl`, are
+read from `transfer/in/debs/` (the build refuses, naming them, when either is missing).
+
+**Add a tool:** add its package to the install list in `tools/build-host/Dockerfile` (say in the header where the
+need came from), then run `image-build`. The host is not remade. `t/lint/913` fails when a test skips for a
+missing command or module the Dockerfile does not install, unless it is allow-listed there with its reason.
+
 #### The bench baseline is per host
 
 A bench figure is compared only with a baseline captured on the same host, named in the

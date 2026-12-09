@@ -1,0 +1,118 @@
+#!/bin/bash
+# cover-run <archive> <ref> <jobs>
+# lazysite's PER-FILE COVERAGE RUN (SM1549: tools/coverage-per-file.sh) on aidev-ctr-1, as the user `lazysite`;
+# the run itself is inside lazysite's build image (tools/build-host/Dockerfile) as the non-root user `build`.
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
+#              *.bundle (git bundle), where dispatcher-push delivers it
+#   <ref>      the branch in the bundle, e.g. claude/sm1549
+#   <jobs>     test files covered at a time, 1 to 8
+# Every test file runs alone under Devel::Cover (hours: stopped after 36000 s). Prints the run id first,
+# then, when the run ends, `cover exit N after S s`, the log length, and the ranking
+# tools/coverage-unique.pl --siblings made of the files' sets, between `==== unique-coverage ====` and
+# `==== end unique-coverage ====`. The log is ~/work/runs/<id>/suite.log, so build-log reads it. The
+# checkout and the sets are under ~/work/cover/runs/<id>/ (two kept). Meant for `lazysite-run --async`,
+# fetched by lazysite's tools/coverage-remote.sh. One run at a time (exit 4 when another holds the lock).
+#   LAZYSITE_BUILD_IMAGE, LAZYSITE_BUILD_CPUS, LAZYSITE_BUILD_MEMORY, LAZYSITE_BUILD_HOSTNAME: see build-run.
+set -u
+# ---- shared by the build-host scripts (t/tools/942 holds the copies identical) ----
+# An agent run has no login environment: the lazysite user's rootless Docker.
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+IMAGE=${LAZYSITE_BUILD_IMAGE:-lazysite-build:current}
+CPUS=${LAZYSITE_BUILD_CPUS:-6}
+MEMORY=${LAZYSITE_BUILD_MEMORY:-12g}
+BUILD_HOST=${LAZYSITE_BUILD_HOSTNAME:-aidev-ctr-1}
+MOUNTS=()
+MARGS=()
+RUN_TMP=/nonexistent
+mount_args() {
+  local m
+  MARGS=()
+  for m in "${MOUNTS[@]}"; do MARGS+=(-v "$m:$m"); done
+}
+# Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
+# write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
+# reclaim hands them back (container root is lazysite).
+reclaim() {
+  [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
+  mount_args
+  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+}
+prepare() {
+  chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
+}
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded.
+image_run() {
+  local name=$1 secs=$2 wd=$3 rc
+  shift 3
+  mount_args
+  timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" -e HOME=/home/build -w "$wd" \
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+  rc=$?
+  docker rm -f "$name" > /dev/null 2>&1
+  return $rc
+}
+# ---- end shared ----
+
+archive=${1:-}
+ref=${2:-}
+jobs=${3:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "cover-run: bad archive name '$archive'" >&2; exit 2; }
+[[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "cover-run: bad ref '$ref'" >&2; exit 2; }
+[[ "$jobs" =~ ^[1-8]$ ]] || { echo "cover-run: jobs must be 1 to 8" >&2; exit 2; }
+W=$HOME/work
+C=$W/cover
+src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
+[[ -f "$src" ]] || { echo "cover-run: no such archive: $src" >&2; exit 2; }
+mkdir -p "$C/runs" "$C/repo" "$W/runs"
+exec 9> "$C/cover.lock"
+flock -n 9 || { echo "cover-run: another coverage run is going here; wait for it" >&2; exit 4; }
+[[ -d "$C/repo/.git" ]] || git -C "$C/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$C/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "cover-run: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 3; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "cover-run: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$C/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "cover-run: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$C/repo" fetch -q "$bundle" "+refs/heads/$ref:refs/heads/$ref" || { echo "cover-run: $ref is not in the bundle" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$C/repo" fetch -q --update-head-ok "$bundle" "+refs/heads/*:refs/heads/*" 2> /dev/null
+git -C "$C/repo" fetch -q "$bundle" "+refs/tags/*:refs/tags/*" 2> /dev/null
+rm -rf "$tmp"
+sha=$(git -C "$C/repo" rev-parse --short=12 "refs/heads/$ref")
+id=$(date -u +%Y%m%dT%H%M%SZ)-$sha
+run=$C/runs/$id
+logdir=$W/runs/$id
+mkdir -p "$logdir"
+log=$logdir/suite.log
+echo "run: $id ($ref at $sha, -j $jobs)"
+git -C "$C/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+mkdir -p "$run/tmp"
+chmod 1777 "$run/tmp"
+MOUNTS=("$C")
+RUN_TMP=$run/tmp
+cd "$run/tree" || exit 3
+start=$(date +%s)
+prepare
+image_run "lazysite-build-cover-$id" 36300 "$run/tree" timeout --kill-after=60 36000 bash tools/coverage-per-file.sh --jobs "$jobs" --out "$run/out" > "$log" 2>&1 < /dev/null
+rc=$?
+# The ranking is appended to the log as well as printed, so a reader that lost it (a long answer) can
+# read it back with build-log.
+if [[ -d "$run/out/sets" ]]; then
+  {
+    echo "==== unique-coverage ===="
+    image_run "lazysite-build-unique-$id" 1800 "$run/tree" perl tools/coverage-unique.pl --siblings "$run/out" < /dev/null
+    echo "==== end unique-coverage ===="
+  } > "$run/block.txt" 2>&1
+  cat "$run/block.txt" >> "$log"
+fi
+reclaim
+echo "cover exit $rc after $(( $(date +%s) - start )) s"
+echo "log: $(wc -l < "$log") lines; read with build-log $id <from-line> <lines>"
+[[ -f "$run/block.txt" ]] && cat "$run/block.txt"
+# keep the two newest runs
+for old in $(find "$C/runs" -mindepth 1 -maxdepth 1 -type d | sort | head -n -2); do
+  git -C "$C/repo" worktree remove --force "${old%/}/tree" 2> /dev/null
+  rm -rf "$old" 2> /dev/null || { MOUNTS=("$old"); reclaim; rm -rf "$old"; }
+done
+git -C "$C/repo" worktree prune
+exit $rc
