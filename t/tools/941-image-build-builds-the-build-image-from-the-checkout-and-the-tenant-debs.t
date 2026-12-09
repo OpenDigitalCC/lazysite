@@ -61,16 +61,17 @@ subtest 'a missing deb refuses, naming it, and builds nothing' => sub {
 };
 
 subtest 'the debs can come as transfer/in/debs.tar.gz, as dispatcher-push delivers them' => sub {
-    my $r = image_rig();
-    unlink glob("$r->{in}/debs/*.deb");
+    my $r = image_rig(); # its debs/ holds pandoc-wrapper 1.2.9, as an earlier archive left it
     my $pack = "$r->{in}/pack";
-    spit( "$pack/pandoc-wrapper_1.2.9_all.deb",  "x" );
+    spit( "$pack/pandoc-wrapper_1.2.10_all.deb", "x" );
     spit( "$pack/libodoo-oom-perl_0.61_all.deb", "x" );
-    my $o = run_child( [ 'tar', '-czf', "$r->{in}/debs.tar.gz", '-C', $pack, 'pandoc-wrapper_1.2.9_all.deb', 'libodoo-oom-perl_0.61_all.deb' ], stderr => 'merge' )->{out};
+    my $o = run_child( [ 'tar', '-czf', "$r->{in}/debs.tar.gz", '-C', $pack, 'pandoc-wrapper_1.2.10_all.deb', 'libodoo-oom-perl_0.61_all.deb' ], stderr => 'merge' )->{out};
     is( $?, 0, 'the archive is made' ) or diag($o);
     my ( $rc, $out, $err ) = run_script( $r, 'image-build', 'x.tar.gz', 'claude/x' );
     is( $rc, 0, 'exit 0: the debs were unpacked and found' ) or diag( $out, $err );
     ok( -f "$r->{in}/debs/libodoo-oom-perl_0.61_all.deb", 'into transfer/in/debs' );
+    ok( -f "$r->{in}/debs/pandoc-wrapper_1.2.10_all.deb", 'the new pandoc-wrapper' );
+    ok( !-e "$r->{in}/debs/pandoc-wrapper_1.2.9_all.deb", 'and not the one an earlier archive left, which apt would have installed instead' );
 };
 
 subtest 'the build: context, tags, no push, the output lines' => sub {

@@ -32,6 +32,8 @@ src=$IN/$archive
 # The tenant's two packages are not Debian's: the image cannot be built without them. dispatcher-push
 # delivers only archives, so they come as transfer/in/debs.tar.gz (the .debs at its top), unpacked here.
 if [[ -f "$IN/debs.tar.gz" ]]; then
+  # The archive is the whole set: a deb an earlier archive left would be installed beside its successor.
+  rm -rf "$IN/debs"
   mkdir -p "$IN/debs"
   tar -xzf "$IN/debs.tar.gz" -C "$IN/debs" --wildcards '*.deb' || { echo "image-build: $IN/debs.tar.gz holds no .deb" >&2; exit 2; }
 fi
