@@ -14,3 +14,4 @@ n980	2026-12-04	test	t/integration/810-a-page-is-revalidated-and-compressed-once
 n981	2026-12-06	product	field	static files of a docroot were a 404 on the one-rule front end without an ACL store (BOOM Lab, 0.17.13 pool)
 n981-batch	2026-12-06	product	field	API.batch refused every batch because a file-scope assignment sat below the line that runs main (BOOM Lab dev server)
 n990	2026-12-09	product	t/integration/848-a-relayed-cgi-keeps-the-pools-library-path-and-no-request-sets-it.t	a relayed CGI lost the pool PERL5LIB, so odoo_packs namespaces on it were refused no-operation (SM1561, BOOM Lab, 0.17.13 container)
+n991	2026-12-09	product	t/unit/manager/64-artefact-and-croot-safety.t	snapshot retention ordered by whole-second mtime, so snapshots of one second tied and directory order could expire the one just taken (SM1564, build image)

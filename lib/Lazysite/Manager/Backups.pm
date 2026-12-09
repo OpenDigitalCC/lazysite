@@ -14,6 +14,7 @@ use File::Basename    qw(dirname basename);
 use Lazysite::Private ();
 use Fcntl             qw(O_WRONLY O_CREAT O_EXCL);
 use Errno             ();
+use Time::HiRes       ();
 use Lazysite::Util    qw(log_event);
 use Exporter          qw(import);
 
@@ -365,6 +366,14 @@ sub _claim_name {
 # seconds ago because the limit was misread.
 sub _retention_limit { return Lazysite::Util::backup_retention($LAZYSITE_DIR) } # SM753: the one reader
 
+# A snapshot name's place in time: its UTC stamp and its sequence within that
+# second (1 when it has none). A name of another shape sorts as oldest.
+sub _name_order {
+    my ($name) = @_;
+    return ( $1, $2 // 1 ) if $name =~ /-(\d{8}T\d{6}Z)(?:-(\d+))?\.tar\.gz\z/;
+    return ( '', 0 );
+}
+
 sub _apply_retention {
     my ($kind) = @_;
     my $keep = _retention_limit();
@@ -378,9 +387,18 @@ sub _apply_retention {
 
     # BPO-5: stat once per name rather than twice per comparison. The same
     # mtimes in the same comparator order the same list.
+    #
+    # SM1564: THE MTIME TO THE SUB-SECOND, THEN THE NAME. A whole-second mtime
+    # tied for snapshots taken in one second, and directory order then chose
+    # which survived; on a fast host that was sometimes not the one just taken
+    # (t/unit/manager/64, in the build image). The name alone cannot order them
+    # either: _claim_name reuses a name retention has just freed, so the second's
+    # unsuffixed name can be its newest snapshot. Time::HiRes::stat gives the
+    # filesystem's own sub-second time; the name (stamp, then sequence) breaks
+    # only a tie that survives that, as on a filesystem with whole-second times.
     my @by_age = map { $_->[0] }
-        sort { $b->[1] <=> $a->[1] }
-        map { [ $_, ( stat "$dir/$_" )[9] // 0 ] } @mine;
+        sort { $b->[1] <=> $a->[1] || $b->[2] cmp $a->[2] || $b->[3] <=> $a->[3] }
+        map { [ $_, ( Time::HiRes::stat("$dir/$_") )[9] // 0, _name_order($_) ] } @mine;
     for my $old ( @by_age[ $keep .. $#by_age ] ) {
         next unless unlink "$dir/$old";
 

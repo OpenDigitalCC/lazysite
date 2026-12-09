@@ -196,6 +196,7 @@ before work starts.
 - **The install guide's nginx path ends in a site the health check refuses** - filed as [[SM1570]] (SM1556's deb-smoke, clean debian:13: provision as the site user exits 4, the stores siteuser:siteuser and the CGI www-data; usermod plus `lazysite check --fix` as root made it serve).
 - **The packaged vhost tools cannot find their modules** - filed as [[SM1571]] (SM1556's deb-smoke: /usr/bin/lazysite-nginx-vhost looks in /usr/lib and the system @INC, the deb puts lib in /usr/share/lazysite; Can't locate Lazysite/DomainRewrites.pm).
 - **The build runs in lazysite's own image on the container host** - filed as [[SM1560]] (the suite, gate, coverage, bench and soak run inside a build image on aidev-ctr-1, built there; a new tool is a Dockerfile line, not a machine remake).
+- **Retention keeps the newest snapshot taken in the same second** - filed as [[SM1564]] (build image, t/unit/manager/64: retention ordered by whole-second mtime, so snapshots of one second tied and directory order could expire the one just taken; it orders by the sub-second mtime, then the name).
 
 
 ## Notes

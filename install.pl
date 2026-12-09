@@ -3389,8 +3389,10 @@ sub apply_retention {
     return if $retention == 0;
     my @backups = _backup_files($dir);
     # Sort by mtime ascending (oldest first) in case lexical and
-    # chronological diverge (shouldn't, but defensive).
-    @backups = sort { ( stat $a )[9] <=> ( stat $b )[9] } @backups;
+    # chronological diverge (shouldn't, but defensive). SM1564: backups made in
+    # one second tie on mtime; the name (its UTC stamp) breaks the tie, rather
+    # than whatever order the sort happened to keep.
+    @backups = sort { ( stat $a )[9] <=> ( stat $b )[9] || $a cmp $b } @backups;
     my $excess = @backups - $retention;
     return if $excess <= 0;
     for my $i ( 0 .. $excess - 1 ) {
