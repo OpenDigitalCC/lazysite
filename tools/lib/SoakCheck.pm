@@ -28,7 +28,7 @@ sub in_window {
 }
 
 # check( \@results, \@windows, grace => S ) -> { requests, wrong, lost, fivexx_outside, failures }
-# failures: one hash per failed request, in the order they happened: { kind, result, why }.
+# failures: one hash per failed request, in the order they happened: { class, result, why }.
 sub check {
     my ( $results, $windows, %o ) = @_;
     my %n = ( requests => 0, wrong => 0, lost => 0, fivexx_outside => 0 );
@@ -38,13 +38,13 @@ sub check {
         my $st = $r->{status} // 0;
         if ( !$st ) {
             $n{lost}++;
-            push @failures, { kind => 'lost', result => $r, why => "no answer to $r->{method} $r->{url}" };
+            push @failures, { class => 'lost', result => $r, why => "no answer to $r->{method} $r->{url}" };
             next;
         }
         if ( $st >= 500 ) {
             if ( in_window( $windows, $r->{t0}, $r->{t1}, $o{grace} ) ) { next } # a disruption's own
             $n{fivexx_outside}++;
-            push @failures, { kind => '5xx', result => $r, why => "$st for $r->{method} $r->{url} outside any disruption window" };
+            push @failures, { class => '5xx', result => $r, why => "$st for $r->{method} $r->{url} outside any disruption window" };
             next;
         }
         my @want = ref $r->{want_status} ? @{ $r->{want_status} } : ( $r->{want_status} );
@@ -59,7 +59,7 @@ sub check {
         }
         next unless defined $why;
         $n{wrong}++;
-        push @failures, { kind => 'wrong', result => $r, why => "$r->{method} $r->{url}: $why" };
+        push @failures, { class => 'wrong', result => $r, why => "$r->{method} $r->{url}: $why" };
     }
     $n{failures} = \@failures;
     return \%n;

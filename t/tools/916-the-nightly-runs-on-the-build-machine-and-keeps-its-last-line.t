@@ -2,12 +2,14 @@
 # n982: THE NIGHTLY RUNS ON THE BUILD MACHINE, AND ITS LOG KEEPS ITS LAST LINE.
 #
 # tools/nightly-remote.sh bundles main with the tags, pushes the archive with
-# dispatcher-push, starts `build-run ARCHIVE main 4` with dispatcher-run --async,
+# dispatcher-push, starts `build-run ARCHIVE main 4 soak` with dispatcher-run --async,
 # waits for it with dispatcher-wait (bounded), and writes tmp/nightly/DATE.log whose
 # LAST LINE is `DATE TIME nightly: prove exit N` - tools/overnight.sh reads it. On a
 # failure it reads the build machine's log with build-log and writes the failing
 # files and their first failed assertions, as the local nightly did. SM1548: it reads the log after a pass
-# too, and records one row per test file in the test history (tmp/test-history/).
+# too, and records one row per test file in the test history (tmp/test-history/). SM1555:
+# build-run's `soak:` line is logged, and a soak FAIL is filed in the inbox while the
+# exit stays prove's.
 #
 # Driven in a scratch repository with the real nightly-remote.sh and failure-digest.pl
 # and stand-ins for the three dispatcher commands named through
@@ -157,8 +159,8 @@ subtest 'a pass: main is bundled, pushed, built with 4 jobs, and the last line s
     my $sha = git( $d, 'rev-parse', '--short=12', 'main' );
     like( $calls, qr/^push lazysite aidev-lzs-build-1 \Q$d\E\/tmp\/nightly-remote\/nightly-$sha\.tar\.gz \S+\/nightly-$sha\.tar\.gz 7450 1800$/m,
         'the archive of main is pushed' );
-    like( $calls, qr/^run --async lazysite aidev-lzs-build-1 build-run nightly-$sha\.tar\.gz main 4$/m,
-        'build-run starts asynchronously on main with 4 jobs' );
+    like( $calls, qr/^run --async lazysite aidev-lzs-build-1 build-run nightly-$sha\.tar\.gz main 4 soak$/m,
+        'build-run starts asynchronously on main with 4 jobs and the soak tier' );
     like( $calls, qr/^wait lazysite aidev-lzs-build-1 wait 0123456789abcdef 7$/m, 'and the wait is on that request' );
     like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log 20261207T003000Z-0123456789ab 1 1000$/m, 'a pass reads the log too, for the test history' );
     my $sha0 = git( $d, 'rev-parse', '--short=12', 'main' );
@@ -191,6 +193,31 @@ subtest 'a fail: the last line says exit 1 and the log names the failing file an
     my $rep = "$d/inbox/$day-nightly-suite-failed-on-$sha.md";
     ok( -f $rep, 'a report is filed in the inbox, named as the local nightly named it' ) or diag( join ' ', glob("$d/inbox/*") );
     like( slurp($rep), qr/^t\/unit\/x\/01-a\.t \| the widget renders \|/m, 'with the same digest' );
+};
+
+subtest 'a soak FAIL beside a suite pass: the soak line is logged, a soak report is filed, the exit stays 0' => sub {
+    my $d = rig();
+    ( my $r = $RESULT_PASS ) =~ s/^(Files=)/soak: FAIL requests=900 wrong=2 lost=0 leaked=1 5xx_outside=0 seconds=1200\n$1/m;
+    spit( "$d/stub/result.txt", $r );
+    my ( $rc, $out, $calls, $log ) = nightly($d);
+    is( $rc, 0, 'exit 0: the suite passed' ) or diag( $out, $log );
+    like( $log, qr/nightly: soak: FAIL requests=900 wrong=2/, 'the soak line is in the log' );
+    like( last_line($log), qr/nightly: prove exit 0$/, 'and the last line is still prove\'s' );
+    my $sha = git( $d, 'rev-parse', '--short=12', 'main' );
+    my $rep = "$d/inbox/$day-nightly-soak-failed-on-$sha.md";
+    ok( -f $rep, 'a soak report is filed in the inbox' ) or diag( join ' ', glob("$d/inbox/*") );
+    like( slurp($rep), qr/soak: FAIL requests=900 wrong=2 lost=0 leaked=1/, 'naming the soak line' );
+    ok( !-e "$d/inbox/$day-nightly-suite-failed-on-$sha.md", 'and no suite report' );
+};
+
+subtest 'a soak PASS is logged and files nothing' => sub {
+    my $d = rig();
+    ( my $r = $RESULT_PASS ) =~ s/^(Files=)/soak: PASS requests=900 wrong=0 lost=0 leaked=0 5xx_outside=0 seconds=1200\n$1/m;
+    spit( "$d/stub/result.txt", $r );
+    my ( $rc, $out, $calls, $log ) = nightly($d);
+    is( $rc, 0, 'exit 0' ) or diag( $out, $log );
+    like( $log, qr/nightly: soak: PASS requests=900/, 'the soak line is in the log' );
+    ok( !-e "$d/inbox", 'and nothing is filed' );
 };
 
 subtest 'a run that never ends is stopped at the bound, and its last line says 124' => sub {

@@ -46,8 +46,9 @@ use lib "$FindBin::Bin/lib";
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../t/lib";
 use InstallRig qw(build_site start_pool stop_pool pool_limits children_of start_front stop_front put);
-use SoakCheck  qw(check over_memory summary_line log_text);
-use SocketRead ();
+use SoakCheck            qw(check over_memory summary_line log_text);
+use SocketRead           ();
+use Lazysite::Extensions qw(extensions_dir);
 
 my %opt = ( seconds => 1200, concurrency => 8, seed => undef, log => '', dry => 0 );
 Getopt::Long::GetOptions(
@@ -110,7 +111,7 @@ make_path($cgibin);
 for my $s (qw(lazysite-processor.pl lazysite-auth.pl lazysite-manager-api.pl lazysite-data.pl lazysite-dav.pl lazysite-mcp.pl)) {
     symlink "$ROOT/$s", "$cgibin/$s" or die "symlink $s: $!";
 }
-symlink "$ROOT/extensions/form-handler.pl", "$cgibin/form-handler.pl" or die "symlink form-handler.pl: $!";
+symlink extensions_dir($ROOT) . '/form-handler.pl', "$cgibin/form-handler.pl" or die "symlink form-handler.pl: $!";
 
 my $WORKERS = $opt{concurrency} + 1;
 sub boot_pool {
@@ -298,7 +299,7 @@ if ( $pool && $pool->{pid} ) {
 }
 my $limit = pool_limits($ROOT)->{MEMORY_BYTES};
 my @fat   = over_memory( \%rss, $limit );
-push @failures_extra, { kind => 'memory', why => "worker $_ holds $rss{$_} bytes, above the pool's limit of $limit" } for @fat;
+push @failures_extra, { class => 'memory', why => "worker $_ holds $rss{$_} bytes, above the pool's limit of $limit" } for @fat;
 
 my $pgid = $pool ? $pool->{pid} : undef;
 stop_pool($pool) if $pool && $pool->{pid};
@@ -325,7 +326,7 @@ for ( 1 .. 25 ) {    # a process given TERM is not gone at the instant it is sig
     sleep 0.2;
     @left = leftovers();
 }
-push @failures_extra, { kind => 'leaked', why => "left over: $_" } for @left;
+push @failures_extra, { class => 'leaked', why => "left over: $_" } for @left;
 
 # --- the verdict -------------------------------------------------------------------------------
 my @results;
@@ -347,7 +348,7 @@ my @all = ( @{ $res->{failures} }, @failures_extra );
 my $n   = 0;
 for my $f ( @all[ 0 .. ( $#all < 4 ? $#all : 4 ) ] ) {
     $n++;
-    print "failure $n: [$f->{kind}] $f->{why}\n";
+    print "failure $n: [$f->{class}] $f->{why}\n";
     if ( my $r = $f->{result} ) {
         printf "  surface=%s request=%s %s at +%.2fs status=%s\n  body: %s\n", $r->{surface}, $r->{method}, $r->{url},
             $r->{t0} - $START, $r->{status}, substr( $r->{body} // q(), 0, $ENV{SOAK_BODY_CHARS} || 300 ) =~ s/\s+/ /gr;

@@ -81,20 +81,20 @@ my %NAMED = ( odoo => qr{(?<![A-Za-z])(?:[Oo]doo|ODOO|[Oo]om|OOM)d?(?![a-z])} );
 # extension's, declared; 13 since X6's panels (n782, ruling 188): the Unknown
 # Odoo writes panel is the extension's own manager page. It may only shrink.
 my %ALLOWED = (
-    'installers/apache/vhost-fcgi.conf.example'  => 1,
-    'installers/hestia/lazysite-fcgi.stpl'       => 1,
-    'installers/hestia/lazysite-fcgi.tpl'        => 1,
-    'installers/nginx/vhost-fcgi.conf.example'   => 1,
-    'lazysite-processor.pl'                      => 2,
-    'lazysite-processor/front-door.pm'           => 6,     # X3, X5: the pool preloads no Odoo module; the hook modules load on first use; a warm endpoint is declared (n782)
-    'lib/Lazysite/Auth/GroupRefs.pm'             => 7,    # SM1387: a binding's and odoo.conf's group names
-    'starter/manager/config.md'                  => 2,
-    'tools/bench-surfaces.pl'                    => 70,    # SM1496: the Odoo csrf counters case
-    'tools/coverage-groups.pl'                   => 1,
-    'tools/ext-compat.sh'                        => 18,
-    'tools/lazysite-server.pl'                   => 1,
-    'tools/precheck-areas.pl'                    => 3,
-    'tools/vendor-oom.sh'                        => 20,
+    'installers/apache/vhost-fcgi.conf.example' => 1,
+    'installers/hestia/lazysite-fcgi.stpl'      => 1,
+    'installers/hestia/lazysite-fcgi.tpl'       => 1,
+    'installers/nginx/vhost-fcgi.conf.example'  => 1,
+    'lazysite-processor.pl'                     => 2,
+    'lazysite-processor/front-door.pm' => 6, # X3, X5: the pool preloads no Odoo module; the hook modules load on first use; a warm endpoint is declared (n782)
+    'lib/Lazysite/Auth/GroupRefs.pm' => 7, # SM1387: a binding's and odoo.conf's group names
+    'starter/manager/config.md'      => 2,
+    'tools/bench-surfaces.pl'        => 69,    # SM1496: the Odoo csrf counters case
+    'tools/coverage-groups.pl'       => 1,
+    'tools/ext-compat.sh'            => 18,
+    'tools/lazysite-server.pl'       => 1,
+    'tools/precheck-areas.pl'        => 3,
+    'tools/vendor-oom.sh'            => 20,
 );
 
 # ---- the extensions, and what is theirs ----

@@ -10,8 +10,9 @@
 #
 #   1. bundles `main` with the tags (`git bundle`, `tar`, both at nice 19 on CPUs
 #      0,1), pushes the archive with dispatcher-push;
-#   2. starts `build-run ARCHIVE main 4` on the build machine with
-#      dispatcher-run --async (4 jobs: the build machine's own cores);
+#   2. starts `build-run ARCHIVE main 4 soak` on the build machine with
+#      dispatcher-run --async (4 jobs: the build machine's own cores; `soak`: after the
+#      suite and the docker smoke, the load and soak tier, SM1555);
 #   3. waits for it with dispatcher-wait, in waits of 300 s, for 3 hours at most
 #      (then it stops the run and reports exit 124);
 #   4. writes the summary to tmp/nightly/DATE.log in the main checkout. THE LAST
@@ -141,7 +142,7 @@ if ! remote_push "$STAGE/$ARCHIVE" "$ARCHIVE"; then
 fi
 
 # 2. start build-run, asynchronously.
-if ! remote_start build-run "$ARCHIVE" main "$JOBS"; then
+if ! remote_start build-run "$ARCHIVE" main "$JOBS" soak; then
   say "build-run did not name a request id"
   say "prove exit 98"
   exit 1
@@ -167,6 +168,25 @@ if [ -z "$RC" ]; then
 fi
 fetch_log "$ID" "${TOTAL:-0}"
 record_history "$SHA"
+# SM1555: the soak's verdict is its own line; a FAIL is filed beside a suite failure, and the exit stays
+# prove's (tools/overnight.sh reads only that).
+SOAK=$(echo "$RESULT" | grep -a -m 1 '^soak: ' || true)
+if [ -n "$SOAK" ]; then
+  say "$SOAK"
+  case "$SOAK" in
+    "soak: FAIL"*)
+      mkdir -p "$INBOX"
+      {
+        echo "# Nightly soak failed on main at $SHA ($DAY)"
+        echo
+        echo "tools/nightly-remote.sh: $SOAK"
+        echo
+        echo "The soak's output is at the end of build-log $ID (after the line '--- tools/soak.sh'). Log: $LOG"
+      } >"$INBOX/$DAY-nightly-soak-failed-on-$SHA.md"
+      say "SOAK FAILED - filed $INBOX/$DAY-nightly-soak-failed-on-$SHA.md"
+      ;;
+  esac
+fi
 if [ "$RC" != 0 ]; then
   report_failure "$RC" "$SHA"
 fi

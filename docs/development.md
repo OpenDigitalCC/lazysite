@@ -400,7 +400,7 @@ tools/soak.sh --dry-run [--seconds N]                                    # the o
 
 It runs nightly on the build machine, after the suite, and never on ai-dev: on a shared host (`heavy_shared`) a real soak is
 refused, exit 2, naming why. `--dry-run` forces concurrency 1 and at most 10 seconds, with a pause between requests; it proves the
-driver, and t/tools/936 is that run.
+driver, and t/tools/938 is that run.
 
 The last lines read:
 

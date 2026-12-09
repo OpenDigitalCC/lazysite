@@ -48,9 +48,9 @@ subtest 'a wrong body or a wrong status is wrong' => sub {
 
 subtest 'a request with no answer is lost' => sub {
     my $c = check( [ ans( status => 0, body => '' ), ans() ], [], grace => 1 );
-    is( $c->{lost},              1,      'one lost' );
-    is( $c->{wrong},             0,      'and it is not also wrong' );
-    is( $c->{failures}[0]{kind}, 'lost', 'listed as lost' );
+    is( $c->{lost},               1,      'one lost' );
+    is( $c->{wrong},              0,      'and it is not also wrong' );
+    is( $c->{failures}[0]{class}, 'lost', 'listed as lost' );
 };
 
 subtest 'a 5xx inside a window is the disruption\'s, one outside is not' => sub {
