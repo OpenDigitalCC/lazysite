@@ -191,7 +191,7 @@ exit 0
 SH
 my $SUDO = "#!/bin/sh\necho \"sudo \$*\" >> \"\$T/calls\"\nshift 2\nexec \"\$@\"\n";
 my $ID   = "#!/bin/sh\necho \"id \$*\" >> \"\$T/calls\"\nexit 1\n";
-my $FCGI = "#!/bin/sh\necho \"fcgiwrap \$*\" >> \"\$T/calls\"\n: > \"\$DEB_SMOKE_SOCKET\"\n";
+my $FCGI = "#!/bin/sh\necho \"fcgiwrap \$*\" >> \"\$T/calls\"\n: > \"\${2#unix:}\"\n";
 
 sub inside_rig {
     my %o = @_;
@@ -229,6 +229,7 @@ sub run_inside {
     local $ENV{DEB_SMOKE_WWW}       = "$t/www";
     local $ENV{DEB_SMOKE_NGINX}     = "$t/nginx";
     local $ENV{DEB_SMOKE_SOCKET}    = "$t/fcgiwrap.sock";
+    local $ENV{DEB_SMOKE_SOCKDIR}   = "$t/fcgiwrap.d";
     local $ENV{DEB_SMOKE_TRIES}     = 300;
     local $ENV{DEB_SMOKE_POLL}      = 0.01;
     local @ENV{ keys %env }         = values %env;
@@ -260,7 +261,8 @@ subtest 'the six steps run in order, each says ok, and the commands are the inst
         qr/^sudo -u siteuser lazysite provision --docroot \Q$d\E --cgibin \Q$t\E\/www\/smoke\.test\/cgi-bin --domain smoke\.test$/,
         qr/^lazysite provision --docroot /,
         qr/^lazysite-nginx-vhost add smoke\.test --docroot \Q$d\E$/,
-        qr/^sudo -u www-data fcgiwrap -s unix:\Q$t\E\/fcgiwrap\.sock$/,
+        qr/^chown www-data:www-data \Q$t\E\/fcgiwrap\.d$/,
+        qr/^sudo -u www-data fcgiwrap -s unix:\Q$t\E\/fcgiwrap\.d\/socket$/,
         qr/^fcgiwrap -s unix:/,
         qr/^nginx -t$/,
         qr/^nginx\s*$/,
@@ -311,10 +313,12 @@ subtest 'the first failure ends the run: later steps print nothing and run nothi
 
 subtest 'serve waits within a bound and fails when a daemon does not come up' => sub {
     my $t = inside_rig();
-    spit( "$t/bin/fcgiwrap", "#!/bin/sh\necho \"fcgiwrap \$*\" >> \"\$T/calls\"\n", 0755 );
+    spit( "$t/bin/fcgiwrap", "#!/bin/sh\necho \"fcgiwrap \$*\" >> \"\$T/calls\"\necho 'bind: Permission denied' >&2\n", 0755 );
     my ( $rc, $out ) = run_inside( $t, DEB_SMOKE_TRIES => 2 );
     is( $rc, 1, 'no socket: exit 1' );
     like( $out, qr/^step serve: FAIL the fcgiwrap socket \S+ did not come up within 2 tries$/m, 'the socket named, the bound named' );
+    like( $out, qr/^  \| bind: Permission denied$/m, 'fcgiwrap\'s own log is shown' );
+    ok( !-l "$t/fcgiwrap.sock", 'no link made to a socket that never came' );
     unlike( join( "\n", @{ calls_of($t) } ), qr/^nginx/m, 'nginx never started' );
 
     my $n = inside_rig();

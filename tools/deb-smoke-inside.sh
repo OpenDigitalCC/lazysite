@@ -18,13 +18,15 @@
 #
 # Settings (a test points these at a scratch tree; the defaults are the real places):
 #   DEB_SMOKE_DEBS (/debs)  DEB_SMOKE_WWW (/var/www)  DEB_SMOKE_NGINX (/etc/nginx)
-#   DEB_SMOKE_SOCKET (/run/fcgiwrap.socket: the path the shipped vhost names)
+#   DEB_SMOKE_SOCKET (/run/fcgiwrap.socket: the path the shipped vhost names, made a link to the socket)
+#   DEB_SMOKE_SOCKDIR (/run/fcgiwrap: www-data's own directory, where fcgiwrap makes the socket)
 #   DEB_SMOKE_TRIES, DEB_SMOKE_POLL: how long the daemons are waited for (30 tries, 1 s)
 set -u
 DEBS=${DEB_SMOKE_DEBS:-/debs}
 WWW=${DEB_SMOKE_WWW:-/var/www}
 NGX=${DEB_SMOKE_NGINX:-/etc/nginx}
 SOCKET=${DEB_SMOKE_SOCKET:-/run/fcgiwrap.socket}
+SOCKDIR=${DEB_SMOKE_SOCKDIR:-/run/fcgiwrap}
 TRIES=${DEB_SMOKE_TRIES:-30}
 POLL=${DEB_SMOKE_POLL:-1}
 DOMAIN=smoke.test
@@ -41,6 +43,8 @@ trap 'rm -rf "$WORK"' EXIT
 OUT=$WORK/out
 fail() {
   local reason=${2//$'\n'/ }
+  # FAIL_LOG: a daemon's own log, shown when the step fails.
+  [[ -n "${FAIL_LOG:-}" && -s "$FAIL_LOG" ]] && sed 's/^/  | /' "$FAIL_LOG"
   echo "step $1: FAIL $reason"
   exit 1
 }
@@ -100,9 +104,14 @@ try vhost ln -sf "../sites-available/$DOMAIN.conf" "$NGX/sites-enabled/$DOMAIN.c
 ok vhost
 
 # ---- serve
-# fcgiwrap runs as www-data, the identity the guide gives the CGI under nginx; it makes its own socket.
-as_user www-data fcgiwrap -s "unix:$SOCKET" > "$WORK/fcgiwrap.log" 2>&1 < /dev/null &
-wait_for serve "the fcgiwrap socket $SOCKET" test -e "$SOCKET"
+# fcgiwrap runs as www-data, the identity the guide gives the CGI under nginx. Under systemd the
+# package's socket unit makes the socket as root; here www-data makes it, in a directory of its own
+# (root's /run refuses it), and the path the vhost names is a link to it.
+try serve mkdir -p "$SOCKDIR"
+try serve chown www-data:www-data "$SOCKDIR"
+as_user www-data fcgiwrap -s "unix:$SOCKDIR/socket" > "$WORK/fcgiwrap.log" 2>&1 < /dev/null &
+FAIL_LOG=$WORK/fcgiwrap.log wait_for serve "the fcgiwrap socket $SOCKDIR/socket" test -S "$SOCKDIR/socket" -o -f "$SOCKDIR/socket"
+try serve ln -sf "$SOCKDIR/socket" "$SOCKET"
 try serve nginx -t
 # nginx daemonises itself; the container's own process 1 is not waiting on it.
 try serve nginx
