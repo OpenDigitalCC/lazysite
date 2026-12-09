@@ -22,6 +22,10 @@ is( $out, "line 1\n", 'from 0 starts at line 1' );
 ( $rc, $out ) = run_script( $r, 'build-log', 'list', 0, 0 );
 is( $out, "$id\n", 'list names the runs kept' );
 
+spit( "$r->{home}/work/runs/20261209T010203Z-fedcba9/deb-smoke.log", "smoke 1\nsmoke 2\n" );
+( $rc, $out ) = run_script( $r, "build-log", "20261209T010203Z-fedcba9", 2, 1 );
+is( $out, "smoke 2\n", "a deb-smoke run (SM1556) is read from its deb-smoke.log" );
+
 for my $c (
     [ [ 'abc',                            1, 1 ], qr/^build-log: bad run id 'abc'$/ ],
     [ [ '20261209T010203Z-0123456789abc', 1, 1 ], qr/^build-log: bad run id / ],

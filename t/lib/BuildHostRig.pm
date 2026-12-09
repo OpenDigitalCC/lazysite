@@ -9,7 +9,7 @@ package BuildHostRig;
 #   ps         what `docker ps -q` prints            digest    what `docker inspect` prints
 #
 # KIND is read from the command run in the container: prove, soak, gate, cover, unique, bench, passes,
-# versions, chown (the reclaim), or build / push for the image build.
+# versions, debbuild (tools/build-deb.sh), debsmoke (the clean container), chown (the reclaim), or build / push for the image build.
 #
 # The archive is a real git bundle of a small repository in a gzip tar, as dispatcher-push delivers one.
 use strict;
@@ -68,6 +68,8 @@ elsif ( $sub eq 'run' ) {
     my $line = join ' ', @a;
     $kind =
         $line =~ /\bchown -R\b/                ? 'chown'
+      : $line =~ /tools\/build-deb\.sh/       ? 'debbuild'
+      : $line =~ /deb-smoke-inside\.sh/        ? 'debsmoke'
       : $line =~ /\bprove\b/                   ? 'prove'
       : $line =~ /tools\/soak\.sh/             ? 'soak'
       : $line =~ /tools\/release\.sh gate/     ? 'gate'

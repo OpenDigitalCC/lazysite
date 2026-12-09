@@ -215,6 +215,7 @@ tests as the non-root user `build` (uid 1000). The agent entry is `lazysite-run 
 |---|---|
 | `build-run ARCHIVE REF JOBS [monthly\|soak]` | the suite and the soak in the image (`docker run --rm --user build`, bounded by `--cpus` and `--memory`); the docker smoke (SM1547) on the host, because it builds and starts the product image on the user's daemon |
 | `gate-run`, `cover-run`, `bench-capture` | in the image |
+| `deb-smoke ARCHIVE REF` | the debs in the image; then a fresh `debian:13` container, `docker run --rm`, root inside |
 | `build-log`, `image-build` | on the host |
 
 The image is `lazysite-build:current` (`LAZYSITE_BUILD_IMAGE`); the bound is 6 CPUs and 12g
@@ -233,6 +234,38 @@ either is missing.
 **Add a tool:** add its package to the install list in `tools/build-host/Dockerfile` (say in the header where the
 need came from), then run `image-build`. The host is not remade. `t/lint/913` fails when a test skips for a
 missing command or module the Dockerfile does not install, unless it is allow-listed there with its reason.
+
+#### The deb smoke (SM1556)
+
+`deb-smoke ARCHIVE REF` builds the packages from the commit and installs them on a machine that has never seen
+lazysite. It checks the ref out as `build-run` does, runs `tools/build-deb.sh` in the build image (as `build`, into
+`runs/ID/debs`), then starts a fresh `debian:13` container (`LAZYSITE_SMOKE_IMAGE`): `docker run --rm`, root inside,
+the default network (apt needs the Debian mirrors), the CPU and memory limits above, and a bound of 1500 s
+(`LAZYSITE_SMOKE_SECS`). The debs and `tools/deb-smoke-inside.sh` are mounted read-only and the script runs the steps
+in order, each printing `step NAME: ok` or `step NAME: FAIL REASON`, stopping at the first failure:
+
+1. `apt`: `apt-get update`, then `apt-get install -y` of `lazysite-common` and `lazysite-nginx` from the debs, so apt
+   pulls what the packages declare. No Perl module is installed by hand: the smoke tests what the packages pull.
+2. `site`: a site user, then `lazysite provision` as that user at `/var/www/smoke.test/public_html`, as the install
+   guide's nginx path says.
+3. `vhost`: `lazysite-nginx-vhost add smoke.test --docroot ...`, and the enable step the command prints.
+4. `serve`: fcgiwrap and nginx started directly (there is no systemd), waited for within a bound.
+5. `fetch`: through nginx on 127.0.0.1 with `Host: smoke.test`, the home page (200, HTML), a static file under the
+   docroot's `assets/` (200) and `/search-index` (200, `application/json`, a body that parses as JSON).
+6. `remove`: `apt-get remove` of both packages; every file of the site is still there.
+
+The host script prints `run: ID (REF at SHA)`, then `deb smoke: PASS` or `deb smoke: FAIL STEP: REASON` (STEP is one of
+the six, or `build` for the debs, or `run` when the container ended without naming a step), then the `log:` line;
+the whole output is `runs/ID/deb-smoke.log`, which `build-log` reads. The exit is 0 on PASS, 1 on FAIL, 2 for a usage
+or archive error and 4 while another deb smoke holds the lock.
+
+**What it does not prove.** A container has no systemd, so the units are not tested: the pool service
+(`lazysite@DOMAIN`), the fcgi vhost that needs it, and what the package's maintainer scripts do with systemd. That is
+the short-lived VM's work, later (the owner's ruling of 9 December 2026). The nightly does not run `deb-smoke` yet.
+
+**Known failure, SM1562.** `lazysite-common` does not Recommend `libtemplate-plugin-json-escape-perl`, so on a clean
+install `/search-index` answers its raw template. The smoke does not install that package and `debian/control` is
+unchanged here, so it fails at `fetch` ("not application/json") until SM1562 lands. That failure is the smoke working.
 
 #### The bench baseline is per host
 

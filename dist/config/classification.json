@@ -314,6 +314,7 @@
     "^tools/gate-remote\\.sh$",
     "^tools/integration-suite-remote\\.sh$",
     "^tools/docker-smoke\\.sh$",
+    "^tools/deb-smoke-inside\\.sh$",
     "^tools/coverage-per-file\\.sh$",
     "^tools/coverage-extract\\.pl$",
     "^tools/coverage-unique\\.pl$",

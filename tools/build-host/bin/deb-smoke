@@ -1,0 +1,159 @@
+#!/bin/bash
+# deb-smoke <archive> <ref>
+# SM1556: lazysite's deb, built from a commit and installed in a fresh debian:13 container, on aidev-ctr-1, as the
+# user `lazysite`, with that user's rootless Docker. What it proves: the packages build from the commit, apt
+# installs them on a machine that has never seen lazysite and pulls what they declare, the install guide's nginx
+# path gives a site that serves a page, a static file and an API answer, and `apt remove` leaves the site's files.
+# What it cannot test is systemd (the pool service): that is the short-lived VM's work, later.
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
+#              *.bundle (git bundle), where dispatcher-push delivers it
+#   <ref>      the branch in the bundle, e.g. claude/r01718
+# 1. the debs: tools/build-deb.sh in lazysite's build image, as `build`, into ~/work/runs/<id>/debs;
+# 2. a fresh debian:13 container (`docker run --rm`, root inside, the default network because apt needs the
+#    Debian mirrors, a bound on its time, the CPU and memory limits below) with the debs and
+#    tools/deb-smoke-inside.sh mounted read-only; that script does the install, the site and the fetches.
+# Prints, and keeps in ~/work/runs/<id>/deb-smoke.log:
+#   run: <id> (<ref> at <sha>)
+#   deb smoke: PASS            or   deb smoke: FAIL <step>: <one-line reason>
+#   log: <n> lines; read with build-log <id> <from-line> <lines>
+# Exit 0 on PASS, 1 on FAIL, 2 for a usage or archive error, 3 for a bundle that does not verify, 4 when another
+# deb smoke holds the lock. The steps are apt, site, vhost, serve, fetch and remove; a failure before them is
+# `build` (the debs) or `run` (the container ended without naming a step).
+#   LAZYSITE_BUILD_IMAGE, LAZYSITE_BUILD_CPUS, LAZYSITE_BUILD_MEMORY, LAZYSITE_BUILD_HOSTNAME: see build-run.
+#   LAZYSITE_SMOKE_IMAGE     the clean image (default debian:13)
+#   LAZYSITE_SMOKE_SECS      the bound on the container (default 1500 s)
+set -u
+# ---- shared by the build-host scripts (t/tools/942 holds the copies identical) ----
+# An agent run has no login environment: the lazysite user's rootless Docker.
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+IMAGE=${LAZYSITE_BUILD_IMAGE:-lazysite-build:current}
+CPUS=${LAZYSITE_BUILD_CPUS:-6}
+MEMORY=${LAZYSITE_BUILD_MEMORY:-12g}
+BUILD_HOST=${LAZYSITE_BUILD_HOSTNAME:-aidev-ctr-1}
+MOUNTS=()
+MARGS=()
+RUN_TMP=/nonexistent
+mount_args() {
+  local m
+  MARGS=()
+  for m in "${MOUNTS[@]}"; do MARGS+=(-v "$m:$m"); done
+}
+# Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
+# write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
+# reclaim hands them back (container root is lazysite).
+reclaim() {
+  [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
+  mount_args
+  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+}
+prepare() {
+  chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
+}
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded. No core
+# files: a crash writes one in its working directory, the checkout, and the manifest then refuses the tree.
+image_run() {
+  local name=$1 secs=$2 wd=$3 rc
+  shift 3
+  mount_args
+  timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --ulimit core=0 -e HOME=/home/build -w "$wd" \
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+  rc=$?
+  docker rm -f "$name" > /dev/null 2>&1
+  return $rc
+}
+# ---- end shared ----
+SMOKE_IMAGE=${LAZYSITE_SMOKE_IMAGE:-debian:13}
+SMOKE_SECS=${LAZYSITE_SMOKE_SECS:-1500}
+archive=${1:-}
+ref=${2:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "deb-smoke: bad archive name '$archive'" >&2; exit 2; }
+[[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "deb-smoke: bad ref '$ref'" >&2; exit 2; }
+# The resolved path: on aidev-ctr-1 ~/work is a link to the data disk, and a checkout's .git names
+# the real path, so a mount of the link's path would leave git inside the container with no repository.
+W=$(readlink -f "$HOME/work")
+src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
+[[ -f "$src" ]] || { echo "deb-smoke: no such archive: $src" >&2; exit 2; }
+mkdir -p "$W/runs" "$W/repo"
+exec 9> "$W/deb-smoke.lock"
+flock -n 9 || { echo "deb-smoke: another deb smoke is running here; wait for it" >&2; exit 4; }
+[[ -d "$W/repo/.git" ]] || git -C "$W/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$W/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "deb-smoke: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 2; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "deb-smoke: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 2; }
+git -C "$W/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "deb-smoke: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$W/repo" fetch -q "$bundle" "+refs/heads/$ref:refs/heads/$ref" || { echo "deb-smoke: $ref is not in the bundle" >&2; rm -rf "$tmp"; exit 2; }
+# build-deb.sh reads the tree only; the tags and other branches are not needed, but the checkout is made as build-run makes it.
+git -C "$W/repo" fetch -q "$bundle" "+refs/tags/*:refs/tags/*" 2> /dev/null
+rm -rf "$tmp"
+sha=$(git -C "$W/repo" rev-parse --short "refs/heads/$ref")
+id=$(date -u +%Y%m%dT%H%M%SZ)-$sha
+run=$W/runs/$id
+git -C "$W/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+mkdir -p "$run/tmp" "$run/debs" "$run/build"
+chmod 1777 "$run/tmp"
+log=$run/deb-smoke.log
+: > "$log"
+say() { echo "$*"; echo "$*" >> "$log"; }
+say "run: $id ($ref at $sha)"
+MOUNTS=("$W/repo" "$run")
+RUN_TMP=$run/tmp
+cd "$run/tree" || exit 3
+
+# finish yes|no [STEP: REASON]: print the verdict and the log line, keep the three newest runs, and end.
+finish() {
+  local pass=$1 old
+  shift
+  if [[ "$pass" == yes ]]; then say "deb smoke: PASS"; else say "deb smoke: FAIL $*"; fi
+  echo "log: $(wc -l < "$log") lines; read with build-log $id <from-line> <lines>"
+  # shellcheck disable=SC2012  # the run directories are named by this script, in a safe alphabet
+  for old in $(ls -1d "$W"/runs/*/ 2> /dev/null | sort | head -n -3); do
+    git -C "$W/repo" worktree remove --force "${old%/}/tree" 2> /dev/null
+    rm -rf "$old" 2> /dev/null || { MOUNTS=("$old"); reclaim; rm -rf "$old"; }
+  done
+  git -C "$W/repo" worktree prune
+  [[ "$pass" == yes ]] && exit 0
+  exit 1
+}
+
+# 1. the debs, built from the commit in the build image
+echo "--- tools/build-deb.sh" >> "$log"
+prepare
+image_run "lazysite-deb-build-$id" 2000 "$run/tree" env BUILD_AREA="$run/build" PACKAGES_DIR="$run/debs" timeout --kill-after=60 1800 bash tools/build-deb.sh >> "$log" 2>&1 < /dev/null
+rc=$?
+reclaim
+if [[ $rc -ne 0 ]]; then
+  finish no "build: tools/build-deb.sh exited $rc: $(tail -n 1 "$log" | tr -d '\r')"
+fi
+for p in lazysite-common lazysite-nginx; do
+  compgen -G "$run/debs/${p}_*.deb" > /dev/null || finish no "build: tools/build-deb.sh made no $p deb"
+done
+
+# 2. the clean container: root inside, the default network, bounded, the debs and the inside script read-only
+echo "--- $SMOKE_IMAGE: tools/deb-smoke-inside.sh" >> "$log"
+before=$(wc -l < "$log")
+timeout --kill-after=60 "$SMOKE_SECS" docker run --rm --init --name "lazysite-deb-smoke-$id" --hostname deb-smoke \
+  --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" -e DEB_SMOKE_CONTAINER=1 \
+  -v "$run/debs:/debs:ro" -v "$run/tree/tools/deb-smoke-inside.sh:/deb-smoke-inside.sh:ro" \
+  "$SMOKE_IMAGE" bash /deb-smoke-inside.sh >> "$log" 2>&1 < /dev/null
+rc=$?
+docker rm -f "lazysite-deb-smoke-$id" > /dev/null 2>&1
+reclaim
+# The container's own lines only: the build's output above is not a step.
+mine=$(tail -n +"$((before + 1))" "$log")
+failed=$(grep -a -E '^step [a-z]+: FAIL ' <<< "$mine" | head -n 1)
+if [[ -n "$failed" ]]; then
+  step=${failed#step }
+  step=${step%%:*}
+  finish no "$step: ${failed#step "$step": FAIL }"
+fi
+last=$(grep -a -E '^step [a-z]+: ok$' <<< "$mine" | tail -n 1)
+last=${last#step }
+last=${last%%:*}
+if [[ $rc -eq 0 && "$last" == remove ]]; then finish yes; fi
+if [[ $rc -eq 124 || $rc -eq 137 ]]; then
+  finish no "run: the container passed ${SMOKE_SECS} s and was stopped (last step ok: ${last:-none})"
+fi
+finish no "run: the container exited $rc without finishing the steps (last step ok: ${last:-none}): $(tail -n 1 <<< "$mine" | tr -d '\r')"

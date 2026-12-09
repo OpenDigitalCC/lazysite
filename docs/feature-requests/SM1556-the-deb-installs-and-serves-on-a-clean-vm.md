@@ -5,6 +5,7 @@ subtitle: "SM1551 part 3: build the deb, install it on a fresh lab VM, and fetch
 brand: plain
 standard-margins: true
 status: candidate
+status-note: "the container version is built on this branch, under the owner's ruling of 9 December 2026 (a fresh debian:13 container now, a short-lived VM later); the VM half and the nightly wiring are to follow"
 raised: 2026-12-09
 raised-by: "the release manager, 9 December 2026 (chat): break SM1551 into sub-tasks"
 area: tests
