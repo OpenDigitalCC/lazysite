@@ -7,7 +7,7 @@
 #   <ref>      the branch in the bundle whose tools/build-host/ is built
 # The build context is tools/build-host/ of that checkout plus a debs/ directory with the tenant's Debian
 # packages, copied from /srv/docker-vol/lazysite/transfer/in/debs/ (filled from transfer/in/debs.tar.gz when
-# that is there: dispatcher-push delivers only archives): pandoc-wrapper (1.2.9) and
+# that is there: dispatcher-push delivers only archives): pandoc-wrapper (1.2.10) and
 # libodoo-oom-perl (0.61). The build REFUSES (exit 2), naming them, when either is missing.
 # Tags the image <repo>:<sha12> and <repo>:current (repo: LAZYSITE_BUILD_REPO, default lazysite-build) and prints
 #   image: <repo>:<sha12> <image id>
@@ -36,7 +36,7 @@ if [[ -f "$IN/debs.tar.gz" ]]; then
   tar -xzf "$IN/debs.tar.gz" -C "$IN/debs" --wildcards '*.deb' || { echo "image-build: $IN/debs.tar.gz holds no .deb" >&2; exit 2; }
 fi
 missing=0
-for want in "pandoc-wrapper:pandoc-wrapper (1.2.9)" "libodoo-oom-perl:libodoo-oom-perl (0.61)"; do
+for want in "pandoc-wrapper:pandoc-wrapper (1.2.10)" "libodoo-oom-perl:libodoo-oom-perl (0.61)"; do
   pkg=${want%%:*}
   compgen -G "$IN/debs/${pkg}_*.deb" > /dev/null || { echo "image-build: ${want#*:} is missing: no ${pkg}_*.deb in $IN/debs" >&2; missing=1; }
 done
