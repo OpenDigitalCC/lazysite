@@ -36,6 +36,7 @@ use File::Path       qw(make_path);
 use JSON::PP         qw(encode_json decode_json);
 use Getopt::Long     ();
 use IO::Socket::INET ();
+use IO::Handle       ();
 use POSIX            ();
 use MIME::Base64     ();
 use FindBin;
@@ -177,7 +178,7 @@ for my $i ( 1 .. $opt{concurrency} ) {
     if ( !$pid ) {
         srand( $opt{seed} * 1000 + $i );
         open my $out, '>', "$tmp/results-$i.jsonl" or POSIX::_exit(3);
-        select( ( select($out), $| = 1 )[0] );
+        $out->autoflush(1);
         my $n = 0;
         while ( time() < $DEADLINE ) {
             my $sf = $SURFACES[ int rand @SURFACES ];

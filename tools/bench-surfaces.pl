@@ -69,7 +69,7 @@ BEGIN {
 }
 use lib "$FindBin::Bin/lib";
 use InstallRig ();
-use BenchHost qw(baseline_for_check baseline_for_capture);   # SM1545: a baseline per host
+use BenchHost  qw(baseline_for_check baseline_for_capture);  # SM1545: a baseline per host
 my $COUNTERS_CAPTURE = 'tools/bench-surfaces.sh --counters --baseline';
 use Lazysite::Paths      ();
 use Lazysite::Extensions ();

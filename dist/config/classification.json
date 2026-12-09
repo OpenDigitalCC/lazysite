@@ -350,6 +350,8 @@
     "^tools/bump-version\\.pl$",
     "^tools/bench\\.pl$",
     "^tools/bench-surfaces\\.(?:pl|sh)$",
+    "^tools/soak\\.(?:pl|sh)$",
+    "^tools/lib/(?:InstallRig|SoakCheck)\\.pm$",
     "^tools/coverage\\.sh$",
     "^tools/gen-host-deps\\.pl$",
     "^tools/gen-tarball-shipped\\.pl$",
