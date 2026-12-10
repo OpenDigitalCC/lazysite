@@ -22,6 +22,7 @@
  *      where the server says they may (SM1277), see `showUnknown` below;
  *  10. shows which fields of an applied write Odoo did not keep (SM1347), see
  *      `showNotKept` below - the field names and the server's sentence, never a value.
+ *  11. draws a visitor's basket in place (SM1480, SM1514), see `basket` below.
  *
  * THE SECOND FACTOR (SM1157). An Odoo account with two-factor authentication
  * answers the password with { second_factor: 'totp' } and nothing else: the
@@ -72,6 +73,26 @@
  * `<div data-ls-odoo-not-kept>` is where a write(), confirm() or a settled resume
  * whose answer says Odoo did not keep a change is drawn (SM1347): one line per such
  * change, as text. Its data-ls-odoo-state says not-kept or kept.
+ *
+ * THE BASKET (SM1480, SM1514): `LazysiteOdoo.basket` reads and changes the visitor's basket through
+ * GET and POST ?basket=1 (read, add, set, remove, contact) and draws each answer into every
+ * `[data-ls-basket]` region, as text, with no reload:
+ *
+ *   <div data-ls-basket>
+ *     <span data-ls-basket-count></span> <span data-ls-basket-total></span>
+ *     <ul data-ls-basket-lines>
+ *       <template><li data-ls-basket-line><span data-ls-field="name"></span>
+ *         <span data-ls-field="quantity"></span> <button data-ls-basket-remove>Remove</button></li></template>
+ *     </ul>
+ *     <ul data-ls-basket-notices><template><li data-ls-field="text"></li></template></ul>
+ *     <p data-ls-basket-error></p> <a data-ls-basket-pay href="/pay">Pay</a>
+ *     <button data-ls-basket-add="12" data-ls-basket-quantity="1">Add</button>
+ *   </div>
+ *   <form data-ls-basket-form method="post" action="/cgi-bin/lazysite-odoo.pl?basket=1">...</form>
+ *
+ * A form is taken over only where fetch exists; otherwise the browser posts it to the plain page. The
+ * page re-reads the basket on `lazysite-odoo:signed-in`, which moves a person's held lines to their
+ * account. The access token of a guest's quotation is the server's and never reaches this script.
  *
  * `<span data-ls-odoo-name>` is filled, as text, with the display name of the
  * person signed in to Odoo when the page loads (SM1145): from the answer to the
@@ -769,6 +790,147 @@
     });
   };
 
+  /* ---- SM1480 / SM1514: THE BASKET ------------------------------------------
+   *
+   * One call, GET and POST ?basket=1, answers the whole basket each time: lines, totals, notices,
+   * what can be paid. The page draws it into every [data-ls-basket] region, in place and with no
+   * reload, as text (see the contract at the top). `rev` of the last answer goes with each change,
+   * so a second window that changed the basket first is told (kind basket-changed) and shown the
+   * basket as it is. A page without script posts the same forms to the same endpoint (the plain
+   * page): a <form data-ls-basket-form> is taken over only where fetch exists.
+   *
+   * Nothing is kept between page loads, and the access token of a guest's quotation never reaches
+   * this script: the server holds it. */
+  var BASKET = 'basket=1';
+  var basketNow = null;      /* the last basket answered, in memory only */
+  var basketRev = null;
+
+  function basketSend(body) {
+    var b = {};
+    Object.keys(body).forEach(function (k) { b[k] = body[k]; });
+    if (basketRev !== null && b.rev === undefined) b.rev = basketRev;
+    return getTokens(false).then(function (t) {
+      return send('POST', BASKET, withTokens(b, t)).then(function (r) {
+        if (!isCsrf(r)) return r;
+        return getTokens(true).then(function (t2) { return send('POST', BASKET, withTokens(b, t2)); });
+      });
+    });
+  }
+
+  function basketRegions() {
+    var d = doc();
+    return d && d.querySelectorAll ? [].slice.call(d.querySelectorAll('[data-ls-basket]')) : [];
+  }
+
+  function basketSet(region, attr, value) {
+    var nodes = region.querySelectorAll('[' + attr + ']');
+    for (var i = 0; i < nodes.length; i++) nodes[i].textContent = value === undefined || value === null ? '' : String(value);
+  }
+
+  function drawBasket(b) {
+    if (!b) return;
+    basketRegions().forEach(function (region) {
+      region.setAttribute('data-ls-basket-state', String(b.state));
+      var totals = b.totals || {};
+      basketSet(region, 'data-ls-basket-count', b.units);
+      basketSet(region, 'data-ls-basket-total', totals.total);
+      basketSet(region, 'data-ls-basket-tax', totals.tax);
+      basketSet(region, 'data-ls-basket-currency', b.currency);
+      basketSet(region, 'data-ls-basket-order', b.order);
+      basketSet(region, 'data-ls-basket-expires', b.expires);
+      basketSet(region, 'data-ls-basket-error', '');
+      var lists = region.querySelectorAll('[data-ls-basket-lines]');
+      for (var i = 0; i < lists.length; i++) {
+        render(lists[i], b.lines || [], null);
+        var rows = lists[i].querySelectorAll('[data-ls-basket-line]');
+        for (var j = 0; j < rows.length && j < (b.lines || []).length; j++) rows[j].setAttribute('data-ls-basket-variant', String(b.lines[j].variant));
+      }
+      var notes = region.querySelectorAll('[data-ls-basket-notices]');
+      for (var n = 0; n < notes.length; n++) render(notes[n], b.notices || [], null);
+      var pays = region.querySelectorAll('[data-ls-basket-pay]');
+      for (var p = 0; p < pays.length; p++) pays[p].hidden = !b.can_pay;
+    });
+  }
+
+  function basketAnswer(r) {
+    var data = r && r.data;
+    if (data && typeof data.rev === 'number') basketRev = data.rev;
+    if (data && data.basket) { basketNow = data.basket; drawBasket(data.basket); }
+    /* a refusal says so in its own words, beside the basket it carried (or the one already shown) */
+    if (data && data.ok === false && data.error) {
+      basketRegions().forEach(function (region) { basketSet(region, 'data-ls-basket-error', data.error); });
+    }
+    return r;
+  }
+
+  var CONTACT_FIELDS = ['name', 'email', 'phone', 'street', 'street2', 'city', 'zip', 'country'];
+
+  API.basket = {
+    read: function () { return send('GET', BASKET).then(basketAnswer); },
+    add: function (variant, quantity) {
+      return basketSend({ op: 'add', variant: Number(variant), quantity: String(quantity === undefined ? '1' : quantity) }).then(basketAnswer);
+    },
+    set: function (variant, quantity) {
+      return basketSend({ op: 'set', variant: Number(variant), quantity: String(quantity) }).then(basketAnswer);
+    },
+    remove: function (variant) {
+      return basketSend({ op: 'remove', variant: Number(variant) }).then(basketAnswer);
+    },
+    contact: function (fields) {
+      var body = { op: 'contact' };
+      CONTACT_FIELDS.forEach(function (k) { if (fields && fields[k] !== undefined && fields[k] !== null) body[k] = String(fields[k]); });
+      return basketSend(body).then(basketAnswer);
+    },
+    current: function () { return basketNow; },
+    draw: drawBasket
+  };
+
+  /* a form's fields as an object, from a FormData: the last value of a name wins */
+  function formFields(form) {
+    var out = {};
+    if (!root.FormData) return out;
+    new root.FormData(form).forEach(function (v, k) { out[k] = typeof v === 'string' ? v : ''; });
+    return out;
+  }
+
+  function basketWire(d) {
+    /* without fetch the page is the plain one: its forms post to the endpoint and the browser follows the 303 */
+    if (typeof root.fetch !== 'function') return;
+    var regions = basketRegions();
+    if (regions.length) {
+      API.basket.read();
+      /* a person who signs in has their held lines moved to their account by the next call */
+      if (d.addEventListener) d.addEventListener('lazysite-odoo:signed-in', function () { API.basket.read(); });
+    }
+    regions.forEach(function (region) {
+      region.addEventListener('click', function (ev) {
+        var t = ev && ev.target;
+        if (!t || !t.closest) return;
+        var rm = t.closest('[data-ls-basket-remove]');
+        var add = t.closest('[data-ls-basket-add]');
+        if (rm) {
+          var row = rm.closest('[data-ls-basket-line]');
+          var v = row && row.getAttribute('data-ls-basket-variant');
+          if (v) { if (ev.preventDefault) ev.preventDefault(); API.basket.remove(v); }
+        } else if (add) {
+          if (ev.preventDefault) ev.preventDefault();
+          API.basket.add(add.getAttribute('data-ls-basket-add'), add.getAttribute('data-ls-basket-quantity') || '1');
+        }
+      });
+    });
+    [].slice.call(d.querySelectorAll('form[data-ls-basket-form]')).forEach(function (form) {
+      form.addEventListener('submit', function (ev) {
+        var f = formFields(form);
+        var op = f.op || 'contact';
+        if (ev && ev.preventDefault) ev.preventDefault();
+        if (op === 'add') API.basket.add(f.variant, f.quantity);
+        else if (op === 'set') API.basket.set(f.variant, f.quantity);
+        else if (op === 'remove') API.basket.remove(f.variant);
+        else API.basket.contact(f);
+      });
+    });
+  }
+
   /* the page's own ?next=, as text ('' when it has none) */
   function pageNext() {
     var m = /[?&]next=([^&#]*)/.exec((root.location && root.location.search) || '');
@@ -781,6 +943,7 @@
     if (!d) return;
     API.showName();
     [].slice.call(d.querySelectorAll('[data-ls-odoo]')).forEach(function (el_) { API.load(el_); });
+    basketWire(d);
     [].slice.call(d.querySelectorAll('[data-ls-odoo-signin]')).forEach(function (b) {
       b.addEventListener('click', function (ev) {
         if (ev && ev.preventDefault) ev.preventDefault();
