@@ -207,7 +207,7 @@ subtest 'a retry is offered when Odoo was not reached, and asks again' => sub {
 };
 
 subtest 'NO GET CHANGES ANYTHING' => sub {
-    my ( $v, $name ) = shopper( paid => 1 );
+    my ( $v, $name ) = shopper( paid => 1, email => 'no-get@example.org' );
     @MAIL = ();
     $fake->reset_calls;
     my $before = JSON::PP->new->canonical->encode( rec_of($v) );
