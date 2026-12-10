@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-27
 raised-by: "the release manager (rulings 286 and 287)"
 area: integrations
-status-note: "CANDIDATE, filed 2026-11-27 (rulings 286, 287). Design settled; nothing built. Its payment side is SM1158 S5-S7 (A1, A2), which this filing shapes. Ruling 332 (2026-11-30): decision 6 has its mechanism (A1 returns a quotation version; the payment start and A2 check it), and decision 4 is restated: the session holds only the visitor's key and a cached copy once a quotation exists."
+status-note: "CANDIDATE, filed 2026-11-27 (rulings 286, 287). Branch claude/the-payments-path-is-timed-and-watched builds decisions 2 and 5: the guide says to remove Odoo's Stripe webhook, and the starter page pay.md is the pay link for a quotation. The basket (4) and the rest are not built. Payment side: SM1158 S5-S7. Ruling 332: decision 6 has its mechanism (A1 version)."
 ---
 
 # What is asked
@@ -88,6 +88,14 @@ Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). 
 - SM1513 and SM1514 change accordingly.
 - Ruling 336 (2026-11-30): a session holds a basket's lines and contact for at most 7 days before a
   quotation is created. This is a requirement; it is not built yet.
+
+# Built on `claude/the-payments-path-is-timed-and-watched`
+
+- *Decision 2.* `card-payments.md` says the operator removes Odoo's own Stripe webhook from the Stripe account, and why
+  (Odoo is private, so deliveries to it would fail; and the site's hand-off records the payment once).
+- *Decision 5.* The starter page `starter/pay.md`, opened as `/pay?order=<reference>&access_token=<token>`, posts the link's
+  order and token to the existing start route (`lazysite-pay.pl?start=1`). It carries no amount: the amount is A1's.
+  The test is `t/unit/payments/103`.
 
 # Rulings 337 and 338 (2026-11-30)
 

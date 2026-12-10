@@ -54,6 +54,28 @@ Four rules shape it:
    `pay.choices` and `pay.settle`, and name them in the settings (below).
 6. Choose the postings, with the three numbers below.
 7. Set the site's address (`site_url`), so Stripe can send the visitor back.
+8. **Remove Odoo's own Stripe webhook from the Stripe account**, if Odoo's Stripe provider
+   has one there (see the next section), so that Stripe sends its events to the site
+   only.
+
+## Odoo's own Stripe webhook comes out
+
+The site is the only door to a private Odoo, and the site's signed webhook
+(`lazysite-pay.pl?webhook=stripe`, step 2) is the one place Stripe's events are received.
+The operator therefore removes from the Stripe account, in the dashboard under Developers,
+Webhooks, any endpoint that points at Odoo, such as the one Odoo's Stripe provider asks for,
+so that Stripe sends events to the site only. There are two reasons:
+
+- Odoo is not reachable from the internet, so Stripe could not deliver to it. Every delivery
+  would fail and be retried, and Stripe's dashboard would show a failing endpoint.
+- The payment is recorded in Odoo once, by the site's hand-off, as a transaction under Odoo's
+  Stripe provider (what lands in Odoo, below). Were Odoo also to receive Stripe's events, two
+  parties would be recording one payment.
+
+Odoo's Stripe provider stays, with its keys, in test or enabled state: the hand-off records
+the payment under it, and Odoo's own refund uses it. Only its webhook endpoint at Stripe is
+removed. The site's keys are its own, a restricted key and the signing secret of the site's
+endpoint (step 2 and 3), apart from the keys in Odoo's provider.
 
 ## What the operator makes in Odoo
 
@@ -273,6 +295,29 @@ Such an attempt is named in the log as flagged for a person.
   the same job and brought to what Stripe says.
 
 The `payments-handoff-run` action runs the same hand-off once on demand.
+
+## A customer who phones: the pay link
+
+Staff open the quotation in Odoo and send the customer a link to pay for it. The customer
+opens it and pays on the site, while on the phone. Staff never take card details.
+
+The starter page `pay.md` is the page the link opens. The link is
+
+    https://<your site>/pay?order=<the order's reference>&access_token=<the order's access token>
+
+Odoo's customer-portal link for the quotation carries both values. The page shows a button
+that starts the payment, and it sends the link's `order` and `access_token`, with the visitor's
+token, to the same start route a basket uses (`/cgi-bin/lazysite-pay.pl?start=1`). The
+start route asks Odoo, through `payments_order_binding`, whether that order and token are
+payable and for how much; the answer is the amount, the currency and the quotation's version,
+and the page carries none of them. A wrong token, a missing order and an order that is not
+Odoo's to pay are all answered "not found", in the same words, so the link cannot be used to
+probe which orders exist. The binding's modes need `public`, as for a basket.
+
+The page is shipped with the starter pages, which a new install lays only when it is asked
+for them (`--starter`). A site made without them copies `pay.md` to its own content and
+changes the wording; its form's action, its three hidden fields and the script's two routes
+are what the payments endpoint needs, and a figure on the page is never used.
 
 ## Refunds
 
