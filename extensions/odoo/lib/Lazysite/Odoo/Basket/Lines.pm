@@ -117,7 +117,7 @@ sub shape {
     my $state = ref $rec eq 'HASH' ? $rec->{state} : 'lines';
     return {
         state    => $state,
-        order    => undef,
+        order    => ( ref $rec eq 'HASH' && $state ne 'lines' ? $rec->{order} : undef ),
         as       => ref $rec eq 'HASH' ? ( $rec->{as} // 'guest' ) : 'guest',
         currency => $o{currency},
         lines    => \@lines,
@@ -127,6 +127,47 @@ sub shape {
         expires => ( ref $rec eq 'HASH' && $state eq 'lines' && defined $rec->{expires} ? _iso( $rec->{expires} ) : undef ),
         notices => [ grep { ref $_ eq 'HASH' } @{ $o{notices} || [] } ],
         can_pay => 0,
+    };
+}
+
+# from_report( $record, \%report [, notices => [...], version => 'v1:...'] ) -> the basket object of a
+# quotation, from what shop.basket reports: the lines with their name, unit, price, band, orderable
+# and reason, and the totals, every figure as the decimal text Odoo gave and none computed here.
+# `can_pay` is 1 when there is something to pay for and every line can be had.
+sub from_report {
+    my ( $rec, $rep, %o ) = @_;
+    $rep = {} unless ref $rep eq 'HASH';
+    my $text = sub { my ($v) = @_; return defined $v && !ref $v ? "$v" : undef };
+    my @lines;
+    my $units = 0;
+    for my $l ( grep { ref $_ eq 'HASH' } @{ ref $rep->{lines} eq 'ARRAY' ? $rep->{lines} : [] } ) {
+        push @lines, {
+            variant   => $l->{variant} + 0,
+            name      => $text->( $l->{name} ),
+            quantity  => $text->( $l->{quantity} ) // '0',
+            uom       => $text->( $l->{uom} ),
+            unit      => $text->( $l->{unit} ),
+            subtotal  => $text->( $l->{subtotal} ),
+            total     => $text->( $l->{total} ),
+            band      => $text->( $l->{band} ),
+            orderable => $l->{orderable} ? 1 : 0,
+            reason    => ( length( $l->{reason} // '' ) ? $text->( $l->{reason} ) : '' ),
+        };
+        $units += qty_parse( $l->{quantity} ) // 0;
+    }
+    my $t = ref $rep->{totals} eq 'HASH' ? $rep->{totals} : {};
+    return {
+        state    => 'quotation',
+        order    => $rec->{order},
+        as       => $rec->{as} // 'guest',
+        currency => $text->( $rep->{currency} ),
+        lines    => \@lines,
+        units    => qty_text($units),
+        totals => { ( map { $_ => $text->( $t->{$_} ) } qw(untaxed tax delivery total) ), complete => 1 },
+        version => $o{version} // $rec->{version},
+        expires => undef,
+        notices => [ grep { ref $_ eq 'HASH' } @{ $o{notices} || [] } ],
+        can_pay => ( @lines && !grep { !$_->{orderable} } @lines ) ? 1 : 0,
     };
 }
 

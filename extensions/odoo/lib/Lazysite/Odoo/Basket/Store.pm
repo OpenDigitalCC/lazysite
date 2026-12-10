@@ -335,6 +335,46 @@ sub _write {
     return ( $ok ? 1 : 0, $why );
 }
 
+# ---- the pointer from an order's name to its record --------------------------
+
+# by-order/<name> holds the record's name, so a payment event for an order (which names
+# the order, never the visitor) can find the basket it belongs to. The file is the 64
+# hex digits and a newline, mode 0600; the order's name is the file's, so it is checked
+# to be a plain one.
+sub valid_order { my ($n) = @_; return defined $n && !ref $n && $n =~ /\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/ ? 1 : 0 }
+
+sub set_pointer {
+    my ( $lz, $name, $id ) = @_;
+    return 0 unless valid_order($name) && valid_id($id);
+    return 0 unless _mkdirs($lz);
+    my ($ok) = write_private_atomic( by_order($lz) . "/$name", "$id\n", 0600 );
+    return $ok ? 1 : 0;
+}
+
+# ( $id, 'ok' ), ( undef, 'absent' ) or ( undef, 'unreadable' ).
+sub id_for_order {
+    my ( $lz, $name ) = @_;
+    return ( undef, 'absent' ) unless valid_order($name);
+    my $f = by_order($lz) . "/$name";
+    open my $fh, '<:raw', $f or do {
+        my $enoent = $!{ENOENT};
+        cannot_read( 'a basket pointer', $f ) unless $enoent;
+        return ( undef, $enoent ? 'absent' : 'unreadable' );
+    };
+    local $/;
+    my $raw = <$fh>;
+    close $fh;
+    my $id = defined $raw ? $raw =~ s/\s+\z//r : '';
+    return ( undef, 'unreadable' ) unless valid_id($id);
+    return ( $id,   'ok' );
+}
+
+sub clear_pointer {
+    my ( $lz, $name ) = @_;
+    return 0 unless valid_order($name);
+    return unlink( by_order($lz) . "/$name" ) ? 1 : 0;
+}
+
 # Takes a record away (the visitor's lines are gone or the quotation ended).
 sub remove {
     my ( $lz, $id ) = @_;
