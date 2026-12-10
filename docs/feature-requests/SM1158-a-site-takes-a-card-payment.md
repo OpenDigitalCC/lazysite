@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branch claude/the-payments-path-is-timed-and-watched adds the hand-off on demand from the paid webhook (the job stays the catch-up). To come: the shop18 run (ruling 348), the edge proof with test keys."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branch claude/the-payments-path-is-timed-and-watched adds the hand-off on demand from the paid webhook (the job stays the catch-up), payments-list and -calls, the manager Payments page, the day-late bell notice, check lines. To come: the shop18 run (ruling 348), the edge proof with test keys."
 ---
 
 # The request
@@ -713,7 +713,30 @@ this filing words them, **OOM's spec wins on the wire**. Every difference, and w
   `payment.md`, which links to it.
 - *Not built here:* the manager's own page for attempts and the health checks (S7's Payments page); a notice after the
   first day beyond the log line; "on demand after a webhook" (the operator's `payments-handoff-run` is on demand).
-  *(Built later, on `claude/the-payments-path-is-timed-and-watched`: the hand-off on demand, below.)*
+  *(Built later, on `claude/the-payments-path-is-timed-and-watched`: the hand-off on demand, and the operator's view, below.)*
+
+# The payments path is timed and watched (branch `claude/the-payments-path-is-timed-and-watched`)
+
+What "Not built here" left, built:
+
+- *The hand-off on demand.* The webhook, when it applies a paid event to an Odoo order's attempt on a site with its hand-off
+  binding and postings set, starts that one attempt's hand-off in a process detached from the request
+  (`Lazysite::Util::detach`) before it answers: the answer to the provider never waits on Odoo. The detached process
+  runs `Lazysite::Payments::Handoff::run_attempt`, the job's own step for one attempt, under a per-attempt lock the job
+  takes too (`Record::handoff_lock`). A failed try leaves `failed` with its `next`, which the job retries; the job stays
+  the catch-up. Its stderr is /dev/null, so what it says is in the attempt's `handoff` and the call record.
+- *The operator's view.* `payments-list` (attempts by state, the hand-off's states, flags, the late count, the failures,
+  the last webhook per mode, a filtered and paged list; `state`, `handoff` (a state, `none` or `late`), `flag`, `order`,
+  `limit`, `offset`) and `payments-calls` (the call record, newest first; `attempt`, `kind`, `outcome`, `limit`), both reads
+  under `manage_payments` with no MCP twin, showing no token, actor or event. The job and the on-demand run write a
+  `handoff` line to the call record for each try. The extension's own manager page, `/manager/payments-attempts`, shows them.
+- *The notice.* A payment taken more than a day ago that Odoo has not been told of (`Record::handoff_late`, the one
+  definition the log line, the notice, the list and the check share) is one bell notice, type `service-degraded`, naming the
+  order and the attempt, once (`handoff.notified`), at most ten a run.
+- *The health lines* (`lazysite check`): no webhook signing secret for the mode (FAIL); live mode on an `http://` site
+  (FAIL); no webhook seen in the mode for seven days while payments are being started (WARN); a payment late as above
+  (FAIL); attempt records that cannot be read (WARN). Each only when it finds something.
+- *Not built:* a page that acts (the page only reads; the hand-off's retry is the job's and `payments-handoff-run`'s).
 
 Tests: t/unit/payments/91 to 96, t/integration/835, t/unit/odoo/262 and 263, with the stand-in for OOM's operations in
 `t/lib/FakeOomPay.pm` (it answers as pay-48 says and as OOM confirmed: each refusal, an idempotent `recorded`,

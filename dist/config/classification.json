@@ -818,6 +818,11 @@
       "why": "as ../lib - SM1158, the payments extension's provider seam, configuration, secrets and actions"
     },
     {
+      "path": "{DOCROOT}/../extensions/payments/manager",
+      "mode": "0755",
+      "why": "as ../extensions/payments - SM1158 S7, the extension's own manager page (owns.hooks.panels), served by the processor at /manager/payments-attempts"
+    },
+    {
       "path": "{DOCROOT}/../extensions/app-offline",
       "mode": "0755",
       "why": "as ../extensions - SM1396, the offline kit extension's payload beside its descriptor (ruling 53)"

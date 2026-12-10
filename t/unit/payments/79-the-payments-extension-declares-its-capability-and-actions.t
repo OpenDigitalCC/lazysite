@@ -20,12 +20,12 @@ use MIME::Base64 qw(encode_base64);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
-use TestHelper                    qw(site_tempdir repo_root run_child run_cmd link_engine_extensions build_site_index);
-use Lazysite::Extensions::Owns    qw(validate_owns);
-use Lazysite::Extensions::Hooks   ();
+use TestHelper qw(site_tempdir repo_root run_child run_cmd link_engine_extensions build_site_index);
+use Lazysite::Extensions::Owns     qw(validate_owns);
+use Lazysite::Extensions::Hooks    ();
 use Lazysite::Extensions::Declared qw(mirror unmirror);
-use Lazysite::Manager::Extensions ();
-use Lazysite::ControlApi::Actions ();
+use Lazysite::Manager::Extensions  ();
+use Lazysite::ControlApi::Actions  ();
 
 $ENV{LAZYSITE_LOG_LEVEL} = 'ERROR';
 my $root = repo_root();
@@ -44,9 +44,9 @@ subtest 'the descriptor is sound' => sub {
     is_deeply( $x->{owns}{capabilities}, ['manage_payments'], 'one capability' );
     is_deeply( [ Lazysite::Extensions::Hooks::validate_hooks( 'payments', $x->{owns}{hooks} ) ], [], 'the hooks validate' );
     my @rows = @{ $x->{owns}{hooks}{api_actions} };
-    # SM1158 S6 added three: the hand-off's run, what the settings offer, and the selection.
+# SM1158 S6 added three: the hand-off's run, what the settings offer, and the selection; S7 two reads: the list and the calls.
     is_deeply( [ map { $_->{name} } @rows ],
-        [qw(payments-status payments-secret-set payments-handoff-run payments-choices payments-postings-set payments-secret-clear)], 'the six actions' );
+        [qw(payments-status payments-secret-set payments-handoff-run payments-list payments-calls payments-choices payments-postings-set payments-secret-clear)], 'the eight actions' );
     ok( !( grep { exists $_->{mcp} } @rows ), 'none has an MCP twin: setting a credential is an operator act' );
     ok( !( grep { !$_->{cookie_cap} || $_->{gate}[0] ne 'manage_payments' } @rows ), 'each is gated by manage_payments on both doors' );
     for my $k ( map { $_->{key} } @{ $x->{config_schema} } ) {
@@ -79,7 +79,7 @@ sub api {
     $ENV{DOCUMENT_ROOT}      = $d;
     $ENV{HTTP_AUTHORIZATION} = 'Basic ' . encode_base64( "$who:$TOKEN{$who}", '' );
     $ENV{QUERY_STRING}       = $query // "action=$action";
-    $ENV{REQUEST_METHOD}     = defined $json ? 'POST' : 'GET';
+    $ENV{REQUEST_METHOD}     = defined $json ? 'POST'       : 'GET';
     $ENV{CONTENT_LENGTH}     = defined $json ? length $json : 0;
     my $r = run_child( [ $^X, "-I$root/lib", "$root/lazysite-manager-api.pl" ], stdin => ( $json // '' ) );
     my ($jb)     = $r->{out} =~ /\r?\n\r?\n(.*)/s;
@@ -128,8 +128,8 @@ subtest 'on: the holder sets, reads the state of, and clears a secret' => sub {
     my $KEY = 'sk_test_DoorSetKey0042';
     my $s   = api( $d, 'op', 'payments-status' );
     ok( $s->{ok}, 'status' ) or diag explain $s;
-    is( $s->{provider}, 'stripe', 'provider' );
-    is( $s->{has_secret}{test}{secret}, 0, 'no secret yet' );
+    is( $s->{provider},                 'stripe', 'provider' );
+    is( $s->{has_secret}{test}{secret}, 0,        'no secret yet' );
 
     my $set = api( $d, 'op', 'payments-secret-set', { mode => 'test', kind => 'secret', secret => $KEY } );
     ok( $set->{ok}, 'set' ) or diag explain $set;
@@ -156,7 +156,7 @@ subtest 'an account without manage_payments is refused, naming it; set and clear
     ok( !$r->{ok}, 'refused' );
     like( $r->{error}, qr/manage_payments/, 'naming the capability' );
     $r = api( $d, 'tk', 'payments-secret-set', { mode => 'test', kind => 'secret', secret => 'sk_test_NoCap' } );
-    ok( !$r->{ok}, 'a set is refused too' );
+    ok( !$r->{ok},                                              'a set is refused too' );
     ok( !-e "$d/lazysite/payments/keys/stripe-test-secret.key", 'and nothing was written' );
 
     my $get = api( $d, 'op', 'payments-secret-set', undef, 'action=payments-secret-set&mode=test&kind=secret&secret=sk_test_ViaGet' );
@@ -166,6 +166,40 @@ subtest 'an account without manage_payments is refused, naming it; set and clear
     my %mut = Lazysite::ControlApi::Actions::mutating();
     ok( $mut{'payments-secret-set'} && $mut{'payments-secret-clear'}, 'setting and clearing are in the mutating set' );
     ok( !$mut{'payments-status'}, 'the status is a read' );
+    unmirror();
+};
+
+# SM1158 S7: the operator's reads, through the real control API.
+subtest 'the operator reads the attempts and the calls through the door; the holder only, and reads only' => sub {
+    require Lazysite::Payments::Record;
+    my $lz = "$d/lazysite";
+    my ($a) = Lazysite::Payments::Record::new_attempt( $lz, provider => 'stripe', mode => 'test', order_ref => 'SO-DOOR', amount => 1999, currency => 'EUR',
+        actor => 'visitor:0123456789abcdef', access_token => 'tok-door-secret' );
+    Lazysite::Payments::Record::opened( $lz, $a->{id}, session => 'cs_test_door', url => 'https://checkout.stripe.com/c/pay/d' );
+    Lazysite::Payments::Record::record_call( $lz, kind => 'handoff', phase => 'record', attempt => $a->{id}, mode => 'test', outcome => 'done', ms => 4 );
+    spit( "$d/lazysite/lazysite.conf", $ON );
+
+    my $l = api( $d, 'op', 'payments-list' );
+    ok( $l->{ok}, 'the list answers' ) or diag explain $l;
+    is_deeply( [ $l->{counts}{total}, $l->{counts}{state}, $l->{attempts}[0]{order_ref} ], [ 1, { open => 1 }, 'SO-DOOR' ], 'with the attempt' );
+    unlike( encode_json($l), qr/tok-door-secret|access_token|visitor:/, 'and no token and no actor' );
+    my $q = api( $d, 'op', 'payments-list', undef, 'action=payments-list&state=paid' );
+    is_deeply( [ $q->{ok} ? 1 : 0, $q->{matched} ], [ 1, 0 ], 'a filter in the query is read' );
+    my $bad = api( $d, 'op', 'payments-list', undef, 'action=payments-list&state=nonsense' );
+    is_deeply( [ $bad->{ok}, $bad->{kind}, $bad->{field} ], [ JSON::PP::false(), 'invalid', 'state' ], 'a state that is not one is refused naming it' ) or diag explain $bad;
+
+    my $c = api( $d, 'op', 'payments-calls', undef, 'action=payments-calls&kind=handoff' );
+    ok( $c->{ok}, 'the calls answer' ) or diag explain $c;
+    is_deeply( [ map { "$_->{kind}:$_->{outcome}" } @{ $c->{calls} } ], ['handoff:done'], 'with the hand-off\'s line' );
+
+    for my $act (qw(payments-list payments-calls)) {
+        my $r = api( $d, 'tk', $act );
+        ok( !$r->{ok}, "$act: an account without the capability is refused" );
+        like( $r->{error}, qr/manage_payments/, 'naming it' );
+    }
+    mirror("$d/lazysite");
+    my %mut = Lazysite::ControlApi::Actions::mutating();
+    ok( !$mut{'payments-list'} && !$mut{'payments-calls'}, 'both are reads' );
     unmirror();
 };
 

@@ -60,6 +60,7 @@ package Lazysite::Payments::Handoff;
 # An attempt whose hand-off is not done is kept by the prune however old it is.
 use strict;
 use warnings;
+use Time::HiRes                  ();
 use Lazysite::Util               qw(log_event);
 use Lazysite::Payments::Config   ();
 use Lazysite::Payments::Keys     ();
@@ -72,10 +73,12 @@ our $RETRY_WINDOW = 3 * 86400;   # how long a failed hand-off is retried
 our $NOTICE_AFTER = 86400;       # after this long a hand-off not done is named in the log
 our @BACKOFF      = ( 300, 900, 3600 );    # then hourly
 our $POST_WINDOW = 86400; # how long a recorded payment is asked again whether Odoo has posted it
-our @POST_POLL     = ( 900, 3600 );  # then hourly
-our $CONFIG_EVERY  = 3600;           # a config-flagged hand-off is tried again this often
-our $CONFIG_WINDOW = 7 * 86400;      # ... for this long, from its first refusal
-our $PER_RUN       = 25;             # attempts handed off in one run
+our @POST_POLL      = ( 900, 3600 ); # then hourly
+our $CONFIG_EVERY   = 3600;          # a config-flagged hand-off is tried again this often
+our $CONFIG_WINDOW  = 7 * 86400;     # ... for this long, from its first refusal
+our $PER_RUN        = 25;            # attempts handed off in one run
+our $NOTICE_PER_RUN = 10;            # notices of a late hand-off one run may send
+our $CALL_KIND = 'handoff'; # the call record's kind for a hand-off's try (payments-calls kind=handoff)
 
 sub backoff   { my ($n) = @_; return $BACKOFF[ $n - 1 ]   // 3600 }
 sub post_poll { my ($n) = @_; return $POST_POLL[ $n - 1 ] // 3600 }
@@ -111,13 +114,43 @@ sub run {
 
     # Named, so a payment nobody has told Odoo of is not silent: past a day.
     my ($all) = Lazysite::Payments::Record::all_attempts($lz);
-    my @late = grep {
-        $_->{state} eq 'paid' && defined $_->{order_version} && ref $_->{handoff} eq 'HASH'
-            && ( $_->{handoff}{state} // '' ) ne 'done' && ( $_->{handoff}{since} // $_->{updated} // $now ) < $now - $NOTICE_AFTER
-    } @$all;
+    my @late = grep { Lazysite::Payments::Record::handoff_late( $_, $now, $NOTICE_AFTER ) } @$all;
     log_event( 'WARN', 'payments', 'payments taken more than a day ago that Odoo has not been told of',
         count => scalar @late, attempts => join( ',', map { $_->{id} } @late[ 0 .. ( $#late < 19 ? $#late : 19 ) ] ) ) if @late;
+    _notify_late( $docroot, $lz, $now, \@late ) if @late;
     return { ok => 1, detail => \%n };
+}
+
+# SM1158 S7: THE BELL. A payment taken more than a day ago that Odoo has not been told of is one
+# notice to the operator, naming the order and the attempt, once (the attempt records that it was
+# told: `handoff.notified`), through the manager's own notice store (Lazysite::Notify) and whatever
+# endpoints the site routes `service-degraded` to. The cause is on the Payments page; the notice
+# carries no secret and no reason text of Odoo's. At most $NOTICE_PER_RUN a run.
+sub _notify_late {
+    my ( $docroot, $lz, $now, $late ) = @_;
+    require Lazysite::Notify;
+    my $told = 0;
+    for my $att (@$late) {
+        next if defined $att->{handoff}{notified};
+        last if $told >= $NOTICE_PER_RUN;
+        my $message = sprintf 'A card payment for order %s (attempt %s) was taken more than a day ago and Odoo has not been told of it. Open the Payments page to see why.',
+            $att->{order_ref}, $att->{id};
+        next unless Lazysite::Notify::notify( $docroot, { type => 'service-degraded', message => $message, url => '/manager/payments-attempts' } );
+        $told++;
+        my $updated = $att->{updated};    # kept as the day's start when no try noted one
+        Lazysite::Payments::Record::update(
+            $lz, $att->{id},
+            sub {
+                my ($r) = @_;
+                return 0 unless ref $r->{handoff} eq 'HASH';
+                $r->{handoff}{since} //= $updated // $now;
+                $r->{handoff}{notified} = $now;
+                return 1;
+            },
+            now => $now
+        );
+    }
+    return $told;
 }
 
 # run_attempt( docroot => D, attempt => ID [, now => N] ) -> { ok, result }
@@ -145,6 +178,7 @@ sub run_attempt {
 # One attempt, under its hand-off lock, read afresh and asked whether its turn has come.
 sub _one {
     my ( $docroot, $lz, $cfg, $class, $id, $now ) = @_;
+    my $t0 = Time::HiRes::time();
     my $lock = Lazysite::Payments::Record::handoff_lock( $lz, $id ) or return { result => 'busy' };
     my ($att) = Lazysite::Payments::Record::get( $lz, $id );
     my $r =
@@ -152,6 +186,11 @@ sub _one {
         ? hand_off( $docroot, $lz, $cfg, $class, $att, now => $now )
         : { result => 'skipped' };
     close $lock;
+
+# SM1158 S7: the call the hand-off made, in the call record the operator reads (payments-calls)
+    Lazysite::Payments::Record::record_call( $lz, kind => $CALL_KIND, phase => 'record', attempt => $id, provider => $att->{provider}, mode => $att->{mode},
+        actor => 'job:payments-handoff', outcome => ( defined $r->{reason} ? "$r->{result}:$r->{reason}" : $r->{result} ), ms => int( 1000 * ( Time::HiRes::time() - $t0 ) ) )
+        if $att && $r->{result} ne 'skipped';
     return $r;
 }
 

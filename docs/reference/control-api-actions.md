@@ -238,8 +238,10 @@ tone: medium
 `page-copy-publish` | publish_copies | path (query), via (query)
 `page-pdf` | manage_content | path (query)
 `pages` | manage_content / manage_nav |  
+`payments-calls` | manage_payments | attempt (query), kind (query), outcome (query), limit (query)
 `payments-choices` | manage_payments |  
 `payments-handoff-run` | manage_payments |  
+`payments-list` | manage_payments | state (query), handoff (query), flag (query), order (query), limit (query), offset (query)
 `payments-postings-set` | manage_payments | payment_method_line_id (body), journal_id (body)
 `payments-secret-clear` | manage_payments | mode (body), kind (body)
 `payments-secret-set` | manage_payments | mode (body), kind (body), secret (body)

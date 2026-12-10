@@ -8,6 +8,11 @@ package Lazysite::Payments::Check;
 # mode and the login's difference from odoo_login are that check's lines.
 #
 # A finding is { level => OK|WARN|FAIL, text, fix }. Nothing here reads a key.
+#
+# SM1158 S7: FOUR MORE LINES, each only when it finds something, so a healthy site is still the one
+# line above: no webhook signing secret for the mode in use; live mode on a site whose address is
+# plain http://; no webhook seen in the mode for seven days while attempts are opening; a payment
+# taken more than a day ago that Odoo has not been told of.
 use strict;
 use warnings;
 
@@ -18,6 +23,13 @@ sub run {
     my ( $cfg, $why ) = Lazysite::Payments::Config::load($lz);
     return [ { level => 'FAIL', text => "the payments hand-off cannot run: the payments configuration is faulty ($why)", fix => 'fix the setting it names on the payments page' } ]
         unless $cfg;
+    my $rows = _handoff_rows( $docroot, $lz, $cfg );
+    return [ @$rows, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
+}
+
+# The one line about the hand-off (the credential), as it was.
+sub _handoff_rows {
+    my ( $docroot, $lz, $cfg ) = @_;
 
     # A site that pays a fixed order has no Odoo to tell.
     return [ { level => 'OK', text => 'the payments hand-off to Odoo is not in use: no Odoo order binding (payments_order_binding) is set' } ]
@@ -32,6 +44,55 @@ sub run {
     return [ { level => 'FAIL', text => 'the payments hand-off cannot run: the Odoo service credential is not set (odoo_service_login and odoo_service_key_file), and pay.settle runs as it alone', fix => $fix } ]
         unless length $login && length $key;
     return [ { level => 'OK', text => 'the payments hand-off can run: the Odoo service credential is set (odoo_service_login and odoo_service_key_file), which pay.settle (boom 0.51, pay pack 1.1.0) runs as' } ];
+}
+
+# SM1158 S7: WHAT THE SITE'S OWN RECORD SAYS IS WRONG, each line only when it is. Reads the
+# payments config, the secrets' presence (never a value) and the attempt record; asks nobody.
+sub _watch_rows {
+    my ( $docroot, $lz, $cfg, %o ) = @_;
+    my $now  = $o{now} // time;
+    my $mode = $cfg->{payments_mode};
+    my @rows;
+    require Lazysite::Payments::Keys;
+    require Lazysite::Payments::Provider;
+    require Lazysite::Payments::Record;
+    my ($class) = Lazysite::Payments::Provider::class_for( $cfg->{payments_provider} );
+
+    if ($class) {
+        my $has = Lazysite::Payments::Keys::has( $lz, $class, $mode, 'webhook' );
+        push @rows, { level => 'FAIL', text => "the payments webhook cannot be verified: no $mode webhook signing secret is set, so no payment will be recorded as paid",
+            fix => "set the $mode webhook signing secret (payments-secret-set, mode $mode, kind webhook) from the provider's endpoint" }
+            if defined $has && !$has;
+        push @rows, { level => 'WARN', text => "the payments $mode webhook signing secret exists and cannot be read by this process",
+            fix => 'run the check as the web server user, or fix the file\'s group access' }
+            unless defined $has;
+    }
+
+    if ( $mode eq 'live' ) {
+        require Lazysite::Notify;
+        my $base = Lazysite::Notify::site_base($docroot);
+        push @rows, { level => 'FAIL', text => "payments_mode is live and the site's address ($base) is plain http://, so every payment request is refused",
+            fix => 'serve the site over https and set site_url to its https:// address' }
+            if $base =~ m{\Ahttp://}i;
+    }
+
+    my ( $all, $bad ) = Lazysite::Payments::Record::all_attempts($lz);
+    my $week = 7 * 86400;
+    my $opened = grep { ( $_->{mode} // '' ) eq $mode && ( $_->{created} // 0 ) > $now - $week && ( $_->{state} // '' ) ne 'refused' } @$all;
+    my $seen = Lazysite::Payments::Record::last_webhooks($lz)->{$mode};
+    push @rows, { level => 'WARN', text => "no payments webhook has been seen in $mode mode " . ( defined $seen ? 'for more than seven days' : 'at all' ) . ", and $opened payment" . ( $opened == 1 ? ' was' : 's were' ) . ' started in that time',
+        fix => "check the provider's webhook endpoint for $mode mode points at this site's payments address and sends the checkout events" }
+        if $opened && ( !defined $seen || $seen < $now - $week );
+
+    my @late = grep { Lazysite::Payments::Record::handoff_late( $_, $now ) } @$all;
+    push @rows, { level => 'FAIL', text => scalar(@late) . ' payment' . ( @late == 1 ? '' : 's' ) . ' taken more than a day ago '
+            . ( @late == 1 ? 'has' : 'have' ) . ' not been recorded in Odoo (the hand-off has failed or is held)',
+        fix => 'open the Payments page in the manager: it names each order and why' }
+        if @late;
+    push @rows, { level => 'WARN', text => "$bad payment record" . ( $bad == 1 ? '' : 's' ) . ' cannot be read by this process, so the lines above may be incomplete',
+        fix => 'run the check as the web server user, or fix the files\' group access' }
+        if $bad;
+    return \@rows;
 }
 
 # The Odoo extension's own config (lazysite/odoo.conf, `key: value` lines), read here and not through

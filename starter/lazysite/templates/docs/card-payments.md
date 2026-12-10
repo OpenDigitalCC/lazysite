@@ -126,6 +126,14 @@ refusal names the first setting missing.
   default), the caps on payment starts, and how long an attempt's record is kept
   (400 days by default).
 
+`payments_provider_timeout`
+: How long a call to Stripe may take before it is given up, in seconds (1 to 60, 20 by
+  default). A payment start that gets no answer in that time tells the visitor to try again,
+  so a shorter time answers a failed call sooner. A site that says `server_timing: on` in
+  `lazysite.conf` has the start's phases in the `Server-Timing` header of its answer, with
+  Stripe's share as its own phase, `provider;desc="stripe"`, beside the site's own, so the
+  two can be read apart.
+
 A fixed order (`payments_order_reference`, `payments_order_amount`,
 `payments_order_currency`) is for trying the whole route before an Odoo order exists.
 It cannot be set together with `payments_order_binding`.
@@ -158,7 +166,10 @@ after a full test payment has reached Odoo.
 
 ## What lands in Odoo
 
-Within five minutes of a paid notice the daemon's `payments-handoff` job reads the
+As soon as a signed notice records a payment as paid, the site starts that attempt's
+hand-off to Odoo in a process of its own, so the answer to Stripe never waits on Odoo. The
+daemon's `payments-handoff` job, every five minutes, is the catch-up for any hand-off that
+failed or was missed, and tries each failed one again on the schedule below. The hand-off reads the
 payment from Stripe (the amount, the fees, the charge) and calls `pay.settle` with the
 order and the version of the quotation it was started on, the payment's Stripe id, the
 postings and the provider you chose, and the order's access token. Odoo records a payment
@@ -256,7 +267,8 @@ Such an attempt is named in the log as flagged for a person.
   three days. After that the attempt is flagged with `retries-exhausted`. A retry is
   safe: Odoo answers a payment it already holds as recorded and changes nothing.
 - A payment taken more than a day ago that Odoo has not been told of is named in the
-  log each run.
+  log each run, and the manager's bell carries one notice for it, naming the order and the
+  attempt. The Payments page below shows why.
 - An attempt left open past an hour, whose notice never arrived, is read from Stripe by
   the same job and brought to what Stripe says.
 
@@ -286,9 +298,27 @@ says the shorter period.
 
 ## Where to look
 
+The Payments page
+: In the manager, at `/manager/payments-attempts` (linked from the Payments card on the
+  Extensions page, for an account that holds `manage_payments`). It shows the attempts by
+  state, the hand-offs that failed or are held and why, the flags, the last notice seen in
+  each mode, a filtered list of attempts and the call record. It shows no secret, no order
+  token and no body of a notice.
+
 `payments-status`
 : The configuration, which secrets are set, and when a signed notice last arrived in
   each mode.
+
+`payments-list` and `payments-calls`
+: What the page reads, for a script: the attempts by state with filters (`state`,
+  `handoff`, `flag`, `order`, `limit`, `offset`), and the call record (`attempt`, `kind`,
+  `outcome`, `limit`), where the hand-off's own calls are `kind` `handoff`. Both only read.
+
+`lazysite check`
+: Says in one line whether the hand-off can run, and adds a line only for a fault: no webhook
+  signing secret for the mode, live mode on an `http://` site, no notice seen for seven days
+  while payments are being started, or a payment taken more than a day ago that Odoo has
+  not been told of.
 
 The payments record
 : `lazysite/payments/attempts/<id>.json`, one per attempt: its state, its order and the

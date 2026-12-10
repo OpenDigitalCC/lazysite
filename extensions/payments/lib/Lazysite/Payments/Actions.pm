@@ -58,6 +58,139 @@ sub status {
     return \%out;
 }
 
+# SM1158 S7: THE OPERATOR'S VIEW OF THE PAYMENTS, read-only, under manage_payments. No secret, no
+# order token, no event body, no customer detail: an attempt is shown as the operator needs it to
+# find a payment in the provider's dashboard and in Odoo (its ids, its order, its amount) and to
+# see why Odoo has not been told of it.
+#
+#   payments-list   the attempts by state, the hand-off's failures, the flags and the last
+#                   webhook seen per mode, and a filtered, paged list of attempts
+#   payments-calls  the call record: the provider's events, the calls the start made and the
+#                   hand-off's own, newest first, filtered
+our @STATES    = qw(started open paid processing failed expired refused);
+our @HANDOFFS  = qw(pending done failed flagged);
+our $LIST_MAX  = 200;
+our $CALLS_MAX = 500;
+
+# What of an attempt the operator is shown: named, copied one by one, so a field added to the
+# record later (its `access_token`, its `actor`, its events) is never shown by accident.
+sub _view {
+    my ( $att, $now ) = @_;
+    my $h = ref $att->{handoff} eq 'HASH' ? $att->{handoff} : undef;
+    return {
+        ( map { defined $att->{$_} && !ref $att->{$_} ? ( $_ => $att->{$_} ) : () } qw(id order_ref order_version state mode provider amount currency created updated payment_id session_id) ),
+        flags => [ grep { !ref $_ } @{ ref $att->{flags} eq 'ARRAY' ? $att->{flags} : [] } ],
+        ( ref $att->{refund} eq 'HASH' && defined $att->{refund}{state} ? ( refund => $att->{refund}{state} ) : () ),
+        ( $h ? ( handoff => { map { defined $h->{$_} && !ref $h->{$_} ? ( $_ => $h->{$_} ) : () } qw(state attempts reason last kind setting message since at next posted post_gave_up config_gave_up notified) } ) : () ),
+        late => Lazysite::Payments::Record::handoff_late( $att, $now ) ? 1 : 0,
+    };
+}
+
+sub _bad { my ( $field, $error ) = @_; return { ok => 0, kind => 'invalid', field => $field, error => $error } }
+
+# A whole number in a range, or the default when none is given.
+sub _num {
+    my ( $v, $def, $max ) = @_;
+    return $def  unless defined $v && length $v;
+    return undef unless !ref $v    && $v =~ /\A[0-9]{1,9}\z/;
+    return $v > $max ? $max : $v + 0;
+}
+
+sub list {
+    my ( $p, $ctx ) = @_;
+    my $lz  = _lz($ctx);
+    my $now = $ctx->{now} // time;
+    require Lazysite::Payments::Record;
+    my $limit = _num( $p->{limit}, 50, $LIST_MAX ) // return _bad( 'limit', 'limit is a whole number' );
+    my $offset = _num( $p->{offset}, 0, 1_000_000 ) // return _bad( 'offset', 'offset is a whole number' );
+    $limit = 1 if $limit < 1;
+    my %f;
+    if ( defined $p->{state} && length $p->{state} ) {
+        return _bad( 'state', 'state is one of ' . join( ', ', @STATES ) ) unless !ref $p->{state} && grep { $_ eq $p->{state} } @STATES;
+        $f{state} = $p->{state};
+    }
+    if ( defined $p->{handoff} && length $p->{handoff} ) {
+        return _bad( 'handoff', 'handoff is one of ' . join( ', ', @HANDOFFS, 'none', 'late' ) )
+            unless !ref $p->{handoff} && grep { $_ eq $p->{handoff} } @HANDOFFS, 'none', 'late';
+        $f{handoff} = $p->{handoff};
+    }
+    if ( defined $p->{flag} && length $p->{flag} ) {
+        return _bad( 'flag', 'flag is a flag name, such as amount-mismatch' ) unless !ref $p->{flag} && $p->{flag} =~ /\A[a-z][a-z-]{0,31}\z/;
+        $f{flag} = $p->{flag};
+    }
+    if ( defined $p->{order} && length $p->{order} ) {
+        return _bad( 'order', 'order is an order reference' ) unless !ref $p->{order} && $p->{order} =~ /\A[\x21-\x7e]{1,128}\z/;
+        $f{order} = $p->{order};
+    }
+
+    my ( $all, $unreadable ) = Lazysite::Payments::Record::all_attempts($lz);
+    my ( %by_state, %by_handoff, %by_flag, @failures, $late );
+    for my $att (@$all) {
+        $by_state{ $att->{state} // 'unknown' }++;
+        my $h = ref $att->{handoff} eq 'HASH' ? $att->{handoff}{state} : undef;
+        $by_handoff{$h}++ if defined $h;
+        $by_flag{$_}++ for grep { !ref $_ } @{ ref $att->{flags} eq 'ARRAY' ? $att->{flags} : [] };
+        my $is_late = Lazysite::Payments::Record::handoff_late( $att, $now );
+        $late++ if $is_late;
+        push @failures, $att if defined $h && ( $h eq 'failed' || $h eq 'flagged' );
+    }
+    my $match = sub {
+        my ($att) = @_;
+        my $h = ref $att->{handoff} eq 'HASH' ? $att->{handoff}{state} : undef;
+        return 0 if defined $f{state} && ( $att->{state} // '' ) ne $f{state};
+        if ( defined $f{handoff} ) {
+            return 0 if $f{handoff} eq 'none' ? defined $h : $f{handoff} eq 'late' ? !Lazysite::Payments::Record::handoff_late( $att, $now ) : ( $h // '' ) ne $f{handoff};
+        }
+        return 0 if defined $f{flag} && !grep { ( $_ // '' ) eq $f{flag} } @{ ref $att->{flags} eq 'ARRAY' ? $att->{flags} : [] };
+        return 0 if defined $f{order} && ( $att->{order_ref} // '' ) ne $f{order};
+        return 1;
+    };
+    my $newest = sub { ( $b->{created} // 0 ) <=> ( $a->{created} // 0 ) || ( $b->{id} // '' ) cmp( $a->{id} // '' ) };
+    my @hit = sort $newest grep { $match->($_) } @$all;
+    my @page = @hit > $offset ? @hit[ $offset .. ( $offset + $limit - 1 < $#hit ? $offset + $limit - 1 : $#hit ) ] : ();
+    my @fail = sort { ( ( $a->{handoff}{since} // $a->{updated} // 0 ) <=> ( $b->{handoff}{since} // $b->{updated} // 0 ) ) || $a->{id} cmp $b->{id} } @failures;
+    splice @fail, 50 if @fail > 50;
+    return {
+        ok => 1,
+        counts => { total => scalar @$all, state => \%by_state, handoff => \%by_handoff, flags => \%by_flag, late => $late // 0 },
+        failures     => [ map { _view( $_, $now ) } @fail ],
+        last_webhook => Lazysite::Payments::Record::last_webhooks($lz),
+        unreadable   => $unreadable,
+        matched      => scalar @hit,
+        limit        => $limit,
+        offset       => $offset,
+        filter       => {%f},
+        attempts     => [ map { _view( $_, $now ) } @page ],
+    };
+}
+
+sub calls {
+    my ( $p, $ctx ) = @_;
+    my $lz = _lz($ctx);
+    require Lazysite::Payments::Record;
+    my $limit = _num( $p->{limit}, 100, $CALLS_MAX ) // return _bad( 'limit', 'limit is a whole number' );
+    $limit = 1 if $limit < 1;
+    my %f;
+    if ( defined $p->{attempt} && length $p->{attempt} ) {
+        return _bad( 'attempt', 'attempt is an attempt id' ) unless Lazysite::Payments::Record::valid_id( $p->{attempt} );
+        $f{attempt} = $p->{attempt};
+    }
+    for my $k (qw(kind outcome)) {
+        next unless defined $p->{$k} && length $p->{$k};
+        return _bad( $k, "$k is a short word, such as handoff" ) unless !ref $p->{$k} && $p->{$k} =~ /\A[A-Za-z0-9:_.-]{1,64}\z/;
+        $f{$k} = $p->{$k};
+    }
+    my ( $rows, $why ) = Lazysite::Payments::Record::read_calls($lz);
+    return { ok => 0, kind => 'unavailable', error => $why } unless $rows;
+    my @hit = grep {
+        my $r = $_;
+        !grep { ( $r->{$_} // '' ) ne $f{$_} } keys %f
+    } reverse @$rows;
+    my $n = @hit;
+    splice @hit, $limit if @hit > $limit;
+    return { ok => 1, matched => $n, limit => $limit, filter => {%f}, calls => \@hit };
+}
+
 # SM1158 S6: ONE RUN OF THE HAND-OFF, on demand (the operator's button) and as the
 # daemon's `payments-handoff` job runs it (Lazysite::Daemon::Jobs::payments_handoff
 # reaches this function through the hook loader, so it runs only while the extension

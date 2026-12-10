@@ -157,9 +157,9 @@ sub hooks {
                     . 'payments extension.',
                 grants => 'Set and clear the payments provider\'s secret key and webhook signing secret for the test '
                     . 'and the live mode (never read one back), and read the payments configuration and which '
-                    . 'secrets are set. Where the money goes and who holds the keys is authority of its own, so '
+                    . 'secrets are set, and read the payment attempts and the call record (never a secret, a token or an event body). Where the money goes and who holds the keys is authority of its own, so '
                     . 'this is held by the operator group by default and given to no other.',
-                unlocks => { ui => ['the payments extension\'s settings and Status (Extensions)'] },
+                unlocks => { ui => [ 'the payments extension\'s settings and Status (Extensions)', 'the Payments page: attempts, hand-off failures, flags and the call record (/manager/payments-attempts)' ] },
             },
         },
 
@@ -178,6 +178,25 @@ sub hooks {
             { name => 'payments-handoff-run', handler => 'Lazysite::Payments::Actions::handoff_run',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1, params => [] },
 
+# SM1158 S7: the operator's view, read-only. Attempts by state with filters, and the call record.
+            { name => 'payments-list', handler => 'Lazysite::Payments::Actions::list',
+                gate   => ['manage_payments'], cookie_cap => 'manage_payments',
+                params => [
+                    { name => 'state', in => 'query', note => 'only attempts in this state: started, open, paid, processing, failed, expired or refused' },
+                    { name => 'handoff', in => 'query', note => 'only attempts whose hand-off to Odoo is pending, done, failed or flagged, or none (not an Odoo order), or late (more than a day)' },
+                    { name => 'flag', in => 'query', note => 'only attempts carrying this flag, such as amount-mismatch or second-payment' },
+                    { name => 'order', in => 'query', note => 'only attempts for this order reference' },
+                    { name => 'limit', in => 'query', note => 'attempts to list, 1 to 200 (default 50)' },
+                    { name => 'offset', in => 'query', note => 'attempts to skip, for the next page' },
+                ] },
+            { name => 'payments-calls', handler => 'Lazysite::Payments::Actions::calls',
+                gate   => ['manage_payments'], cookie_cap => 'manage_payments',
+                params => [
+                    { name => 'attempt', in => 'query', note => 'only the calls for this attempt id' },
+                    { name => 'kind', in => 'query', note => 'only this kind: webhook, start, create, expire or handoff' },
+                    { name => 'outcome', in => 'query', note => 'only this outcome' },
+                    { name => 'limit', in => 'query', note => 'calls to list, 1 to 500 (default 100), newest first' },
+                ] },
             # SM1158 S6 (ruling 338): what the settings offer the postings from.
             { name => 'payments-choices', handler => 'Lazysite::Payments::Actions::choices',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', params => [] },
@@ -195,6 +214,11 @@ sub hooks {
                     { name => 'kind', in => 'body', required => 1, note => 'secret or webhook' },
                 ] },
         ],
+
+# SM1158 S7: the operator's Payments page - attempts by state, hand-off failures, flags and the
+# last webhook per mode - is the extension's own manager page (as the Odoo extension's), served at
+# /manager/payments-attempts to a holder of manage_payments and linked from its card.
+        panels => [ { page => 'attempts.md', label => 'Payments', cap => 'manage_payments' } ],
 
         # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
         endpoints => [ { script => 'lazysite-pay.pl' } ],

@@ -779,6 +779,18 @@ sub handoff_is_due {
     return 0;
 }
 
+# SM1158 S7: A PAYMENT TAKEN MORE THAN A DAY AGO THAT ODOO HAS NOT BEEN TOLD OF. One definition for
+# the job's log line and notice, the operator's list and the health check, so they never disagree.
+# A paid attempt on an Odoo order whose hand-off is not `done`, counted from when the payment
+# was taken (`handoff.since`, noted at the first try; else the attempt's last change).
+sub handoff_late {
+    my ( $att, $now, $after ) = @_;
+    return 0 unless ref $att eq 'HASH' && ( $att->{state} // '' ) eq 'paid' && defined $att->{order_version} && ref $att->{handoff} eq 'HASH';
+    return 0 if ( $att->{handoff}{state} // '' ) eq 'done';
+    my $since = $att->{handoff}{since} // $att->{updated} // $now;
+    return $since < $now - ( $after // 86400 ) ? 1 : 0;
+}
+
 # SM1158: ONE ATTEMPT'S HAND-OFF AT A TIME. The webhook starts an attempt's hand-off the moment
 # it is paid, and the five-minute job may come to the same attempt: whoever holds this lock
 # makes the call and the other leaves the attempt to it. A non-blocking exclusive flock on a
