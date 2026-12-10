@@ -64,10 +64,13 @@ sub post_process {
 #   [, visitor => key, lines => [...], validity => 'ok'|'expired', paid => 0|1 ] )
 sub add_order {
     my ( $self, $name, %o ) = @_;
-    $self->{orders}{$name} = { name => $name, token => 'tok-' . $name, amount => '19.99', currency => 'EUR', state => 'draft', paid => 0,
+    $self->{orders}{$name} = { name => $name, id => 9000 + ++$self->{seq}, token => 'tok-' . $name, amount => '19.99', currency => 'EUR', state => 'draft', paid => 0,
         partner_name => 'A. Customer', lines => [ { id => 1, product => 7, qty => 1, price => '19.99', tax => [1] } ], %o };
     return $self->{orders}{$name};
 }
+
+# The order with this integer id (shop.confirm takes the id; pay.settle and pay.payable the name).
+sub order_by_id { my ( $self, $id ) = @_; my ($o) = grep { $_->{id} == $id } values %{ $self->{orders} }; return $o }
 
 sub order { return $_[0]{orders}{ $_[1] } }
 
@@ -238,7 +241,62 @@ sub _settle {
     push @{ $self->{tx} }, { id => $id, %$e{qw(provider provider_id order amount currency payment_intent postings)},
         map { defined $e->{$_} ? ( $_ => $e->{$_} ) : () } qw(charge checkout_session balance_transaction fee fee_currency net paid_at livemode) };
     $o->{paid} = 1;
+    $o->{state} = 'sale' if $self->{cron_first};    # Odoo's post-processing cron confirms the order as soon as the payment is there
     return $self->_recorded( $self->{tx}[-1], 1 );
+}
+
+# ---- shop.confirm with `paid` (boom 0.62, shop pack 1.10.0), role `confirm` ------------------------------
+#
+# Called as ( 'confirm', \%input, \%engine, \%ctx ) like `record`. The engine gives `order` (the INTEGER id:
+# a name is refused `usage`), `access_token`, `paid`, and `assign_to` / `notify` when the site set them.
+# The request runs as the visitor login with the guest's token, so it is a person (the access token path);
+# `confirm_needs_person(1)` makes it the service login, which has none (`refused/no-person`).
+# An order that is not a draft is `refused/not-a-basket` (Odoo's cron got there first: cron_first(1) makes
+# pay.settle's success confirm the order). An order with `short` set (variant => quantity short) is OVERSOLD with
+# paid: it stays confirmed, the lines are named, and a To Do activity is made unless confirm_flag_refused(1)
+# (then `flagged` 0 and `flag_note`). `assign_to_unknown(1)` is an assign_to Odoo refuses (`usage`).
+# lose_confirm(N) makes the next N calls do their write and answer as an apply whose answer never came.
+sub cron_first          { $_[0]{cron_first}          = $_[1] // 1; return $_[0] }
+sub confirm_needs_person { $_[0]{needs_person}        = $_[1] // 1; return $_[0] }
+sub confirm_flag_refused { $_[0]{flag_refused}        = $_[1] // 1; return $_[0] }
+sub assign_to_unknown   { $_[0]{assign_unknown}      = $_[1] // 1; return $_[0] }
+sub lose_confirm        { $_[0]{lose_confirm}        = $_[1] // 1; $_[0]{lose_confirm_wrote} = $_[2] // 0; return $_[0] }
+sub no_mail             { $_[0]{no_mail}             = $_[1] // 1; return $_[0] }
+
+# short( 'S90001', 7 => '2' ): the order's lines are short of stock by that much
+sub short { my ( $self, $name, %v ) = @_; $self->{orders}{$name}{short} = {%v}; return $self }
+
+sub confirm {
+    my ( $self, $input, $e, $ctx ) = @_;
+    return _usage('order') unless defined $e->{order} && !ref $e->{order} && $e->{order} =~ /\A[1-9][0-9]*\z/;
+    return _usage('access_token') unless defined $e->{access_token} && length $e->{access_token};
+    return _refused('no-person') if $self->{needs_person};
+    my $o = $self->order_by_id( $e->{order} );
+    return _refused('not-yours') unless $o && $o->{token} eq $e->{access_token};
+    return _refused('not-a-basket') if $o->{state} ne 'draft';
+    return _usage('assign_to') if defined $e->{assign_to} && $self->{assign_unknown};
+    my $wrote = sub {
+        $o->{state} = 'sale';
+        $o->{confirms}++;
+    };
+    if ( $self->{lose_confirm} && $self->{lose_confirm}-- > 0 ) {
+        $wrote->() if $self->{lose_confirm_wrote};
+        return { ok => 0, applied => 0, kind => 'apply-incomplete', unknown => 1, error => 'a change was sent and no answer came' };
+    }
+    my %short = %{ $o->{short} || {} };
+    my $over = %short && $e->{paid} ? 1 : 0;
+    my $cancel = %short && !$e->{paid} ? 1 : 0;    # without paid a short order is cancelled (the pack's own rule)
+    $wrote->();
+    $o->{state} = 'cancel' if $cancel;
+    my %ret = ( outcome => ( $over ? 'oversold' : $cancel ? 'short' : 'confirmed' ), order => $o->{id}, name => $o->{name}, state => $o->{state}, cancelled => $cancel,
+        fully_reserved => ( %short ? 0 : 1 ), lines => [ map { { variant => $_ + 0, short => $short{$_} } } sort { $a <=> $b } keys %short ] );
+    if ($over) {
+        $ret{flagged} = $self->{flag_refused} ? 0 : 1;
+        $ret{flag_note} = 'the To Do activity could not be made: refused by Odoo' if $self->{flag_refused};
+        $o->{activity} = { assign_to => $e->{assign_to} } unless $self->{flag_refused};
+    }
+    $ret{notified} = $self->{no_mail} ? 0 : 1 if $e->{notify};
+    return { ok => 1, applied => 1, plan => "c$o->{id}", result => { total => 1, counts => { custom => 1 }, changes => [ { seq => 1, bucket => 'confirm', outcome => 'done', returned => \%ret } ] } };
 }
 
 1;

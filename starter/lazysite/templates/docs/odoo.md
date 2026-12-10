@@ -1194,9 +1194,43 @@ For a guest, the payment start takes the order and the access token from the
 record and ignores any the request names; it reads the quotation live, so a
 line that cannot be had now is refused (`not-payable`, reason `stock`, 409) with
 the lines that fell short, and a quotation changed in Odoo since the page was
-drawn is refused `changed` (409). Odoo's `shop.abandoned` job, which cancels old
-quotations, is not shipped yet; until it is, an abandoned quotation stays in
-Odoo.
+drawn is refused `changed` (409).
+
+### Cancelling abandoned quotations
+
+A quotation nobody has paid for or touched is cancelled, never deleted, by
+`shop.abandoned` (boom 0.62, shop pack 1.10.0), which the site's schedule runs
+once a day. Make a binding for it and a schedule entry:
+
+```text
+id: sweep
+type: odoo
+operation: shop.abandoned
+modes: scheduled
+apply: immediate
+credential: service
+fixed: days=30,limit=200
+```
+
+and a `schedule.conf` entry with `handler: sweep` and `every: 86400`. The
+operation runs as the Odoo service login and refuses a portal or public login, so
+the binding has `credential: service` and the site sets `odoo_service_login` and
+`odoo_service_key_file` (see below). A scheduled binding with a login of its
+own (`odoo-secret-set` with `scheduled`) serves too, when that login is not a
+portal user. `lazysite check` warns when the basket makes quotations and no
+schedule entry runs it, and when the binding could only be refused. The run
+writes one log line, `shop.abandoned cancelled N, skipped M`, with no customer's
+name. An order that holds a payment is left alone by Odoo; the payments job warns
+when a paid attempt Odoo has not been told of is 25 days old, five days before
+the quotation's own thirty.
+
+## The service login as a binding's credential
+
+A binding with `credential: service` runs as `odoo_service_login`, with its key
+file, instead of the connection login. Only `shop.abandoned` (scheduled),
+`shop.guest_match` and `pay.link` may take it, and each applies at once
+(`apply: immediate`). With no service login set the call is refused and names the
+two settings. Through `oomd` the call names the daemon's `service` credential.
 
 ## Domains
 

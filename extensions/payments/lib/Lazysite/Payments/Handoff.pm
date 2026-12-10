@@ -73,12 +73,21 @@ our $RETRY_WINDOW = 3 * 86400;   # how long a failed hand-off is retried
 our $NOTICE_AFTER = 86400;       # after this long a hand-off not done is named in the log
 our @BACKOFF      = ( 300, 900, 3600 );    # then hourly
 our $POST_WINDOW = 86400; # how long a recorded payment is asked again whether Odoo has posted it
-our @POST_POLL      = ( 900, 3600 ); # then hourly
-our $CONFIG_EVERY   = 3600;          # a config-flagged hand-off is tried again this often
-our $CONFIG_WINDOW  = 7 * 86400;     # ... for this long, from its first refusal
-our $PER_RUN        = 25;            # attempts handed off in one run
-our $NOTICE_PER_RUN = 10;            # notices of a late hand-off one run may send
+our @POST_POLL     = ( 900, 3600 );  # then hourly
+our $CONFIG_EVERY  = 3600;           # a config-flagged hand-off is tried again this often
+our $CONFIG_WINDOW = 7 * 86400;      # ... for this long, from its first refusal
+our $PER_RUN       = 25;             # attempts handed off in one run
+our $CONFIRM_TRIES = 3; # SM1480: the stock check at paid is tried this often when Odoo does not answer
+our $NOTICE_PER_RUN = 10;    # notices of a late hand-off one run may send
 our $CALL_KIND = 'handoff'; # the call record's kind for a hand-off's try (payments-calls kind=handoff)
+
+our $ABANDON_GUARD = 25 * 86400; # SM1480 A4: a paid attempt Odoo has not been told of for this long is at risk of shop.abandoned (30 days)
+
+# The paid attempts whose hand-off is not done and is older than the guard (the same lateness as above).
+sub abandon_risk {
+    my ( $all, $now ) = @_;
+    return grep { Lazysite::Payments::Record::handoff_late( $_, $now, $ABANDON_GUARD ) } @{ $all || [] };
+}
 
 sub backoff   { my ($n) = @_; return $BACKOFF[ $n - 1 ]   // 3600 }
 sub post_poll { my ($n) = @_; return $POST_POLL[ $n - 1 ] // 3600 }
@@ -118,6 +127,13 @@ sub run {
     log_event( 'WARN', 'payments', 'payments taken more than a day ago that Odoo has not been told of',
         count => scalar @late, attempts => join( ',', map { $_->{id} } @late[ 0 .. ( $#late < 19 ? $#late : 19 ) ] ) ) if @late;
     _notify_late( $docroot, $lz, $now, \@late ) if @late;
+
+# SM1480 decision 7 (ruling 372, A4): Odoo's shop.abandoned cancels a quotation untouched for 30 days
+# that carries no payment, and an attempt still `flagged` has none in Odoo (pay.settle never made it).
+# Five days before that, the log names the attempts it could happen to. Nothing is stopped: a person decides.
+    my @risk = abandon_risk( $all, $now );
+    log_event( 'WARN', 'payments', 'a payment was taken that Odoo has not been told of, and shop.abandoned may cancel its order within five days',
+        count => scalar @risk, attempts => join( ',', map { $_->{id} } @risk[ 0 .. ( $#risk < 19 ? $#risk : 19 ) ] ) ) if @risk;
     return { ok => 1, detail => \%n };
 }
 
@@ -202,6 +218,93 @@ sub _ask {
     return $class->retrieve_session( timeout => $cfg->{payments_provider_timeout}, invoke_mode => 'scheduled', mode => $att->{mode}, secret => $key, session => $att->{session_id} );
 }
 
+# SM1480 decision 8, ruling 372 (item 3, plan B4 and B5): THE STOCK CHECKED AGAIN AT PAID.
+#
+# confirm_step( $docroot, $lz, $cfg, $att, $now [, $tries] ) -> the attempt's `handoff.confirm` record, or undef
+# when the site has no payments_confirm_binding (nothing is called and nothing is recorded: the hand-off is as it
+# was). It is called once, straight after pay.settle answered `recorded`, and the record it returns is what
+# makes it once: a hand-off whose `confirm` is set never calls shop.confirm again except to retry a lost answer.
+#
+#   done        enough stock: confirmed
+#   oversold    confirmed and FLAGGED (`flagged` 1 when staff were given an activity, 0 and `flag_note` when Odoo
+#               refused it); `short` names the variants and how much each falls short. Nothing is cancelled,
+#               refunded or voided: decision 8
+#   not-draft   Odoo's post-processing cron confirmed the order first, so the stock was not checked again at paid
+#   flagged     the call is refused for the site's set-up (`config`, the setting named) or for a person to settle;
+#               never retried at the schedule
+#   retry       the answer was lost or Odoo is unreachable: asked again at the hand-off's backoff, at most 3 times
+#   skipped     no call was made: `no-order-id` (an attempt made before the id was kept, or a pay link's) or
+#               `signed-in` (a customer's basket)
+#
+# THE GUEST-ONLY INTERIM. shop.confirm acts for a person and refuses an order that is not a draft. For a guest the
+# visitor login with the order's token is a person, so the call runs as the connection login. A signed-in
+# customer's basket, and an order the cron confirmed before this call, wait for boom (ruling 372 item 3): when it
+# lets the service login call shop.confirm with `paid` on an order already confirmed, the credential of the
+# confirm binding changes and this step does not.
+sub confirm_step {
+    my ( $docroot, $lz, $cfg, $att, $now, $tries ) = @_;
+    return undef unless defined $cfg->{payments_confirm_binding};
+    my $id   = $att->{id};
+    my $skip = sub {
+        my ($why) = @_;
+        log_event( 'WARN', 'payments', "the stock was not checked again at paid: $why", attempt => $id, order => $att->{order_ref} ) if $why eq 'no-order-id';
+        return { state => 'skipped', reason => $why, at => $now };
+    };
+    return $skip->('signed-in') if ( $att->{actor} // '' ) =~ /\Aaccount:/;
+    return $skip->('no-order-id') unless defined $att->{order_id} && !ref $att->{order_id} && $att->{order_id} =~ /\A[1-9][0-9]{0,17}\z/;
+    return $skip->('no-access-token') unless Lazysite::Payments::Record::valid_token( $att->{access_token} );
+
+    my %e = ( order => $att->{order_id} + 0, access_token => $att->{access_token}, paid => 1 );
+    $e{assign_to} = $cfg->{payments_oversold_assign_to} if defined $cfg->{payments_oversold_assign_to} && length $cfg->{payments_oversold_assign_to};
+    $e{notify} = 1 if Lazysite::Payments::Config::notify_on( $cfg->{payments_confirm_notify} );
+    my $r = Lazysite::Payments::Oom::confirm( $docroot, $cfg->{payments_confirm_binding}, \%e, mode => 'scheduled' );
+    my $n = ( $tries // 0 ) + 1;
+
+    if ( $r->{ok} ) {
+        my %c = ( state => $r->{outcome} eq 'oversold' ? 'oversold' : 'done', at => $now, flagged => $r->{flagged}, tries => $n );
+        @c{qw(flag_note short notified)} = @$r{qw(flag_note short notified)};
+        delete @c{ grep { !defined $c{$_} } keys %c };
+        log_event( 'WARN', 'payments',
+            'an order was paid for and is oversold: Odoo confirmed it and ' . ( $r->{flagged} ? 'flagged it for staff' : 'could NOT flag it for staff, so a person must look at it in Odoo' ),
+            attempt => $id, order => $att->{order_ref}, lines => scalar @{ $r->{short} || [] } ) if $c{state} eq 'oversold';
+        return \%c;
+    }
+    if ( $r->{kind} eq 'not-draft' ) {
+        log_event( 'WARN', 'payments', 'Odoo\'s cron confirmed the order before the stock was checked again at paid: it was not re-checked and nothing can be done here',
+            attempt => $id, order => $att->{order_ref} );
+        return { state => 'not-draft', at => $now, tries => $n };
+    }
+    if ( $r->{kind} eq 'config' || $r->{kind} eq 'person' ) {
+        log_event( 'ERROR', 'payments', 'the stock could not be checked again at paid until a setting is fixed: ' . $r->{message},
+            attempt => $id, order => $att->{order_ref}, reason => $r->{reason}, ( defined $r->{setting} ? ( setting => $r->{setting} ) : () ) );
+        return { state => 'flagged', kind => $r->{kind}, reason => $r->{reason}, at => $now, tries => $n,
+            ( defined $r->{setting} ? ( setting => $r->{setting} ) : () ), message => $r->{message} };
+    }
+    if ( $n >= $CONFIRM_TRIES ) {
+        log_event( 'WARN', 'payments', 'the stock could not be checked again at paid: Odoo did not answer, and the attempt is given up on',
+            attempt => $id, order => $att->{order_ref}, reason => $r->{reason} );
+        return { state => 'gave-up', reason => $r->{reason}, at => $now, tries => $n };
+    }
+    return { state => 'retry', reason => $r->{reason}, at => $now, tries => $n, next => $now + backoff($n) };
+}
+
+# A confirm that was `retry`, tried again on its own (its answer was lost). The same step; the result replaces the record.
+sub confirm_again {
+    my ( $docroot, $lz, $cfg, $att, $now ) = @_;
+    my $prev = $att->{handoff}{confirm};
+    my $cs = confirm_step( $docroot, $lz, $cfg, $att, $now, $prev->{tries} ) // { state => 'skipped', reason => 'no-binding', at => $now };
+    Lazysite::Payments::Record::handoff_update( $lz, $att->{id},
+        sub {
+            my ( $h, $rec ) = @_;
+            my %h         = ( %$h, confirm => $cs );
+            my $following = defined $h{posted} && !$h{posted} && !$h{post_gave_up};
+            delete $rec->{access_token} unless $following || $cs->{state} eq 'retry';
+            return \%h;
+        },
+        now => $now );
+    return { result => 'polled' };
+}
+
 # One attempt's hand-off. { result => done | retried | flagged | held, reason }
 sub hand_off {
     my ( $docroot, $lz, $cfg, $class, $att, %o ) = @_;
@@ -224,6 +327,10 @@ sub hand_off {
             now => $now );
         return { result => 'held', reason => $reason };
     };
+
+# A confirm whose answer was lost is asked again on its own: pay.settle is not called for it.
+    return confirm_again( $docroot, $lz, $cfg, $att, $now )
+        if $poll && ref $att->{handoff}{confirm} eq 'HASH' && ( $att->{handoff}{confirm}{state} // '' ) eq 'retry' && ( $att->{handoff}{confirm}{next} // 0 ) <= $now;
 
     my $clear = sub { my %h = %{ $_[0] }; delete @h{qw(kind setting message config_next config_since config_tries)}; return \%h };
     my $fail = sub {    # a try that did not end it: retried, or out of time
@@ -336,6 +443,10 @@ sub hand_off {
     undef $fields;
     if ( $r->{ok} ) {
         my $pp = $r->{post_processed};              # undef: the answer did not say
+
+# SM1480 decision 8 (ruling 372, B4): the order is Odoo's now, and the stock is checked again at paid, once,
+# while it is still a draft. A repeat poll of pay.settle never makes the call.
+        my $cs = $poll ? undef : confirm_step( $docroot, $lz, $cfg, $att, $now );
         Lazysite::Payments::Record::handoff_update( $lz, $id,
             sub {
                 my ( $h, $rec ) = @_;
@@ -358,7 +469,8 @@ sub hand_off {
                 }
 
 # The token is asked for again only while the posting is followed (each ask is a call of pay.settle).
-                delete $rec->{access_token} unless defined $pp && !$pp && !$h{post_gave_up};
+                delete $rec->{access_token} unless ( defined $pp && !$pp && !$h{post_gave_up} ) || ( $cs && $cs->{state} eq 'retry' );
+                $h{confirm} = $cs if $cs;
                 return \%h;
             },
             now => $now );

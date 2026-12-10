@@ -56,11 +56,15 @@ our %DEFAULT = (
 #   payments_provider_id      the Odoo payment.provider id               (none)
 #   payments_journal_id       the account.journal id the payment posts to (none)
 #   payments_payment_method_line_id  the account.payment.method.line id  (none)
+#   payments_confirm_binding  the binding that runs shop.confirm with paid (SM1480, ruling 372)  (none)
+#   payments_oversold_assign_to  the Odoo login an oversold order's activity is assigned to       (blank: Odoo's own)
+#   payments_confirm_notify   send Odoo's order confirmation mail at paid: on or off            (off)
 #
 # The order binding and the fixed order are two ways to say what a start pays
 # for, and a site has one: both set is a fault.
 our @ODOO_KEYS = qw(payments_order_binding payments_handoff_binding payments_choices_binding
-    payments_provider_id payments_journal_id payments_payment_method_line_id);
+    payments_provider_id payments_journal_id payments_payment_method_line_id
+    payments_confirm_binding payments_oversold_assign_to payments_confirm_notify);
 our @POSTING_KEYS = qw(payments_provider_id payments_journal_id payments_payment_method_line_id);
 
 sub posting_keys { return @POSTING_KEYS }
@@ -130,7 +134,9 @@ sub _check {
     return _reference($v)           if $k eq 'payments_order_reference';
     return _int( $v, 1, 99999999 )  if $k eq 'payments_order_amount';
     return _currency($v)            if $k eq 'payments_order_currency';
-    return _binding($v) if $k =~ /\Apayments_(?:order|handoff|choices)_binding\z/;
+    return _binding($v) if $k =~ /\Apayments_(?:order|handoff|choices|confirm)_binding\z/;
+    return _login($v)   if $k eq 'payments_oversold_assign_to';
+    return _onoff($v)   if $k eq 'payments_confirm_notify';
     return _int( $v, 1, 99999999 ) if $k =~ /\Apayments_(?:provider|journal|payment_method_line)_id\z/;
     return "is not a key of this extension";
 }
@@ -173,6 +179,23 @@ sub _binding {
     return '';
 }
 
+# An Odoo login: one line of at most 128 characters, no control character, no : or , (the service login's rule).
+sub _login {
+    my ($v) = @_;
+    return 'must be an Odoo login: one line of at most 128 characters, with no : or , in it'
+        if length $v > 128 || $v =~ /[\x00-\x1f\x7f:,]/ || $v =~ /\A\s|\s\z/;
+    return '';
+}
+
+sub _onoff {
+    my ($v) = @_;
+    return 'must be on or off' unless $v =~ /\A(?:on|off|1|0|true|false|yes|no)\z/i;
+    return '';
+}
+
+# 1 when a payments_confirm_notify value says on.
+sub notify_on { my ($v) = @_; return defined $v && $v =~ /\A(?:on|1|true|yes)\z/i ? 1 : 0 }
+
 sub _currency {
     my ($v) = @_;
     return 'must be a three-letter ISO 4217 code, such as EUR' unless $v =~ /\A[A-Za-z]{3}\z/;
@@ -206,5 +229,7 @@ sub validate_amount    { return _check( 'payments_order_amount',        $_[0] ) 
 sub validate_currency  { return _check( 'payments_order_currency',      $_[0] ) }
 sub validate_binding   { return _binding( $_[0] ) }
 sub validate_odoo_id   { return _int( $_[0], 1, 99999999 ) }
+sub validate_login     { return _login( $_[0] ) }
+sub validate_onoff     { return _onoff( $_[0] ) }
 
 1;

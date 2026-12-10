@@ -317,13 +317,20 @@ sub render_conf {
     # config whose credential file it cannot read.
     my @act;
     if ( $c->{service} && !Lazysite::Odoo::service_key_problem( $c->{service}{key_file} ) ) {
-        my $label = service_label( map { ( split /:/, $_, 2 )[0] } @cred );
+        my $label = service_label_for($c);
         push @cred, "$label:$c->{service}{login}:$c->{service}{key_file}";
         @act = ("act_as = $label");
     }
     push @l, 'credentials = ' . join( ', ', @cred ) if @cred;
     push @l, @act;
     return ( join( "\n", @l ) . "\n", '' );
+}
+
+# The label the generated config gives the service credential, which is also the label a call of a
+# `credential: service` binding names to oomd (SM1480, ruling 372): one place makes both.
+sub service_label_for {
+    my ($c) = @_;
+    return service_label( map { ( split /:/, $_, 2 )[0] } _credentials($c) );
 }
 
 # `service`, unless a label of that name is already in the generated config.

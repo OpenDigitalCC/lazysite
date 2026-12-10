@@ -52,6 +52,9 @@ use Lazysite::Odoo::Download ();
 
 our @MODES = qw(scheduled authenticated public);
 
+# SM1480 (ruling 372): the operations a `credential: service` binding may name.
+our %SERVICE_OPS = map { $_ => 1 } qw(shop.abandoned shop.guest_match pay.link);
+
 my $FIELD = qr/\A[A-Za-z][A-Za-z0-9_.-]{0,127}\z/;
 my $PARAM = qr/\A[a-z][a-z0-9_]{0,63}\z/;
 
@@ -119,9 +122,15 @@ our %ENGINE_PARAMS = (
     'shop.basket'           => [qw(order access_token)],
     'shop.delivery_methods' => [qw(order access_token)],
     'shop.delivery'         => [qw(order access_token)],
-    'shop.confirm'          => [qw(order access_token)],
+    'shop.confirm'          => [qw(order access_token paid assign_to notify)],
     'pay.payable'           => [qw(order access_token)],
 );
+
+# SM1480 (ruling 372, item 3, plan B1): shop.confirm's `paid`, `assign_to` and `notify` are lazysite's own
+# settings (payments_oversold_assign_to, payments_confirm_notify) and the hand-off's own fact (the customer has
+# paid), so they are the engine's ALONE even though the operation's `order` and `access_token` are shared: a
+# binding that maps or fixes one is refused at save, and a request can feed none.
+our %ENGINE_ONLY = ( 'shop.confirm' => { map { $_ => 1 } qw(paid assign_to notify) } );
 
 # n962: the engine-given parameters that are SECRETS. The operation's plan, run and journal
 # records keep every parameter it was sent; once the plan is spent each of these is nulled
@@ -416,9 +425,28 @@ sub parse {
     # by Odoo for that person, so it names no callers and no visitor key.
     my $cred = $h->{credential};
     $cred = 'connection' unless defined $cred && length $cred;
-    return ( undef, "credential must be connection or session (got '$cred')", 'credential' )
-        unless $cred =~ /\A(?:connection|session)\z/;
+    return ( undef, "credential must be connection, session or service (got '$cred')", 'credential' )
+        unless $cred =~ /\A(?:connection|session|service)\z/;
     $b{credential} = $cred;
+
+    # SM1480 (ruling 372, item 2): `service` runs the call as the site's service login
+    # (odoo_service_login and its key file, SM1538), for the operations that run as the
+    # service login and refuse a portal or public login (boom 0.62: shop.abandoned,
+    # shop.guest_match, pay.link). Nothing else may take it: a visitor's request would
+    # otherwise run with the service login's rights. A write is applied at once, as such a
+    # call has no person to confirm a plan.
+    if ( $cred eq 'service' ) {
+        my $op = $h->{operation} // '';
+        return ( undef, "credential service is for " . join( ', ', sort keys %SERVICE_OPS ) . ", not for $op", 'credential' )
+            unless $SERVICE_OPS{$op};
+        return ( undef, 'a service binding applies at once: set apply: immediate (the service login has no person to confirm a plan)', 'apply' )
+            unless $apply eq 'immediate';
+# shop.abandoned is the site's scheduler's and nobody else's; the other two answer a request
+        return ( undef, 'shop.abandoned is run by the schedule: its binding has the scheduled mode and no other', 'modes' )
+            if $op eq 'shop.abandoned' && ( $modes{public} || $modes{authenticated} || !$modes{scheduled} );
+        return ( undef, "$op answers a request: take scheduled off the modes", 'modes' )
+            if $op ne 'shop.abandoned' && $modes{scheduled};
+    }
     if ( $cred eq 'session' ) {
         return ( undef, 'a session binding runs as the person signed in to Odoo: public and '
                 . 'scheduled have no such person', 'modes' )
@@ -619,7 +647,7 @@ sub check_against {
         ( length $b->{visitor_param} ? $b->{visitor_param} : () ), ( length( $b->{address_param} // '' ) ? $b->{address_param} : () ) )
     {
         return "parameter '$p' of $b->{operation} is the engine's own: the payments extension gives it, and a binding sets none of them"
-            if $engine{$p} && !$ENGINE_SHARED{ $b->{operation} };
+            if $engine{$p} && ( !$ENGINE_SHARED{ $b->{operation} } || ( $ENGINE_ONLY{ $b->{operation} } || {} )->{$p} );
     }
     my %covered = map { $_ => 1 } keys %engine, values %{ $b->{params} }, keys %{ $b->{fixed} }, values %{ $b->{file_params} || {} },
         ( length $b->{visitor_param}          ? $b->{visitor_param} : () ),

@@ -12,6 +12,8 @@ package Lazysite::Payments::Oom;
 #                             here. boom 0.51, pay pack 1.1.0 (ruling 353): pay.record's parameters
 #                             plus the order's `access_token`, run as the SERVICE CREDENTIAL ALONE
 #                             (SM1538: odoo_service_login, odoo_service_key_file), for no person
+#   shop.confirm (SM1480)     with `paid`: the stock checked again once the payment is recorded, an order
+#                             Odoo cannot fill confirmed and flagged for staff. Role `confirm` here.
 #
 # THE ANSWERS ARE READ BY NAME AND A MISSING FIELD IS REFUSED BY NAME, as the
 # provider's are: an answer that lacks what is needed is `bad-answer`, never a
@@ -124,6 +126,8 @@ sub _send {
 # takes no access token) is the site's to change; nothing is sent to it.
     return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the hand-off binding does not run pay.settle' }
         if $role eq 'record' && ( $b->{operation} // '' ) ne 'pay.settle';
+    return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the confirm binding does not run shop.confirm' }
+        if $role eq 'confirm' && ( $b->{operation} // '' ) ne 'shop.confirm';
     return Lazysite::Odoo::call( $b, $input, %ctx, ( %$engine ? ( engine_params => $engine ) : () ) );
 }
 
@@ -208,6 +212,84 @@ sub choices {
                 journal_id => $id->( $h->{journal_id} ) } } );
     return { ok => 1, journals => $j, method_lines => $m, providers => $p,
         ( $p ? () : ( providers_reason => $text->( $rep->{providers_reason} ) ) ) };
+}
+
+# SM1480 decision 8, ruling 372 (item 3, plan B2): shop.confirm WITH `paid`, boom 0.62, shop pack 1.10.0.
+#
+# The hand-off calls it straight after pay.settle is recorded, through payments_confirm_binding: a binding
+# for shop.confirm with the scheduled mode and apply: immediate. The parameters are the engine's, never a
+# request's: `order` (Odoo's INTEGER id, not the name pay.settle takes), `access_token`, `paid` 1 and, only when
+# the site set them, `assign_to` and `notify`. The call acts for a person, so for now it is a guest's only:
+# it runs as the visitor login with the order's token (ruling 372 item 3). The path for a customer's basket
+# and for an order the cron has confirmed waits for boom, which is asked to let the service login call it; it
+# will change the binding's credential and not this role.
+#
+# Read from the custom entry's `returned`: outcome (confirmed, oversold, or short, which `paid` never gives:
+# a short order is cancelled only without it), flagged (the staff activity was made), flag_note (Odoo's words
+# when it was not), lines (what is short, a variant and a quantity), notified.
+#
+#   { ok => 1, outcome => confirmed | oversold, flagged => 0|1, [ flag_note ], [ short => [ { variant, short } ] ], [ notified => 0|1 ] }
+#   { ok => 0, kind => 'not-draft' }       Odoo's cron confirmed the order first, or it is no basket now: the stock
+#                                          was not checked again at paid, and nothing more can be done here
+#   { ok => 0, kind => 'config', reason, setting, message }   the site's set-up is wrong (no-person, an assign_to Odoo refuses)
+#   { ok => 0, kind => 'person', reason }  the order cannot be confirmed as it stands (not-yours, a usage fault of ours)
+#   { ok => 0, kind => 'retry', reason }   anything else: asked again
+my %CONFIRM_CONFIG = (
+    'no-person' => { setting => 'payments_confirm_binding',
+        fix => 'shop.confirm ran as a login that is no person (the service login): payments_confirm_binding must name a binding that runs as the visitor login, with the connection credential' },
+    'no-service-credential' => { setting => 'odoo_service_login and odoo_service_key_file',
+        fix => 'the Odoo connection names no service credential: set odoo_service_login and odoo_service_key_file on the Odoo page' },
+    'not-applicable' => { setting => 'the Odoo connection',
+        fix => 'the Odoo behind this binding is not Odoo 18.0 or lacks a module the shop pack needs' },
+    'wrong-operation' => { setting => 'payments_confirm_binding',
+        fix => 'payments_confirm_binding names a binding for an operation other than shop.confirm: it needs boom 0.62 and the shop pack 1.10.0, the scheduled mode and apply: immediate' },
+);
+
+sub confirm {
+    my ( $docroot, $binding, $fields, %ctx ) = @_;
+    my $tok = ref $fields eq 'HASH' && defined $fields->{access_token} && !ref $fields->{access_token} ? $fields->{access_token} : '';
+    my $scrub = sub {
+        my ($t) = @_;
+        return $t unless defined $t && length $tok;
+        $t =~ s/\Q$tok\E/[token]/g;
+        return $t;
+    };
+    my $r = _send( $docroot, $binding, 'confirm', {}, $fields, %ctx );
+    return { ok => 0, kind => 'retry', reason => 'bad-answer' } unless ref $r eq 'HASH';
+    if ( $r->{ok} ) {
+        my $ret;
+        for my $c ( ref $r->{result} eq 'HASH' && ref $r->{result}{changes} eq 'ARRAY' ? @{ $r->{result}{changes} } : () ) {
+            if ( ref $c eq 'HASH' && ref $c->{returned} eq 'HASH' && defined $c->{returned}{outcome} ) { $ret = $c->{returned}; last }
+        }
+        return { ok => 0, kind => 'retry', reason => 'bad-answer' } unless $ret && !ref $ret->{outcome} && $ret->{outcome} =~ /\A(?:confirmed|oversold)\z/;
+        my %out = ( ok => 1, outcome => $ret->{outcome}, flagged => ( $ret->{outcome} eq 'oversold' ? _bool( $ret->{flagged} ) : 0 ) );
+        $out{flag_note} = substr( $scrub->( $ret->{flag_note} ), 0, 300 ) if defined $ret->{flag_note} && !ref $ret->{flag_note} && length $ret->{flag_note};
+        $out{notified} = _bool( $ret->{notified} ) if defined $ret->{notified};
+        if ( ref $ret->{lines} eq 'ARRAY' ) {
+            my @s = map { { variant => $_->{variant} + 0, short => "$_->{short}" } }
+                grep { ref $_ eq 'HASH' && defined $_->{variant} && !ref $_->{variant} && $_->{variant} =~ /\A[0-9]{1,12}\z/ && defined $_->{short} && !ref $_->{short} && $_->{short} =~ /\A[0-9]+(?:\.[0-9]+)?\z/ && $_->{short} > 0 }
+                @{ $ret->{lines} };
+            $out{short} = [ @s[ 0 .. ( $#s < 49 ? $#s : 49 ) ] ] if @s;
+        }
+        return \%out;
+    }
+    my $kind = $r->{kind} // '';
+    my $code = $r->{code} // '';
+    return { ok => 0, kind => 'retry', reason => 'unknown-change' } if $kind eq 'apply-incomplete' && $r->{unknown};
+    if ( $kind eq 'refused' ) {
+        return { ok => 0, kind => 'not-draft' } if $code eq 'not-a-basket';
+        if ( my $c = $CONFIRM_CONFIG{$code} ) { return { ok => 0, kind => 'config', reason => $code, setting => $c->{setting}, message => $c->{fix} } }
+        return { ok => 0, kind => 'person', reason => $code, message => 'Odoo will not confirm this order as the customer\'s own: it was left as it was and is for a person to settle in Odoo' }
+            if $code eq 'not-yours' || $code eq 'not-found';
+    }
+    if ( $code eq 'usage' || $kind eq 'invalid' ) {
+        my $msg = $scrub->( $r->{error} // $r->{message} );
+        return { ok => 0, kind => 'config', reason => 'usage', setting => 'payments_oversold_assign_to',
+            message => 'Odoo refused the login payments_oversold_assign_to names (it must be an active internal user, not a portal or public login): fix the setting' }
+            if defined $msg && $msg =~ /assign_to/;
+        return { ok => 0, kind => 'person', reason => 'usage', bug => 1, ( defined $msg ? ( detail => $msg ) : () ), message => 'a bug in the hand-off: shop.confirm refused what it was sent' };
+    }
+    return { ok => 0, kind => 'retry', reason => length $code ? $code : ( length $kind ? $kind : 'refused' ) };
 }
 
 # What Odoo's cron has done with the transaction. pay.record's answer carries `post_processed` in the

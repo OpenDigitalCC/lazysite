@@ -39,6 +39,12 @@ my @OPS = qw(shop.line shop.basket shop.delivery_methods shop.delivery shop.conf
     sub params {
         return { order => { type => 'str' }, access_token => { type => 'str' }, variant => { type => 'int' }, quantity => { type => 'str' }, website => { type => 'int' } };
     }
+    package FakeConfirmOp;
+    sub writes { 1 }
+    sub params {
+        return { order => { type => 'int', required => 1 }, access_token => { type => 'str' }, paid => { type => 'bool' }, assign_to => { type => 'str' },
+            notify => { type => 'bool' }, invite => { type => 'bool' } };
+    }
     package FakeShopOpReq;
     sub writes { 0 }
     sub params { return { order => { type => 'str', required => 1 }, access_token => { type => 'str', required => 1 } } }
@@ -51,7 +57,8 @@ sub parse { my ( $op, %o ) = @_; return Lazysite::Odoo::Binding::parse( { id => 
 
 subtest 'the table names the shop operations and pay.payable, and pay.settle still' => sub {
     for my $op (@OPS) {
-        is_deeply( [ sort @{ $Lazysite::Odoo::Binding::ENGINE_PARAMS{$op} || [] } ], [qw(access_token order)], "$op: order and access_token" );
+        my @want = $op eq q(shop.confirm) ? qw(access_token assign_to notify order paid) : qw(access_token order);    # ruling 372 B1
+        is_deeply( [ sort @{ $Lazysite::Odoo::Binding::ENGINE_PARAMS{$op} || [] } ], \@want, "$op: @want" );
         ok( $Lazysite::Odoo::Binding::ENGINE_SHARED{$op}, "$op: a binding may still map them" );
     }
     ok( !$Lazysite::Odoo::Binding::ENGINE_SHARED{'pay.settle'}, 'pay.settle\'s are the engine\'s alone' );
@@ -98,6 +105,24 @@ subtest 'no other name is taken from the engine' => sub {
     my ($c) = parse( 'shop.catalogue', params => 'v=variant' );
     ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $c, 'FakeShopOp', { v => 1 }, engine => { order => 'S1' } );
     like( $why, qr/does not give shop\.catalogue a parameter 'order'/, 'an operation the table does not list is given nothing' );
+};
+
+# SM1480 ruling 372, B1: shop.confirm's paid, assign_to and notify are the engine's alone, by name.
+subtest 'shop.confirm\'s paid, assign_to and notify are the engine\'s alone' => sub {
+    for my $p (qw(paid assign_to notify)) {
+        my ($m) = parse( 'shop.confirm', params => "x=$p" );
+        like( Lazysite::Odoo::Binding::check_against( $m, q(FakeConfirmOp) ), qr/parameter '$p' of shop\.confirm is the engine's own/, "a request field mapped to $p is refused by name" );
+        my ($f) = parse( 'shop.confirm', fixed => "$p=1" );
+        like( Lazysite::Odoo::Binding::check_against( $f, q(FakeConfirmOp) ), qr/parameter '$p' of shop\.confirm is the engine's own/, "$p fixed by the binding is refused by name" );
+    }
+    my ($ok) = parse( 'shop.confirm', params => 'o=order' );
+    is( Lazysite::Odoo::Binding::check_against( $ok, q(FakeConfirmOp) ), '', 'order is still shared, as before' );
+    my ($b) = parse('shop.confirm');
+    my ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakeConfirmOp', {}, engine => { order => 9042, access_token => 'tok', paid => 1, assign_to => 'stock.clerk', notify => 1 } );
+    ok( $p, 'the engine gives all five' ) or diag $why;
+    is_deeply( $p, { order => 9042, access_token => 'tok', paid => 1, assign_to => 'stock.clerk', notify => 1 }, 'as given' );
+    ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakeConfirmOp', {}, engine => { invite => 1 } );
+    like( $why, qr/does not give shop\.confirm a parameter 'invite'/, 'and no other' );
 };
 
 subtest 'the token is a secret of each operation, and a spent plan keeps none of it' => sub {

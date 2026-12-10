@@ -27,8 +27,8 @@ package Lazysite::Odoo::Basket::Move;
 # of an `idem` - the quotation exists and lazysite cannot reach it. It is logged BY NAME
 # (`basket quotation unreachable`, with the order's name and a hash of the idem, never the token),
 # the record goes back to `lines` with a fresh idem, and the visitor is told to give the contact
-# again, which makes a second quotation. Odoo's own abandoned-quotation job (shop.abandoned, not
-# shipped) cancels the first. Better, and asked of OOM: a caller-supplied access_token.
+# again, which makes a second quotation. The shop.abandoned binding
+# (a scheduled binding, credential: service) cancels the first. Better, and asked of OOM: a caller-supplied access_token.
 #
 # THE SIGNED-IN PERSON has a quotation from the first line (the account is the contact): the first
 # add runs shop.line through the session binding; a person who signs in after lines were held has

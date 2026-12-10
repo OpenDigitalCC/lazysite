@@ -101,6 +101,17 @@ sub describe {
             { key => 'payments_choices_binding', label => 'Odoo binding: what to post to (pay.choices)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_binding',
                 note => 'The id of the Odoo binding that runs pay.choices. The settings offer the three numbers below from it.' },
+            { key => 'payments_confirm_binding', label => 'Odoo binding: check the stock again at paid (shop.confirm)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_binding',
+                note => 'The id of the Odoo binding that runs shop.confirm (boom 0.62, shop pack 1.10.0), with the scheduled mode and apply: immediate, '
+                    . 'run as the connection (visitor) login. Straight after a payment is recorded the stock is checked again for a guest\'s order; an order '
+                    . 'Odoo cannot fill is confirmed and flagged for staff, never refunded. A signed-in customer\'s basket is not checked yet. Blank: no check.' },
+            { key => 'payments_oversold_assign_to', label => 'Odoo login the oversold order\'s activity goes to', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_login',
+                note => 'An active internal Odoo user (not a portal or public login). Blank: the order\'s salesperson, then the sales team\'s leader, then the service login.' },
+            { key => 'payments_confirm_notify', label => 'Send Odoo\'s order confirmation mail at paid', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_onoff',
+                note => 'on or off (default off). It needs an outgoing mail server in Odoo.' },
             { key => 'payments_provider_id', label => 'Odoo payment provider (id)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_odoo_id',
                 note => 'The Odoo payment.provider the payment is recorded under. No default: a site that has not set it, and the two below, starts no payment.' },
@@ -117,6 +128,7 @@ sub describe {
                     payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days payments_provider_timeout
                     payments_order_reference payments_order_amount payments_order_currency
                     payments_order_binding payments_handoff_binding payments_choices_binding
+                    payments_confirm_binding payments_oversold_assign_to payments_confirm_notify
                     payments_provider_id payments_journal_id payments_payment_method_line_id) ],
 
             # NO `storage`, deliberately, as the Odoo extension: lazysite/payments/

@@ -790,6 +790,9 @@ sub handoff_is_due {
  # recorded in Odoo, not yet posted by Odoo's cron: asked again when `post_next` falls due
     return 1 if $s eq 'done' && defined $h->{post_next} && !$h->{posted} && $h->{post_next} <= $now;
 
+# SM1480 (ruling 372): the stock check at paid was asked and its answer lost: asked again when `confirm.next` falls due
+    return 1 if $s eq 'done' && ref $h->{confirm} eq 'HASH' && ( $h->{confirm}{state} // '' ) eq 'retry' && ( $h->{confirm}{next} // 0 ) <= $now;
+
     # refused for the site's or Odoo's set-up: tried again when `config_next` falls due
     return 1 if $s eq 'flagged' && ( $h->{kind} // '' ) eq 'config' && defined $h->{config_next} && $h->{config_next} <= $now;
     return 0;

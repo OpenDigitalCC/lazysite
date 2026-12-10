@@ -37,6 +37,7 @@ sub run {
     data_cache( $docroot, $say );
     cache_keys( $docroot, $say );
     basket( $docroot, $say );
+    abandoned( $docroot, $say );
     site_signin( $lz, $say );
     read_caps( $docroot, $say );
     return \@out;
@@ -192,6 +193,45 @@ sub basket {
     $say->( 'OK', 'the basket has bindings for: ' . join( ', ', @bound ) ) if @bound;
     $say->( 'WARN', 'the basket has settings but no basket_binding_create, so a guest can hold lines and never start a quotation', 'name the binding that makes a quotation (shop.guest_basket)' )
         unless grep { $_ eq 'create' } @bound;
+    return;
+}
+
+# SM1480 decision 7, ruling 372 (item 1): A SHOP THAT MAKES QUOTATIONS HAS SOMETHING THAT CANCELS THE
+# ONES NOBODY PAYS FOR. Said only when the basket makes quotations (basket_binding_create is set). Reads
+# handlers.conf and schedule.conf; asks Odoo nothing.
+#  - no enabled schedule entry runs an enabled binding of shop.abandoned: WARN, naming how to make one;
+#  - the binding that does is not `credential: service` and has no login of its own (SM1161): WARN, as
+#    Odoo refuses it `service-only` every day it runs.
+sub abandoned {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Odoo;
+    require Lazysite::Handlers;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT     = $docroot;
+    local $Lazysite::Handlers::DOCROOT = $docroot;
+    my $kv     = Lazysite::Odoo::read_conf() or return;
+    my $create = $kv->{basket_binding_create};
+    return unless defined $create && length $create;
+    my $all   = Lazysite::Handlers::read_handlers() // return;
+    my $sched = Lazysite::Handlers::read_schedule() // [];
+    my %is = map { $_->{id} => $_ } grep { ( $_->{type} // '' ) eq 'odoo' && ( $_->{operation} // '' ) eq 'shop.abandoned' && Lazysite::Handlers::enabled($_) } @$all;
+    my @run = grep { $_->{handler} && $is{ $_->{handler} } && Lazysite::Handlers::enabled($_) } @$sched;
+    unless (@run) {
+        $say->( 'WARN', 'the basket makes quotations (basket_binding_create is set) and no schedule entry runs shop.abandoned, so a quotation nobody pays for stays open in Odoo for ever',
+            'bind shop.abandoned with credential service, modes scheduled, apply immediate and days=30, limit=200 as fixed fields, and add a schedule entry for it every 86400 seconds' );
+        return;
+    }
+    my $bad;
+    for my $e (@run) {
+        my $h = $is{ $e->{handler} };
+        next if ( $h->{credential} // '' ) eq 'service';
+        my ( $acct, $why ) = Lazysite::Odoo::account_for_scheduled( $h->{id} );
+        next if $acct;
+        $say->( 'WARN', "the schedule entry '$e->{id}' runs shop.abandoned through the binding '$h->{id}', which has neither credential service nor a scheduled login of its own, so Odoo refuses it service-only every time it runs",
+            "set credential: service on '$h->{id}' (with odoo_service_login and odoo_service_key_file), or give it a login with odoo-secret-set (scheduled=$h->{id})" );
+        $bad = 1;
+    }
+    $say->( 'OK', 'shop.abandoned runs from the schedule: ' . join( ', ', map { $_->{id} } @run ) ) unless $bad;
     return;
 }
 

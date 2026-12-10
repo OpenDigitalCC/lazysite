@@ -1121,6 +1121,10 @@ sub _daemon_down {
 sub _daemon_credential {
     my ( $b, $conn, $c ) = @_;
     return { session => $c->{odoo_session} } if session_binding($b);
+    if ( ( $conn->{key_kind} // '' ) eq 'service' ) { # SM1480: the daemon's service credential, by its label
+        require Lazysite::Odoo::Daemon;
+        return { label => Lazysite::Odoo::Daemon::service_label_for($conn) };
+    }
     return { label   => ( $conn->{key_account} // 'conn' ) };
 }
 
@@ -1351,7 +1355,7 @@ sub context {
         db         => $conn->{db},
         login      => $conn->{login},
         credential => 'file',
-        api_key_file => Lazysite::Odoo::Secret::key_path( $o{account} // $conn->{key_account} // $ACCOUNT ),
+        api_key_file => ( ( $conn->{key_kind} // '' ) eq 'service' ? $conn->{key_file} : Lazysite::Odoo::Secret::key_path( $o{account} // $conn->{key_account} // $ACCOUNT ) ),
         timeout                => $conn->{timeout},
         max_response_bytes     => $conn->{max_kb} * 1024,
         allow_writes           => ( $conn->{allow_writes} ? 1 : 0 ),
@@ -1560,7 +1564,8 @@ sub call {
     # connection user instead would widen the run exactly when its own, narrower
     # login could not be checked.
     my $account = $ctx{account};
-    if ( !$account && ( $c{mode} // '' ) eq 'scheduled' ) {
+    my $as_service = ( ref $b eq 'HASH' && ( $b->{credential} // '' ) eq 'service' ) ? 1 : 0;
+    if ( !$account && !$as_service && ( $c{mode} // '' ) eq 'scheduled' ) {
         my ( $sa, $swhy ) = account_for_scheduled( $b->{id} );
         if ( length $swhy ) {
             my %r0 = _rec_base( $b, %c );
@@ -1569,6 +1574,19 @@ sub call {
         if ($sa) { $account = $sa; $c{scheduled_as} = $b->{id} }
     }
     $conn = _as_account( $conn, $account );
+
+# SM1480 (ruling 372, item 2): a `service` binding runs as the service login - its own
+# login and key, in process, or its label of the daemon's credentials through oomd. With
+# none set (or its key unusable) the call is refused by name and nothing falls back to the
+# connection login, which is a portal user and would only be refused `service-only`.
+    if ($as_service) {
+        my ( $sc, $swhy ) = _as_service($conn);
+        unless ($sc) {
+            my %r0 = _rec_base( $b, %c );
+            return ( _refusal( \%r0, 'config', $swhy ) )[1];
+        }
+        $conn = $sc;
+    }
     my %rec = ( _rec_base( $b, %c ), login => $conn->{login} );
     $rec{secrets} = scalar keys %secret if %secret;  # SM1546: how many, never which value
 
@@ -1648,6 +1666,10 @@ sub call {
         if $class->writes && ref $res eq 'HASH' && $res->{applied} && _plan_spent( $res, $err );
     # SM1275: an immediate apply that left a change unknown is a run its maker may resume
     $out = _note_unknown( $out, $b, $conn, cap => _holds_settle(%c), may_assume => 1 ) if $class->writes;
+    if ( ( $b->{operation} // '' ) eq 'shop.abandoned' ) { # SM1480: what the run did, in one line
+        require Lazysite::Odoo::Abandoned;
+        Lazysite::Odoo::Abandoned::note($out);
+    }
     return _session_end( $b, $out );
 }
 
@@ -2509,7 +2531,8 @@ sub _ready {
     require Lazysite::Odoo::Binding;
     no warnings 'once';
     local $Lazysite::Odoo::Secret::DOCROOT = $DOCROOT;
-    unless ( session_binding($b) ) { # B: a session call runs on the person's own sign-in, not a key
+# A service call's key is the service login's own file, which _as_service has already checked
+    unless ( session_binding($b) || ( $conn->{key_kind} // '' ) eq 'service' ) { # B: a session call runs on the person's own sign-in, not a key
         my $has = Lazysite::Odoo::Secret::has_key( $conn->{key_account} // $ACCOUNT );
         return ( undef, ( _refusal( $rec, 'no-key',
                     'the connection user\'s key cannot be read by this process - see the event log' ) )[1] )
@@ -4124,10 +4147,24 @@ sub account_for_grant {
     return ( { id => $g->{id}, login => $g->{login} }, '' );
 }
 
+# SM1480 (ruling 372): the connection as the SERVICE login sees it - ( $conn, '' ) or ( undef, why ).
+# In process OOM is given this login and the path of its key file (Odoo::Ops::Config login and
+# api_key_file, the same two keys as the connection's); through oomd the request names the daemon's
+# `service` credential label (_daemon_credential). Neither needs anything of boom.
+sub _as_service {
+    my ($conn) = @_;
+    my $s = ref $conn eq 'HASH' ? $conn->{service} : undef;
+    return ( undef, 'this operation runs as the service login and the site has none: set odoo_service_login and odoo_service_key_file' )
+        unless ref $s eq 'HASH' && length( $s->{login} // '' ) && length( $s->{key_file} // '' );
+    if ( my $why = service_key_problem( $s->{key_file} ) ) { return ( undef, $why ) }
+    return ( { %$conn, login => $s->{login}, key_account => 'service', key_file => $s->{key_file}, key_kind => 'service' }, '' );
+}
+
 # The connection, as a given account sees it: its login and its key.
 sub _as_account {
     my ( $conn, $account ) = @_;
     return $conn unless ref $account eq 'HASH' && length( $account->{id} // '' );
+    if ( ( $account->{source} // '' ) eq 'service' ) { my ($sc) = _as_service($conn); return $sc // $conn }
     return { %$conn, login => $account->{login}, key_account => $account->{id},
         ( $account->{source} ? ( key_kind => $account->{source} ) : () ) };
 }

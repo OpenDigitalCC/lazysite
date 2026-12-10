@@ -83,7 +83,17 @@ sub _view {
         ( ref $att->{refund} eq 'HASH' && defined $att->{refund}{state} ? ( refund => $att->{refund}{state} ) : () ),
         ( $h ? ( handoff => { map { defined $h->{$_} && !ref $h->{$_} ? ( $_ => $h->{$_} ) : () } qw(state attempts reason last kind setting message since at next posted post_gave_up config_gave_up notified) } ) : () ),
         late => Lazysite::Payments::Record::handoff_late( $att, $now ) ? 1 : 0,
+
+# SM1480: the stock check at paid, named field by field (never the token, which is not in it)
+        ( $h && ref $h->{confirm} eq 'HASH' ? ( confirm => _confirm_view( $h->{confirm} ) ) : () ),
     };
+}
+
+sub _confirm_view {
+    my ($c) = @_;
+    my %v = map { defined $c->{$_} && !ref $c->{$_} ? ( $_ => $c->{$_} ) : () } qw(state kind reason setting message flagged flag_note notified tries at next);
+    $v{short} = [ map { { variant => $_->{variant}, short => $_->{short} } } grep { ref $_ eq 'HASH' } @{ $c->{short} } ] if ref $c->{short} eq 'ARRAY';
+    return \%v;
 }
 
 sub _bad { my ( $field, $error ) = @_; return { ok => 0, kind => 'invalid', field => $field, error => $error } }
