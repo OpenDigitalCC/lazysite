@@ -24,13 +24,13 @@ use lib "$FindBin::Bin/../lib";
 BEGIN {
     # SM366: locate the Lazysite module tree relative to this script
     # (run-in-place, tarball and Hestia installs), falling back to the system
-    # @INC (package installs). The same bootstrap lazysite-users.pl has always
-    # carried; without it this tool cannot start anywhere the modules are not
-    # already on @INC, which is every install that is not a package.
+    # @INC. SM1571: the deb installs this as /usr/bin/lazysite-nginx-vhost and
+    # puts the modules in /usr/share/lazysite/lib, which is the last candidate
+    # ($bin/../share/lazysite/lib); the system @INC never held them.
     require Cwd;
     require File::Basename;
     my $bin = File::Basename::dirname( Cwd::abs_path(__FILE__) );
-    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib" ) {
+    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib", "$bin/../share/lazysite/lib" ) {
         if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
     }
 }

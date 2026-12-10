@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-09
 raised-by: "lazysite (SM1556's deb-smoke, diagnostic run 20261209T214231Z-9a70fd4774 on aidev-ctr-1)"
 area: packaging
+status-note: "BUILT on claude/deb-install-works-on-a-clean-host: lazysite-nginx-vhost, lazysite-apache-vhost and lazysite (its Paths loader) add $bin/../share/lazysite/lib to their candidates, so /usr/bin finds /usr/share/lazysite/lib with an empty PERL5LIB. lazysite-hestia-domain loads no Lazysite module. t/tools/31 stages the deb layout and runs all four; removing the fix fails it."
 ---
 
 # What happens

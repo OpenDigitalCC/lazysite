@@ -1853,7 +1853,8 @@ sub _load_paths {
     require Cwd;
     require File::Basename;
     my $bin = File::Basename::dirname( Cwd::abs_path(__FILE__) );
-    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib" ) {
+    # SM1571: /usr/bin/lazysite finds the deb's modules at ../share/lazysite/lib.
+    for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib", "$bin/../share/lazysite/lib" ) {
         if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
     }
     require Lazysite::Paths;

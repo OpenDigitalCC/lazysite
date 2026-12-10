@@ -346,4 +346,47 @@ subtest 'debian/ metadata' => sub {
         for ( 'Apache', 'nginx', 'Caddy', 'lighttpd' );
 };
 
+# SM1571: every tool the debs put in /usr/bin starts from where the debs put the modules. The layout is
+# staged the way debian/rules and lazysite-common.install place it (usr/bin/NAME made from tools/X.pl,
+# usr/share/lazysite/lib from the `lib` line), then each tool runs with an empty PERL5LIB and no Lazysite
+# modules on the system @INC. A tool that cannot find them dies "Can't locate Lazysite/...".
+subtest 'the installed layout: each /usr/bin tool finds /usr/share/lazysite/lib (SM1571)' => sub {
+    my $rules = slurp("$ROOT/debian/rules");
+    my @bins = $rules =~ m{^\s+install -D -m 0755 (tools/\S+\.pl) debian/[\w-]+/usr/bin/(\S+)$}mg;
+    my %bin;
+    while ( my ( $src, $name ) = splice @bins, 0, 2 ) { $bin{$name} = $src }
+    is_deeply( [ sort keys %bin ], [ sort qw(lazysite lazysite-apache-vhost lazysite-hestia-domain lazysite-nginx-vhost) ],
+        'debian/rules installs the four /usr/bin tools' );
+    my ($libdest) = slurp("$ROOT/debian/lazysite-common.install") =~ m{^lib\s+(usr/share/lazysite)\s*$}m;
+    ok( $libdest, 'lazysite-common.install puts lib under usr/share/lazysite' ) or return;
+
+    my $stage = tempdir( CLEANUP => 1 );
+    make_path( "$stage/usr/bin", "$stage/$libdest" );
+    system( 'cp', '-R', "$ROOT/lib", "$stage/$libdest/lib" ) == 0 or die "cp lib: $?";
+    for my $name ( sort keys %bin ) {
+        system( 'cp', "$ROOT/$bin{$name}", "$stage/usr/bin/$name" ) == 0 or die "cp $name: $?";
+        chmod 0755, "$stage/usr/bin/$name";
+    }
+    my $site = "$stage/site";
+    make_path("$site/public_html");
+
+    # The cheapest call that loads the modules: the vhost tools load them at compile time, so --help
+    # does; `migrate-engine-tree` loads Lazysite::Paths at run time, so it gets a docroot to look at.
+    my %call = (
+        'lazysite-nginx-vhost'   => ['--help'],
+        'lazysite-apache-vhost'  => ['--help'],
+        'lazysite-hestia-domain' => ['--help'],
+        'lazysite' => [ 'migrate-engine-tree', '--docroot', "$site/public_html" ],
+    );
+    for my $name ( sort keys %bin ) {
+        local %ENV = %ENV;
+        $ENV{PERL5LIB} = '';
+        delete $ENV{PERL_LOCAL_LIB_ROOT};
+        my $cmd = join ' ', map { quotemeta } $^X, "$stage/usr/bin/$name", @{ $call{$name} };
+        my $out = `$cmd 2>&1`;
+        unlike( $out, qr/Can't locate Lazysite/, "$name: its modules are found" );
+        is( $? >> 8, 0, "$name: exit 0" ) or diag $out;
+    }
+};
+
 done_testing();
