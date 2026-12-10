@@ -1,15 +1,18 @@
 #!/bin/bash
 # tools/coverage-remote.sh - the per-file coverage run (SM1549), sent to the build machine and its ranking kept.
 #
-#   bash tools/coverage-remote.sh [--ref REF] [--jobs N]
+#   bash tools/coverage-remote.sh --tier TIER|--all [--budget SECS] [--ref REF] [--jobs N]
 #
 # Per-file coverage is hours of Devel::Cover and never runs here. On ai-dev this does only light work, as
 # tools/integration-suite-remote.sh does (and with the same tools/remote-build-lib.sh):
 #
 #   1. bundles REF (default: the branch checked out here), main and the tags, and pushes it;
-#   2. starts `cover-run ARCHIVE REF JOBS` on the build machine with dispatcher-run --async;
-#   3. waits for it, in waits of 300 s (LAZYSITE_COVERAGE_WAIT_SECS), at most 11 h in all
-#      (LAZYSITE_COVERAGE_MAX_SECS), then stops it;
+#   2. starts `cover-run ARCHIVE REF JOBS TIER BUDGET` on the build machine with dispatcher-run --async. SM1558: the
+#      run is given a tier (unit, tools, integration, journey or smoke, or --all for those five; there is no
+#      default; lint is never measured) and a budget in seconds (--budget, default 28800). It keeps each file's
+#      set in a store on the machine as the file ends, and the next run goes on from the store;
+#   3. waits for it, in waits of 300 s (LAZYSITE_COVERAGE_WAIT_SECS), at most the budget and 4900 s in all
+#      (LAZYSITE_COVERAGE_MAX_SECS; 4300 s are for the file in flight), then stops it;
 #   4. keeps what lies between `==== unique-coverage ====` and `==== end unique-coverage ====` in its answer
 #      (or, when the answer lost it, in the run's log, read back with build-log) as
 #      tmp/coverage-unique/COMMIT12.tsv in the main checkout (LAZYSITE_COVERAGE_UNIQUE names another
@@ -31,12 +34,23 @@ refuse() {
 
 REF=""
 JOBS=4
+TIER=""
+BUDGET=28800
 while [ $# -gt 0 ]; do
   case "$1" in
-    --ref | --jobs)
+    --ref | --jobs | --tier | --budget)
       [ $# -ge 2 ] || refuse "$1 needs a value"
-      if [ "$1" = --ref ]; then REF=$2; else JOBS=$2; fi
+      case "$1" in
+        --ref) REF=$2 ;;
+        --jobs) JOBS=$2 ;;
+        --tier) TIER=$2 ;;
+        --budget) BUDGET=$2 ;;
+      esac
       shift 2
+      ;;
+    --all)
+      TIER=all
+      shift
       ;;
     -h | --help)
       sed -n '2,/^set -uo/{/^set -uo/!p;}' "$0" | sed 's/^# \?//'
@@ -46,6 +60,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 case "$JOBS" in [1-8]) ;; *) refuse "--jobs is 1 to 8, not '$JOBS'" ;; esac
+if [ "$TIER" = lint ]; then refuse "lint is not measured: t/lint covers no product code, so there is nothing for the ranking to read"; fi
+case "$TIER" in unit | tools | integration | journey | smoke | all) ;; *) refuse "name what to measure: --tier unit|tools|integration|journey|smoke, or --all (there is no default)" ;; esac
+case "$BUDGET" in "" | *[!0-9]* | 0) refuse "--budget wants a positive whole number of seconds, not '$BUDGET'" ;; esac
 
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || refuse "$ROOT is not in a git repository"
 STATE=$(dirname "$COMMON")
@@ -59,7 +76,7 @@ STAGE=${LAZYSITE_COVERAGE_STAGE:-"$STATE/tmp/coverage-remote"}
 OUTDIR=${LAZYSITE_COVERAGE_UNIQUE:-"$STATE/tmp/coverage-unique"}
 WAIT_SECS=${LAZYSITE_COVERAGE_WAIT_SECS:-300}
 PAUSE=${LAZYSITE_COVERAGE_PAUSE:-5}
-MAX_SECS=${LAZYSITE_COVERAGE_MAX_SECS:-39600}
+MAX_SECS=${LAZYSITE_COVERAGE_MAX_SECS:-$((BUDGET + 4900))}
 MAX_WAITS=$((MAX_SECS / WAIT_SECS))
 [ "$MAX_WAITS" -ge 1 ] || MAX_WAITS=1
 mkdir -p "$STAGE" "$OUTDIR" || refuse "cannot make $STAGE and $OUTDIR"
@@ -82,7 +99,7 @@ ARCHIVE="coverage-$SHA12.tar.gz"
 rm -rf "$STAGE/bundle"
 mkdir -p "$STAGE/bundle"
 rm -f "$STAGE"/coverage-*.tar.gz
-say "$REF at $SHA12, per-file coverage on $MACHINE (cover-run $ARCHIVE $REF $JOBS, wait at most $((WAIT_SECS * MAX_WAITS)) s)"
+say "$REF at $SHA12, per-file coverage on $MACHINE (cover-run $ARCHIVE $REF $JOBS $TIER $BUDGET, wait at most $((WAIT_SECS * MAX_WAITS)) s)"
 
 REFS=()
 if git -C "$STATE" rev-parse --verify --quiet refs/heads/main >/dev/null; then REFS+=(refs/heads/main); fi
@@ -94,7 +111,7 @@ REFS+=("refs/heads/$REF")
 
 remote_push "$STAGE/$ARCHIVE" "$ARCHIVE" ||
   stop 3 "the build machine $MACHINE could not be reached: the push of $ARCHIVE failed (exit $PRC); the coverage run did NOT run, here or there"
-remote_start cover-run "$ARCHIVE" "$REF" "$JOBS" ||
+remote_start cover-run "$ARCHIVE" "$REF" "$JOBS" "$TIER" "$BUDGET" ||
   stop 3 "the build machine $MACHINE could not be reached: cover-run did not name a request id; the coverage run did NOT run, here or there"
 say "cover-run started, request $REQ"
 

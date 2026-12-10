@@ -1,16 +1,23 @@
 #!/bin/bash
-# cover-run <archive> <ref> <jobs>
+# cover-run <archive> <ref> <jobs> <tier> <budget-seconds>
 # lazysite's PER-FILE COVERAGE RUN (SM1549: tools/coverage-per-file.sh) on aidev-ctr-1, as the user `lazysite`;
 # the run itself is inside lazysite's build image (tools/build-host/Dockerfile) as the non-root user `build`.
 #   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one
 #              *.bundle (git bundle), where dispatcher-push delivers it
 #   <ref>      the branch in the bundle, e.g. claude/sm1549
 #   <jobs>     test files covered at a time, 1 to 8
-# Every test file runs alone under Devel::Cover (hours: stopped after 36000 s). Prints the run id first,
-# then, when the run ends, `cover exit N after S s`, the log length, and the ranking
-# tools/coverage-unique.pl --siblings made of the files' sets, between `==== unique-coverage ====` and
-# `==== end unique-coverage ====`. The log is ~/work/runs/<id>/suite.log, so build-log reads it. The
-# checkout and the sets are under ~/work/cover/runs/<id>/ (two kept). Meant for `lazysite-run --async`,
+#   <tier>     unit, tools, integration, journey or smoke (the t/ subdirectory), or all of those; lint is not
+#              measured (it covers no product code) and is refused
+#   <budget>   seconds the run is given: it starts no test file once they are spent and stops cleanly (a file
+#              started finishes, within its own limit); 1 to 999999
+# Every test file of the tier runs alone under Devel::Cover, statement, branch and condition only (SM1558), and its set is kept in the
+# store ~/work/cover/store AS SOON AS THAT FILE ENDS, with a key (the hashes of the test file and of the sources
+# the set touches). The store stays between runs: a file whose key still matches is current and is skipped, so the
+# next run goes on where this one stopped (SM1558). Prints the run id first, then, when the run ends, `cover exit
+# N after S s`, the log length, and the ranking tools/coverage-unique.pl --siblings made of the store's current
+# sets (its first line says how many files are current, stale and not yet measured), between
+# `==== unique-coverage ====` and `==== end unique-coverage ====`. The log is ~/work/runs/<id>/suite.log, so
+# build-log reads it. The checkout is under ~/work/cover/runs/<id>/ (two kept). Meant for `lazysite-run --async`,
 # fetched by lazysite's tools/coverage-remote.sh. One run at a time (exit 4 when another holds the lock).
 #   LAZYSITE_BUILD_IMAGE, LAZYSITE_BUILD_CPUS, LAZYSITE_BUILD_MEMORY, LAZYSITE_BUILD_HOSTNAME: see build-run.
 set -u
@@ -58,16 +65,21 @@ image_run() {
 archive=${1:-}
 ref=${2:-}
 jobs=${3:-}
+tier=${4:-}
+budget=${5:-}
 [[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "cover-run: bad archive name '$archive'" >&2; exit 2; }
 [[ "$ref" =~ ^[A-Za-z0-9._/-]{1,120}$ && "$ref" != *..* ]] || { echo "cover-run: bad ref '$ref'" >&2; exit 2; }
 [[ "$jobs" =~ ^[1-8]$ ]] || { echo "cover-run: jobs must be 1 to 8" >&2; exit 2; }
+if [[ "$tier" == lint ]]; then echo "cover-run: lint is not measured: t/lint covers no product code, so there is nothing for the ranking to read" >&2; exit 2; fi
+[[ "$tier" =~ ^(unit|tools|integration|journey|smoke|all)$ ]] || { echo "cover-run: tier must be unit, tools, integration, journey, smoke or all" >&2; exit 2; }
+[[ "$budget" =~ ^[1-9][0-9]{0,5}$ ]] || { echo "cover-run: budget must be a whole number of seconds, 1 to 999999" >&2; exit 2; }
 # The resolved path: on aidev-ctr-1 ~/work is a link to the data disk, and a checkout's .git names
 # the real path, so a mount of the link's path would leave git inside the container with no repository.
 W=$(readlink -f "$HOME/work")
 C=$W/cover
 src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
 [[ -f "$src" ]] || { echo "cover-run: no such archive: $src" >&2; exit 2; }
-mkdir -p "$C/runs" "$C/repo" "$W/runs"
+mkdir -p "$C/runs" "$C/repo" "$C/store" "$W/runs"
 exec 9> "$C/cover.lock"
 flock -n 9 || { echo "cover-run: another coverage run is going here; wait for it" >&2; exit 4; }
 [[ -d "$C/repo/.git" ]] || git -C "$C/repo" init -q || exit 3
@@ -96,14 +108,17 @@ RUN_TMP=$run/tmp
 cd "$run/tree" || exit 3
 start=$(date +%s)
 prepare
-image_run "lazysite-build-cover-$id" 36300 "$run/tree" timeout --kill-after=60 36000 bash tools/coverage-per-file.sh --jobs "$jobs" --out "$run/out" > "$log" 2>&1 < /dev/null
+# The budget, then one file started within it may run on to its own limit (3600 s under Devel::Cover, and 300 more).
+what=(--tier "$tier")
+[[ "$tier" == all ]] && what=(--all)
+image_run "lazysite-build-cover-$id" $(( budget + 4300 )) "$run/tree" timeout --kill-after=60 $(( budget + 4000 )) bash tools/coverage-per-file.sh --jobs "$jobs" "${what[@]}" --budget "$budget" --out "$C/store" > "$log" 2>&1 < /dev/null
 rc=$?
 # The ranking is appended to the log as well as printed, so a reader that lost it (a long answer) can
 # read it back with build-log.
-if [[ -d "$run/out/sets" ]]; then
+if [[ -d "$C/store/sets" ]]; then
   {
     echo "==== unique-coverage ===="
-    image_run "lazysite-build-unique-$id" 1800 "$run/tree" perl tools/coverage-unique.pl --siblings "$run/out" < /dev/null
+    image_run "lazysite-build-unique-$id" 1800 "$run/tree" perl tools/coverage-unique.pl --siblings "$C/store" < /dev/null
     echo "==== end unique-coverage ===="
   } > "$run/block.txt" 2>&1
   cat "$run/block.txt" >> "$log"
