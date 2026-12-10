@@ -170,11 +170,40 @@ sub _housekeeping {
         $e =~ s/\s+\z//;
         eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" ) };
     }
+    _basket_housekeeping();
     return;
 }
 
+# SM1480 (ruling 371): THE BASKET PRUNE, the same way. Only a request that loaded the
+# basket store can have made a record, so the claim is made only when the prune module
+# is loaded (the cold path loads nothing for it); one stat of basket/prune.stamp when it is.
+sub _basket_housekeeping {
+    return unless $INC{'Lazysite/Odoo/Basket/Prune.pm'};
+    my $e;
+    eval {
+        require Lazysite::Paths;
+        my $lz = Lazysite::Paths::lazysite_dir( $ENV{DOCUMENT_ROOT} // '' );
+        my $fh = defined $lz ? Lazysite::Odoo::Basket::Prune::claim($lz) : undef;
+        if ($fh) {
+            _detach_prune(
+                $fh,
+                sub { my $n = Lazysite::Odoo::Basket::Prune::run( $lz, $fh ); return $n ? $n->{removed} : undef },
+                'odoo-basket', 'the basket prune ran', 'odoo-basket-prune.log'
+            );
+        }
+        1;
+    } or do { $e = $@ || 'unknown' };
+    if ($e) {
+        $e =~ s/\s+\z//;
+        eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo-basket', 'the basket prune failed', error => "$e" ) };
+    }
+    return;
+}
+
+# $job, $ctx, $said and $logname name what runs detached and where it logs; the plan
+# prune is the default of all four.
 sub _detach_prune {
-    my ($fh) = @_;
+    my ( $fh, $job, $ctx, $said, $logname ) = @_;
     require POSIX;
     my $pid = fork();
     die "cannot fork: $!\n" unless defined $pid;
@@ -185,12 +214,16 @@ sub _detach_prune {
     }
     my $pid2 = fork();    # the intermediate: leave at once, so the pruner is init's child
     POSIX::_exit( defined $pid2 ? 0 : 1 ) if !defined $pid2 || $pid2;
-    eval { _prune_detached($fh) };    # the pruner
+    eval { _prune_detached( $fh, $job, $ctx, $said, $logname ) };    # the pruner
     POSIX::_exit(0);
 }
 
 sub _prune_detached {
-    my ($fh) = @_;
+    my ( $fh, $job, $ctx, $said, $logname ) = @_;
+    $job     //= sub { Lazysite::Odoo::prune_run($fh) };
+    $ctx     //= 'odoo';
+    $said    //= 'the plan prune ran';
+    $logname //= 'odoo-prune.log';
     my $t0 = Time::HiRes::time();
     POSIX::setsid();
     my $docroot = $ENV{DOCUMENT_ROOT} // '';
@@ -201,7 +234,7 @@ sub _prune_detached {
         require File::Path;
         my $dir = Lazysite::Paths::lazysite_dir($docroot) . '/logs';
         eval { File::Path::make_path($dir) };
-        open $lf, '>>', "$dir/odoo-prune.log" or $lf = undef;
+        open $lf, '>>', "$dir/$logname" or $lf = undef;
     }
     $lf //= $null;
     my %keep = map { $_ => 1 } grep { defined } ( fileno $fh, fileno $null, fileno $lf );
@@ -221,8 +254,8 @@ sub _prune_detached {
     STDOUT->autoflush(1);                           # _exit flushes nothing
     STDERR->autoflush(1);
     require Lazysite::Util;
-    my $n = Lazysite::Odoo::prune_run($fh);         # logs its own failure
-    Lazysite::Util::log_event( 'INFO', 'odoo', 'the plan prune ran',
+    my $n = $job->();                               # logs its own failure
+    Lazysite::Util::log_event( 'INFO', $ctx, $said,
         removed => $n, ms => sprintf( '%.0f', ( Time::HiRes::time() - $t0 ) * 1000 ) )
         if defined $n;
     close $fh;    # the lock is released after the line is written
@@ -323,7 +356,7 @@ sub _serve {
     local @EXTRA = ();
     my $docroot = $ENV{DOCUMENT_ROOT} // '';
     local $STARTED = Time::HiRes::time();    # n986
-    Lazysite::Timing::begin();      # SM1144: where this request's time goes
+    Lazysite::Timing::begin();               # SM1144: where this request's time goes
     return reply( '500 Internal Server Error', { ok => 0, error => 'no document root' } )
         unless length $docroot && -d $docroot;
     my $method = $ENV{REQUEST_METHOD} // 'GET';
