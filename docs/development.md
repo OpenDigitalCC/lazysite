@@ -413,19 +413,52 @@ When only part of a stack lands, rebase what is left onto the new main and run
 
 The suite grew a file per fix. To find the files that cover nothing no other file covers, the build machine runs each
 test file alone under Devel::Cover (children included, the way `tools/coverage.sh` does) and the result is joined with the
-test history (SM1548):
+test history (SM1548). One whole-suite run is too long to finish (the first took 26 hours at 4 jobs; it reached 823 of about
+2,100 files in 10), so the ranking is a store filled a bit at a time (SM1558):
 
 ```bash
-bash tools/coverage-remote.sh [--ref BRANCH] [--jobs 4]   # hours, on aidev-lzs-build-1; stores tmp/coverage-unique/COMMIT12.tsv
-perl tools/suite-prune.pl [--days 60]                      # the release manager's list; reads only
+bash tools/coverage-remote.sh --tier unit [--budget 28800] [--ref BRANCH] [--jobs 4]   # on aidev-lzs-build-1; stores tmp/coverage-unique/COMMIT12.tsv
+perl tools/suite-prune.pl [--days 60]                                                    # the release manager's list; reads only
 ```
 
-`coverage-remote.sh` bundles the ref, pushes it, starts `cover-run` (a build-machine script beside `build-run`; hps-tenant
-installs it) with `dispatcher-run --async`, waits, and keeps the ranking. It never runs the coverage here: when the machine
-cannot be reached it says so and stops. On the machine, `tools/coverage-per-file.sh` runs the files N at a time, writes one
-set per file (`tools/coverage-extract.pl`: `kind source item`, kind line or branch) and deletes each cover DB at once;
-`tools/coverage-unique.pl --siblings` ranks the sets: `file lines branches unique_lines unique_branches result secs covered_by`,
-where unique means no other file's set holds the item. `coverage-per-file.sh` refuses on a shared host (`heavy_shared`).
+`coverage-remote.sh` bundles the ref, pushes it, starts `cover-run ARCHIVE REF JOBS TIER BUDGET` (a build-machine script
+beside `build-run`; hps-tenant installs it) with `dispatcher-run --async`, waits, and keeps the ranking. It never runs the
+coverage here: when the machine cannot be reached it says so and stops. The tier is `unit`, `tools`, `integration`, `journey`
+or `smoke` (the `t/` subdirectory), or `--all`; there is no default. `t/lint` is never measured: it covers no product code,
+so there is nothing for the ranking to read, and it is judged by the test history. The budget is seconds (default 28800).
+
+**The store.** `tools/coverage-per-file.sh` (on the machine) runs each test file of the tier alone, N at a time, and puts the
+file's set in the store as soon as that file ends (`cover-run` keeps it at `~/work/cover/store`, between runs; the script's
+default is `tmp/coverage-per-file`): `sets/<file, / as __>.tsv`, one row per covered item (`tools/coverage-extract.pl`:
+`kind source item`, kind line or branch), and beside it `sets/<file>.stamp`, the key: the sha256 of the test file, of each
+source file the set touches, the criteria, the result and the seconds. Both are written atomically (`tools/lib/CoverStore.pm`,
+`tools/coverage-store.pl`; a stamp is renamed into place last), so a half-written set is never read as whole, and a run that is
+killed loses only the file in flight.
+
+**The budget.** Before it starts each file the run checks that its budget has room, and stops cleanly when it has none; a file
+already started finishes, within its own limit (`LAZYSITE_TEST_FILE_LIMIT`, 3600 s under Devel::Cover). The last line says
+how many files it measured, how many were already current and how many are still to do.
+
+**Increments.** A file is *current* when its test file, every source in its last set and its criteria hash as they did when it
+was measured. Current files are skipped; the rest are measured never-measured first, then changed, the cheapest known first
+(the seconds in the old key; unknown last). Once a tier is full a run measures only what changed, so unit can be kept current
+nightly and tools and integration weekly, each with its own budget. A test whose own result is `fail` or `timeout` is stored and
+is current like any other; edit it, or its sources, and it is measured again.
+
+**Less instrumentation.** Only the statement, branch and condition criteria are collected (`-coverage`: Devel::Cover sees a
+branch arm only while condition is on, which a run with statement and branch alone shows: the sets then hold no branch item;
+subroutine, pod and time are off), and the product code (`lib/`, `extensions/`, `lazysite-processor/`, `tools/`, `skills/`,
+`scripts/`, `installers/` and the root scripts) is selected with `+select`, every other file being ignored by a catch-all
+`+ignore,.` after it (Devel::Cover has no select-only mode). `-dir` is the checkout, so a CGI child started elsewhere names
+its files the same way.
+
+**The ranking.** `perl tools/coverage-unique.pl --siblings STORE` ranks the current sets only (a stale set, or one with no
+whole key, is never used): `file lines branches unique_lines unique_branches result secs covered_by`, where unique means no
+other ranked file's set holds the item. Its first line is a header, `# coverage store: N of M test files measured and
+current, S stale, U not yet measured (unit: ...; tools: ...)`; `suite-prune.pl` skips it. `--dir t/unit/manager` ranks one
+directory (unique among its files) and says whether it is complete: this filing's candidates are same-directory siblings, so a
+directory's ranking is for use once the header says `complete: yes`. `coverage-per-file.sh` refuses on a shared host
+(`heavy_shared`).
 
 `suite-prune.pl` prints four sections. **Candidates** have no unique line or branch, no failure in 60 days and are no timing, load,
 concurrency or integration file, each with `merge` (a file in the same directory covers every item of it), `monthly` (it costs

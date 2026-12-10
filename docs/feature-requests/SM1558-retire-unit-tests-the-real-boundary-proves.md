@@ -9,7 +9,7 @@ raised: 2026-12-09
 raised-by: "the release manager, 9 December 2026 (chat): break SM1551 into sub-tasks"
 area: tests
 parent: SM1551
-status-note: "Amended 2026-12-10 (release manager, chat): the coverage ranking is a resumable, incremental store filled on a time budget, tier by tier, not one whole-suite run; the first run reached 823 of about 2,100 files in its 10 hours. Built after the basket (ruling 371)."
+status-note: "Amendment built 2026-12-10 (release manager, chat): per-file coverage keeps a keyed store, takes a tier and a time budget, measures only what changed, and ranks from current sets. The removals still wait for the basket (ruling 371) and a full ranking."
 ---
 
 # Why
