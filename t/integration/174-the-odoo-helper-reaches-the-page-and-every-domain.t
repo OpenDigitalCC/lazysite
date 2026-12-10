@@ -80,6 +80,11 @@ subtest 'a region, or a sign-in control, gets it - once, versioned' => sub {
     is( $n, 1, 'one reference for two regions and a control' );
     page( $docroot, 'btn.md', "---\ntitle: B\n---\n\n<button data-ls-odoo-signout>Out</button>\n" );
     like( visit( $docroot, '/btn' ), qr{/assets/lazysite-odoo\.js}, 'a sign-out control alone is enough' );
+# SM1514 (ruling 371): a page whose only Odoo markup is a basket region, rendered through the engine.
+    page( $docroot, 'basket.md', "---\ntitle: K\n---\n\n<div data-ls-odoo-basket><ul data-ls-odoo-basket-lines></ul>"
+            . "<span data-ls-odoo-basket-total></span></div>\n\n<button data-ls-odoo-basket-add=\"42\">Add</button>\n" );
+    my $k = () = visit( $docroot, '/basket' ) =~ m{/assets/lazysite-odoo\.js\?v=}g;
+    is( $k, 1, 'a basket region alone gets it, once' );
 };
 
 subtest 'BOTH RENDER PATHS INJECT IT' => sub {
