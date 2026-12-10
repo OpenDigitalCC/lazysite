@@ -137,9 +137,12 @@ sub _fault {
 # payable( $docroot, $binding, \%input, %ctx ) - the request's own fields (order,
 # access_token) go in \%input, mapped by the binding; %ctx is the call's context
 # (mode, visitor_key, actor, ip, host ...).
+# SM1480: `engine => { order, access_token }` in %ctx gives them as the engine's own parameters (a
+# guest's quotation, whose token the basket holds), not the request's.
 sub payable {
     my ( $docroot, $binding, $input, %ctx ) = @_;
-    my $r = _send( $docroot, $binding, 'payable', $input, {}, %ctx );
+    my $engine = ref $ctx{engine} eq 'HASH' ? delete $ctx{engine} : {};
+    my $r      = _send( $docroot, $binding, 'payable', $input, $engine, %ctx );
     return { ok => 0, kind => 'not-found' } if ref $r eq 'HASH' && !$r->{ok} && ( $r->{kind} // '' ) eq 'refused' && ( $r->{code} // '' ) eq 'not-found';
     return _fault($r) unless ref $r eq 'HASH' && $r->{ok};
     my $rep = $r->{report};

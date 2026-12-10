@@ -205,7 +205,7 @@ subtest 'each error kind has its status' => sub {
     ( $st, $a ) = post( $v, { op => 'add', variant => 12, quantity => '1' } );
     ( $st, $a ) = post( $v, { op => 'set', variant => 12, quantity => '1', rev => 99 } );
     is( $st,                             409,       'a stale rev is 409' );
-    is( $a->{kind},                      'changed', 'changed' );
+    is( $a->{kind}, 'basket-changed', 'basket-changed (payments declares changed, for a version)' );
     is( $a->{basket}{lines}[0]{variant}, 12,        'with the basket as it is' );
 
     my $id = Lazysite::Odoo::Basket::Store::id_for( key_of($v) );

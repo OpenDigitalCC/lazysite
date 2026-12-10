@@ -418,7 +418,7 @@ sub hooks {
             ( map { $_ => '403 Forbidden' } qw(mode scope-refused odoo-access-refused read-only no-owner wrong-domain two-factor) ),
             ( map { $_ => '401 Unauthorized' } qw(signin-required signin-refused second-factor second-factor-required) ),
             ( map { $_ => '404 Not Found' } qw(no-operation odoo-missing) ),
-            ( map { $_ => '409 Conflict' } qw(stale applied edited binding instance unknown-outcome settled dismissed stock changed) ),
+            ( map { $_ => '409 Conflict' } qw(stale applied edited binding instance unknown-outcome settled dismissed stock basket-changed) ),
             ( map { $_ => '502 Bad Gateway' } qw(transport-failure odoo-fault invalid-credential session-expired) ),
             'odoo-validation'  => '422 Unprocessable Content',
             'apply-incomplete' => '207 Multi-Status',

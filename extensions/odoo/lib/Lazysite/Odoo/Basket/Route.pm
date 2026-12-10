@@ -287,6 +287,8 @@ sub _tidy {
     my ($a) = @_;
     return $a unless ref $a eq 'HASH';
     if ( !$a->{ok} && ( $a->{kind} // '' ) eq 'not-lines' ) { $a->{kind} = 'invalid'; $a->{error} = 'That basket is already started. Give your details only once.' }
+# the extension's declared kind for a stale rev (payments declares its own `changed`, for a version)
+    $a->{kind} = 'basket-changed' if !$a->{ok} && ( $a->{kind} // '' ) eq 'changed';
     _finish($a);
     return $a;
 }

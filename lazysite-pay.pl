@@ -325,10 +325,24 @@ sub _start {
         no warnings 'once';
         local $Lazysite::Odoo::Visitor::DOCROOT = $docroot;
         my $okey = Lazysite::Odoo::Visitor::key_from_cookie( $ENV{HTTP_COOKIE} // '' );
+
+# SM1480 (ruling 371, plan section 8): A VISITOR WHOSE BASKET IS A QUOTATION ON RECORD pays for
+# that one. A guest's order and token are the record's, given to pay.payable as the engine's own
+# parameters; the request's `order` and `access_token` are ignored for such a visitor, so the
+# token never needs to pass through the browser. A visitor with no such record is the pay link's
+# (the request's own, as before); a signed-in person's basket names none.
+        my ( $qrec, %engine );
+        if ( defined $okey && eval { require Lazysite::Odoo::Basket::Pay; 1 } ) {
+            $qrec = Lazysite::Odoo::Basket::Pay::record( $lz, $okey );
+            if ( $qrec && ( $qrec->{as} // '' ) eq 'guest' ) {
+                %engine = %{ Lazysite::Odoo::Basket::Pay::engine($qrec) };
+                if (%engine) { %input = (); $named = $engine{order}; $token = $engine{access_token} }
+            }
+        }
         require Lazysite::Util;
         Lazysite::Timing::to('call');    # Odoo's share
         my $pay = Lazysite::Payments::Oom::payable( $docroot, $cfg->{payments_order_binding}, \%input,
-            mode => 'public', ip => $ip, host => Lazysite::Util::request_host(), ( $okey ? ( visitor_key => $okey ) : () ) );
+            mode => 'public', ip => $ip, host => Lazysite::Util::request_host(), ( $okey ? ( visitor_key => $okey ) : () ), ( %engine ? ( engine => {%engine} ) : () ) );
         Lazysite::Timing::to('render');
         unless ( $pay->{ok} ) {
             $note->( 'start', phase => 'order', outcome => $pay->{kind} );
@@ -354,10 +368,28 @@ sub _start {
             $note->( 'start', phase => 'order', outcome => 'amount' );
             return refuse( { ok => 0, kind => 'unavailable', reason => 'amount', error => 'the order\'s amount cannot be paid by card here' } );
         }
+# SM1480 / SM1513 R3: the quotation is read LIVE for what can be had now; a line that cannot is a
+# refusal by name with the lines that fell short, never silently absorbed into the payment.
+        if ($qrec) {
+            require Lazysite::Odoo::Session;
+            my $sid = Lazysite::Odoo::Session::sid_from_cookie( $ENV{HTTP_COOKIE} // '' );
+            Lazysite::Timing::to('call');
+            my $live = Lazysite::Odoo::Basket::Pay::check( $docroot, $qrec, ctx => { visitor_key => $okey, ip => $ip, host => Lazysite::Util::request_host(), ( $sid ? ( odoo_session => $sid ) : () ) } );
+            Lazysite::Timing::to('render');
+            if ( !$live->{ok} ) {
+                $note->( 'start', phase => 'stock', outcome => $live->{kind} );
+                return refuse( { ok => 0, kind => 'not-payable', reason => 'stock', lines => $live->{lines}, error => 'something in your basket cannot be had in that quantity' } ) if $live->{kind} eq 'stock';
+                return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } ) if $live->{kind} eq 'gone';
+                return refuse( { ok => 0, kind => 'unavailable', reason => 'basket-read', error => 'the order cannot be checked just now; try again later' } );
+            }
+        }
         ( $amount, $currency, $version ) = ( $minor, $pay->{currency}, $pay->{version} );
 
-        # The quotation the visitor was shown is not the one Odoo holds now: refused,
-        # with the version it is at, so the page can show the quotation as it is.
+# The quotation the visitor was shown is not the one Odoo holds now: refused,
+# with the version it is at, so the page can show the quotation as it is.
+# The quotation was read at this version: the record's, and with it the copy, follow it, so
+# the next view of the basket is the one the payment was asked for.
+        Lazysite::Odoo::Basket::Pay::settle( $lz, $okey, $version ) if $qrec && ( $qrec->{version} // '' ) ne $version;
         my $shown = $req->{version};
         if ( defined $shown && ( ref $shown || $shown ne $version ) ) {
             $note->( 'start', phase => 'version', outcome => 'changed' );
