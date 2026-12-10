@@ -101,3 +101,23 @@ Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). 
 
 - The Odoo is 18.0 Community, run on the cluster (ruling 337). OOM's shop pack is `series: [16]` today and is to be made for 18.0, where `website_sale_delivery` does not exist (its parts are in `website_sale` and `delivery`).
 - The Odoo service login may READ `payment.provider`, `account.journal` and `account.payment.method.line`, so the payments settings screen can offer the postings to choose from through an OOM read (ruling 338, with ruling 328). It has no write access to them.
+
+# Ruling 371 (2026-12-10): the basket before and after a contact
+
+Ruling 371 accepts all 14 recommendations of `docs/plans/2026-12-10-the-basket-before-and-after-a-contact.md`
+(section 15). The plan is the specification for decision 4, ruling 336 and SM1514.
+
+1. The trigger is the checkout contact form (name, email, address, optional phone); an email or phone alone is held with the lines.
+2. A `quotation` record lives 30 days idle.
+3. The cached copy has a ceiling, `basket_cache_ceiling`, 900 seconds by default, 0 for none.
+4. The 7 days are absolute from the first line, never sliding.
+5. A guest who signs in later keeps the guest quotation under its token; no merge, the page is told.
+6. A lost answer loses the guest token; OOM is asked for a caller-supplied `access_token`, and until then the visitor starts again.
+7. The 100 ms budget covers lazysite's own share (every phase but `call`); `call` is reported apart.
+8. The no-script page is a plain standalone page from the endpoint in v1.
+9. A no-script first visit is a link to a confirm view that mints the key; no GET changes a basket.
+10. Pre-contact prices come from batched `shop.product` reads, the version from `pay.payable`; OOM is asked for `shop.price_lines`.
+11. The basket bindings allow 240 writes per visitor and 5000 per binding an hour, plus the store's own caps.
+12. A contact is held only while a create is in flight or has failed, wiped on success, mode 0600.
+13. A paid record goes to `ended`; its `order` is kept 24 hours for the return page.
+14. The basket settings are in the Odoo extension's `odoo.conf`.
