@@ -185,7 +185,7 @@
       "debian_pkg": "libcpanel-json-xs-perl",
       "rhel_pkg": "perl-Cpanel-JSON-XS",
       "alpine_pkg": "perl-cpanel-json-xs",
-      "used_by": "the manager API, control API and MCP encode their answers with it when it is installed (SM1497, optional; Lazysite::Json falls back to JSON::PP, with the same bytes)"
+      "used_by": "the manager API, control API and MCP encode their answers with it when it is installed (SM1497, optional; Lazysite::Json falls back to JSON::PP, with the same bytes); the hook index is decoded with it when it is installed (SM1552, JSON::PP decodes it otherwise)"
     },
     "JSON::PP": {
       "core": true,

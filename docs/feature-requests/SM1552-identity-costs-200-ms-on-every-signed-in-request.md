@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-12-08
 raised-by: "project-ascenta's inbox note of 8 December 2026 (their AS-567); filed at the release manager's word, 8 December 2026 (chat)"
 area: performance
-status-note: "Filed from ascenta's measurements on 0.17.13. First step: find what in request_session takes the 200 ms, and split the endpoint's 280 ms in its log line. Not yet measured on a later release."
+status-note: "Measured on this tree (docs/plans/2026-12-10-sm1552-where-the-identity-time-goes.md): a cold process spent about 65 ms decoding the hook index for an Odoo session; now decoded by the XS decoder (step 1 found, built). Steps 2, 4, 5 and 6 open; step 3 is n986. Ascenta's 190 ms is unconfirmed."
 ---
 
 # What was measured

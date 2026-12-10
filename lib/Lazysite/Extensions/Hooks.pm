@@ -1041,6 +1041,28 @@ sub enabled_keys {
 # an index nobody can read runs nothing, which is the closed side.
 my %CACHE;
 
+# SM1552: THE INDEX IS DECODED BY THE FAST DECODER WHEN THERE IS ONE. It is about 60 KB
+# of pretty-printed JSON, and JSON::PP spent about 65 ms decoding it in every process
+# that did not already hold it - a plain CGI request, the auth wrapper, a warm-fork
+# child - which is the whole of a provider session's (Odoo site sign-in) extra
+# `identity` time there (a local account never reads it). Cpanel::JSON::XS reads the
+# same bytes in about a millisecond. Only a HASH it returns is taken: when the module is
+# absent, older than 4.0 or refuses the text, JSON::PP decides, as it always did, so a
+# host without the XS module and a file the XS decoder will not read are answered as
+# before (an index nobody can read runs nothing). LAZYSITE_JSON_PP=1 forces
+# JSON::PP, as for Lazysite::Json's encoder. The file is the manager's own write, not
+# request data (Lazysite::Json keeps decoding a request body in JSON::PP).
+sub _decode_index {
+    my ($raw) = @_;
+    unless ( $ENV{LAZYSITE_JSON_PP} ) {
+        if ( eval { require Cpanel::JSON::XS; Cpanel::JSON::XS->VERSION(4.0); 1 } ) {
+            my $fast = eval { Cpanel::JSON::XS->new->utf8->decode($raw) };
+            return $fast if ref $fast eq 'HASH';
+        }
+    }
+    return eval { JSON::PP->new->utf8->decode($raw) };
+}
+
 sub read_index {
     my ($lz) = @_;
     my $path = index_path($lz);
@@ -1055,7 +1077,7 @@ sub read_index {
     if ( open my $fh, '<:raw', $path ) {
         my $raw = do { local $/; <$fh> };
         close $fh;
-        my $got = eval { JSON::PP->new->utf8->decode($raw) };
+        my $got = _decode_index($raw);
         if ( ref $got eq 'HASH' && ( $got->{format} // 0 ) == 1 && ref $got->{extensions} eq 'HASH' ) {
             $index = $got;
         }

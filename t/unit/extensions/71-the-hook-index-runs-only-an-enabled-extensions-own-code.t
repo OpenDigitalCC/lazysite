@@ -245,4 +245,76 @@ subtest 'a save rebuilds the index of an enabled extension' => sub {
     ok( -e index_file($d), 'and the index is back' );
 };
 
+
+# SM1552: THE INDEX IS READ BY THE FAST DECODER WHEN THERE IS ONE. A provider session's
+# `identity` cost the 60 KB index's decode in JSON::PP, about 65 ms in every process that
+# did not hold it (docs/plans/2026-12-10-sm1552-where-the-identity-time-goes.md). A
+# stand-in Cpanel::JSON::XS (it answers with JSON::PP's own decode and counts its calls)
+# makes the choice visible whatever this host has installed, in a process of its own so
+# no real XS module is loaded beside it: the XS decoder is asked once for a changed file,
+# JSON::PP is not asked when it answers, JSON::PP still decides when it refuses, and
+# LAZYSITE_JSON_PP=1 keeps the XS decoder out. The index read is the same either way.
+subtest 'SM1552: the index is decoded by the XS decoder when there is one, JSON::PP otherwise' => sub {
+    my ( $base, $d ) = fixture();
+    local $Lazysite::Extensions::Hooks::KINDS{fixture_kind} = $KIND;
+    ok( action_extension_enable('extensions/probe.pl')->{ok}, 'enabled, so the index is written' );
+    my $want = decode_json( slurp( index_file($d) ) );
+
+    my $stand = tempdir( CLEANUP => 1 );
+    make_path("$stand/Cpanel/JSON");
+    spit( "$stand/Cpanel/JSON/XS.pm", <<'FAKE' );
+package Cpanel::JSON::XS;
+our $VERSION = '4.39';
+our ( $CALLS, $REFUSE ) = ( 0, 0 );
+sub new  { return bless {}, shift }
+sub utf8 { return $_[0] }
+sub decode { my ( $s, $raw ) = @_; $CALLS++; die "refused\n" if $REFUSE; local $main::IN_XS = 1; return JSON::PP->new->utf8->decode($raw) }
+1;
+FAKE
+    spit( "$stand/probe.pl", <<'CHILD' );
+use strict; use warnings;
+use JSON::PP ();
+use Lazysite::Extensions::Hooks qw(read_index);
+my ( $lz, $path ) = @ARGV;
+my $pp = 0;
+{
+    no warnings 'redefine';
+    my $orig = \&JSON::PP::decode;
+    *JSON::PP::decode = sub { $pp++ unless $main::IN_XS; goto &$orig };
+}
+my $n = 0;
+sub touch { open my $r, '<', $path or die; local $/; my $t = <$r>; close $r; open my $w, '>', $path or die; print {$w} $t, ' ' x ++$n; close $w }
+sub run {
+    my ($label) = @_;
+    touch();
+    my ( $p0, $x0 ) = ( $pp, $Cpanel::JSON::XS::CALLS // 0 );
+    my $i = read_index($lz);
+    print join( ' ', $label, 'xs=' . ( ( $Cpanel::JSON::XS::CALLS // 0 ) - $x0 ), 'pp=' . ( $pp - $p0 ),
+        'format=' . ( $i->{format} // '-' ), 'keys=' . join( ',', sort keys %{ $i->{extensions} } ) ), "\n";
+}
+run('fast');
+{ my ( $p0, $x0 ) = ( $pp, $Cpanel::JSON::XS::CALLS ); read_index($lz); print 'held xs=', $Cpanel::JSON::XS::CALLS - $x0, ' pp=', $pp - $p0, "\n" }
+$Cpanel::JSON::XS::REFUSE = 1;
+run('refused');
+$Cpanel::JSON::XS::REFUSE = 0;
+$ENV{LAZYSITE_JSON_PP} = 1;
+run('forced');
+CHILD
+    my $out = join '', map {"$_"} `$^X -I$stand -I$FindBin::Bin/../../../lib -MCpanel::JSON::XS $stand/probe.pl $d/lazysite ${\ index_file($d)} 2>&1`;
+    my %line = map { /^(\w+) (.*)/ ? ( $1 => $2 ) : () } split /\n/, $out;
+    my $keys = join ',', sort keys %{ $want->{extensions} };
+    is( $line{fast}, "xs=1 pp=0 format=1 keys=$keys", 'a changed index: the XS decoder is asked once, JSON::PP not at all, the same index' )
+        or diag $out;
+    is( $line{held}, 'xs=0 pp=0', 'an unchanged file is answered from the held copy, as before' );
+    is( $line{refused}, "xs=1 pp=1 format=1 keys=$keys", 'an XS decoder that refuses leaves it to JSON::PP, which reads the same index' );
+    is( $line{forced},  "xs=0 pp=1 format=1 keys=$keys", 'LAZYSITE_JSON_PP=1: JSON::PP alone, the same index' );
+
+    # a file both decoders refuse is still an index nobody can read: nothing runs
+    spit( index_file($d), '{"format":1,"extensions":{' );
+    is_deeply( read_index("$d/lazysite"), { extensions => {} }, 'a truncated index reads as no hooks' );
+    my ( $ok, $why ) = call_hook( $d, 'probe', "${M}::Hooks::answer" );
+    ok( !$ok, 'and runs nothing' );
+};
+
+
 done_testing();
