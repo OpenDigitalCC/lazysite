@@ -246,9 +246,12 @@ in order, each printing `step NAME: ok` or `step NAME: FAIL REASON`, stopping at
 
 1. `apt`: `apt-get update`, then `apt-get install -y` of `lazysite-common` and `lazysite-nginx` from the debs, so apt
    pulls what the packages declare. No Perl module is installed by hand: the smoke tests what the packages pull.
-2. `site`: a site user, then `lazysite provision` as that user at `/var/www/smoke.test/public_html`, as the install
-   guide's nginx path says.
-3. `vhost`: `lazysite-nginx-vhost add smoke.test --docroot ...`, and the enable step the command prints.
+2. `site`: steps 1 to 4 of the install guide's nginx path, in its order: a site user, `lazysite provision` as that user
+   at `/var/www/smoke.test/public_html` (exit 0, or 4 with its health report), as root `usermod -aG siteuser www-data`
+   and `lazysite check --docroot ... --fix` (which must end with no failure), and the registry entry `provision`
+   prints. A change to the guide's sequence changes this step with it (SM1570).
+3. `vhost`: `lazysite-nginx-vhost add smoke.test --docroot ...`, and the enable step the command prints (the guide's
+   step 5; the reload is step 4's start of nginx).
 4. `serve`: fcgiwrap and nginx started directly (there is no systemd), waited for within a bound.
 5. `fetch`: through nginx on 127.0.0.1 with `Host: smoke.test`, the home page (200, HTML), a static file under the
    docroot's `assets/` (200) and `/search-index` (200, `application/json`, a body that parses as JSON).
@@ -263,9 +266,10 @@ or archive error and 4 while another deb smoke holds the lock.
 (`lazysite@DOMAIN`), the fcgi vhost that needs it, and what the package's maintainer scripts do with systemd. That is
 the short-lived VM's work, later (the owner's ruling of 9 December 2026). The nightly does not run `deb-smoke` yet.
 
-**Known failure, SM1562.** `lazysite-common` does not Recommend `libtemplate-plugin-json-escape-perl`, so on a clean
-install `/search-index` answers its raw template. The smoke does not install that package and `debian/control` is
-unchanged here, so it fails at `fetch` ("not application/json") until SM1562 lands. That failure is the smoke working.
+**What the smoke caught (SM1562, SM1570, SM1571).** The first runs found that the packaged vhost tool could not find
+its modules, that `lazysite-common` did not recommend the search index's JSON::Escape module and that the guide gave no
+root step after `provision`. The packages and the guide now carry all three, and the smoke follows the guide with no
+`PERL5LIB` and no package installed by hand; a failure at `site`, `vhost` or `fetch` is the smoke working.
 
 #### The bench baseline is per host
 

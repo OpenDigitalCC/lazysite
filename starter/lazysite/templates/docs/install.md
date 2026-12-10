@@ -173,20 +173,71 @@ release.
 
 ### Apache or nginx without HestiaCP
 
-Install the Perl dependencies, provision the site as its own user, then
-render the vhost (as root):
+A clean host needs root steps both before and after `provision`, which runs as
+the site's own user and never as root. In order, with the nginx vhost (the
+Apache steps are given after it):
 
 ```bash
-apt install libtext-multimarkdown-perl libtemplate-perl libwww-perl
+# 1. As root: the Perl dependencies, the site user and its directory.
+apt install libtext-multimarkdown-perl libtemplate-perl libwww-perl \
+    libtemplate-plugin-json-escape-perl
+useradd --create-home --shell /bin/bash siteuser
+mkdir -p /var/www/example.com
+chown siteuser:siteuser /var/www/example.com
+
+# 2. As the site user: provision the site.
 sudo -u siteuser lazysite provision \
     --docroot /var/www/example.com/public_html \
     --cgibin  /var/www/example.com/cgi-bin --domain example.com
-lazysite-apache-vhost add example.com --docroot /var/www/example.com/public_html
+
+# 3. As root: the web server's user joins the site's group, and the
+#    ownership and modes the CGI needs are repaired.
+usermod -aG siteuser www-data
+lazysite check --docroot /var/www/example.com/public_html --fix
+
+# 4. As root: the registry entry, the file provision printed.
+cat > /etc/lazysite/sites.d/example.com <<'EOF'
+docroot=/var/www/example.com/public_html
+cgibin=/var/www/example.com/cgi-bin
+owner=siteuser
+channel=edge
+policy=manual
+EOF
+
+# 5. As root: the vhost, then the enable step it prints.
+lazysite-nginx-vhost add example.com --docroot /var/www/example.com/public_html
+ln -s ../sites-available/example.com.conf /etc/nginx/sites-enabled/example.com.conf
+nginx -t
+systemctl reload nginx
 ```
 
-`lazysite-nginx-vhost add` takes the same arguments. Both default `--cgibin`
-to the `cgi-bin` beside the docroot; name it when the site's cgi-bin is
-elsewhere.
+What each step is for:
+
+- **Step 2 ends with a health report, and exit 4, on a clean host.** The
+  site's stores belong to `siteuser`, and the CGI runs as `www-data`, which is
+  not yet in that group. `provision` says "the install completed and the site
+  is not serviceable yet"; step 3 is what makes it serviceable. Nothing in
+  `provision` is run as root, so nothing in the site tree is made by root.
+- **Step 3 changes only a group, ownership and modes.** `lazysite check
+  --fix` run as root is the repair; it runs the checks again and reports the
+  post-fix state, ending with no failures (a few warnings that name a decision
+  are not failures). A web server or fcgiwrap that is already running keeps
+  the groups it started with: restart it after the `usermod`.
+- **Step 4 is root's work because `/etc/lazysite/sites.d` is root's.** When
+  the directory is not writable by the site user, `provision` registers
+  nothing and prints the file to write, in the form above (the domain names the
+  file; `channel` and `policy` are the defaults). Without the entry the site
+  is not in the fleet upgrades (`lazysite upgrade --all`).
+- **Step 1's `libtemplate-plugin-json-escape-perl`** is the Perl module the
+  search index (`/search-index`) needs; the deb recommends it, so it is installed
+  with `apt install lazysite-common` unless Recommends are switched off.
+
+The Apache path is the same steps 1 to 4. Step 5 is
+`lazysite-apache-vhost add example.com --docroot ...`, which takes the same
+arguments and prints its own enable step (`a2enmod`, `a2ensite`, a
+configuration test and a reload of `apache2`). Both vhost tools default
+`--cgibin` to the `cgi-bin` beside the docroot; name it when the site's
+cgi-bin is elsewhere.
 
 `provision` puts the CGIs in `--cgibin` and the engine's modules, extensions
 and tools beside the docroot, at `{docroot}/../lib`, `../extensions` and

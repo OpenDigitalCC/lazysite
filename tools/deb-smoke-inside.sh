@@ -8,8 +8,13 @@
 #   apt     apt-get update; install lazysite-common and lazysite-nginx from the mounted debs, Recommends on, so
 #           apt pulls what the packages declare (no Perl module is installed by hand: that is what is being
 #           tested); then curl alone, the smoke's own tool, which debian:13 does not have
-#   site    a site user; `lazysite provision` as that user, as the install guide's nginx path says
-#   vhost   `lazysite-nginx-vhost add`, then the enable step the command prints (link into sites-enabled)
+#   site    the install guide's nginx path, steps 1 to 4 (starter/lazysite/templates/docs/install.md, "Apache or
+#           nginx without HestiaCP"), in its order: the site user and its directory; `lazysite provision` as that
+#           user (exit 0, or 4 with its health report: the web server's user is not yet in the site's group);
+#           as root `usermod -aG siteuser www-data` and `lazysite check --docroot D --fix`, which must end with
+#           no failure; the registry entry provision prints. A change to the guide's sequence changes this step
+#   vhost   the guide's step 5: `lazysite-nginx-vhost add`, then the enable step the command prints (link into
+#           sites-enabled, `nginx -t`); the reload is the serve step's start, there being no systemd here
 #   serve   fcgiwrap and nginx started directly (no systemd here), waited for within a bound
 #   fetch   through nginx on 127.0.0.1 with Host: smoke.test: the home page (200, HTML), a static file the
 #           install placed under the docroot (200) and /search-index (200, application/json, a body that parses)
@@ -20,6 +25,7 @@
 #   DEB_SMOKE_DEBS (/debs)  DEB_SMOKE_WWW (/var/www)  DEB_SMOKE_NGINX (/etc/nginx)
 #   DEB_SMOKE_SOCKET (/run/fcgiwrap.socket: the path the shipped vhost names, made a link to the socket)
 #   DEB_SMOKE_SOCKDIR (/run/fcgiwrap: www-data's own directory, where fcgiwrap makes the socket)
+#   DEB_SMOKE_REGISTRY (/etc/lazysite/sites.d: the site registry the deb ships, where the guide's step 4 writes)
 #   DEB_SMOKE_TRIES, DEB_SMOKE_POLL: how long the daemons are waited for (30 tries, 1 s)
 set -u
 DEBS=${DEB_SMOKE_DEBS:-/debs}
@@ -27,6 +33,7 @@ WWW=${DEB_SMOKE_WWW:-/var/www}
 NGX=${DEB_SMOKE_NGINX:-/etc/nginx}
 SOCKET=${DEB_SMOKE_SOCKET:-/run/fcgiwrap.socket}
 SOCKDIR=${DEB_SMOKE_SOCKDIR:-/run/fcgiwrap}
+REGISTRY=${DEB_SMOKE_REGISTRY:-/etc/lazysite/sites.d}
 TRIES=${DEB_SMOKE_TRIES:-30}
 POLL=${DEB_SMOKE_POLL:-1}
 DOMAIN=smoke.test
@@ -89,18 +96,35 @@ try apt apt-get install -y --no-install-recommends curl
 ok apt
 
 # ---- site
+# Guide step 1 (the Perl dependencies came with the packages' Recommends): the site user and its directory.
 id "$SITEUSER" > /dev/null 2>&1 || try site useradd --create-home --shell /bin/bash "$SITEUSER"
 try site mkdir -p "$WWW/$DOMAIN"
 try site chown "$SITEUSER:$SITEUSER" "$WWW/$DOMAIN"
-try site as_user "$SITEUSER" lazysite provision --docroot "$DOCROOT" --cgibin "$CGIBIN" --domain "$DOMAIN"
+# Guide step 2: provision as the site user. Exit 4 is "installed, not serviceable yet": the health report of a
+# host where www-data is not in the site's group, which step 3 mends. Any other non-zero exit is a failure.
+as_user "$SITEUSER" lazysite provision --docroot "$DOCROOT" --cgibin "$CGIBIN" --domain "$DOMAIN" > "$OUT" 2>&1 < /dev/null
+rc=$?
+cat "$OUT"
+[[ $rc -eq 0 || $rc -eq 4 ]] || fail site "lazysite provision exited $rc: $(tail -n 1 "$OUT")"
 [[ -d "$DOCROOT" ]] || fail site "provision left no docroot at $DOCROOT"
+# Guide step 3: the web server's user joins the site's group; the check's repair, as root, ends with no failure.
+try site usermod -aG "$SITEUSER" www-data
+try site lazysite check --docroot "$DOCROOT" --fix
+# Guide step 4: the registry entry provision printed (the registry is root's, so provision could not write it).
+cat > "$REGISTRY/$DOMAIN" << EOF || fail site "cannot write the registry entry $REGISTRY/$DOMAIN"
+docroot=$DOCROOT
+cgibin=$CGIBIN
+owner=$SITEUSER
+channel=edge
+policy=manual
+EOF
 ok site
 
 # ---- vhost
 try vhost lazysite-nginx-vhost add "$DOMAIN" --docroot "$DOCROOT"
-# The command prints the enable step and never runs it; here is that step.
-try vhost mkdir -p "$NGX/sites-enabled"
-try vhost ln -sf "../sites-available/$DOMAIN.conf" "$NGX/sites-enabled/$DOMAIN.conf"
+# The command prints the enable step (link into sites-enabled, nginx -t, reload) and never runs it; here is that
+# step, as guide step 5 gives it. nginx -t is the serve step's, and the reload is its start of nginx.
+try vhost ln -s "../sites-available/$DOMAIN.conf" "$NGX/sites-enabled/$DOMAIN.conf"
 ok vhost
 
 # ---- serve

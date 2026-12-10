@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-09
 raised-by: "lazysite (SM1556's first deb-smoke run on aidev-ctr-1, 20261209T213701Z-d797665162)"
 area: packaging
+status-note: "BUILT on claude/deb-install-works-on-a-clean-host: the guide gives the whole root sequence (site user; provision, exit 4 on a clean host; usermod and lazysite check --fix; the registry file; vhost and enable). provision stays site-user only; no new verb. deb-smoke-inside.sh and t/tools/946 follow the guide."
 ---
 
 # What happens

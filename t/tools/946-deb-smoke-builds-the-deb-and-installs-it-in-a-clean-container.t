@@ -4,9 +4,9 @@
 # `deb smoke: FAIL STEP: REASON`, and `log: N lines; read with build-log ID <from-line> <lines>`.
 # tools/deb-smoke-inside.sh is the half that runs in the container: its steps, in order, with each of its
 # commands a stub on PATH.
-# KNOWN, NOT WORKED AROUND (SM1562): lazysite-common does not recommend libtemplate-plugin-json-escape-perl,
-# so on a clean install /search-index answers its raw template and the real smoke fails at `fetch` until
-# SM1562 lands. The inside script is tested here with that answer as a failure it names.
+# The site step follows the install guide's nginx path (SM1570): the site user, provision (exit 0 or 4), as root
+# usermod and `lazysite check --fix`, the registry entry. The inside script is tested here with a raw-template
+# /search-index answer (SM1562) as a failure it names.
 # Stub docker and stub bundle (t/lib/BuildHostRig.pm) and stub commands; NO REAL DOCKER IS CALLED and the
 # inside script never runs for real.
 # Sabotage: make deb-smoke-inside.sh's JSON check always succeed and the 'a body that is not JSON' subtest fails.
@@ -196,16 +196,16 @@ my $FCGI = "#!/bin/sh\necho \"fcgiwrap \$*\" >> \"\$T/calls\"\n: > \"\${2#unix:}
 sub inside_rig {
     my %o = @_;
     my $t = site_tempdir();
-    mkdir "$t/$_"            for qw(bin debs www nginx curl tmp);
+    mkdir "$t/$_"            for qw(bin debs www nginx nginx/sites-enabled registry curl tmp);
     spit( "$t/debs/$_", '' ) for qw(lazysite-common_1.0_all.deb lazysite-nginx_1.0_all.deb);
-    spit( "$t/bin/$_", $STUB, 0755 ) for qw(apt-get lazysite lazysite-nginx-vhost nginx useradd chown);
+    spit( "$t/bin/$_", $STUB, 0755 ) for qw(apt-get lazysite lazysite-nginx-vhost nginx useradd usermod chown);
     spit( "$t/bin/curl",     $CURL, 0755 );
     spit( "$t/bin/sudo",     $SUDO, 0755 );
     spit( "$t/bin/id",       $ID,   0755 );
     spit( "$t/bin/fcgiwrap", $FCGI, 0755 );
 # what `lazysite provision` leaves: the docroot with a home page, a static file and the search page
     my $site = "$t/www/smoke.test/public_html";
-    spit( "$t/do.lazysite", "mkdir -p $site/assets && echo hello > $site/index.md && echo x > $site/assets/a.css\n" );
+    spit( "$t/do.lazysite.provision", "mkdir -p $site/assets && echo hello > $site/index.md && echo x > $site/assets/a.css\n" );
     my %c = (
         '_'             => [ 200, 'text/html; charset=utf-8', "<html></html>\n" ],
         '_assets_a.css' => [ 200, 'text/css',                 "x\n" ],
@@ -230,6 +230,7 @@ sub run_inside {
     local $ENV{DEB_SMOKE_NGINX}     = "$t/nginx";
     local $ENV{DEB_SMOKE_SOCKET}    = "$t/fcgiwrap.sock";
     local $ENV{DEB_SMOKE_SOCKDIR}   = "$t/fcgiwrap.d";
+    local $ENV{DEB_SMOKE_REGISTRY}  = "$t/registry";
     local $ENV{DEB_SMOKE_TRIES}     = 300;
     local $ENV{DEB_SMOKE_POLL}      = 0.01;
     local @ENV{ keys %env }         = values %env;
@@ -260,6 +261,8 @@ subtest 'the six steps run in order, each says ok, and the commands are the inst
         qr/^chown siteuser:siteuser \Q$t\E\/www\/smoke\.test$/,
         qr/^sudo -u siteuser lazysite provision --docroot \Q$d\E --cgibin \Q$t\E\/www\/smoke\.test\/cgi-bin --domain smoke\.test$/,
         qr/^lazysite provision --docroot /,
+        qr/^usermod -aG siteuser www-data$/,
+        qr/^lazysite check --docroot \Q$d\E --fix$/,
         qr/^lazysite-nginx-vhost add smoke\.test --docroot \Q$d\E$/,
         qr/^chown www-data:www-data \Q$t\E\/fcgiwrap\.d$/,
         qr/^sudo -u www-data fcgiwrap -s unix:\Q$t\E\/fcgiwrap\.d\/socket$/,
@@ -280,6 +283,9 @@ subtest 'the six steps run in order, each says ok, and the commands are the inst
     }
     is( scalar( grep { /^apt-get install/ } @c ), 2, 'two installs: the two debs with their Recommends, then curl alone, the smoke\'s own tool' );
     ok( -l "$t/nginx/sites-enabled/smoke.test.conf", 'the enable step the vhost command prints was done' );
+    is( slurp("$t/registry/smoke.test"),
+        "docroot=$d\ncgibin=$t/www/smoke.test/cgi-bin\nowner=siteuser\nchannel=edge\npolicy=manual\n",
+        'the registry entry provision prints, written as root (guide step 4)' );
 };
 
 subtest 'the first failure ends the run: later steps print nothing and run nothing' => sub {
@@ -305,10 +311,43 @@ subtest 'the first failure ends the run: later steps print nothing and run nothi
     like( $mout, qr/^step apt: FAIL want one lazysite-common and one lazysite-nginx deb in \S+, found 1 and 0$/m, 'says which' );
 
     my $s = inside_rig();
-    spit( "$s/do.lazysite", "mkdir -p $s/none\n" );
+    spit( "$s/do.lazysite.provision", "mkdir -p $s/none\n" );
     my ( $src, $sout ) = run_inside($s);
     is( $src, 1, 'provision that leaves no docroot: exit 1' );
     like( $sout, qr/^step site: FAIL provision left no docroot at /m, 'step site FAIL' );
+};
+
+subtest 'site follows the install guide: provision may exit 4, the root steps must succeed' => sub {
+    my $t = inside_rig();
+    spit( "$t/do.lazysite.provision", "mkdir -p $t/www/smoke.test/public_html/assets && echo x > $t/www/smoke.test/public_html/assets/a.css\nexit 4\n" );
+    my ( $rc, $out ) = run_inside($t);
+    is( $rc, 0, 'provision exiting 4 (installed, not serviceable yet) is the clean host; the run goes on' ) or diag $out;
+    is_deeply( steps($out), [ map { "step $_: ok" } qw(apt site vhost serve fetch remove) ], 'every step ok' );
+
+    my $p = inside_rig();
+    spit( "$p/do.lazysite.provision", "echo 'lazysite: boom'\nexit 1\n" );
+    my ( $prc, $pout ) = run_inside($p);
+    is( $prc, 1, 'provision exiting 1: exit 1' );
+    like( $pout, qr/^step site: FAIL lazysite provision exited 1: .*boom$/m, 'step site FAIL names the exit' );
+    unlike( join( "\n", @{ calls_of($p) } ), qr/^usermod|check/m, 'and no root step ran' );
+
+    for my $c (
+        [ 'usermod', 'fail.usermod', qr/^step site: FAIL usermod -aG siteuser www-data exited 1: /m ],
+        [ 'check --fix', 'fail.lazysite.check', qr/^step site: FAIL lazysite check --docroot \S+ --fix exited 1: /m ],
+        )
+    {
+        my $f = inside_rig();
+        spit( "$f/$c->[1]", "refused\n" );
+        my ( $frc, $fout ) = run_inside($f);
+        is( $frc, 1, "$c->[0] failing: exit 1" );
+        like( $fout, $c->[2], "$c->[0]: the FAIL line" );
+        unlike( join( "\n", @{ calls_of($f) } ), qr/^lazysite-nginx-vhost/m, "$c->[0]: the vhost step never ran" );
+    }
+    my $r = inside_rig();
+    rmdir "$r/registry";
+    my ( $rrc, $rout ) = run_inside($r);
+    is( $rrc, 1, 'a registry that cannot be written: exit 1' );
+    like( $rout, qr/^step site: FAIL cannot write the registry entry /m, 'named' );
 };
 
 subtest 'serve waits within a bound and fails when a daemon does not come up' => sub {
