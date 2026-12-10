@@ -64,7 +64,12 @@ sub _live {
     return ( $r->{report}, $p->{report}, undef );
 }
 
-my %ENDS = map { $_ => 1 } qw(cancelled expired already-paid not-a-quotation);
+my %ENDS = (
+    'cancelled'       => 1,
+    'expired'         => 1,
+    'already-paid'    => 1,
+    'not-a-quotation' => 1,
+);
 
 # read( $lz, key, docroot, bindings => { read, member_read, payable }, ctx => { odoo_session }, session => 0|1
 #       [, now, ceiling] ) -> { ok => 1, rev, [cached], [stale], [ended], basket } | a refusal

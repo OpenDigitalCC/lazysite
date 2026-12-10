@@ -177,11 +177,48 @@ sub describe {
                     . 'under this site\'s own tree, or be /usr/share/odoo-oom/packs; any other is '
                     . 'refused by name. A pack\'s operations are named pack.operation and bind '
                     . 'like any other.' },
+            { key => 'basket_binding_create', label => 'Basket: the binding create', type => 'text',
+                note => 'The id of the Odoo binding that a guest\'s quotation is made by (a binding of shop.guest_basket). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_member_create', label => 'Basket: the binding member_create', type => 'text',
+                note => 'The id of the Odoo binding that a signed-in person\'s held lines are moved by, once (shop.basket_from, a session binding). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_set', label => 'Basket: the binding set', type => 'text',
+                note => 'The id of the Odoo binding that a guest\'s quotation line is changed by (shop.line; order and access token are the engine\'s). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_member_set', label => 'Basket: the binding member_set', type => 'text',
+                note => 'The id of the Odoo binding that a signed-in person\'s line is changed by (shop.line, a session binding). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_read', label => 'Basket: the binding read', type => 'text',
+                note => 'The id of the Odoo binding that a guest\'s quotation is read by (shop.basket; order and access token are the engine\'s). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_member_read', label => 'Basket: the binding member_read', type => 'text',
+                note => 'The id of the Odoo binding that a signed-in person\'s basket is read by (shop.basket, a session binding). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_payable', label => 'Basket: the binding payable', type => 'text',
+                note => 'The id of the Odoo binding that a quotation\'s version is read by (pay.payable; the payments setting names the same binding). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_price', label => 'Basket: the binding price', type => 'text',
+                note => 'The id of the Odoo binding that a held line is priced by before a contact (shop.product). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_bands', label => 'Basket: the binding bands', type => 'text',
+                note => 'The id of the Odoo binding that reads the availability of held lines (shop.availability). Blank leaves that part of the basket unavailable. '
+                    . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_hold_days', label => 'Basket: days lines are held before a contact', type => 'text', default => '7',
+                note => '1 to 7. A basket is held at most 7 days from its first line, however often it is used. `lazysite check` refuses a larger number.' },
+            { key => 'basket_cache_ceiling', label => 'Basket: seconds a quotation\'s copy may be served', type => 'text', default => '900',
+                note => '0 serves it until something changes it. Nothing tells lazysite of a change made in Odoo, so this is the longest a staff edit can go unseen.' },
+            { key => 'basket_max_records', label => 'Basket: most baskets held at once', type => 'text', default => '50000',
+                note => 'A visitor key costs nothing to make, so the store has its own ceiling; a new basket past it is refused as full.' },
+            { key => 'basket_rate_per_visitor_hour', label => 'Basket: store operations per visitor per hour', type => 'text', default => '600',
+                note => 'Adds, changes and reads that never reach Odoo. A quotation change is counted by its binding\'s own caps.' },
+            { key => 'basket_rate_per_hour', label => 'Basket: store operations per hour for the site', type => 'text', default => '20000',
+                note => 'The same, for every visitor together.' },
         ],
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package
@@ -381,11 +418,13 @@ sub hooks {
             ( map { $_ => '403 Forbidden' } qw(mode scope-refused odoo-access-refused read-only no-owner wrong-domain two-factor) ),
             ( map { $_ => '401 Unauthorized' } qw(signin-required signin-refused second-factor second-factor-required) ),
             ( map { $_ => '404 Not Found' } qw(no-operation odoo-missing) ),
-            ( map { $_ => '409 Conflict' } qw(stale applied edited binding instance unknown-outcome settled dismissed) ),
+            ( map { $_ => '409 Conflict' } qw(stale applied edited binding instance unknown-outcome settled dismissed stock changed) ),
             ( map { $_ => '502 Bad Gateway' } qw(transport-failure odoo-fault invalid-credential session-expired) ),
             'odoo-validation'  => '422 Unprocessable Content',
             'apply-incomplete' => '207 Multi-Status',
             'method'           => '405 Method Not Allowed',
+            'quantity'         => '422 Unprocessable Content',
+            'full'             => '503 Service Unavailable',
             ( map { $_ => '503 Service Unavailable' } qw(no-key config) ),
         },
 
@@ -482,7 +521,7 @@ sub hooks {
 # draws and checks (a key it does not declare is refused at save, by name).
 sub _handler_type {
     return {
-        label     => 'Run an Odoo operation',
+        label => 'Run an Odoo operation',
         # ruling 178 (X4): manage_connectors' until 0.16.8 (C-14)
         cap       => 'manage_odoo',
         origins   => [qw(form timer)],

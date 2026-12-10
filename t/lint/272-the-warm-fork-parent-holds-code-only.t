@@ -243,7 +243,7 @@ my $DECL = qr/\A(?:package\s|use\s|no\s|our\s|my\s|1\s*;|__PACKAGE__\s*;)/;
 my %RUNS = (
     # n986: the one registration of the endpoint's fixed phase names with Timing's generic
     # hook (register_phases): constants, no person, no credential, nothing a request brings
-    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply\)\);\z/],
+    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply basket copy\)\);\z/],
     'extensions/odoo/lib/Lazysite/Odoo.pm' => [qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply\)\);\z/],
     'lib/Lazysite/WarmFork.pm' => [qr/\Aexit main\(\@ARGV\) unless caller;\z/],
     # sets the module's request variables to "no request" (nobody, no capability,

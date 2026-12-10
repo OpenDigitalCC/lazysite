@@ -70,6 +70,9 @@ sub by_order { my ($lz) = @_; return root($lz) . '/by-order' }
 sub _file    { my ( $lz, $id ) = @_; return root($lz) . "/$id.json" }
 sub _lockf   { my ( $lz, $id ) = @_; return root($lz) . "/$id.lock" }
 
+# The directories, made when they are not there; 1 when they are usable.
+sub ensure { my ($lz) = @_; return _mkdirs($lz) }
+
 sub valid_id { my ($id) = @_; return defined $id && !ref $id && $id =~ $ID ? 1 : 0 }
 
 # The record's name for a visitor key, or undef for no key.

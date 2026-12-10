@@ -30,11 +30,22 @@ package Lazysite::Odoo::Basket;
 # answers (t/lib/FakeOomShop.pm). Nothing in production sets it.
 use strict;
 use warnings;
+use Lazysite::Timing ();
 
 our $CALLER;
 
 # send_op( $docroot, $binding, $role, \%input, \%engine, %ctx ) -> what Lazysite::Odoo::call answers
 sub send_op {
+    my ( $docroot, $binding, $role, $input, $engine, %ctx ) = @_;
+
+    # the phase says where the time went: `call` is Odoo's and the engine's, never ours
+    Lazysite::Timing::to('call');
+    my $r = _send( $docroot, $binding, $role, $input, $engine, %ctx );
+    Lazysite::Timing::to('render');
+    return $r;
+}
+
+sub _send {
     my ( $docroot, $binding, $role, $input, $engine, %ctx ) = @_;
     return $CALLER->( $role, $input, $engine, \%ctx ) if $CALLER;
     return { ok => 0, kind => 'no-binding', error => "no Odoo binding is set for the basket's $role" } unless defined $binding && length $binding;
@@ -43,6 +54,11 @@ sub send_op {
     local $Lazysite::Odoo::DOCROOT = $docroot;
     my ( $b, $why ) = Lazysite::Odoo::find_binding($binding);
     return { ok => 0, kind => 'no-binding', error => $why } unless $b;
+
+# a signed-in person's calls run as that person, as the endpoint runs a session binding: the
+# member_* roles, and pay.payable when it has no order of its own to find
+    my $acts = $role =~ /\Amember_/ || ( $role eq 'payable' && !( $engine && defined $engine->{order} ) );
+    if ( $acts && length( $ctx{odoo_session} // '' ) ) { %ctx = ( %ctx, mode => 'authenticated', csrf_visitor_key => $ctx{visitor_key} ) }
     return Lazysite::Odoo::call( $b, $input, %ctx, ( $engine && %$engine ? ( engine_params => $engine ) : () ) );
 }
 
@@ -59,10 +75,22 @@ sub returned {
 
 # The refusal codes of the shop pack that mean "a line cannot be had": they become the
 # route's `stock` kind and the basket's own notice, never Odoo's words.
-our %STOCK_CODE = map { $_ => 1 } qw(no-longer-available out-of-stock insufficient-stock);
+our %STOCK_CODE = (
+    'no-longer-available' => 1,
+    'out-of-stock'        => 1,
+    'insufficient-stock'  => 1,
+);
 
 # The refusal codes that say the quotation is not this visitor's basket any more.
-our %GONE_CODE = map { $_ => 1 } qw(not-yours not-a-basket no-basket not-found cancelled expired not-a-quotation);
+our %GONE_CODE = (
+    'not-yours'       => 1,
+    'not-a-basket'    => 1,
+    'no-basket'       => 1,
+    'not-found'       => 1,
+    'cancelled'       => 1,
+    'expired'         => 1,
+    'not-a-quotation' => 1,
+);
 
 # failure( $answer ) -> { kind, code } : what a failed call means to the basket.
 #   stock       a line cannot be had (code names which)

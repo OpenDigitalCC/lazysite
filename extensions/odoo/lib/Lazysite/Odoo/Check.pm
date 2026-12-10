@@ -36,6 +36,7 @@ sub run {
     service_credential( $docroot, $say );
     data_cache( $docroot, $say );
     cache_keys( $docroot, $say );
+    basket( $docroot, $say );
     site_signin( $lz, $say );
     read_caps( $docroot, $say );
     return \@out;
@@ -140,6 +141,57 @@ sub data_cache {
     elsif ( defined $mb ) {
         $say->( 'OK', "$spelled->{data_cache_max_mb} is set ($mb) but the data cache is off, so a binding's max_age does nothing" );
     }
+    return;
+}
+
+# SM1480 (ruling 371): THE BASKET'S SETTINGS. Said only when one of them is there. It reads odoo.conf and
+# asks Odoo nothing. A number the basket would not take is a FAIL by name (the hold is 1 to 7 days, never
+# more: lazysite holds a visitor's lines no longer than that), a binding the engine does not know is a
+# WARN naming the part of the basket that stays unavailable, and a quotation binding whose own rate caps
+# are the engine's default (20 and 200 an hour) is a WARN, because a basket is changed more often than that.
+our @BASKET_ROLES = qw(create member_create set member_set read member_read payable price bands);
+
+sub basket {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Odoo;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my $kv  = Lazysite::Odoo::read_conf() or return;
+    my @set = grep { /\Abasket_/ } sort keys %$kv;
+    return unless @set;
+    my $fix = 'set it on the Odoo page, or clear it';
+    for my $k (qw(basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour)) {
+        next unless defined $kv->{$k};
+        my $v = $kv->{$k};
+        $v =~ s/^\s+|\s+$//g;
+        if ( $v !~ /\A\d{1,9}\z/ ) { $say->( 'FAIL', "$k is '$v', not a whole number, so the basket uses its default", $fix ); next }
+        if ( $k eq 'basket_hold_days' && ( $v < 1 || $v > 7 ) ) {
+            $say->( 'FAIL', "basket_hold_days is $v: a visitor's lines are held 1 to 7 days and never longer, so a larger number is refused and 7 is used", 'set a number from 1 to 7, or clear it' );
+            next;
+        }
+        $say->( 'OK', "$k is $v" );
+    }
+    my @bound;
+    for my $r (@BASKET_ROLES) {
+        my $id = $kv->{"basket_binding_$r"};
+        next unless defined $id && length $id;
+        $id =~ s/^\s+|\s+$//g;
+        my ( $b, $why ) = Lazysite::Odoo::find_binding($id);
+        unless ($b) {
+            $say->( 'WARN', "basket_binding_$r names '$id', which the Odoo engine does not know ($why), so that part of the basket is unavailable", 'name an Odoo binding that exists, or clear it' );
+            next;
+        }
+        push @bound, $r;
+        require Lazysite::Odoo::Binding;
+        my ($per) = Lazysite::Odoo::Binding::rate_limits( $b, 1 );
+        if ( $r =~ /\A(?:create|member_create|set|member_set)\z/ && $per < 240 ) {
+            $say->( 'WARN', "the binding '$id' that basket_binding_$r names allows $per calls per visitor per hour: a basket is changed more often, so a visitor will be refused",
+                'set its rate_per_visitor_hour to 240 or more, and rate_per_hour to 5000 or more' );
+        }
+    }
+    $say->( 'OK', 'the basket has bindings for: ' . join( ', ', @bound ) ) if @bound;
+    $say->( 'WARN', 'the basket has settings but no basket_binding_create, so a guest can hold lines and never start a quotation', 'name the binding that makes a quotation (shop.guest_basket)' )
+        unless grep { $_ eq 'create' } @bound;
     return;
 }
 

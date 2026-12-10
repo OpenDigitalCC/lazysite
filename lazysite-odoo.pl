@@ -49,6 +49,10 @@
 #   POST {signout: true, visitor_token}
 #                                end that session at Odoo and clear the cookie (and a
 #                                half-open sign-in, if one is waiting)
+#   GET  ?basket=1               the visitor's basket: held lines before a contact, a quotation after
+#                                (SM1480, SM1514: Lazysite::Odoo::Basket::Route; mints the visitor key)
+#   POST ?basket=1 {op: add|set|remove|contact, ...}
+#                                change it; the kit's token check first, as every POST
 #
 # IT VERIFIES ITS OWN CALLER (SM411), as the data endpoint does: only the
 # processor and the manager API are wrapped, so X-Remote-User arrives here
@@ -99,7 +103,7 @@ use Time::HiRes      ();
 
 # n986 (ruling 370): the phases of an Odoo write's call, declared to Timing's generic
 # hook before the stopwatch starts (Lazysite::Odoo declares the same names when it loads).
-Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply));
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply basket copy));
 
 # File-scope state is set BEFORE the line that runs main(): below it, an
 # assignment never runs when this is the program (n981, t/lint/675).
@@ -483,6 +487,10 @@ sub _serve {
                 ( length $user ? ( token => Lazysite::Auth::Session::generate_csrf_token($user) ) : () ) } );
     }
 
+# SM1480 (ruling 371): THE BASKET, a GET. It reads no body and asks no engine unless the basket
+# holds a quotation to read; the visitor key is minted here as ?csrf=1 mints it.
+    return _basket( $docroot, $method, $user, $visitor, $odoo_session, $ip ) if $method eq 'GET' && ( $q->{basket} // '' ) eq '1';
+
     my $len = $ENV{CONTENT_LENGTH} || 0;
     my ( $req, $raw ) = ( undef, '' );
 
@@ -561,6 +569,9 @@ sub _serve {
                 user => $user, visitor => $visitor ) ) {
             return reply(@$r);
         }
+# SM1480: the basket's POST, after the kit's token check and before anything of the engine
+# loads. The same guard every POST of this endpoint has had.
+        return _basket( $docroot, $method, $user, $visitor, $odoo_session, $ip, $req ) if ( $q->{basket} // '' ) eq '1';
         if ( $req->{signin} || $req->{signout} ) {
             my %ctx = ( mode => 'public', visitor_key => $visitor );
             return _csrf_refusal( \%ctx ) unless _csrf_ok( \%ctx, $req );
@@ -615,6 +626,34 @@ sub _serve {
         return _batch( $req, \%who );
     }
     return reply( _post_one( $req, \%who, ( exists $ENV{HTTP_IDEMPOTENCY_KEY} ? ( idem => $ENV{HTTP_IDEMPOTENCY_KEY} ) : () ) ) );
+}
+
+# SM1480 decision 4, SM1514 (plan section 7): THE BASKET. A GET reads it (and mints the visitor key if
+# the browser has none, as ?csrf=1 does, so one call starts a page); a POST has passed the guard and
+# changes it. Lazysite::Odoo::Basket::Route decides and answers; a refusal's status is its kind's by
+# the extension's declared map. The answer is never cached by anything (reply says no-store).
+sub _basket {
+    my ( $docroot, $method, $user, $visitor, $odoo_session, $ip, $req ) = @_;
+    $GUARDED = 1;
+    require Lazysite::Util;
+    require Lazysite::Odoo::Basket::Route;
+    require Lazysite::Odoo::Basket::Prune; # a request that touched the store is one that may owe its prune
+    if ( !$visitor ) {
+        return reply( Lazysite::Endpoint::csrf_refusal( no_key => 1 ) ) unless $method eq 'GET';
+        my ( $key, $cookie ) = Lazysite::Odoo::Visitor::mint();
+        return reply( '503 Service Unavailable', { ok => 0, kind => 'unavailable', error => 'a visitor key cannot be made on this host' } ) unless $key;
+        $visitor = $key;
+        push @EXTRA, Lazysite::Odoo::Visitor::set_cookie_header( $cookie, secure => $ENV{HTTPS} ? 1 : 0 );
+    }
+    my %ctx = ( mode => 'public', visitor_key => $visitor, ip => $ip, host => Lazysite::Util::request_host(), ( $odoo_session ? ( odoo_session => $odoo_session ) : () ) );
+    my $a = Lazysite::Odoo::Basket::Route::handle(
+        docroot => $docroot, visitor => $visitor, odoo_session => $odoo_session, method => $method, req => $req, ctx => \%ctx,
+        ( exists $ENV{HTTP_IDEMPOTENCY_KEY} ? ( idem => $ENV{HTTP_IDEMPOTENCY_KEY} ) : () ),
+    );
+    Lazysite::Timing::to('render');
+    return refuse($a) unless ref $a eq 'HASH' && $a->{ok};
+    $a->{visitor_token} = Lazysite::Odoo::Visitor::csrf_token($visitor) if $method eq 'GET';
+    return reply( '200 OK', $a );
 }
 
 # SM1147: the engine, loaded by the branches that need it. DOCROOT is set after
