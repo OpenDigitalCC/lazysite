@@ -308,6 +308,7 @@ sub _start {
     # THE REQUEST (T11).
     my $named = $req->{order};
     my $token; # ruling 353: the order's access token, kept with the attempt for pay.settle
+    my $order_id; # SM1480 ruling 372 A0: Odoo's integer id of the order, when the visitor's record knows it
     if ($from_odoo) {
 
         # THE ORDER, THE AMOUNT, THE CURRENCY AND THE VERSION come from Odoo's pay.payable
@@ -339,6 +340,7 @@ sub _start {
                 if (%engine) { %input = (); $named = $engine{order}; $token = $engine{access_token} }
             }
         }
+        $order_id = $qrec->{order_id} if $qrec && defined $qrec->{order_id} && !ref $qrec->{order_id} && $qrec->{order_id} =~ /\A[1-9][0-9]{0,17}\z/;
         require Lazysite::Util;
         Lazysite::Timing::to('call');    # Odoo's share
         my $pay = Lazysite::Payments::Oom::payable( $docroot, $cfg->{payments_order_binding}, \%input,
@@ -450,7 +452,7 @@ sub _start {
 
     my ( $att, $awhy ) = Lazysite::Payments::Record::new_attempt( $lz, provider => $class->id, mode => $mode, order_ref => $order,
         amount => $amount, currency => $currency, actor => $actor, ip => $ip, now => $now, ( defined $version ? ( version => $version ) : () ),
-        ( defined $token ? ( access_token => $token ) : () ) );
+        ( defined $token ? ( access_token => $token ) : () ), ( defined $order_id ? ( order_id => $order_id ) : () ) );
     return refuse( { ok => 0, kind => 'unavailable', error => 'the payment cannot be recorded just now; try again later' } ) unless $att;
 
     require Lazysite::Notify;

@@ -148,8 +148,8 @@ sub new_record {
     return {
         v       => 1,        id => $id, visitor => $o{visitor} // '', state => 'lines',
         created => $now + 0, updated => $now + 0, expires => $now + $days * 86400, rev => 0,
-        lines   => [],    contact => undef, as => 'guest', order => undef, token => undef,
-        version => undef, copy    => undef,
+        lines => [], contact => undef, as => 'guest', order => undef, order_id => undef, token => undef,
+        version => undef, copy => undef,
     };
 }
 
@@ -345,6 +345,19 @@ sub _write {
 # hex digits and a newline, mode 0600; the order's name is the file's, so it is checked
 # to be a plain one.
 sub valid_order { my ($n) = @_; return defined $n && !ref $n && $n =~ /\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/ ? 1 : 0 }
+
+# SM1480 (ruling 372, A0): Odoo's integer id of the order. The shop pack's operations (shop.line,
+# shop.basket, shop.confirm ...) take the order as that integer; pay.payable and pay.settle take its
+# name. The record keeps both.
+sub valid_order_id { my ($n) = @_; return defined $n && !ref $n && $n =~ /\A[1-9][0-9]{0,17}\z/ ? 1 : 0 }
+
+# shop_engine( $rec ) -> { order, access_token } for a guest quotation, the order being the integer
+# id; a record made before the id was kept has none, and gives the name as it always did.
+sub shop_engine {
+    my ($rec) = @_;
+    return {} unless ref $rec eq 'HASH' && ( $rec->{as} // '' ) eq 'guest' && defined $rec->{order} && defined $rec->{token};
+    return { order => ( valid_order_id( $rec->{order_id} ) ? $rec->{order_id} + 0 : $rec->{order} ), access_token => $rec->{token} };
+}
 
 sub set_pointer {
     my ( $lz, $name, $id ) = @_;

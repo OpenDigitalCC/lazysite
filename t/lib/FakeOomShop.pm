@@ -95,7 +95,9 @@ sub call {
 sub _new_order {
     my ( $self, %o ) = @_;
     my $name = sprintf( 'S%05d', ++$self->{seq} );
-    return $self->{orders}{$name} = { name => $name, token => 'tok-' . $name . '-secret', state => 'draft', lines => [], %o };
+    my $o = $self->{orders}{$name} = { name => $name, id => 9000 + $self->{seq}, token => 'tok-' . $name . '-secret', state => 'draft', lines => [], %o };
+    $self->{by_id}{ $o->{id} } = $o;
+    return $o;
 }
 
 sub _stock_refusal {
@@ -114,7 +116,7 @@ sub _op_create {
     my $key = $ctx->{idem_key};
     if ( defined $key && $self->{idem}{$key} ) {
         my $o = $self->{orders}{ $self->{idem}{$key} };
-        return _wrote( order => $o->{name}, name => $o->{name} ); # the same order, no token
+        return _wrote( order => $o->{id}, name => $o->{name} ); # the same order, no token
     }
     for my $l (@$lines) {
         my $why = $self->_stock_refusal( $l->{variant}, _micro( $l->{quantity} ) // 0 );
@@ -126,7 +128,7 @@ sub _op_create {
         $self->{lose}--;
         return { ok => 0, kind => 'transport-failure', error => 'the answer never came' };
     }
-    return _wrote( order => $o->{name}, name => $o->{name}, access_token => $o->{token} );
+    return _wrote( order => $o->{id}, name => $o->{name}, access_token => $o->{token} );
 }
 
 sub _member_order {
@@ -173,7 +175,8 @@ sub _set_line {
 
 sub _guest_order {
     my ( $self, $engine ) = @_;
-    my $o = defined $engine->{order} ? $self->{orders}{ $engine->{order} } : undef;
+    # the pack's `order` is an integer id (shop.line, shop.basket ...): a name finds nothing
+    my $o = defined $engine->{order} && $engine->{order} =~ /\A[1-9][0-9]*\z/ ? $self->{by_id}{ $engine->{order} } : undef;
     return undef unless $o && defined $engine->{access_token} && $engine->{access_token} eq $o->{token};
     return $o;
 }
@@ -209,7 +212,7 @@ sub _basket_report {
     $un += $_->{_sub} for @lines;
     my $tax = int( $un * 0.2 + 0.5 );
     delete $_->{_sub} for @lines;
-    return { name => $o->{name}, state => $o->{state}, currency => 'GBP', lines => \@lines,
+    return { order => $o->{id}, name => $o->{name}, state => $o->{state}, currency => 'GBP', lines => \@lines,
         totals => { untaxed => _money($un), tax => _money($tax), delivery => '0.00', total => _money( $un + $tax ) } };
 }
 

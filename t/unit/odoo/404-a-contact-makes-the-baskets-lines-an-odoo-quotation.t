@@ -102,6 +102,8 @@ subtest 'a contact is written ahead, the token is caught, and the contact is wip
     is( $r->{state}, 'quotation', 'the record is a quotation' );
     is( $r->{token}, $o->{token}, 'it holds the token Odoo gave once' );
     is( $r->{order}, $name,       'and the order' );
+    is( $r->{order_id}, $o->{id}, 'and its integer id, which the shop operations take (ruling 372 A0)' );
+    like( $r->{order_id}, qr/\A[1-9][0-9]*\z/, 'an integer' );
     is( $r->{as},    'guest',     'as a guest' );
     is_deeply( $r->{lines}, [], 'no lines' );
     is( $r->{contact}, undef, 'and no contact: Odoo holds the partner now' );
@@ -264,6 +266,7 @@ subtest 'a signed-in person has a quotation from the first line' => sub {
     is( $r->{state}, 'quotation', 'the record is a quotation' );
     ok( !defined $r->{token}, 'with no token' );
     is( $r->{as}, 'account', 'as an account' );
+    is( $r->{order_id}, $fake->order( $r->{order} )->{id}, 'it keeps the order\'s integer id from shop.basket\'s report (ruling 372 A0)' );
     $ans = $M->can('member_change')->( $lz, %who, op => 'add', variant => 12, quantity => '1' );
     is( $ans->{basket}{lines}[0]{quantity}, '3', 'an add adds to what Odoo holds' );
     $ans = $M->can('member_change')->( $lz, %who, op => 'remove', variant => 12 );

@@ -135,6 +135,8 @@ sub new_attempt {
         ( defined $a{version} ? ( order_version => $a{version} ) : () ),
       # ruling 353: the order's access token, for pay.settle; none when the start had none
         ( valid_token( $a{access_token} ) ? ( access_token => $a{access_token} ) : () ),
+# SM1480 ruling 372 (A0): Odoo's integer id of the order, for the shop operations that take the id
+        ( defined $a{order_id} && !ref $a{order_id} && $a{order_id} =~ /\A[1-9][0-9]{0,17}\z/ ? ( order_id => $a{order_id} + 0 ) : () ),
     );
     my ( $ok, $why ) = _write( $lz, \%rec );
     return ( undef, $why ) unless $ok;

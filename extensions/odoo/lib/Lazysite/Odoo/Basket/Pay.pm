@@ -29,7 +29,8 @@ sub record {
     return ref $rec eq 'HASH' && ( $rec->{state} // '' ) eq 'quotation' ? $rec : undef;
 }
 
-# engine( $rec ) -> { order, access_token } for a guest quotation, {} for a person's basket.
+# engine( $rec ) -> { order, access_token } for a guest quotation, {} for a person's basket. The order is
+# the NAME, which is what pay.payable takes; the shop operations take the id (Store::shop_engine).
 sub engine {
     my ($rec) = @_;
     return {} unless ref $rec eq 'HASH' && ( $rec->{as} // '' ) eq 'guest' && defined $rec->{order} && defined $rec->{token};
@@ -46,7 +47,7 @@ sub check {
     my $acct = ( $rec->{as} // '' ) eq 'account';
     my $role = $acct ? 'member_read' : 'read';
     return { ok => 1, skipped => 1 } unless defined $s->{bindings}{$role} || $Lazysite::Odoo::Basket::CALLER;
-    my $r = Lazysite::Odoo::Basket::send_op( $docroot, $s->{bindings}{$role}, $role, {}, ( $acct ? {} : engine($rec) ), mode => 'public', %{ $o{ctx} || {} } );
+    my $r = Lazysite::Odoo::Basket::send_op( $docroot, $s->{bindings}{$role}, $role, {}, ( $acct ? {} : Lazysite::Odoo::Basket::Store::shop_engine($rec) ), mode => 'public', %{ $o{ctx} || {} } );
     unless ( ref $r eq 'HASH' && $r->{ok} && ref $r->{report} eq 'HASH' ) {
         my $f = Lazysite::Odoo::Basket::failure($r);
         return { ok => 0, kind => $f->{kind} eq 'not-found' ? 'not-found' : 'unavailable' };

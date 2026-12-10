@@ -165,8 +165,9 @@ sub contact {
         sub {
             my ($x) = @_;
             @$x{qw(state order token as)} = ( 'quotation', $name, $token, 'guest' );
-            $x->{lines}                   = [];
-            $x->{contact}                 = undef;
+            $x->{order_id} = Lazysite::Odoo::Basket::Store::valid_order_id( $ret->{order} ) ? $ret->{order} + 0 : undef;
+            $x->{lines}   = [];
+            $x->{contact} = undef;
             delete $x->{idem};
             delete $x->{creating_at};
             $x->{copy} = undef;
@@ -238,7 +239,8 @@ sub _become_account {
         $lz, $id,
         sub {
             my ($x) = @_;
-            @$x{qw(state order as)}           = ( 'quotation', $name, 'account' );
+            @$x{qw(state order as)} = ( 'quotation', $name, 'account' );
+            $x->{order_id} = Lazysite::Odoo::Basket::Store::valid_order_id( $rep->{order} ) ? $rep->{order} + 0 : undef;
             @$x{qw(lines contact token copy)} = ( [], undef, undef, undef );
             delete $x->{idem};
             return 1;

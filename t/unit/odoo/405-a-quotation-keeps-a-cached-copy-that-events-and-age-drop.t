@@ -89,7 +89,7 @@ subtest 'a write drops the copy and a read rebuilds it from two reads' => sub {
     is_deeply( [ map { "$_->{variant}:$_->{quantity}" } @{ $w->{basket}{lines} } ], [ '12:2', '13:3' ], 'the answer has the new line' );
     isnt( $w->{basket}{version}, $a->{basket}{version}, 'and a new version' );
     my $call = ( $fake->calls_for('set') )[0];
-    is( $call->{engine}{order}, $name, 'the write named the order as the engine\'s parameter' );
+    is( $call->{engine}{order}, $fake->order($name)->{id}, 'the write named the order, by its id, as the engine\'s parameter' );
     is( $call->{engine}{access_token}, $fake->order($name)->{token}, 'and the token' );
     is( $call->{input}{quantity},      '3', 'the quantity as text' );
     ok( $w->{rev} > $rev, 'a write moves rev' ) or diag "rev $w->{rev} vs $rev";
@@ -229,6 +229,27 @@ subtest 'a gone order ends the record, an unreachable Odoo serves the last copy,
     $fake->fail_role( read => { ok => 0, kind => 'refused', code => 'not-yours' } );
     ok( rd($k3)->{ended}, 'not-yours ends the basket' );
     $fake->fail_role( read => undef );
+};
+
+# SM1480 ruling 372, A0: the shop pack's `order` is Odoo's integer id; pay.payable's is the name.
+subtest 'A0: the shop operations are given the order\'s id and pay.payable its name' => sub {
+    my $k    = 'guest-ten-' . ( 'j' x 30 );
+    my $name = guest( $k, 12 => '1' );
+    my $o    = $fake->order($name);
+    my $r    = rec_of($k);
+    is( $r->{order_id}, $o->{id}, 'the record keeps the id beside the name' );
+    is( $r->{order},    $name,    'and the name' );
+    unlike( $name, qr/\A[0-9]+\z/, 'the name is not an integer' );
+    $fake->reset_calls;
+    my $a = rd($k);
+    ok( $a->{ok} && !$a->{ended}, 'the read finds the order (the stand-in refuses a name where the id is due)' ) or diag explain $a;
+    is( ( $fake->calls_for('read') )[0]{engine}{order},    $o->{id}, 'shop.basket is given the id' );
+    is( ( $fake->calls_for('payable') )[0]{engine}{order}, $name,    'pay.payable is given the name' );
+    unlike( encode_json($a), qr/order_id|\b\Q$o->{id}\E\b/, 'the id is in no answer to the browser' );
+
+    # a record made before the id was kept has none, and is given the name as it always was
+    $S->can('update')->( $lz, $S->can('id_for')->($k), sub { delete $_[0]{order_id}; 1 }, now => $NOW );
+    is_deeply( $S->can('shop_engine')->( rec_of($k) ), { order => $name, access_token => $o->{token} }, 'an old record reads without an id' );
 };
 
 done_testing;

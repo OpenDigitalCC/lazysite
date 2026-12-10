@@ -85,6 +85,7 @@ subtest 'a guest quotation on record is paid for by the record\'s order and toke
     my ($a) = attempts($s);
     is( $a->{order_ref},    $v->{order}, 'the attempt is for the record\'s order' );
     is( $a->{access_token}, $tok,        'and keeps its token' );
+    is( $a->{order_id},     $shop->order( $v->{order} )->{id}, 'and the order\'s integer id, for the shop operations of the hand-off (ruling 372 A0)' );
     unlike( JSON::PP::encode_json($r), qr/\Q$tok\E|evil-token/, 'no token is in the answer' );
     is( scalar( () = $shop->calls_for('read') ), 1, 'the quotation was read live once' );
     is( $s->{fake}->last_request->{form}{'metadata[lazysite_order]'}, $v->{order}, 'the provider is told the record\'s order' );

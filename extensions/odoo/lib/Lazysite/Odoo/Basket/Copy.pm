@@ -56,10 +56,11 @@ sub _usable {
 sub _live {
     my ( $rec, $o ) = @_;
     my $acct   = ( $rec->{as} // '' ) eq 'account';
-    my %engine = $acct ? () : ( order => $rec->{order}, access_token => $rec->{token} );
+    my %engine = $acct ? () : %{ Lazysite::Odoo::Basket::Store::shop_engine($rec) };
+    my %pay = $acct ? () : ( order => $rec->{order}, access_token => $rec->{token} ); # pay.payable takes the name
     my $r = Lazysite::Odoo::Basket::send_op( $o->{docroot}, _binding( $o, $acct ? 'member_read' : 'read' ), $acct ? 'member_read' : 'read', {}, \%engine, _ctx($o) );
     return ( undef, undef, Lazysite::Odoo::Basket::failure($r) ) unless ref $r eq 'HASH' && $r->{ok} && ref $r->{report} eq 'HASH';
-    my $p = Lazysite::Odoo::Basket::send_op( $o->{docroot}, _binding( $o, 'payable' ), 'payable', {}, \%engine, _ctx($o) );
+    my $p = Lazysite::Odoo::Basket::send_op( $o->{docroot}, _binding( $o, 'payable' ), 'payable', {}, \%pay, _ctx($o) );
     return ( undef, undef, Lazysite::Odoo::Basket::failure($p) ) unless ref $p eq 'HASH' && $p->{ok} && ref $p->{report} eq 'HASH';
     return ( $r->{report}, $p->{report}, undef );
 }
@@ -123,7 +124,10 @@ sub build {
         sub {
             my ($x) = @_;
             return 0 unless ( $x->{state} // '' ) eq 'quotation';
-            $x->{order}   = $tmp->{order} if $acct;
+            if ($acct) {
+                $x->{order} = $tmp->{order};
+                $x->{order_id} = $rep->{order} + 0 if Lazysite::Odoo::Basket::Store::valid_order_id( $rep->{order} );
+            }
             $x->{version} = $b->{version};
             $x->{copy} = { v => 1, at => $now + 0, who => $x->{as} // 'guest', ( $acct ? ( sess => _sess($o) ) : () ), version => $b->{version}, basket => $b };
             return 1;
@@ -223,7 +227,7 @@ sub quotation_change {
     }
     elsif ( $op eq 'remove' ) { $qty = '0' }
     elsif ( $op ne 'set' ) { return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', $rec, error => 'The operation is add, set or remove.' ) }
-    my %engine = $acct ? () : ( order => $rec->{order}, access_token => $rec->{token} );
+    my %engine = $acct ? () : %{ Lazysite::Odoo::Basket::Store::shop_engine($rec) };
     my $role   = $acct ? 'member_set' : 'set';
     my $r = Lazysite::Odoo::Basket::send_op( $o{docroot}, _binding( \%o, $role ), $role, { variant => $o{variant} + 0, quantity => "$qty" }, \%engine, _ctx( \%o ), ( defined $o{idem} ? ( idem_key => $o{idem} ) : () ) );
     unless ( ref $r eq 'HASH' && $r->{ok} ) { return _failed( $lz, $id, $rec, Lazysite::Odoo::Basket::failure($r), variant => $o{variant} ) }
