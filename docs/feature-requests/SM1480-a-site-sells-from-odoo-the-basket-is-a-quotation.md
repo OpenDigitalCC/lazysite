@@ -121,3 +121,15 @@ Ruling 371 accepts all 14 recommendations of `docs/plans/2026-12-10-the-basket-b
 12. A contact is held only while a create is in flight or has failed, wiped on success, mode 0600.
 13. A paid record goes to `ended`; its `order` is kept 24 hours for the return page.
 14. The basket settings are in the Odoo extension's `odoo.conf`.
+
+# Ruling 372 (2026-12-10): the shop uses boom 0.62
+
+Ruling 372 answers the seven questions of `docs/plans/2026-12-10-the-shop-uses-boom-0-62.md` (section 10). The plan is the specification for decisions 5, 7, 8 and 9 on boom 0.62.
+
+1. Lazysite runs `shop.abandoned`, because lazysite created the quotations: a daily `schedule.conf` entry running an Odoo binding, `days` 30, `limit` 200. Decision 7's "a job in Odoo's own scheduler" reads as "a daily call from the site's schedule to Odoo's job".
+2. A service-only operation runs through a third binding credential, `service`, in the Odoo extension. Until it exists, `shop.abandoned` uses a scheduled binding with a login of its own (SM1161). If OOM cannot take the login that way, boom is asked instead.
+3. boom is asked for `shop.confirm` with `paid` to be callable by the service login and to accept an order already confirmed (read its moves, flag it if short, never confirm again). Until it ships, a guest-only interim runs in the hand-off behind the same `confirm` role.
+4. A guest's email is confirmed by a code lazysite mails (six digits, fifteen minutes, three tries, one mail per address in ten minutes), entered on the site, and the match is offered after payment only, on the return page. The contact's email is kept in the record, mode 0600, until the code is checked or the record ends; this amends ruling 371 q12.
+5. Two payments settings: `payments_oversold_assign_to`, blank by default, and `payments_confirm_notify`, off by default.
+6. The match action lives in the basket route, as one more POST action behind its CSRF kit and caps.
+7. A pay link is made by the `payments-link` manager action, gated by `manage_payments`; the url is shown once and never logged.
