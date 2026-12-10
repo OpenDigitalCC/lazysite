@@ -15,6 +15,9 @@
 #     that carries none changes nothing but the words
 #   * a contact sends the contact's own fields, as text, and nothing else the form held
 #   * a click on a line's remove and on an add button are the calls
+#   * the guest match (ruling 372): a read's `match` step is drawn in [data-ls-odoo-basket-match], one part per
+#     step; the send and again buttons and the code form post op match; a refusal is one plain line; a read
+#     with no match leaves the region hidden
 #   * a sign-in re-reads the basket; with no fetch no form is taken over and nothing is requested; a page
 #     with no region asks for nothing
 #
@@ -88,6 +91,33 @@ subtest 'a contact, a click and a sign-in' => sub {
     is_deeply( $f->{clicks}{variants}, [ 12, 12 ], 'with the variant of the row, and of the button' );
     is( $f->{clicks}{quantities}[1], '2', 'and the button\'s quantity' );
     is_deeply( $f->{signed_in}{reads_after}, ['GET /cgi-bin/lazysite-odoo.pl?basket=1'], 'a sign-in re-reads the basket' );
+};
+
+subtest 'the guest match is drawn in its own region, one step at a time (ruling 372)' => sub {
+    my $t = JSON::PP::true;
+    my $x = JSON::PP::false;
+    is_deeply( $f->{match_send}{shown}, { box => $t, send => $t, code => $x, retry => $x, done => $x }, 'a read that carries step send shows the send button only' );
+    is( $f->{match_send}{step}, 'send', 'and the region says the step' );
+    is_deeply( $f->{match_ask}{body}, { op => 'match', rev => 7, visitor_token => 'T' }, 'the button posts op match with the token and rev, and no code' );
+    is( $f->{match_ask}{url}, '/cgi-bin/lazysite-odoo.pl?basket=1', 'to the basket call' );
+    is_deeply( $f->{match_ask}{shown}, { box => $t, send => $x, code => $t, retry => $x, done => $x }, 'the answer moves the page to the code step' );
+    is( $f->{match_ask}{left}, '3', 'with the tries left' );
+    is_deeply( $f->{match_code}{body}, { op => 'match', code => '123456', rev => 7, visitor_token => 'T' }, 'the code form sends the code, spaces taken out, and nothing else it held' );
+    is( $f->{match_code}{error},      'That code is not right.', 'a wrong code is the server\'s one line, in the match region' );
+    is( $f->{match_code}{page_error}, '',                        'and not also on the page\'s own error line' );
+    is( $f->{match_code}{left}, '2', 'the tries left follow the answer' );
+    ok( $f->{match_code}{shown}{code}, 'and the code step stays' );
+    like( $f->{match_refusals}{rate},        qr/a moment ago/,         'rate is one plain line' );
+    like( $f->{match_refusals}{unavailable}, qr/could not be done/,    'unavailable is one plain line' );
+    like( $f->{match_refusals}{invalid},     qr/did not work/,         'invalid is one plain line' );
+    is_deeply( $f->{match_retry}{shown}, { box => $t, send => $x, code => $x, retry => $t, done => $x }, 'retry shows its one line and button' );
+    is_deeply( $f->{match_again}{body}, { op => 'match', rev => 7, visitor_token => 'T' }, 'the button asks again with no code' );
+    is_deeply( $f->{match_done}{shown}, { box => $t, send => $x, code => $x, retry => $x, done => $t }, 'done shows the sentence only' );
+    is( $f->{match_done}{text},  '<b>Linked.</b>', 'the server\'s sentence is text, never markup' );
+    is( $f->{match_done}{error}, '',               'with no refusal left on the page' );
+    is_deeply( $f->{match_none}{shown}, { box => $x, send => $x, code => $x, retry => $x, done => $x }, 'a read with no match leaves the region hidden' );
+    ok( !$f->{match_none}{has_step_attr}, 'and adds no step to it' );
+    is( $f->{match_no_box}{error}, 'That code is not right.', 'a page with no match region shows a refusal on its own error line' );
 };
 
 subtest 'without fetch the form is the browser\'s, and a page with no basket asks for nothing' => sub {

@@ -1219,6 +1219,66 @@ code stays good and `{op: "match"}` asks again (`retry`). It is the same POST
 action as `add` and the others, behind the same token and caps, and only for a
 guest's paid order (never a signed-in person's basket).
 
+#### The step on the return page
+
+The return page is the site's own page (`payments_return_page`). Put a basket
+region on it with a match region inside, and the page script draws the step the
+read of the basket carries; the script reads the basket on load with the visitor's
+cookie, so the page needs nothing else, and the page needs no change to lazysite.
+A read that carries no `match` (an unpaid basket, or any other visitor) leaves
+the match region hidden, with nothing drawn in it:
+
+```html
+<div data-ls-odoo-basket>
+  <div data-ls-odoo-basket-match hidden>
+    <div data-ls-odoo-basket-match-send>
+      <p>Link this order to your account: we can email a code to the address you gave.</p>
+      <button data-ls-odoo-basket-match-ask>Email me a code</button>
+    </div>
+    <form data-ls-odoo-basket-form data-ls-odoo-basket-match-code
+          method="post" action="/cgi-bin/lazysite-odoo.pl?basket=1">
+      <input type="hidden" name="op" value="match">
+      <label>Code <input name="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+      <button>Confirm</button> <span data-ls-odoo-basket-match-left></span> tries left
+    </form>
+    <div data-ls-odoo-basket-match-retry>
+      <p>Your address is confirmed, but linking the order did not finish.</p>
+      <button data-ls-odoo-basket-match-again>Try again</button>
+    </div>
+    <p data-ls-odoo-basket-match-done></p>
+    <p data-ls-odoo-basket-match-error></p>
+  </div>
+</div>
+```
+
+Each part is shown for its own step only, and the region carries
+`data-ls-odoo-basket-match-step` with the step's name:
+
+- `send`: the `-send` part, with its `-ask` button, which posts `{op: "match"}`
+  and mails the code.
+- `code`: the `-code` form, a six-digit field and a submit, which posts
+  `{op: "match", code}`; `-left` is filled with the tries left. A wrong code
+  stays on this step with the refusal's line and one fewer try.
+- `retry`: the `-retry` part, one line of the page's own words and an `-again`
+  button, which posts `{op: "match"}` and asks Odoo again.
+- `done`: the `-done` element is filled, as text, with the server's fixed
+  sentence for `matched`, `none` or `ambiguous`. None names a customer.
+
+A refusal (`rate`, `invalid` or `unavailable`) is one plain line in
+`data-ls-odoo-basket-match-error`, or in `data-ls-odoo-basket-error` when the
+region has no match error element. The calls use the token and the caps of the
+other basket calls, and `LazysiteOdoo.basket.match()` and `match(code)` make
+them from a script of the page's own.
+
+Without script, the return page cannot draw the step. Give it a link to
+`/cgi-bin/lazysite-odoo.pl?basket=1&view=page` (in a `<noscript>`): that plain
+page shows the same step as forms that post `op=match` to `?basket=1`, each
+answered `303 See Other` to the page, or the page again with the refusal's line
+(a wrong code is 400 with the tries left, a second mail too soon 429). A GET of
+that page, with any query, mails nothing, checks no code and asks Odoo nothing.
+
+The outcomes:
+
 - `matched`: the order's partner is now the customer, the cached copy is
   dropped, and the guest's address stays as a delivery address in Odoo.
 - `none`: no customer holds the address; the guest stays a guest.

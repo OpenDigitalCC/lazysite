@@ -90,6 +90,26 @@
  *   </div>
  *   <form data-ls-odoo-basket-form method="post" action="/cgi-bin/lazysite-odoo.pl?basket=1">...</form>
  *
+ * THE GUEST MATCH (ruling 372): a guest whose order is paid can have it linked to the customer who holds their
+ * email address, after a code mailed to it. The read of a paid, ended basket carries `match: {step}`; the page
+ * draws that step in a region inside the basket region, and carries nothing of it (the region stays hidden, with
+ * no `data-ls-odoo-basket-match-step`) when the read has no `match`:
+ *
+ *   <div data-ls-odoo-basket-match hidden>
+ *     <div data-ls-odoo-basket-match-send><button data-ls-odoo-basket-match-ask>Email me a code</button></div>
+ *     <form data-ls-odoo-basket-form data-ls-odoo-basket-match-code>
+ *       <input type="hidden" name="op" value="match">
+ *       <input name="code" inputmode="numeric" maxlength="6"> <button>Confirm</button>
+ *       <span data-ls-odoo-basket-match-left></span> tries left</form>
+ *     <div data-ls-odoo-basket-match-retry>It did not finish. <button data-ls-odoo-basket-match-again>Try again</button></div>
+ *     <p data-ls-odoo-basket-match-done></p>
+ *     <p data-ls-odoo-basket-match-error></p>
+ *   </div>
+ *
+ * Only the part for the answer's step is shown; `done` is filled, as text, with the server's own sentence. A
+ * refusal (`rate`, `invalid`, `unavailable`) is its one plain line in `data-ls-odoo-basket-match-error`, or in
+ * `data-ls-odoo-basket-error` when the region has none. `LazysiteOdoo.basket.match([code])` is the call.
+ *
  * A form is taken over only where fetch exists; otherwise the browser posts it to the plain page. The
  * page re-reads the basket on `lazysite-odoo:signed-in`, which moves a person's held lines to their
  * account. The access token of a guest's quotation is the server's and never reaches this script.
@@ -852,16 +872,58 @@
     });
   }
 
-  function basketAnswer(r) {
+  /* the match step: each part of the match region is shown for its own step only */
+  var MATCH_STEPS = { send: 'data-ls-odoo-basket-match-send', code: 'data-ls-odoo-basket-match-code', retry: 'data-ls-odoo-basket-match-retry', done: 'data-ls-odoo-basket-match-done' };
+  /* one plain line for a refusal that came without words of its own */
+  var MATCH_SAY = {
+    rate: 'A code was sent a moment ago. Check your mail, or try again in a few minutes.',
+    invalid: 'That did not work. Check the code and try again.',
+    unavailable: 'That could not be done just now. Try again.'
+  };
+
+  function drawMatch(m) {
+    var step = m && typeof m.step === 'string' && MATCH_STEPS[m.step] ? m.step : '';
+    basketRegions().forEach(function (region) {
+      var boxes = region.querySelectorAll('[data-ls-odoo-basket-match]');
+      for (var i = 0; i < boxes.length; i++) {
+        var box = boxes[i];
+        box.hidden = !step;
+        if (step) box.setAttribute('data-ls-odoo-basket-match-step', step);
+        else if (box.removeAttribute) box.removeAttribute('data-ls-odoo-basket-match-step');
+        Object.keys(MATCH_STEPS).forEach(function (s) {
+          var parts = box.querySelectorAll('[' + MATCH_STEPS[s] + ']');
+          for (var j = 0; j < parts.length; j++) parts[j].hidden = s !== step;
+        });
+        basketSet(box, 'data-ls-odoo-basket-match-done', step === 'done' ? m.message : '');
+        basketSet(box, 'data-ls-odoo-basket-match-left', step === 'code' ? m.left : '');
+        basketSet(box, 'data-ls-odoo-basket-match-error', '');
+        if (step !== 'code') {
+          var forms = box.querySelectorAll('[data-ls-odoo-basket-match-code]');
+          for (var f = 0; f < forms.length; f++) {
+            var fields = forms[f].querySelectorAll('[name]');
+            for (var k = 0; k < fields.length; k++) if (fields[k].getAttribute('name') === 'code') fields[k].value = '';
+          }
+        }
+      }
+    });
+  }
+
+  function basketAnswer(r, isMatch) {
     var data = r && r.data;
     if (data && typeof data.rev === 'number') basketRev = data.rev;
-    if (data && data.basket) { basketNow = data.basket; drawBasket(data.basket); }
+    if (data && data.basket) { basketNow = data.basket; drawBasket(data.basket); drawMatch(data.match); }
     /* a refusal says so in its own words, beside the basket it carried (or the one already shown) */
-    if (data && data.ok === false && data.error) {
-      basketRegions().forEach(function (region) { basketSet(region, 'data-ls-odoo-basket-error', data.error); });
+    if (data && data.ok === false && (data.error || isMatch)) {
+      var say = data.error || MATCH_SAY[data.kind] || MATCH_SAY.unavailable;
+      basketRegions().forEach(function (region) {
+        var own = isMatch ? region.querySelectorAll('[data-ls-odoo-basket-match-error]') : [];
+        if (own.length) basketSet(region, 'data-ls-odoo-basket-match-error', say);
+        else basketSet(region, 'data-ls-odoo-basket-error', say);
+      });
     }
     return r;
   }
+  function matchAnswer(r) { return basketAnswer(r, true); }
 
   var CONTACT_FIELDS = ['name', 'email', 'phone', 'street', 'street2', 'city', 'zip', 'country'];
 
@@ -880,6 +942,12 @@
       var body = { op: 'contact' };
       CONTACT_FIELDS.forEach(function (k) { if (fields && fields[k] !== undefined && fields[k] !== null) body[k] = String(fields[k]); });
       return basketSend(body).then(basketAnswer);
+    },
+    /* the guest match: no code asks for one to be mailed (or asks again, once the address is confirmed); a code checks it */
+    match: function (code) {
+      var body = { op: 'match' };
+      if (code !== undefined && code !== null && String(code) !== '') body.code = String(code).replace(/\s+/g, '');
+      return basketSend(body).then(matchAnswer);
     },
     current: function () { return basketNow; },
     draw: drawBasket
@@ -908,7 +976,11 @@
         if (!t || !t.closest) return;
         var rm = t.closest('[data-ls-odoo-basket-remove]');
         var add = t.closest('[data-ls-odoo-basket-add]');
-        if (rm) {
+        var ask = t.closest('[data-ls-odoo-basket-match-ask]') || t.closest('[data-ls-odoo-basket-match-again]');
+        if (ask) {
+          if (ev.preventDefault) ev.preventDefault();
+          API.basket.match();
+        } else if (rm) {
           var row = rm.closest('[data-ls-odoo-basket-line]');
           var v = row && row.getAttribute('data-ls-odoo-basket-variant');
           if (v) { if (ev.preventDefault) ev.preventDefault(); API.basket.remove(v); }
@@ -926,6 +998,7 @@
         if (op === 'add') API.basket.add(f.variant, f.quantity);
         else if (op === 'set') API.basket.set(f.variant, f.quantity);
         else if (op === 'remove') API.basket.remove(f.variant);
+        else if (op === 'match') API.basket.match(f.code);
         else API.basket.contact(f);
       });
     });

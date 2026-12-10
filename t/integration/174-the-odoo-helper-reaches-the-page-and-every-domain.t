@@ -87,6 +87,24 @@ subtest 'a region, or a sign-in control, gets it - once, versioned' => sub {
     is( $k, 1, 'a basket region alone gets it, once' );
 };
 
+# ruling 372: the return page of a paid guest order is a basket-only page whose region carries the match step
+subtest 'a basket-only page that carries the guest-match region gets the script once, and keeps its markup' => sub {
+    page( $docroot, 'return.md', "---\ntitle: Paid\n---\n\n<div data-ls-odoo-basket>\n"
+            . "<div data-ls-odoo-basket-match hidden>\n"
+            . "<div data-ls-odoo-basket-match-send><button data-ls-odoo-basket-match-ask>Email me a code</button></div>\n"
+            . "<form data-ls-odoo-basket-form data-ls-odoo-basket-match-code method=\"post\" action=\"/cgi-bin/lazysite-odoo.pl?basket=1\">"
+            . "<input type=\"hidden\" name=\"op\" value=\"match\"><input name=\"code\"><button>Confirm</button></form>\n"
+            . "<p data-ls-odoo-basket-match-done></p><p data-ls-odoo-basket-match-error></p>\n"
+            . "</div></div>\n" );
+    my $html = visit( $docroot, '/return' );
+    my $n    = () = $html =~ m{/assets/lazysite-odoo\.js\?v=}g;
+    is( $n, 1, 'the page gets the helper, once' );
+    for my $a (qw(data-ls-odoo-basket-match data-ls-odoo-basket-match-send data-ls-odoo-basket-match-ask data-ls-odoo-basket-match-code data-ls-odoo-basket-match-done data-ls-odoo-basket-match-error)) {
+        like( $html, qr/\b\Q$a\E\b/, "the render keeps $a" );
+    }
+    like( $html, qr/<div data-ls-odoo-basket-match hidden>/, 'the match region is rendered hidden: it shows only when a read carries a match' );
+};
+
 subtest 'BOTH RENDER PATHS INJECT IT' => sub {
     my $d = odoo_site( conf => "layout: plain\n" );
     make_path("$d/lazysite/layouts/plain");

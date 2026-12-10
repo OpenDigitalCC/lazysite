@@ -716,7 +716,10 @@ sub _basket_plain {
     my ( $status, $word ) = ( '200 OK', undef );
     if ($err) { ($status) = _refusal_pair($err); $word = $err->{error} }
     my %show = $err && ref $err->{basket} eq 'HASH' ? ( basket => $err->{basket}, rev => $err->{rev} ) : ref $g eq 'HASH' && ref $g->{basket} eq 'HASH' ? ( basket => $g->{basket}, rev => $g->{rev} ) : ( error => 'The basket cannot be shown just now.' );
-    $status = '503 Service Unavailable' if $status eq '200 OK' && !$show{basket};
+# ruling 372: the guest-match step, from the refusal's own (a wrong code says how many tries are left) else the read's
+    my $match = $err && ref $err->{match} eq 'HASH' ? $err->{match} : ref $g eq 'HASH' && ref $g->{match} eq 'HASH' ? $g->{match} : undef;
+    $show{match} = $match                    if $match              && $show{basket};
+    $status      = '503 Service Unavailable' if $status eq '200 OK' && !$show{basket};
     return _html( $status, Lazysite::Odoo::Basket::Plain::basket_page( %show, token => $token, ( defined $word ? ( error => $word ) : () ) ) );
 }
 

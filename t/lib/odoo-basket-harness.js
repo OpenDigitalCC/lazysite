@@ -86,6 +86,36 @@ function page() {
   return { d, region, count, total, err, pay, lines, notices, add, form };
 }
 
+// a basket region that carries the guest-match region of ruling 372, as the guide draws it
+function matchPage() {
+  const region = new N('div', { 'data-ls-odoo-basket': '' });
+  const err = new N('p', { 'data-ls-odoo-basket-error': '' });
+  const box = new N('div', { 'data-ls-odoo-basket-match': '' });
+  box.hidden = true;
+  const send = new N('div', { 'data-ls-odoo-basket-match-send': '' });
+  const ask = new N('button', { 'data-ls-odoo-basket-match-ask': '' });
+  send.appendChild(ask);
+  const code = new N('form', { 'data-ls-odoo-basket-form': '', 'data-ls-odoo-basket-match-code': '' });
+  code.fields = { op: 'match', code: '123 456', sneaky: 'x' };
+  const field = new N('input', { name: 'code' });
+  field.value = '123456';
+  const left = new N('span', { 'data-ls-odoo-basket-match-left': '' });
+  code.appendChild(field); code.appendChild(left);
+  const retry = new N('div', { 'data-ls-odoo-basket-match-retry': '' });
+  const again = new N('button', { 'data-ls-odoo-basket-match-again': '' });
+  retry.appendChild(again);
+  const done = new N('p', { 'data-ls-odoo-basket-match-done': '' });
+  const merr = new N('p', { 'data-ls-odoo-basket-match-error': '' });
+  [send, code, retry, done, merr].forEach((c) => box.appendChild(c));
+  region.appendChild(err); region.appendChild(box);
+  const d = new N('#document');
+  d.readyState = 'complete';
+  d.createDocumentFragment = frag;
+  d.appendChild(region);
+  return { d, region, err, box, send, ask, code, field, left, retry, again, done, merr };
+}
+const shown = (p) => ({ box: !p.box.hidden, send: !p.send.hidden, code: !p.code.hidden, retry: !p.retry.hidden, done: !p.done.hidden });
+
 function world(script, p, o) {
   o = o || {};
   const log = [];
@@ -233,6 +263,78 @@ const facts = {};
     const w = world(() => ({ status: 200, body: { ok: true, visitor_token: 'T' } }), { d });
     await settle();
     facts.no_region = { requests: w.log.length };
+  }
+
+  // the guest match: a paid, ended read carries the step, and the page draws only that step
+  {
+    const ENDED = BASKET(0, { state: 'ended', order: null, as: null, units: '0', can_pay: 0, totals: {} });
+    const tokenOr = (req, next) => req.url.indexOf('csrf=1') >= 0 ? { status: 200, body: { ok: true, visitor_token: 'T' } } : next();
+
+    // a send step; the button asks for a code, and the answer moves the page to the code step
+    let step = { step: 'send' };
+    const p = matchPage();
+    const w = world((req) => tokenOr(req, () => req.method === 'GET'
+      ? { status: 200, body: { ok: true, rev: 7, basket: ENDED, match: step } }
+      : { status: 200, body: { ok: true, rev: 8, basket: ENDED, match: step } }), p);
+    await settle(); await settle();
+    facts.match_send = { shown: shown(p), step: p.box.getAttribute('data-ls-odoo-basket-match-step') };
+    step = { step: 'code', left: 3 };
+    p.region.fire('click', { target: p.ask, preventDefault() {} });
+    await settle(); await settle(); await settle();
+    const post1 = w.log.filter((x) => x.method === 'POST')[0];
+    facts.match_ask = { body: post1 && post1.body, url: post1 && post1.url, shown: shown(p), step: p.box.getAttribute('data-ls-odoo-basket-match-step'), left: p.left.textContent };
+
+    // the code form: only op and code go, spaces taken out; a wrong code is one line, and the step stays
+    const p2 = matchPage();
+    const w2 = world((req) => tokenOr(req, () => req.method === 'GET'
+      ? { status: 200, body: { ok: true, rev: 7, basket: ENDED, match: { step: 'code', left: 3 } } }
+      : { status: 400, body: { ok: false, kind: 'invalid', error: 'That code is not right.', rev: 8, basket: ENDED, match: { step: 'code', left: 2 } } }), p2);
+    await settle(); await settle();
+    p2.code.fire('submit', { preventDefault() {} });
+    await settle(); await settle(); await settle();
+    const post2 = w2.log.filter((x) => x.method === 'POST')[0];
+    facts.match_code = { body: post2 && post2.body, error: p2.merr.textContent, page_error: p2.err.textContent, left: p2.left.textContent, shown: shown(p2), field: p2.field.value };
+
+    // refusals with no basket and no words of their own are one plain line each
+    const lines = {};
+    for (const kind of ['rate', 'unavailable', 'invalid']) {
+      const p3 = matchPage();
+      const w3 = world((req) => tokenOr(req, () => req.method === 'GET'
+        ? { status: 200, body: { ok: true, rev: 7, basket: ENDED, match: { step: 'send' } } }
+        : { status: 429, body: { ok: false, kind } }), p3);
+      await settle(); await settle();
+      await w3.api.basket.match();
+      lines[kind] = p3.merr.textContent;
+    }
+    facts.match_refusals = lines;
+
+    // retry: one line and a button that asks again, with no code; the answer is the fixed sentence, as text
+    const p4 = matchPage();
+    const w4 = world((req) => tokenOr(req, () => req.method === 'GET'
+      ? { status: 200, body: { ok: true, rev: 7, basket: ENDED, match: { step: 'retry' } } }
+      : { status: 200, body: { ok: true, rev: 9, basket: ENDED, match: { step: 'done', outcome: 'matched', message: '<b>Linked.</b>' } } }), p4);
+    await settle(); await settle();
+    facts.match_retry = { shown: shown(p4) };
+    p4.region.fire('click', { target: p4.again, preventDefault() {} });
+    await settle(); await settle(); await settle();
+    const post4 = w4.log.filter((x) => x.method === 'POST')[0];
+    facts.match_again = { body: post4 && post4.body };
+    facts.match_done = { shown: shown(p4), text: p4.done.textContent, error: p4.merr.textContent, step: p4.box.getAttribute('data-ls-odoo-basket-match-step') };
+
+    // a read with no match adds nothing: the region is hidden and carries no step
+    const p5 = matchPage();
+    world((req) => ({ status: 200, body: { ok: true, rev: 1, visitor_token: 'T', basket: BASKET(1) } }), p5);
+    await settle(); await settle();
+    facts.match_none = { shown: shown(p5), has_step_attr: p5.box.hasAttribute('data-ls-odoo-basket-match-step') };
+
+    // with no match region on the page a match refusal goes to the page's own error line
+    const q = page();
+    const w6 = world((req) => tokenOr(req, () => req.method === 'GET'
+      ? { status: 200, body: { ok: true, rev: 1, basket: BASKET(1) } }
+      : { status: 400, body: { ok: false, kind: 'invalid', error: 'That code is not right.' } }), q);
+    await settle(); await settle();
+    await w6.api.basket.match('000000');
+    facts.match_no_box = { error: q.err.textContent };
   }
 
   console.log(JSON.stringify(facts));

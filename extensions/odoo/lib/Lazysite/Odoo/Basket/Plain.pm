@@ -101,6 +101,9 @@ sub basket_page {
         my $t = ref $b->{totals} eq 'HASH' ? $b->{totals} : {};
         $h .= '<p>Total: <strong>' . esc( $t->{total} ) . '</strong> ' . esc( $b->{currency} ) . '</p>' if defined $t->{total};
     }
+    elsif ( ref $o{match} eq 'HASH' && $o{match}{step} ) {
+        $h .= '<p>Your order is paid.</p>';
+    }
     else {
         $h .= '<p>Your basket is empty.</p>';
     }
@@ -114,7 +117,35 @@ sub basket_page {
     elsif ( $b->{can_pay} ) {
         $h .= '<p>Your order is ready to pay for.</p>';
     }
+    $h .= match_section( $o{match}, $tok ) if ref $o{match} eq 'HASH';
     return _page( 'Your basket', $h );
+}
+
+# match_section( \%match, $token ) -> HTML of the guest-match step a read carries (Match::status, ruling 372):
+# `send` a button that mails the code, `code` a six-digit field, `retry` one line and a button that asks again,
+# `done` the server's fixed sentence. Each form posts op=match to the basket call; no link or GET changes anything.
+sub match_section {
+    my ( $m, $tok ) = @_;
+    my $step = ref $m eq 'HASH' ? $m->{step} // '' : '';
+    my $form = sub {
+        my ( $inner, $button ) = @_;
+        return qq{<form method="post" action="} . esc($POST) . '">' . _hidden( visitor_token => $tok, op => 'match' ) . $inner . '<button type="submit">' . esc($button) . '</button></form>';
+    };
+    my $h = '<section><h2>Link this order to your account</h2>';
+    if ( $step eq 'send' ) {
+        $h .= '<p>We can email a code to the address you gave, to link this order to your account.</p>' . $form->( '', 'Email me a code' );
+    }
+    elsif ( $step eq 'code' ) {
+        $h .= '<p>Enter the six-digit code we emailed you.</p>'
+            . $form->( qq{<p><label>Code <input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" size="8" autocomplete="one-time-code" required></label></p>}, 'Confirm' );
+        $h .= '<p>' . esc( $m->{left} ) . ' tries left.</p>' if defined $m->{left} && $m->{left} =~ /\A[0-9]\z/;
+    }
+    elsif ( $step eq 'retry' ) {
+        $h .= '<p>Your email address is confirmed, but the link to your account did not finish.</p>' . $form->( '', 'Try again' );
+    }
+    elsif ( $step eq 'done' ) { $h .= '<p>' . esc( $m->{message} ) . '</p>' }
+    else                      { return '' }
+    return $h . '</section>';
 }
 
 1;
