@@ -25,6 +25,14 @@ package FakeOomShop;
 #   price          (shop.product)       report { name, uom, price, price_subtotal, price_total } for a
 #                  variant at a quantity
 #   bands          (shop.availability)  report { variants: [ { variant, name, band, orderable, reason } ] }
+#   match          (shop.guest_match)   ruling 372, boom 0.62: the engine's order (the integer id) and access_token.
+#                  A table of customers by email, trimmed and compared without case. Answers the custom entry's
+#                  `returned`: { outcome => matched | none | ambiguous, order, partner } (the partner's id only when
+#                  matched; the stand-in never says a name or an email). `service-only` when match_login says the
+#                  call ran as the connection login; `not-yours` for a wrong token or an unknown order; `not-a-basket`
+#                  for an order that is not a draft, sent or confirmed one; `not-a-guest` for an order already matched.
+#                  A guest partner left by an earlier order (guests_left) is not a customer and is not counted. A
+#                  match writes the order's owner; none and ambiguous write nothing.
 #
 # KNOBS: fail($answer) answers that for every call until fail(undef); fail_role($role => $answer);
 # lose_answer(N) makes the next N creates APPLY and then answer a transport failure (the plan's hazard);
@@ -63,6 +71,18 @@ sub newest { my @o = sort { $b->{name} cmp $a->{name} } values %{ $_[0]{orders} 
 sub calls { return @{ $_[0]{calls} } }
 sub calls_for { my ( $self, $role ) = @_; return grep { $_->{role} eq $role } @{ $self->{calls} } }
 sub reset_calls { $_[0]{calls} = []; return $_[0] }
+
+# customers( 'a@example.org' => 1 ) - how many real customers hold the address (the match knob)
+sub customers { my ( $self, %o ) = @_; $self->{customers}{ lc $_ } = $o{$_} for keys %o; return $self }
+
+# guests_left( 'a@example.org' => 2 ) - guest partners of earlier unmatched orders: not customers, not counted
+sub guests_left { my ( $self, %o ) = @_; $self->{guests_left}{ lc $_ } = $o{$_} for keys %o; return $self }
+
+# match_login('connection') - the match binding was run as the connection login, which the pack refuses
+sub match_login { my ( $self, $l ) = @_; $self->{match_login} = $l; return $self }
+
+# pay($name) - the order was paid and confirmed in Odoo
+sub pay { my ( $self, $name ) = @_; $self->{orders}{$name}{state} = 'sale'; return $self }
 sub cancel { my ( $self, $name ) = @_; $self->{orders}{$name}{state} = 'cancelled'; return $self }
 sub staff_edit {
     my ( $self, $name, $variant, $qty ) = @_;
@@ -249,6 +269,23 @@ sub _op_payable {
     my $b = $self->_basket_report($o);
     return _report( { payable => 0, refusal => 'nothing-to-pay' } ) unless @{ $o->{lines} };
     return _report( { payable => 1, order => $o->{name}, amount => $b->{totals}{total}, currency => 'GBP', version => $self->version_of($o), partner_name => 'A. Customer' } );
+}
+
+sub _op_match {
+    my ( $self, $in, $engine, $ctx ) = @_;
+    return _refused( 'service-only', 'the call ran as the connection login' ) if ( $self->{match_login} // 'service' ) ne 'service';
+    return _refused( 'usage', 'order is an integer id' ) unless defined $engine->{order} && $engine->{order} =~ /\A[1-9][0-9]*\z/;
+    return _refused( 'usage', 'access_token is required' ) unless defined $engine->{access_token} && length $engine->{access_token};
+    my $o = $self->_guest_order($engine) or return _refused('not-yours');
+    return _refused('not-a-basket') unless $o->{state} =~ /\A(?:draft|sent|sale)\z/;
+    return _refused('not-a-guest') if ( $o->{owner} // '' ) ne 'guest';
+    my $email = lc( ( $o->{email} // '' ) =~ s/\A\s+|\s+\z//gr );
+    my $n     = $self->{customers}{$email} // 0;
+    return _wrote( outcome => 'none', order => $o->{id} )      if $n == 0;
+    return _wrote( outcome => 'ambiguous', order => $o->{id} ) if $n > 1;
+    $o->{owner}    = 'customer';
+    $o->{customer} = 7000 + $o->{id};
+    return _wrote( outcome => 'matched', order => $o->{id}, partner => $o->{customer}, previous => { partner => 6000 + $o->{id} } );
 }
 
 sub _op_price {

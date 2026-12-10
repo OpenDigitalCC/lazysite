@@ -168,6 +168,10 @@ sub contact {
             $x->{order_id} = Lazysite::Odoo::Basket::Store::valid_order_id( $ret->{order} ) ? $ret->{order} + 0 : undef;
             $x->{lines}   = [];
             $x->{contact} = undef;
+
+# ruling 372 (item 4): the address alone is kept, for the code a match needs after payment (the
+# record is 0600); it is wiped when the code is checked or the record ends. The rest of the contact is Odoo's.
+            $x->{email} = $res{contact}{email};
             delete $x->{idem};
             delete $x->{creating_at};
             $x->{copy} = undef;

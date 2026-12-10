@@ -31,6 +31,7 @@ use Lazysite::Util                qw(log_event);
 use Lazysite::Odoo::Basket        ();
 use Lazysite::Odoo::Basket::Store ();
 use Lazysite::Odoo::Basket::Lines ();
+use Lazysite::Odoo::Basket::Match ();
 
 our $CEILING_DEFAULT = 900;
 
@@ -80,10 +81,13 @@ sub view {
     my $id  = Lazysite::Odoo::Basket::Store::id_for( $o{key} );
     return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'There is no visitor key.' ) unless defined $id;
     my ( $rec, $why ) = Lazysite::Odoo::Basket::Store::get( $lz, $id, now => $now );
-    return { ok => 1, rev => $rec->{rev} + 0, basket => Lazysite::Odoo::Basket::Lines::shape(undef) } if $rec && ( $rec->{state} // '' ) eq 'ended';
+    if ( $rec && ( $rec->{state} // '' ) eq 'ended' ) {
+        my $m = Lazysite::Odoo::Basket::Match::status( $rec, $now ); # offered after payment only
+        return { ok => 1, rev => $rec->{rev} + 0, basket => Lazysite::Odoo::Basket::Lines::shape(undef), ( $m ? ( match => $m ) : () ) };
+    }
     return Lazysite::Odoo::Basket::Lines::view( $lz, %o, now => $now ) unless $rec && ( $rec->{state} // '' ) eq 'quotation';
     my $acct = ( $rec->{as} // '' ) eq 'account';
-    if ( $acct && !$o{session} ) {    # event 5: signed out
+    if ( $acct && !$o{session} ) {                                   # event 5: signed out
         drop_copy( $lz, $id );
         return Lazysite::Odoo::Basket::Lines::refusal( 'signin-required', $rec, error => 'Sign in to see your basket.' );
     }
@@ -98,7 +102,7 @@ sub view {
         return Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $rec );
     }
     if ( defined $pay->{refusal} && $ENDS{ $pay->{refusal} } ) {
-        finish( $lz, $id );
+        finish( $lz, $id, $pay->{refusal} eq 'already-paid' ? 1 : 0 );
         return { ok => 1, rev => $rec->{rev} + 0, ended => 1, basket => Lazysite::Odoo::Basket::Lines::shape(undef) };
     }
     return build( $lz, $id, $rec, $rep, $pay, \%o, $now );
@@ -147,17 +151,33 @@ sub drop_copy {
 
 # event 2: the quotation is not this visitor's basket any more.
 sub finish {
-    my ( $lz, $id ) = @_;
+    my ( $lz, $id, $paid ) = @_;
     my ($r) = Lazysite::Odoo::Basket::Store::update(
         $lz, $id,
         sub {
             my ($x) = @_;
             return 0 unless ( $x->{state} // '' ) eq 'quotation';
-            @$x{qw(state copy token version)} = ( 'ended', undef, undef, undef );
+            _end( $x, $paid );
             return 1;
         }
     );
     return $r ? 1 : 0;
+}
+
+# Ends a quotation's record: the token and the copy are forgotten. A guest's PAID order keeps what its match
+# needs (ruling 372 item 4; Lazysite::Odoo::Basket::Match): the address, and the token under another name,
+# until the match is done or the ended record is removed. An order that was not paid is never matched, and
+# its address goes with the record's end.
+sub _end {
+    my ( $x, $paid ) = @_;
+    my $token = $x->{token};
+    @$x{qw(state copy token version)} = ( 'ended', undef, undef, undef );
+    if ( $paid && ( $x->{as} // '' ) eq 'guest' && defined $x->{email} ) {
+        $x->{paid}        = time;
+        $x->{match_token} = $token;
+    }
+    else { @$x{qw(email confirm match_token)} = ( undef, undef, undef ) }
+    return;
 }
 
 # event 3: the payment start read live and says what the quotation is now.
@@ -194,7 +214,7 @@ sub order_event {
         sub {
             my ($x) = @_;
             return 0 unless ( $x->{state} // '' ) eq 'quotation' && ( $x->{order} // '' ) eq $order;
-            if ($paid) { @$x{qw(state copy token version)} = ( 'ended', undef, undef, undef ) }
+            if ($paid) { _end( $x, 1 ) }
             else       { $x->{copy} = undef }
             return 1;
         }

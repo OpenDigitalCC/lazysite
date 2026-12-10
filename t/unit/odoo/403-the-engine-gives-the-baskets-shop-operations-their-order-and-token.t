@@ -48,6 +48,9 @@ my @OPS = qw(shop.line shop.basket shop.delivery_methods shop.delivery shop.conf
     package FakeShopOpReq;
     sub writes { 0 }
     sub params { return { order => { type => 'str', required => 1 }, access_token => { type => 'str', required => 1 } } }
+    package FakeMatchOp;
+    sub writes { 1 }
+    sub params { return { order => { type => 'int', required => 1 }, access_token => { type => 'str', required => 1 }, website => { type => 'int' } } }
     package FakePayRecord;
     sub writes { 1 }
     sub params { return { order => { type => 'str', required => 1 }, access_token => { type => 'str', required => 1 }, provider => { type => 'str', required => 1 } } }
@@ -134,6 +137,27 @@ subtest 'the token is a secret of each operation, and a spent plan keeps none of
     ok( $n >= 1,                             'the redaction takes the named value' );
     ok( !defined $d->{params}{access_token}, 'the token is gone' );
     is( $d->{params}{order}, 'S1', 'and only it' );
+};
+
+# SM1480 ruling 372, plan step C3: shop.guest_match's order and access_token are the engine's ALONE, as
+# pay.settle's are. A match is only for the order a record holds: a browser never says which order.
+subtest 'shop.guest_match\'s order and access_token are the engine\'s alone, and the token is secret' => sub {
+    is_deeply( [ sort @{ $Lazysite::Odoo::Binding::ENGINE_PARAMS{'shop.guest_match'} || [] } ], [qw(access_token order)], 'the table names order and access_token' );
+    ok( !$Lazysite::Odoo::Binding::ENGINE_SHARED{'shop.guest_match'}, 'and no binding may map them' );
+    is_deeply( $Lazysite::Odoo::Binding::ENGINE_SECRET{'shop.guest_match'}, ['access_token'], 'the token is secret: a spent plan keeps none' );
+    for my $p (qw(order access_token)) {
+        my ($m) = parse( 'shop.guest_match', params => "x=$p", apply => 'immediate', credential => 'service' );
+        like( Lazysite::Odoo::Binding::check_against( $m, 'FakeMatchOp' ), qr/parameter '$p' of shop\.guest_match is the engine's own/, "a request field mapped to $p is refused by name" );
+        my ($f) = parse( 'shop.guest_match', fixed => "$p=1", apply => 'immediate', credential => 'service' );
+        like( Lazysite::Odoo::Binding::check_against( $f, 'FakeMatchOp' ), qr/parameter '$p' of shop\.guest_match is the engine's own/, "$p fixed by the binding is refused by name" );
+    }
+    my ($b) = parse( 'shop.guest_match', fixed => 'website=1', apply => 'immediate', credential => 'service' );
+    is( Lazysite::Odoo::Binding::check_against( $b, 'FakeMatchOp' ), '', 'a binding with no source for them is saved: the engine is one' );
+    my ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakeMatchOp', {}, engine => { order => 9042, access_token => 'tok' } );
+    ok( $p, 'the engine gives both' ) or diag $why;
+    is_deeply( $p, { order => 9042, access_token => 'tok', website => 1 }, 'beside the binding\'s own website' );
+    ( $p, $why ) = Lazysite::Odoo::Binding::assemble( $b, 'FakeMatchOp', {}, engine => { website => 2 } );
+    like( $why, qr/does not give shop\.guest_match a parameter 'website'/, 'and nothing else' );
 };
 
 done_testing;

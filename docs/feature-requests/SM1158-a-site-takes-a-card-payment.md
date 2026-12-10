@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branch claude/the-payments-path-is-timed-and-watched adds the hand-off on demand from the paid webhook (the job stays the catch-up), payments-list and -calls, the manager Payments page, the day-late bell notice, check lines. To come: the shop18 run (ruling 348), the edge proof with test keys."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branches claude/the-payments-path-is-timed-and-watched (hand-off on demand, Payments page) and claude/the-shop-uses-boom-0-62 (stock check at paid, staff pay link). To come: the shop18 run (ruling 348), the edge proof with test keys."
 ---
 
 # The request

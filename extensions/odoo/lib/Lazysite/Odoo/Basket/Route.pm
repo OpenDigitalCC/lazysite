@@ -3,7 +3,7 @@ package Lazysite::Odoo::Basket::Route;
 # SM1480 decision 4, SM1514, ruling 371 (plan sections 6 and 7): THE JSON CALL.
 #
 #   GET  /cgi-bin/lazysite-odoo.pl?basket=1     read the basket (and mint a visitor key: the endpoint does)
-#   POST /cgi-bin/lazysite-odoo.pl?basket=1     { op: add | set | remove | contact, ... }
+#   POST /cgi-bin/lazysite-odoo.pl?basket=1     { op: add | set | remove | contact | match, ... }
 #
 # The endpoint (lazysite-odoo.pl) has done the guarding by the time this runs: the method, the body
 # read through the kit, and for a POST the kit's post_guard (the visitor token bound to the cookie).
@@ -17,7 +17,8 @@ package Lazysite::Odoo::Basket::Route;
 # basket, a read of lines, never.
 #
 # SETTINGS (lazysite/odoo.conf, read here by a small parser of its own so the cold path needs no engine):
-#   basket_binding_<role>        create member_create set member_set read member_read payable price bands
+#   basket_binding_<role>        create member_create set member_set read member_read payable price bands match
+#   basket_mail_from             the From of the confirmation code's mail (blank: the Form SMTP extension's own)
 #   basket_hold_days             1 to 7, default 7 (clamped)
 #   basket_cache_ceiling         seconds a quotation's copy may be served, default 900, 0 none
 #   basket_max_records           records the store may hold, default 50000
@@ -33,6 +34,7 @@ use Lazysite::Odoo::Basket        ();
 use Lazysite::Odoo::Basket::Store ();
 use Lazysite::Odoo::Basket::Lines ();
 use Lazysite::Odoo::Basket::Move  ();
+use Lazysite::Odoo::Basket::Match ();
 use Lazysite::Paths               ();
 use Lazysite::Odoo::Basket::Copy  ();
 
@@ -64,12 +66,13 @@ sub settings {
     my ($kv) = @_;
     $kv = {} unless ref $kv eq 'HASH';
     my %b;
-    for my $role (qw(create member_create set member_set read member_read payable price bands)) {
+    for my $role (qw(create member_create set member_set read member_read payable price bands match)) {
         my $v = $kv->{"basket_binding_$role"};
         $b{$role} = $v if defined $v && $v =~ /\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/;
     }
     return {
         bindings => \%b,
+        mail_from => ( defined $kv->{basket_mail_from} && $kv->{basket_mail_from} =~ /\A\s*([^\s,;<>]{1,254})\s*\z/ ? $1 : '' ),
         hold_days => Lazysite::Odoo::Basket::Store::hold_days( _num( $kv->{basket_hold_days}, 7, 7 ) || 7 ),
         ceiling      => _num( $kv->{basket_cache_ceiling},         900 ),
         max_records  => _num( $kv->{basket_max_records},           50000 ),
@@ -180,7 +183,7 @@ sub _opts {
     my ( $o, $s ) = @_;
     return (
         docroot => $o->{docroot}, key => $o->{visitor}, bindings => $s->{bindings}, ctx => _ctx($o), session => $o->{odoo_session} ? 1 : 0,
-        now => $o->{now}, hold_days => $s->{hold_days}, max_records => $s->{max_records}, ceiling => $s->{ceiling},
+        now => $o->{now}, hold_days => $s->{hold_days}, max_records => $s->{max_records}, ceiling => $s->{ceiling}, mail_from => $s->{mail_from},
     );
 }
 
@@ -248,13 +251,20 @@ sub _post {
     my ( $o, $s, $opt, $lz ) = @_;
     my $req = ref $o->{req} eq 'HASH' ? $o->{req} : {};
     my $op  = $req->{op};
-    return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'The operation is add, set, remove or contact.' )
-        unless defined $op && !ref $op && $op =~ /\A(?:add|set|remove|contact)\z/;
+    return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'The operation is add, set, remove, contact or match.' )
+        unless defined $op && !ref $op && $op =~ /\A(?:add|set|remove|contact|match)\z/;
     my $rev = $req->{rev};
     return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'The revision is a whole number.' ) if defined $rev && ( ref $rev || $rev !~ /\A[0-9]{1,12}\z/ );
     my ($rec) = Lazysite::Odoo::Basket::Store::peek( $lz, Lazysite::Odoo::Basket::Store::id_for( $o->{visitor} ) );
     my $state = $rec ? $rec->{state} // 'lines' : 'lines';
     $state = 'lines' if $state eq 'ended';
+
+# ruling 372 (item 6): the match is one more POST action, behind the same kit and caps as the rest. It is for
+# a guest's paid order (Lazysite::Odoo::Basket::Match decides), and never for a signed-in person's basket.
+    if ( $op eq 'match' ) {
+        my $code = $req->{code};
+        return Lazysite::Odoo::Basket::Match::action( $lz, %$opt, code => $code );
+    }
 
     if ( $op eq 'contact' ) {
         return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', $rec, error => 'A signed-in basket needs no contact: your account is the contact.' ) if $opt->{session} && $state eq 'lines' && !( $rec && @{ $rec->{lines} } );

@@ -498,12 +498,12 @@ core        sale.cancel
 
 Evidence: `packs/shop/pack.yaml:1-6`, `packs/shop/lib/Odoo/Pack/Shop/*.pm`, `packs/pay/lib/Odoo/Pack/Pay/*.pm`, `packs/shop/README.md`, `packs/pay/CHANGES:1-12`. (The README's directory block still says "version 1.7.0", `README.md:9`. The pack is 1.9.0.) `shop.confirm` takes `order`, `website`, `invite`, `notify` only (`README.md`, "shop.confirm"). `sale.cancel` is a core operation (`op_name` found in the tree).
 
-Planned, not shipped (the odoo agent, 10/12; and a search of `packs/` finds none of them):
+Shipped in boom 0.62 (shop pack 1.10.0, pay pack 1.3.0) and used by lazysite (branch `claude/the-shop-uses-boom-0-62`, ruling 372, docs/plans/2026-12-10-the-shop-uses-boom-0-62.md). The four that were planned here:
 
-- `shop.abandoned`: Odoo's job to cancel old quotations (SM1480 decision 7, 30 days). Not found.
-- A paid mode for `shop.confirm`. Not found.
-- The guest-to-customer move. Not found.
-- `pay.link`: a pay link staff send for a quotation (SM1480 decision 5). Not found.
+- `shop.abandoned`: shipped and used. A daily `schedule.conf` entry runs a binding with `credential: service` (`days` 30, `limit` 200); decision 7.
+- A paid mode for `shop.confirm`: shipped and used. The payment hand-off confirms a guest's order with `paid`, and an oversold order is confirmed and flagged, never refunded; decision 8.
+- The guest-to-customer move, `shop.guest_match`: shipped and used. The basket route's `match` action calls it as the service login after the guest has typed a code mailed to their address and the order is paid; decision 9.
+- `pay.link`: shipped and used. The `payments-link` manager action makes a link for a quotation; decision 5.
 
 New asks this plan makes, none on the odoo agent's list. Each is optional for the first build:
 

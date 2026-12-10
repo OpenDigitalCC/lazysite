@@ -149,7 +149,8 @@ sub new_record {
         v       => 1,        id => $id, visitor => $o{visitor} // '', state => 'lines',
         created => $now + 0, updated => $now + 0, expires => $now + $days * 86400, rev => 0,
         lines => [], contact => undef, as => 'guest', order => undef, order_id => undef, token => undef,
-        version => undef, copy => undef,
+        version => undef, copy            => undef,
+        email   => undef, email_confirmed => undef, matched => undef,
     };
 }
 

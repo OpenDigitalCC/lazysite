@@ -150,7 +150,7 @@ sub data_cache {
 # more: lazysite holds a visitor's lines no longer than that), a binding the engine does not know is a
 # WARN naming the part of the basket that stays unavailable, and a quotation binding whose own rate caps
 # are the engine's default (20 and 200 an hour) is a WARN, because a basket is changed more often than that.
-our @BASKET_ROLES = qw(create member_create set member_set read member_read payable price bands);
+our @BASKET_ROLES = qw(create member_create set member_set read member_read payable price bands match);
 
 sub basket {
     my ( $docroot, $say ) = @_;
@@ -183,6 +183,8 @@ sub basket {
             next;
         }
         push @bound, $r;
+        $say->( 'WARN', "the binding '$id' that basket_binding_match names runs as the $b->{credential} login: shop.guest_match runs as the service login and refuses any other", 'give it credential: service' )
+            if $r eq 'match' && ( $b->{credential} // '' ) ne 'service';
         require Lazysite::Odoo::Binding;
         my ($per) = Lazysite::Odoo::Binding::rate_limits( $b, 1 );
         if ( $r =~ /\A(?:create|member_create|set|member_set)\z/ && $per < 240 ) {

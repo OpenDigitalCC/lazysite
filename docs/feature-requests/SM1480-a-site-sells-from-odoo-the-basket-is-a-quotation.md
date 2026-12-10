@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-27
 raised-by: "the release manager (rulings 286 and 287)"
 area: integrations
-status-note: "CANDIDATE. Branch claude/the-shop-uses-boom-0-62 (ruling 372, unreleased) builds the order id, shop.abandoned via the service credential, the stock check at paid and the staff pay link. Not built: the guest match by emailed code, shop.confirm as the service login. Earlier: decisions 2, 4, 5. Payment side: SM1158."
+status-note: "CANDIDATE. Branch claude/the-shop-uses-boom-0-62 (ruling 372, unreleased) builds the order id, shop.abandoned via the service credential, the stock check at paid, the staff pay link and the guest match (emailed code, after payment). Not built: shop.confirm as the service login. Earlier: decisions 2, 4, 5. Payment side: SM1158."
 ---
 
 # What is asked

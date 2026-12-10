@@ -204,6 +204,11 @@ sub describe {
             { key => 'basket_binding_bands', label => 'Basket: the binding bands', type => 'text',
                 note => 'The id of the Odoo binding that reads the availability of held lines (shop.availability). Blank leaves that part of the basket unavailable. '
                     . 'Set the binding\'s rate_per_visitor_hour to 240 or more and rate_per_hour to 5000 or more: a basket is changed often.' },
+            { key => 'basket_binding_match', label => 'Basket: the binding match', type => 'text',
+                note => 'The id of the Odoo binding that links a guest\'s paid order to the customer who holds the same email address (shop.guest_match, `credential: service`, `apply: immediate`, public mode; order and access token are the engine\'s). '
+                    . 'Offered on the return page after payment, once the guest has typed the code mailed to their address. Blank leaves the match unavailable.' },
+            { key => 'basket_mail_from', label => 'Basket: the From address of the confirmation code mail', type => 'text',
+                note => 'The address the code is mailed from (one address). Blank uses the Form SMTP extension\'s own From.' },
             { key => 'basket_hold_days', label => 'Basket: days lines are held before a contact', type => 'text', default => '7',
                 note => '1 to 7. A basket is held at most 7 days from its first line, however often it is used. `lazysite check` refuses a larger number.' },
             { key => 'basket_cache_ceiling', label => 'Basket: seconds a quotation\'s copy may be served', type => 'text', default => '900',
@@ -218,7 +223,7 @@ sub describe {
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_binding_match basket_mail_from basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package

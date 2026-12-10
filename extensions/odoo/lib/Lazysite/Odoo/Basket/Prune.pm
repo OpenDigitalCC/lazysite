@@ -81,8 +81,8 @@ sub run {
     my ( $lz, $fh, %o ) = @_;
     my $now = $o{now} // time;
     my $max = $o{max} // $MAX;
-    my %n   = map { $_ => 0 } qw(scanned expired idle ended locks temp corrupt removed);
-    my $ok  = eval {
+    my %n = map { $_ => 0 } qw(scanned expired idle ended locks temp corrupt removed mail);
+    my $ok = eval {
         my $delay = $ENV{LAZYSITE_ODOO_PRUNE_TEST_DELAY};
         if ( defined $delay && $delay =~ /\A\d{1,2}(?:\.\d+)?\z/ && $delay <= 30 ) {
             require Time::HiRes;
@@ -103,6 +103,11 @@ sub run {
             $n{$why}++;
             $n{removed}++;
         }
+
+# The per-address bounds of the confirmation mails (Confirm): a day is long past their ten minutes.
+        require Lazysite::Odoo::Basket::Confirm;
+        $n{mail} = Lazysite::Odoo::Basket::Confirm::prune_mail( $lz, $now, $max - $n{removed} );
+        $n{removed} += $n{mail};
 
         # What a removed record leaves: its lock, and a temp a crash left half-written.
         my $dir = Lazysite::Odoo::Basket::Store::root($lz);

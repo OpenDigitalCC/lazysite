@@ -124,6 +124,10 @@ our %ENGINE_PARAMS = (
     'shop.delivery'         => [qw(order access_token)],
     'shop.confirm'          => [qw(order access_token paid assign_to notify)],
     'pay.payable'           => [qw(order access_token)],
+
+# SM1480 (ruling 372, plan C3): a guest's order and its access token are the engine's ALONE for the
+# match (not in ENGINE_SHARED), as pay.settle's are: a browser never says which order is matched.
+    'shop.guest_match' => [qw(order access_token)],
 );
 
 # SM1480 (ruling 372, item 3, plan B1): shop.confirm's `paid`, `assign_to` and `notify` are lazysite's own
@@ -143,6 +147,7 @@ our %ENGINE_SECRET = (
     'shop.delivery'         => [qw(access_token)],
     'shop.confirm'          => [qw(access_token)],
     'pay.payable'           => [qw(access_token)],
+    'shop.guest_match'      => [qw(access_token)],
 );
 
 # The types a request may feed. Everything else is the operator's to fix.

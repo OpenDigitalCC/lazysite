@@ -1150,7 +1150,7 @@ The call is `GET /cgi-bin/lazysite-odoo.pl?basket=1` (read; it mints the
 visitor key and answers the `visitor_token`) and `POST ?basket=1` with the
 token and `{op, variant, quantity, rev}` where `op` is `add`, `set`, `remove`
 or `contact` (with `name`, `email`, `street`, `city`, `zip`, `country` and, if
-wished, `street2` and `phone`). Every answer is the whole basket: its `state`
+wished, `street2` and `phone`), or `match` (see "Matching a guest to a customer"). Every answer is the whole basket: its `state`
 (`lines`, `quotation` or `ended`), `lines`, `totals`, `notices`, `units`,
 `can_pay`, and a `rev`. A change that names a `rev` older than the record's is
 refused `basket-changed` (409) and carries the basket as it is. The other
@@ -1169,7 +1169,7 @@ script to the page.
 `odoo.conf` holds the basket's settings: `basket_binding_create`,
 `basket_binding_member_create`, `basket_binding_set`, `basket_binding_member_set`,
 `basket_binding_read`, `basket_binding_member_read`, `basket_binding_payable`,
-`basket_binding_price` and `basket_binding_bands` name the bindings the basket
+`basket_binding_price`, `basket_binding_bands` and `basket_binding_match` name the bindings the basket
 calls (a blank one leaves its part unavailable); `basket_hold_days` (7),
 `basket_cache_ceiling` (900 seconds), `basket_max_records` (50000),
 `basket_rate_per_visitor_hour` (600) and `basket_rate_per_hour` (20000) are the
@@ -1195,6 +1195,56 @@ record and ignores any the request names; it reads the quotation live, so a
 line that cannot be had now is refused (`not-payable`, reason `stock`, 409) with
 the lines that fell short, and a quotation changed in Odoo since the page was
 drawn is refused `changed` (409).
+
+### Matching a guest to a customer
+
+A guest who has paid can have the order moved to the customer who holds the
+same email address, so it shows in that customer's account. Odoo's
+`shop.guest_match` (boom 0.62) does the move and takes the site's word that the
+guest owns the address, so the site proves it first: a code, six digits, mailed
+to the address the guest gave. It is good for fifteen minutes and three tries,
+and one mail goes to an address in ten minutes (a second is refused `rate`, 429).
+The mail goes by the site's own mail path (the Form SMTP extension); set
+`basket_mail_from` for its From, or leave it blank for that extension's own.
+
+The match is offered after payment only, on the return page, and never before:
+a read of the basket whose payment has been recorded carries a `match` object
+(`step` is `send`, `code`, `retry` or `done`), and a basket not paid carries none.
+The call is `POST ?basket=1` with the token and `{op: "match"}` to be mailed a
+code, then `{op: "match", code: "123456"}` to check it: a right code goes on at
+once to Odoo, and the answer carries `match.outcome` (`matched`, `none` or
+`ambiguous`) and `match.message`, one plain sentence that names no one. A wrong
+code is refused (400) with the tries left; if Odoo could not be reached the
+code stays good and `{op: "match"}` asks again (`retry`). It is the same POST
+action as `add` and the others, behind the same token and caps, and only for a
+guest's paid order (never a signed-in person's basket).
+
+- `matched`: the order's partner is now the customer, the cached copy is
+  dropped, and the guest's address stays as a delivery address in Odoo.
+- `none`: no customer holds the address; the guest stays a guest.
+- `ambiguous`: more than one does; the guest stays a guest, and the log has a
+  WARN line, `a guest order matched more than one customer and stays a guest`,
+  naming the order and never the address, so staff can link it in Odoo.
+
+A guest's email is kept in the basket record (mode 0600) from the contact, and
+the order's access token under a second name from payment, until the code is
+checked or the record is removed (an ended record a day after payment, a
+quotation idle for 30 days). A cancelled quotation takes its address with it
+and is never offered a match. The code is kept as a hash and is in the mail
+alone. Make the binding like this and name it in `basket_binding_match`:
+
+```text
+id: match
+type: odoo
+operation: shop.guest_match
+modes: public
+apply: immediate
+credential: service
+fixed: website=1
+```
+
+`order` and `access_token` are the engine's: a binding cannot map or fix them.
+`lazysite check` warns of a match binding that does not run as the service login.
 
 ### Cancelling abandoned quotations
 
