@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 7"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. Nothing built. The endpoint is new; there is none today. Works on the Odoo endpoint's warm-fork first (SM1226), better after SM297. Depends on SM1480, SM1513 and SM1499. Ruling 332 (2026-11-30): R1's basket is no longer held wholly in the session store; once a quotation exists the session holds the visitor's key and a cached copy, invalidated on any change."
+status-note: "CANDIDATE. Built on claude/the-basket-before-and-after-a-contact (unreleased, ruling 371): GET and POST ?basket=1 on the Odoo endpoint, LazysiteOdoo.basket drawing the page in place, and the no-script confirm, form post, 303 and plain page. Not built: the odoo-basket page source in the site layout, the load figures (SM1516). Depends on SM1480 and SM1513."
 ---
 
 # What was seen

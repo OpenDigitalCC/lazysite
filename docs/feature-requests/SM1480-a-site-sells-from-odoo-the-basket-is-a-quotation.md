@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-27
 raised-by: "the release manager (rulings 286 and 287)"
 area: integrations
-status-note: "CANDIDATE, filed 2026-11-27 (rulings 286, 287). Branch claude/the-payments-path-is-timed-and-watched builds decisions 2 and 5: the guide says to remove Odoo's Stripe webhook, and the starter page pay.md is the pay link for a quotation. The basket (4) and the rest are not built. Payment side: SM1158 S5-S7. Ruling 332: decision 6 has its mechanism (A1 version)."
+status-note: "CANDIDATE. Built on branch claude/the-basket-before-and-after-a-contact (unreleased, rulings 336, 371): the basket before and after a contact (4) and the payment start taking its order from the record (5, ruling 332). Decisions 2 and 5 (pay link) built earlier. Not built: decision 7 (Odoo shop.abandoned job, not shipped) and the load figures (SM1516). Payment side: SM1158 S5-S7."
 ---
 
 # What is asked

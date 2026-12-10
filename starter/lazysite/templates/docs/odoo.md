@@ -1133,6 +1133,71 @@ between the two requests in a signed, HttpOnly cookie that is good for five
 minutes and is not a session. With an older OOM such an account is refused by name
 (`two-factor`).
 
+## The basket
+
+A visitor's basket is held by lazysite and read and changed through one small
+JSON call on this endpoint. Before the visitor gives a contact it is a list of
+variants and quantities in a record on the site, held for at most seven days
+from the first line (`basket_hold_days`, 1 to 7). A contact makes the lines an
+Odoo quotation; from then on the record holds the quotation's order and the
+access token Odoo gave for it (never shown to the browser) and a short-lived
+copy of the quotation, which a write, a payment event, a sign-out or its age
+(`basket_cache_ceiling`) drops. A signed-in person's lines are moved to their
+own Odoo account once, on their first call after signing in, and the account is
+the contact.
+
+The call is `GET /cgi-bin/lazysite-odoo.pl?basket=1` (read; it mints the
+visitor key and answers the `visitor_token`) and `POST ?basket=1` with the
+token and `{op, variant, quantity, rev}` where `op` is `add`, `set`, `remove`
+or `contact` (with `name`, `email`, `street`, `city`, `zip`, `country` and, if
+wished, `street2` and `phone`). Every answer is the whole basket: its `state`
+(`lines`, `quotation` or `ended`), `lines`, `totals`, `notices`, `units`,
+`can_pay`, and a `rev`. A change that names a `rev` older than the record's is
+refused `basket-changed` (409) and carries the basket as it is. The other
+refusals are `quantity` (422), `stock` (409), `full` (503), `rate` (429),
+`expired` (410, a remove on a hold that has run out), `invalid` (400) and
+`unavailable` (503).
+
+The page script draws it: `LazysiteOdoo.basket.read()`, `add(variant,
+quantity)`, `set()`, `remove()` and `contact(fields)` draw each answer into every
+`[data-ls-odoo-basket]` region, as text and with no reload (see the browser
+helper above). The region attribute is also what makes the engine add the
+script to the page.
+
+### Settings
+
+`odoo.conf` holds the basket's settings: `basket_binding_create`,
+`basket_binding_member_create`, `basket_binding_set`, `basket_binding_member_set`,
+`basket_binding_read`, `basket_binding_member_read`, `basket_binding_payable`,
+`basket_binding_price` and `basket_binding_bands` name the bindings the basket
+calls (a blank one leaves its part unavailable); `basket_hold_days` (7),
+`basket_cache_ceiling` (900 seconds), `basket_max_records` (50000),
+`basket_rate_per_visitor_hour` (600) and `basket_rate_per_hour` (20000) are the
+bounds. A binding the basket calls should carry `rate_per_visitor_hour` of 240
+or more and `rate_per_hour` of 5000 or more: a basket is changed often.
+`lazysite check` refuses a number that is not whole or a hold outside 1 to 7 days, and warns of a binding the engine does not know or whose rate caps are too low.
+
+### Without script
+
+A visitor whose browser runs no script has the same actions as forms. An Add
+link goes to `?basket=1&view=confirm&op=add&variant=12&quantity=1&next=/shop/rice`,
+which mints the visitor key, changes nothing, and shows a small page whose form
+carries the token. The form posts to `?basket=1`, runs the same call as the JSON
+one, and is answered `303 See Other` to `?basket=1&view=page` or, when `next`
+is a path on the same site, to it. `?basket=1&view=page` is the basket as plain
+HTML, with a form to change or remove each line and a contact form; a refusal
+is shown on it in words. These pages are standalone, not in the site's layout.
+
+### Paying
+
+For a guest, the payment start takes the order and the access token from the
+record and ignores any the request names; it reads the quotation live, so a
+line that cannot be had now is refused (`not-payable`, reason `stock`, 409) with
+the lines that fell short, and a quotation changed in Odoo since the page was
+drawn is refused `changed` (409). Odoo's `shop.abandoned` job, which cancels old
+quotations, is not shipped yet; until it is, an abandoned quotation stays in
+Odoo.
+
 ## Domains
 
 On an instance serving several domains, a binding with `domain:` runs:

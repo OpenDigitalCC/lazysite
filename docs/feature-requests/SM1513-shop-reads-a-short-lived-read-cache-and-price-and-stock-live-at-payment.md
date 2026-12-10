@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 6"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. The cache table RULED 2026-11-30 (ruling 327: site-configurable defaults). Ruling 332: once a quotation exists the session holds the visitor's key and a cached copy, invalidated on any change. Nothing built. Depends on SM1164, SM1480 and OOM staying resident (SM1082 C3)."
+status-note: "CANDIDATE. Cache table RULED (ruling 327). Built on claude/the-basket-before-and-after-a-contact (unreleased): the quotation copy held in the visitor record and dropped on a write, a payment event, sign-out or its age (ruling 332), and stock read live at the payment start. Not built: the short-lived read cache. Depends on SM1164, SM1480 and OOM staying resident (SM1082 C3)."
 ---
 
 # What was seen

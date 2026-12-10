@@ -66,7 +66,7 @@ Status of all of this: every one of the three filings is a candidate and "nothin
 
 ## Not found
 
-- Any store of a basket's lines in lazysite. The Odoo extension keeps the visitor key and nothing else of a basket. `starter/.../odoo.md:1146-1159` says of a guest's order token "the page that receives it keeps it for as long as it needs it; lazysite keeps nothing".
+- Any store of a basket's lines in lazysite. The Odoo extension keeps the visitor key and nothing else of a basket. `starter/lazysite/templates/docs/odoo.md:1146-1159` says of a guest's order token "the page that receives it keeps it for as long as it needs it; lazysite keeps nothing".
 - Any "session store" for visitors. `lazysite/auth` is for accounts (`lib/Lazysite/Auth/Session.pm:41`, `:794`). The data extension says state "such as sessions or baskets is an application and is out" of its scope (`extensions/data.pl:15`, `:64`).
 - A visitor-key parameter on any shipped shop or pay operation. `pay.payable` takes `order`, `access_token`, `website` only (`/srv/projects/odoo/boom/packs/pay/lib/Odoo/Pack/Pay/Payable.pm:29-34`). The shop pack finds a customer's basket by the signed-in person, and a guest's by order plus `access_token` (`/srv/projects/odoo/boom/packs/shop/README.md`, "The access token on the basket operations").
 - Any basket endpoint, any `?basket=` route, any basket settings (a search of `lazysite-odoo.pl`, `extensions/odoo.pl`, `extensions/odoo/lib` for "basket" finds comments only).
@@ -159,7 +159,7 @@ The only personal data lazysite holds before a quotation exists is the `contact`
 
 All from `/srv/projects/odoo/boom/packs/shop` (pack 1.9.0, `pack.yaml:1-6`) and `/srv/projects/odoo/boom/packs/pay` (pack 1.2.0, `CHANGES:1`).
 
-- `shop.guest_basket`. Parameters `lines`, `email`, `name`, `street`, `city`, `zip`, `country` are all required; `street2` and `phone` are optional (`lib/Odoo/Pack/Shop/GuestBasket.pm:36-45`, `:68-78`). It makes a new partner for each guest order. Its answer is the custom entry `order`, `name`, `access_token`. The token is in that entry only (`README.md`, "shop.guest_basket"). A repeat with the same idempotency key makes the same order and answers no token.
+- `shop.guest_basket`. Parameters `lines`, `email`, `name`, `street`, `city`, `zip`, `country` are all required; `street2` and `phone` are optional (OOM's Odoo/Pack/Shop/GuestBasket.pm lines 36-45 and 68-78, which this tree does not hold). It makes a new partner for each guest order. Its answer is the custom entry `order`, `name`, `access_token`. The token is in that entry only (`README.md`, "shop.guest_basket"). A repeat with the same idempotency key makes the same order and answers no token.
 - `shop.basket_from`. For a signed-in person: `lines`, `website`. Makes the person's basket or raises quantities. Rows that cannot be ordered are held and named with a reason (`README.md`, "shop.basket_from").
 - `shop.line`. Sets a variant's quantity. `0` removes. Refusals: `no-longer-available`, `out-of-stock`, `insufficient-stock`, `quantity`. A change of an existing basket is 7 requests to Odoo (`README.md`, "shop.line").
 - `shop.basket`, `shop.delivery_methods`, `shop.delivery`, `shop.confirm` take an optional `access_token` with `order`, for the visitor login only. A token with no order is `usage`.
@@ -179,8 +179,8 @@ Trigger: `POST ?basket=1 {"op":"contact", ...}` while the record is in `lines` s
 1. Lock the record. Check `expires`.
 2. Validate the contact fields with the same limits `shop.guest_basket` states (length at most 128, no control characters or angle brackets, an email shape). The binding's own checks run again in OOM.
 3. Set `state` to `creating` and write `contact` and an `idem` value (a random 128 bits). Write to disk first. This is the write-ahead step.
-4. Call `shop.guest_basket` through the guest-create binding with `lines` from the record and the contact fields, and the `Idempotency-Key` set to `idem` (the header path: `lazysite-odoo.pl:571-584`, `:704-718`; the engine's `idem_key`, `Odoo.pm:1522`). Mode `public`, `apply: immediate`. This is the "anonymous write path" (`starter/.../odoo.md:914-966`).
-5. On success the answer's `result.changes[].returned` carries `order`, `name` and `access_token` in this one answer (`starter/.../odoo.md:1149-1159`). Take them in the endpoint, in the same request.
+4. Call `shop.guest_basket` through the guest-create binding with `lines` from the record and the contact fields, and the `Idempotency-Key` set to `idem` (the header path: `lazysite-odoo.pl:571-584`, `:704-718`; the engine's `idem_key`, `Odoo.pm:1522`). Mode `public`, `apply: immediate`. This is the "anonymous write path" (`starter/lazysite/templates/docs/odoo.md:914-966`).
+5. On success the answer's `result.changes[].returned` carries `order`, `name` and `access_token` in this one answer (`starter/lazysite/templates/docs/odoo.md:1149-1159`). Take them in the endpoint, in the same request.
 6. Write the record: `state` `quotation`, `order`, `token`, `lines` and `contact` removed, `rev` incremented, and the `by-order/<name>` pointer. Then build the cached copy (section 5).
 7. Answer the browser with the basket. The token is never in the answer.
 
@@ -200,13 +200,13 @@ A person signed in to Odoo has given a contact: the account. So a quotation exis
 
 Signed in before the first line (the cookie `lzs_odoo_session`, `Session.pm:43-44`, scoped to this endpoint's path, `Session.pm:189-198`; `lazysite-odoo.pl:1094-1096`):
 
-- The first add runs `shop.line` through a session binding (`credential: session`, `starter/.../odoo.md:880-909`). OOM makes the basket for that person if there is none (`packs/shop/README.md`, "shop.line"). The record goes straight to `quotation` with `as: account`, no `token`, and `order` read from the answer.
+- The first add runs `shop.line` through a session binding (`credential: session`, `starter/lazysite/templates/docs/odoo.md:880-909`). OOM makes the basket for that person if there is none (`packs/shop/README.md`, "shop.line"). The record goes straight to `quotation` with `as: account`, no `token`, and `order` read from the answer.
 
 Signed in after lines were held, or after sign-in on a later day:
 
 - The move is made by the first basket call that sees both a session and a record in `lines` state. It runs `shop.basket_from` with the record's lines through the session binding. Odoo's plan names rows it held, with reasons (`packs/shop/README.md`, "shop.basket_from"). Those become `notices` in the answer, once.
 - On success the record goes to `quotation` with `as: account`. The cached copy is built from `shop.basket`.
-- Why "first call after sign-in" and not inside `_signin` (`lazysite-odoo.pl:1103-1133`): the sign-in request names no binding, so the endpoint does not know which binding to run (the same reason `_address_refusal` is held on calls, `lazysite-odoo.pl:602-614`). The helper already fires `lazysite-odoo:signed-in` (`starter/.../odoo.md:1078-1090`). The page script calls `basket.read()` on that event. A page without script moves the lines on its next basket view.
+- Why "first call after sign-in" and not inside `_signin` (`lazysite-odoo.pl:1103-1133`): the sign-in request names no binding, so the endpoint does not know which binding to run (the same reason `_address_refusal` is held on calls, `lazysite-odoo.pl:602-614`). The helper already fires `lazysite-odoo:signed-in` (`starter/lazysite/templates/docs/odoo.md:1078-1090`). The page script calls `basket.read()` on that event. A page without script moves the lines on its next basket view.
 
 A person with an existing Odoo basket gets the held lines added to it, because `shop.basket_from` raises quantities of variants the basket holds and adds the rest (`packs/shop/README.md`, "shop.basket_from"). The lazysite record cannot tell, and does not need to.
 
@@ -377,7 +377,7 @@ Shape: `{ "ok": 0, "kind": "...", "error": "...", [ "code": "...", "variant": N,
 
 Two layers.
 
-1. Quotation writes are bindings, so the engine's caps apply: `rate_per_visitor_hour` and `rate_per_hour`, counted when admitted (`starter/.../odoo.md:935-941`; `Odoo.pm:3099-3170`). The write defaults are 20 and 200 (`Binding.pm:247`). A visitor who changes a basket 20 times in an hour would be refused. The basket bindings must set higher figures. Recommended: 240 per visitor and 5000 per binding (question 11).
+1. Quotation writes are bindings, so the engine's caps apply: `rate_per_visitor_hour` and `rate_per_hour`, counted when admitted (`starter/lazysite/templates/docs/odoo.md:935-941`; `Odoo.pm:3099-3170`). The write defaults are 20 and 200 (`Binding.pm:247`). A visitor who changes a basket 20 times in an hour would be refused. The basket bindings must set higher figures. Recommended: 240 per visitor and 5000 per binding (question 11).
 2. Store-only operations never reach Odoo, so they are not counted by that engine. They get their own caps through `Lazysite::Egress::within_caps`, as the payments start does (`lazysite-pay.pl:279-291`; `lib/Lazysite/Egress.pm:158`). New settings `basket_rate_per_visitor_hour` (default 600) and `basket_rate_per_hour` (default 20000), counted from a small rolling file, and refusing if the count cannot be read (the E-8 rule, `Endpoint.pm:37-41`).
 3. A cap on live records, `basket_max_records` (default 50000), refuses a new record with `full`. A key costs nothing to mint (`lazysite-odoo.pl:416`), so the store needs its own ceiling.
 
@@ -426,7 +426,7 @@ The read cache (SM1513) will later serve these reads. It is not built (section 1
 
 SM1514 R2: "a visitor without script gets the same actions as an ordinary form post and a page."
 
-What is not available: a form bound to an Odoo binding with a `visitor_param` is refused (`starter/.../odoo.md:664-668`). A page binding refuses one too (`:654-660`). A cached static page cannot carry a per-visitor CSRF token. So the form cannot post to an Odoo binding, and a product page cannot hold a token.
+What is not available: a form bound to an Odoo binding with a `visitor_param` is refused (`starter/lazysite/templates/docs/odoo.md:664-668`). A page binding refuses one too (`:654-660`). A cached static page cannot carry a per-visitor CSRF token. So the form cannot post to an Odoo binding, and a product page cannot hold a token.
 
 Design: the same endpoint answers a form post and a plain page.
 
@@ -524,8 +524,8 @@ Short answer: no row of the table is met by the data cache. One property of the 
 
 - n973 (`CHANGELOG.md:97`, commit `b4c8c7ff`): two odoo.conf keys, `odoo_data_cache` (0 or 1) and `odoo_data_cache_max_mb`, passed to OOM in both paths. Unset means OOM's own default (off, 200 MB).
 - n988 (`CHANGELOG.md:81`, marked PENDING): three more keys, `odoo_cache_ttl_fields_unstamped`, `odoo_cache_ttl_stamp_denied`, `odoo_cache_stamp_conf`. These are lifetimes for field definitions. They are not data lifetimes.
-- A binding's `max_age`: a `fixed: "max_age=60"` value (`starter/.../odoo.md:129-139`; `extensions/odoo.pl:149-156`). Lazysite passes it through. It does not read or default it (`Binding.pm` has no `max_age` entry; found by search).
-- OOM's cache: `lib/Odoo/Cache/Data.pm` (lazysite's vendored copy at `t/vendor/oom/lib/Odoo/Cache/Data.pm:15-70`), `docs/OPS.md:769-782`.
+- A binding's `max_age`: a `fixed: "max_age=60"` value (`starter/lazysite/templates/docs/odoo.md:129-139`; `extensions/odoo.pl:149-156`). Lazysite passes it through. It does not read or default it (`Binding.pm` has no `max_age` entry; found by search).
+- OOM's cache: `t/vendor/oom/lib/Odoo/Cache/Data.pm:15-70` (lazysite's vendored copy), `docs/OPS.md:769-782`.
 - Boom shop 1.9.0's "worker cache": `packs/shop/CHANGES:1-9`, `packs/shop/README.md`, "What is kept".
 
 ## What the data cache is
@@ -549,7 +549,7 @@ Shop 1.9.0 keeps a few rows of the shop's settings in the worker's memory for 60
 | Stock status, 5 min | Not met, and the data cache forbids it | Stock models and quantity fields are never cached (`Data.pm:87-101`). Bands read `free_qty` "for each question and never kept" (`packs/shop/README.md`, "What Odoo is asked"). A 5 minute status would need a cache above the band. None exists in OOM or lazysite (a search of `Odoo.pm` and `odoo.pl` finds only the data-cache keys and the extension-list cache `lib/Lazysite/Manager/Extensions.pm:265-320`). |
 | Price and stock at payment, real time | Met by default, in part | `pay.payable` "caches nothing" (`packs/pay/README.md`, "Reads"). `sale.order` is on the never-cache list. `lazysite-pay.pl:316` reads `pay.payable` on every start. Stock at the start is not read: `lazysite-pay.pl:296-350` has no stock call. SM1513 R3 is therefore half built. |
 | Order cached until altered | Not met, and cannot be | `sale.order` and its state fields are never cached (`Data.pm:92`, `:100`). The cached copy of ruling 332 is lazysite's own and is this plan (section 5). Not built. |
-| Every time site-configurable | Partly | Site-configurable: on or off, a size cap, and `max_age` per binding (`extensions/odoo.pl:149-160`; `starter/.../odoo.md:129-153`). Not present: named defaults per class (product, price, stock, order), a site table of them, a manager cache page, or invalidation by category. No purge action was found. The only purge code found is for plan blobs (`Odoo.pm:1900-1913`). The data cache directory can be deleted by hand (`docs/OPS.md:777`). |
+| Every time site-configurable | Partly | Site-configurable: on or off, a size cap, and `max_age` per binding (`extensions/odoo.pl:149-160`; `starter/lazysite/templates/docs/odoo.md:129-153`). Not present: named defaults per class (product, price, stock, order), a site table of them, a manager cache page, or invalidation by category. No purge action was found. The only purge code found is for plan blobs (`Odoo.pm:1900-1913`). The data cache directory can be deleted by hand (`docs/OPS.md:777`). |
 
 ## What is met
 
