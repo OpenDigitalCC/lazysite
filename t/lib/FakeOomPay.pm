@@ -79,8 +79,12 @@ sub version_of {
 
 # $fake->fail( { ok => 0, kind => 'transport-failure' } ) answers that for every call until fail(undef).
 sub fail { $_[0]{fail} = $_[1]; return $_[0] }
-sub calls { return @{ $_[0]{calls} } }
-sub tx    { return @{ $_[0]{tx} } }
+
+# $fake->hold_until($path): the hand-off's call (role `record`) waits until that file exists, so a test can show an
+# answer was sent while Odoo was still being asked. Bounded: 20 seconds, then it goes on. hold_until(undef) lets calls through.
+sub hold_until { $_[0]{hold} = $_[1]; return $_[0] }
+sub calls      { return @{ $_[0]{calls} } }
+sub tx         { return @{ $_[0]{tx} } }
 sub calls_of { my ( $self, $role ) = @_; return grep { $_->{role} eq $role } @{ $self->{calls} } }
 
 sub caller_sub {
@@ -88,13 +92,16 @@ sub caller_sub {
     return sub {
         my ( $role, $input, $engine, $ctx ) = @_;
         push @{ $self->{calls} }, { role => $role, input => $input, engine => $engine, ctx => $ctx };
+        if ( defined $self->{hold} && $role eq 'record' ) {
+            for ( 1 .. 400 ) { last if -e $self->{hold}; select( undef, undef, undef, 0.05 ) }
+        }
         return $self->{fail} if ref $self->{fail} eq 'HASH';
         return $self->$role( $input, $engine, $ctx );
     };
 }
 
 # A refusal's own code, with the field it names, as OOM answers a malformed call.
-sub _usage { my ($field) = @_; return { ok => 0, kind => 'refused', code => 'usage', error => "usage: $field" , field => $field } }
+sub _usage { my ($field) = @_; return { ok => 0, kind => 'refused', code => 'usage', error => "usage: $field", field => $field } }
 
 # What JSON would write as a string: a value that was ever a number is not one.
 sub _is_string { my ($v) = @_; return JSON::PP->new->encode( [$v] ) =~ /\A\["/ ? 1 : 0 }
@@ -137,13 +144,13 @@ sub _reason {
 
 sub payable {
     my ( $self, $input, $engine, $ctx ) = @_;
-    my $o = $self->_find( $input, $ctx ) or return _refused('not-found');
+    my $o   = $self->_find( $input, $ctx ) or return _refused('not-found');
     my $why = $self->_reason($o);
     my %rep = ( order => $o->{name}, payable => ( defined $why ? JSON::PP::false() : JSON::PP::true() ), state => $o->{state} );
     if ( defined $why ) { $rep{refusal} = $why; return { ok => 1, report => \%rep } }
     @rep{qw(amount currency partner_name version)} = ( $o->{amount}, $o->{currency}, $o->{partner_name}, $self->version_of($o) );
-    # boom 0.54: the basket path (no order named) adds the found order's token. Off unless the stand-in
-    # is made with basket_token => 1 (the order's own token) or => any other value, sent as given.
+# boom 0.54: the basket path (no order named) adds the found order's token. Off unless the stand-in
+# is made with basket_token => 1 (the order's own token) or => any other value, sent as given.
     $rep{access_token} = ( $self->{basket_token} eq '1' ? $o->{token} : $self->{basket_token} ) if !defined $input->{order} && defined $self->{basket_token};
     return { ok => 1, report => \%rep };
 }
@@ -170,7 +177,7 @@ my @REQUIRED = qw(provider provider_id order version amount currency payment_int
 # service( 0 ) takes the service credential away; pay_settle( 0 ) is `pay_settle = off`;
 # lose_answer( N ) makes the next N record calls do their write and then answer as an apply whose
 # answer never came: not ok, kind apply-incomplete, one change unknown.
-sub service     { $_[0]{service} = $_[1]; return $_[0] }
+sub service     { $_[0]{service}    = $_[1]; return $_[0] }
 sub pay_settle  { $_[0]{pay_settle} = $_[1]; return $_[0] }
 sub lose_answer { $_[0]{lose} = $_[1]; $_[0]{lose_write} = $_[2] // 1; return $_[0] }
 
@@ -199,10 +206,10 @@ sub _settle {
         return _usage("postings.$k") unless ref $e->{postings} eq 'HASH' && defined $e->{postings}{$k};
     }
     for my $f (qw(amount fee net)) {    # decimal STRINGS, never JSON numbers
-        return _usage($f) if defined $e->{$f} && ( ref $e->{$f} || !_is_string($e->{$f}) || $e->{$f} !~ /\A-?[0-9]+(?:\.[0-9]+)?\z/ );
+        return _usage($f) if defined $e->{$f} && ( ref $e->{$f} || !_is_string( $e->{$f} ) || $e->{$f} !~ /\A-?[0-9]+(?:\.[0-9]+)?\z/ );
     }
     return _usage('paid_at') if defined $e->{paid_at} && ( ref $e->{paid_at} || $e->{paid_at} !~ /\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z\z/ );
-    return _usage('livemode') if defined $e->{livemode} && !( ref $e->{livemode} && JSON::PP::is_bool($e->{livemode}) );
+    return _usage('livemode') if defined $e->{livemode} && !( ref $e->{livemode} && JSON::PP::is_bool( $e->{livemode} ) );
 
     # idempotency first, whatever the token, the version or the order's state now
     my ($have) = grep { $_->{provider} eq $e->{provider} && $_->{payment_intent} eq $e->{payment_intent} } @{ $self->{tx} };
@@ -211,12 +218,12 @@ sub _settle {
         return $self->_recorded( $have, 0 );
     }
 
-    # a wrong token, an order holding no token, another order's token and a missing order all give one answer
+# a wrong token, an order holding no token, another order's token and a missing order all give one answer
     my $o = $self->{orders}{ $e->{order} };
     return _refused('not-found') unless $o && defined $o->{token} && $o->{token} eq $e->{access_token};
     my $pv = $self->{provider};
     return _refused('not-permitted') unless $pv->{readable};
-    return _refused('no-provider') unless $pv->{stripe} && $e->{provider_id} == 3;
+    return _refused('no-provider')   unless $pv->{stripe} && $e->{provider_id} == 3;
     return _refused('changed') if $self->version_of($o) ne $e->{version};
     return _refused('amount-mismatch') if $o->{amount} ne $e->{amount} || uc $o->{currency} ne uc $e->{currency};
     if ( my $why = $self->_reason($o) ) { return _refused($why) }

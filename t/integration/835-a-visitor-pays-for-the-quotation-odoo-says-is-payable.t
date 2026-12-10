@@ -19,7 +19,11 @@
 #     `changed` (naming the new one) when Odoo's has moved; an open attempt is reused
 #     only for the SAME version - a line changed with the total unchanged ends the old
 #     session and makes a new attempt (T15)
-#   * no postings, no handoff binding: refused 503 naming the setting, before Odoo or
+#   * SM1158 (on demand): the webhook that records a payment as paid starts that attempt's
+#     hand-off at once, in a process of its own; the answer to the provider does not wait
+#     for Odoo; a hand-off that fails there is retried by the job, which stays the catch-up
+#   * no postings, no handoff binding:
+#     refused 503 naming the setting, before Odoo or
 #     Stripe is asked; the fixed order and the binding together are a configuration fault
 #   * Odoo not answering is a refusal and Stripe is not called; a currency this
 #     extension does not convert is refused
@@ -32,9 +36,9 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
-use TestHelper ();
-use FakeOomPay ();
-use PayTest    qw(pay_site hit visitor start);
+use TestHelper                 ();
+use FakeOomPay                 ();
+use PayTest                    qw(pay_site hit visitor start webhook);
 use Lazysite::Payments::Record ();
 
 my %CFG = ( payments_order_reference => undef, payments_order_amount => undef, payments_order_currency => undef,
@@ -46,8 +50,8 @@ my $oom = FakeOomPay->new;
     no warnings 'once';
     $Lazysite::Payments::Oom::CALLER = $oom->caller_sub;
 }
-sub creates  { my ($s) = @_; return scalar grep { $_->{path} eq '/v1/checkout/sessions' } $s->{fake}->requests }
-sub expires  { my ($s) = @_; return scalar grep { $_->{path} =~ m{/expire\z} } $s->{fake}->requests }
+sub creates { my ($s) = @_; return scalar grep { $_->{path} eq '/v1/checkout/sessions' } $s->{fake}->requests }
+sub expires { my ($s) = @_; return scalar grep { $_->{path} =~ m{/expire\z} } $s->{fake}->requests }
 sub attempts { my ($s) = @_; my ($all) = Lazysite::Payments::Record::all_attempts( $s->{lz} ); return sort { $a->{created} <=> $b->{created} || $a->{id} cmp $b->{id} } @$all }
 my $N = 0;
 sub order { my (%o) = @_; return $oom->add_order( sprintf( 'S%05d', ++$N ), %o ) }
@@ -90,7 +94,7 @@ subtest 'T14: a wrong token, a missing order, another order\'s token: one answer
         is( $st, 404, "$case->[0]: 404" );
     }
     is( scalar( () = grep { $_->[2] ne $answers[0][2] } @answers ), 0, 'every refusal says the same words' );
-    is( creates($s), 0, 'Stripe was never called' );
+    is( creates($s),                 0, 'Stripe was never called' );
     is( scalar( () = attempts($s) ), 0, 'and no attempt was made' );
 };
 
@@ -118,9 +122,9 @@ subtest 'the version: a stale one is refused, and an open attempt is reused only
     is( $st, 200, 'a request that carries the version it was shown: started' );
     my ( undef, $r2 ) = start( $s, $c, $t, body => {%who} );
     is( $r2->{url}, $r1->{url}, 'the same version, the same amount: the same hosted page' );
-    is( creates($s), 1, 'one session' );
+    is( creates($s), 1,         'one session' );
     # a line changes; the total does not
-    $o->{lines}[0]{qty} = 2;
+    $o->{lines}[0]{qty}   = 2;
     $o->{lines}[0]{price} = '9.995';
     my $v2 = $oom->version_of($o);
     isnt( $v2, $v1, 'the version moved though the total did not' );
@@ -133,9 +137,79 @@ subtest 'the version: a stale one is refused, and an open attempt is reused only
     isnt( $r3->{url}, $r1->{url}, 'a new hosted page: the open attempt was not reused for another version' );
     is( expires($s), 1, 'the old session was ended at the provider' );
     is( creates($s), 2, 'a second session' );
-    my %by = map { $_->{order_version} => $_->{state} } attempts($s);    # (made in one second: found by version, not by order)
+    my %by = map { $_->{order_version} => $_->{state} } attempts($s); # (made in one second: found by version, not by order)
     is_deeply( [ sort keys %by ], [ sort $v1, $v2 ], 'the attempts carry the version each was started on' );
     is_deeply( [ @by{ $v1, $v2 } ], [ 'expired', 'open' ], 'the old one is expired, the new one open' );
+};
+
+# SM1158: the hand-off on demand. The webhook's answer is sent while the hand-off is still waiting on Odoo
+# (the stand-in holds the call until the test lets it go), then the attempt is `done` without any job run.
+sub paid_attempt {
+    my ( $s, $c, $t, %o ) = @_;
+    my $ord = order();
+    my ( $st, $r ) = start( $s, $c, $t, body => { order => $ord->{name}, access_token => $ord->{token} } );
+    die "start: " . explain($r) unless $st == 200;
+    my ($a) = grep { $_->{order_ref} eq $ord->{name} } attempts($s);
+    return ( $a, $ord );
+}
+sub await {
+    my ( $s, $id, $want ) = @_;
+    my $rec;
+    for ( 1 .. 200 ) {
+        ($rec) = Lazysite::Payments::Record::get( $s->{lz}, $id );
+        last if $rec && ( $rec->{handoff}{state} // '' ) eq $want;
+        select( undef, undef, undef, 0.05 );
+    }
+    return $rec;
+}
+
+subtest 'SM1158: a paid webhook starts the hand-off at once; the answer does not wait; the job retries a failure' => sub {
+    my $s = pay_site(%CFG);
+    my ( $c, $t ) = visitor($s);
+    require Lazysite::Payments::Handoff;
+
+    # held on Odoo: the answer comes first
+    my ( $a, $o ) = paid_attempt( $s, $c, $t );
+    my $gate = "$s->{d}/hold-gate";
+    $oom->hold_until($gate);
+    my ( $st, $r ) = webhook( $s, event => { id => 'evt_od1', attempt => $a->{id}, session => $a->{session_id}, payment => 'pi_od1' } );
+    is_deeply( [ $st, $r->{outcome} ], [ 200, 'applied' ], 'the signed paid delivery is answered 200' ) or diag explain $r;
+    my ($mid) = Lazysite::Payments::Record::get( $s->{lz}, $a->{id} );
+    is_deeply( [ @{ $mid->{handoff} }{qw(state attempts)} ], [ 'pending', 0 ], 'the answer was sent while Odoo had not yet been told: it did not wait' );
+    open my $g, '>', $gate or die $!;
+    close $g;
+    my $done = await( $s, $a->{id}, 'done' );
+    is( $done->{handoff}{state}, 'done', 'and the hand-off ran on its own, with no job run' ) or diag explain $done->{handoff};
+    is( $done->{handoff}{attempts}, 1, 'in one try' );
+    $oom->hold_until(undef);
+
+    # Odoo refusing: the on-demand try fails, and the job's next turn is the retry
+    my ( $b, $ob ) = paid_attempt( $s, $c, $t );
+    $oom->fail( { ok => 0, kind => 'transport-failure' } );
+    ( $st, $r ) = webhook( $s, event => { id => 'evt_od2', attempt => $b->{id}, session => $b->{session_id}, payment => 'pi_od2' } );
+    is( $st, 200, 'Odoo failing does not change the answer to the provider' );
+    my $failed = await( $s, $b->{id}, 'failed' );
+    is( $failed->{handoff}{state}, 'failed', 'the on-demand hand-off failed' ) or diag explain $failed->{handoff};
+    ok( $failed->{handoff}{next} > time, 'with a time for the retry' );
+    my $early = Lazysite::Payments::Handoff::run( docroot => $s->{d}, now => time );
+    is( $early->{detail}{due}, 0, 'the job does not take it before that time' );
+    $oom->fail(undef);
+    my $job = Lazysite::Payments::Handoff::run( docroot => $s->{d}, now => time + 400 );
+    is( $job->{detail}{done}, 1, 'the job retries it when it is due' ) or diag explain $job;
+    my ($after) = Lazysite::Payments::Record::get( $s->{lz}, $b->{id} );
+    is( $after->{handoff}{state}, 'done', 'and it is done' );
+
+   # one run at a time per attempt: the job and the webhook's process cannot both ask Odoo
+    my ( $d, $od ) = paid_attempt( $s, $c, $t );
+    my ($ev) = $s->{class}->parse_event( FakeStripe::event_json( attempt => $d->{id}, id => 'evt_od3', session => $d->{session_id}, payment => 'pi_od3' ) );
+    Lazysite::Payments::Record::apply_event( $s->{lz}, provider => 'stripe', mode => 'test', ev => $ev ); # paid, no webhook: nothing started it
+    my $lock = Lazysite::Payments::Record::handoff_lock( $s->{lz}, $d->{id} );
+    ok( $lock, 'one run takes the attempt\'s hand-off lock' );
+    is( Lazysite::Payments::Handoff::run_attempt( docroot => $s->{d}, attempt => $d->{id} )->{result}, 'busy', 'a second leaves the attempt to it' );
+    is( Lazysite::Payments::Handoff::run( docroot => $s->{d} )->{detail}{done}, 0, 'and the job does too' );
+    close $lock;
+    is( Lazysite::Payments::Handoff::run_attempt( docroot => $s->{d}, attempt => $d->{id} )->{result}, 'done', 'with the lock free it runs' );
+    is( Lazysite::Payments::Handoff::run_attempt( docroot => $s->{d}, attempt => $d->{id} )->{result}, 'skipped', 'and a done attempt is not run again' );
 };
 
 subtest 'no postings: refused naming the setting, before Odoo or Stripe is asked' => sub {
@@ -151,7 +225,7 @@ subtest 'no postings: refused naming the setting, before Odoo or Stripe is asked
         is( creates($s), 0, '... and Stripe was not called' );
     }
     my $both = pay_site( %CFG, payments_order_reference => 'SO0042', payments_order_amount => 1999, payments_order_currency => 'EUR' );
-    my ( $c, $t ) = visitor($both);
+    my ( $c,  $t ) = visitor($both);
     my ( $st, $r ) = start( $both, $c, $t );
     is_deeply( [ $st, $r->{kind} ], [ 503, 'payments-config' ], 'a fixed order and an order binding together: a configuration fault' );
     like( $r->{error}, qr/set one/, '... saying so' );
@@ -197,7 +271,7 @@ subtest 'n962: the order\'s access token goes into the attempt, and into nothing
     # an attempt made before the token was kept is given it by the start that reuses it
     Lazysite::Payments::Record::update( $s->{lz}, $a->{id}, sub { delete $_[0]{access_token}; 1 } );
     start( $s, $c, $t, body => { order => $o->{name}, access_token => $o->{token} } );
-    ( $a ) = attempts($s);
+    ($a) = attempts($s);
     is( $a->{access_token}, $o->{token}, 'the reusing start gives it the token Odoo has just accepted' );
 
     # a wrong token never reaches an attempt

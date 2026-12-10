@@ -105,7 +105,7 @@ sub run {
     $n{due} = scalar @$due;
     splice @$due, $PER_RUN if @$due > $PER_RUN;
     for my $att (@$due) {
-        my $r = hand_off( $docroot, $lz, $cfg, $class, $att, now => $now );
+        my $r = _one( $docroot, $lz, $cfg, $class, $att->{id}, $now );
         $n{ $r->{result} }++ if exists $n{ $r->{result} };
     }
 
@@ -118,6 +118,41 @@ sub run {
     log_event( 'WARN', 'payments', 'payments taken more than a day ago that Odoo has not been told of',
         count => scalar @late, attempts => join( ',', map { $_->{id} } @late[ 0 .. ( $#late < 19 ? $#late : 19 ) ] ) ) if @late;
     return { ok => 1, detail => \%n };
+}
+
+# run_attempt( docroot => D, attempt => ID [, now => N] ) -> { ok, result }
+# SM1158: ONE ATTEMPT'S HAND-OFF ON DEMAND. The webhook that records a payment as paid starts
+# this for that attempt in a process of its own (never inside the request that answers the
+# provider), so Odoo is told within seconds and not at the job's next turn. It is the job's
+# own step for one attempt - the same lock, the same due test, the same retries - so an attempt
+# that fails here is `failed` with its `next` set and the job retries it as it would any other,
+# and the job stays the catch-up for whatever this missed. `result` is what hand_off says
+# (done, retried, flagged, held), `busy` when another run holds the attempt, `skipped` when its
+# turn has not come or it is not one that is handed off.
+sub run_attempt {
+    my (%o) = @_;
+    my $docroot = $o{docroot} // '';
+    require Lazysite::Paths;
+    my $lz = Lazysite::Paths::lazysite_dir($docroot);
+    my ( $cfg, $why ) = Lazysite::Payments::Config::load($lz);
+    return { ok => 0, error => "the payments configuration is faulty: $why" } unless $cfg;
+    my ( $class, $pwhy ) = Lazysite::Payments::Provider::class_for( $cfg->{payments_provider} );
+    return { ok => 0, error => "the payments provider is not usable: $pwhy" } unless $class;
+    my $r = _one( $docroot, $lz, $cfg, $class, $o{attempt}, $o{now} // time );
+    return { ok => 1, %$r };
+}
+
+# One attempt, under its hand-off lock, read afresh and asked whether its turn has come.
+sub _one {
+    my ( $docroot, $lz, $cfg, $class, $id, $now ) = @_;
+    my $lock = Lazysite::Payments::Record::handoff_lock( $lz, $id ) or return { result => 'busy' };
+    my ($att) = Lazysite::Payments::Record::get( $lz, $id );
+    my $r =
+        $att && $class->can('handoff_fields') && Lazysite::Payments::Record::handoff_is_due( $att, $now )
+        ? hand_off( $docroot, $lz, $cfg, $class, $att, now => $now )
+        : { result => 'skipped' };
+    close $lock;
+    return $r;
 }
 
 # The provider's read of an attempt's session, in the mode the attempt was made in.

@@ -525,7 +525,34 @@ sub _webhook {
     }
     $note->( phase => 'apply', outcome => $res->{outcome}, ( $res->{attempt} ? ( attempt => $res->{attempt} ) : () ) );
     Lazysite::Payments::Record::prune_due( $lz, keep_days => $cfg->{payments_keep_days} );
+    _start_handoff( $docroot, $lz, $cfg, $res->{attempt} ) if $res->{outcome} eq 'applied' && ( $res->{state} // '' ) eq 'paid';
     return reply( '200 OK', { ok => 1, outcome => $res->{outcome} } );
+}
+
+# SM1158: A PAID WEBHOOK STARTS THAT ATTEMPT'S HAND-OFF TO ODOO NOW, in a process detached
+# from this request (Lazysite::Util::detach: the double fork the registry rebuild and the
+# backups use), so the answer to the provider never waits on Odoo and a slow or failing Odoo
+# cannot make the provider resend. The detached process does the one attempt's step of the
+# five-minute job (Handoff::run_attempt: the same lock, due test and retries); a failure
+# leaves the attempt `failed` for the job to retry, and the job stays the catch-up for
+# anything this missed. Nothing starts for a site that cannot hand off (no binding, no
+# postings) or for an attempt that is not an Odoo order's: the job says what is wrong there.
+sub _start_handoff {
+    my ( $docroot, $lz, $cfg, $id ) = @_;
+    return 0 unless defined $id && defined $cfg->{payments_handoff_binding} && !@{ Lazysite::Payments::Config::missing_postings($cfg) };
+    my ($att) = Lazysite::Payments::Record::get( $lz, $id );
+    return 0 unless $att && Lazysite::Payments::Record::handoff_is_due( $att, time );
+    require Lazysite::Util;
+    require POSIX;
+    my $d = Lazysite::Util::detach();
+    return $d ? 1 : 0 if defined $d; # the request's process: 1 when started, 0 when it could not fork
+        # the detached process: a copy of this request that answers nobody
+    eval {
+        require Lazysite::Payments::Handoff;
+        Lazysite::Payments::Handoff::run_attempt( docroot => $docroot, attempt => $id );
+        1;
+    } or eval { Lazysite::Util::log_event( 'ERROR', 'payments', 'the on-demand hand-off failed to run', attempt => $id ) };
+    POSIX::_exit(0);
 }
 
 # SM929: the visitor's address, not the front proxy's.

@@ -650,7 +650,7 @@ sub prune {
             next unless defined $at             && $at < $cut;
             next if ref $r->{handoff} eq 'HASH' && ( $r->{handoff}{state} // '' ) ne 'done';
             unlink "$ad/$1.json" and $n{attempts}++;
-            unlink "$ad/$1.lock";
+            unlink "$ad/$1.lock", "$ad/$1.handoff.lock";
         }
         closedir $dh;
     }
@@ -759,17 +759,39 @@ sub handoff_due {
     my ( $lz, %o ) = @_;
     my $now = $o{now} // time;
     my ($all) = all_attempts($lz);
-    return [ sort { $a->{created} <=> $b->{created} }
-        grep {
-            $_->{state} eq 'paid' && defined $_->{order_version} && ref $_->{handoff} eq 'HASH' && (
-                ( ( $_->{handoff}{state} // '' ) =~ /\A(?:pending|failed)\z/ && ( $_->{handoff}{next} // 0 ) <= $now )
+    return [ sort { $a->{created} <=> $b->{created} } grep { handoff_is_due( $_, $now ) } @$all ];
+}
+
+# Is this attempt's turn for the hand-off come? ONE predicate for the job's list and for the
+# on-demand start the webhook makes (SM1158), so the two can never disagree.
+sub handoff_is_due {
+    my ( $att, $now ) = @_;
+    return 0 unless ref $att eq 'HASH' && ( $att->{state} // '' ) eq 'paid' && defined $att->{order_version} && ref $att->{handoff} eq 'HASH';
+    my $h = $att->{handoff};
+    my $s = $h->{state} // '';
+    return 1 if $s =~ /\A(?:pending|failed)\z/ && ( $h->{next} // 0 ) <= $now;
 
  # recorded in Odoo, not yet posted by Odoo's cron: asked again when `post_next` falls due
- # refused for the site's or Odoo's set-up: tried again when `config_next` falls due
-                || ( ( $_->{handoff}{state} // '' ) eq 'flagged' && ( $_->{handoff}{kind} // '' ) eq 'config' && defined $_->{handoff}{config_next} && $_->{handoff}{config_next} <= $now )
-                || ( ( $_->{handoff}{state} // '' ) eq 'done' && defined $_->{handoff}{post_next} && !$_->{handoff}{posted} && $_->{handoff}{post_next} <= $now )
-            )
-        } @$all ];
+    return 1 if $s eq 'done' && defined $h->{post_next} && !$h->{posted} && $h->{post_next} <= $now;
+
+    # refused for the site's or Odoo's set-up: tried again when `config_next` falls due
+    return 1 if $s eq 'flagged' && ( $h->{kind} // '' ) eq 'config' && defined $h->{config_next} && $h->{config_next} <= $now;
+    return 0;
+}
+
+# SM1158: ONE ATTEMPT'S HAND-OFF AT A TIME. The webhook starts an attempt's hand-off the moment
+# it is paid, and the five-minute job may come to the same attempt: whoever holds this lock
+# makes the call and the other leaves the attempt to it. A non-blocking exclusive flock on a
+# file of its own (the attempt's own lock is taken inside the hand-off's writes). The handle
+# is the lock: closing it, or the process ending, releases it. undef when it is held.
+sub handoff_lock {
+    my ( $lz, $id ) = @_;
+    return undef unless valid_id($id) && _mkdir( attempts_dir($lz) );
+    my $old = umask 007;
+    my $ok = sysopen( my $fh, attempts_dir($lz) . "/$id.handoff.lock", O_WRONLY | O_CREAT, 0660 );
+    umask $old;
+    return undef unless $ok;
+    return flock( $fh, LOCK_EX | LOCK_NB ) ? $fh : undef;
 }
 
 # Change an attempt's hand-off under its lock: set( \%handoff ) -> the new hand-off

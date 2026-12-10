@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3. S5-S7 are built (n928, n931, n944). n962 (ruling 353, pending): the hand-off runs pay.settle (boom 0.51, pay pack 1.1.0) as the service credential, with the order's token kept in the attempt; no token means held for hand recording. To come: the shop18 run (ruling 348), the edge proof with test keys."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branch claude/the-payments-path-is-timed-and-watched adds the hand-off on demand from the paid webhook (the job stays the catch-up). To come: the shop18 run (ruling 348), the edge proof with test keys."
 ---
 
 # The request
@@ -713,6 +713,7 @@ this filing words them, **OOM's spec wins on the wire**. Every difference, and w
   `payment.md`, which links to it.
 - *Not built here:* the manager's own page for attempts and the health checks (S7's Payments page); a notice after the
   first day beyond the log line; "on demand after a webhook" (the operator's `payments-handoff-run` is on demand).
+  *(Built later, on `claude/the-payments-path-is-timed-and-watched`: the hand-off on demand, below.)*
 
 Tests: t/unit/payments/91 to 96, t/integration/835, t/unit/odoo/262 and 263, with the stand-in for OOM's operations in
 `t/lib/FakeOomPay.pm` (it answers as pay-48 says and as OOM confirmed: each refusal, an idempotent `recorded`,
