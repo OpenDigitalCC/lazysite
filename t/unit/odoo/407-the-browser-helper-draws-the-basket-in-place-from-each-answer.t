@@ -1,7 +1,7 @@
 #!/usr/bin/perl
 # SM1480 decision 4, SM1514 R1, ruling 371 (plan section 14 step 9, test case 26): THE BROWSER HELPER'S
 # BASKET. `LazysiteOdoo.basket` reads and changes the basket through GET and POST ?basket=1 and draws each
-# answer into the page's [data-ls-basket] regions in place - the count, the total, the lines from a template,
+# answer into the page's [data-ls-odoo-basket] regions in place - the count, the total, the lines from a template,
 # the notices, the words of a refusal - as text, with no reload; and a script that has no fetch leaves the
 # form to the browser (the plain page, plan section 10).
 #
@@ -94,6 +94,15 @@ subtest 'without fetch the form is the browser\'s, and a page with no basket ask
     is( $f->{nofetch}{submit_handlers}, 0, 'no form is taken over' );
     is( $f->{nofetch}{requests},        0, 'and nothing is requested' );
     is( $f->{no_region}{requests},      0, 'a page with no region asks for nothing' );
+};
+
+subtest 'a page with only a basket region still gets the helper (the engine adds it for the data-ls-odoo attribute)' => sub {
+    like( 'data-ls-odoo-basket', qr{\bdata-ls-odoo\b}, 'the region attribute is one the injection matches' );
+    open my $fh, '<', $asset or die "$asset: $!";
+    local $/;
+    my $src_all = <$fh>;
+    close $fh;
+    like( $src_all, qr{\[data-ls-odoo-basket\]}, 'and the helper looks for it' );
 };
 
 subtest 'the helper holds no token of a quotation and builds no markup from what it is given' => sub {

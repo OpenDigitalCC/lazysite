@@ -58,26 +58,26 @@ class N {
 function frag() { return new N('#fragment'); }
 
 function page() {
-  const region = new N('div', { 'data-ls-basket': '' });
-  const count = new N('span', { 'data-ls-basket-count': '' });
-  const total = new N('span', { 'data-ls-basket-total': '' });
-  const err = new N('p', { 'data-ls-basket-error': '' });
-  const pay = new N('a', { 'data-ls-basket-pay': '' });
-  const lines = new N('ul', { 'data-ls-basket-lines': '' });
+  const region = new N('div', { 'data-ls-odoo-basket': '' });
+  const count = new N('span', { 'data-ls-odoo-basket-count': '' });
+  const total = new N('span', { 'data-ls-odoo-basket-total': '' });
+  const err = new N('p', { 'data-ls-odoo-basket-error': '' });
+  const pay = new N('a', { 'data-ls-odoo-basket-pay': '' });
+  const lines = new N('ul', { 'data-ls-odoo-basket-lines': '' });
   const tpl = new N('template'); tpl.content = frag();
-  const li = new N('li', { 'data-ls-basket-line': '' });
+  const li = new N('li', { 'data-ls-odoo-basket-line': '' });
   li.appendChild(new N('span', { 'data-ls-field': 'name' }));
   li.appendChild(new N('span', { 'data-ls-field': 'quantity' }));
-  li.appendChild(new N('button', { 'data-ls-basket-remove': '' }));
+  li.appendChild(new N('button', { 'data-ls-odoo-basket-remove': '' }));
   tpl.content.appendChild(li);
   lines.appendChild(tpl);
-  const notices = new N('ul', { 'data-ls-basket-notices': '' });
+  const notices = new N('ul', { 'data-ls-odoo-basket-notices': '' });
   const ntpl = new N('template'); ntpl.content = frag();
   ntpl.content.appendChild(new N('li', { 'data-ls-field': 'text' }));
   notices.appendChild(ntpl);
-  const add = new N('button', { 'data-ls-basket-add': '12', 'data-ls-basket-quantity': '2' });
+  const add = new N('button', { 'data-ls-odoo-basket-add': '12', 'data-ls-odoo-basket-quantity': '2' });
   [count, total, err, pay, lines, notices, add].forEach((c) => region.appendChild(c));
-  const form = new N('form', { 'data-ls-basket-form': '' });
+  const form = new N('form', { 'data-ls-odoo-basket-form': '' });
   form.fields = { op: 'contact', name: 'A. Customer', email: 'a@example.org', street: '1 High St', city: 'Leeds', zip: 'LS1 1AA', country: 'GB', sneaky: 'x' };
   const d = new N('#document');
   d.readyState = 'complete';
@@ -117,8 +117,8 @@ const facts = {};
     const w = world(() => ({ status: 200, body: { ok: true, rev: 3, visitor_token: 'T', basket: BASKET(2, { notices: [{ kind: 'held', variant: 14, text: 'This could not be added to your basket.' }] }) } }), p);
     await settle(); await settle();
     facts.read = { requests: w.log.map((r) => r.method + ' ' + r.url), count: p.count.textContent, total: p.total.textContent,
-      state: p.region.getAttribute('data-ls-basket-state'), names: p.lines.texts('[data-ls-field]').slice(0, 2),
-      variants: p.lines.querySelectorAll('[data-ls-basket-line]').map((x) => x.getAttribute('data-ls-basket-variant')),
+      state: p.region.getAttribute('data-ls-odoo-basket-state'), names: p.lines.texts('[data-ls-field]').slice(0, 2),
+      variants: p.lines.querySelectorAll('[data-ls-odoo-basket-line]').map((x) => x.getAttribute('data-ls-odoo-basket-variant')),
       pay_hidden: p.pay.hidden, notices: p.notices.texts('[data-ls-field]'), reloads: w.win.reloads };
   }
 
@@ -198,8 +198,8 @@ const facts = {};
     const w = world((req) => req.url.indexOf('csrf=1') >= 0 ? { status: 200, body: { ok: true, visitor_token: 'T' } }
       : req.method === 'GET' ? { status: 200, body: { ok: true, rev: 1, basket: BASKET(2) } } : { status: 200, body: { ok: true, rev: 2, basket: BASKET(0) } }, p);
     await settle(); await settle();
-    const row = p.lines.querySelectorAll('[data-ls-basket-line]')[0];
-    const btn = row.querySelectorAll('[data-ls-basket-remove]')[0];
+    const row = p.lines.querySelectorAll('[data-ls-odoo-basket-line]')[0];
+    const btn = row.querySelectorAll('[data-ls-odoo-basket-remove]')[0];
     p.region.fire('click', { target: btn, preventDefault() {} });
     await settle(); await settle(); await settle();
     p.region.fire('click', { target: p.add, preventDefault() {} });

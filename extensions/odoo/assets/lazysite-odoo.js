@@ -76,19 +76,19 @@
  *
  * THE BASKET (SM1480, SM1514): `LazysiteOdoo.basket` reads and changes the visitor's basket through
  * GET and POST ?basket=1 (read, add, set, remove, contact) and draws each answer into every
- * `[data-ls-basket]` region, as text, with no reload:
+ * `[data-ls-odoo-basket]` region, as text, with no reload:
  *
- *   <div data-ls-basket>
- *     <span data-ls-basket-count></span> <span data-ls-basket-total></span>
- *     <ul data-ls-basket-lines>
- *       <template><li data-ls-basket-line><span data-ls-field="name"></span>
- *         <span data-ls-field="quantity"></span> <button data-ls-basket-remove>Remove</button></li></template>
+ *   <div data-ls-odoo-basket>
+ *     <span data-ls-odoo-basket-count></span> <span data-ls-odoo-basket-total></span>
+ *     <ul data-ls-odoo-basket-lines>
+ *       <template><li data-ls-odoo-basket-line><span data-ls-field="name"></span>
+ *         <span data-ls-field="quantity"></span> <button data-ls-odoo-basket-remove>Remove</button></li></template>
  *     </ul>
- *     <ul data-ls-basket-notices><template><li data-ls-field="text"></li></template></ul>
- *     <p data-ls-basket-error></p> <a data-ls-basket-pay href="/pay">Pay</a>
- *     <button data-ls-basket-add="12" data-ls-basket-quantity="1">Add</button>
+ *     <ul data-ls-odoo-basket-notices><template><li data-ls-field="text"></li></template></ul>
+ *     <p data-ls-odoo-basket-error></p> <a data-ls-odoo-basket-pay href="/pay">Pay</a>
+ *     <button data-ls-odoo-basket-add="12" data-ls-odoo-basket-quantity="1">Add</button>
  *   </div>
- *   <form data-ls-basket-form method="post" action="/cgi-bin/lazysite-odoo.pl?basket=1">...</form>
+ *   <form data-ls-odoo-basket-form method="post" action="/cgi-bin/lazysite-odoo.pl?basket=1">...</form>
  *
  * A form is taken over only where fetch exists; otherwise the browser posts it to the plain page. The
  * page re-reads the basket on `lazysite-odoo:signed-in`, which moves a person's held lines to their
@@ -793,11 +793,11 @@
   /* ---- SM1480 / SM1514: THE BASKET ------------------------------------------
    *
    * One call, GET and POST ?basket=1, answers the whole basket each time: lines, totals, notices,
-   * what can be paid. The page draws it into every [data-ls-basket] region, in place and with no
+   * what can be paid. The page draws it into every [data-ls-odoo-basket] region, in place and with no
    * reload, as text (see the contract at the top). `rev` of the last answer goes with each change,
    * so a second window that changed the basket first is told (kind basket-changed) and shown the
    * basket as it is. A page without script posts the same forms to the same endpoint (the plain
-   * page): a <form data-ls-basket-form> is taken over only where fetch exists.
+   * page): a <form data-ls-odoo-basket-form> is taken over only where fetch exists.
    *
    * Nothing is kept between page loads, and the access token of a guest's quotation never reaches
    * this script: the server holds it. */
@@ -819,7 +819,7 @@
 
   function basketRegions() {
     var d = doc();
-    return d && d.querySelectorAll ? [].slice.call(d.querySelectorAll('[data-ls-basket]')) : [];
+    return d && d.querySelectorAll ? [].slice.call(d.querySelectorAll('[data-ls-odoo-basket]')) : [];
   }
 
   function basketSet(region, attr, value) {
@@ -830,24 +830,24 @@
   function drawBasket(b) {
     if (!b) return;
     basketRegions().forEach(function (region) {
-      region.setAttribute('data-ls-basket-state', String(b.state));
+      region.setAttribute('data-ls-odoo-basket-state', String(b.state));
       var totals = b.totals || {};
-      basketSet(region, 'data-ls-basket-count', b.units);
-      basketSet(region, 'data-ls-basket-total', totals.total);
-      basketSet(region, 'data-ls-basket-tax', totals.tax);
-      basketSet(region, 'data-ls-basket-currency', b.currency);
-      basketSet(region, 'data-ls-basket-order', b.order);
-      basketSet(region, 'data-ls-basket-expires', b.expires);
-      basketSet(region, 'data-ls-basket-error', '');
-      var lists = region.querySelectorAll('[data-ls-basket-lines]');
+      basketSet(region, 'data-ls-odoo-basket-count', b.units);
+      basketSet(region, 'data-ls-odoo-basket-total', totals.total);
+      basketSet(region, 'data-ls-odoo-basket-tax', totals.tax);
+      basketSet(region, 'data-ls-odoo-basket-currency', b.currency);
+      basketSet(region, 'data-ls-odoo-basket-order', b.order);
+      basketSet(region, 'data-ls-odoo-basket-expires', b.expires);
+      basketSet(region, 'data-ls-odoo-basket-error', '');
+      var lists = region.querySelectorAll('[data-ls-odoo-basket-lines]');
       for (var i = 0; i < lists.length; i++) {
         render(lists[i], b.lines || [], null);
-        var rows = lists[i].querySelectorAll('[data-ls-basket-line]');
-        for (var j = 0; j < rows.length && j < (b.lines || []).length; j++) rows[j].setAttribute('data-ls-basket-variant', String(b.lines[j].variant));
+        var rows = lists[i].querySelectorAll('[data-ls-odoo-basket-line]');
+        for (var j = 0; j < rows.length && j < (b.lines || []).length; j++) rows[j].setAttribute('data-ls-odoo-basket-variant', String(b.lines[j].variant));
       }
-      var notes = region.querySelectorAll('[data-ls-basket-notices]');
+      var notes = region.querySelectorAll('[data-ls-odoo-basket-notices]');
       for (var n = 0; n < notes.length; n++) render(notes[n], b.notices || [], null);
-      var pays = region.querySelectorAll('[data-ls-basket-pay]');
+      var pays = region.querySelectorAll('[data-ls-odoo-basket-pay]');
       for (var p = 0; p < pays.length; p++) pays[p].hidden = !b.can_pay;
     });
   }
@@ -858,7 +858,7 @@
     if (data && data.basket) { basketNow = data.basket; drawBasket(data.basket); }
     /* a refusal says so in its own words, beside the basket it carried (or the one already shown) */
     if (data && data.ok === false && data.error) {
-      basketRegions().forEach(function (region) { basketSet(region, 'data-ls-basket-error', data.error); });
+      basketRegions().forEach(function (region) { basketSet(region, 'data-ls-odoo-basket-error', data.error); });
     }
     return r;
   }
@@ -906,19 +906,19 @@
       region.addEventListener('click', function (ev) {
         var t = ev && ev.target;
         if (!t || !t.closest) return;
-        var rm = t.closest('[data-ls-basket-remove]');
-        var add = t.closest('[data-ls-basket-add]');
+        var rm = t.closest('[data-ls-odoo-basket-remove]');
+        var add = t.closest('[data-ls-odoo-basket-add]');
         if (rm) {
-          var row = rm.closest('[data-ls-basket-line]');
-          var v = row && row.getAttribute('data-ls-basket-variant');
+          var row = rm.closest('[data-ls-odoo-basket-line]');
+          var v = row && row.getAttribute('data-ls-odoo-basket-variant');
           if (v) { if (ev.preventDefault) ev.preventDefault(); API.basket.remove(v); }
         } else if (add) {
           if (ev.preventDefault) ev.preventDefault();
-          API.basket.add(add.getAttribute('data-ls-basket-add'), add.getAttribute('data-ls-basket-quantity') || '1');
+          API.basket.add(add.getAttribute('data-ls-odoo-basket-add'), add.getAttribute('data-ls-odoo-basket-quantity') || '1');
         }
       });
     });
-    [].slice.call(d.querySelectorAll('form[data-ls-basket-form]')).forEach(function (form) {
+    [].slice.call(d.querySelectorAll('form[data-ls-odoo-basket-form]')).forEach(function (form) {
       form.addEventListener('submit', function (ev) {
         var f = formFields(form);
         var op = f.op || 'contact';
