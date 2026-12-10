@@ -152,7 +152,7 @@ my %T       = (
     'lib/Lazysite/Manager/Upload.pm' => { '%TEXT_EXTENSIONS' => $DERIVED },
     'lib/Lazysite/Notify.pm' => { '$XMPP_SENDER' => $SEAM, '$MAIL_SENDER' => $SEAM, '$SRV_RESOLVER' => $SEAM },
     'extensions/odoo/lib/Lazysite/Odoo.pm' => { '%PRIVATE4' => 'a constant table of code references (private address ranges)', '%CALL_FIELD' => $DERIVED },
-    'extensions/odoo/lib/Lazysite/Odoo/Binding.pm' => { '%FROM_INPUT' => $DERIVED, '%SNIFFED' => $DERIVED },
+    'extensions/odoo/lib/Lazysite/Odoo/Binding.pm' => { '%FROM_INPUT' => $DERIVED, '%SNIFFED' => $DERIVED, '%SERVICE_OPS' => $DERIVED, '%ENGINE_ONLY' => $DERIVED },
     'extensions/odoo/lib/Lazysite/Odoo/Download.pm' => { '%INLINE_OK' => $DERIVED },
     'extensions/odoo/lib/Lazysite/Odoo/Fields.pm' => { '%TYPE' => 'derived at load from the module\'s constant TYPES()' },
     'lib/Lazysite/Outbox.pm' => { '$MAIL_SENDER' => $SEAM },

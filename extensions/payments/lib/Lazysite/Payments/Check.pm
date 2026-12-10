@@ -24,7 +24,18 @@ sub run {
     return [ { level => 'FAIL', text => "the payments hand-off cannot run: the payments configuration is faulty ($why)", fix => 'fix the setting it names on the payments page' } ]
         unless $cfg;
     my $rows = _handoff_rows( $docroot, $lz, $cfg );
-    return [ @$rows, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
+    return [ @$rows, @{ _shop_rows($cfg) }, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
+}
+
+# SM1480: the stock check at paid and the pay link are opt-in (a binding each), so a site with neither says nothing.
+# A setting that has no effect without the confirm binding is named.
+sub _shop_rows {
+    my ($cfg) = @_;
+    my @r;
+    push @r, { level => 'WARN', text => 'payments_oversold_assign_to or payments_confirm_notify is set and payments_confirm_binding is not: the stock is not checked again at paid, so neither is used',
+        fix => 'create an Odoo binding for shop.confirm (scheduled mode, apply: immediate, boom 0.62) and name it in payments_confirm_binding on the Payments page' }
+        if !defined $cfg->{payments_confirm_binding} && ( defined $cfg->{payments_oversold_assign_to} || Lazysite::Payments::Config::notify_on( $cfg->{payments_confirm_notify} ) );
+    return \@r;
 }
 
 # The one line about the hand-off (the credential), as it was.

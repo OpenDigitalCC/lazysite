@@ -94,7 +94,7 @@ subtest 'the shape of a session binding' => sub {
     ( $u, $why ) = Lazysite::Odoo::Binding::parse( { %h, visitor_param => 'k' } );
     like( $why, qr/no visitor key/, 'a visitor key is refused' );
     ( $u, $why ) = Lazysite::Odoo::Binding::parse( { %h, credential => 'master' } );
-    like( $why, qr/credential must be connection or session/, 'nothing else is a credential' );
+    like( $why, qr/credential must be connection, session or service/, 'nothing else is a credential' );
 };
 
 subtest 'with a sign-in it runs as the person, by cookie, with no key' => sub {

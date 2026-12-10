@@ -254,6 +254,9 @@ sub confirm_step {
     return $skip->('no-order-id') unless defined $att->{order_id} && !ref $att->{order_id} && $att->{order_id} =~ /\A[1-9][0-9]{0,17}\z/;
     return $skip->('no-access-token') unless Lazysite::Payments::Record::valid_token( $att->{access_token} );
 
+# THE SERVICE-LOGIN PATH GOES HERE. boom 0.63 adds shop.confirm_paid (service_only; order, access_token, website,
+# assign_to, notify; accepts a draft or a confirmed order; answers confirmed or oversold). The hand-off will use it
+# for a customer's basket and for an order the cron confirmed first, and the guest-only checks above go.
     my %e = ( order => $att->{order_id} + 0, access_token => $att->{access_token}, paid => 1 );
     $e{assign_to} = $cfg->{payments_oversold_assign_to} if defined $cfg->{payments_oversold_assign_to} && length $cfg->{payments_oversold_assign_to};
     $e{notify} = 1 if Lazysite::Payments::Config::notify_on( $cfg->{payments_confirm_notify} );

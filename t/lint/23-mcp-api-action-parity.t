@@ -179,6 +179,7 @@ my %API_ONLY = (
     'payments-postings-set' => 'SM1158 S6: no twin - which Odoo journal and method line a site\'s payments post to is an operator act, never an agent\'s',
     'payments-list' => 'SM1158: no twin - the operator\'s payments page reads the attempts; nothing has asked',
     'payments-calls' => 'SM1158: no twin - the operator\'s payments page reads the call record; nothing has asked',
+    'payments-link' => 'SM1480: no twin - the link carries the order\'s access token and is shown once to the staff member who asked; an agent is not given it',
     'payments-handoff-run' => 'SM1158 S6: no twin - running the hand-off to Odoo now is the operator\'s button; the scheduler runs it otherwise',
     # n571: removing a staged import is the stager's or the operator's. Staging
     # has an MCP twin since n573 (stage_accounts); removing is undecided for MCP -

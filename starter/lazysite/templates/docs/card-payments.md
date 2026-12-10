@@ -291,6 +291,17 @@ Such an attempt is named in the log as flagged for a person.
 - A payment taken more than a day ago that Odoo has not been told of is named in the
   log each run, and the manager's bell carries one notice for it, naming the order and the
   attempt. The Payments page below shows why.
+- A guest's order is checked for stock once more as soon as Odoo holds the payment
+  (boom 0.62, shop pack 1.10.0). Set `payments_confirm_binding` to an Odoo binding that runs
+  `shop.confirm` (scheduled mode, apply: immediate, run as the connection login). The
+  hand-off then confirms the order with `paid`: an order Odoo cannot fill is still confirmed,
+  and Odoo gives staff a To Do activity (to `payments_oversold_assign_to` when set, with
+  Odoo's confirmation mail only when `payments_confirm_notify` is on). Nothing is cancelled
+  and nothing is refunded by the site. The Payments page shows the result on the attempt:
+  `done`, `oversold` (with what fell short, and a note when Odoo could not make the activity),
+  or `not-draft` when Odoo's own cron confirmed the order first, so the stock was not checked
+  again (the log warns). A signed-in customer's basket is not checked yet: that waits for a
+  later boom, which lets the service login confirm it.
 - An attempt left open past an hour, whose notice never arrived, is read from Stripe by
   the same job and brought to what Stripe says.
 
@@ -318,6 +329,15 @@ The page is shipped with the starter pages, which a new install lays only when i
 for them (`--starter`). A site made without them copies `pay.md` to its own content and
 changes the wording; its form's action, its three hidden fields and the script's two routes
 are what the payments endpoint needs, and a figure on the page is never used.
+
+Staff can make the link on the Payments page instead, under "Make a pay link": name the
+quotation and the page shows the link once, to send to the customer. It is made by Odoo's
+`pay.link` through `payments_link_binding` (a binding with credential: service and apply:
+immediate), on the page `payments_pay_page` names (default `/pay`). The Odoo website's
+`domain` must be this site's host, or Odoo refuses with `no-domain`; an order that is
+cancelled, paid, expired or no longer a quotation is refused by name. The link and the
+order's token are not logged, not kept in the call record and not in the audit line, which
+carries the order's name and the outcome only.
 
 ## Refunds
 

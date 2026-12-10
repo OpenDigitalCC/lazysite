@@ -24,8 +24,8 @@ sub counts {
         next unless ref $c eq 'HASH' && ref $c->{returned} eq 'HASH';
         my $x = $c->{returned};
         next unless exists $x->{cancelled};
-        if ( $x->{cancelled} ) { $n{cancelled}++ }
-        else                   { $n{skipped}++ }
+        if   ( $x->{cancelled} ) { $n{cancelled}++ }
+        else                     { $n{skipped}++ }
     }
     return \%n;
 }

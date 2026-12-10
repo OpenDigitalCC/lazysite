@@ -1564,6 +1564,10 @@ sub call {
     # connection user instead would widen the run exactly when its own, narrower
     # login could not be checked.
     my $account = $ctx{account};
+# SM1480 (ruling 372 item 2a): `service` is "call with the service login's own credential". boom 0.62's
+# shop.abandoned, shop.guest_match and pay.link check the calling login themselves; from boom 0.63 they move onto
+# OOM's `service_only` path (docs/OPS.md, "Acting for no person"), and `act_as` plus `service_only_allow` in the oomd
+# config then replaces this.
     my $as_service = ( ref $b eq 'HASH' && ( $b->{credential} // '' ) eq 'service' ) ? 1 : 0;
     if ( !$account && !$as_service && ( $c{mode} // '' ) eq 'scheduled' ) {
         my ( $sa, $swhy ) = account_for_scheduled( $b->{id} );

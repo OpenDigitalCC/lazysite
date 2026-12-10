@@ -10,6 +10,8 @@ search: false
      from the Payments card on the extension-config page. It asks the control API
      for two read-only actions, payments-list and payments-calls; what they answer
      holds no secret, no order token and no event body. -->
+<!-- SM1480: the one form that mutates is "Make a pay link" (payments-link, POST): the link comes back once in
+     the answer and is in no log, call record or audit line. -->
 <div class="mg-toolbar">
   <a class="mg-btn mg-btn-sm" href="/manager/extension-config">Extensions - configure</a>
 </div>
@@ -17,6 +19,15 @@ search: false
 <div id="status" class="mg-status"></div>
 
 <div class="mg-note mg-note-info">Each card payment is an attempt. A paid attempt on an Odoo order is handed to Odoo; one Odoo has not been told of for more than a day is late, and the bell says so once. A hand-off that failed is tried again on its own; one that is held needs a person, and its reason says what to change.</div>
+
+<h2>Make a pay link</h2>
+<div class="mg-note mg-note-info">For a customer who phones: name the quotation and send them the link below. It opens this site's pay page for that order. It is shown once, here, and kept nowhere; make it again for a new copy. Needs payments_link_binding.</div>
+<div class="mg-toolbar">
+  <label>Quotation <input type="text" id="pay-l-order" size="14" placeholder="S00042"></label>
+  <label>Website id <input type="text" id="pay-l-website" size="4"></label>
+  <button class="mg-btn mg-btn-sm" id="pay-l-make">Make link</button>
+</div>
+<div class="mg-card-body" id="pay-link"></div>
 
 <h2>Attempts by state</h2>
 <div class="mg-card-body" id="pay-counts">Loading&hellip;</div>
@@ -160,6 +171,19 @@ function loadCalls() {
       : '<p class="mg-muted">No call matches.</p>';
   }).catch(function (e) { el.textContent = 'Error: ' + e.message; });
 }
+
+document.getElementById('pay-l-make').addEventListener('click', function () {
+  var el = document.getElementById('pay-link');
+  var body = { order: val('pay-l-order') };
+  if (val('pay-l-website')) body.website = val('pay-l-website');
+  el.textContent = 'Asking Odoo...';
+  fetch(API + '?action=payments-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.ok) el.innerHTML = '<p>The link for ' + esc(d.order) + ':</p><p><input type="text" readonly size="80" value="' + esc(d.url) + '"></p>';
+      else fail(el, d);
+    }).catch(function (e) { el.textContent = 'Error: ' + e.message; });
+});
 
 document.getElementById('pay-f-apply').addEventListener('click', function () { offset = 0; loadList(); });
 document.getElementById('pay-prev').addEventListener('click', function () { offset = Math.max(0, offset - PAGE); loadList(); });

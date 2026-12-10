@@ -131,9 +131,10 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #        own lists, and one run of the hand-off; no MCP twin, no new grant.
 #   149, n943: site-backup-list, gated manage_domains as the other package verbs are -
 #        the site packages the caller reaches; read-only, no MCP twin, no new grant.
+#   152, SM1480: payments-link, gated manage_payments, an operator action making a pay link; no MCP twin, no new grant.
 #   151, SM1158: payments-list and payments-calls, gated manage_payments as payments-status is -
 #        the attempts and the call record, read-only, no MCP twin, no new grant.
-    is( scalar keys %caps, 151, '151 actions are reachable with a token' )
+    is( scalar keys %caps, 152, '152 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

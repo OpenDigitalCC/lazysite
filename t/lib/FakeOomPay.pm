@@ -99,7 +99,7 @@ sub caller_sub {
             for ( 1 .. 400 ) { last if -e $self->{hold}; select( undef, undef, undef, 0.05 ) }
         }
         return $self->{fail} if ref $self->{fail} eq 'HASH';
-        return $self->$role( $input, $engine, $ctx );
+        return $self->${\ ( $role eq q(link) ? q(link_role) : $role )}( $input, $engine, $ctx );
     };
 }
 
@@ -173,6 +173,31 @@ sub choices {
         @rep{qw(providers providers_reason)} = ( undef, 'You are not allowed to access \'Payment Provider\' (payment.provider) records.' );
     }
     return { ok => 1, report => \%rep };
+}
+
+# ---- pay.link (boom 0.62, pay pack 1.3.0), role `link` --------------------------------------------------------
+# Answers the url as the README builds it, in the custom change's `returned` (the secret fields come back to the
+# requester): https://<domain><path>?order=<name>&access_token=<token>, values percent-encoded. An order with no
+# token is given one; one that holds it is answered the same. Refusals follow the payable reasons. Knobs:
+# website_domain(undef) is `no-domain`, link_login('connection') is `service-only`.
+sub website_domain { $_[0]{domain} = $_[1]; $_[0]{domain_set} = 1; return $_[0] }
+sub link_login     { $_[0]{link_login} = $_[1]; return $_[0] }
+
+sub link_role {
+    my ( $self, $input, $e, $ctx ) = @_;
+    return _usage('order') unless defined $input->{order} && !ref $input->{order};
+    return _usage('path') unless defined $input->{path} && $input->{path} =~ m{\A/[^?#\s]*\z};
+    return _refused('service-only') if ( $self->{link_login} // 'service' ) ne 'service';
+    my $domain = $self->{domain_set} ? $self->{domain} : 'shop.example.test';
+    return _refused('no-domain') unless defined $domain && length $domain;
+    my $o = $self->{orders}{ $input->{order} } or return _refused('not-found');
+    my $why = $self->_reason($o);
+    return _refused($why) if defined $why;
+    $o->{token} //= 'tok-' . $o->{name};
+    my $enc = sub { my $s = shift; $s =~ s/([^A-Za-z0-9._~-])/sprintf '%%%02X', ord $1/ge; $s };
+    my $url = "https://$domain$input->{path}?order=" . $enc->( $o->{name} ) . '&access_token=' . $enc->( $o->{token} );
+    return { ok => 1, applied => 1, plan => "l$o->{id}", result => { total => 1, counts => { custom => 1 },
+            changes => [ { seq => 1, bucket => 'link', outcome => 'done', returned => { order => $o->{name}, url => $url, access_token => $o->{token} } } ] } };
 }
 
 my @REQUIRED = qw(provider provider_id order version amount currency payment_intent postings access_token);

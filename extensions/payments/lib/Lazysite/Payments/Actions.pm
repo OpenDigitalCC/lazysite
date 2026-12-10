@@ -232,6 +232,29 @@ sub choices {
         selected => { map { $_ => $cfg->{$_} } grep { defined $cfg->{$_} } Lazysite::Payments::Config::posting_keys() } };
 }
 
+# SM1480 decision 5 (plan D3): STAFF MAKE A PAY LINK for a quotation. The answer carries the url once; the audit
+# line, the call record and the log hold the order's name and the outcome, never the url or the token.
+sub pay_link {
+    my ( $p, $ctx ) = @_;
+    my $order = $p->{order};
+    return _bad( 'order', 'order is the quotation\'s name, such as S00042' ) unless defined $order && !ref $order && $order =~ /\A[A-Za-z0-9][A-Za-z0-9._-]{0,63}\z/;
+    my $site = $p->{website};
+    return _bad( 'website', 'website is an Odoo website id' ) if defined $site && length $site && ( ref $site || $site !~ /\A[1-9][0-9]{0,8}\z/ );
+    my $lz = _lz($ctx);
+    my ( $cfg, $why ) = _provider($lz);
+    return { ok => 0, kind => 'payments-config', error => "the payments configuration is faulty: $why" } unless $cfg;
+    return { ok => 0, kind => 'payments-config', error => 'payments_link_binding is not set: name the Odoo binding that runs pay.link' }
+        unless defined $cfg->{payments_link_binding};
+    require Lazysite::Payments::Oom;
+    my $r = Lazysite::Payments::Oom::pay_link( $ctx->{docroot}, $cfg->{payments_link_binding},
+        { order => $order, path => ( $cfg->{payments_pay_page} // '/pay' ), ( defined $site && length $site ? ( website => $site + 0 ) : () ) },
+        mode => 'authenticated', actor => ( $ctx->{user} // 'payments-link' ), groups => [], caps => {}, host => ( $ctx->{host} // '' ) );
+    Lazysite::Payments::Record::log_event( ( $r->{ok} ? 'INFO' : 'WARN' ), 'payments', 'a pay link was ' . ( $r->{ok} ? 'made' : 'refused' ),
+        order => $order, outcome => ( $r->{ok} ? 'made' : ( $r->{reason} // $r->{kind} ) ) );
+    return { ok => 0, kind => $r->{kind}, reason => $r->{reason}, error => ( $r->{message} // "Odoo did not make the link: $r->{reason}" ) } unless $r->{ok};
+    return { ok => 1, order => $order, url => $r->{url} };
+}
+
 # Select the postings from what Odoo offers. The CHOSEN THING IS THE METHOD LINE: its
 # `payment_provider_id` is the provider the payment is recorded under, so `provider_id`
 # does not depend on reading providers (Odoo 18.0 lets only administrators read

@@ -59,12 +59,15 @@ our %DEFAULT = (
 #   payments_confirm_binding  the binding that runs shop.confirm with paid (SM1480, ruling 372)  (none)
 #   payments_oversold_assign_to  the Odoo login an oversold order's activity is assigned to       (blank: Odoo's own)
 #   payments_confirm_notify   send Odoo's order confirmation mail at paid: on or off            (off)
+#   payments_link_binding     the binding that runs pay.link, for staff to make a pay link (SM1480)  (none)
+#   payments_pay_page         the site's pay page path the link opens                            /pay
 #
 # The order binding and the fixed order are two ways to say what a start pays
 # for, and a site has one: both set is a fault.
 our @ODOO_KEYS = qw(payments_order_binding payments_handoff_binding payments_choices_binding
     payments_provider_id payments_journal_id payments_payment_method_line_id
-    payments_confirm_binding payments_oversold_assign_to payments_confirm_notify);
+    payments_confirm_binding payments_oversold_assign_to payments_confirm_notify
+    payments_link_binding payments_pay_page);
 our @POSTING_KEYS = qw(payments_provider_id payments_journal_id payments_payment_method_line_id);
 
 sub posting_keys { return @POSTING_KEYS }
@@ -134,9 +137,10 @@ sub _check {
     return _reference($v)           if $k eq 'payments_order_reference';
     return _int( $v, 1, 99999999 )  if $k eq 'payments_order_amount';
     return _currency($v)            if $k eq 'payments_order_currency';
-    return _binding($v) if $k =~ /\Apayments_(?:order|handoff|choices|confirm)_binding\z/;
-    return _login($v)   if $k eq 'payments_oversold_assign_to';
-    return _onoff($v)   if $k eq 'payments_confirm_notify';
+    return _binding($v) if $k =~ /\Apayments_(?:order|handoff|choices|confirm|link)_binding\z/;
+    return _pay_page($v) if $k eq 'payments_pay_page';
+    return _login($v)    if $k eq 'payments_oversold_assign_to';
+    return _onoff($v)    if $k eq 'payments_confirm_notify';
     return _int( $v, 1, 99999999 ) if $k =~ /\Apayments_(?:provider|journal|payment_method_line)_id\z/;
     return "is not a key of this extension";
 }
@@ -164,6 +168,14 @@ sub _return_page {
     my ($v) = @_;
     return 'must be a path on this site, such as /payment'
         unless $v =~ m{\A/(?:[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)?\z} && $v !~ m{/\.\.?(?:/|\z)};
+    return '';
+}
+
+# The pay page path: the shape pay.link requires - starts with /, no query, fragment, space or control character.
+sub _pay_page {
+    my ($v) = @_;
+    return 'must be a path on this site, such as /pay: it starts with / and has no query, fragment, space or control character, and is at most 512 characters'
+        if length $v > 512 || $v !~ m{\A/[^?#\s\x00-\x1f\x7f]*\z};
     return '';
 }
 
@@ -231,5 +243,6 @@ sub validate_binding   { return _binding( $_[0] ) }
 sub validate_odoo_id   { return _int( $_[0], 1, 99999999 ) }
 sub validate_login     { return _login( $_[0] ) }
 sub validate_onoff     { return _onoff( $_[0] ) }
+sub validate_pay_page  { return _pay_page( $_[0] ) }
 
 1;

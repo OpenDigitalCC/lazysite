@@ -49,7 +49,7 @@ my $root = repo_root();
 # which is more than SM872's low-risk scope - recorded here so the next reader
 # inherits the question rather than the appearance of an answer.
 my %DELIBERATE_400 = map { $_ => 1 } qw(
-    invalid invalid-path invalid-form-rule uncompilable-pattern
+    invalid invalid-path invalid-form-rule uncompilable-pattern not-draft
     validation constraint incomplete
     extra type value name missing-parameter missing_deps missing_module
     misrouted-argument unknown-principals

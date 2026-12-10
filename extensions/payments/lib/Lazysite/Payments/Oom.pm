@@ -214,6 +214,47 @@ sub choices {
         ( $p ? () : ( providers_reason => $text->( $rep->{providers_reason} ) ) ) };
 }
 
+# SM1480 decision 5, ruling 372 (plan D2): pay.link, boom 0.62, pay pack 1.3.0. A staff action makes the address of
+# the site's pay page for a quotation, with its access token (made when the order has none). It runs as the
+# service login alone (binding credential: service, apply: immediate): the url and the token are SECRET report
+# fields, in the answer to this request only.
+#
+#   link( $docroot, $binding, { order => NAME, path => '/pay' [, website => ID] }, %ctx )
+#   { ok => 1, url => 'https://...' }          the link, never logged or written
+#   { ok => 0, kind => 'refused', reason => cancelled | already-paid | not-a-quotation | expired | nothing-to-pay
+#                                         | not-found | no-domain | service-only | ..., message => words for the operator }
+#   { ok => 0, kind => 'unavailable', reason }  anything else
+my %LINK_WORDS = (
+    'cancelled'       => 'the quotation is cancelled',
+    'already-paid'    => 'the order is already paid',
+    'not-a-quotation' => 'the order is no longer a quotation',
+    'expired'         => 'the quotation has expired: renew it in Odoo first',
+    'nothing-to-pay'  => 'the order has nothing to pay',
+    'not-found'       => 'no order has that name',
+    'no-domain' => 'the Odoo website has no domain: set it in Odoo (Website settings) to this site\'s host',
+    'service-only' => 'Odoo ran pay.link as a login that is no service login: the binding needs credential: service',
+);
+
+sub pay_link {
+    my ( $docroot, $binding, $input, %ctx ) = @_;
+    my $r = _send( $docroot, $binding, 'link', $input, {}, %ctx );
+    return { ok => 0, kind => 'unavailable', reason => 'bad-answer' } unless ref $r eq 'HASH';
+    if ( $r->{ok} ) {
+        my $ret;
+        for my $c ( ref $r->{result} eq 'HASH' && ref $r->{result}{changes} eq 'ARRAY' ? @{ $r->{result}{changes} } : () ) {
+            if ( ref $c eq 'HASH' && ref $c->{returned} eq 'HASH' && defined $c->{returned}{url} ) { $ret = $c->{returned}; last }
+        }
+        return { ok => 0, kind => 'unavailable', reason => 'bad-answer' }
+            unless $ret && !ref $ret->{url} && $ret->{url} =~ m{\Ahttps?://[\x21-\x7e]{1,2000}\z};
+        return { ok => 1, url => $ret->{url} };
+    }
+    my $code = $r->{code} // '';
+    if ( ( $r->{kind} // '' ) eq 'refused' && exists $LINK_WORDS{$code} ) {
+        return { ok => 0, kind => 'refused', reason => $code, message => $LINK_WORDS{$code} };
+    }
+    return { ok => 0, kind => 'unavailable', reason => length $code ? $code : ( $r->{kind} // 'refused' ) };
+}
+
 # SM1480 decision 8, ruling 372 (item 3, plan B2): shop.confirm WITH `paid`, boom 0.62, shop pack 1.10.0.
 #
 # The hand-off calls it straight after pay.settle is recorded, through payments_confirm_binding: a binding

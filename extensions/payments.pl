@@ -112,6 +112,12 @@ sub describe {
             { key => 'payments_confirm_notify', label => 'Send Odoo\'s order confirmation mail at paid', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_onoff',
                 note => 'on or off (default off). It needs an outgoing mail server in Odoo.' },
+            { key => 'payments_link_binding', label => 'Odoo binding: make a pay link (pay.link)', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_binding',
+                note => 'The id of the Odoo binding that runs pay.link (boom 0.62, pay pack 1.3.0) with credential: service and apply: immediate. Staff make a link for a quotation on the Payments page and send it; blank: no links.' },
+            { key => 'payments_pay_page', label => 'The pay page a link opens', type => 'text',
+                validate => 'Lazysite::Payments::Config::validate_pay_page',
+                note => 'A path on this site, default /pay: it starts with / and has no query, fragment or space. The Odoo website\'s domain must be this site\'s host.' },
             { key => 'payments_provider_id', label => 'Odoo payment provider (id)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_odoo_id',
                 note => 'The Odoo payment.provider the payment is recorded under. No default: a site that has not set it, and the two below, starts no payment.' },
@@ -129,6 +135,7 @@ sub describe {
                     payments_order_reference payments_order_amount payments_order_currency
                     payments_order_binding payments_handoff_binding payments_choices_binding
                     payments_confirm_binding payments_oversold_assign_to payments_confirm_notify
+                    payments_link_binding payments_pay_page
                     payments_provider_id payments_journal_id payments_payment_method_line_id) ],
 
             # NO `storage`, deliberately, as the Odoo extension: lazysite/payments/
@@ -210,6 +217,12 @@ sub hooks {
                     { name => 'limit', in => 'query', note => 'calls to list, 1 to 500 (default 100), newest first' },
                 ] },
             # SM1158 S6 (ruling 338): what the settings offer the postings from.
+            { name => 'payments-link', handler => 'Lazysite::Payments::Actions::pay_link',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1,
+                params => [
+                    { name => 'order', in => 'body', note => 'the quotation\'s name, such as S00042' },
+                    { name => 'website', in => 'body', note => 'the Odoo website whose domain the link is on (default the first)' },
+                ] },
             { name => 'payments-choices', handler => 'Lazysite::Payments::Actions::choices',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', params => [] },
             { name => 'payments-postings-set', handler => 'Lazysite::Payments::Actions::postings_set',
