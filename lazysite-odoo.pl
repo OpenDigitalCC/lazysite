@@ -315,6 +315,29 @@ sub _refusal_pair {
     return ( Lazysite::Manager::Common::refusal_status( $r->{kind} ), $r );
 }
 
+# SM1480: the fields of an application/x-www-form-urlencoded body, as a hash: the last value of a name
+# wins, a name is lower-case letters and underscore, a value is cut at 500 characters, 40 fields at most.
+# Read here, before the token check, so nothing of the extension runs before the guard.
+sub _form_fields {
+    my ($raw) = @_;
+    my ( %f, $n );
+    for my $pair ( split /&/, defined $raw ? $raw : '' ) {
+        last if ++$n > 40;
+        my ( $k, $v ) = split /=/, $pair, 2;
+        next unless defined $k && length $k;
+        for ( $k, $v ) {
+            $_ = '' unless defined;
+            tr/+/ /;
+            s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+            utf8::decode($_);
+            $_ = substr( $_, 0, 500 );
+        }
+        next unless $k =~ /\A[a-z_]{1,24}\z/;
+        $f{$k} = $v;
+    }
+    return \%f;
+}
+
 sub _query {
     my %q;
     for my $pair ( split /&/, ( $ENV{QUERY_STRING} // '' ) ) {
@@ -489,10 +512,12 @@ sub _serve {
 
 # SM1480 (ruling 371): THE BASKET, a GET. It reads no body and asks no engine unless the basket
 # holds a quotation to read; the visitor key is minted here as ?csrf=1 mints it.
-    return _basket( $docroot, $method, $user, $visitor, $odoo_session, $ip ) if $method eq 'GET' && ( $q->{basket} // '' ) eq '1';
+    return _basket( $docroot, $method, $user, $visitor, $odoo_session, $ip, undef, ( $q->{view} // '' ) =~ /\A(?:page|confirm)\z/ ? $q->{view} : undef, $q )
+        if $method eq 'GET' && ( $q->{basket} // '' ) eq '1';
 
     my $len = $ENV{CONTENT_LENGTH} || 0;
     my ( $req, $raw ) = ( undef, '' );
+    my $form = 0;
 
     # SM1162: a request that carries files is read by its own branch, which knows
     # the binding (and so the cap) before it reads the body.
@@ -536,7 +561,11 @@ sub _serve {
         my $refused;
         ( $raw, $refused ) = Lazysite::Endpoint::read_body( $len, $budget );
         return reply(@$refused) if $refused;
-        $req = eval { JSON::PP->new->utf8->decode($raw) };
+# SM1480 (plan section 10): a form post of the no-script page is a urlencoded body, read as the
+# JSON call's own fields; everything after it (the token check, the call) is the same.
+        $form = ( $q->{basket} // '' ) eq '1' && ( $ENV{CONTENT_TYPE} // '' ) =~ m{\Aapplication/x-www-form-urlencoded\b}i ? 1 : 0;
+        if   ($form) { $req = _form_fields($raw) }
+        else         { $req = eval { JSON::PP->new->utf8->decode($raw) } }
         return reply( '400 Bad Request', { ok => 0, kind => 'invalid', error => 'the body must be a JSON object' } )
             unless ref $req eq 'HASH';
         return reply( '413 Payload Too Large', { ok => 0, kind => 'too-large', error => 'body too large' } )
@@ -567,11 +596,11 @@ sub _serve {
         # below may then ask for the one its operation needs (_csrf_ok).
         if ( my $r = Lazysite::Endpoint::post_guard( docroot => $docroot, id => 'odoo', req => $req,
                 user => $user, visitor => $visitor ) ) {
-            return reply(@$r);
+            return $form ? _html_refusal(@$r) : reply(@$r);
         }
 # SM1480: the basket's POST, after the kit's token check and before anything of the engine
 # loads. The same guard every POST of this endpoint has had.
-        return _basket( $docroot, $method, $user, $visitor, $odoo_session, $ip, $req ) if ( $q->{basket} // '' ) eq '1';
+        return _basket( $docroot, $method, $user, $visitor, $odoo_session, $ip, $req, $form ? 'form' : undef, $q ) if ( $q->{basket} // '' ) eq '1';
         if ( $req->{signin} || $req->{signout} ) {
             my %ctx = ( mode => 'public', visitor_key => $visitor );
             return _csrf_refusal( \%ctx ) unless _csrf_ok( \%ctx, $req );
@@ -633,7 +662,7 @@ sub _serve {
 # changes it. Lazysite::Odoo::Basket::Route decides and answers; a refusal's status is its kind's by
 # the extension's declared map. The answer is never cached by anything (reply says no-store).
 sub _basket {
-    my ( $docroot, $method, $user, $visitor, $odoo_session, $ip, $req ) = @_;
+    my ( $docroot, $method, $user, $visitor, $odoo_session, $ip, $req, $view, $q ) = @_;
     $GUARDED = 1;
     require Lazysite::Util;
     require Lazysite::Odoo::Basket::Route;
@@ -646,6 +675,7 @@ sub _basket {
         push @EXTRA, Lazysite::Odoo::Visitor::set_cookie_header( $cookie, secure => $ENV{HTTPS} ? 1 : 0 );
     }
     my %ctx = ( mode => 'public', visitor_key => $visitor, ip => $ip, host => Lazysite::Util::request_host(), ( $odoo_session ? ( odoo_session => $odoo_session ) : () ) );
+    return _basket_plain( $view, $q, $req, $docroot, $method, $visitor, $odoo_session, \%ctx ) if $view;
     my $a = Lazysite::Odoo::Basket::Route::handle(
         docroot => $docroot, visitor => $visitor, odoo_session => $odoo_session, method => $method, req => $req, ctx => \%ctx,
         ( exists $ENV{HTTP_IDEMPOTENCY_KEY} ? ( idem => $ENV{HTTP_IDEMPOTENCY_KEY} ) : () ),
@@ -654,6 +684,78 @@ sub _basket {
     return refuse($a) unless ref $a eq 'HASH' && $a->{ok};
     $a->{visitor_token} = Lazysite::Odoo::Visitor::csrf_token($visitor) if $method eq 'GET';
     return reply( '200 OK', $a );
+}
+
+# SM1480 (plan section 10): THE BASKET WITHOUT SCRIPT. `view=confirm` (an Add link's page: it changes
+# nothing and carries the token), `view=page` (the basket as plain HTML) and a form post (`view=form`:
+# the JSON call's own function, then a 303 to the page or to a same-site `next`, or the page again with
+# the refusal's words). Lazysite::Odoo::Basket::Plain is the one place that makes the HTML.
+sub _basket_plain {
+    my ( $view, $q, $req, $docroot, $method, $visitor, $odoo_session, $ctx ) = @_;
+    require Lazysite::Odoo::Basket::Plain;
+    my $token = Lazysite::Odoo::Visitor::csrf_token($visitor);
+    if ( $view eq 'confirm' ) {
+        my ( $v, $n ) = ( $q->{variant} // '', $q->{quantity} // '1' );
+        return _html( '400 Bad Request', Lazysite::Odoo::Basket::Plain::basket_page( error => 'That is not a product that can be added.', token => $token ) )
+            unless $v =~ /\A[1-9][0-9]{0,9}\z/ && $n =~ /\A[0-9]{1,6}(?:\.[0-9]{1,3})?\z/;
+        return _html( '200 OK', Lazysite::Odoo::Basket::Plain::confirm_page( token => $token, variant => $v, quantity => $n, next => $q->{next} ) );
+    }
+    my %h = ( docroot => $docroot, visitor => $visitor, odoo_session => $odoo_session, ctx => $ctx,
+        ( exists $ENV{HTTP_IDEMPOTENCY_KEY} ? ( idem => $ENV{HTTP_IDEMPOTENCY_KEY} ) : () ) );
+    my $a;
+    if ( $view eq 'form' ) {
+        $a = Lazysite::Odoo::Basket::Route::handle( %h, method => 'POST', req => $req );
+        if ( ref $a eq 'HASH' && $a->{ok} ) {
+            Lazysite::Timing::to('render');
+            return _see_other( Lazysite::Odoo::Basket::Plain::target( $req->{next} ) );
+        }
+    }
+    my $err = ref $a eq 'HASH' ? $a : undef;
+    my $g   = Lazysite::Odoo::Basket::Route::handle( %h, method => 'GET' );
+    Lazysite::Timing::to('render');
+    my ( $status, $word ) = ( '200 OK', undef );
+    if ($err) { ($status) = _refusal_pair($err); $word = $err->{error} }
+    my %show = $err && ref $err->{basket} eq 'HASH' ? ( basket => $err->{basket}, rev => $err->{rev} ) : ref $g eq 'HASH' && ref $g->{basket} eq 'HASH' ? ( basket => $g->{basket}, rev => $g->{rev} ) : ( error => 'The basket cannot be shown just now.' );
+    $status = '503 Service Unavailable' if $status eq '200 OK' && !$show{basket};
+    return _html( $status, Lazysite::Odoo::Basket::Plain::basket_page( %show, token => $token, ( defined $word ? ( error => $word ) : () ) ) );
+}
+
+sub _html_refusal {
+    my ( $status, $data ) = @_;
+    require Lazysite::Odoo::Basket::Plain;
+    return _html( $status, Lazysite::Odoo::Basket::Plain::basket_page( error => $data->{error}, token => '' ) );
+}
+
+sub _html {
+    my ( $status, $body ) = @_;
+    require Lazysite::Odoo::Basket::Plain;
+    utf8::encode($body) if utf8::is_utf8($body);
+    binmode STDOUT;
+    print "Status: $status\r\n";
+    print "$_\r\n" for Lazysite::Odoo::Basket::Plain::headers();
+    my $tm = Lazysite::Timing::header_line();
+    print "$tm\r\n" if length $tm;
+    print "$_\r\n" for @EXTRA;
+    print 'Content-Length: ' . length($body) . "\r\n\r\n";
+    print $body;
+    STDOUT->flush;
+    _access_log($status);
+    return 0;
+}
+
+sub _see_other {
+    my ($to) = @_;
+    binmode STDOUT;
+    print "Status: 303 See Other\r\n";
+    print "Location: $to\r\n";
+    print "Cache-Control: no-store\r\n";
+    my $tm = Lazysite::Timing::header_line();
+    print "$tm\r\n" if length $tm;
+    print "$_\r\n" for @EXTRA;
+    print "Content-Length: 0\r\n\r\n";
+    STDOUT->flush;
+    _access_log('303 See Other');
+    return 0;
 }
 
 # SM1147: the engine, loaded by the branches that need it. DOCROOT is set after
