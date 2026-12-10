@@ -95,7 +95,7 @@ our %GONE_CODE = (
 # failure( $answer ) -> { kind, code } : what a failed call means to the basket.
 #   stock       a line cannot be had (code names which)
 #   quantity    the quantity is not a multiple of the unit's rounding
-#   gone        the quotation is no longer this visitor's basket
+#   not-found   the quotation is no longer this visitor's basket
 #   invalid     OOM refused the parameters (`usage`)
 #   unavailable anything else: Odoo or OOM cannot be reached, or refused for a reason of its own
 sub failure {
@@ -104,7 +104,7 @@ sub failure {
     my $code = defined $r->{code} && !ref $r->{code} && $r->{code} =~ /\A[a-z][a-z0-9_-]{0,40}\z/ ? $r->{code} : '';
     return { kind => 'stock',       code => $code } if $STOCK_CODE{$code};
     return { kind => 'quantity',    code => $code } if $code eq 'quantity';
-    return { kind => 'gone',        code => $code } if $GONE_CODE{$code};
+    return { kind => 'not-found',   code => $code } if $GONE_CODE{$code};
     return { kind => 'invalid',     code => $code } if $code eq 'usage';
     return { kind => 'unavailable', ( length $code ? ( code => $code ) : () ) };
 }

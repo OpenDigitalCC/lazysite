@@ -379,7 +379,7 @@ sub _start {
             if ( !$live->{ok} ) {
                 $note->( 'start', phase => 'stock', outcome => $live->{kind} );
                 return refuse( { ok => 0, kind => 'not-payable', reason => 'stock', lines => $live->{lines}, error => 'something in your basket cannot be had in that quantity' } ) if $live->{kind} eq 'stock';
-                return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } ) if $live->{kind} eq 'gone';
+                return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } ) if $live->{kind} eq 'not-found';
                 return refuse( { ok => 0, kind => 'unavailable', reason => 'basket-read', error => 'the order cannot be checked just now; try again later' } );
             }
         }

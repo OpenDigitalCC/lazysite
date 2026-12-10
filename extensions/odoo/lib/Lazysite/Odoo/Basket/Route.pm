@@ -33,6 +33,7 @@ use Lazysite::Odoo::Basket        ();
 use Lazysite::Odoo::Basket::Store ();
 use Lazysite::Odoo::Basket::Lines ();
 use Lazysite::Odoo::Basket::Move  ();
+use Lazysite::Paths               ();
 use Lazysite::Odoo::Basket::Copy  ();
 
 sub _num { my ( $v, $default, $max ) = @_; return $default unless defined $v && !ref $v && $v =~ /\A\d{1,9}\z/; $v += 0; return defined $max && $v > $max ? $max : $v }
@@ -40,7 +41,7 @@ sub _num { my ( $v, $default, $max ) = @_; return $default unless defined $v && 
 # conf( $docroot ) -> { key => value } , {} when there is no file, undef when it cannot be read.
 sub conf {
     my ($docroot) = @_;
-    my $path = "$docroot/lazysite/odoo.conf";
+    my $path = Lazysite::Paths::lazysite_dir($docroot) . "/odoo.conf";
     open my $fh, '<:utf8', $path or do {
         return {} if $!{ENOENT};
         cannot_read( 'the Odoo extension config', $path );
@@ -192,7 +193,7 @@ sub handle {
     my $now = $o{now} // time;
     $o{now} = $now;
     Lazysite::Timing::to('basket');
-    my $lz = "$o{docroot}/lazysite";
+    my $lz = Lazysite::Paths::lazysite_dir( $o{docroot} );
     my $kv = $o{settings} // conf( $o{docroot} );
     return Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', undef ) unless ref $kv eq 'HASH';
     my $s = $o{settings} // settings($kv);

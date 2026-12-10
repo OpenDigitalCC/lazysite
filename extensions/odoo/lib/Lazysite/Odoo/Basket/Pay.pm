@@ -37,7 +37,7 @@ sub engine {
 }
 
 # check( $docroot, $rec, ctx => {...} ) -> { ok => 1 } | { ok => 1, skipped => 1 } | { ok => 0, kind => 'stock', lines => [...] }
-#   | { ok => 0, kind => 'gone' } | { ok => 0, kind => 'unavailable' }
+#   | { ok => 0, kind => 'not-found' } | { ok => 0, kind => 'unavailable' }
 # `skipped` is a site that names no basket read binding: it has said nothing of stock to read.
 sub check {
     my ( $docroot, $rec, %o ) = @_;
@@ -49,7 +49,7 @@ sub check {
     my $r = Lazysite::Odoo::Basket::send_op( $docroot, $s->{bindings}{$role}, $role, {}, ( $acct ? {} : engine($rec) ), mode => 'public', %{ $o{ctx} || {} } );
     unless ( ref $r eq 'HASH' && $r->{ok} && ref $r->{report} eq 'HASH' ) {
         my $f = Lazysite::Odoo::Basket::failure($r);
-        return { ok => 0, kind => $f->{kind} eq 'gone' ? 'gone' : 'unavailable' };
+        return { ok => 0, kind => $f->{kind} eq 'not-found' ? 'not-found' : 'unavailable' };
     }
     my @short = map { { variant => $_->{variant} + 0, reason => ( length( $_->{reason} // '' ) ? "$_->{reason}" : 'out-of-stock' ) } }
         grep { ref $_ eq 'HASH' && !$_->{orderable} } @{ ref $r->{report}{lines} eq 'ARRAY' ? $r->{report}{lines} : [] };

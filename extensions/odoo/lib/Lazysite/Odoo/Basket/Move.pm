@@ -144,8 +144,8 @@ sub contact {
         my $keep = $f->{kind} eq 'unavailable' ? 1 : 0;
         my ($back) = Lazysite::Odoo::Basket::Store::update( $lz, $id, sub { my ($x) = @_; return 0 unless ( $x->{state} // '' ) eq 'creating'; $x->{state} = 'lines'; delete $x->{creating_at}; delete $x->{idem} unless $keep; return 1 }, now => $now );
         my %text = ( stock => 'Something in your basket cannot be had in that quantity.', invalid => 'Your details were not accepted.', quantity => 'That quantity is not allowed.',
-            gone => 'Your basket cannot be started.', unavailable => 'Your basket cannot be started just now. Try again.' );
-        my $kind = $f->{kind} eq 'gone' ? 'unavailable' : $f->{kind};
+            'not-found' => 'Your basket cannot be started.', unavailable => 'Your basket cannot be started just now. Try again.' );
+        my $kind = $f->{kind} eq 'not-found' ? 'unavailable' : $f->{kind};
         log_event( 'WARN', 'odoo-basket', 'a quotation was refused', kind => $kind, code => $f->{code} // '' );
         return { %{ Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $back, error => $text{ $f->{kind} } ) }, kind => $kind, ( defined $f->{code} && length $f->{code} ? ( code => $f->{code} ) : () ) };
     }
@@ -215,7 +215,7 @@ sub member_change {
     my $r = Lazysite::Odoo::Basket::send_op( $o{docroot}, _binding( \%o, 'member_set' ), 'member_set', { variant => $o{variant} + 0, quantity => "$qty" }, {}, _ctx(%o) );
     unless ( ref $r eq 'HASH' && $r->{ok} ) {
         my $f    = Lazysite::Odoo::Basket::failure($r);
-        my $kind = $f->{kind} eq 'gone' ? 'unavailable' : $f->{kind};
+        my $kind = $f->{kind} eq 'not-found' ? 'unavailable' : $f->{kind};
         return { %{ Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', undef, error => 'That could not be changed just now.' ) }, kind => $kind, ( length( $f->{code} // '' ) ? ( code => $f->{code} ) : () ) };
     }
     my $rep = member_read_report( \%o ) or return Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', undef );
@@ -276,7 +276,7 @@ sub sync {
     my $r = Lazysite::Odoo::Basket::send_op( $o{docroot}, _binding( \%o, 'member_create' ), 'member_create', { lines => \@lines }, {}, _ctx(%o) );
     unless ( ref $r eq 'HASH' && $r->{ok} ) {
         my $f = Lazysite::Odoo::Basket::failure($r);
-        $out{answer} = { %{ Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $rec, error => 'Your basket could not be moved to your account just now.' ) }, kind => ( $f->{kind} eq 'gone' ? 'unavailable' : $f->{kind} ) };
+        $out{answer} = { %{ Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $rec, error => 'Your basket could not be moved to your account just now.' ) }, kind => ( $f->{kind} eq 'not-found' ? 'unavailable' : $f->{kind} ) };
         return \%out;
     }
     my $ret  = Lazysite::Odoo::Basket::returned($r);

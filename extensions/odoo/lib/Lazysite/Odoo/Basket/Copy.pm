@@ -91,7 +91,7 @@ sub view {
     }
     my ( $rep, $pay, $f ) = _live( $rec, \%o );
     if ($f) {
-        if ( $f->{kind} eq 'gone' ) { finish( $lz, $id ); return { ok => 1, rev => $rec->{rev} + 0, ended => 1, basket => Lazysite::Odoo::Basket::Lines::shape(undef) } }
+        if ( $f->{kind} eq 'not-found' ) { finish( $lz, $id ); return { ok => 1, rev => $rec->{rev} + 0, ended => 1, basket => Lazysite::Odoo::Basket::Lines::shape(undef) } }
         my $old = ref $rec->{copy} eq 'HASH' && ref $rec->{copy}{basket} eq 'HASH' ? $rec->{copy}{basket} : undef;
         return { ok => 1, rev => $rec->{rev} + 0, cached => 1, stale => 1, basket => $old } if $old;
         return Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $rec );
@@ -236,7 +236,7 @@ sub quotation_change {
 sub _failed {
     my ( $lz, $id, $rec, $f, %o ) = @_;
     my $kind = $f->{kind};
-    if ( $kind eq 'gone' ) {
+    if ( $kind eq 'not-found' ) {
         finish( $lz, $id );
         return { %{ Lazysite::Odoo::Basket::Lines::refusal( 'expired', undef, error => 'That basket is no longer open.' ) }, ended => 1 };
     }
