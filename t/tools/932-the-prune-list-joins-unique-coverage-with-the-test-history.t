@@ -55,7 +55,7 @@ my @unique = (
 );
 mkdir "$tmp/cu";
 my $tsv = "$tmp/cu/aaaaaaaaaaaa.tsv";
-spit( $tsv, join '', map { join( "\t", @{$_} ) . "\n" } @unique );
+spit( $tsv, "# coverage store: the header line SM1558 adds, which the reader skips\n" . join( '', map { join( "\t", @{$_} ) . "\n" } @unique ) );
 
 # The history: ts kind host commit file result tests secs
 my @h = (
