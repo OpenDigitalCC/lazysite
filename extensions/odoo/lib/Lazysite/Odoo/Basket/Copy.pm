@@ -1,0 +1,246 @@
+package Lazysite::Odoo::Basket::Copy;
+
+# SM1480 decision 4, ruling 327 (the data cache), ruling 371 (plan section 5): THE CACHED COPY OF A
+# QUOTATION AND THE EVENTS THAT DROP IT.
+#
+# The record of a visitor in `quotation` state holds `copy`: the exact basket object the JSON call
+# answers, with `at` (when Odoo was read), `version` (what pay.payable said), `who` (guest or account)
+# and, for an account, `sess` (a hash of the signed-in session, so a different person on the same
+# browser never gets the last person's copy). A view is served from it. Building it costs two reads:
+# shop.basket (lines, totals, bands) and pay.payable (the version).
+#
+# THE COPY IS DROPPED (and the next read rebuilds it) on:
+#   1  a write through the basket by this visitor        quotation_change
+#   2  a refusal that says the quotation is not this visitor's basket any more, or pay.payable
+#      answering cancelled, expired, already-paid, not-a-quotation: the record is `ended`
+#   3  the payment start: a live version that differs replaces the copy (refresh); `changed` drops it
+#   4  a payment event for the order (paid ends the record; others drop the copy)   order_event
+#   5  sign-out (an account copy is never served without a session); a different session is a miss
+#   6  its age: `basket_cache_ceiling` seconds (default 900; 0 is no ceiling). Nothing tells lazysite
+#      of an edit made in Odoo, so this is what bounds it
+#   7  a record shape not known (a miss, never an error)
+# NOT an event, on purpose: a price change in Odoo. A line's price is fixed when Odoo makes it; the live
+# read at payment catches the rest.
+#
+# A copy write never moves the record's `rev` (the tabs' compare-and-swap is about the basket, not
+# about when it was read).
+use strict;
+use warnings;
+use Digest::SHA                   qw(sha256_hex);
+use Lazysite::Util                qw(log_event);
+use Lazysite::Odoo::Basket        ();
+use Lazysite::Odoo::Basket::Store ();
+use Lazysite::Odoo::Basket::Lines ();
+
+our $CEILING_DEFAULT = 900;
+
+sub _ceiling { my ($c) = @_; return defined $c && !ref $c && $c =~ /\A\d{1,7}\z/ ? $c + 0 : $CEILING_DEFAULT }
+sub _binding { my ( $o, $role ) = @_; return ref $o->{bindings} eq 'HASH' ? $o->{bindings}{$role} : undef }
+sub _ctx { my ($o) = @_; return ( mode => 'public', ( ref $o->{ctx} eq 'HASH' ? %{ $o->{ctx} } : () ) ) }
+sub _sess { my ($o) = @_; my $s = ref $o->{ctx} eq 'HASH' ? $o->{ctx}{odoo_session} : undef; return defined $s && length $s ? substr( sha256_hex($s), 0, 16 ) : '' }
+
+# The copy as it stands usable: { basket, rev, at } or undef.
+sub _usable {
+    my ( $rec, $o, $now ) = @_;
+    my $c = $rec->{copy};
+    return undef unless ref $c eq 'HASH' && ( $c->{v} // '' ) eq '1' && ref $c->{basket} eq 'HASH';
+    return undef unless ( $c->{who} // '' ) eq ( $rec->{as} // 'guest' );
+    return undef if ( $rec->{as} // '' ) eq 'account' && ( $c->{sess} // '' ) ne _sess($o);
+    my $ceil = _ceiling( $o->{ceiling} );
+    return undef if $ceil && ( $now - ( $c->{at} // 0 ) ) >= $ceil;
+    return undef unless defined $c->{at} && $c->{at} =~ /\A\d{1,12}\z/;
+    return $c;
+}
+
+# The live reads: ( $report, $payable, $failure ) - failure is { kind, code } when either read failed.
+sub _live {
+    my ( $rec, $o ) = @_;
+    my $acct   = ( $rec->{as} // '' ) eq 'account';
+    my %engine = $acct ? () : ( order => $rec->{order}, access_token => $rec->{token} );
+    my $r = Lazysite::Odoo::Basket::send_op( $o->{docroot}, _binding( $o, $acct ? 'member_read' : 'read' ), $acct ? 'member_read' : 'read', {}, \%engine, _ctx($o) );
+    return ( undef, undef, Lazysite::Odoo::Basket::failure($r) ) unless ref $r eq 'HASH' && $r->{ok} && ref $r->{report} eq 'HASH';
+    my $p = Lazysite::Odoo::Basket::send_op( $o->{docroot}, _binding( $o, 'payable' ), 'payable', {}, \%engine, _ctx($o) );
+    return ( undef, undef, Lazysite::Odoo::Basket::failure($p) ) unless ref $p eq 'HASH' && $p->{ok} && ref $p->{report} eq 'HASH';
+    return ( $r->{report}, $p->{report}, undef );
+}
+
+my %ENDS = map { $_ => 1 } qw(cancelled expired already-paid not-a-quotation);
+
+# read( $lz, key, docroot, bindings => { read, member_read, payable }, ctx => { odoo_session }, session => 0|1
+#       [, now, ceiling] ) -> { ok => 1, rev, [cached], [stale], [ended], basket } | a refusal
+sub view {
+    my ( $lz, %o ) = @_;
+    my $now = $o{now} // time;
+    my $id  = Lazysite::Odoo::Basket::Store::id_for( $o{key} );
+    return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'There is no visitor key.' ) unless defined $id;
+    my ( $rec, $why ) = Lazysite::Odoo::Basket::Store::get( $lz, $id, now => $now );
+    return { ok => 1, rev => $rec->{rev} + 0, basket => Lazysite::Odoo::Basket::Lines::shape(undef) } if $rec && ( $rec->{state} // '' ) eq 'ended';
+    return Lazysite::Odoo::Basket::Lines::view( $lz, %o, now => $now ) unless $rec && ( $rec->{state} // '' ) eq 'quotation';
+    my $acct = ( $rec->{as} // '' ) eq 'account';
+    if ( $acct && !$o{session} ) {    # event 5: signed out
+        drop_copy( $lz, $id );
+        return Lazysite::Odoo::Basket::Lines::refusal( 'signin-required', $rec, error => 'Sign in to see your basket.' );
+    }
+    if ( my $c = _usable( $rec, \%o, $now ) ) {
+        return { ok => 1, rev => $rec->{rev} + 0, cached => 1, basket => $c->{basket} };
+    }
+    my ( $rep, $pay, $f ) = _live( $rec, \%o );
+    if ($f) {
+        if ( $f->{kind} eq 'gone' ) { finish( $lz, $id ); return { ok => 1, rev => $rec->{rev} + 0, ended => 1, basket => Lazysite::Odoo::Basket::Lines::shape(undef) } }
+        my $old = ref $rec->{copy} eq 'HASH' && ref $rec->{copy}{basket} eq 'HASH' ? $rec->{copy}{basket} : undef;
+        return { ok => 1, rev => $rec->{rev} + 0, cached => 1, stale => 1, basket => $old } if $old;
+        return Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $rec );
+    }
+    if ( defined $pay->{refusal} && $ENDS{ $pay->{refusal} } ) {
+        finish( $lz, $id );
+        return { ok => 1, rev => $rec->{rev} + 0, ended => 1, basket => Lazysite::Odoo::Basket::Lines::shape(undef) };
+    }
+    return build( $lz, $id, $rec, $rep, $pay, \%o, $now );
+}
+
+# build: shape the basket from the two reads, say what moved since the last copy, store the copy.
+sub build {
+    my ( $lz, $id, $rec, $rep, $pay, $o, $now ) = @_;
+    my @notices;
+    my $old = ref $rec->{copy} eq 'HASH' && ref $rec->{copy}{basket} eq 'HASH' ? $rec->{copy}{basket} : undef;
+    my $tmp = { %$rec, order => ( ( $rec->{as} // '' ) eq 'account' && defined $rep->{name} ? $rep->{name} : $rec->{order} ) };
+    my $b = Lazysite::Odoo::Basket::Lines::from_report( $tmp, $rep, version => ( $pay->{payable} ? $pay->{version} : undef ) );
+    my %was = $old ? map { $_->{variant} => $_ } @{ $old->{lines} || [] } : ();
+    for my $l ( @{ $b->{lines} } ) {
+        push @notices, Lazysite::Odoo::Basket::Lines::notice( 'price-changed', variant => $l->{variant} ) if $was{ $l->{variant} } && ( $was{ $l->{variant} }{unit} // '' ) ne ( $l->{unit} // '' );
+        push @notices, Lazysite::Odoo::Basket::Lines::notice( 'no-longer-available', variant => $l->{variant} ) if !$l->{orderable} && ( $l->{reason} // '' ) eq 'no-longer-available';
+        push @notices, Lazysite::Odoo::Basket::Lines::notice( 'stock', variant => $l->{variant} ) if !$l->{orderable} && ( $l->{reason} // '' ) =~ /stock/;
+    }
+    $b->{notices} = \@notices;
+    my $acct = ( $rec->{as} // '' ) eq 'account';
+    my ($new) = Lazysite::Odoo::Basket::Store::update(
+        $lz, $id,
+        sub {
+            my ($x) = @_;
+            return 0 unless ( $x->{state} // '' ) eq 'quotation';
+            $x->{order}   = $tmp->{order} if $acct;
+            $x->{version} = $b->{version};
+            $x->{copy} = { v => 1, at => $now + 0, who => $x->{as} // 'guest', ( $acct ? ( sess => _sess($o) ) : () ), version => $b->{version}, basket => $b };
+            return 1;
+        },
+        now => $now, keep_rev => 1
+    );
+    Lazysite::Odoo::Basket::Store::set_pointer( $lz, $tmp->{order}, $id ) if $acct && $new && defined $tmp->{order};
+    return { ok => 1, rev => ( $new || $rec )->{rev} + 0, basket => $b };
+}
+
+# event 1 and the payment start's own: drop (or replace) the copy.
+sub drop_copy {
+    my ( $lz, $id, $bump ) = @_;
+    my ($r) = Lazysite::Odoo::Basket::Store::update( $lz, $id, sub { my ($x) = @_; return 0 unless defined $x->{copy} || $bump; $x->{copy} = undef; return 1 }, ( $bump ? () : ( keep_rev => 1 ) ) );
+    return $r ? 1 : 0;
+}
+
+# event 2: the quotation is not this visitor's basket any more.
+sub finish {
+    my ( $lz, $id ) = @_;
+    my ($r) = Lazysite::Odoo::Basket::Store::update(
+        $lz, $id,
+        sub {
+            my ($x) = @_;
+            return 0 unless ( $x->{state} // '' ) eq 'quotation';
+            @$x{qw(state copy token version)} = ( 'ended', undef, undef, undef );
+            return 1;
+        }
+    );
+    return $r ? 1 : 0;
+}
+
+# event 3: the payment start read live and says what the quotation is now.
+# refresh( $lz, key, version => 'v1:..' [, basket => {...}, now ] ) replaces the copy's version (and the
+# basket when given); no basket drops the copy so the next read rebuilds it.
+sub refresh {
+    my ( $lz, %o ) = @_;
+    my $id  = Lazysite::Odoo::Basket::Store::id_for( $o{key} ) // return 0;
+    my $now = $o{now}                                          // time;
+    my ($r) = Lazysite::Odoo::Basket::Store::update(
+        $lz, $id,
+        sub {
+            my ($x) = @_;
+            return 0 unless ( $x->{state} // '' ) eq 'quotation';
+            $x->{version} = $o{version};
+            if ( ref $o{basket} eq 'HASH' ) { $x->{copy} = { v => 1, at => $now + 0, who => $x->{as} // 'guest', ( defined $o{sess} ? ( sess => $o{sess} ) : () ), version => $o{version}, basket => $o{basket} } }
+            else                            { $x->{copy} = undef }
+            return 1;
+        },
+        now => $now, keep_rev => 1
+    );
+    return $r ? 1 : 0;
+}
+
+# event 4: a payment event for an order. `paid` ends the record (and forgets the token); the others drop
+# the copy. The record is found through by-order/<name>. Returns 1 when a record was changed.
+sub order_event {
+    my ( $lz, $order, $what ) = @_;
+    my ( $id, $st ) = Lazysite::Odoo::Basket::Store::id_for_order( $lz, $order );
+    return 0 unless defined $id;
+    my $paid = defined $what && $what eq 'paid' ? 1 : 0;
+    my ($r) = Lazysite::Odoo::Basket::Store::update(
+        $lz, $id,
+        sub {
+            my ($x) = @_;
+            return 0 unless ( $x->{state} // '' ) eq 'quotation' && ( $x->{order} // '' ) eq $order;
+            if ($paid) { @$x{qw(state copy token version)} = ( 'ended', undef, undef, undef ) }
+            else       { $x->{copy} = undef }
+            return 1;
+        }
+    );
+    return $r ? 1 : 0;
+}
+
+# event 1: a change to a quotation's lines. The caller's key, the op, variant and quantity; for an
+# add the quantity is added to what Odoo holds now. Answers the rebuilt basket, or a refusal by kind.
+sub quotation_change {
+    my ( $lz, %o ) = @_;
+    my $now = $o{now} // time;
+    my $id  = Lazysite::Odoo::Basket::Store::id_for( $o{key} );
+    return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'There is no visitor key.' ) unless defined $id;
+    my ($rec) = Lazysite::Odoo::Basket::Store::get( $lz, $id, now => $now );
+    return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', undef, error => 'There is no quotation.' ) unless $rec && ( $rec->{state} // '' ) eq 'quotation';
+    my $acct = ( $rec->{as} // '' ) eq 'account';
+    return Lazysite::Odoo::Basket::Lines::refusal( 'signin-required', $rec, error => 'Sign in to change your basket.' ) if $acct && !$o{session};
+    return Lazysite::Odoo::Basket::Lines::refusal( 'changed', $rec, error => 'The basket changed in another window.' ) if defined $o{rev} && $o{rev} != $rec->{rev};
+    my $op  = $o{op} // '';
+    my $qty = $o{quantity};
+    if ( $op eq 'add' ) {
+        my ( $rep, undef, $f ) = _live( $rec, \%o );
+        return _failed( $lz, $id, $rec, $f ) if $f;
+        my ($l) = grep { $_->{variant} == $o{variant} } @{ $rep->{lines} || [] };
+        my $cur = $l ? Lazysite::Odoo::Basket::Lines::qty_parse( $l->{quantity} ) // 0 : 0;
+        my $add = Lazysite::Odoo::Basket::Lines::qty_parse($qty);
+        return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', $rec, error => 'The quantity is a number, with at most 6 decimals.' ) unless defined $add && $add > 0;
+        $qty = Lazysite::Odoo::Basket::Lines::qty_text( $cur + $add );
+    }
+    elsif ( $op eq 'remove' ) { $qty = '0' }
+    elsif ( $op ne 'set' ) { return Lazysite::Odoo::Basket::Lines::refusal( 'invalid', $rec, error => 'The operation is add, set or remove.' ) }
+    my %engine = $acct ? () : ( order => $rec->{order}, access_token => $rec->{token} );
+    my $role   = $acct ? 'member_set' : 'set';
+    my $r = Lazysite::Odoo::Basket::send_op( $o{docroot}, _binding( \%o, $role ), $role, { variant => $o{variant} + 0, quantity => "$qty" }, \%engine, _ctx( \%o ), ( defined $o{idem} ? ( idem_key => $o{idem} ) : () ) );
+    unless ( ref $r eq 'HASH' && $r->{ok} ) { return _failed( $lz, $id, $rec, Lazysite::Odoo::Basket::failure($r), variant => $o{variant} ) }
+    drop_copy( $lz, $id, 1 );    # event 1: a change, so rev moves
+    return view( $lz, %o, now => $now );
+}
+
+# A refusal from Odoo, in the basket's own words: stock and quantity keep the basket as it stands; gone
+# ends the record; the rest is unavailable.
+sub _failed {
+    my ( $lz, $id, $rec, $f, %o ) = @_;
+    my $kind = $f->{kind};
+    if ( $kind eq 'gone' ) {
+        finish( $lz, $id );
+        return { %{ Lazysite::Odoo::Basket::Lines::refusal( 'expired', undef, error => 'That basket is no longer open.' ) }, ended => 1 };
+    }
+    my %text = ( stock => 'That cannot be had in that quantity.', quantity => 'That quantity is not allowed.', invalid => 'That was not accepted.', unavailable => 'That could not be changed just now.' );
+    my $out = Lazysite::Odoo::Basket::Lines::refusal( 'unavailable', $rec, error => $text{$kind} // $text{unavailable} );
+    $out->{kind}    = $kind;
+    $out->{code}    = $f->{code}      if length( $f->{code} // '' );
+    $out->{variant} = $o{variant} + 0 if defined $o{variant};
+    return $out;
+}
+
+1;

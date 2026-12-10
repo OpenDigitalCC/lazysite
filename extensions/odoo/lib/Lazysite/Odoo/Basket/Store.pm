@@ -297,7 +297,7 @@ sub update {
         my $save = eval { $cb->( $rec, $new ) };
         if    ( !defined $save && $@ ) { $why = 'change failed' }
         elsif ($save) {
-            $rec->{rev}++;
+            $rec->{rev}++ unless $o{keep_rev};
             $rec->{updated} = $now + 0;
             my ( $ok, $e ) = _write( $lz, $rec );
             if   ($ok) { $out = $rec }

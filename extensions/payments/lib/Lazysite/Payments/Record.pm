@@ -449,8 +449,22 @@ sub apply_event {
     }
     _audit( $lz, $new, $from, ( $ev->{outcome} eq 'refunded' ? "refund-$new->{refund}{state}" : $new->{state} ), ip => $a{ip}, now => $now, event => $ev->{id}, actor => "webhook:$provider" )
         if $outcome eq 'applied';
+    _basket_event( $lz, $new, $ev ) if $outcome eq 'applied';
     _marker_final( $mfile, { id => $ev->{id}, kind => $ev->{kind}, at => $now } );
     return { ok => 1, outcome => $outcome, attempt => $new->{id}, state => $new->{state}, flags => [ @{ $new->{flags} || [] } ] };
+}
+
+# SM1480 (plan section 5, event 4): A PAYMENT EVENT FOR AN ORDER TELLS THE BASKET THAT HOLDS IT.
+# The Odoo extension's basket record for the order (found through its by-order pointer, since an
+# attempt names the order and never the visitor) drops its cached copy, and a `paid` event ends it.
+# Nothing here can fail the event: a site with no Odoo extension has no basket, and a basket that
+# cannot be told is rebuilt at its next read or by the copy's own ceiling.
+sub _basket_event {
+    my ( $lz, $att, $ev ) = @_;
+    my $what = ( $ev->{outcome} // '' ) eq 'refunded' ? 'refunded' : $att->{state};
+    my $told = eval { require Lazysite::Odoo::Basket::Copy; Lazysite::Odoo::Basket::Copy::order_event( $lz, $att->{order_ref}, $what ); 1 };
+    log_event( 'WARN', 'payments', 'a basket could not be told of a payment event', order => $att->{order_ref} ) if !$told && $@ !~ /Can't locate/;
+    return;
 }
 
 # Is this marker one a call left pending (made, and its change not yet recorded)?
