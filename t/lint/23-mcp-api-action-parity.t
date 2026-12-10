@@ -25,8 +25,8 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
-use TestHelper             qw(repo_root gate_caps);
-use Lazysite::Capabilities qw(describe action_keys);
+use TestHelper                    qw(repo_root gate_caps);
+use Lazysite::Capabilities        qw(describe action_keys);
 use Lazysite::ControlApi::Actions ();
 
 my $root = repo_root();
@@ -45,8 +45,8 @@ my @mcp_live = $mcp_src =~ /^    ([a-z_]+)\s*=>\s*\{/mg;
 # from the index at the door (gate_caps mirrored the index into the tables).
 my %declared_tool = Lazysite::ControlApi::Actions::declared_tools();
 push @mcp_live, sort keys %declared_tool;
-cmp_ok( scalar @api_live, '>=', 40, 'the control-API action table was parsed' );
-cmp_ok( scalar @mcp_live, '>=', 40, 'the MCP tool table was parsed' );
+cmp_ok( scalar @api_live,           '>=', 40, 'the control-API action table was parsed' );
+cmp_ok( scalar @mcp_live,           '>=', 40, 'the MCP tool table was parsed' );
 cmp_ok( scalar keys %declared_tool, '>=', 1,  'and an extension declares tools' );
 
 # Introspection is capability-free by design, so it has no `unlocks` home.
@@ -172,12 +172,14 @@ my %API_ONLY = (
     # clearing a provider's secret is a credential write (as odoo-secret-set, which has a
     # twin only because an agent's own Odoo account needs one); the status only says which
     # secrets are set. No agent has asked, and the filing rules no MCP twin.
-    'payments-status'       => 'SM1158: no twin - the payments configuration is the operator\'s; nothing has asked',
-    'payments-secret-set'   => 'SM1158: no twin - setting a payment provider\'s credential is an operator act, never an agent\'s',
+    'payments-status' => 'SM1158: no twin - the payments configuration is the operator\'s; nothing has asked',
+    'payments-secret-set' => 'SM1158: no twin - setting a payment provider\'s credential is an operator act, never an agent\'s',
     'payments-secret-clear' => 'SM1158: as payments-secret-set',
-    'payments-choices'      => 'SM1158 S6: no twin - the postings the settings page offers are read from Odoo for the operator; nothing has asked',
+    'payments-choices' => 'SM1158 S6: no twin - the postings the settings page offers are read from Odoo for the operator; nothing has asked',
     'payments-postings-set' => 'SM1158 S6: no twin - which Odoo journal and method line a site\'s payments post to is an operator act, never an agent\'s',
-    'payments-handoff-run'  => 'SM1158 S6: no twin - running the hand-off to Odoo now is the operator\'s button; the scheduler runs it otherwise',
+    'payments-list' => 'SM1158: no twin - the operator\'s payments page reads the attempts; nothing has asked',
+    'payments-calls' => 'SM1158: no twin - the operator\'s payments page reads the call record; nothing has asked',
+    'payments-handoff-run' => 'SM1158 S6: no twin - running the hand-off to Odoo now is the operator\'s button; the scheduler runs it otherwise',
     # n571: removing a staged import is the stager's or the operator's. Staging
     # has an MCP twin since n573 (stage_accounts); removing is undecided for MCP -
     # the brief built the staging twin only.
@@ -316,34 +318,34 @@ my %API_ONLY = (
     'site-backup-upload'  => 'deliberate - as site-backup-download',
     'site-backup-delete'  => 'undecided',
     'site-backup-inspect' => 'undecided',
-    'site-backup-list'    => 'undecided - as site-backup-inspect; a read of the packages the caller reaches (n943)',
+    'site-backup-list' => 'undecided - as site-backup-inspect; a read of the packages the caller reaches (n943)',
     'site-export-primary' => 'undecided',
     'preview-grant' => 'deliberate - mints a browser preview cookie; meaningless to a connector',
     'artifact-manifest'       => 'undecided',
     'artifact-validate'       => 'undecided',
     'artifact-backups-delete' => 'undecided',
-    # SM1445: bad-url-blocks (list_bad_url_blocks) and bad-url-pattern-add (add_bad_url_pattern)
-    # are PAIRED. Blocking by hand and unblocking stay one-sided: an agent reads and adds a
-    # probe pattern, and does not decide who is let back in.
-    'bad-url-block'           => 'undecided',
-    'bad-url-unblock'         => 'undecided',
+# SM1445: bad-url-blocks (list_bad_url_blocks) and bad-url-pattern-add (add_bad_url_pattern)
+# are PAIRED. Blocking by hand and unblocking stay one-sided: an agent reads and adds a
+# probe pattern, and does not decide who is let back in.
+    'bad-url-block'   => 'undecided',
+    'bad-url-unblock' => 'undecided',
 );
 my %MCP_ONLY = (
     'submit_feedback' => 'deliberate - an agent-to-operator channel with no API caller',
     'upload_file'     => 'deliberate (SM240) - the API channel has WebDAV for bulk bytes',
     'theme_tokens'    => 'undecided',
     'create_theme'    => 'undecided',
-    # SM1291: theme-upload is its counterpart, the manager UI's cookie-only spelling of the
-    # same install (one function); a token client installs theme files over WebDAV (lint 87).
-    'install_theme'   => 'SM1291: its twin theme-upload is cookie-only; a token client has WebDAV',
+ # SM1291: theme-upload is its counterpart, the manager UI's cookie-only spelling of the
+ # same install (one function); a token client installs theme files over WebDAV (lint 87).
+    'install_theme' => 'SM1291: its twin theme-upload is cookie-only; a token client has WebDAV',
     # SM262: create_theme's counterpart now exists; see the %PAIR entry.
-    'audit_site'         => 'undecided',
-    'create_form'        => 'undecided',
-    'validate_page'      => 'undecided',
-    'preview_page'       => 'undecided',
-    'page_status'        => 'undecided',
-    'read_page'          => 'undecided',
-    'invalidate_cache'   => 'undecided',
+    'audit_site'       => 'undecided',
+    'create_form'      => 'undecided',
+    'validate_page'    => 'undecided',
+    'preview_page'     => 'undecided',
+    'page_status'      => 'undecided',
+    'read_page'        => 'undecided',
+    'invalidate_cache' => 'undecided',
 );
 
 # Content FILE operations pair with WebDAV, not with a control-API action - the

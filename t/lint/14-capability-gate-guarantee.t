@@ -147,7 +147,7 @@ is( "@ungated", '',
 # the API alone (Capabilities.pm). Two models, both deliberate, so listed here
 # with the reason rather than reported.
 my %ALLOW_DIVERGENCE = (
-    'form-submission-delete'       => 'manager: manage_forms+read_submissions (SM660); token: delete_submissions',
+    'form-submission-delete' => 'manager: manage_forms+read_submissions (SM660); token: delete_submissions',
     'form-submissions-delete-bulk' => 'the same split as form-submission-delete',
     # SM979: approve_accounts is a manager-UI grant with no remote surface, and the
     # dispatcher confines a holder of it alone to the stores of forms that declare
@@ -243,6 +243,10 @@ my %COOKIE_READ = map { $_ => 1 } map { ( my $l = $_ ) =~ s/#.*//; split ' ', $l
     # postings from (ids and names only, through the site's pay.choices binding);
     # the selection, payments-postings-set, and the hand-off's run are in %MUTATING.
     payments-choices
+
+    # SM1158: the attempts by state and the calls to the provider and to Odoo, read only,
+    # for the operator's payments page; no writer.
+    payments-list payments-calls
 
     # SM1278: the Odoo runs left unknown, read only; dismissing one (odoo-dismiss)
     # and resuming one (odoo-resume) are in %MUTATING.
