@@ -96,16 +96,44 @@ my $OP  = qr/\A$SEG(?:\.$SEG)+\z/;
 # n962 (ruling 353, boom 0.51): the hand-off runs `pay.settle`, which takes pay.record's
 # parameters plus the order's `access_token`. pay.record is no longer one the engine
 # feeds: its binding is refused by the payments extension as the wrong operation.
+# SM1480 (ruling 371, plan section 11): THE BASKET'S SHOP OPERATIONS TAKE THEIR ORDER AND ACCESS
+# TOKEN FROM THE ENGINE TOO. A guest's quotation is a name and a secret token that lazysite
+# holds (ruling 332), so the basket route hands them to Odoo itself and never takes them from the
+# browser. They are SHARED, not exclusive as pay.settle's are: a binding may still map them from a
+# request (the pay link and a page that keeps its guest's token do, and a site's bindings made
+# before this would be refused if they could not), and a parameter still has one source - a call
+# that gives both is refused by name. The token is a secret of each, so a spent plan keeps none.
+our %ENGINE_SHARED = (
+    'shop.line'             => 1,
+    'shop.basket'           => 1,
+    'shop.delivery_methods' => 1,
+    'shop.delivery'         => 1,
+    'shop.confirm'          => 1,
+    'pay.payable'           => 1,
+);
+
 our %ENGINE_PARAMS = (
     'pay.settle' => [ qw(provider provider_id order version amount currency payment_intent charge checkout_session
             balance_transaction fee fee_currency net paid_at livemode postings access_token) ],
+    'shop.line'             => [qw(order access_token)],
+    'shop.basket'           => [qw(order access_token)],
+    'shop.delivery_methods' => [qw(order access_token)],
+    'shop.delivery'         => [qw(order access_token)],
+    'shop.confirm'          => [qw(order access_token)],
+    'pay.payable'           => [qw(order access_token)],
 );
 
 # n962: the engine-given parameters that are SECRETS. The operation's plan, run and journal
 # records keep every parameter it was sent; once the plan is spent each of these is nulled
 # there (Lazysite::Odoo::_redact_spent_plan), as an anonymous binding's all are.
 our %ENGINE_SECRET = (
-    'pay.settle' => [qw(access_token)],
+    'pay.settle'            => [qw(access_token)],
+    'shop.line'             => [qw(access_token)],
+    'shop.basket'           => [qw(access_token)],
+    'shop.delivery_methods' => [qw(access_token)],
+    'shop.delivery'         => [qw(access_token)],
+    'shop.confirm'          => [qw(access_token)],
+    'pay.payable'           => [qw(access_token)],
 );
 
 # The types a request may feed. Everything else is the operator's to fix.
@@ -591,7 +619,7 @@ sub check_against {
         ( length $b->{visitor_param} ? $b->{visitor_param} : () ), ( length( $b->{address_param} // '' ) ? $b->{address_param} : () ) )
     {
         return "parameter '$p' of $b->{operation} is the engine's own: the payments extension gives it, and a binding sets none of them"
-            if $engine{$p};
+            if $engine{$p} && !$ENGINE_SHARED{ $b->{operation} };
     }
     my %covered = map { $_ => 1 } keys %engine, values %{ $b->{params} }, keys %{ $b->{fixed} }, values %{ $b->{file_params} || {} },
         ( length $b->{visitor_param}          ? $b->{visitor_param} : () ),
