@@ -11,7 +11,8 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Path qw(make_path);
+use File::Path     qw(make_path);
+use File::Basename qw(dirname);
 use File::Temp qw(tempdir);
 use JSON::PP   qw(encode_json);
 use FindBin;
@@ -77,4 +78,43 @@ like( $pk, qr/apt install libcryptx-perl/, 'and says what to install' );
 my $wp = run( site( webpush => 1 ), hidden => 1 );
 like( $wp, qr/notify\.conf routes a notice by webpush/, 'absent and a webpush route: the check names it' );
 
+# SM1562: the same, for the search index's JSON::Escape module. It is hidden by a shadow that refuses to load,
+# and it is named only on a site that has search-index.md.
+(my $escape_rel = 'Template::Plugin::JSON::Escape') =~ s{::}{/}g;
+make_path( "$shadow/" . dirname($escape_rel) );
+{
+    open my $fh, '>', "$shadow/$escape_rel.pm" or die $!;
+    print {$fh} "die qq{JSON::Escape is not installed (test shadow)\\n};\n";
+    close $fh;
+}
+sub module_run {
+    my ( $d, %o ) = @_;
+    local %ENV = %ENV;
+    $ENV{PERL5LIB} = join ':', $shadow, ( length( $ENV{PERL5LIB} // '' ) ? $ENV{PERL5LIB} : () ) if $o{hidden};
+    my $out = run_child( [ $^X, $tool, '--docroot', $d ], stderr => 'inherit' )->{out} // '';
+    return join "\n", grep { /JSON::Escape|json-escape/ } split /\n/, $out;
+}
+sub with_index {
+    my $d = site();
+    open my $fh, '>', "$d/search-index.md" or die $!;
+    print {$fh} "---\ntitle: Search index\napi: true\n---\n[% USE JSON.Escape %]\n";
+    close $fh;
+    return $d;
+}
+my $miss = module_run( with_index(), hidden => 1 );
+like( $miss, qr/\[ warn \].*search-index\.md\) needs Template::Plugin::JSON::Escape.*raw template/, 'a search index and no module: a warning naming the module' );
+like( $miss, qr/apt install libtemplate-plugin-json-escape-perl/, 'and the package to install' );
+is( module_run( site(), hidden => 1 ), '', 'no search index: nothing said, whatever the module' );
+# present: a shadow that loads, first on the path, so the host's own copy is not what is tested
+my $have = tempdir( CLEANUP => 1 );
+make_path( "$have/" . dirname($escape_rel) );
+{
+    open my $fh, '>', "$have/$escape_rel.pm" or die $!;
+    print {$fh} "package Template::Plugin::JSON::Escape; 1;\n";
+    close $fh;
+}
+{
+    local $ENV{PERL5LIB} = $have;
+    is( module_run( with_index() ), '', 'a search index and the module: nothing said' );
+}
 done_testing();

@@ -1604,6 +1604,7 @@ sub run_checks {
     report_schedule_floor();            # SM1391
     report_time_zone();                 # SM1356
     report_cryptx();                    # SM1352, SM1363 (ruling 187)
+    report_search_index_module();       # SM1562
     report_page_titles();               # SM1357
     report_structured_data();           # SM1357
     report_foreign_site_folders();      # SM1357, ruling 171
@@ -3660,6 +3661,21 @@ sub report_cryptx {
         return;
     }
     report( 'OK', 'CryptX (libcryptx-perl) is not installed: passkeys and web push are unavailable until it is' );
+    return;
+}
+
+# SM1562: THE SEARCH INDEX'S MODULE. A site that has the starter's search-index.md
+# answers /search-index with the page's raw template when Template::Plugin::JSON::Escape
+# is missing, and nothing says why. The deb recommends libtemplate-plugin-json-escape-perl,
+# so a host that took no Recommends lacks it. Silent when the module is there or the
+# site has no search index: the finding is the one that costs something.
+sub report_search_index_module {
+    return unless -f "$DOC/search-index.md";
+    return if eval { require Template::Plugin::JSON::Escape; 1 };
+    report( 'WARN',
+        'the search index (search-index.md) needs Template::Plugin::JSON::Escape, which is not installed, '
+            . 'so /search-index answers the raw template',
+        'install libtemplate-plugin-json-escape-perl (apt install libtemplate-plugin-json-escape-perl)' );
     return;
 }
 

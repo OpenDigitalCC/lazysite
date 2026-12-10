@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-09
 raised-by: "lazysite (SM1555's build-machine run 20261209T092159Z, t/smoke/02)"
 area: packaging
+status-note: "BUILT on claude/deb-install-works-on-a-clean-host: lazysite-common Recommends libtemplate-plugin-json-escape-perl, t/lint/914 fails when a package print_dep_check names is in none of Depends, Recommends or Suggests, and lazysite check warns, naming the package, on a site with search-index.md and no plugin (t/unit/tools/118)."
 ---
 
 # What happens

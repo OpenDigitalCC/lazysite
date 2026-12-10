@@ -33,12 +33,17 @@ Depends:
 # libnet-dns-perl: Net::DNS, lazy-required only by a form that sets
 # `email_check: domain|mailbox` (SM1535); without it the form accepts every
 # address unverified, and the log says so once.
+# libtemplate-plugin-json-escape-perl: Template::Plugin::JSON::Escape, which
+# the starter's search index (search-index.md: `USE JSON.Escape`) needs; without
+# it /search-index answers the page's raw template (SM1562). install.pl's
+# print_dep_check names the same package, and t/lint/914 holds the two together.
 # git: the host program content history (SM085) runs, as the container image
 # installs it (SM1423); history is off until a site turns it on (SM1426).
 Recommends:
  libfcgi-perl,
  libfcgi-procmanager-perl,
  libarchive-zip-perl,
+ libtemplate-plugin-json-escape-perl,
  libwww-perl,
  liburi-perl,
  libio-socket-ssl-perl,

@@ -10,6 +10,12 @@
       "alpine_pkg": "perl-archive-zip",
       "used_by": "theme upload (manager), zip download (manager)"
     },
+    "Template::Plugin::JSON::Escape": {
+      "core": false,
+      "license": "Artistic-1.0-Perl",
+      "debian_pkg": "libtemplate-plugin-json-escape-perl",
+      "used_by": "the search index (search-index.md): `lazysite check` loads it to say when it is missing (SM1562); the starter page loads it through Template Toolkit"
+    },
     "Crypt::PK::ECC": {
       "core": false,
       "license": "Artistic-1.0-Perl",
