@@ -33,15 +33,15 @@
 use strict;
 use warnings;
 use Test::More;
-use JSON::PP qw(decode_json encode_json);
+use JSON::PP    qw(decode_json encode_json);
 use Digest::SHA ();
-use File::Path qw(make_path);
+use File::Path  qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use lib "$FindBin::Bin/../../lib";
-use TestHelper ();
-use FakeStripe qw(event_json);
-use PayTest    qw(pay_site hit visitor start webhook);
+use TestHelper                 ();
+use FakeStripe                 qw(event_json);
+use PayTest                    qw(pay_site hit visitor start webhook);
 use Lazysite::Payments::Record ();
 
 sub creates { my ($s) = @_; return scalar grep { $_->{path} eq '/v1/checkout/sessions' } $s->{fake}->requests }
@@ -85,11 +85,11 @@ subtest 'a start: what is asked of the provider, and what the visitor is told' =
     is_deeply( [ @$a{qw(amount currency order_ref mode provider)} ], [ 1999, 'EUR', 'SO0042', 'test', 'stripe' ], 'with the order\'s own values' );
     like( $a->{actor}, qr/\Avisitor:[0-9a-f]{16}\z/, 'made by a visitor, named by a hash' );
     unlike( $a->{actor}, qr/\Q$cookie\E/, 'never by the key' );
-    is( $a->{session_id}, 'cs_test_fake1', 'with the session id' );
-    is( $q->{form}{client_reference_id}, $a->{id}, 'the attempt id is the reference' );
+    is( $a->{session_id},                 'cs_test_fake1', 'with the session id' );
+    is( $q->{form}{client_reference_id},  $a->{id}, 'the attempt id is the reference' );
     is( $q->{headers}{'Idempotency-Key'}, $a->{id}, 'and the idempotency key' );
     is( $q->{form}{success_url}, "https://shop.example.test/payment?payment=$a->{id}", 'the success url is the return page and the attempt id' );
-    is( $q->{form}{cancel_url},  "https://shop.example.test/payment?payment=$a->{id}&cancelled=1", 'and the cancel url carries the cancel flag' );
+    is( $q->{form}{cancel_url}, "https://shop.example.test/payment?payment=$a->{id}&cancelled=1", 'and the cancel url carries the cancel flag' );
     # no order named: the fixed one
     my ( $c2, $t2 ) = visitor($s);
     ( $st, $r ) = start( $s, $c2, $t2 );
@@ -105,7 +105,7 @@ subtest 'a start: what is asked of the provider, and what the visitor is told' =
 subtest 'T12: no token, a stale token, another visitor\'s: 403 and the provider is never called' => sub {
     my $s = pay_site();
     my ( $alice, $at ) = visitor($s);
-    my ( $bob,   $bt ) = visitor($s);
+    my ( $bob, $bt )   = visitor($s);
     my $n = creates($s);
     for my $case (
         [ 'no token at all',            $alice, undef ],
@@ -116,13 +116,13 @@ subtest 'T12: no token, a stale token, another visitor\'s: 403 and the provider 
         )
     {
         my ( $st, $r ) = start( $s, $case->[1], $case->[2] );
-        is( $st, 403, "$case->[0]: 403" );
+        is( $st,        403,    "$case->[0]: 403" );
         is( $r->{kind}, 'csrf', "$case->[0]: csrf" );
     }
     my ( $st, $r ) = start( $s, undef, undef );
     like( $r->{error}, qr/visitor key/, 'with no key at all, it says to fetch tokens first' );
-    is( creates($s), $n, 'the provider was never called' );
-    is( scalar( () = attempts($s) ), 0, 'no attempt was made' );
+    is( creates($s),                 $n, 'the provider was never called' );
+    is( scalar( () = attempts($s) ), 0,  'no attempt was made' );
     ok( !-e "$s->{lz}/payments/calls.jsonl", 'and nothing was recorded for a refused token' );
     my ( $s2, $r2 ) = hit( $s, method => 'POST', qs => 'start=1', cookie => $alice, body => 'not json {', type => 'application/json' );
     is( $s2, 400, 'a body that is not JSON: 400' );
@@ -138,7 +138,7 @@ subtest 'T13: the caps' => sub {
     is( ( start( $s, $c, $t ) )[0], 200, 'first start' );
     is( ( start( $s, $c, $t ) )[0], 200, 'second start' );
     my ( $st, $r ) = start( $s, $c, $t );
-    is( $st, 429, 'a third in the hour: 429' );
+    is( $st,        429,    'a third in the hour: 429' );
     is( $r->{kind}, 'rate', 'rate' );
     is( creates($s), 1, 'the provider was asked once (the second start reused the first)' );
     my ( $c2, $t2 ) = visitor($s);
@@ -148,8 +148,8 @@ subtest 'T13: the caps' => sub {
     is( ( start( $site, @{ $v[0] }[ 0, 1 ] ) )[0], 200, 'the site cap: first' );
     is( ( start( $site, @{ $v[1] }[ 0, 1 ] ) )[0], 200, 'second' );
     ( $st, $r ) = start( $site, @{ $v[2] }[ 0, 1 ] );
-    is( $st, 429, 'a third visitor, over the site\'s cap: 429' );
-    is( creates($site), 2, 'the provider was not asked a third time' );
+    is( $st,            429, 'a third visitor, over the site\'s cap: 429' );
+    is( creates($site), 2,   'the provider was not asked a third time' );
     my $broken = pay_site(%BASE);
     my ( $bc, $bt ) = visitor($broken);
     make_path("$broken->{lz}/payments");
@@ -167,28 +167,28 @@ subtest 'T13: the caps' => sub {
 subtest 'T14: an order the fixed order does not name' => sub {
     my $s = pay_site();
     my ( $c, $t ) = visitor($s);
-    for my $bad ( 'SO9999', 'so0042', 'SO0042 ', 'SO0042/../x', [ 'SO0042' ], { order => 'SO0042' } ) {
+    for my $bad ( 'SO9999', 'so0042', 'SO0042 ', 'SO0042/../x', ['SO0042'], { order => 'SO0042' } ) {
         my ( $st, $r ) = start( $s, $c, $t, body => { order => $bad } );
         is_deeply( [ $st, $r->{kind} ], [ 404, 'not-found' ], 'order ' . ( ref $bad ? 'a ' . ref $bad : "'$bad'" ) . ': 404 not-found' );
     }
-    is( creates($s), 0, 'the provider was never called' );
+    is( creates($s),                 0, 'the provider was never called' );
     is( scalar( () = attempts($s) ), 0, 'and no attempt was made' );
     my $none = pay_site( payments_mode => 'test', payments_order_reference => undef, payments_order_amount => undef, payments_order_currency => undef );
     my ( $c2, $t2 ) = visitor($none);
-    my ( $st, $r ) = start( $none, $c2, $t2 );
+    my ( $st, $r )  = start( $none, $c2, $t2 );
     is_deeply( [ $st, $r->{kind} ], [ 503, 'payments-config' ], 'no fixed order configured: a configuration fault, nothing to pay for' );
 };
 
 subtest 'T15: one open attempt per order and payer' => sub {
     my $s = pay_site(%BASE);
-    my ( $c, $t ) = visitor($s);
-    my ( $st, $r1 ) = start( $s, $c, $t );
+    my ( $c, $t )     = visitor($s);
+    my ( $st, $r1 )   = start( $s, $c, $t );
     my ( undef, $r2 ) = start( $s, $c, $t );
-    is( $r2->{url}, $r1->{url}, 'twice, the same amount: the same hosted page' );
-    is( creates($s), 1, 'one session created' );
+    is( $r2->{url},  $r1->{url},        'twice, the same amount: the same hosted page' );
+    is( creates($s), 1,                 'one session created' );
     is( scalar( () = attempts($s) ), 1, 'one attempt' );
     # another payer has their own
-    my ( $c2, $t2 ) = visitor($s);
+    my ( $c2,   $t2 ) = visitor($s);
     my ( undef, $r3 ) = start( $s, $c2, $t2 );
     isnt( $r3->{url}, $r1->{url}, 'another payer is not sent to this one\'s page' );
     is( creates($s), 2, 'a second session' );
@@ -226,7 +226,7 @@ subtest 'T16: a hosted page on another host is refused, and no redirect is made'
     unlike( $head, qr/^Location:/mi, 'no redirect' );
     is( $r->{reason}, 'provider-answer', 'named' );
     my ($a) = attempts($s);
-    is( $a->{state}, 'refused', 'the attempt is refused' );
+    is( $a->{state},   'refused',         'the attempt is refused' );
     is( $a->{refusal}, 'provider-answer', 'with the kind' );
     ( $st, $r, $head ) = hit( $s, method => 'POST', qs => 'start=1', cookie => $c, type => 'application/x-www-form-urlencoded', body => "visitor_token=$t" );
     is( $st, 503, 'a form post too' );
@@ -234,7 +234,7 @@ subtest 'T16: a hosted page on another host is refused, and no redirect is made'
     $s->{fake}->tweak( sub { my ( $kind, $ans ) = @_; $ans->{url} = 'http://checkout.stripe.com/c/pay/x' if $kind eq 'create'; return $ans } );
     ( $st, $r ) = start( $s, $c, $t );
     is( $st, 503, 'a plain http hosted page: refused' );
-    # an attempt kept for reuse is held to the same rule: its address is checked again before the visitor is sent to it
+# an attempt kept for reuse is held to the same rule: its address is checked again before the visitor is sent to it
     my $s3 = pay_site();
     my ( $c3, $t3 ) = visitor($s3);
     start( $s3, $c3, $t3 );
@@ -264,7 +264,7 @@ subtest 'the provider failing leaves a refused attempt, and a retry makes a new 
 
 subtest 'configuration faults are refusals, never guesses' => sub {
     my $live = pay_site( %BASE, payments_mode => 'live' );
-    my ( $c, $t ) = visitor($live);
+    my ( $c,  $t ) = visitor($live);
     my ( $st, $r ) = start( $live, $c, $t );
     is_deeply( [ $st, $r->{kind} ], [ 503, 'payments-config' ], 'live over plain http: refused' );
     like( $r->{error}, qr/https/, 'saying so' );
@@ -363,6 +363,47 @@ subtest 'T21: the return page shows the record, never the query' => sub {
     like( ( hit( $sr, qs => "status=$ra->{id}" ) )[2], qr/Cache-Control: no-store/, 'never cached' );
     my ( $sp, $rp ) = hit( $s, method => 'POST', qs => "status=$a->{id}" );
     is( $sp, 400, 'the status route is a GET' );
+};
+
+# SM1515 R2 and R4: the provider call has a site timeout, and its time is reported on its own.
+subtest 'a slow provider is given up at the site\'s timeout, and its share is reported apart' => sub {
+    # the default is 20 seconds: a provider taking 15 answers, one taking 25 is a timeout
+    my $s = pay_site();
+    my ( $c, $t ) = visitor($s);
+    $s->{fake}->delay(15);
+    my ( $st, $r ) = start( $s, $c, $t );
+    is( $st, 200, 'SM1515 R2: 15 seconds is within the default 20' ) or diag explain $r;
+    my $s2 = pay_site();
+    my ( $c2, $t2 ) = visitor($s2);
+    $s2->{fake}->delay(25);
+    ( $st, $r ) = start( $s2, $c2, $t2 );
+    is_deeply( [ $st, $r->{kind}, $r->{reason} ], [ 503, 'unavailable', 'transport-failure' ], 'and 25 is past it: the start\'s own failure answer' );
+    is( ( $s2->{fake}->last_request )->{timeout}, 20, 'the timeout the transport was given is the default' );
+
+ # a site's own setting is what the transport is given, and the answer is the same failure
+    my $s3 = pay_site( payments_provider_timeout => 5 );
+    my ( $c3, $t3 ) = visitor($s3);
+    $s3->{fake}->delay(8);
+    ( $st, $r ) = start( $s3, $c3, $t3 );
+    is_deeply( [ $st, $r->{kind}, $r->{reason} ], [ 503, 'unavailable', 'transport-failure' ], 'a provider slower than the site\'s 5 seconds: the failure answer' );
+    is( ( $s3->{fake}->last_request )->{timeout}, 5, 'the transport was given the site\'s timeout' );
+    $s3->{fake}->delay(4);
+    ( $st, $r ) = start( $s3, $c3, $t3 );
+    is( $st, 200, 'and one inside it starts' );
+
+# Server-Timing: shown when the site says server_timing: on; Stripe's call is a phase of its own
+    my $s4 = pay_site();
+    open my $cf, '>>', "$s4->{lz}/lazysite.conf" or die $!;
+    print {$cf} "server_timing: on\n";
+    close $cf;
+    my ( $c4, $t4 ) = visitor($s4);
+    my ( undef, undef, $head ) = start( $s4, $c4, $t4 );
+    like( $head, qr/^Server-Timing: .*\bprovider;desc="stripe";dur=\d/m, 'SM1515 R4: Server-Timing names the provider phase, described as stripe' );
+    like( $head, qr/^Server-Timing: .*\bconfig;dur=/m, 'beside lazysite\'s own phases' );
+    my $s5 = pay_site();
+    my ( $c5, $t5 ) = visitor($s5);
+    ( undef, undef, $head ) = start( $s5, $c5, $t5 );
+    unlike( $head, qr/Server-Timing/, 'an anonymous visitor is shown no timing unless the site says so' );
 };
 
 subtest 'the extension off answers nothing' => sub {

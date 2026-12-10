@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 8"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. Nothing built. No Stripe call was measured (no egress was allowed). Depends on SM1513 and SM1480; the payment side is SM1158 S5-S7."
+status-note: "CANDIDATE, filed 2026-11-28. R2 and R4 built on branch claude/the-payments-path-is-timed-and-watched: payments_provider_timeout (default 20 s) and a Server-Timing phase for the provider call. R1, R3, R5 not built. No Stripe call was measured (no egress). Depends on SM1513 and SM1480; payment side is SM1158 S5-S7."
 ---
 
 # What was seen

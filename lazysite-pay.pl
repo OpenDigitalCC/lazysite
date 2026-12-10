@@ -60,6 +60,8 @@ BEGIN {
     for my $cand ( "$bin/lib", "$bin/../lib", "$bin/../../lib", ( length $doc ? "$doc/../lib" : () ) ) {
         if ( -d "$cand/Lazysite" ) { unshift @INC, $cand; last }
     }
+# SM1144, SM1515 R4: the stopwatch, after the lib search so its load phase covers what is loaded below.
+    require Lazysite::Timing;
     # SM1369 X7: the extension's own modules are in its payload lib, beside the
     # descriptor in the extensions/ next to that lib, on @INC by the X1 rule.
     require Lazysite::Extensions;
@@ -88,6 +90,8 @@ sub reply {
     # What an answer says depends on who asks and what became of their payment:
     # never cached by anything.
     print "Cache-Control: no-store\r\n";
+    my $tm = Lazysite::Timing::header_line(); # SM1515 R4: shown to an operator, or when the site says server_timing: on
+    print "$tm\r\n" if length $tm;
     print "$_\r\n" for @EXTRA;
     print 'Content-Length: ' . length($body) . "\r\n\r\n";
     print $body;
@@ -101,6 +105,8 @@ sub see_other {
     print "Status: 303 See Other\r\n";
     print "Location: $url\r\n";
     print "Cache-Control: no-store\r\n";
+    my $tm = Lazysite::Timing::header_line();
+    print "$tm\r\n" if length $tm;
     print "$_\r\n" for @EXTRA;
     print "Content-Length: 0\r\n\r\n";
     return 0;
@@ -136,6 +142,10 @@ sub _query {
 
 sub main {
     local @EXTRA = ();
+# SM1515 R4: Stripe's share is its own phase (`provider`, described as the provider's id),
+# apart from `call` (Odoo's), so the two budgets are read separately.
+    Lazysite::Timing::register_phases('provider');
+    Lazysite::Timing::begin();
     my $docroot = $ENV{DOCUMENT_ROOT} // '';
     return reply( '500 Internal Server Error', { ok => 0, kind => 'internal', error => 'no document root' } )
         unless length $docroot && -d $docroot;
@@ -152,7 +162,8 @@ sub main {
 
     require Lazysite::Endpoint;    # the request kit
     my $lz = Lazysite::Paths::lazysite_dir($docroot);
-    my $q  = _query();
+    Lazysite::Timing::configure($lz);
+    my $q = _query();
 
     # The webhook is its own door: no session, no cookie, no token, and nothing of
     # a visitor is read for it.
@@ -163,11 +174,13 @@ sub main {
     return _status( $lz, $q ) if $method eq 'GET' && defined $q->{status};
 
     # THE IDENTITY, verified here (SM411): the session cookie, else a visitor.
+    Lazysite::Timing::to('identity');
     require Lazysite::Auth::Session;
     local $Lazysite::Auth::Session::LAZYSITE_DIR = $lz;
     my ($session) = Lazysite::Auth::Session::verify_session_cookie();
     my $user      = ( ref $session eq 'HASH' ) ? ( $session->{user} // '' ) : '';
     my $visitor = Lazysite::Endpoint::visitor_key( $docroot, $ID, $ENV{HTTP_COOKIE} // '' );
+    Lazysite::Timing::to('render');
 
     return _csrf( $docroot, $user, $visitor ) if $method eq 'GET' && ( $q->{csrf} // '' ) eq '1';
     return _start( $docroot, $lz, $user, $visitor ) if $method eq 'POST' && ( $q->{start} // '' ) eq '1';
@@ -313,8 +326,10 @@ sub _start {
         local $Lazysite::Odoo::Visitor::DOCROOT = $docroot;
         my $okey = Lazysite::Odoo::Visitor::key_from_cookie( $ENV{HTTP_COOKIE} // '' );
         require Lazysite::Util;
+        Lazysite::Timing::to('call');    # Odoo's share
         my $pay = Lazysite::Payments::Oom::payable( $docroot, $cfg->{payments_order_binding}, \%input,
             mode => 'public', ip => $ip, host => Lazysite::Util::request_host(), ( $okey ? ( visitor_key => $okey ) : () ) );
+        Lazysite::Timing::to('render');
         unless ( $pay->{ok} ) {
             $note->( 'start', phase => 'order', outcome => $pay->{kind} );
             return refuse( { ok => 0, kind => 'not-found', error => 'there is no such order to pay for' } ) if $pay->{kind} eq 'not-found';
@@ -360,7 +375,16 @@ sub _start {
         return refuse( { ok => 0, kind => 'payments-config',
                 error => "the $mode secret key is " . ( $kst eq 'wrong-slot' ? 'not one that belongs in its slot' : $kst eq 'unreadable' ? 'present but cannot be read' : 'not set' ) } );
     }
-    my %call = ( invoke_mode => 'public', mode => $mode, secret => $secret );
+    # SM1515 R2: the site's own timeout for a call to the provider.
+    my %call = ( invoke_mode => 'public', mode => $mode, secret => $secret, timeout => $cfg->{payments_provider_timeout} );
+    my $stripe = sub { # SM1515 R4: a call to the provider is timed as its own phase, described by the provider's id
+        my ( $method, @args ) = @_;
+        Lazysite::Timing::to('provider');
+        Lazysite::Timing::desc( 'provider', $class->id );
+        my $r = $class->$method(@args);
+        Lazysite::Timing::to('render');
+        return $r;
+    };
 
     # One start per payer at a time: the scan below and the attempt made after it
     # are under one lock, so a second start finds the first's open attempt. The
@@ -385,7 +409,7 @@ sub _start {
             $note->( 'start', phase => 'reuse', outcome => 'ok', attempt => $open->{id} );
             return _go( $open->{url} );
         }
-        my $x = $class->expire_session( %call, session => $open->{session_id} );
+        my $x = $stripe->( 'expire_session', %call, session => $open->{session_id} );
         $note->( 'expire', phase => 'call', outcome => $x->{ok} ? 'ok' : $x->{kind}, attempt => $open->{id} );
         return refuse( { ok => 0, kind => 'unavailable', reason => $x->{kind}, error => 'the earlier payment could not be ended just now; try again later' } )
             unless $x->{ok};
@@ -405,7 +429,7 @@ sub _start {
         return refuse( { ok => 0, kind => 'payments-config', error => 'the site\'s address (site_url) is not set, so the visitor cannot be sent back' } );
     }
     my $back = $base . $cfg->{payments_return_page} . '?payment=' . $att->{id};
-    my $r = $class->create_session( %call, attempt => $att->{id}, order_ref => $order, amount => $amount, currency => $currency,
+    my $r = $stripe->( 'create_session', %call, attempt => $att->{id}, order_ref => $order, amount => $amount, currency => $currency,
         success_url => $back, cancel_url => "$back&cancelled=1", ( defined $version ? ( version => $version ) : () ) );
     unless ( $r->{ok} ) {
         Lazysite::Payments::Record::refused( $lz, $att->{id}, refusal => $r->{kind}, ip => $ip, actor => $actor );

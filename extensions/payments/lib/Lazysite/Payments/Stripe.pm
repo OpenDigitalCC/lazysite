@@ -49,7 +49,7 @@ my $API        = 'https://api.stripe.com';
 my $HOST_PAGE  = 'checkout.stripe.com';      # the only host a visitor is sent to
 my $SIG_HEADER = 'Stripe-Signature';
 my $ANSWER_CAP = 1024 * 1024;
-my $TIMEOUT    = 20;
+my $TIMEOUT = 20; # the default, seconds; a site's payments_provider_timeout is passed to each call as `timeout`
 
 # The name of the request variable the webhook's signature header arrives in
 # (a CGI makes a header an HTTP_ variable), for the endpoint to read without
@@ -294,6 +294,8 @@ sub _call {
         headers => { Authorization => "Bearer $key", 'Content-Type' => 'application/x-www-form-urlencoded', %$extra },
         body => $method eq 'POST' ? $enc : '',
     );
+ # SM1515 R2: the site's own timeout, whole seconds 1 to 60; anything else is the default.
+    $req{timeout} = defined $a->{timeout} && !ref $a->{timeout} && $a->{timeout} =~ /\A[0-9]{1,2}\z/ && $a->{timeout} >= 1 && $a->{timeout} <= 60 ? $a->{timeout} + 0 : $TIMEOUT;
     my $res = $TRANSPORT ? eval { $TRANSPORT->( \%req ) } : _lwp( \%req );
     return _refuse( 'no-transport', 'no way to reach the provider is installed (libwww-perl with https)' )
         if ref $res eq 'HASH' && ( $res->{error} // '' ) eq 'no-transport';
@@ -326,7 +328,7 @@ sub _lwp {
     my ($req) = @_;
     my $have = eval { require LWP::UserAgent; require LWP::Protocol::https; require HTTP::Request; 1 };
     return { error => 'no-transport' } unless $have;
-    my $ua = LWP::UserAgent->new( timeout => $TIMEOUT, agent => 'lazysite-payments/1', max_redirect => 0, max_size => $ANSWER_CAP );
+    my $ua = LWP::UserAgent->new( timeout => $req->{timeout} // $TIMEOUT, agent => 'lazysite-payments/1', max_redirect => 0, max_size => $ANSWER_CAP );
     my $h = HTTP::Request->new( $req->{method} => $req->{url}, [ %{ $req->{headers} } ], length $req->{body} ? $req->{body} : undef );
     my $r = $ua->request($h);
     return { error => 'connection failure or timeout' } if ( $r->header('Client-Warning') // '' ) eq 'Internal response';

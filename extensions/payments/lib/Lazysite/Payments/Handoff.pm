@@ -96,7 +96,7 @@ sub run {
     # 1. the sweep
     if ( $class->can('retrieve_session') ) {
         my $before = scalar @{ Lazysite::Payments::Record::open_unsettled( $lz, now => $now ) };
-        my $left = Lazysite::Payments::Record::reconcile_open( $lz, now => $now, ask => sub { _ask( $lz, $class, $_[0] ) } );
+        my $left = Lazysite::Payments::Record::reconcile_open( $lz, now => $now, ask => sub { _ask( $lz, $class, $_[0], $cfg ) } );
         $n{swept} = $before - $left;
     }
 
@@ -122,10 +122,10 @@ sub run {
 
 # The provider's read of an attempt's session, in the mode the attempt was made in.
 sub _ask {
-    my ( $lz, $class, $att ) = @_;
+    my ( $lz, $class, $att, $cfg ) = @_;
     my ( $key, $st ) = Lazysite::Payments::Keys::get( $lz, $class, $att->{mode}, 'secret' );
     return { ok => 0, kind => 'no-key' } unless defined $key;
-    return $class->retrieve_session( invoke_mode => 'scheduled', mode => $att->{mode}, secret => $key, session => $att->{session_id} );
+    return $class->retrieve_session( timeout => $cfg->{payments_provider_timeout}, invoke_mode => 'scheduled', mode => $att->{mode}, secret => $key, session => $att->{session_id} );
 }
 
 # One attempt's hand-off. { result => done | retried | flagged | held, reason }
@@ -235,7 +235,7 @@ sub hand_off {
 
     my ( $key, $kst ) = Lazysite::Payments::Keys::get( $lz, $class, $att->{mode}, 'secret' );
     return $fail->("secret-$kst") unless defined $key;
-    my $p = $class->retrieve_payment( invoke_mode => 'scheduled', mode => $att->{mode}, secret => $key, payment => $att->{payment_id} );
+    my $p = $class->retrieve_payment( timeout => $cfg->{payments_provider_timeout}, invoke_mode => 'scheduled', mode => $att->{mode}, secret => $key, payment => $att->{payment_id} );
     return $fail->( 'provider-' . ( $p->{kind} // 'refused' ) ) unless $p->{ok};
     return $fail->('not-succeeded') unless ( $p->{status} // '' ) eq 'succeeded';
     return $flag->('mode-mismatch') if ( $p->{livemode} ? 'live' : 'test' ) ne $att->{mode};

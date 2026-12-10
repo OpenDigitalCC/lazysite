@@ -19,6 +19,8 @@ package Lazysite::Payments::Config;
 #   payments_rate_per_visitor_hour  payment starts per visitor per hour   10
 #   payments_rate_per_hour        payment starts per site per hour        200
 #   payments_keep_days            how long attempt records are kept       400
+#   payments_provider_timeout     seconds a call to the provider may take 20
+#                                 before it is given up (1 to 60; SM1515 R2)
 #
 # THE FIXED ORDER (S4, "a fixed order for now"; S5 replaces it with the
 # order Odoo answers for): the one thing a start may pay for is configured, and
@@ -39,6 +41,7 @@ our %DEFAULT = (
     payments_rate_per_visitor_hour => 10,
     payments_rate_per_hour         => 200,
     payments_keep_days             => 400,
+    payments_provider_timeout      => 20,
 );
 
 # SM1158 S5-S7 (OOM pay-48, 2026-11-30): THE ODOO SIDE. Three bindings (handlers
@@ -123,6 +126,7 @@ sub _check {
     return _int( $v, 60, 600 )      if $k eq 'payments_signature_tolerance';
     return _int( $v, 1, 100000 )    if $k =~ /\Apayments_rate_per_(?:visitor_)?hour\z/;
     return _int( $v, 7, 3650 )      if $k eq 'payments_keep_days';
+    return _int( $v, 1, 60 )        if $k eq 'payments_provider_timeout';
     return _reference($v)           if $k eq 'payments_order_reference';
     return _int( $v, 1, 99999999 )  if $k eq 'payments_order_amount';
     return _currency($v)            if $k eq 'payments_order_currency';
@@ -196,6 +200,7 @@ sub validate_return    { return _check( 'payments_return_page',         $_[0] ) 
 sub validate_tolerance { return _check( 'payments_signature_tolerance', $_[0] ) }
 sub validate_rate      { return _check( 'payments_rate_per_hour',       $_[0] ) }
 sub validate_keep      { return _check( 'payments_keep_days',           $_[0] ) }
+sub validate_timeout   { return _check( 'payments_provider_timeout',    $_[0] ) }
 sub validate_reference { return _check( 'payments_order_reference',     $_[0] ) }
 sub validate_amount    { return _check( 'payments_order_amount',        $_[0] ) }
 sub validate_currency  { return _check( 'payments_order_currency',      $_[0] ) }

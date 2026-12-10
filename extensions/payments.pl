@@ -76,6 +76,10 @@ sub describe {
             { key => 'payments_keep_days', label => 'Keep attempt records (days)', type => 'text', default => '400',
                 validate => 'Lazysite::Payments::Config::validate_keep',
                 note     => 'How long a payment attempt\'s record is kept (7 to 3650).' },
+            { key => 'payments_provider_timeout', label => 'Provider call timeout (seconds)', type => 'text', default => '20',
+                validate => 'Lazysite::Payments::Config::validate_timeout',
+                note => 'How long a call to the payment provider may take before it is given up and the visitor is told to try '
+                    . 'again (1 to 60). A shorter time answers a failed call sooner.' },
             { key => 'payments_order_reference', label => 'The fixed order: reference', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_reference',
                 note => 'Until orders come from Odoo, a payment can be started for this one order only: its '
@@ -110,7 +114,7 @@ sub describe {
 
         owns => {
             config_keys => [ qw(payments_provider payments_mode payments_return_page payments_signature_tolerance
-                    payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days
+                    payments_rate_per_visitor_hour payments_rate_per_hour payments_keep_days payments_provider_timeout
                     payments_order_reference payments_order_amount payments_order_currency
                     payments_order_binding payments_handoff_binding payments_choices_binding
                     payments_provider_id payments_journal_id payments_payment_method_line_id) ],
