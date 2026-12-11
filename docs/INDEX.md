@@ -239,4 +239,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*122 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*123 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
