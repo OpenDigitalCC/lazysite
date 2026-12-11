@@ -471,7 +471,8 @@ how many files it measured, how many were already current and how many are still
 was measured. Current files are skipped; the rest are measured never-measured first, then changed, the cheapest known first
 (the seconds in the old key; unknown last). Once a tier is full a run measures only what changed, so unit can be kept current
 nightly and tools and integration weekly, each with its own budget. A test whose own result is `fail` or `timeout` is stored and
-is current like any other; edit it, or its sources, and it is measured again.
+is current like any other; edit it, or its sources, and it is measured again. Its output under coverage is kept in the
+store's `logs/`; on the build machine, read it with `build-log cover:t/tools/FILE.t FROM LINES`.
 
 **Less instrumentation.** Only the statement, branch and condition criteria are collected (`-coverage`: Devel::Cover sees a
 branch arm only while condition is on, which a run with statement and branch alone shows: the sets then hold no branch item;

@@ -100,4 +100,23 @@ subtest 'build-log nightly reads the log' => sub {
     is( $rc, 2, 'the line numbers are still checked' );
 };
 
+subtest 'build-log cover:FILE reads what the coverage store kept for a failed file' => sub {
+    my $r = night();
+    spit( "$r->{work}/cover/store/logs/t__tools__564-x.t.log", "one\nnot ok 1 - two\n" );
+    my ( $rc, $out ) = run_script( $r, 'build-log', 'cover:t/tools/564-x.t', 2, 1 );
+    is( $rc,  0,                  'exit 0' );
+    is( $out, "not ok 1 - two\n", 'line 2 of that file\'s kept output' );
+    spit( "$r->{work}/cover/store/logs/t__unit__manager__9-y.t.log", "deep\n" );
+    ( $rc, $out ) = run_script( $r, 'build-log', 'cover:t/unit/manager/9-y.t', 1, 1 );
+    is( $out, "deep\n", 'a file one directory deeper' );
+    ( $rc, undef, my $err ) = run_script( $r, 'build-log', 'cover:t/tools/1-passed.t', 1, 1 );
+    is( $rc, 2, 'exit 2 for a file with no kept output' );
+    like( $err, qr/kept no output for t\/tools\/1-passed\.t/, 'and says so' );
+    for my $bad ( 'cover:../x.t', 'cover:t/tools/../../etc/passwd.t', 'cover:/etc/x.t', 'cover:t/tools/a b.t' ) {
+        ( $rc, undef, $err ) = run_script( $r, 'build-log', $bad, 1, 1 );
+        is( $rc, 2, "exit 2 for '$bad'" );
+        like( $err, qr/^build-log: bad run id /, 'refused by its shape, before any file is looked for' );
+    }
+};
+
 done_testing();
