@@ -217,10 +217,38 @@ tests as the non-root user `build` (uid 1000). The agent entry is `lazysite-run 
 | `gate-run`, `cover-run`, `bench-capture` | in the image |
 | `deb-smoke ARCHIVE REF` | the debs in the image; then a fresh `debian:13` container, `docker run --rm`, root inside |
 | `build-log`, `image-build` | on the host |
+| `nightly` | on the host; it starts `build-run` and `cover-run`, which run in the image |
 
 The image is `lazysite-build:current` (`LAZYSITE_BUILD_IMAGE`); the bound is 6 CPUs and 12g
 (`LAZYSITE_BUILD_CPUS`, `LAZYSITE_BUILD_MEMORY`); the container's host name, which names a bench baseline,
 is `aidev-ctr-1` (`LAZYSITE_BUILD_HOSTNAME`). The scripts print the same lines they always did.
+
+**The nightly.** hps-tenant's timer (`tenant-app-timer`) starts `nightly` once a day as `lazysite`, with no
+arguments, bounded at 8 hours. It can also be started by hand with `lazysite-run nightly`. It runs two jobs, one
+after the other:
+
+1. `build-run main.tar.gz main 4 soak`: the whole suite, the docker smoke and the soak.
+2. `cover-run main.tar.gz main 4 all 10800`: the coverage store kept current, for at most 3 hours.
+
+`main.tar.gz` is a bundle archive of `main` that lazysite pushes to `transfer/in` under that fixed name. The
+release gate is not part of the night, since it gates one commit for one version and channel.
+
+A night is skipped, not queued, when a lazysite run is already going on the machine:
+
+- another nightly, a gate, a coverage run, a deb smoke, an image build or a bench capture holds its lock; or
+- a build container of ours is running.
+
+A skip exits 0. Each job, and each skip, is one line in `~/work/nightly.log`, read with
+`build-log nightly FROM LINES`:
+
+```text
+2026-12-12T00:30:01Z suite exit=0 secs=5400 run=20261212T003001Z-0123456789ab
+2026-12-12T02:00:02Z cover exit=0 secs=900 run=20261212T020002Z-0123456789ab
+2026-12-13T00:30:01Z skip cover/cover.lock is held (a run is going)
+```
+
+A failed suite does not stop the coverage job. Each job's own output is kept as `~/work/nightly-suite.out` and
+`~/work/nightly-cover.out`, and its run is read with `build-log RUN`.
 
 **Rebuild the image:** push a bundle archive of the branch with `tools/build-host/` to the host's `transfer/in`
 and run `image-build ARCHIVE REF`. It builds on that daemon, tags `lazysite-build:SHA12` and `:current`, keeps

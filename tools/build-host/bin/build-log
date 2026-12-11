@@ -1,16 +1,24 @@
 #!/bin/bash
 # build-log <run> <from-line> <lines>
 # Prints part of a build-run log (~/work/runs/<run>/suite.log, or deb-smoke.log), at most 2000 lines.
-# `build-log list 0 0` lists the runs kept. Runs on the host: the logs are files there.
+# `build-log list 0 0` lists the runs kept; `build-log nightly <from> <lines>` reads ~/work/nightly.log, a line
+# per night's job or skip (tools/build-host/bin/nightly). Runs on the host: the logs are files there.
 set -u
 run=${1:-}
 from=${2:-}
 n=${3:-}
 W=$HOME/work
 if [[ "$run" == list ]]; then ls -1 "$W/runs" 2> /dev/null; exit 0; fi
-[[ "$run" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7,12}$ ]] || { echo "build-log: bad run id '$run'" >&2; exit 2; }
+[[ "$run" == nightly || "$run" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{7,12}$ ]] || { echo "build-log: bad run id '$run'" >&2; exit 2; }
 [[ "$from" =~ ^[0-9]{1,7}$ && "$n" =~ ^[0-9]{1,4}$ ]] || { echo "build-log: from-line and lines must be numbers" >&2; exit 2; }
 (( n >= 1 && n <= 2000 )) || { echo "build-log: lines must be 1 to 2000" >&2; exit 2; }
+if [[ "$run" == nightly ]]; then
+  log=$W/nightly.log
+  [[ -f "$log" ]] || { echo "build-log: no nightly has run here yet" >&2; exit 2; }
+  (( from >= 1 )) || from=1
+  sed -n "${from},$(( from + n - 1 ))p" "$log"
+  exit 0
+fi
 log=$W/runs/$run/suite.log
 # deb-smoke (SM1556) keeps its log as deb-smoke.log in the same run directory.
 [[ -f "$log" ]] || log=$W/runs/$run/deb-smoke.log

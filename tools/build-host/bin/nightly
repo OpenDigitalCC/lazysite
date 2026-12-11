@@ -1,0 +1,57 @@
+#!/bin/bash
+# nightly
+# lazysite's NIGHTLY RUN on aidev-ctr-1, as the user `lazysite`. hps-tenant's `tenant-app-timer` starts it once
+# a day with no arguments (and no context JSON), bounded at 8 hours; it can also be started by hand through
+# ctrl-exec (`lazysite-run nightly`). It runs, one after the other:
+#   build-run main.tar.gz main 4 soak        the whole suite, the docker smoke and the load and soak tier (SM1555)
+#   cover-run main.tar.gz main 4 all 10800   the coverage store kept current (SM1558), at most 3 hours
+# The release gate is not run: it gates one commit for one version and channel (gate-run), not a night.
+# main.tar.gz is the archive lazysite pushes to transfer/in under that fixed name.
+# A night is SKIPPED, not queued, when a lazysite run is already going: another nightly, a gate, a coverage
+# run, a deb smoke, an image build or a bench capture holding its lock, or a build container of ours running.
+# The skip is logged and the exit is 0.
+# Each job, and each skip, is one line in ~/work/nightly.log, which `build-log nightly <from> <lines>` reads:
+#   <UTC start> <job> exit=<code> secs=<seconds> run=<the job's run id, or ->
+#   <UTC time> skip <why>
+#   LAZYSITE_BUILD_BIN: the directory holding build-run and cover-run (default: this script's own).
+set -u
+export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/2002/docker.sock}
+BIN=${LAZYSITE_BUILD_BIN:-$(dirname "$(readlink -f "$0")")}
+W=$(readlink -f "$HOME/work")
+LOG=$W/nightly.log
+mkdir -p "$W"
+
+note() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> "$LOG"; echo "nightly: $*"; }
+skip() { note "skip $*"; exit 0; }
+
+exec 9> "$W/nightly.lock"
+flock -n 9 || skip "another nightly is running"
+for other in "$W"/gate/gate.lock "$W"/cover/cover.lock "$W"/deb-smoke.lock "$W"/image/image.lock "$W"/bench/bench.lock; do
+  [[ -f "$other" ]] || continue
+  exec 8< "$other"
+  flock -n 8 || skip "${other#"$W"/} is held (a run is going)"
+  flock -u 8
+  exec 8<&-
+done
+# build-run holds no lock: a build container of ours running means one is going.
+if [[ -n "$(docker ps -q --filter name=lazysite-build- 2> /dev/null)" ]]; then
+  skip "a build container is running"
+fi
+
+# job NAME SCRIPT ARGS...: runs one job, keeps its output beside the log, and writes its line.
+job() {
+  local name=$1 script=$2 start t0 rc run out
+  shift 2
+  start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  t0=$(date +%s)
+  out=$W/nightly-$name.out
+  "$BIN/$script" "$@" > "$out" 2>&1
+  rc=$?
+  run=$(sed -n 's/^run: \([0-9]\{8\}T[0-9]\{6\}Z-[0-9a-f]\{7,12\}\).*/\1/p' "$out" | head -n 1)
+  echo "$start $name exit=$rc secs=$(( $(date +%s) - t0 )) run=${run:--}" >> "$LOG"
+  echo "nightly: $name exit=$rc run=${run:--}"
+}
+
+job suite build-run main.tar.gz main 4 soak
+job cover cover-run main.tar.gz main 4 all 10800
+exit 0
