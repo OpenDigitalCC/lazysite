@@ -219,11 +219,23 @@ sub describe {
                 note => 'Adds, changes and reads that never reach Odoo. A quotation change is counted by its binding\'s own caps.' },
             { key => 'basket_rate_per_hour', label => 'Basket: store operations per hour for the site', type => 'text', default => '20000',
                 note => 'The same, for every visitor together.' },
+            { key => 'readcache', label => 'Read cache: on (1) or off (0)', type => 'text', default => '1',
+                note => '1 lets a binding that names a cache class (product, price, stock) be answered from a file for that class\'s time. It is inert until a binding names one. 0 makes every read live.' },
+            { key => 'readcache_ttl_product', label => 'Read cache: seconds a product read is kept', type => 'text', default => '3600',
+                note => 'Product data (name, description, category). 0 turns the class off: a binding that names it reads live.' },
+            { key => 'readcache_ttl_price', label => 'Read cache: seconds a price read is kept', type => 'text', default => '600',
+                note => 'A price on a list or product page. 0 turns the class off. The price at payment is never cached.' },
+            { key => 'readcache_ttl_stock', label => 'Read cache: seconds a stock status is kept', type => 'text', default => '300',
+                note => 'A stock status (never a count). 0 turns the class off. A read that names several classes is kept for the shortest.' },
+            { key => 'readcache_max_mb', label => 'Read cache: most megabytes held', type => 'text', default => '200',
+                note => 'The oldest entries go first once it is passed.' },
+            { key => 'readcache_max_entries', label => 'Read cache: most entries held', type => 'text', default => '5000',
+                note => 'Provisional: set from a measurement under load (SM1516). A fill past it is read live and not kept until the sweep has removed the oldest.' },
         ],
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_binding_match basket_mail_from basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_binding_match basket_mail_from basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour readcache readcache_ttl_product readcache_ttl_price readcache_ttl_stock readcache_max_mb readcache_max_entries)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package

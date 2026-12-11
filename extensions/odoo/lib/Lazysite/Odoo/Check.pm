@@ -38,6 +38,7 @@ sub run {
     cache_keys( $docroot, $say );
     basket( $docroot, $say );
     abandoned( $docroot, $say );
+    readcache( $docroot, $say );
     site_signin( $lz, $say );
     read_caps( $docroot, $say );
     return \@out;
@@ -235,6 +236,60 @@ sub abandoned {
     }
     $say->( 'OK', 'shop.abandoned runs from the schedule: ' . join( ', ', map { $_->{id} } @run ) ) unless $bad;
     return;
+}
+
+# SM1513 (ruling 327, ruling 373): THE SHOP READ CACHE'S SETTINGS. Said only when a setting is there or a
+# binding names a class. A value the cache would not take is a FAIL naming its key and its line (the default is
+# used); the classes that are on, and for how long, are one OK line. It reads odoo.conf and the handler store and
+# asks Odoo nothing.
+sub readcache {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Odoo;
+    require Lazysite::Odoo::ReadCache::Class;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my $kv = Lazysite::Odoo::read_conf() or return;
+    my $s = Lazysite::Odoo::ReadCache::Class::settings( $kv, {%Lazysite::Odoo::CONF_LINE} );
+    my @set = grep { defined $kv->{$_} && length $kv->{$_} } @Lazysite::Odoo::ReadCache::Class::KEYS;
+    my @named = _bindings_naming_a_class($docroot);
+    return unless @set || @named;
+    for my $p ( @{ $s->{problems} } ) {
+        $say->( 'FAIL', "$p->{key} is refused ($p->{why})" . ( $p->{line} ? ", line $p->{line} of lazysite/odoo.conf" : '' ) . ', so the read cache uses its default',
+            'set it on the Odoo page, or clear it' );
+    }
+    if ( !$s->{on} ) {
+        $say->( 'OK', 'the read cache is off (readcache is 0): every read reaches Odoo' );
+        return;
+    }
+    my @on = grep { $s->{ttl}{$_} } @Lazysite::Odoo::ReadCache::Class::CLASSES;
+    $say->( 'OK', 'the read cache classes that are on: ' . ( @on ? join( ', ', map { "$_ ($s->{ttl}{$_} s)" } @on ) : 'none' )
+            . "; most $s->{max_mb} MB and $s->{max_entries} entries (the entry count is provisional until SM1516 measures it)" );
+    $say->( 'OK', 'bindings that name a read cache class: ' . join( ', ', map { "$_->[0] ($_->[1])" } @named ) ) if @named;
+    my $dir = "$docroot/lazysite/odoo/readcache";
+    if ( -d $dir ) {
+        my $mode = ( stat $dir )[2] & 07777;
+        $say->( 'WARN', sprintf( 'lazysite/odoo/readcache is mode %04o: it holds what the shop shows, and the cache wants 0700', $mode ), 'chmod 700 lazysite/odoo/readcache' )
+            if $mode & 077;
+    }
+    return;
+}
+
+# [ [ id, 'price,stock' ], ... ] of the Odoo bindings whose definition names a cache class.
+sub _bindings_naming_a_class {
+    my ($docroot) = @_;
+    my @out;
+    eval {
+        require Lazysite::Handlers;
+        no warnings 'once';
+        local $Lazysite::Handlers::DOCROOT = $docroot;
+        my $all = Lazysite::Handlers::read_handlers();
+        for my $h ( ref $all eq 'ARRAY' ? @$all : () ) {
+            next unless ref $h eq 'HASH' && ( $h->{type} // '' ) eq 'odoo' && length( $h->{cache} // '' );
+            push @out, [ $h->{id} // $h->{name} // '?', $h->{cache} ];
+        }
+        1;
+    };
+    return @out;
 }
 
 # n988: THE OOM CACHE KEYS A SITE SETS, and the one gap a shop with oomd leaves. Reads
