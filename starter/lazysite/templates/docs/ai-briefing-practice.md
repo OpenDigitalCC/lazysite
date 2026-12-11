@@ -868,6 +868,29 @@ table page buys you rows that are right to the second and charges about 160 ms
 of somebody's time for it, on every hit. A ttl buys the cost back and spends
 staleness instead.
 
+**A kept page is served while it renders again** (SM1559). When a `ttl:` page's
+copy has lapsed, the one request that finds it so renders the page again; every
+other request for the page, until that render lands, is sent the lapsed copy at
+once and does not wait. So a slow read (a shop page asking Odoo for 20 seconds'
+worth of records) is made once, not once per visitor, and only the request that
+started it waits. Three limits keep this honest:
+
+- The lapsed copy is served only while it is younger than `kept_max_age`
+  (`lazysite.conf`, seconds, default 3600; 0 turns the serving off). An older copy,
+  or none, is rendered in the request that asked, as before.
+- A copy that is wrong for another reason - the page's source or the site's
+  settings changed after it was written, a table row it shows changed, a stated
+  expiry passed - is rendered in the request, never served in the meantime.
+- A page that is per visitor (signed in) is never kept, so none of this touches it.
+
+**A failed read keeps the good copy.** When a page variable's source says its read
+failed - Odoo unreachable, a call refused - the render is not kept over the page's
+last good copy. The copy is sent, untouched (its age too, so the next request tries
+the read again), and the log has one WARN naming the page and the source. A page
+with no good copy yet is served as the render and not kept. A source that answers
+the same way on every render (a binding that names nothing) is not a failed read,
+and its page is kept as before.
+
 Choose the ttl from how old the data may be before it misleads someone - not
 from how fast you want the page. A price list is fine at `ttl: 3600`. A queue
 four people are drawing from is not fine at any ttl, which is why the

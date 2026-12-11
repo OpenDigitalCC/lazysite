@@ -79,7 +79,7 @@ Any other key
 : Page-scoped Template Toolkit variables, available in the body and layout. Each value may be a literal or use a source prefix: `url:` (fetch a remote value), `scan:` (a list of pages), `json:` (decode a local JSON file into a data structure you can loop over), or `${ENV}`. Page variables override site variables of the same name.
 
 `ttl`
-: Cache lifetime in seconds - the page regenerates after this interval rather than only on edit. Useful for pages that pull remote data. Example: `ttl: 300`
+: Cache lifetime in seconds - the page regenerates after this interval rather than only on edit. Useful for pages that pull remote data. While one request renders a lapsed page again, other requests are sent the old copy (up to `kept_max_age` seconds old, default 3600), and a render whose data read failed does not replace the good copy. Example: `ttl: 300`
 
 `nocache`
 : `nocache: true` renders the page fresh on every request - never served from or written to the cache. Use it for genuinely per-request content, such as showing the visitor their own IP with `[% client_ip %]`. See [Showing the visitor's IP](/docs/features/authoring/visitor-ip).

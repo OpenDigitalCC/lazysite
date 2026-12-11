@@ -4,10 +4,11 @@ title: "SM1559: a kept page is served while it re-renders"
 subtitle: "BOOM Lab: one warm visit in ten to a kept shop page waits for an Odoo render, and a visitor during a render starts a second one (measured). A render whose Odoo read fails is kept and served empty. One render at a time, and keep the last good copy."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-09
 raised-by: "odoo (BOOM Lab), inbox 2026-12-09 06:14 and 06:26 UTC (serve-the-kept-copy, and its measurement)"
 area: cache
+status-note: "SHIPPED (PENDING) - Ruling 375 (2026-12-11) to build. A per-page non-blocking lock: one render of a lapsed kept page, others sent the copy (hard limit kept_max_age, 3600 s). A source's failed read (failed => 1; Odoo sets it) keeps the good copy and WARNs. Tests: t/unit/processor/266, odoo/14."
 ---
 
 # What was seen

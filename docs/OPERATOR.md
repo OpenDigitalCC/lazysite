@@ -705,6 +705,20 @@ turn the visitor log off (`first_party: off` in `lazysite/stats.conf`) or shorte
 - **Themes/layouts:** activate globally from the manager (or an agent does it
   over the control API). Re-activate after editing a theme.
 - **Cache:** manager **Cache → Clear** (partial-safe - only generated HTML).
+- **A kept page while it re-renders** (SM1559, ruling 375). A page with a `ttl:` is
+  rendered again by the one request that finds its copy lapsed; it takes a
+  non-blocking lock for the page (a file under `lazysite/cache/lock/`, freed when
+  its process ends, never waited on), and every other request for the page, while
+  that render runs, is sent the lapsed copy at once. The copy is served that way only
+  while it is younger than the hard limit, `kept_max_age` in `lazysite/lazysite.conf`
+  (seconds; default 3600; 0 turns the serving off, so every request that finds a
+  lapsed copy renders). A copy older than the limit, a missing one, one the page's
+  source or the site's settings have outdated, and any per-visitor page, render in the
+  request as before. A request served this way says so in its Server-Timing
+  (`render;desc="kept-during-render"`). When a page variable's source reports that
+  its read failed, the render is not kept over the good copy: the copy is sent and
+  left as it was (mtime too), and the log carries one WARN naming the page and the
+  source, no data; with no good copy the render is served and not kept.
 - **Forms:** submissions land in `lazysite/forms/submissions/`; SMTP delivery
   needs `lazysite/forms/smtp.conf` (operator-only - it holds credentials).
 - **Scanner blocking:** the bad-URL auto-blocker (on by default) blocks a source
