@@ -158,6 +158,7 @@ my %T       = (
     # SM1513: the read cache's encoders and its class table, constructed or derived with no request data
     'extensions/odoo/lib/Lazysite/Odoo/ReadCache.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
     'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Class.pm' => { '%CLASS' => $DERIVED },
+    'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Map.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
     'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Store.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
     'lib/Lazysite/Outbox.pm' => { '$MAIL_SENDER' => $SEAM },
     'lib/Lazysite/Timing.pm' => {

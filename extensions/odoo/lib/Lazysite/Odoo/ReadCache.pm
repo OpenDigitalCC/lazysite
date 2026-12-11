@@ -46,6 +46,7 @@ use JSON::PP                         ();
 use Lazysite::Util                   qw(log_event);
 use Lazysite::Odoo::ReadCache::Class ();
 use Lazysite::Odoo::ReadCache::Store ();
+use Lazysite::Odoo::ReadCache::Map   ();
 
 our $FETCH;
 
@@ -205,7 +206,14 @@ sub finish {
     return $ans unless $st;
     my $ok = ref $ans eq 'HASH' && $ans->{ok} && ref $ans->{report} eq 'HASH';
     unless ($ok) { _release($st); return $ans } # a failure is never stored and never projected
-    if     ( $st->{fill} ) {
+    my $nostore = 0;
+    if ( $st->{project} ) {
+        my ( $map, $mst ) = Lazysite::Odoo::ReadCache::Map::load( $st->{lz} );
+        if ( !$map ) { $map = Lazysite::Odoo::ReadCache::Map::builtin(); $nostore = 1 }
+        Lazysite::Odoo::ReadCache::Map::project( $map, $ans->{report}, {} );
+    }
+    else { Lazysite::Odoo::ReadCache::Map::strip( $ans->{report} ) }
+    if ( $st->{fill} && !$nostore ) {
         _phase('cache');
         my $why = _store( $st, $ans );
         if ( length $why ) {
