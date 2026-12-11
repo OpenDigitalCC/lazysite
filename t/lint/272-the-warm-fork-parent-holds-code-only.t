@@ -160,6 +160,7 @@ my %T       = (
     'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Class.pm' => { '%CLASS' => $DERIVED },
     'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Map.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
     'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Store.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
+    'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Sweep.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
     'lib/Lazysite/Outbox.pm' => { '$MAIL_SENDER' => $SEAM },
     'lib/Lazysite/Timing.pm' => {
         '%KNOWN' => 'the built-in phase names, plus those a surface registers once at load (register_phases); code and names only, no visitor data',
@@ -248,7 +249,7 @@ my $DECL = qr/\A(?:package\s|use\s|no\s|our\s|my\s|1\s*;|__PACKAGE__\s*;)/;
 my %RUNS = (
     # n986: the one registration of the endpoint's fixed phase names with Timing's generic
     # hook (register_phases): constants, no person, no credential, nothing a request brings
-    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply basket copy\)\);\z/],
+    'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\ALazysite::Timing::register_phases\(qw\([a-z0-9 -]+\)\);\z/],
     'extensions/odoo/lib/Lazysite/Odoo.pm' => [qr/\ALazysite::Timing::register_phases\(qw\([a-z0-9 -]+\)\);\z/],
     'lib/Lazysite/WarmFork.pm' => [qr/\Aexit main\(\@ARGV\) unless caller;\z/],
     # sets the module's request variables to "no request" (nobody, no capability,

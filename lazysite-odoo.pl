@@ -103,7 +103,7 @@ use Time::HiRes      ();
 
 # n986 (ruling 370): the phases of an Odoo write's call, declared to Timing's generic
 # hook before the stopwatch starts (Lazysite::Odoo declares the same names when it loads).
-Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply basket copy));
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply basket copy cache));
 
 # File-scope state is set BEFORE the line that runs main(): below it, an
 # assignment never runs when this is the program (n981, t/lint/675).
@@ -175,6 +175,7 @@ sub _housekeeping {
         eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo', 'the plan prune failed', error => "$e" ) };
     }
     _basket_housekeeping();
+    _readcache_housekeeping();
     return;
 }
 
@@ -200,6 +201,31 @@ sub _basket_housekeeping {
     if ($e) {
         $e =~ s/\s+\z//;
         eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo-basket', 'the basket prune failed', error => "$e" ) };
+    }
+    return;
+}
+
+# SM1513 (ruling 373 item 9): THE READ CACHE'S SWEEP, the same way. Only a request that stored an entry loaded the
+# sweep module, so the claim is made only then (the cold path loads nothing for it); one stat of readcache/sweep.stamp.
+sub _readcache_housekeeping {
+    return unless $INC{'Lazysite/Odoo/ReadCache/Sweep.pm'};
+    my $e;
+    eval {
+        require Lazysite::Paths;
+        my $lz = Lazysite::Paths::lazysite_dir( $ENV{DOCUMENT_ROOT} // '' );
+        my $fh = defined $lz ? Lazysite::Odoo::ReadCache::Sweep::claim($lz) : undef;
+        if ($fh) {
+            _detach_prune(
+                $fh,
+                sub { my $n = Lazysite::Odoo::ReadCache::Sweep::run( $lz, $fh ); return $n ? $n->{removed} : undef },
+                'odoo-readcache', 'the read cache sweep ran', 'odoo-readcache-sweep.log'
+            );
+        }
+        1;
+    } or do { $e = $@ || 'unknown' };
+    if ($e) {
+        $e =~ s/\s+\z//;
+        eval { require Lazysite::Util; Lazysite::Util::log_event( 'ERROR', 'odoo-readcache', 'the read cache sweep failed', error => "$e" ) };
     }
     return;
 }

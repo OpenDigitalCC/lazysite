@@ -257,6 +257,7 @@ sub _store {
     my ( $ok, $why, $len ) = $S->can('put')->( $lz, $st->{key}, $entry );
     return _declined( $st, 'write', 'a read cache entry could not be written' ) unless $ok;
     $S->can('count_add')->( $lz, $new, $len - ( $old_size // 0 ) );
+    require Lazysite::Odoo::ReadCache::Sweep; # loaded, so the endpoint's housekeeping claims the sweep
     return '';
 }
 
@@ -268,6 +269,10 @@ sub _declined {
     if ( !@s || $s[9] < $st->{now} - 3600 ) {
         if ( open my $fh, '>', $stamp ) { close $fh; utime $st->{now}, $st->{now}, $stamp }
         log_event( 'WARN', 'odoo-readcache', $text, cause => $cause );
+    }
+    if ( $cause eq 'entries' || $cause eq 'bytes' ) {
+        require Lazysite::Odoo::ReadCache::Sweep;
+        Lazysite::Odoo::ReadCache::Sweep::run_if_due( $st->{lz}, now => $st->{now}, max => 50, settings => $st->{set} );
     }
     return $cause;
 }
