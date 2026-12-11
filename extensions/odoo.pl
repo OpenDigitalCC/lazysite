@@ -418,6 +418,27 @@ sub hooks {
                 input_schema => { type => 'object', properties => { run => $str->(), reason => $str->() },
                     required => ['run'], additionalProperties => $F },
             },
+# SM1513 (ruling 373 items 6 and 8): the read cache. Not prefixed odoo-: these name the cache, and the
+# core Cache page does not list them (a generic hook for that is filed as a feature request).
+            { name => 'odoo-readcache-purge', mcp => 'odoo_readcache_purge', handler => 'Lazysite::Odoo::Actions::readcache_purge',
+                gate => ['manage_odoo'], cookie_cap => 'manage_odoo', instance_wide => 1, mutates => 1,
+                params => [ { name => 'what', in => 'body', required => 1, note => 'product, price, stock, orders or all' } ],
+                description => 'Purge the Odoo read cache: move the generation of one class (product, price, stock or orders) or of all, so no entry or basket copy made before is served again. Nothing is sent to Odoo; the next read fills the cache again. The stock map is kept.',
+                input_schema => { type => 'object', properties => { what => { type => 'string', enum => [qw(product price stock orders all)] } },
+                    required => ['what'], additionalProperties => $F },
+            },
+            { name => 'odoo-readcache-stock-map', mcp => 'odoo_readcache_stock_map', handler => 'Lazysite::Odoo::Actions::readcache_stock_map',
+                gate => ['manage_odoo'], cookie_cap => 'manage_odoo', params => [],
+                description => 'The site\'s stock map: the default rule and the rules for a product category, a template or a variant, each the free quantity at or below which a row is not-available and at or below which it is low. The status a visitor sees is worked out from it; the count is never returned.',
+                input_schema => { type => 'object', properties => {}, additionalProperties => $F },
+            },
+            { name => 'odoo-readcache-stock-map-set', mcp => 'odoo_readcache_stock_map_set', handler => 'Lazysite::Odoo::Actions::readcache_stock_map_set',
+                gate => ['manage_odoo'], cookie_cap => 'manage_odoo', instance_wide => 1, mutates => 1,
+                params => [ { name => 'map', in => 'body', required => 1, note => 'the whole map, as an object or JSON text' } ],
+                description => 'Replace the site\'s stock map (the whole of it): { default: { not_available_max, low_max }, categories: { <id>: rule }, templates: { <id>: rule }, variants: { <id>: rule } }. A map that is not well formed is refused and nothing changes. A saved map moves the stock generation, so no status worked out under the old one is served.',
+                input_schema => { type => 'object', properties => { map => { type => [ 'object', 'string' ] } },
+                    required => ['map'], additionalProperties => $F },
+            },
         ],
 
         # SM747: this extension's refusal kinds (Lazysite::Odoo::fault and its
@@ -516,7 +537,8 @@ sub hooks {
         # (SM1278) is this extension's own manager page, served at
         # /manager/odoo-unknown-writes to a holder of settle_odoo_writes and
         # linked from its card; it was a panel core drew by this extension's name.
-        panels => [ { page => 'unknown-writes.md', label => 'Unknown Odoo writes', cap => 'settle_odoo_writes' } ],
+        panels => [ { page => 'unknown-writes.md', label => 'Unknown Odoo writes', cap => 'settle_odoo_writes' },
+            { page => 'readcache.md', label => 'Odoo read cache', cap => 'manage_odoo' } ],
 
         # SM1369 X5, H-5 (n782): the two services lazysited runs for this
         # extension, each behind its own gate, declared rather than known to the

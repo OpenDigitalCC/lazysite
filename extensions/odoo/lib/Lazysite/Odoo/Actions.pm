@@ -105,4 +105,32 @@ sub dismiss {
     return _engine($ctx)->can('action_odoo_dismiss')->( $p->{run}, $p->{reason}, _who($ctx) );
 }
 
+# SM1513 (ruling 373 items 6 and 8): the read cache's purge and its stock map. The extension's own actions; the core
+# Cache page does not list them (the generic hook is filed as a feature request, ruling 370).
+sub _readcache {
+    my ($ctx) = @_;
+    _engine($ctx);
+    require Lazysite::Paths;
+    require Lazysite::Odoo::ReadCache::Admin;
+    return Lazysite::Paths::lazysite_dir( $ctx->{docroot} );
+}
+
+sub readcache_purge {
+    my ( $p, $ctx ) = @_;
+    my $lz = _readcache($ctx);
+    return Lazysite::Odoo::ReadCache::Admin::purge( $lz, $p->{what}, _who($ctx) );
+}
+
+sub readcache_stock_map {
+    my ( $p, $ctx ) = @_;
+    my $lz = _readcache($ctx);
+    return Lazysite::Odoo::ReadCache::Admin::stock_map( $lz, _who($ctx) );
+}
+
+sub readcache_stock_map_set {
+    my ( $p, $ctx ) = @_;
+    my $lz = _readcache($ctx);
+    return Lazysite::Odoo::ReadCache::Admin::stock_map_set( $lz, $p->{map}, _who($ctx) );
+}
+
 1;

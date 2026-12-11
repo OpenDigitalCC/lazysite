@@ -41,8 +41,16 @@ sub _ctx { my ($o) = @_; return ( mode => 'public', ( ref $o->{ctx} eq 'HASH' ? 
 sub _sess { my ($o) = @_; my $s = ref $o->{ctx} eq 'HASH' ? $o->{ctx}{odoo_session} : undef; return defined $s && length $s ? substr( sha256_hex($s), 0, 16 ) : '' }
 
 # The copy as it stands usable: { basket, rev, at } or undef.
+# SM1513: a purge of `orders` (the read cache's own generation) retires every copy made before it; a copy with no `gen`
+# counts as generation 0, so a basket copy made before the cache existed is read as it was until the first purge.
+sub _orders_gen {
+    my ($lz) = @_;
+    require Lazysite::Odoo::ReadCache::Store;
+    return Lazysite::Odoo::ReadCache::Store::gen( $lz, 'orders' );
+}
+
 sub _usable {
-    my ( $rec, $o, $now ) = @_;
+    my ( $rec, $o, $now, $lz ) = @_;
     my $c = $rec->{copy};
     return undef unless ref $c eq 'HASH' && ( $c->{v} // '' ) eq '1' && ref $c->{basket} eq 'HASH';
     return undef unless ( $c->{who} // '' ) eq ( $rec->{as} // 'guest' );
@@ -50,6 +58,10 @@ sub _usable {
     my $ceil = _ceiling( $o->{ceiling} );
     return undef if $ceil && ( $now - ( $c->{at} // 0 ) ) >= $ceil;
     return undef unless defined $c->{at} && $c->{at} =~ /\A\d{1,12}\z/;
+    if ( defined $lz ) {
+        my $g = _orders_gen($lz);
+        return undef unless defined $g && $g == ( $c->{gen} // 0 );
+    }
     return $c;
 }
 
@@ -91,9 +103,10 @@ sub view {
         drop_copy( $lz, $id );
         return Lazysite::Odoo::Basket::Lines::refusal( 'signin-required', $rec, error => 'Sign in to see your basket.' );
     }
-    if ( my $c = _usable( $rec, \%o, $now ) ) {
+    if ( my $c = _usable( $rec, \%o, $now, $lz ) ) {
         return { ok => 1, rev => $rec->{rev} + 0, cached => 1, basket => $c->{basket} };
     }
+    $o{orders_gen} = _orders_gen($lz); # taken before the reads: a purge during them leaves this copy retired
     my ( $rep, $pay, $f ) = _live( $rec, \%o );
     if ($f) {
         if ( $f->{kind} eq 'not-found' ) { finish( $lz, $id ); return { ok => 1, rev => $rec->{rev} + 0, ended => 1, basket => Lazysite::Odoo::Basket::Lines::shape(undef) } }
@@ -133,7 +146,7 @@ sub build {
                 $x->{order_id} = $rep->{order} + 0 if Lazysite::Odoo::Basket::Store::valid_order_id( $rep->{order} );
             }
             $x->{version} = $b->{version};
-            $x->{copy} = { v => 1, at => $now + 0, who => $x->{as} // 'guest', ( $acct ? ( sess => _sess($o) ) : () ), version => $b->{version}, basket => $b };
+            $x->{copy} = { v => 1, at => $now + 0, gen => ( $o->{orders_gen} // 0 ), who => $x->{as} // 'guest', ( $acct ? ( sess => _sess($o) ) : () ), version => $b->{version}, basket => $b };
             return 1;
         },
         now => $now, keep_rev => 1
@@ -193,7 +206,7 @@ sub refresh {
             my ($x) = @_;
             return 0 unless ( $x->{state} // '' ) eq 'quotation';
             $x->{version} = $o{version};
-            if ( ref $o{basket} eq 'HASH' ) { $x->{copy} = { v => 1, at => $now + 0, who => $x->{as} // 'guest', ( defined $o{sess} ? ( sess => $o{sess} ) : () ), version => $o{version}, basket => $o{basket} } }
+            if ( ref $o{basket} eq 'HASH' ) { $x->{copy} = { v => 1, at => $now + 0, gen => ( _orders_gen($lz) // 0 ), who => $x->{as} // 'guest', ( defined $o{sess} ? ( sess => $o{sess} ) : () ), version => $o{version}, basket => $o{basket} } }
             else                            { $x->{copy} = undef }
             return 1;
         },

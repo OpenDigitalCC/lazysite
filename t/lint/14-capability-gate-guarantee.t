@@ -252,6 +252,10 @@ my %COOKIE_READ = map { $_ => 1 } map { ( my $l = $_ ) =~ s/#.*//; split ' ', $l
     # and resuming one (odoo-resume) are in %MUTATING.
     odoo-unknown-runs
 
+    # SM1513: the site's stock map, read only (thresholds, never a count); the purge (odoo-readcache-purge)
+    # and the map's save (odoo-readcache-stock-map-set) are in %MUTATING.
+    odoo-readcache-stock-map
+
     # SM1354: the open copies the caller may edit, read only; taking, publishing and
     # discarding one are in %MUTATING.
     page-copies

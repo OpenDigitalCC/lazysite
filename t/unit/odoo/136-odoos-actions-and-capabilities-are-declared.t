@@ -77,7 +77,7 @@ subtest 'the control API rows are what 0.16.7 published, declared by the extensi
         }
         is_deeply( $ann{ $was->{mcp} }, $captured_rows->{annotations}{ $was->{mcp} }, "$was->{mcp}: the hints" );
     }
-    is( scalar( grep { /\Aodoo-/ } keys %Lazysite::ControlApi::Actions::ACTION ), 10, 'ten rows, no more' );
+    is( scalar( grep { /\Aodoo-/ } keys %Lazysite::ControlApi::Actions::ACTION ), 13, 'ten rows of 0.16.7, and the three of the read cache (SM1513), no more' );
     is_deeply( [ Lazysite::Capabilities::top_up_from('manage_odoo') ], ['manage_connectors'],
         'manage_odoo is topped up from manage_connectors (ruling 71)' );
     my $map = Lazysite::Capabilities::describe()->{capabilities};
@@ -162,7 +162,9 @@ subtest 'the same grant is offered the same tools, after the top-up ruling 71 gi
 
     my $tok  = token( $d, 'op' );
     my $list = mcp( $d, 'op', $tok, 'tools/list' );
-    my @odoo = sort { $a->{name} cmp $b->{name} } grep { $_->{name} =~ /\Aodoo_/ } @{ $list->{result}{tools} || [] };
+# SM1513: the read cache adds three (odoo_readcache_*, the purge and the stock map); the ten of 0.16.7 are what the capture holds
+    my @odoo = sort { $a->{name} cmp $b->{name} } grep { $_->{name} =~ /\Aodoo_/ && $_->{name} !~ /\Aodoo_readcache_/ } @{ $list->{result}{tools} || [] };
+    is( scalar( grep { $_->{name} =~ /\Aodoo_readcache_/ } @{ $list->{result}{tools} || [] } ), 3, 'and the read cache\'s three' );
     is( scalar @odoo, scalar @$captured_tools, 'the ten Odoo tools are offered' ) or diag explain [ map { $_->{name} } @{ $list->{result}{tools} || [] } ];
     is_deeply( \@odoo, [ sort { $a->{name} cmp $b->{name} } @$captured_tools ],
         'and each is what 0.16.7 listed: name, description, input schema, hints' )
@@ -170,7 +172,8 @@ subtest 'the same grant is offered the same tools, after the top-up ruling 71 gi
 
     my $al  = api( $d, 'op', $tok, 'actions-list' );
     my %row = map { $_->{action} => $_ } @{ $al->{actions} || [] };
-    is_deeply( [ sort grep { /\Aodoo-/ } keys %row ], [ sort keys %{ $captured_rows->{actions} } ], 'actions-list offers the ten' );
+    is_deeply( [ sort grep { /\Aodoo-/ && /\Aodoo-readcache-/ ? 0 : /\Aodoo-/ } keys %row ], [ sort keys %{ $captured_rows->{actions} } ], 'actions-list offers the ten' );
+    is( scalar( grep { /\Aodoo-readcache-/ } keys %row ), 3, 'and the read cache\'s three (SM1513)' );
     is_deeply( $row{'odoo-status'}{capabilities}, ['manage_odoo'], 'under the extension\'s own capability' );
     is_deeply( $row{'odoo-run'}{params}, $captured_rows->{actions}{'odoo-run'}{params}, 'with the parameters as published' );
 

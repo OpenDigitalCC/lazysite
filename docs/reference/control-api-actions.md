@@ -226,6 +226,9 @@ tone: medium
 `odoo-calls` | manage_odoo | binding (query), limit (query)
 `odoo-confirm` | any authenticated | plan (body)
 `odoo-dismiss` | settle_odoo_writes | run (body), reason (body)
+`odoo-readcache-purge` | manage_odoo | what (body)
+`odoo-readcache-stock-map` | manage_odoo |  
+`odoo-readcache-stock-map-set` | manage_odoo | map (body)
 `odoo-resume` | any authenticated | run (body), assume_done (body), assume_not_done (body)
 `odoo-run` | any authenticated | binding (body), params (body)
 `odoo-secret-clear` | manage_odoo | grant (body), scheduled (body)

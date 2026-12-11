@@ -155,6 +155,7 @@ Multi-release workplans: what is sequenced, and what each phase unlocks.
 | [`2026-12-10-sm1552-where-the-identity-time-goes.md`](2026-12-10-sm1552-where-the-identity-time-goes.md) - SM1552: where the identity time goes | A measurement note: what takes the 200 ms of a signed-in request on an Odoo site sign-in, the numbers, the cause, the options, and the one fix built |
 | [`2026-12-10-the-basket-before-and-after-a-contact.md`](2026-12-10-the-basket-before-and-after-a-contact.md) - The basket before and after a contact | One store, one JSON call, one cached copy: how lazysite holds a basket until a visitor gives a contact, and what it holds once the basket is an Odoo q... |
 | [`2026-12-10-the-shop-uses-boom-0-62.md`](2026-12-10-the-shop-uses-boom-0-62.md) - The shop uses boom 0.62 | Abandoned baskets, an oversold order flagged, a guest matched to a customer and a pay link: where lazysite calls each, what changes, and what needs a ... |
+| [`2026-12-11-the-shop-read-cache.md`](2026-12-11-the-shop-read-cache.md) - The shop read cache | SM1513: what ruling 327's table asks, what OOM's cache and the basket's copy already give, and a design that fills the rest in the Odoo extension |
 | [`apps-portability-workplan.md`](apps-portability-workplan.md) - Apps portability and the marketplace: workplan | SM715-SM723, sequenced. Eight core phases chipped away alongside ordinary releases until the round trip passes, which is critical mass; the marketplac... |
 | [`next-release.md`](next-release.md) - The next release: what is queued, and what stable needs after it | 0.11.11 beta, then a stable. What each item is, what decides it, and what is deliberately held back. Kept here rather than in a conversation, because ... |
 
@@ -239,4 +240,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*123 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*124 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
