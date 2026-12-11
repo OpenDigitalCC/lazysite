@@ -56,7 +56,7 @@ use Lazysite::Timing ();
 
 # n986 (ruling 370): this engine's own timing phases, declared to the generic hook
 # when the module loads (the endpoint declares them too, before its stopwatch starts).
-Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply));
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply cache));
 
 our $DOCROOT = '';
 
@@ -747,7 +747,7 @@ sub outcome_of {
 # SM1546: `secrets` is HOW MANY request secrets the call carried - a number, never a
 # name's value - so the audit trail says a call was a secret-carrying one.
 our @CALL_FIELDS = qw(at call_id actor session visitor ip login binding operation mode phase
-    outcome kind ms via decl idem repeat run decision secrets);
+    outcome kind ms via decl idem repeat run decision secrets cache);
 my %CALL_FIELD = map { $_ => 1 } @CALL_FIELDS;
 
 # SM1366 (ruling 124): THE ACCOUNT THE REQUEST IS SIGNED IN AS. A call made under a
@@ -1652,6 +1652,24 @@ sub call {
         return ( _refusal( \%rec, $rkind, $rwhy ) )[1] unless $rok;
     }
 
+# SM1513 (ruling 373, plan section 4.1): THE SHOP READ CACHE, asked after everything above has passed - the gate,
+# the mode, the connection, the binding and its parameters - and before the cap is taken, so a hit is not counted
+# against the binding's rate and a miss is, as today. Only a binding that names a class is asked; one that does not
+# runs exactly as it did. A hit answers here and is one call record.
+    my $t_cache = _now_hires();
+    my $rc;
+    if ( ref $b->{cache} eq 'ARRAY' && @{ $b->{cache} } ) {
+        require Lazysite::Odoo::ReadCache;
+        $rc = Lazysite::Odoo::ReadCache::begin(
+            binding => $b, params => $params, mode => $c{mode}, conn => $conn, lz => _lz(), max_kb => $conn->{max_kb},
+            writes => $class->writes, engine => $engine, files => $files, secrets => \%secret
+        );
+    }
+    if ( $rc && $rc->{answer} ) {
+        record_call( %rec, outcome => 'answered', ms => int( ( _now_hires() - $t_cache ) * 1000 ), cache => $rc->{state} );
+        return $rc->{answer};
+    }
+
     my ( $capok, $capwhy ) = _take_cap( $b, $class, %c );
     return ( _refusal( \%rec, 'rate', $capwhy ) )[1] unless $capok;
 
@@ -1661,6 +1679,8 @@ sub call {
     my $res = eval { _run( $b, $class, $conn, $params, \%c, \%secret ) };
     my $err = $@;
     $secret{$_} = undef for keys %secret;    # the call is done with them
+    $res        = Lazysite::Odoo::ReadCache::finish( $rc, $res ) if $rc;
+    $rec{cache} = $rc->{state} if $rc && $rc->{state} =~ /\A(?:miss|skip)\z/;
     my $out = _finish( \%rec, $res, $err, $t0,
         $class->writes ? ( $b->{apply} eq 'immediate' ? 'apply' : 'plan' ) : _is_immediate($class) ? 'apply' : 'run' );
     # SM1395: an anonymous binding's immediate apply is spent as it answers - the

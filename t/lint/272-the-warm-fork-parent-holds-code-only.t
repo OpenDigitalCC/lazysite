@@ -155,6 +155,10 @@ my %T       = (
     'extensions/odoo/lib/Lazysite/Odoo/Binding.pm' => { '%FROM_INPUT' => $DERIVED, '%SNIFFED' => $DERIVED, '%SERVICE_OPS' => $DERIVED, '%ENGINE_ONLY' => $DERIVED },
     'extensions/odoo/lib/Lazysite/Odoo/Download.pm' => { '%INLINE_OK' => $DERIVED },
     'extensions/odoo/lib/Lazysite/Odoo/Fields.pm' => { '%TYPE' => 'derived at load from the module\'s constant TYPES()' },
+    # SM1513: the read cache's encoders and its class table, constructed or derived with no request data
+    'extensions/odoo/lib/Lazysite/Odoo/ReadCache.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
+    'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Class.pm' => { '%CLASS' => $DERIVED },
+    'extensions/odoo/lib/Lazysite/Odoo/ReadCache/Store.pm' => { '$J' => 'a JSON::PP encoder, constructed with no data' },
     'lib/Lazysite/Outbox.pm' => { '$MAIL_SENDER' => $SEAM },
     'lib/Lazysite/Timing.pm' => {
         '%KNOWN' => 'the built-in phase names, plus those a surface registers once at load (register_phases); code and names only, no visitor data',
@@ -244,7 +248,7 @@ my %RUNS = (
     # n986: the one registration of the endpoint's fixed phase names with Timing's generic
     # hook (register_phases): constants, no person, no credential, nothing a request brings
     'lazysite-odoo.pl'         => [qr/\Aexit main\(\) if !caller;\z/, qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply basket copy\)\);\z/],
-    'extensions/odoo/lib/Lazysite/Odoo.pm' => [qr/\ALazysite::Timing::register_phases\(qw\(plan plan-store prune approve apply\)\);\z/],
+    'extensions/odoo/lib/Lazysite/Odoo.pm' => [qr/\ALazysite::Timing::register_phases\(qw\([a-z0-9 -]+\)\);\z/],
     'lib/Lazysite/WarmFork.pm' => [qr/\Aexit main\(\@ARGV\) unless caller;\z/],
     # sets the module's request variables to "no request" (nobody, no capability,
     # no reach) when it compiles, so nothing reads them unset: constants, no person
