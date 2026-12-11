@@ -648,6 +648,13 @@ sub _handler_type {
             # SM1173: NO schema default - a default here is saved into the binding
             # and would pin a read to the write numbers. Empty stands for the
             # default of what the binding does.
+            { key => 'cache', label => 'Read cache classes', type => 'text',
+                note => 'Optional, a read only: product, price, stock - comma separated. A page\'s read of this binding is then kept '
+                    . 'for the shortest of the classes\' times (the Odoo settings readcache_ttl_product 3600, readcache_ttl_price 600, '
+                    . 'readcache_ttl_stock 300 seconds) and shared by every visitor, so use it only where what one visitor may '
+                    . 'see every visitor may see. Name stock where the answer carries availability: it is shown as a status and '
+                    . 'never a count. Refused on a binding that writes, works for a visitor or a signed-in person, carries a '
+                    . 'secret or an address parameter, or is the basket\'s or the payment\'s. Empty: the read is live.' },
             { key => 'rate_per_visitor_hour', label => 'Cap: runs per visitor per hour',
                 type => 'number',
                 note => 'Leave empty for the default: 2000 for a read, 20 for a write. A number here replaces it, higher or lower.' },

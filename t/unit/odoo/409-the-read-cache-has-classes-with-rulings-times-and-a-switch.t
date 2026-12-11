@@ -6,6 +6,10 @@
 #   * R2  a class time of 0 turns that class off, and readcache = 0 turns all off
 #   * R3  a bad value is a `lazysite check` FAIL naming the key and its line, and the default is used
 #   * R4  an unset setting uses the ruling's default, and a set one wins
+#   * R5  a binding that writes cannot name a class
+#   * R6  a binding with a visitor_param, secrets, an address_param, a session credential, an engine parameter or a
+#         never-cached model cannot name a class
+#   * R7  an unknown class name is refused at save; a binding with no `cache` is live (carries none)
 #   * and the provisional entry cap and the 200 MB byte cap are named here, so the guide's figures are held
 #
 # Sabotage: change a default in Lazysite::Odoo::ReadCache::Class (R1 goes red); let a write binding keep its
@@ -77,5 +81,62 @@ subtest 'R4 an unset setting uses the default and a set one wins' => sub {
     write_conf( $quiet, odoo_url => 'https://odoo.example' );
     ok( !( grep { $_->{text} =~ /read cache/ } @{ Lazysite::Odoo::Check::run( $quiet, "$quiet/lazysite" ) } ), 'a site that uses none hears nothing' );
 };
+
+# --- the binding's field (step 2) -------------------------------------------------------------------
+
+sub parsed {
+    my (%h) = @_;
+    return Lazysite::Odoo::Binding::parse( { id => 'b1', operation => 'shop.catalogue', modes => 'public', %h } );
+}
+
+subtest 'R7 an unknown class is refused at save; a binding with no cache carries none' => sub {
+    my ( $b, $why, $field ) = parsed( cache => 'price,stock' );
+    is_deeply( $b->{cache}, [qw(price stock)], 'the classes, in the engine\'s order' );
+    ( $b, $why, $field ) = parsed( cache => 'stock, price' );
+    is_deeply( $b->{cache}, [qw(price stock)], 'spaces and order do not matter' );
+    ( $b, $why, $field ) = parsed( cache => 'prise' );
+    ok( !$b, 'refused' );
+    like( $why, qr/'prise' is not a class/, 'by name' );
+    is( $field, 'cache', 'on its field' );
+    ($b) = parsed();
+    is_deeply( $b->{cache}, [], 'no field: live, as every binding is today' );
+    ($b) = parsed( cache => '' );
+    is_deeply( $b->{cache}, [], 'blank: live' );
+};
+
+subtest 'R6 a visitor\'s, a secret\'s, an address\'s, a session\'s and an engine\'s binding cannot name a class' => sub {
+    for my $case (
+        [ 'a visitor_param', visitor_param => 'basket' ],
+        [ 'secrets', operation => 'pay.settle', secrets => 'code', modes => 'authenticated' ],
+        [ 'an address_param', address_profile => 'office',  address_param => 'inside' ],
+        [ 'a session credential', credential  => 'session', modes => 'authenticated' ],
+        [ 'an engine parameter (the basket\'s)', operation => 'shop.basket' ],
+        [ 'a never-cached model', operation => 'core.read', fixed => 'model=stock.quant' ],
+        )
+    {
+        my ( $name, @h ) = @$case;
+        my ( $b, $why, $field ) = parsed( cache => 'price', @h );
+        ok( !$b, "$name: refused" ) or next;
+        is( $field, 'cache', "$name: on the cache field" );
+        like( $why, qr/\Acache/, "$name: the sentence says what" );
+    }
+    my ($ok) = parsed( cache => 'price', operation => 'shop.catalogue' );
+    ok( $ok, 'a public read with none of those may' );
+    my ($m) = parsed( cache => 'stock', operation => 'core.read', fixed => 'model=product.template' );
+    ok( $m, 'and a core read of a model that is not on the list' );
+};
+
+subtest 'R5 a binding that writes cannot name a class' => sub {
+    my ( $d, $fake ) = shop_ready();
+    my $r = eval { bind( $d, id => 'reader', operation => 'shop.products', modes => 'public', cache => 'price' ) };
+    ok( $r, 'a read names a class' ) or diag $@;
+    my $w = eval { bind( $d, id => 'writer', operation => 'shop.add', modes => 'public', apply => 'immediate', params => 'k=basket_key,p=product,q=qty', cache => 'price' ); 1 };
+    ok( !$w, 'a write is refused at save' );
+    like( $@, qr/cache.*writes|writes.*cache/i, 'saying so' ) or diag $@;
+    my $h = Lazysite::Odoo::Hooks::handler_save( { id => 'w2', operation => 'shop.add', cache => 'price', modes => 'public', apply => 'immediate', params => 'k=basket_key,p=product,q=qty' }, { docroot => $d } );
+    ok( !$h->{ok}, 'handler_save says no' );
+    like( $h->{why}, qr/cache: .*writes/, 'and why' );
+};
+
 
 done_testing;

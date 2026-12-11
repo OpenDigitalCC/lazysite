@@ -135,6 +135,8 @@ sub handler_save {
         return "operation: $why" unless $class;
         my $w = Lazysite::Odoo::Binding::check_against( $b, $class );
         return ( $w =~ /\Asecrets:/ ? $w : "params: $w" ) if length $w;
+        return 'cache: this binding operation writes, and a write is never kept: take the cache field off, or use a read'
+            if @{ $b->{cache} || [] } && $class->writes;
 
         # SM1180: what the request path needs of the operation, kept beside the
         # binding and stamped, so a call that oomd answers loads no OOM.

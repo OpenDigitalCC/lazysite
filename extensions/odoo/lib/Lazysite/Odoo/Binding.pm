@@ -48,7 +48,8 @@ package Lazysite::Odoo::Binding;
 # otherwise be a security property nobody wrote down.
 use strict;
 use warnings;
-use Lazysite::Odoo::Download ();
+use Lazysite::Odoo::Download         ();
+use Lazysite::Odoo::ReadCache::Class ();
 
 our @MODES = qw(scheduled authenticated public);
 
@@ -281,6 +282,18 @@ sub _pairs {
 
 # parse( \%handler ) -> ( \%binding, '' ) or ( undef, why, field )
 #
+# The models whose reads OOM's own data cache never keeps (stock, reservations, pickings, order state): a read of
+# one of them is never a read cache's either. A core read or get must name its model in `fixed`: one a request could
+# choose is not known.
+sub _never_cached_model {
+    my ( $op, $fixed ) = @_;
+    return '' unless $op =~ /\Acore\.(?:read|get)\z/;
+    my $m = $fixed->{model};
+    return 'no fixed model (a core read\'s model is named in fixed, never by a request)' unless defined $m && length $m;
+    return "the model $m (stock and order state are never kept)" if $m =~ /\A(?:stock\.|sale\.order(?:\.line)?\z)/;
+    return '';
+}
+
 # The SHAPE only - no OOM needed. Whether the operation exists and declares the
 # parameters is check_against(), which needs the registry.
 # SM1173: the default caps, per hour. A scanning page is a read and needs
@@ -476,6 +489,28 @@ sub parse {
         for (@n) { return ( undef, "$k: '$_' is not an address profile name", $k ) unless /\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/ }
         $b{$k} = \@n;
     }
+
+# SM1513 (ruling 327, ruling 373; plan section 4.2): THE READ CACHE CLASSES this binding's answer may be kept
+# under, `cache: price,stock`. A class means "what one visitor may see, every visitor may see": a binding that
+# works for one visitor or one person, carries a secret, is told where the request came from, or is one of the
+# engine's own (the basket's and the payment's) is refused a class here, by name. That a binding does not WRITE
+# is asked of the operation at save (Lazysite::Odoo::Hooks::handler_save) and again at every call. No class: the
+# binding is live, as every binding was before.
+    my ( $classes, $cwhy ) = Lazysite::Odoo::ReadCache::Class::parse_list( $h->{cache} );
+    return ( undef, $cwhy, 'cache' ) unless $classes;
+    if (@$classes) {
+        my $why =
+            length $vp           ? 'a visitor_param (it is one visitor\'s answer)'
+            : @secrets           ? 'secrets'
+            : length $ap         ? 'an address_param'
+            : $cred eq 'session' ? 'a session credential (it is one person\'s answer)'
+            : $ENGINE_PARAMS{$op} ? 'an operation the engine gives its own parameters (the basket\'s and the payment\'s)'
+            : ( $h->{answer} // '' ) eq 'download' ? 'a download'
+            :                                        '';
+        $why ||= _never_cached_model( $op, $fixed );
+        return ( undef, "cache: this binding has $why, so its answer cannot be kept for every visitor", 'cache' ) if length $why;
+    }
+    $b{cache} = $classes;
 
     # SM1166: the binding's own cap on a rows parameter, which can only LOWER the
     # one the operation declares. Unset: the operation's cap stands.
