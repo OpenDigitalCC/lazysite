@@ -269,7 +269,8 @@ sub readcache {
     $say->( 'OK', 'the read cache classes that are on: ' . ( @on ? join( ', ', map { "$_ ($s->{ttl}{$_} s)" } @on ) : 'none' )
             . "; most $s->{max_mb} MB and $s->{max_entries} entries (the entry count is provisional until SM1516 measures it)" );
     $say->( 'OK', 'bindings that name a read cache class: ' . join( ', ', map { "$_->[0] ($_->[1])" } @named ) ) if @named;
-    my $dir = "$docroot/lazysite/odoo/readcache";
+    require Lazysite::Paths;
+    my $dir = Lazysite::Paths::lazysite_dir($docroot) . "/odoo/readcache";
     if ( -d $dir ) {
         my $mode = ( stat $dir )[2] & 07777;
         $say->( 'WARN', sprintf( 'lazysite/odoo/readcache is mode %04o: it holds what the shop shows, and the cache wants 0700', $mode ), 'chmod 700 lazysite/odoo/readcache' )

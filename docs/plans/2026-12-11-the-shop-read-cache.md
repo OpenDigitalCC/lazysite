@@ -69,14 +69,14 @@ Three facts shape the design.
 
 ## What was checked
 
-- OOM's data cache, `lib/Odoo/Cache/Data.pm` (whole file, 390 lines), `docs/OPS.md:769-782` ("Data cache"), its spec `docs/specs/cache-2.md:15-35`, and every user of `max_age` in `lib` and `packs`.
+- OOM's data cache, `t/vendor/oom/lib/Odoo/Cache/Data.pm` (whole file, 390 lines), `docs/OPS.md:769-782` ("Data cache"), its spec `docs/specs/cache-2.md:15-35`, and every user of `max_age` in `lib` and `packs`.
 - The shop pack's own cache: `packs/shop/lib/Odoo/Pack/Shop/Common.pm:67` (`our $KEEP = 60`, lines 88-98) and `packs/shop/README.md:95-104`.
 - Lazysite's hold on both: `extensions/odoo.pl:149-160` (the two settings), `Odoo.pm:1273-1300` (`data_cache_dir`, `_data_cache_conf`), `starter/lazysite/templates/docs/odoo.md:129-145` (the guide), and the basket's copy, `extensions/odoo/lib/Lazysite/Odoo/Basket/Copy.pm`.
 
 ## What OOM's cache is (facts the table depends on)
 
-- Off unless the config says `data_cache = 1` (`lib/Odoo/Ops/Config.pm:78`, `:278`). A read is live unless it names `max_age`; OOM sets no default (`Data.pm:37-39`, `:255`).
-- `max_age` is a parameter of `core.read` and `core.get` (`lib/Odoo/Ops/Core/Read.pm:74`, `Get.pm:55`) and of a pack operation that declares it and passes it (`lib/Odoo/Ops/Pack.pm:102-103`). A search of `packs/` for `max_age`, `data_cache` and `Cache::Data` finds nothing: no shop or pay operation opts in. I repeated the search of the basket plan (section 12) and the result is the same, on package 0.62.
+- Off unless the config says `data_cache = 1` (`t/vendor/oom/lib/Odoo/Ops/Config.pm:78`, `:278`). A read is live unless it names `max_age`; OOM sets no default (`Data.pm:37-39`, `:255`).
+- `max_age` is a parameter of `core.read` and `core.get` (`t/vendor/oom/lib/Odoo/Ops/Core/Read.pm:74`, `Get.pm:55`) and of a pack operation that declares it and passes it (`t/vendor/oom/lib/Odoo/Ops/Pack.pm:102-103`). A search of `packs/` for `max_age`, `data_cache` and `Cache::Data` finds nothing: no shop or pay operation opts in. I repeated the search of the basket plan (section 12) and the result is the same, on package 0.62.
 - Per model signal: the newest `write_date` and the record count, archived records counted, read by one `read_group` and kept in a file for `max_age` seconds. An answer is served only while the signal it was filled under is the signal now (`Data.pm:209-235`, `:268-278`). So OOM's cache has a real answer to "Odoo changed", bounded by `max_age`. The spec rules "No push" (`cache-2.md`, rulings), so a change is seen when the signal file is next read.
 - Per login: the key holds url, db, login, model, domain, fields, order, limit, language, pricelist, archived flag and context (`Data.pm:52-56`, `:258-264`). Files 0600 in a directory 0700 (`Data.pm:187-207`). Size cap `max_mb`, default 200, oldest first, swept at most every 10 seconds (`Data.pm:158`, `:301-330`).
 - Never cached, whatever `max_age` says: `stock.quant`, `stock.move`, `stock.move.line`, `stock.picking`, `sale.order`; the quantity fields of products; `sale.order.line` state and invoice fields (`Data.pm:87-101`).
