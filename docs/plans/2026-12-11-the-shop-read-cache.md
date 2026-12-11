@@ -449,3 +449,24 @@ Each question has options and a recommended answer. None re-asks what a filing o
 10. Who may mark a binding for the cache.
     Options: (a) `manage_odoo`, as every binding (`Hooks.pm`, `capability_info`); (b) a new capability.
     Recommended: (a). The save-time refusals (4.2) are the guard, and the guide names the responsibility.
+
+# 11. Ruling 373 (2026-12-11): the shop read cache
+
+The owner answered the ten questions of section 10 on 11 December 2026. This section and the sections it amends are the specification for the build.
+
+1. **A mixed answer** lives as long as its shortest class (option a, 4.4).
+2. **OOM's own cache.** Lazysite caches above the call now. boom is asked separately for `max_age` on `shop.catalogue`, `shop.product` and `shop.categories` (option a, with b filed as an ask).
+3. **The manager's cache page.** The purge is on the extension's own page and over MCP. A generic hook lets the core Cache page list extension purges; it is filed on its own (option a).
+4. **Files only** in v1 (option a).
+5. **The scheduled refresh** is a schedule entry that runs a classed binding and stores the answer (option a).
+6. **The stock map belongs to the site and is managed by a person, not held in code.** Different products have different maps. boom provides the numbers and does no mapping; lazysite maps them. This amends 4.5:
+   - The map is site data in the Odoo extension, edited on its manager page under `manage_odoo`, and over MCP.
+   - It holds a default rule, and rules for a product category or a product, each giving the thresholds that turn a free quantity into `available`, `low` or `not-available`. The most specific rule wins.
+   - `discontinued` comes from Odoo's own answer (`orderable` 0 with reason `no-longer-available`), never from a number.
+   - The count is used only to work out the status, at fill time and on a live read alike. It is removed before the answer is stored or returned, so a page still never sees a count (ruling 327: a status, never a count).
+   - A change to the map bumps the `stock` generation, so no status worked out under the old map is served.
+   - boom's `band` is not used for the status. Where an answer carries a band and no number (`shop.catalogue` today), boom is asked to add `free_qty`. Until it does, that answer's stock status is `not-available` only when the row is not orderable for stock, and `available` otherwise, and the guide says so.
+7. **`readcache`** defaults to 1 and is inert until a binding names a class (option a).
+8. **A request that loses the refill lock** serves the expired entry once, bounded by the refill, and never during an outage (option a).
+9. **The bounds on disk.** The byte cap is 200 MB, as boom's. The entry cap is set from SM1516's measurement, with a provisional default chosen at the build and named in the guide.
+10. **Marking a binding for the cache** needs `manage_odoo` (option a).

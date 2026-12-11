@@ -110,3 +110,7 @@ The table's row "Basket contents: live, held in the site's own session store" is
   the quotation. The cached copy is the "order" row of ruling 327's table: kept until it is altered, and
   invalidated on any change.
 - The live read at payment is unchanged (R3).
+
+# Ruling 373 (2026-12-11): the read cache
+
+Ruling 373 answers the ten questions of `docs/plans/2026-12-11-the-shop-read-cache.md` (section 10). It is recorded in full there, as that plan's section 11, and the plan is the specification for this filing. In short: a mixed answer lives as long as its shortest class; the cache sits above the call, in files; and the stock map belongs to the site. That map is managed under `manage_odoo`, with per-category and per-product rules. boom provides the numbers and lazysite works out the status. A page never sees a count.
