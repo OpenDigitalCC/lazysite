@@ -666,7 +666,8 @@ JSON header describing the terms (amount converted to the asset's smallest unit,
 USDC on Base by default), rendering a custom `402.md` if present. Authenticated
 members of a page's `auth_groups` bypass payment entirely - membership substitutes
 for per-article payment, reusing the auth-group machinery. A working demo ships
-(`payment-demo.pl`).
+(`payment-demo.pl`). This gate protects a page; taking a **card payment for an
+order** is a different feature, the payments extension in Part V.
 
 ---
 
@@ -1012,6 +1013,40 @@ when it writes. Lazysite holds no Odoo model name, field name or RPC shape -
 - **The call record** (`lazysite/odoo/calls.jsonl`) is one line per call with
   fixed fields - never a value, a report or a key - and one `odoo-call` audit
   line. Odoo's fault text is logged and never returned.
+- **A binding may run as the service login** (`credential: service`, the
+  connection's `odoo_service_login` and its key file) for the operations that are
+  the site's own and no person's: `shop.abandoned` (scheduled only),
+  `shop.guest_match` and `pay.link`, each applied at once. With no service login
+  the call is refused, naming the two settings.
+- **A binding may carry a request secret** (`secrets:`), such as a new password from
+  a mailed link, to an operation applied at once that declares it. The value goes in
+  memory to the operation and to nothing else: never the plan, the journal, a log,
+  the answer, the call record or a stored submission. A secret the operation
+  returns (a guest's order token) goes back only to the request that made it. Each
+  such call counts on the sign-in limiter and is refused under `odoo_daemon:
+  required`, as it runs in the process.
+- **Where a call's time went is in the access log.** The endpoint enters finer
+  `Lazysite::Timing` phases (`plan`, `plan-store`, `prune`, `approve`, `apply`, and
+  the basket's `basket` and `copy`), declared through core's generic
+  `register_phases`, so core names no feature's phases. Every endpoint answer also
+  writes **one line to `lazysite/logs/access-YYYYMMDD.jsonl`** through
+  `Lazysite::AccessLog`: time, path (query cut off), status, channel `odoo` (which
+  the stats extension does not count as a visit), host, milliseconds and phases, and
+  no cookie, token, session, address, user agent, account or body. `first_party: off`
+  and `retention_days` in `stats.conf` govern it as they do the processor's line.
+- **The plan prune is off the request path**: at most hourly, bounded to 500 entries
+  a pass, in a detached process after the answer is out, so no customer's write
+  waits on clearing old plans.
+- **A provider session's identity is cheap in a cold process.** The extension hook
+  index is decoded by `Cpanel::JSON::XS` when it is installed (4.0 or newer) and by
+  `JSON::PP` otherwise; the pure-Perl decoder spent about 45 ms of every cold
+  process that did not already hold the index (a warm pooled worker holds it). No session, signature, expiry or revocation check
+  moved.
+- **The OOM data cache is set per site.** `odoo.conf` may carry `odoo_data_cache`,
+  `odoo_data_cache_max_mb` and the field-definition lifetimes
+  (`odoo_cache_ttl_fields_unstamped`, `odoo_cache_ttl_stamp_denied`,
+  `odoo_cache_stamp_conf`, the last a name only), given to oomd and the in-process
+  path alike; an unset key is written nowhere, so OOM's own default applies.
 
 A reading operation that returns `rows` beside `fields` has its descriptors
 drawn by the data extension's own descriptor rules, or refused by name; lazysite
@@ -1031,10 +1066,16 @@ per-user path's own page and security entries. Page: `/docs/odoo`.
 `extensions/payments.pl`, a contract extension in lazysite-common (installed
 disabled), takes a card payment through the provider's **hosted page** (Stripe
 first, one module per provider behind one interface). The visitor is sent to the
-provider and back; no card number, expiry or security code reaches the site. The
-provider's **signed notice** says what was paid. Built so far: the configuration,
-the secrets, the provider client, the record and the page endpoint (SM1158 S0 to
-S4); the Odoo quotation, the hand-off to Odoo and the operator page follow.
+provider and back; no card number, expiry or security code reaches the site, and
+**staff never take card details**: a customer who phones is sent a link and pays
+on the site. The provider's **signed notice** says what was paid. The extension
+covers the whole route: the configuration, the secrets, the provider client, the
+record and the page endpoint (SM1158 S0 to S4); a start for an Odoo quotation, whose
+amount, currency and version Odoo answers (S5); the hand-off that records the
+payment in Odoo (S6); and the operator's page (S7). Odoo stays the record of the
+order, the price and the payment, and **lazysite never computes a price, a tax or a
+stock figure**: it asks Odoo and shows the answer. The extension's guide is
+`/docs/card-payments`.
 
 - **The settings** are `lazysite/payments.conf`: `payments_provider` (`stripe`),
   `payments_mode` (`test` or `live`; live needs a site served over https, which a
@@ -1042,12 +1083,22 @@ S4); the Odoo quotation, the hand-off to Odoo and the operator page follow.
   path on this site, default `/payment`), `payments_signature_tolerance` (60 to 600
   seconds, default 300), `payments_rate_per_visitor_hour` and `payments_rate_per_hour`
   (the start caps, defaults 10 and 200), `payments_keep_days` (how long attempt
-  records are kept, 7 to 3650, default 400), and the **fixed order**
-  `payments_order_reference`, `payments_order_amount` (whole minor units, 1999 is
-  19.99) and `payments_order_currency` (set all three or none): until orders come
-  from Odoo, a payment can be started for that one order, and a request never
-  names an amount. A value that is not one of a key's values is a fault the engine
-  names, and it refuses until it is fixed.
+  records are kept, 7 to 3650, default 400) and `payments_provider_timeout` (1 to
+  60 seconds, default 20: a slow provider is given up at that time and the start
+  answers `unavailable`). **What a start pays for** is one of two things, never
+  both. With `payments_order_binding` (an Odoo binding for `pay.payable`) it is an
+  Odoo order: the request names the order and its access token, and Odoo answers
+  the amount, the currency and the quotation's version; a quotation changed after
+  the start is refused at the hand-off, so no one is charged an old total. With the
+  **fixed order** `payments_order_reference`, `payments_order_amount` (whole minor
+  units, 1999 is 19.99) and `payments_order_currency` (set all three or none), for
+  trying the route before an Odoo order exists, it is that one order. Either way a
+  request never names an amount. The Odoo side is named by `payments_handoff_binding`
+  (`pay.settle`), `payments_choices_binding` and the three postings
+  (`payments_provider_id`, `payments_journal_id`, `payments_payment_method_line_id`),
+  which have no default: a site that has not chosen where the books post starts no
+  payment, and the refusal names the missing key. A value that is not one of a key's
+  values is a fault the engine names, and it refuses until it is fixed.
 - **The four secrets** (API key and webhook signing secret, for test and for live)
   are set and cleared with `payments-secret-set` and `payments-secret-clear` and
   read as set or not with `payments-status` (control API, capability
@@ -1073,6 +1124,135 @@ S4); the Odoo quotation, the hand-off to Odoo and the operator page follow.
   bytes of printable ASCII per field.
   A payer starts one payment at a time: a second start waits (up to 10 seconds) for the
   first and reuses its open attempt, or is refused as busy, never run alongside it.
+- **The hand-off to Odoo** records a paid attempt in Odoo with `pay.settle`, as the
+  Odoo connection's **service credential** and for no person, giving Odoo the order,
+  the quotation's version, the provider's payment id and the postings; Odoo records
+  a transaction under its own Stripe provider, so Odoo's own refund works. It starts
+  **at once when the signed webhook records a payment as paid**, in a process
+  detached from the request (so the provider's `200` never waits on Odoo), and the
+  daemon's `payments-handoff` job, every five minutes, is the catch-up for any that
+  failed or were missed. Both take one lock per attempt, so Odoo is never asked for
+  one attempt twice at once. A retry is safe: Odoo answers a payment it already
+  holds and changes nothing. A refusal that no retry cures (a changed quotation, an
+  amount that is not the order's, an order that cannot take a payment) flags the
+  attempt for a person with the reason; a setting that is wrong for every payment is
+  flagged as a configuration fault, retried hourly for seven days, and named in the
+  log. The order's access token is kept with the attempt, dropped once Odoo has the
+  payment, and is in no log, command line or page. Odoo's own Stripe webhook is
+  removed from the Stripe account, so the site's signed webhook is the one place
+  events arrive and one party records a payment.
+- **A guest's stock is checked again when the payment is recorded** (boom 0.62).
+  `payments_confirm_binding` names a binding for `shop.confirm`; after `pay.settle`
+  the hand-off calls it once with `paid`. An order Odoo cannot fill is **still
+  confirmed and flagged for staff** (a To Do activity, to `payments_oversold_assign_to`
+  when set, with Odoo's confirmation mail only when `payments_confirm_notify` is on):
+  **the oversold order is never refunded or cancelled automatically**, because that
+  is a decision for a person. The result (`done`, `oversold`, `not-draft`) is on the
+  attempt and the operator's page. A lost answer asks again without calling
+  `pay.settle` again. A signed-in customer's basket is not checked again yet; that
+  waits for boom.
+- **A pay link** is how a customer who phones pays. Odoo's portal link for a
+  quotation carries its order and access token; `/pay?order=...&access_token=...`
+  (the starter page `pay.md`) opens a button that posts them to the start route, on
+  a page that carries no amount. Staff can instead make the link on the operator's
+  page (`payments-link`, `manage_payments`, through `payments_link_binding` running
+  Odoo's `pay.link`); it is shown once and is in no log, call record or audit line.
+  A wrong token and a missing order are answered in the same words, so the link
+  cannot probe which orders exist.
+- **The operator sees it**: the extension's own manager page
+  (`/manager/payments-attempts`, `manage_payments`) shows the attempts by state, the
+  hand-offs that failed or are held and why, the flags, the last notice per mode, a
+  filtered list and the call record, through two read-only control-API actions,
+  `payments-list` and `payments-calls` (no order token, actor or event, and no MCP
+  twin). A payment taken more than a day ago that Odoo has not been told of is one
+  bell notice, and `lazysite check` adds a line only for a fault: no signing secret
+  for the mode, live mode on an `http://` site, no notice for seven days while
+  payments start, a payment a day late.
+- **A refund is started in Odoo**, never by the site. When the provider says the
+  money went back, the site records its `charge.refunded` notice against the
+  attempt; the extension never starts a refund.
+- **Timing**: the start runs under `Lazysite::Timing` and reports the provider's call
+  as its own phase, `provider;desc="stripe"`, apart from `call` (Odoo's), so a site
+  with `server_timing: on` reads the two budgets separately.
+
+## The shop: a basket before and after a contact (SM1480, SM1514)
+
+A site can sell the products of a private Odoo 18: the visitor fills a basket,
+pays on the site by card (above), and the quotation becomes a sale order. Odoo is
+never reachable from the internet; lazysite is its only door, for the visitor and
+for the card provider. **Odoo stays the record** of products, prices, tax, delivery,
+stock, customers and orders. The shop is the Odoo extension's `?basket=1` route and
+the payments extension, off until a sysop enables them; the abandoned-basket job,
+the stock check at payment and the guest match need boom 0.62.
+
+- **Before a contact the basket is lazysite's.** A visitor's lines (variant and
+  quantity, at most 50 lines and 16 KB, quantities held as text and added in
+  millionths, never a float) are one record per visitor key under `lazysite/odoo/basket/`,
+  mode 0600 in a 0700 directory, held for **at most 7 days from the first line**: the
+  clock is absolute, touching the basket never moves it, and a site may lower the 7
+  but never raise it. An hourly prune, off the request path in a detached process,
+  clears what nobody read again.
+- **A contact makes the quotation.** The checkout contact form (name, email, address)
+  makes the lines an Odoo quotation. The record is written as `creating` with an
+  idempotency key **before** Odoo is asked, so a lost answer is never silent and the
+  next contact recovers; the access token Odoo gives for a guest's quotation is kept
+  once (0600), never in an answer, a log or the browser. From then on the basket
+  *is* the quotation and lazysite holds only its order, the token and a cached copy.
+  A signed-in person's lines move to their own Odoo account once, on their first call
+  after signing in; a guest who signs in keeps the guest quotation and is told.
+- **The cached copy answers a view and Odoo wins.** The copy is dropped by a change
+  this visitor makes, a cancelled or foreign order, sign-out, a payment event for the
+  order and its age (`basket_cache_ceiling`, 900 seconds, because nothing tells
+  lazysite of an edit made in Odoo); an unreachable Odoo serves the last copy marked
+  stale. The payment start for a quotation on record takes its order and token from
+  the record (the browser never carries them) and **reads the lines live**: a line
+  that cannot be had now is refused `not-payable` with the lines that fell short, and
+  the provider is not called. A quotation changed since the page was drawn is
+  refused `changed`.
+- **One JSON call.** `GET /cgi-bin/lazysite-odoo.pl?basket=1` mints the visitor key
+  and answers the basket and the visitor token; `POST` takes `{op}` of `add`, `set`
+  (absolute; 0 removes), `remove`, `contact` or `match`, behind the endpoint's token
+  check and rate caps. Every answer is one object (state, lines, units, totals, notices,
+  `can_pay`, a `rev`) that names no token, visitor key or record. A change that names
+  an old `rev` is refused `basket-changed` (409) with the basket as it now is, so two
+  tabs never overwrite each other. A page is told whether a line can be had
+  (`orderable` and a notice), **never a stock count**. Refusals are by kind (`stock`,
+  `quantity`, `expired`, `full`, `busy`, `unavailable`, `rate`, `signin-required`) and
+  Odoo's own words are not passed on. Settings (`basket_binding_<role>`,
+  `basket_hold_days`, `basket_cache_ceiling`, the caps) are in `odoo.conf`, and
+  `lazysite check` names a hold over 7 days, an unknown binding and a binding whose
+  caps are too low for a basket.
+- **The page draws it, and the page works without script.** The browser helper's
+  `LazysiteOdoo.basket` (`read`, `add`, `set`, `remove`, `contact`, `match`) draws each
+  answer, as text, into every `[data-ls-odoo-basket]` region; that attribute is what
+  makes the engine add the helper to a page. Without script a link goes to a confirm
+  page that mints the key and changes nothing (no GET changes a basket); its form
+  posts to the same function and is answered `303 See Other` to the plain basket
+  page or to a same-site `next`. The plain pages are standalone, send no script and a
+  content security policy that allows none.
+- **Abandoned baskets are cancelled, never deleted.** `shop.abandoned` (boom 0.62) is
+  run daily by the site's own schedule through an Odoo binding with `credential:
+  service`, cancelling a quotation with no payment and no change for 30 days; Odoo leaves an order that holds a payment alone. Each run logs its counts
+  and no customer's name, `lazysite check` warns when guest quotations are made and
+  nothing cancels the abandoned ones, and the payments job names a paid attempt Odoo
+  has not been told of before the 30 days could cancel its order.
+- **A guest is matched to a customer after their email is proved.** After payment
+  only, on the return page, the visitor may ask for a code of six digits mailed (by
+  the site's own mail path) to the address they gave: good for fifteen minutes and
+  three tries, one mail per address in ten minutes. A right code runs `shop.guest_match`
+  as the service credential and the visitor is told one plain sentence for `matched`,
+  `none` or `ambiguous`, **never who holds an address**; an ambiguous match is a
+  warning for staff with no address. The guest's email is kept in the basket record
+  (0600) from the contact until the code is checked or the record ends. The return
+  page is the site's own page: it carries the basket region with a match region
+  inside, and the helper draws the step the read carries; the plain basket page
+  draws the same steps as forms.
+
+What the shop does not do: it **never computes a price, tax, delivery charge or
+stock figure** and trusts no amount from the browser; **a page never sees a stock
+count**; **staff never take card details**; **the oversold order is never refunded
+automatically**; and it holds a quotation's lines no longer than the quotation
+exists. The guide is `/docs/odoo`, "The basket".
 
 ## Notifications
 
@@ -1203,7 +1383,9 @@ lose an event because a caller arrived before a registry entry.
 **First-party analytics** (SM140): lazysite records its own traffic, so visitor
 statistics work out of the box - no web-server log access, no ACLs, no vhost
 changes, and no nginx-in-front-of-Apache undercount. The processor appends one
-compact JSON line per request to `lazysite/logs/access-YYYYMMDD.jsonl`,
+compact JSON line per request (and the Odoo endpoint one per call, on its own
+channel that no visit count includes, with its timing phases and no visitor
+fields) to `lazysite/logs/access-YYYYMMDD.jsonl`,
 **anonymised at write**: a daily-salted visitor key, never the IP;
 attacker-controlled fields sanitised against log injection; O_APPEND-atomic
 appends; daily files pruned by retention (default 90 days); `first_party: off`
@@ -2029,7 +2211,35 @@ Pages, Netlify, or Cloudflare Pages.
   across the eight gated CGIs (three documented per-file branch overrides at
   60); an unmeasured gated CGI fails the gate rather than silently skipping.
 - **Benchmark** (`bench.pl`) - a host-relative gate on the hot paths (render, token
-  verify, password verify), failing only on a gross regression.
+  verify, password verify), failing only on a gross regression. A figure is compared
+  only with a baseline captured on the same host, and a host with none refuses and
+  names the capture command.
+- **Heavy runs keep to limits, and move to the build machine** (n983, SM1545, SM1550,
+  n989) - on the shared dev host every runner (suite, gate, precheck, coverage, make)
+  takes two jobs at nice 19, pinned to two CPUs, under a timeout, defined once in
+  `tools/heavy-lock.sh`; a machine of its own runs a job per CPU. The nightly whole
+  suite, the release gate (`tools/gate-remote.sh`), a handoff whose change reaches
+  the whole suite and the overnight integration run on the HPS build machine, with
+  no local fallback; `release.sh build` refuses a receipt unless it names the commit,
+  its tree, the version and channel, a pass and a host.
+- **The test suite records and prunes itself** (SM1548, SM1549, SM1550, n984) - every
+  whole-suite run appends each file's result, count and time to a 180-day history
+  (an observation, never a gate), which answers what never failed, what is slowest
+  and what is flaky; a handoff runs the lints and the tests its change reaches and
+  says why; a test that cannot do its work **fails and never skips**; every file has
+  a time limit and a bound on the processes it starts.
+- **The load and soak tier** (SM1555) - `tools/soak.sh` builds a real install (the
+  pool launcher with the front door on, nginx in front of it with the shipped vhost)
+  and, for 20 minutes by default, sends it concurrent requests over the page, static,
+  API, form and WebDAV surfaces. At seeded-random intervals it sends TERM to a pool
+  worker, restarts the pool and sends a request that times out, each opening a
+  window. It looks on purpose for the timing and concurrency faults the suite had
+  found only by chance. It counts an answer whose status or body marker is not the
+  URL's (`wrong`), a request with no answer (`lost`), a 5xx outside a window it
+  caused, and a process left over or a worker above the pool's memory limit
+  (`leaked`), and prints one summary line the test history records as one row. It
+  runs nightly on the build machine after the suite and **refuses on the shared dev
+  host**, where only a one-request, ten-second `--dry-run` is allowed.
 
 The test suite is large (thousands of tests across unit, integration, journey,
 smoke, lint, and tools tiers) and is a release gate, alongside the `perlcritic`
