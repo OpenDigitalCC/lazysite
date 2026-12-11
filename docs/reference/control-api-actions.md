@@ -241,6 +241,7 @@ tone: medium
 `payments-calls` | manage_payments | attempt (query), kind (query), outcome (query), limit (query)
 `payments-choices` | manage_payments |  
 `payments-handoff-run` | manage_payments |  
+`payments-link` | manage_payments | order (body), website (body)
 `payments-list` | manage_payments | state (query), handoff (query), flag (query), order (query), limit (query), offset (query)
 `payments-postings-set` | manage_payments | payment_method_line_id (body), journal_id (body)
 `payments-secret-clear` | manage_payments | mode (body), kind (body)
