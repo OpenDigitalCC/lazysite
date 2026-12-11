@@ -19,6 +19,7 @@ package main;
 # it loads nothing - ADR 0001 keeps the render path free of the Lazysite:: tree.
 use strict;
 use warnings;
+use Fcntl qw(LOCK_EX LOCK_NB);  # SM1559: the render lock (already imported by the script)
 
 our ( $CT_CACHE_DIR, $DOCROOT, $CACHE_BASE );
 
