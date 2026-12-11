@@ -19,7 +19,6 @@ package main;
 # it loads nothing - ADR 0001 keeps the render path free of the Lazysite:: tree.
 use strict;
 use warnings;
-use Fcntl qw(LOCK_EX LOCK_NB);  # SM1559: the render lock (already imported by the script)
 
 our ( $CT_CACHE_DIR, $DOCROOT, $CACHE_BASE );
 
@@ -180,7 +179,7 @@ sub render_lock_take {
     my $ok = sysopen( my $fh, "$dir/" . sha256_hex($html_path), Fcntl::O_RDONLY() | Fcntl::O_CREAT(), 0664 );
     umask $old;
     return undef unless $ok;
-    return $fh if flock( $fh, LOCK_EX | LOCK_NB );
+    return $fh if flock( $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() );
     close $fh;
     return 0;
 }
