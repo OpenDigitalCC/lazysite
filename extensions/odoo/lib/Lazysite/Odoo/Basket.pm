@@ -59,7 +59,8 @@ sub _send {
 # member_* roles, and pay.payable when it has no order of its own to find
     my $acts = $role =~ /\Amember_/ || ( $role eq 'payable' && !( $engine && defined $engine->{order} ) );
     if ( $acts && length( $ctx{odoo_session} // '' ) ) { %ctx = ( %ctx, mode => 'authenticated', csrf_visitor_key => $ctx{visitor_key} ) }
-    return Lazysite::Odoo::call( $b, $input, %ctx, ( $engine && %$engine ? ( engine_params => $engine ) : () ) );
+# SM1513 (plan 4.8): a basket role is never kept by the read cache, whatever its binding names: a quotation is read live
+    return Lazysite::Odoo::call( $b, $input, %ctx, no_readcache => 1, ( $engine && %$engine ? ( engine_params => $engine ) : () ) );
 }
 
 # What a write answered in its change's `returned` (the first that is a hash): the

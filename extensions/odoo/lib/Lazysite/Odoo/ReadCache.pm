@@ -121,7 +121,13 @@ sub begin {
     return \%st unless $lookup || $mode eq 'scheduled';
 
     my ( $inputs, $why ) = key_inputs( $b, $o{params}, $o{conn}, $names );
-    unless ($inputs) { $st{state} = 'skip'; return \%st } # a shape that is not bounded reads live and keeps nothing
+    unless ($inputs) {    # a shape that is not bounded reads live and keeps nothing
+        $st{state} = 'skip';
+        _phase('cache');
+        _desc('skip');
+        _phase('call');
+        return \%st;
+    }
     my $key = key_for($inputs);
     my %gen;
     for my $c (@$names) {

@@ -128,7 +128,8 @@ sub _send {
         if $role eq 'record' && ( $b->{operation} // '' ) ne 'pay.settle';
     return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the confirm binding does not run shop.confirm' }
         if $role eq 'confirm' && ( $b->{operation} // '' ) ne 'shop.confirm';
-    return Lazysite::Odoo::call( $b, $input, %ctx, ( %$engine ? ( engine_params => $engine ) : () ) );
+# SM1513 (plan 4.8): the payment start is never answered from the read cache, whatever its binding names
+    return Lazysite::Odoo::call( $b, $input, %ctx, no_readcache => 1, ( %$engine ? ( engine_params => $engine ) : () ) );
 }
 
 sub _bool { my ($v) = @_; return ( ref $v ? ( $v ? 1 : 0 ) : ( defined $v && $v =~ /\A(?:1|true)\z/i ? 1 : 0 ) ) }

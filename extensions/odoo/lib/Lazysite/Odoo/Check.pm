@@ -186,6 +186,8 @@ sub basket {
         push @bound, $r;
         $say->( 'WARN', "the binding '$id' that basket_binding_match names runs as the $b->{credential} login: shop.guest_match runs as the service login and refuses any other", 'give it credential: service' )
             if $r eq 'match' && ( $b->{credential} // '' ) ne 'service';
+        $say->( 'WARN', "the binding '$id' that basket_binding_$r names also names a read cache class (@{ $b->{cache} }): the basket is never kept by the cache, so it is read live", 'take the cache field off that binding, or use another for the basket' )
+            if ref $b->{cache} eq 'ARRAY' && @{ $b->{cache} };
         require Lazysite::Odoo::Binding;
         my ($per) = Lazysite::Odoo::Binding::rate_limits( $b, 1 );
         if ( $r =~ /\A(?:create|member_create|set|member_set)\z/ && $per < 240 ) {
@@ -194,6 +196,8 @@ sub basket {
         }
     }
     $say->( 'OK', 'the basket has bindings for: ' . join( ', ', @bound ) ) if @bound;
+    $say->( 'WARN', 'the basket has settings but no basket_binding_read, so the payment start skips its stock check', 'name the binding that reads the quotation (shop.basket)' )
+        unless grep { $_ eq 'read' } @bound;
     $say->( 'WARN', 'the basket has settings but no basket_binding_create, so a guest can hold lines and never start a quotation', 'name the binding that makes a quotation (shop.guest_basket)' )
         unless grep { $_ eq 'create' } @bound;
     return;

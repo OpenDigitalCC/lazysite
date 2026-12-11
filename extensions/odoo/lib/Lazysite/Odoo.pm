@@ -1658,7 +1658,7 @@ sub call {
 # runs exactly as it did. A hit answers here and is one call record.
     my $t_cache = _now_hires();
     my $rc;
-    if ( ref $b->{cache} eq 'ARRAY' && @{ $b->{cache} } ) {
+    if ( ref $b->{cache} eq 'ARRAY' && @{ $b->{cache} } && !$c{no_readcache} ) {
         require Lazysite::Odoo::ReadCache;
         $rc = Lazysite::Odoo::ReadCache::begin(
             binding => $b, params => $params, mode => $c{mode}, conn => $conn, lz => _lz(), max_kb => $conn->{max_kb},
