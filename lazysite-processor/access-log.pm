@@ -62,6 +62,13 @@ sub _timing_to {
     return;
 }
 
+# SM1559: a phase says what it was (Server-Timing's `desc`), a fixed word.
+sub _timing_desc {
+    return unless $TIMING;
+    Lazysite::Timing::desc( $_[0], $_[1] );
+    return;
+}
+
 # The header line for this response, as a list so a caller can `print "$_\n" for`
 # it as it does the security headers. The operator mark is decided HERE, from the
 # identity the page gate already settled, by the same _is_manager the admin bar

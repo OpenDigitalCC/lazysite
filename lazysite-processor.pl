@@ -409,6 +409,10 @@ my $HOST_CACHE_DIR   = "$CACHE_BASE/hosts";    # SM110 phase 2: per-alias-host p
 # reasoning is beside _tt_dep and write_deps.
 our @TT_DEPS;        # absolute paths this render read
 our $TT_DEP_LIVE;    # a source with no local mtime (url:) was used
+# SM1559: try_serve_cache found a kept copy lapsed by its ttl alone (it may be
+# served while another request renders). Set per request by try_serve_cache and
+# cleared by main before it asks; no initialiser (lint 39).
+our $KEPT_LAPSED;
 # SM1356/SM1357: the tables a render read (their change stamps) and when what it
 # shows stops being true. REQUEST-scoped, not render-scoped: a site-wide
 # `schedule:` is resolved with the site vars, before process_md starts the
@@ -1167,7 +1171,47 @@ sub try_serve_cache {
         _serve_cached_page( $base, $md_path, $html_path, $html_stat, $ttl );
         return 1;
     }
+
+    # SM1559 (ruling 375): THE COPY HAS LAPSED, AND ONLY ITS TTL HAS. A page that
+    # declares a `ttl:` and is kept says how stale it may be; past that, the
+    # request that finds it so renders it again, and until that render lands
+    # every other request would find the same lapsed copy and start a render of
+    # its own - the second, third and fourth read of a slow source, at once.
+    # This marks the copy as one that may be served WHILE another request
+    # renders (main takes the render lock and asks). Only when nothing else
+    # has made it wrong: it post-dates the page's source and the conf, no table
+    # stamp or expiry says it is untrue, and it is within the hard limit
+    # (kept_max_age, below), past which the request renders for itself as ever.
+    $KEPT_LAPSED = 1
+        if defined $ttl
+        && $html_stat->[9] >= $md_stat->[9]
+        && $html_stat->[9] >= $conf_mtime
+        && deps_stamps_fresh( $base, $html_stat->[9] )
+        && ( time() - $html_stat->[9] ) < _kept_max_age();
     return 0;
+}
+
+# SM1559: THE HARD LIMIT, `kept_max_age` in lazysite.conf, in seconds: how old a
+# kept copy may be and still be served while another request renders it afresh.
+# A copy older than this, or none, is rendered in the request that asked, as
+# before. The default is an hour; 0 turns the serving of a lapsed copy off (every
+# request that finds one renders). An unreadable value is the default.
+sub _kept_max_age {
+    my %sv = resolve_site_vars();
+    my $v  = $sv{kept_max_age};
+    return ( defined $v && $v =~ /\A\d{1,9}\z/ ) ? $v + 0 : 3600;
+}
+
+# SM1559: the lapsed kept copy, served to a request that found another request
+# rendering it. Says so in its Server-Timing `desc`, and never claims more life
+# than a second: it is the copy that is about to be replaced.
+sub _serve_kept_during_render {
+    my ( $base, $md_path, $html_path, $html_stat ) = @_;
+    $ACCESS_REC{c} = 1;    # SM140: served from the page cache
+    _timing_desc( 'render', 'kept-during-render' );
+    log_event( 'DEBUG', _request_page(), 'kept copy served while it renders' );
+    _serve_cached_page( $base, $md_path, $html_path, $html_stat, 1 );
+    return;
 }
 
 # SM1498: answer from a cache file that is fresh. The page the shared cache
@@ -1833,6 +1877,7 @@ sub main {
 
     # Fast path: serve from cache if eligible. Skip when NOCACHE,
     # query-carrying request, or any protection flag is set.
+    $KEPT_LAPSED = 0;    # SM1559: this request's, never the last one's (a pooled worker)
     unless ( $ENV{LAZYSITE_NOCACHE} || $has_query_request || $protected ) {
         return if try_serve_cache( $base, $md_path, $html_path,
             \@html_stat, \@md_stat );
@@ -1866,18 +1911,55 @@ sub main {
             $filtered_query{_protected} = 1;
         }
 
+        # SM1559 (ruling 375): ONE RENDER PER KEPT PAGE AT A TIME. A copy lapsed
+        # by its ttl alone is rendered afresh by the request that takes the
+        # page's lock; a request that finds it taken serves the lapsed copy at
+        # once and never waits. A lock that cannot be made (undef) is not a
+        # reason to wait either: the request renders as it always did.
+        my $render_lock;
+        if ($KEPT_LAPSED) {
+            $render_lock = render_lock_take($html_path);
+            if ( defined $render_lock && !$render_lock ) {
+                my @now = stat $html_path;
+                _serve_kept_during_render( $base, $md_path, $html_path, @now ? \@now : \@html_stat );
+                return;
+            }
+
+            # Taken by this request: the render that held it may have landed
+            # between the stat above and now, and a second one for a copy that
+            # is fresh again is the very thing the lock is for.
+            if ($render_lock) {
+                my @now = stat $html_path;
+                return if @now && try_serve_cache( $base, $md_path, $html_path, \@now, \@md_stat );
+            }
+        }
+
         my $page = process_md( $md_path, $html_path, $md_stat[9], \%filtered_query );
+
+        # The copy is written (or left): let the next request render.
+        undef $render_lock;
+
         # SM1141: a template that asked the visitor's address made this render the
         # visitor's own (process_md has already kept it out of the cache).
         $protected = 1 if $main::RENDER_BY_ADDRESS;
+
+        # SM1559: process_md answered with the copy it already had, because a
+        # read this render depends on failed. That copy is neither re-recorded
+        # nor a fresh render; it is sent for a second, as it is about to be tried
+        # again.
+        my $kept_good = $main::RENDER_KEPT_GOOD ? 1 : 0;
         my $ct   = peek_content_type($md_path);
         my $ttl = $protected ? undef : _ttl_until( peek_ttl($md_path), $TT_DEP_EXPIRES ); # SM1356
-        write_ct( $base, $ct ) unless $protected;
-        # SM311: record what this render read, beside the render itself. Written
-        # AFTER process_md, because that is what resolved the sources - a `scan:`
-        # glob's matches are not knowable from the front matter alone.
-        write_deps($base) unless $protected;
-        log_event( 'INFO', $uri, 'page rendered' );
+        $ttl = 1 if $kept_good && defined $ttl;
+        unless ( $protected || $kept_good ) {
+            write_ct( $base, $ct );
+
+            # SM311: record what this render read, beside the render itself. Written
+            # AFTER process_md, because that is what resolved the sources - a `scan:`
+            # glob's matches are not knowable from the front matter alone.
+            write_deps($base);
+        }
+        log_event( 'INFO', $uri, 'page rendered' ) unless $kept_good;
         # Admin bar added here (post-cache, per-viewer), not inside the cached page.
         my $sent = _inject_admin_bar_live( $page, $md_path );
 

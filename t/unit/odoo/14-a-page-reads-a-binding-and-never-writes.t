@@ -71,6 +71,30 @@ subtest 'the binding\'s mode still decides' => sub {
     like( $log, qr/kind=mode/, 'refused by the mode gate' );
 };
 
+# SM1559 (ruling 375): a read that FAILED marks the render, so core keeps the
+# page's last good copy instead of the empty page. The mark is core's one generic
+# signal (`failed => 1` in a refusal's detail, then @RENDER_READ_FAILED); what
+# does not fail - a binding that names nothing - leaves it clear.
+subtest 'a refused or failed read marks the render, and a good one does not' => sub {
+    my $failed_marks = sub {
+        my ($spec) = @_;
+        @main::RENDER_READ_FAILED = ();
+        my ( $log, %v ) = quiet( sub { main::resolve_tt_vars( { x => $spec } ) } );
+        return [@main::RENDER_READ_FAILED];
+    };
+    is_deeply( $failed_marks->('odoo:list'), [], 'a read that answered leaves the render unmarked' );
+
+    is_deeply( $failed_marks->('odoo:staff'), ['odoo(x)'], 'a read Odoo refused (the mode gate) marks it, by source and variable' );
+
+    $fake->no_such_model('x.product');
+    is_deeply( $failed_marks->('odoo:list'), ['odoo(x)'], 'a read that failed (the model faulted) marks it' );
+    delete $fake->{no_model}{'x.product'};
+
+    is_deeply( $failed_marks->('odoo:nope'), [], 'a binding that names nothing is the same on every render: unmarked' );
+    is_deeply( $failed_marks->('odoo:basket'), [], 'a refusal by the engine\'s own rules is unmarked as well' );
+    is_deeply( $failed_marks->('odoo:list'), [], 'and the read works again once the fault is gone' );
+};
+
 subtest 'switched off, or no such binding' => sub {
     my ( $v, $log ) = var('odoo:nope');
     is( $v, '', 'an unknown binding renders empty' );

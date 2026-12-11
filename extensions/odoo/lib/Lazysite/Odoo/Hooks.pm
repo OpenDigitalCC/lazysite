@@ -31,6 +31,11 @@ use Lazysite::Odoo::Binding ();
 
 # `odoo:<binding>` - a public read's report for a page. Answers ( $report ) or
 # ( undef, $why, %detail ); core makes the report inert and logs a refusal.
+# SM1559 (ruling 375): `failed => 1` in the detail says the read failed on this
+# render - a call Odoo refused or did not answer, or an operation that could not
+# be asked whether it writes - so core keeps the page's last good copy rather than
+# the empty page this render makes. A refusal that is the same on every render (a
+# binding that names nothing, a rule of the engine's) does not carry it.
 sub source_binding {
     my ( $id, $ctx ) = @_;
     no warnings 'once';
@@ -54,11 +59,12 @@ sub source_binding {
         if ( $b->{credential} // '' ) eq 'session';
     my $w = Lazysite::Odoo::writes_of($b);
     return ( undef, 'refused - a render never runs an operation that writes'
-            . ( defined $w ? '' : ' (and this one could not be asked whether it does)' ), binding => $id )
+            . ( defined $w ? '' : ' (and this one could not be asked whether it does)' ), binding => $id,
+        failed => ( defined $w ? 0 : 1 ) )
         unless defined $w && !$w;
     my $r = Lazysite::Odoo::call( $b, {}, mode => 'public', ip => ( $ctx->{address} // '' ),
         host => ( $ctx->{host} // '' ) ); # E-Q1: a domain's binding renders only on its own host
-    return ( undef, ( $r->{error} // '' ), binding => $id, kind => ( $r->{kind} // '' ) ) unless $r->{ok};
+    return ( undef, ( $r->{error} // '' ), binding => $id, kind => ( $r->{kind} // '' ), failed => 1 ) unless $r->{ok};
     require Lazysite::Odoo::Fields;
     return ( Lazysite::Odoo::Fields::page_report( $r->{report} ) );
 }

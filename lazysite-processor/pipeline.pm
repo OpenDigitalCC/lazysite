@@ -984,6 +984,26 @@ our %RENDER_QUERY;
 # file-scoped initialiser in a part runs at load, not per request - lint 39).
 our $RENDER_BY_ADDRESS;
 
+# SM1559 (ruling 375): A RENDER WHOSE READ FAILED IS NOT KEPT OVER A GOOD COPY.
+# @RENDER_READ_FAILED holds one "prefix(variable)" per page-variable source that
+# said, in its answer, that what it reads could not be read on this render (see
+# resolve_source); no data, only where. Cleared at the top of every process_md,
+# which is what a pooled worker needs. $RENDER_KEPT_GOOD is set when process_md
+# answered with the page it already had instead of the render, so the caller
+# neither re-records the page's content type and dependencies nor treats the
+# answer as a fresh render. No initialisers (lint 39).
+our @RENDER_READ_FAILED;
+our $RENDER_KEPT_GOOD;
+
+# The copy a failed render leaves alone: the kept page as it is on disk, or undef
+# when there is none or it is empty (nothing worth keeping over).
+sub _good_copy {
+    my ($html_path) = @_;
+    return undef unless defined $html_path && -f $html_path && -s _;
+    my $page = read_file($html_path);
+    return ( defined $page && length $page ) ? $page : undef;
+}
+
 # SM1068: did this render carry a viewer? A render made for one must never reach
 # the shared cache - see process_md.
 sub _render_has_viewer {
@@ -1008,6 +1028,8 @@ sub process_md {
     # survives to write_deps - which runs immediately after this returns.
     @TT_DEPS     = ();
     $TT_DEP_LIVE = 0;
+    @RENDER_READ_FAILED = ();    # SM1559
+    $RENDER_KEPT_GOOD   = 0;
 
     my $raw_text = _draft_is($md_path) ? _draft_text() : read_file($md_path);    # SM1030
     my ( $meta, $body ) = parse_yaml_front_matter($raw_text);
@@ -1084,7 +1106,26 @@ sub process_md {
     # anonymous render.
     # SM688: and a render holding nav gate tokens only where the front end cannot
     # serve the file without the processor resolving them (_nav_gates_cacheable).
-    if ( !%$query && !_render_has_viewer() && _nav_gates_cacheable($page) ) {
+    if ( !%$query && !_render_has_viewer() && _nav_gates_cacheable($page) && @RENDER_READ_FAILED ) {
+
+        # SM1559 (ruling 375): a read this render depends on FAILED, so what it
+        # made is the page without its data. The good copy goes on being served,
+        # untouched - its mtime too, so it is not freshened and the next request
+        # tries the read again - and the visitor who caused the render gets it.
+        # With no good copy there is nothing to protect: the render is served as
+        # it always was and not kept, so the next request reads again.
+        my $names = join ', ', @RENDER_READ_FAILED;
+        my $good  = $ENV{LAZYSITE_NOCACHE} ? undef : _good_copy($html_path);
+        if ( defined $good ) {
+            log_event( 'WARN', _request_page(), 'a page-variable read failed; the kept copy is served and left as it was',
+                sources => $names );
+            $RENDER_KEPT_GOOD = 1;
+            return $good;
+        }
+        log_event( 'WARN', _request_page(), 'a page-variable read failed and there is no kept copy; the render is served and not kept',
+            sources => $names );
+    }
+    elsif ( !%$query && !_render_has_viewer() && _nav_gates_cacheable($page) ) {
         _timing_to('write');    # SM1144
         write_html( $html_path, $page );
         _timing_to('render');

@@ -252,6 +252,7 @@ my %T = (
         '$ENGINE_HOME_MD'        => [ exempt => 'a path derived from the docroot once' ],    # SM1285
         '@TT_DEPS'               => [ reset  => 'process_md' ],
         '$TT_DEP_LIVE'           => [ reset  => 'process_md' ],
+        '$KEPT_LAPSED'           => [ reset  => 'main' ],    # SM1559
         '@TT_DEP_STAMPS'         => [ reset  => 'reset_request_state' ],    # SM1357
         '$TT_DEP_EXPIRES'        => [ reset  => 'reset_request_state' ],    # SM1356
         '%AUTH_CONTEXT'          => [ reset  => 'handle_one_request' ],
@@ -313,6 +314,8 @@ my %T = (
         '@SOURCE_ALTERNATE_KEYS' => [ exempt => $BEGIN_CONST ],
         '%RENDER_QUERY'          => [ exempt => 'localised (`local %RENDER_QUERY`) by process_md for the render and restored on exit' ],
         '$RENDER_BY_ADDRESS'     => [ reset  => 'main' ],
+        '@RENDER_READ_FAILED'    => [ reset  => 'process_md' ],    # SM1559
+        '$RENDER_KEPT_GOOD'      => [ reset  => 'process_md' ],    # SM1559
     },
     'lazysite-processor/registries.pm' => {
         '$_has_registries'     => [ exempt => 'whether the site has registry templates: availability, not access (SM973 checked it)' ],
@@ -322,6 +325,7 @@ my %T = (
         '$_scan_id_done' => [ reset => '_reset_scan_identity' ],
         '$_scan_user'    => [ reset => '_reset_scan_identity' ],
         '@_scan_groups'  => [ reset => '_reset_scan_identity' ],
+        '@RENDER_READ_FAILED' => [ reset => 'process_md' ],    # SM1559: the same variable as pipeline.pm's
         '$CANON_TEXT' => [ exempt => 'SM1512 R3: the text of lazysite.conf the canonical-host split was made from, compared whole with the next ask; the same for every visitor' ],
         '%CANON_BASE' => [ exempt => 'SM1512 R3: the split of that text (the base settings), held while the text is the same string; the same for every visitor' ],
         '%CANON_OV'   => [ exempt => 'SM1512 R3: the split of that text (the alias overrides), held while the text is the same string; the same for every visitor' ],

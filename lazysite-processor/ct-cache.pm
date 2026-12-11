@@ -157,4 +157,31 @@ sub write_html {
         or log_event( 'WARN', _request_page(), 'page cache sidecar failed', path => $html_path, error => "$@" );
 }
 
+# SM1559 (ruling 375): THE RENDER LOCK, one per kept page.
+#
+# A non-blocking flock on a file in the engine's own cache directory
+# ($CACHE_BASE/lock, named by the digest of the cache path as the sidecar's is, so
+# nothing is written beside the page). It is the kernel's lock on the open
+# handle: a process that dies - a worker killed mid-render included - lets go of
+# it with the handle, so no lock outlives its holder and nothing sweeps for stale
+# ones. The file itself is never removed (removing it under a holder would hand
+# the next request a second, unlocked file).
+#
+# Answers the held handle (this request renders; keep the handle open for the
+# render and let it go after), 0 (another process is rendering this page), or
+# undef (the lock could not be made - a read-only cache directory - and the caller
+# renders as it always did: a lock that cannot be taken is never a reason to
+# wait). It NEVER waits.
+sub render_lock_take {
+    my ($html_path) = @_;
+    my ( $dir, $old ) = ( "$CACHE_BASE/lock", _cache_umask() );
+    make_path($dir) unless -d $dir;
+    my $ok = sysopen( my $fh, "$dir/" . sha256_hex($html_path), Fcntl::O_RDONLY() | Fcntl::O_CREAT(), 0664 );
+    umask $old;
+    return undef unless $ok;
+    return $fh if flock( $fh, LOCK_EX | LOCK_NB );
+    close $fh;
+    return 0;
+}
+
 1;

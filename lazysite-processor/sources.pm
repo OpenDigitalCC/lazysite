@@ -46,6 +46,7 @@ use warnings;
 
 our ( $DOCROOT, $LAZYSITE_DIR, $CONF_FILE, $CT_CACHE_DIR, $REQUEST_CROOT, $TT_DEP_LIVE, @TT_DEPS, %ENV_ALLOWLIST, %RENDER_QUERY );
 our ( @TT_DEP_STAMPS, $TT_DEP_EXPIRES );    # SM1356/SM1357: see _tt_dep_stamp
+our @RENDER_READ_FAILED;                    # SM1559: see resolve_source and process_md
 
 # --- Sources and site vars ---
 #
@@ -809,6 +810,17 @@ sub _escape_db_rows {
 #
 # A source's answer: ( $value ) - a scalar, list or mapping for the template -
 # or ( undef, $why, %detail ) for a refusal.
+#
+# SM1559 (ruling 375): A SOURCE MAY SAY THE READ FAILED. `failed => 1` among the
+# detail of a refusal means "what this source reads could not be read this time"
+# (the system it asks was down or refused the call), as against a refusal that is
+# the same on every render (a binding that names nothing). A render that holds a
+# failed read is not kept over a good copy (process_md): the empty page the
+# failure made must not replace the page the last good read made. A source that
+# dies, cannot be loaded or whose extension is off says nothing of the kind: that
+# is the same on every render, and it is the empty value as before. Core names no
+# source here; the signal is one key, and the source's prefix and the page
+# variable's name go to the log, never what was read.
 # The index file's name, as Lazysite::Extensions::Hooks::index_path spells it
 # (t/unit/extensions/79 pins the two): a stat, so a site with no hooks loads no
 # module for this, and one that has loads the reader once per process.
@@ -869,8 +881,9 @@ sub resolve_source {
     }
     my ( $value, $why, %detail ) = @out;
     unless ( defined $value ) {
+        push @RENDER_READ_FAILED, "$prefix($key)" if $detail{failed};    # SM1559
         log_event( 'WARN', $page, "$prefix: page variable read nothing", key => $key, why => ( $why // '' ),
-            map { ( $_ => ( $detail{$_} // '' ) ) } grep { !ref $detail{$_} } sort keys %detail );
+            map { ( $_ => ( $detail{$_} // '' ) ) } grep { $_ ne 'failed' && !ref $detail{$_} } sort keys %detail );
         return '';
     }
     return _source_inert($value);
