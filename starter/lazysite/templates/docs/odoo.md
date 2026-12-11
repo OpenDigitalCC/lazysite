@@ -1342,6 +1342,93 @@ file, instead of the connection login. Only `shop.abandoned` (scheduled),
 (`apply: immediate`). With no service login set the call is refused and names the
 two settings. Through `oomd` the call names the daemon's `service` credential.
 
+## The shop read cache
+
+A page that lists products, shows a price or says whether something is in stock
+asks Odoo each time it is drawn. The read cache keeps the answer of a read for a
+short while and serves it again. It is the extension's own, in files under
+`lazysite/odoo/readcache/` (mode 0700, entries 0600), and nothing outside the
+extension knows of it.
+
+A binding is kept only when its definition names a class in `cache:` (one or
+more of `product`, `price`, `stock`, separated by commas); a binding that names
+none runs exactly as it always did. A write is never kept, and a binding
+cannot name a class if it takes a visitor's own value (`visitor_param`), a
+secret, an address, a person's session, a download, or a stock or sale-order
+model: saving it is refused, saying why. The basket's roles and the payment
+start never read from the cache whatever their binding says, so a basket and
+the stock check at payment are always live; `lazysite check` warns when a
+basket role names a class, and when `basket_binding_read` is unset (the stock
+check at payment is then skipped).
+
+| Class | What it holds | Kept for |
+| --- | --- | --- |
+| `product` | name, description, images, category | 3600 seconds |
+| `price` | a price on a list or a product page | 600 seconds |
+| `stock` | a stock status, never a count | 300 seconds |
+
+An answer that names several classes is kept as long as the shortest. Only a
+`public` call looks an entry up; a `scheduled` call reads live and stores (the
+refresh), and an `authenticated` call reads live and stores nothing. The entry
+is found by the binding and its definition, the operation, the parameters, the
+connection and the classes, so editing a binding makes its entries misses. A
+request value that is not a whole number, a decimal or a short word of letters,
+digits, `_` and `-` is read live and not kept. Of several requests that find an
+entry expired, one refills it; the others are given the old entry once, marked
+`stale`, or read live when there is none. A kept answer carries `cached` 1,
+`cached_at` and `age`; a live one says `cached` 0.
+
+A page's own `ttl:` stacks on top: a page rendered and kept for ten minutes can
+show an answer that was already up to its class's time old.
+
+### Stock is a status, from the site's map
+
+No count is ever stored or shown: not `free_qty`, not the levels, not boom's
+`band`. A stock row carries a `status` instead: `available`, `low`,
+`not-available` or `discontinued`. It is worked out from the free quantity, on
+a live read and again when an entry is filled, by the site's stock map.
+
+- The default map, when none is saved: `not-available` at a free quantity of 0
+  or less, `low` above 0 up to 5, `available` above 5.
+- The map is the site's data (`lazysite/odoo/readcache/stock-map.json`,
+  written atomically), a default rule and rules for a product category, a
+  template or a variant, each `{ "not_available_max": N, "low_max": N }`. The
+  most specific rule wins: a variant, then a template, then a category, then
+  the default. A category rule applies to rows that carry their categories (a
+  catalogue row does); a variant read through a template takes the template's.
+- `discontinued` is Odoo's word, never a number: the row is not orderable and
+  its reason is `no-longer-available`, or Odoo does not know the variant.
+- `shop.catalogue` carries no free quantity yet. Until it does a row that is not
+  orderable for stock is `not-available` and every other row is `available`.
+  The day it carries one, the row is mapped like any other.
+
+A manager holding `manage_odoo` edits the map on the extension's own page
+(Odoo read cache, in the manager), or with `odoo-readcache-stock-map` and
+`odoo-readcache-stock-map-set` (MCP `odoo_readcache_stock_map` and
+`odoo_readcache_stock_map_set`). A map that is not well formed is refused and
+changes nothing; a saved one moves the `stock` generation, so no status worked
+out under the old map is served. The same page and the action
+`odoo-readcache-purge` (MCP `odoo_readcache_purge`) purge `product`, `price`,
+`stock`, `orders` (the basket's copies of a quotation) or `all`: the
+generation of that class moves, so nothing made before is served, and nothing
+is sent to Odoo. The core Cache page does not list this purge.
+
+### Settings
+
+`odoo.conf` holds `readcache` (1; 0 makes every read live),
+`readcache_ttl_product` (3600), `readcache_ttl_price` (600),
+`readcache_ttl_stock` (300; a class set to 0 is off), `readcache_max_mb` (200)
+and `readcache_max_entries` (5000). The entry count is provisional until the
+measurement SM1516 asks for; the 200 MB cap is OOM's own data cache default.
+An entry larger than `odoo_max_kb`, or a fill that would pass either cap, is
+answered live and not kept. A sweep, claimed once an hour by the Odoo endpoint
+after a request that stored an entry and run detached, removes expired and
+purged entries and the oldest beyond the caps, 500 at a time; a file it cannot
+read is counted and left alone. `lazysite check` refuses a value the cache
+would not take, names the classes that are on, and warns when the directory is
+wider than 0700. Server-Timing shows a `cache` phase (`hit`, `miss`, `stale` or
+`skip`), and the call record carries `cache` (`miss`, `skip` or `hit`).
+
 ## Domains
 
 On an instance serving several domains, a binding with `domain:` runs:
