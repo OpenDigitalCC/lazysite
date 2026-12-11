@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 6"
 area: performance
-status-note: "CANDIDATE. Cache table RULED (ruling 327); ruling 373 answers the plan. Built on claude/sm1513-a-plan-for-the-shop-read-cache (unreleased): the read cache, its status-only stock map, the purge, the bounds and the sweep. Entry cap 5000 is provisional until SM1516. The generic Cache page hook is filed as SM1570."
+status-note: "CANDIDATE. Cache table RULED (ruling 327); ruling 373 answers the plan. Built on claude/sm1513-a-plan-for-the-shop-read-cache (unreleased): the read cache, its status-only stock map, the purge, the bounds and the sweep. Entry cap 5000 is provisional until SM1516. The generic Cache page hook is filed as SM1573."
 ---
 
 # What was seen

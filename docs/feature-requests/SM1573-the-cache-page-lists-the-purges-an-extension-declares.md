@@ -1,6 +1,6 @@
 ---
-id: SM1570
-title: "SM1570: the Cache page lists the purges an extension declares"
+id: SM1573
+title: "SM1573: the Cache page lists the purges an extension declares"
 subtitle: "From SM1513 (ruling 373 item 8): the Odoo extension's read cache has its own purge, on its own manager page, because the core Cache page cannot list an extension's caches. A generic hook would put every extension's purge in one place."
 brand: plain
 standard-margins: true
