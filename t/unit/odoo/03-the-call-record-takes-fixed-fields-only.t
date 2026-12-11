@@ -47,8 +47,8 @@ is_deeply( [ sort keys %{ $l[0] } ],
     [ sort qw(at call_id actor visitor ip login binding operation mode phase outcome ms) ],
     'exactly the fields given, plus the time' );
 is_deeply( [ sort @Lazysite::Odoo::CALL_FIELDS ],
-    [ sort qw(at call_id actor session visitor ip login binding operation mode phase outcome kind ms via decl idem repeat run decision secrets) ],
-    'the field list is the one the filing names (SM1164 adds `via`: daemon or in-process; SM1180 adds `decl`: stored or rechecked; SM1223 adds `idem`, the key OOM holds, and `repeat`; SM1275 adds `run`, a resumed run\'s handle, and `decision`, what was decided and how many; SM1366 adds `session`, the session hash kept beside the signed-in account; SM1546 adds `secrets`, how many request secrets the call carried, never a value), and nothing to carry a payload' );
+    [ sort qw(at call_id actor session visitor ip login binding operation mode phase outcome kind ms via decl idem repeat run decision secrets cache) ],
+    'the field list is the one the filing names (SM1164 adds `via`: daemon or in-process; SM1180 adds `decl`: stored or rechecked; SM1223 adds `idem`, the key OOM holds, and `repeat`; SM1275 adds `run`, a resumed run\'s handle, and `decision`, what was decided and how many; SM1366 adds `session`, the session hash kept beside the signed-in account; SM1546 adds `secrets`, how many request secrets the call carried, never a value; SM1513 adds `cache`: miss, skip or hit, how the read cache served a read), and nothing to carry a payload' );
 
 my $mode = ( stat Lazysite::Odoo::calls_file() )[2] & 07777;
 ok( !( $mode & 07 ), sprintf( 'the record is not world-readable (%04o)', $mode ) );
