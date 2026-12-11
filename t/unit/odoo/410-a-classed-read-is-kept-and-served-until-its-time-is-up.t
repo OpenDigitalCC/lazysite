@@ -287,6 +287,9 @@ subtest 'a scheduled run stores and is never served; an authenticated run reads 
     is( $fake->count('shop.catalogue'), 1,     'and reached the source' );
     my $none = binding( id => 'plain', cache => [] );
     is( $RC->can('begin')->( binding => $none, params => {}, lz => $lz, conn => \%CONN, mode => 'public' ), undef, 'a binding with no class is not touched' );
+    for my $bar ( [ writes => 1 ], [ engine => { order => 'S1' } ], [ files => 1 ], [ secrets => { pw => 'x' } ] ) {
+        is( $RC->can('begin')->( binding => binding(), params => {}, lz => $lz, conn => \%CONN, mode => 'public', @$bar ), undef, "a call that $bar->[0] is never asked of the cache, whatever its binding names" );
+    }
 };
 
 # --- through Lazysite::Odoo::call (R18, R19, R42) -----------------------------------------------------
