@@ -700,7 +700,8 @@ stage_disposition() {
 # is a previous run's leftover: a failure kept for inspection (the point of
 # keeping it was to read it before the next cut, not to collect it), or a run
 # that died without reaching its trap. A directory whose PID is alive is a
-# concurrent cut and is left alone; so is this run's own. The logs a run keeps
+# concurrent cut and is left alone. One named by this run's own PID is a
+# leftover too, because this run has not made its stage yet (n994). The logs a run keeps
 # BESIDE its stage (PID-coverage-*.txt) are files, not directories, and stay:
 # they are the evidence that outlives the clone by design (SM736b, SM895 G1).
 prune_dead_stages() {
@@ -709,8 +710,14 @@ prune_dead_stages() {
         [ -d "$d" ] || continue
         pid="${d##*-}"
         case "$pid" in ''|*[!0-9]*) continue ;; esac
-        [ "$pid" = "$$" ] && continue
-        if kill -0 "$pid" 2>/dev/null; then
+        # n994: this run's own PID is NOT a reason to skip. The sweep runs before
+        # this run makes its stage, so a directory already named by $$ is an
+        # earlier run's leftover under a reused PID - which is routine in a
+        # container, where every gate starts a new PID namespace. The 0.17.14
+        # gate on aidev-ctr-1 got PID 8, as the failed gate before it had; the
+        # sweep skipped lazysite-release-8 as "its own" and the clone into it
+        # died with exit 128.
+        if [ "$pid" != "$$" ] && kill -0 "$pid" 2>/dev/null; then
             echo "release.sh: stage $d belongs to a live process ($pid); left alone." >&2
             continue
         fi

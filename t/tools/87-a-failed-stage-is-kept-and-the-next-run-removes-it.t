@@ -96,7 +96,7 @@ subtest 'the next run removes dead stages and leaves live ones alone' => sub {
 
     mkdir "$base/lazysite-release-$dead" or die $!;
     mkdir "$base/lazysite-release-$live" or die $!;
-    mkdir "$base/lazysite-release-$$"    or die $!;    # this run's own
+    mkdir "$base/lazysite-release-$$"    or die $!;    # the test's pid: alive, not the sweeping shell
     mkdir "$base/unrelated"              or die $!;
     mkdir "$base/lazysite-release-notes" or die $!;    # matches the glob, is not a PID
     _write( "$base/lazysite-release-$dead-coverage-suite.txt", "the evidence\n" );
@@ -118,7 +118,7 @@ RUN
     ok( -d "$base/lazysite-release-$live", 'a stage whose process is alive is left alone' )
         or diag("A concurrent cut's clone must never be pulled out from under it.\n$out");
     like( $out, qr/belongs to a live process/, 'and says why it was left' );
-    ok( -d "$base/lazysite-release-$$", 'this run\'s own stage is left alone' );
+    ok( -d "$base/lazysite-release-$$", 'a stage named by another live pid (the test\'s) is left alone' );
     ok( -d "$base/unrelated", 'a directory that is not a stage is not touched' );
     ok( -d "$base/lazysite-release-notes",
         'a stage-shaped name that is not a PID is not touched - "not alive" is not the same as "dead"' )
@@ -126,6 +126,26 @@ RUN
             . 'so without the numeric guard anything matching the glob is removed.' );
     ok( -f "$base/lazysite-release-$dead-coverage-suite.txt",
         'the logs kept BESIDE a stage survive its removal - they are the evidence' );
+};
+
+subtest 'a stage named by the sweeping run\'s own pid is a leftover (n994)' => sub {
+    # In a container every gate starts a new PID namespace, so a run can get
+    # the PID of the failed run before it. The sweep runs before this run makes
+    # its stage, so a directory already named by $$ is that earlier run's - and
+    # skipping it as "this run's own" left it there for the clone to die on
+    # (0.17.14 on aidev-ctr-1: lazysite-release-8, git exit 128).
+    my $base = tempdir( CLEANUP => 1 );
+    _write( "$base/run.sh", <<"RUN" );
+STAGE_BASE="$base"
+mkdir "\$STAGE_BASE/lazysite-release-\$\$"
+$prune
+prune_dead_stages
+[ -d "\$STAGE_BASE/lazysite-release-\$\$" ] && echo STILL-THERE || echo GONE
+RUN
+    my $out = run_cmd( 'bash', "$base/run.sh" );
+    like( $out, qr/^GONE$/m, 'the leftover under this run\'s reused pid is removed before the clone' )
+        or diag($out);
+    like( $out, qr/removing the stage a previous run left behind/, 'and the removal is announced' );
 };
 
 done_testing();
