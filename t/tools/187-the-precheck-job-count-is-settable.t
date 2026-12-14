@@ -32,6 +32,11 @@ sub run_precheck {
     unlink "$d/prove.args";
     local $ENV{PATH} = "$d/bin:$ENV{PATH}";
     delete local $ENV{LAZYSITE_PROVE_JOBS};
+    # n995: the fallback LAZYSITE_SUITE_JOBS and an unshared host's nproc are the
+    # machine's, not the case's - the build machine sets 6 - so "no setting" is
+    # pinned: neither variable, and a shared host, where the default is 2.
+    delete local $ENV{LAZYSITE_SUITE_JOBS};
+    local $ENV{LAZYSITE_HOST_SHARED} = 1;
     local @ENV{ keys %$env } = values %$env;
     # HEAD as the base: nothing changed against it, so no related tests are named.
     my $out = run_cmd( 'bash', "$root/tools/precheck.sh", @args );

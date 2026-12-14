@@ -74,7 +74,8 @@ subtest 'Q127: a provider is set on the extension page' => sub {
     like( $conf, qr/^staff\.group_map: writers = editors, site admins = readers$/m, 'the map is written from its rows' );
     unlike( $conf, qr/shh-staff-secret/, 'the secret is not in the file' );
     is( slurp("$lz/oidc/keys/staff.key"), "shh-staff-secret\n", 'it is in the secrets store' );
-    ok( -e "$lz/oidc/discovery/staff.json", 'the save fetched the provider\'s discovery' );
+    ok( -e "$lz/oidc/discovery/staff.json", 'the save fetched the provider\'s discovery' )
+        or diag explain { hook => $r->{hook}, discovery_dir => [ glob("$lz/oidc/discovery/*") ] };
     my ($back) = @{ read_back() };
     is( $back->{name},       'staff', 'the reader answers the record' );
     is( $back->{group_map},  'writers = editors, site admins = readers', '...its map' );

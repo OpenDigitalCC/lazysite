@@ -165,6 +165,10 @@ exit "${STUB_RUNNER_RC:-0}"
 SH
     chmod 0755, $runner;
     my %env = ( LAZYSITE_SUITE_RUNNER => $runner, STUB_RUNNER_LOG => "$LOGDIR/runner.log" );
+    # n995: the job count the runner is handed is 2 on a shared host with no
+    # setting; the build machine sets LAZYSITE_SUITE_JOBS=6, so the case pins both.
+    delete local $ENV{LAZYSITE_SUITE_JOBS};
+    local $ENV{LAZYSITE_HOST_SHARED} = 1;
 
     my ( $rc, $out ) = gate( $d, { %env, STUB_RUNNER_RC => 3 } );
     isnt( $rc, 0, 'a runner that exits non-zero fails the gate' );
