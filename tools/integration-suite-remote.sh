@@ -93,7 +93,7 @@ say() { echo "$(date '+%F %T') integration-suite-remote: $*" >>"$LOG"; }
 
 # shellcheck source=tools/remote-build-lib.sh
 . "$ROOT/tools/remote-build-lib.sh"
-remote_init "${LAZYSITE_INTEGRATION_TENANT:-lazysite}" "${LAZYSITE_INTEGRATION_MACHINE:-aidev-lzs-build-1}"
+remote_init "${LAZYSITE_INTEGRATION_TENANT:-lazysite}" "${LAZYSITE_INTEGRATION_MACHINE:-aidev-ctr-1}"
 remote_heavy
 
 ID=""

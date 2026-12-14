@@ -42,15 +42,15 @@ subtest 'a green night lands the queue on the remote suite result' => sub {
     like( $res, qr/^GREEN: the whole suite passed on review\/assess\/integration \w+$/m, 'GREEN' ) or diag($res);
     like( $res, qr/^LAND IN THIS ORDER:\n  1\. g1 \w+ \(g1\)\n  2\. g2 \w+ \(g2\)$/m, 'the queue lands, in order' );
     like( $res, qr/^READY FOR REVIEW: g1 /m, 'and each stack is READY FOR REVIEW' );
-    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\Q$integ\E on aidev-lzs-build-1, whole suite of review\/assess\/integration \w+$/m,
+    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\Q$integ\E on aidev-ctr-1, whole suite of review\/assess\/integration \w+$/m,
         'the report adds the build machine\'s run id' );
 
-    like( $calls, qr/^DISPATCH push lazysite aidev-lzs-build-1 \Q$d\E\/tmp\/integration-remote\/integration-\Q$integ\E\.tar\.gz \S+\/integration-\Q$integ\E\.tar\.gz 7450 1800$/m,
+    like( $calls, qr/^DISPATCH push lazysite aidev-ctr-1 \Q$d\E\/tmp\/integration-remote\/integration-\Q$integ\E\.tar\.gz \S+\/integration-\Q$integ\E\.tar\.gz 7450 1800$/m,
         'the archive of the integration tip is pushed' );
-    like( $calls, qr/^DISPATCH run --async lazysite aidev-lzs-build-1 build-run integration-\Q$integ\E\.tar\.gz review\/assess\/integration 4$/m,
+    like( $calls, qr/^DISPATCH run --async lazysite aidev-ctr-1 lazysite-run build-run integration-\Q$integ\E\.tar\.gz review\/assess\/integration 4$/m,
         'build-run starts asynchronously on the integration branch with 4 jobs' );
-    like( $calls, qr/^DISPATCH wait lazysite aidev-lzs-build-1 wait 0123456789abcdef /m, 'and the wait is on that request' );
-    like( $calls, qr/^DISPATCH run lazysite aidev-lzs-build-1 build-log 20261208T003000Z-\Q$integ\E 1 1000$/m, 'the log is read back, from line 1' );
+    like( $calls, qr/^DISPATCH wait lazysite aidev-ctr-1 wait 0123456789abcdef /m, 'and the wait is on that request' );
+    like( $calls, qr/^DISPATCH run lazysite aidev-ctr-1 lazysite-run build-log 20261208T003000Z-\Q$integ\E 1 1000$/m, 'the log is read back, from line 1' );
     like( $calls, qr/^REMOTE-SUITE review\/assess\/integration jobs 4 ran: t\/a\.t t\/b\.t$/m, 'the build machine ran the whole suite of the tip' );
     is( whole_local($calls), 0, 'NO whole suite ran on this machine' );
     unlike( $calls, qr/^PROVE/m, 'and no prove of any kind (nothing failed to attribute)' );
@@ -80,7 +80,7 @@ subtest 'a red night attributes the failure to the right stack, with one remote 
     like( $res, qr/^FAIL t\/one\.t: stack x1$/m, 'put down to the stack whose file breaks it' );
     like( $res, qr/^NOT READY: x1 \Q$sha{x1}\E - t\/one\.t fails \(stack x1\)$/m, 'x1 is NOT READY' );
     like( $res, qr/^READY FOR REVIEW: y1 \Q$sha{y1}\E \(precheck passed; not implicated in the red integration run\)$/m, 'y1 is not' );
-    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\w+ on aidev-lzs-build-1,/m, 'a red night carries the run id too' );
+    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\w+ on aidev-ctr-1,/m, 'a red night carries the run id too' );
     ok( -f "$d/inbox/" . today() . '-overnight-integration-red.md', 'and files its report' );
 
     is( scalar( () = $calls =~ /^DISPATCH run --async /mg ), 1, 'the build machine was asked for ONE run' );
@@ -118,7 +118,7 @@ subtest 'a build machine that cannot be reached fails the night, with a clear li
     local $ENV{STUB_UNREACHABLE} = 1;
     my ( $rc, $out, $res ) = overnight($d);
     my $calls = slurp("$d/calls");
-    like( $res, qr/^NO VERDICT: the build machine gave no answer \(unreachable\): the build machine aidev-lzs-build-1 could not be reached: the push of integration-\w+\.tar\.gz failed \(exit 1\); the suite did NOT run, here or there; the suite was NOT run on this machine; s1 went back on the queue/m,
+    like( $res, qr/^NO VERDICT: the build machine gave no answer \(unreachable\): the build machine aidev-ctr-1 could not be reached: the push of integration-\w+\.tar\.gz failed \(exit 1\); the suite did NOT run, here or there; the suite was NOT run on this machine; s1 went back on the queue/m,
         'the line says the machine was not reached and the suite was not run here' ) or diag( $res, $out );
     like( $res, qr/integration: exit 4 \(/m, 'the integration exits 4 (no verdict)' );
     unlike( $res, qr/^(?:GREEN|RED|LAND IN THIS ORDER|READY FOR REVIEW)/m, 'no verdict is given' );
@@ -151,8 +151,8 @@ subtest 'a run that never ends is stopped at the bound, and the night is red for
     local $ENV{LAZYSITE_NIGHTLY_LIMIT}  = '30s';
     my ( $rc, $out, $res ) = overnight($d);
     my $calls = slurp("$d/calls");
-    cmp_ok( scalar( () = $calls =~ /^DISPATCH wait lazysite aidev-lzs-build-1 wait /mg ), '>=', 1, 'it waited' );
-    like( $calls, qr/^DISPATCH wait lazysite aidev-lzs-build-1 stop 0123456789abcdef$/m, 'then asked the build machine to stop the run' );
+    cmp_ok( scalar( () = $calls =~ /^DISPATCH wait lazysite aidev-ctr-1 wait /mg ), '>=', 1, 'it waited' );
+    like( $calls, qr/^DISPATCH wait lazysite aidev-ctr-1 stop 0123456789abcdef$/m, 'then asked the build machine to stop the run' );
     like( $res, qr/^RED: the whole suite did not finish on the build machine within its wait/m, 'RED, and why' ) or diag($res);
     like( $res, qr/^NOT READY: s1 /m, 'the stack is NOT READY' );
     is( whole_local($calls), 0, 'and no whole suite ran here' );

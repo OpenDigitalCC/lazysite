@@ -122,8 +122,8 @@ sub remote {
 subtest 'integration-suite-remote.sh --tier monthly asks the build machine for the monthly tier' => sub {
     my ( $rc, $out, $calls, $log ) = remote( '--tier', 'monthly' );
     is( $rc, 0, 'exit 0' ) or diag( $out, $log );
-    like( $calls, qr/^DISPATCH run --async lazysite aidev-lzs-build-1 build-run integration-\w+\.tar\.gz main 4 monthly$/m, 'build-run gets `monthly` as its fourth word' );
-    like( $log, qr/monthly suite on aidev-lzs-build-1/, 'the log names the tier' );
+    like( $calls, qr/^DISPATCH run --async lazysite aidev-ctr-1 lazysite-run build-run integration-\w+\.tar\.gz main 4 monthly$/m, 'build-run gets `monthly` as its fourth word' );
+    like( $log, qr/monthly suite on aidev-ctr-1/, 'the log names the tier' );
     ( $rc, $out, $calls ) = remote();
     is( $rc, 0, 'without --tier: exit 0' ) or diag($out);
     like( $calls, qr/build-run integration-\w+\.tar\.gz main 4$/m, 'build-run is asked for the whole suite, no tier word' );

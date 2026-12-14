@@ -92,7 +92,7 @@ stop() {
 
 # shellcheck source=tools/remote-build-lib.sh
 . "$ROOT/tools/remote-build-lib.sh"
-remote_init "${LAZYSITE_COVERAGE_TENANT:-lazysite}" "${LAZYSITE_COVERAGE_MACHINE:-aidev-lzs-build-1}"
+remote_init "${LAZYSITE_COVERAGE_TENANT:-lazysite}" "${LAZYSITE_COVERAGE_MACHINE:-aidev-ctr-1}"
 remote_heavy
 
 ARCHIVE="coverage-$SHA12.tar.gz"

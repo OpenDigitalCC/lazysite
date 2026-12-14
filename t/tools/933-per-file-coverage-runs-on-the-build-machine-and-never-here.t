@@ -80,11 +80,14 @@ SH
 #!/bin/sh
 echo "DISPATCH run $*" >> "$STUB_CALLS"
 if [ "$1" = --async ]; then
-  echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:0123456789abcdef]"
+  [ "$4" = lazysite-run ] || { echo "Error: machines.conf does not list '$4'"; exit 2; }
+  echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:0123456789abcdef]"
   exit 0
 fi
-# TENANT MACHINE build-log ID FROM N
-echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:1111111111111111]"
+# TENANT MACHINE lazysite-run build-log ID FROM N
+[ "$3" = lazysite-run ] || { echo "Error: machines.conf does not list '$3'"; exit 2; }
+a=$1; m=$2; shift 3; set -- "$a" "$m" "$@"
+echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:1111111111111111]"
 sed -n "$5,$(( $5 + $6 - 1 ))p" "$STUB_DIR/log.txt"
 SH
     spit( "$d/stub/wait", <<'SH', 0755 );
@@ -105,7 +108,7 @@ sub machine {
     my $log   = "coverage-per-file: 2 file(s)\n" . ( $o{in_log} ? $b : '' );
     spit( "$d/stub/log.txt", $log );
     my $lines = () = $log =~ /\n/g;
-    my $ans   = "==> aidev-lzs-build-1  [OK  exit:0  3ms  req:0123456789abcdef]\n"
+    my $ans   = "==> aidev-ctr-1  [OK  exit:0  3ms  req:0123456789abcdef]\n"
         . "run: 20261208T150000Z-abcdef123456 (feature at abcdef123456, -j 4)\n"
         . "cover exit 0 after 7200 s\n"
         . "log: $lines lines; read with build-log 20261208T150000Z-abcdef123456 <from-line> <lines>\n"
@@ -146,9 +149,9 @@ subtest 'the block of the answer is stored, and the run goes to the build machin
     is( $rc, 0,                                    'exit 0' ) or diag($out);
     is( $out, "$d/tmp/coverage-unique/$sha.tsv\n", 'it prints where it stored the ranking' );
     is( slurp("$d/tmp/coverage-unique/$sha.tsv"), $BLOCK, 'the stored file is exactly the rows between the markers' );
-    like( $calls, qr/^DISPATCH push lazysite aidev-lzs-build-1 \Q$d\E\/tmp\/coverage-remote\/coverage-\Q$sha\E\.tar\.gz \S+\/coverage-\Q$sha\E\.tar\.gz 7450 1800$/m, 'the archive of the ref is pushed' );
-    like( $calls, qr/^DISPATCH run --async lazysite aidev-lzs-build-1 cover-run coverage-\Q$sha\E\.tar\.gz feature 4 unit 28800$/m, q{cover-run starts asynchronously on the ref, 4 jobs, the tier and the default budget} );
-    like( $calls, qr/^DISPATCH wait lazysite aidev-lzs-build-1 wait 0123456789abcdef /m, 'and the wait is on that request' );
+    like( $calls, qr/^DISPATCH push lazysite aidev-ctr-1 \Q$d\E\/tmp\/coverage-remote\/coverage-\Q$sha\E\.tar\.gz \S+\/coverage-\Q$sha\E\.tar\.gz 7450 1800$/m, 'the archive of the ref is pushed' );
+    like( $calls, qr/^DISPATCH run --async lazysite aidev-ctr-1 lazysite-run cover-run coverage-\Q$sha\E\.tar\.gz feature 4 unit 28800$/m, q{cover-run starts asynchronously on the ref, 4 jobs, the tier and the default budget} );
+    like( $calls, qr/^DISPATCH wait lazysite aidev-ctr-1 wait 0123456789abcdef /m, 'and the wait is on that request' );
     unlike( $calls, qr/build-log/, 'the log is not read when the answer held the block' );
     no_local( $calls, 'a good run' );
     my $x = tempdir( CLEANUP => 1 );
@@ -165,7 +168,7 @@ subtest 'a block the answer lost is read back from the run log' => sub {
     my $sha = git( $d, 'rev-parse', '--short=12', 'feature' );
     is( $rc,                                      0, 'exit 0' ) or diag($out);
     is( slurp("$d/tmp/coverage-unique/$sha.tsv"), $BLOCK, 'the stored file is the block from the log' );
-    like( $calls, qr/^DISPATCH run lazysite aidev-lzs-build-1 build-log 20261208T150000Z-abcdef123456 1 1000$/m, 'read with build-log from line 1' );
+    like( $calls, qr/^DISPATCH run lazysite aidev-ctr-1 lazysite-run build-log 20261208T150000Z-abcdef123456 1 1000$/m, 'read with build-log from line 1' );
     no_local( $calls, 'a block read from the log' );
 };
 
@@ -216,7 +219,7 @@ subtest 'a run that never ends is stopped, and an answer with no ranking stores 
     machine( $d, in_answer => 1 );
     my ( $rc, $out, $calls ) = remote( $d, never_done => 1 );
     is( $rc, 4, 'a wait that ran out: exit 4' ) or diag($out);
-    like( $calls, qr/^DISPATCH wait lazysite aidev-lzs-build-1 stop 0123456789abcdef$/m, 'and the run was asked to stop' );
+    like( $calls, qr/^DISPATCH wait lazysite aidev-ctr-1 stop 0123456789abcdef$/m, 'and the run was asked to stop' );
     ok( !glob("$d/tmp/coverage-unique/*"), 'nothing was stored' );
     no_local( $calls, 'a timeout' );
 

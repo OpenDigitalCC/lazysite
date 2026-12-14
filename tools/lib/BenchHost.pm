@@ -8,7 +8,7 @@ package BenchHost;
 # file when that file names the host, else the file beside it with the host in its name:
 #
 #   dist/config/bench-baseline.json                     host ai-dev (the shipped one)
-#   dist/config/bench-baseline.aidev-lzs-build-1.json   host aidev-lzs-build-1
+#   dist/config/bench-baseline.aidev-ctr-1.json   host aidev-ctr-1
 #
 # A check reads the baseline that names this host. When there is none it REFUSES, naming the
 # baselines it found, the host each names and the command that captures one here; it never

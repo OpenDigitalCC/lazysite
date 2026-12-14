@@ -64,7 +64,7 @@ my @reruns = $calls =~ /^PROVE (-l t\/\S+\.t) in /mg;
 ok( scalar(@reruns) > 0 && scalar(@reruns) <= 24, 'the attribution re-runs are single files, within the night\'s budget of 24' )
     or diag( scalar @reruns );
 is( scalar( () = $calls =~ /^DISPATCH run --async /mg ), 1, 'and the build machine was asked for ONE run in all, not one per re-run' );
-like( $res, qr/^BUILD RUN: run 20261208T003000Z-\w+ on aidev-lzs-build-1, whole suite of review\/assess\/integration \Q$integ\E$/m,
+like( $res, qr/^BUILD RUN: run 20261208T003000Z-\w+ on aidev-ctr-1, whole suite of review\/assess\/integration \Q$integ\E$/m,
     'the verdict names the build machine\'s run id' );
 
 done_testing();

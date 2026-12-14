@@ -48,7 +48,7 @@ sub git {
 }
 
 my $RESULT_PASS = <<'EOT';
-==> aidev-lzs-build-1  [OK  exit:0  3ms  req:0123456789abcdef]
+==> aidev-ctr-1  [OK  exit:0  3ms  req:0123456789abcdef]
 run: 20261207T003000Z-0123456789ab (main at 0123456789ab, -j 4)
 prove exit 0 after 600 s
 Files=2, Tests=5,  0 wallclock secs
@@ -57,7 +57,7 @@ log: 4 lines; read with build-log 20261207T003000Z-0123456789ab <from-line> <lin
 EOT
 
 my $RESULT_FAIL = <<'EOT';
-==> aidev-lzs-build-1  [OK  exit:1  3ms  req:0123456789abcdef]
+==> aidev-ctr-1  [OK  exit:1  3ms  req:0123456789abcdef]
 run: 20261207T003000Z-0123456789ab (main at 0123456789ab, -j 4)
 prove exit 1 after 600 s
 Files=2, Tests=5,  0 wallclock secs
@@ -110,11 +110,14 @@ SH
 #!/bin/sh
 echo "run $*" >> "$STUB_DIR/calls"
 if [ "$1" = --async ]; then
-  echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:0123456789abcdef]"
+  [ "$4" = lazysite-run ] || { echo "Error: machines.conf does not list '$4'"; exit 2; }
+  echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:0123456789abcdef]"
   exit 0
 fi
-# build-log TENANT MACHINE build-log ID FROM N
-echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:1111111111111111]"
+# build-log TENANT MACHINE lazysite-run build-log ID FROM N
+[ "$3" = lazysite-run ] || { echo "Error: machines.conf does not list '$3'"; exit 2; }
+a=$1; m=$2; shift 3; set -- "$a" "$m" "$@"
+echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:1111111111111111]"
 sed -n "$5,$(( $5 + $6 - 1 ))p" "$STUB_DIR/build-log.txt"
 SH
     spit( "$d/stub/wait", <<'SH' );
@@ -157,17 +160,17 @@ subtest 'a pass: main is bundled, pushed, built with 4 jobs, and the last line s
     my ( $rc, $out, $calls, $log ) = nightly($d);
     is( $rc, 0, 'exit 0' ) or diag( $out, $log );
     my $sha = git( $d, 'rev-parse', '--short=12', 'main' );
-    like( $calls, qr/^push lazysite aidev-lzs-build-1 \Q$d\E\/tmp\/nightly-remote\/nightly-$sha\.tar\.gz \S+\/nightly-$sha\.tar\.gz 7450 1800$/m,
+    like( $calls, qr/^push lazysite aidev-ctr-1 \Q$d\E\/tmp\/nightly-remote\/nightly-$sha\.tar\.gz \S+\/nightly-$sha\.tar\.gz 7450 1800$/m,
         'the archive of main is pushed' );
-    like( $calls, qr/^run --async lazysite aidev-lzs-build-1 build-run nightly-$sha\.tar\.gz main 4 soak$/m,
+    like( $calls, qr/^run --async lazysite aidev-ctr-1 lazysite-run build-run nightly-$sha\.tar\.gz main 4 soak$/m,
         'build-run starts asynchronously on main with 4 jobs and the soak tier' );
-    like( $calls, qr/^wait lazysite aidev-lzs-build-1 wait 0123456789abcdef 7$/m, 'and the wait is on that request' );
-    like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log 20261207T003000Z-0123456789ab 1 1000$/m, 'a pass reads the log too, for the test history' );
+    like( $calls, qr/^wait lazysite aidev-ctr-1 wait 0123456789abcdef 7$/m, 'and the wait is on that request' );
+    like( $calls, qr/^run lazysite aidev-ctr-1 lazysite-run build-log 20261207T003000Z-0123456789ab 1 1000$/m, 'a pass reads the log too, for the test history' );
     my $sha0 = git( $d, 'rev-parse', '--short=12', 'main' );
     my @rows = grep { length } split /\n/, slurp( glob("$d/tmp/test-history/*.tsv") );
     is( scalar @rows, 2, 'one row per test file in the history' ) or diag( join "\n", @rows );
-    like( $rows[0], qr/^\d{4}-\d\d-\d\dT[\d:]+Z\tnightly\taidev-lzs-build-1\t\Q$sha0\E\tt\/unit\/x\/01-a\.t\tpass\t-\t0\.812$/, 'a pass with the time the log gave, the test count unknown' );
-    like( $rows[1], qr/\tnightly\taidev-lzs-build-1\t\Q$sha0\E\tt\/unit\/x\/02-b\.t\tskip\t-\t-$/, 'a skip, its time unknown' );
+    like( $rows[0], qr/^\d{4}-\d\d-\d\dT[\d:]+Z\tnightly\taidev-ctr-1\t\Q$sha0\E\tt\/unit\/x\/01-a\.t\tpass\t-\t0\.812$/, 'a pass with the time the log gave, the test count unknown' );
+    like( $rows[1], qr/\tnightly\taidev-ctr-1\t\Q$sha0\E\tt\/unit\/x\/02-b\.t\tskip\t-\t-$/, 'a skip, its time unknown' );
     my $tar = run_cmd( 'tar', '-tzf', "$d/stub/pushed.tar.gz" );
     like( $tar, qr/nightly\.bundle/, 'the archive holds the bundle' );
     my $v = run_cmd( 'git', 'bundle', 'list-heads', "$d/tmp/nightly-remote/bundle/nightly.bundle" );
@@ -184,7 +187,7 @@ subtest 'a fail: the last line says exit 1 and the log names the failing file an
     my ( $rc, $out, $calls, $log ) = nightly($d);
     is( $rc, 1, 'exit 1' ) or diag( $out, $log );
     like( last_line($log), qr/^\Q$day\E \d\d:\d\d:\d\d nightly: prove exit 1$/, 'the last line' );
-    like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log 20261207T003000Z-0123456789ab 1 1000$/m,
+    like( $calls, qr/^run lazysite aidev-ctr-1 lazysite-run build-log 20261207T003000Z-0123456789ab 1 1000$/m,
         'the build machine log was read, from line 1' );
     like( $log, qr/^t\/unit\/x\/01-a\.t \| the widget renders \|/m, 'the failing file with its first failed assertion' );
     like( slurp( glob("$d/tmp/test-history/*.tsv") ), qr/\tt\/unit\/x\/01-a\.t\tfail\t3\t-\n/, 'and the failure is a row in the history, with its 3 tests' );
@@ -224,9 +227,9 @@ subtest 'a run that never ends is stopped at the bound, and its last line says 1
     my $d = rig();
     my ( $rc, $out, $calls, $log ) = nightly( $d, STUB_NEVER_DONE => 1, LAZYSITE_NIGHTLY_MAX_WAITS => 2 );
     is( $rc, 1, 'exit 1' ) or diag( $out, $log );
-    my @w = $calls =~ /^wait lazysite aidev-lzs-build-1 wait /mg;
+    my @w = $calls =~ /^wait lazysite aidev-ctr-1 wait /mg;
     is( scalar @w, 2, 'exactly the allowed number of waits' );
-    like( $calls, qr/^wait lazysite aidev-lzs-build-1 stop 0123456789abcdef$/m, 'then the run is asked to stop' );
+    like( $calls, qr/^wait lazysite aidev-ctr-1 stop 0123456789abcdef$/m, 'then the run is asked to stop' );
     like( last_line($log), qr/nightly: prove exit 124$/, 'the last line' );
 };
 

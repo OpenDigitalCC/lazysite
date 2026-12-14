@@ -57,7 +57,7 @@ say() { echo "$(date '+%F %T') nightly: $*" >>"$LOG"; }
 # run at nice 19 on CPUs 0,1 (W-2).
 # shellcheck source=tools/remote-build-lib.sh
 . "$ROOT/tools/remote-build-lib.sh"
-remote_init "${LAZYSITE_NIGHTLY_TENANT:-lazysite}" "${LAZYSITE_NIGHTLY_MACHINE:-aidev-lzs-build-1}"
+remote_init "${LAZYSITE_NIGHTLY_TENANT:-lazysite}" "${LAZYSITE_NIGHTLY_MACHINE:-aidev-ctr-1}"
 remote_heavy
 
 # finish RC: the last line of the log, the retention, and the failure report.

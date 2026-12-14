@@ -5,7 +5,7 @@
 #
 # The same version, commit and channel arguments `tools/release.sh gate` takes (--commit defaults
 # to main). The gate itself - the suite, the bench, and for a certified cut the coverage, with no
-# ai-dev limit - runs on aidev-lzs-build-1; this script, on ai-dev, does only light work:
+# ai-dev limit - runs on aidev-ctr-1; this script, on ai-dev, does only light work:
 #
 #   1 resolve  the commit, and refuse a version already tagged
 #   2 bundle   `git bundle` of the commit's branch, main and the tags, and `tar` (nice 19, CPUs 0,1)
@@ -109,7 +109,7 @@ fail() {
 
 # shellcheck source=tools/remote-build-lib.sh
 . "$ROOT/tools/remote-build-lib.sh"
-remote_init "${LAZYSITE_GATE_REMOTE_TENANT:-lazysite}" "${LAZYSITE_GATE_REMOTE_MACHINE:-aidev-lzs-build-1}"
+remote_init "${LAZYSITE_GATE_REMOTE_TENANT:-lazysite}" "${LAZYSITE_GATE_REMOTE_MACHINE:-aidev-ctr-1}"
 remote_heavy
 
 # 1. resolve

@@ -13,7 +13,14 @@
 # dispatcher-run and dispatcher-wait. THE TESTS NAME STAND-INS; nothing here is called for real
 # by a test.
 #
-#   remote_init TENANT MACHINE   sets PUSH RUN WAIT INBOUND and the names it was given
+#   remote_init TENANT MACHINE   sets PUSH RUN WAIT INBOUND ENTRY and the names it was given
+#
+# ENTRY is the program the machine's agent runs a build-host script through: `lazysite-run`
+# on aidev-ctr-1, which is the only script the tenant's machines.conf lists for lazysite there
+# (a bare `gate-run` is refused "machines.conf does not list"). remote_start and remote_fetch_log
+# put it before the script's name. LAZYSITE_REMOTE_ENTRY overrides it; an empty value calls the
+# script by its own name, as the old build machine did. dispatcher-wait takes a request id and
+# needs no entry.
 #   remote_heavy                 sets HEAVY, the prefix of a heavy LOCAL step: nice 19 on CPUs 0,1
 #   remote_push FILE NAME        pushes FILE to the machine's inbound directory as NAME; 1 on a fault
 #                                (PRC holds the dispatcher's exit)
@@ -34,6 +41,9 @@ remote_init() {
   RUN=${LAZYSITE_DISPATCHER_RUN:-$DDIR/dispatcher-run}
   WAIT=${LAZYSITE_DISPATCHER_WAIT:-$DDIR/dispatcher-wait}
   INBOUND=/srv/docker-vol/lazysite/transfer/in
+  ENTRY=()
+  local entry=${LAZYSITE_REMOTE_ENTRY-lazysite-run}
+  [ -z "$entry" ] || ENTRY=("$entry")
 }
 
 # The heavy local steps run at nice 19 on CPUs 0,1 (W-2).
@@ -59,7 +69,7 @@ remote_push() {
 
 remote_start() {
   local out
-  out=$("$RUN" --async "$TENANT" "$MACHINE" "$@" 2>&1 </dev/null)
+  out=$("$RUN" --async "$TENANT" "$MACHINE" "${ENTRY[@]}" "$@" 2>&1 </dev/null)
   echo "$out" >>"$LOG"
   REQ=$(echo "$out" | grep -oE 'req[: ]+[0-9a-f]{8,64}' | grep -oE '[0-9a-f]{8,64}$' | head -n 1)
   [ -n "$REQ" ] || REQ=$(echo "$out" | grep -oE '\b[0-9a-f]{16}\b' | head -n 1)
@@ -89,7 +99,7 @@ remote_fetch_log() {
   : >"$out"
   if [ -n "$id" ] && [ "${total:-0}" -gt 0 ]; then
     while [ "$start" -le "$total" ] && [ "$chunks" -lt 40 ]; do
-      "$RUN" "$TENANT" "$MACHINE" build-log "$id" "$start" 1000 2>&1 </dev/null |
+      "$RUN" "$TENANT" "$MACHINE" "${ENTRY[@]}" build-log "$id" "$start" 1000 2>&1 </dev/null |
         grep -v -e '^==> ' -e '^Wide character' >>"$out"
       start=$((start + 1000))
       chunks=$((chunks + 1))

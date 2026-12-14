@@ -73,7 +73,10 @@ SH
 #!/bin/sh
 echo "DISPATCH run $*" >> "$STUB_CALLS"
 if [ "$1" = --async ]; then
-  # --async TENANT MACHINE build-run ARCHIVE REF JOBS
+  # --async TENANT MACHINE lazysite-run build-run ARCHIVE REF JOBS
+  # the build machine's dispatcher permits only `lazysite-run SCRIPT ARGS`: a bare script name is refused
+  if [ "$4" != lazysite-run ]; then echo "Error: machines.conf does not list '$4'"; exit 2; fi
+  a=$1; t=$2; m=$3; shift 4; set -- "$a" "$t" "$m" "$@"
   rm -rf "$STUB_DIR/machine"
   mkdir -p "$STUB_DIR/machine"
   tar -xzf "$STUB_DIR/pushed.tar.gz" -C "$STUB_DIR/machine" || exit 1
@@ -93,16 +96,18 @@ if [ "$1" = --async ]; then
   echo "REMOTE-SUITE $6 jobs $7 ran:$ran" >> "$STUB_CALLS"
   [ "$rc" = 0 ] && echo "Result: PASS" >> "$STUB_DIR/build-log.txt"
   {
-    echo "==> aidev-lzs-build-1  [OK  exit:$rc  3ms  req:0123456789abcdef]"
+    echo "==> aidev-ctr-1  [OK  exit:$rc  3ms  req:0123456789abcdef]"
     echo "run: $id ($6 at the tip, -j $7)"
     if [ -n "${STUB_NO_ANSWER:-}" ]; then echo "the build machine answered nothing useful"; else echo "prove exit $rc after 600 s"; fi
     echo "log: $(wc -l < "$STUB_DIR/build-log.txt") lines; read with build-log $id <from-line> <lines>"
   } > "$STUB_DIR/result.txt"
-  echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:0123456789abcdef]"
+  echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:0123456789abcdef]"
   exit 0
 fi
-# TENANT MACHINE build-log ID FROM N
-echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:1111111111111111]"
+# TENANT MACHINE lazysite-run build-log ID FROM N
+if [ "$3" != lazysite-run ]; then echo "Error: machines.conf does not list '$3'"; exit 2; fi
+a=$1; m=$2; shift 3; set -- "$a" "$m" "$@"
+echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:1111111111111111]"
 sed -n "$5,$(( $5 + $6 - 1 ))p" "$STUB_DIR/build-log.txt"
 SH
     spit( "$d/stub/wait", <<'SH' );

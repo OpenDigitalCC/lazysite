@@ -42,12 +42,15 @@ SH
 #!/bin/sh
 echo "run $*" >> "$STUB_DIR/calls"
 if [ "$1" = --async ]; then
+  [ "$4" = lazysite-run ] || { echo "Error: machines.conf does not list '$4'"; exit 2; }
   if [ -n "${STUB_NO_REQ:-}" ]; then echo "the dispatcher said nothing useful"; exit 0; fi
-  echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:0123456789abcdef]"
+  echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:0123456789abcdef]"
   exit 0
 fi
-# build-log TENANT MACHINE build-log ID FROM N
-echo "==> aidev-lzs-build-1  [OK  exit:0  4ms  req:1111111111111111]"
+# build-log TENANT MACHINE lazysite-run build-log ID FROM N
+[ "$3" = lazysite-run ] || { echo "Error: machines.conf does not list '$3'"; exit 2; }
+a=$1; m=$2; shift 3; set -- "$a" "$m" "$@"
+echo "==> aidev-ctr-1  [OK  exit:0  4ms  req:1111111111111111]"
 sed -n "$5,$(( $5 + $6 - 1 ))p" "$STUB_DIR/build-log.txt"
 SH
     spit( "$s/wait", <<'SH' );
@@ -77,12 +80,12 @@ sub answer {
         suite => 'full', suite_from => 'this gate', coverage => 'not run (channel edge; certified only, ruling 256)',
         coverage_from => 'none', material_tool => sha256_hex( slurp("$d/tools/release-material.pl") ),
         material_commit => 'abc', material_date => '2026-12-08', finished => '2026-12-08T00:00:00Z',
-        host            => 'aidev-lzs-build-1', %{ $o{receipt} // {} },
+        host            => 'aidev-ctr-1', %{ $o{receipt} // {} },
     );
     delete $r{$_} for grep { !defined $r{$_} } keys %r;
     my %no   = map { ( $_ => 1 ) } @{ $o{no} // [] };
     my $rc   = $o{exit} // 0;
-    my $text = "==> aidev-lzs-build-1  [OK  exit:$rc  3ms  req:0123456789abcdef]\n";
+    my $text = "==> aidev-ctr-1  [OK  exit:$rc  3ms  req:0123456789abcdef]\n";
     $text .= "run: $ID" . substr( $sha, 0, 12 ) . " ($sha, 0.1.1, edge)\nheavy: shared=no jobs=6 cpus=6\n";
     $text .= "gate exit $rc after 4500 s\n" unless $no{exit};
     $text .= "log: 3 lines; read with build-log $ID" . substr( $sha, 0, 12 ) . " <from-line> <lines>\n";
@@ -119,10 +122,10 @@ subtest 'a pass: bundled, pushed, gated on the build machine, and the receipt is
     my ( $rc, $out, $calls ) = gate( $d, {}, '0.1.1' );
     is( $rc, 0, 'exit 0' ) or diag($out);
     my $s12 = substr( $main, 0, 12 );
-    like( $calls, qr/^push lazysite aidev-lzs-build-1 \S+\/tmp\/gate-remote\/gate-$s12\.tar\.gz \S+\/gate-$s12\.tar\.gz 7450 1800$/m, 'the archive is pushed' );
-    like( $calls, qr/^run --async lazysite aidev-lzs-build-1 gate-run gate-$s12\.tar\.gz $main 0\.1\.1 edge$/m, 'gate-run is started asynchronously with the full sha, the version and the channel' );
-    like( $calls, qr/^wait lazysite aidev-lzs-build-1 wait 0123456789abcdef 7$/m, 'and waited for' );
-    like( $calls, qr/^run lazysite aidev-lzs-build-1 build-log \Q$ID$s12\E 1 1000$/m, 'the log is read back with build-log' );
+    like( $calls, qr/^push lazysite aidev-ctr-1 \S+\/tmp\/gate-remote\/gate-$s12\.tar\.gz \S+\/gate-$s12\.tar\.gz 7450 1800$/m, 'the archive is pushed' );
+    like( $calls, qr/^run --async lazysite aidev-ctr-1 lazysite-run gate-run gate-$s12\.tar\.gz $main 0\.1\.1 edge$/m, 'gate-run is started asynchronously through lazysite-run, with the full sha, the version and the channel' );
+    like( $calls, qr/^wait lazysite aidev-ctr-1 wait 0123456789abcdef 7$/m, 'and waited for' );
+    like( $calls, qr/^run lazysite aidev-ctr-1 lazysite-run build-log \Q$ID$s12\E 1 1000$/m, 'the log is read back with lazysite-run build-log' );
     my $tar = run_cmd( 'tar', '-tzf', "$d/tmp/stub/pushed.tar.gz" );
     like( $tar, qr/gate\.bundle/, 'the archive holds the bundle' );
     my $heads = run_cmd( 'git', 'bundle', 'list-heads', "$d/tmp/gate-remote/bundle/gate.bundle" );
@@ -130,7 +133,7 @@ subtest 'a pass: bundled, pushed, gated on the build machine, and the receipt is
     like( $heads, qr{refs/tags/v0\.1\.0}, '...and the tags' );
     my $dir = "$d/tmp/release-gate/0.1.1";
     like( slurp("$dir/receipt"), qr/^sha=\Q$main\E$/m, 'the receipt is in tmp/release-gate/VERSION/' );
-    like( slurp("$dir/receipt"), qr/^host=aidev-lzs-build-1$/m, '...naming the build machine as the host' );
+    like( slurp("$dir/receipt"), qr/^host=aidev-ctr-1$/m, '...naming the build machine as the host' );
     ok( -f "$d/tmp/release-gate/suite-passes/$SKEY.json", 'the suite-pass record is kept where a gate looks for it' );
     like( slurp("$dir/gate-remote-run.log"), qr/Result: PASS/, 'the gate log is kept beside the receipt' );
     ok( !-e "$d/tmp/stub/gate-main-ran", 'gate-main.sh was not run' );
@@ -172,7 +175,7 @@ subtest 'step 3: a push that fails stops the gate: no gate-run' => sub {
     my $d = rig();
     my ( $rc, $out, $calls ) = gate( $d, { STUB_PUSH_FAIL => 1 }, '0.1.1' );
     is( $rc, 1, 'exit 1' );
-    like( $out, qr/FAILED at step 3 push: dispatcher-push of gate-\w+\.tar\.gz to aidev-lzs-build-1 failed/, 'step 3 is named' );
+    like( $out, qr/FAILED at step 3 push: dispatcher-push of gate-\w+\.tar\.gz to aidev-ctr-1 failed/, 'step 3 is named' );
     unlike( $calls, qr/^run /m, 'gate-run was not started' );
     like( $out, qr/gate-main\.sh is the local gate; this script does not run it/, 'and it says it does not fall back' );
     ok( !-e "$d/tmp/stub/gate-main-ran", 'gate-main.sh was not run' );
@@ -191,10 +194,10 @@ subtest 'step 5: a run that never ends is stopped at the bound' => sub {
     my $d = rig();
     my ( $rc, $out, $calls ) = gate( $d, { STUB_NEVER_DONE => 1, LAZYSITE_GATE_REMOTE_MAX_WAITS => 2 }, '0.1.1' );
     is( $rc, 1, 'exit 1' );
-    like( $out, qr/FAILED at step 5 wait: still running after 14 s; asked aidev-lzs-build-1 to stop request 0123456789abcdef/, 'step 5 is named' );
-    my @w = $calls =~ /^wait lazysite aidev-lzs-build-1 wait /mg;
+    like( $out, qr/FAILED at step 5 wait: still running after 14 s; asked aidev-ctr-1 to stop request 0123456789abcdef/, 'step 5 is named' );
+    my @w = $calls =~ /^wait lazysite aidev-ctr-1 wait /mg;
     is( scalar @w, 2, 'exactly the allowed number of waits' );
-    like( $calls, qr/^wait lazysite aidev-lzs-build-1 stop 0123456789abcdef$/m, 'then the run is asked to stop' );
+    like( $calls, qr/^wait lazysite aidev-ctr-1 stop 0123456789abcdef$/m, 'then the run is asked to stop' );
     no_receipt($d);
 };
 
@@ -211,7 +214,7 @@ subtest 'step 6: an answer with no exit line, no receipt, and a gate that failed
     spit( "$d/tmp/stub/build-log.txt", "t/unit/x/01-a.t ..\n#   Failed test 'the widget renders'\n#   at t/unit/x/01-a.t line 12.\n"
             . "Test Summary Report\n-------------------\nt/unit/x/01-a.t (Wstat: 256 (exited 1) Tests: 3 Failed: 2)\nFiles=1, Tests=3\n" );
     ( $rc, $out ) = gate( $d, {}, '0.1.1' );
-    like( $out, qr/FAILED at step 6 gate: the gate ran on aidev-lzs-build-1 and failed \(exit 1\)/, 'a failed gate: step 6, its exit' );
+    like( $out, qr/FAILED at step 6 gate: the gate ran on aidev-ctr-1 and failed \(exit 1\)/, 'a failed gate: step 6, its exit' );
     like( $out, qr/^t\/unit\/x\/01-a\.t \| the widget renders \|/m, 'with the failing file and its first failed assertion' );
     no_receipt($d);
 };

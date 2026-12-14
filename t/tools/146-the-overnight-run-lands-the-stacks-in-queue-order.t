@@ -50,7 +50,7 @@ subtest 'a green night lands the stacks in queue order' => sub {
     is_deeply( \@suite, ['review/assess/integration'], 'ONE whole suite, on the build machine, on the integration branch' );
     my @local = $calls =~ /^PROVE -lr\S* .*t\/ in /mg;
     is( scalar @local, 0, 'and no whole suite ran on this machine' );
-    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\Q$integ\E\w* on aidev-lzs-build-1, whole suite of review\/assess\/integration \Q$integ\E$/m,
+    like( $res, qr/^BUILD RUN: run 20261208T003000Z-\Q$integ\E\w* on aidev-ctr-1, whole suite of review\/assess\/integration \Q$integ\E$/m,
         'the verdict names the build machine\'s run id' );
     is( git( "$d/tmp/wt-integration", 'rev-parse', 'HEAD' ), git( $d, 'rev-parse', 'review/assess/integration' ),
         'on the integration tip' );

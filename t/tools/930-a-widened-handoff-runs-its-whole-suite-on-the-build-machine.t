@@ -80,7 +80,7 @@ subtest 'a widened handoff makes one remote run and no local whole-suite run' =>
     my $sha = git( $d, 'rev-parse', '--short=12', 'feature' );
     like( $out, qr/^==> widened to the whole suite: WIDEN is a path the area map does not know$/m, 'it says why the selection widened' );
     is( scalar( () = $calls =~ /^DISPATCH run --async /mg ), 1, 'the build machine was asked for ONE run' );
-    like( $calls, qr/^DISPATCH run --async lazysite aidev-lzs-build-1 build-run integration-\Q$sha\E\.tar\.gz feature 6$/m,
+    like( $calls, qr/^DISPATCH run --async lazysite aidev-ctr-1 lazysite-run build-run integration-\Q$sha\E\.tar\.gz feature 6$/m,
         'build-run on the branch with 6 jobs' );
     is( scalar( () = $calls =~ /^REMOTE-SUITE feature jobs 6 ran: t\/a\.t$/mg ), 1, 'which ran the whole suite once' );
     is( local_prove($calls), 0, 'no prove, so no whole suite, on this machine' );
@@ -96,7 +96,7 @@ subtest 'a red remote run fails the handoff' => sub {
     my $d = repo( 'WIDEN' => "w\n", 't/b.t' => 'false' );
     my ( $rc, $out, $calls ) = handoff($d);
     is( $rc, 1, 'not ready' );
-    like( $out, qr/the whole suite did not pass on the build machine: the whole suite failed on aidev-lzs-build-1 \(prove exit 1/, 'it names the build machine\'s verdict' ) or diag($out);
+    like( $out, qr/the whole suite did not pass on the build machine: the whole suite failed on aidev-ctr-1 \(prove exit 1/, 'it names the build machine\'s verdict' ) or diag($out);
     like( $out, qr/^NOT READY: feature /m, 'NOT READY' );
     unlike( $out, qr/READY FOR REVIEW/, 'nothing is called ready' );
     is( local_prove($calls), 0, 'and nothing was run here' );

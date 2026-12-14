@@ -168,7 +168,7 @@ Receipts, the coverage store and the lock are kept in the MAIN checkout's
 #### The gate on the build machine (SM1545)
 
 `tools/gate-remote.sh X.Y.Z [--commit REF] [--beta|--final|--certified]` takes the
-arguments `release.sh gate` takes and runs the same gate on `aidev-lzs-build-1`
+arguments `release.sh gate` takes and runs the same gate on `aidev-ctr-1`
 (6 CPUs, its own disk, no other tenant), so ai-dev keeps only the build and the
 publish. It does only light work here: it bundles the commit (`git bundle` and `tar`
 at nice 19 on CPUs 0,1), pushes the archive, starts `gate-run ARCHIVE SHA VERSION
@@ -304,27 +304,24 @@ root step after `provision`. The packages and the guide now carry all three, and
 A bench figure is compared only with a baseline captured on the same host, named in the
 baseline file (`host`). `dist/config/bench-baseline.json` and
 `dist/config/bench-counters-baseline.json` are ai-dev's; another host's file sits beside
-them with its host in the name (`bench-baseline.aidev-lzs-build-1.json`,
-`bench-counters-baseline.aidev-lzs-build-1.json`). `tools/bench.pl --check` and
+them with its host in the name (`bench-baseline.aidev-ctr-1.json`,
+`bench-counters-baseline.aidev-ctr-1.json`). `tools/bench.pl --check` and
 `tools/bench-surfaces.sh --counters --check` read the file that names the host they run on; on a
 host with none they refuse (exit 1), name the files they found and the host each names, and name
 the command that captures one. They never compare across hosts and never pass silently. A capture
 writes that host's file and leaves another host's alone (`tools/lib/BenchHost.pm`).
 
-The build machine's baseline is captured once, on a quiet machine, from a checkout of the commit to
-gate (this is a step for hps-tenant's operator and the release manager; the gate fails with the
-message above until the files are committed):
+The build machine's baseline is captured on a quiet machine with `bench-capture`, from a bundle of
+the commit pushed as for `build-run` (the gate fails with the message above until the files are
+committed). It refuses while a gate, coverage or build container is running:
 
 ```
-git clone <repository> /var/tmp/bench-capture
-cd /var/tmp/bench-capture
-perl tools/bench.pl --baseline
-tools/bench-surfaces.sh --counters --baseline
+dispatcher-run --async lazysite aidev-ctr-1 lazysite-run bench-capture main.tar.gz main
 ```
 
-It writes `dist/config/bench-baseline.aidev-lzs-build-1.json` and
-`dist/config/bench-counters-baseline.aidev-lzs-build-1.json` there; copy them to a branch, commit
-them, and land that before the first remote gate. The `work_*` counters in the first file are counts
+It prints `dist/config/bench-baseline.aidev-ctr-1.json` and
+`dist/config/bench-counters-baseline.aidev-ctr-1.json` between `==== NAME ====` lines; copy
+them unchanged to a branch and land it. The first were captured on 14 December 2026. The `work_*` counters in the first file are counts
 of the code, so a change that moves one updates both files in its commit.
 
 The gate clones the commit into a stage, **runs the generator there** with a
@@ -445,7 +442,7 @@ test history (SM1548). One whole-suite run is too long to finish (the first took
 2,100 files in 10), so the ranking is a store filled a bit at a time (SM1558):
 
 ```bash
-bash tools/coverage-remote.sh --tier unit [--budget 28800] [--ref BRANCH] [--jobs 4]   # on aidev-lzs-build-1; stores tmp/coverage-unique/COMMIT12.tsv
+bash tools/coverage-remote.sh --tier unit [--budget 28800] [--ref BRANCH] [--jobs 4]   # on aidev-ctr-1; stores tmp/coverage-unique/COMMIT12.tsv
 perl tools/suite-prune.pl [--days 60]                                                    # the release manager's list; reads only
 ```
 
