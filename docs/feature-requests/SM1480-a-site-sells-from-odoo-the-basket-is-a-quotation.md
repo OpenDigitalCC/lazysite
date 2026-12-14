@@ -4,11 +4,11 @@ title: "SM1480: a site sells from Odoo - the basket is a quotation"
 subtitle: "A visitor fills a basket that is an Odoo 18 quotation, pays on the site through Stripe, and the quotation becomes a sale order; a customer who phones can be sent a link to pay for the same basket."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-11-27
 raised-by: "the release manager (rulings 286 and 287)"
 area: integrations
-status-note: "CANDIDATE. Branch claude/the-shop-uses-boom-0-62 (ruling 372, unreleased) builds the order id, shop.abandoned via the service credential, the stock check at paid, the staff pay link and the guest match (emailed code, after payment). Not built: shop.confirm as the service login. Earlier: decisions 2, 4, 5. Payment side: SM1158."
+status-note: "PARTIAL: on main for the release after 0.17.13 - decisions 2, 4 and 5 (the basket, the quotation, ?basket=1, the browser and no-script paths) and ruling 372 (order id, shop.abandoned, stock check at paid, staff pay link, guest match). Remaining: a guest's payment recorded through boom 0.63's shop.confirm_paid, not shop.confirm with paid. Payment side: SM1158."
 ---
 
 # What is asked
