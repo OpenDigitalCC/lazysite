@@ -1,19 +1,19 @@
 {
    "_doc" : "Host-relative perf baseline (ms/op). Re-capture on the CI/deploy host: tools/bench.pl --baseline. Timings are REPORTED against tolerance, never failed on (SM342); work counters fail. A per-op override may live in tolerances{op}. Re-capturing over a regression requires --accept-regression (SM327).",
-   "captured_at" : "2026-12-09T22:42:03Z",
+   "captured_at" : "2026-12-14T15:04:59Z",
    "host" : "aidev-ctr-1",
    "iterations" : 20,
    "loadavg" : [
-      1.06,
-      0.36,
-      0.31
+      1.01,
+      0.51,
+      0.3
    ],
    "ops" : {
-      "render_cache_hit_ms" : 267.7,
-      "render_miss_ms" : 373,
-      "stats_export_ms" : 1238.6,
-      "verify_password_ms" : 166.5,
-      "verify_token_cli_ms" : 350.8,
+      "render_cache_hit_ms" : 266.6,
+      "render_miss_ms" : 336.6,
+      "stats_export_ms" : 1155,
+      "verify_password_ms" : 169.7,
+      "verify_token_cli_ms" : 351.9,
       "verify_token_ms" : 2.5,
       "work_cold_log_bytes" : 494010,
       "work_cold_log_files" : 30,
