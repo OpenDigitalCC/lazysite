@@ -60,7 +60,8 @@ sub spit {
 
 sub slurp { open my $fh, '<', $_[0] or return ''; local $/; return scalar <$fh> }
 
-my @UNMODIFIED = qw(index.md lazysite-demo.md payment-demo.md payment-members-demo.md members.md);
+# SM1480 decision 5 added starter/pay.md, stamped lazysite-starter like the payment demos.
+my @UNMODIFIED = qw(index.md lazysite-demo.md payment-demo.md payment-members-demo.md members.md pay.md);
 my @NEEDED     = qw(forgot.md logout.md search-index.md search-results.md);
 
 my $d = provision();
@@ -105,7 +106,7 @@ subtest '--remove-unmodified takes only what was never edited' => sub {
     ok( -f "$d/lazysite/templates/docs/ai-briefing-building-sites.md", 'the manual is untouched' );
     like( $out, qr{nav\.conf still links a removed page - edit the menu: Demo \| /lazysite-demo},
         'a menu entry left pointing at a removed page is named' );
-    like( slurp("$d/lazysite/logs/audit.log"), qr/\| starter-removed \| 5 page\(s\) \|/, 'and audited' );
+    like( slurp("$d/lazysite/logs/audit.log"), qr/\| starter-removed \| 6 page\(s\) \|/, 'and audited' );
 };
 
 subtest 'a second run removes nothing, and a reinstall brings none back' => sub {

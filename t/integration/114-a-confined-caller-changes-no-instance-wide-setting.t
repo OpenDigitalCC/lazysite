@@ -156,6 +156,9 @@ my %CALL = (
     'connector-delete'     => [ { id => 'probe' } ],
     'odoo-secret-set'      => [ { secret => 's' } ],
     'odoo-secret-clear'    => [ {} ],
+    # SM1513: the read cache and its stock map are the instance's (manage_odoo), so a confined caller is refused both writes.
+    'odoo-readcache-purge'         => [ { what => 'all' } ],
+    'odoo-readcache-stock-map-set' => [ { map => {} } ],
     # SM1158: the payments extension's key actions are the instance's (declared, mirrored by the helper above).
     'payments-secret-set'   => [ { mode => 'test', kind => 'secret', secret => 'sk_test_probe' } ],
     'payments-secret-clear' => [ { mode => 'test', kind => 'secret' } ],
@@ -163,6 +166,8 @@ my %CALL = (
     # whole instance (every attempt in its store), so a confined caller is refused both.
     'payments-postings-set' => [ { payment_method_line_id => 1, journal_id => 1 } ],
     'payments-handoff-run'  => [ {} ],
+    # SM1480 decision 5: a staff pay link runs through the instance's payments_link_binding.
+    'payments-link' => [ { order => 'S00042' } ],
     # SM1051: handler-save and handler-delete left the list - a handler may carry
     # domain:, and an instance handler (none) is refused to a confined caller in
     # the branch: t/integration/210.
@@ -202,6 +207,8 @@ my %MCP = (
     delete_layout   => { layout => 'gone' },
     odoo_secret_set   => { secret => 's' },    # SM747 E: the key actions' twins
     odoo_secret_clear => {},
+    odoo_readcache_purge         => { what => 'all' },    # SM1513
+    odoo_readcache_stock_map_set => { map  => {} },
     save_schedule   => { id => 'probe', handler => 'probe', every => 300 },
     delete_schedule => { id => 'probe' },
     add_bad_url_pattern => { pattern => '/probe-scan' },

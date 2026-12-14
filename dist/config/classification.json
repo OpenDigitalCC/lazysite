@@ -777,6 +777,11 @@
       "why": "as ../lib - SM1480, the basket modules of the Odoo extension (store, prune, lines, copy, route, pay, plain)"
     },
     {
+      "path": "{DOCROOT}/../extensions/odoo/lib/Lazysite/Odoo/ReadCache",
+      "mode": "0755",
+      "why": "as ../lib - SM1513, the read cache modules of the Odoo extension (store, class, map, sweep, admin)"
+    },
+    {
       "path": "{DOCROOT}/../extensions/odoo/lib/Lazysite/Daemon",
       "mode": "0755",
       "why": "as ../lib"
