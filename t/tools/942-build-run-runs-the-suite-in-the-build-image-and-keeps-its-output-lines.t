@@ -115,15 +115,15 @@ subtest 'LAZYSITE_BUILD_IMAGE, _CPUS and _MEMORY change the run line' => sub {
     like( $line, qr/ other:tag nice /,                        'the image' );
 };
 
-subtest 'the five scripts carry one shared block' => sub {
+subtest 'the six scripts carry one shared block' => sub {
     my %block;
-    for my $s (qw(build-run gate-run cover-run bench-capture deb-smoke)) {
+    for my $s (qw(build-run gate-run cover-run bench-capture deb-smoke test-files)) {
         my $t = slurp("$root/tools/build-host/bin/$s");
         my ($b) = $t =~ /^(# ---- shared by.*?^# ---- end shared ----$)/ms;
         $block{$s} = $b // '';
         ok( length $block{$s}, "$s has the block" );
     }
-    is( $block{$_}, $block{'build-run'}, "$_ equals build-run's" ) for qw(gate-run cover-run bench-capture deb-smoke);
+    is( $block{$_}, $block{'build-run'}, "$_ equals build-run's" ) for qw(gate-run cover-run bench-capture deb-smoke test-files);
 };
 
 done_testing();

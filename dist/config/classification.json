@@ -312,6 +312,7 @@
     "^tools/build-host/",
     "^tools/remote-build-lib\\.sh$",
     "^tools/gate-remote\\.sh$",
+    "^tools/test-remote\\.sh$",
     "^tools/integration-suite-remote\\.sh$",
     "^tools/docker-smoke\\.sh$",
     "^tools/deb-smoke-inside\\.sh$",

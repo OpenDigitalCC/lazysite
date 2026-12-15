@@ -1,0 +1,121 @@
+#!/bin/bash
+# test-files <archive> <sha> <file>...
+# Runs ONLY the named test files (1 to 30 paths, each t/....t) on aidev-ctr-1, as the user `lazysite`, inside
+# lazysite's build image (tools/build-host/Dockerfile) as the non-root user `build`, the way gate-run runs the gate:
+# `prove --exec tools/test-file-limit.sh -l -v` on those files only, one hour at most. For a test that fails only
+# on the build machine: one file in minutes, not a gate of two hours.
+#   <archive>  a file name in /srv/docker-vol/lazysite/transfer/in: a gzip tar holding one *.bundle (git bundle)
+#              that carries the commit, where dispatcher-push delivers it (as for gate-run)
+#   <sha>      the commit to test, the full 40 hex digits
+#   <file>     a path in the commit, t/NAME.t (letters, digits, . _ / -; no `..`); a bad argument is exit 2, before any work
+# Prints the run id first (`run: ID (SHA, N files)`), the `heavy:` line as gate-run has it, then, when prove ends,
+# `test-files exit N after S s`, the log length, and the log (its last 3000 lines) between `==== log ====` and
+# `==== end log ====`. Meant for `lazysite-run --async`, fetched by lazysite's tools/test-remote.sh. The log is
+# ~/work/runs/<id>/suite.log, so build-log reads it.
+# It NEVER writes a receipt, a suite-pass record or anything under the gate's repository (~/work/gate/repo): it has
+# its own repository and checkouts under ~/work/test-files, and the checkout of a run is removed when it ends.
+# It takes the gate's lock (~/work/gate/gate.lock): it never runs beside a gate or another test run (exit 4).
+# Exit: prove's exit code; 2 refused, 3 the archive or commit is bad, 4 the lock is held.
+#   LAZYSITE_BUILD_IMAGE, LAZYSITE_BUILD_CPUS, LAZYSITE_BUILD_MEMORY, LAZYSITE_BUILD_HOSTNAME: see build-run.
+set -u
+# ---- shared by the build-host scripts (t/tools/942 holds the copies identical) ----
+# An agent run has no login environment: the lazysite user's rootless Docker.
+export DOCKER_HOST=unix:///run/user/2002/docker.sock
+IMAGE=${LAZYSITE_BUILD_IMAGE:-lazysite-build:current}
+CPUS=${LAZYSITE_BUILD_CPUS:-6}
+MEMORY=${LAZYSITE_BUILD_MEMORY:-12g}
+BUILD_HOST=${LAZYSITE_BUILD_HOSTNAME:-aidev-ctr-1}
+MOUNTS=()
+MARGS=()
+RUN_TMP=/nonexistent
+mount_args() {
+  local m
+  MARGS=()
+  for m in "${MOUNTS[@]}"; do MARGS+=(-v "$m:$m"); done
+}
+# Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
+# write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
+# reclaim hands them back (container root is lazysite).
+reclaim() {
+  [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
+  mount_args
+  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+}
+prepare() {
+  chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
+}
+# image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded. No core
+# files: a crash writes one in its working directory, the checkout, and the manifest then refuses the tree.
+image_run() {
+  local name=$1 secs=$2 wd=$3 rc
+  shift 3
+  mount_args
+  timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
+    --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --ulimit core=0 -e HOME=/home/build -w "$wd" \
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+  rc=$?
+  docker rm -f "$name" > /dev/null 2>&1
+  return $rc
+}
+# ---- end shared ----
+archive=${1:-}
+sha=${2:-}
+[[ "$archive" =~ ^[A-Za-z0-9._-]{1,120}$ ]] || { echo "test-files: bad archive name '$archive'" >&2; exit 2; }
+[[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "test-files: sha must be the full 40 hex digits, not '$sha'" >&2; exit 2; }
+shift 2 2> /dev/null || shift $#
+files=("$@")
+(( ${#files[@]} >= 1 )) || { echo "test-files: name at least one test file" >&2; exit 2; }
+(( ${#files[@]} <= 30 )) || { echo "test-files: at most 30 test files, not ${#files[@]}" >&2; exit 2; }
+for f in "${files[@]}"; do
+  [[ "$f" =~ ^t/[A-Za-z0-9._/-]+\.t$ && ! "$f" =~ (^|/)\.\.(/|$) ]] || { echo "test-files: not a test file path (t/....t, no ..): '$f'" >&2; exit 2; }
+done
+# The resolved path, as in gate-run: a checkout's .git names the real path, which the container must mount.
+W=$(readlink -f "$HOME/work")
+T=$W/test-files
+src=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/$archive
+[[ -f "$src" ]] || { echo "test-files: no such archive: $src" >&2; exit 2; }
+mkdir -p "$T/runs" "$T/repo" "$W/runs" "$W/gate"
+exec 9> "$W/gate/gate.lock"
+flock -n 9 || { echo "test-files: a gate or another test run is running here; wait for it" >&2; exit 4; }
+[[ -d "$T/repo/.git" ]] || git -C "$T/repo" init -q || exit 3
+
+tmp=$(mktemp -d "$T/unpack.XXXXXX")
+tar -xzf "$src" -C "$tmp" || { echo "test-files: $archive is not a gzip tar" >&2; rm -rf "$tmp"; exit 3; }
+bundle=$(find "$tmp" -maxdepth 2 -name '*.bundle' | head -n 1)
+[[ -n "$bundle" ]] || { echo "test-files: no *.bundle in $archive" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$T/repo" bundle verify -q "$bundle" > /dev/null 2>&1 || { echo "test-files: the bundle does not verify against the repository here" >&2; rm -rf "$tmp"; exit 3; }
+git -C "$T/repo" fetch -q --update-head-ok "$bundle" "+refs/heads/*:refs/heads/*" 2> /dev/null
+git -C "$T/repo" fetch -q "$bundle" "+refs/tags/*:refs/tags/*" 2> /dev/null
+rm -rf "$tmp"
+git -C "$T/repo" cat-file -e "$sha^{commit}" 2> /dev/null || { echo "test-files: the commit $sha is not in the bundle" >&2; exit 3; }
+id=$(date -u +%Y%m%dT%H%M%SZ)-${sha:0:12}
+run=$T/runs/$id
+logdir=$W/runs/$id
+mkdir -p "$logdir"
+log=$logdir/suite.log
+echo "run: $id ($sha, ${#files[@]} files)"
+git -C "$T/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
+mkdir -p "$run/tmp"
+chmod 1777 "$run/tmp"
+MOUNTS=("$T")
+RUN_TMP=$run/tmp
+cd "$run/tree" || exit 3
+if ( . tools/heavy-lock.sh && heavy_shared ); then shared=yes; else shared=no; fi
+echo "heavy: shared=$shared jobs=$( export LAZYSITE_SUITE_JOBS=$CPUS; . tools/heavy-lock.sh && heavy_jobs ) cpus=$CPUS"
+J=$CPUS
+(( ${#files[@]} < J )) && J=${#files[@]}
+start=$(date +%s)
+prepare
+image_run "lazysite-build-test-$id" 3900 "$run/tree" env LAZYSITE_SUITE_JOBS="$CPUS" timeout --kill-after=60 3600 prove --exec tools/test-file-limit.sh -l -v -j"$J" "${files[@]}" > "$log" 2>&1 < /dev/null
+rc=$?
+reclaim
+echo "test-files exit $rc after $(( $(date +%s) - start )) s"
+echo "log: $(wc -l < "$log") lines; read with build-log $id <from-line> <lines>"
+echo "==== log ===="
+tail -n 3000 "$log"
+echo "==== end log ===="
+cd "$T" || exit $rc
+git -C "$T/repo" worktree remove --force "$run/tree" 2> /dev/null
+rm -rf "$run"
+git -C "$T/repo" worktree prune
+exit $rc
