@@ -134,6 +134,12 @@ sub run {
     my $docroot = $opt{docroot} // $ENV{DOCUMENT_ROOT} // '';
     my $have    = eval { require Lazysite::Ext::OIDC; require Lazysite::Paths; 1 };
     unless ($have) {
+        # n996: the reason goes to the error log (stderr), never into the answer,
+        # which a caller sees. Without it the 0.17.14 gate's t/unit/manager/582
+        # failed on the build machine with nothing to say which module or why.
+        my $why = $@ // '';
+        $why =~ s/\s+\z//;
+        print STDERR "oidc: the lazysite modules could not be loaded: $why\n";
         print encode_json( { ok => 0, error => 'the lazysite modules could not be loaded' } );
         return 1;
     }
