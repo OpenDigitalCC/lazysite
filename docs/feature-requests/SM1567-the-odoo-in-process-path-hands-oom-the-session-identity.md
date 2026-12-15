@@ -5,6 +5,7 @@ subtitle: "boom 0.50 asked for three things only the extension can do to cut a c
 brand: plain
 standard-margins: true
 status: withdrawn
+status-note: "Declined by the owner, 15 December 2026: ruling 273 stands and the daemon (odoo_daemon: on) is the answer; the latency work goes to SM1576."
 raised: 2026-12-09
 raised-by: "OOM agent (boom), inbox 2026-12-01-from-oom-0.50-what-the-in-process-path-should-pass.md; filed on the owner's instruction of 9 December 2026"
 area: odoo
