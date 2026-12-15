@@ -137,3 +137,39 @@ Fix
 : SM1577: extract into the resolved path of a working folder made new under
   the process's temporary directory, in all three places, with a test that
   extracts through a linked temporary directory.
+
+## RI-004 - every static file is a 404 under the one-rule front end on a site with no access rules (Docker)
+
+Reported
+: 2026-12-15, by a site operator, by email to the owner, against the 0.17.2
+  Docker install (one-rule pool, front door on). The same condition is in
+  0.17.13.
+
+Status
+: **Validated** 2026-12-15, by reading the code (not reproduced here).
+  **Fixed on main** by n981, which ships in 0.17.14. The two follow-ups the
+  report raised are filed as SM1583.
+
+Component
+: `lazysite-processor.pl` (the static serve in `main`).
+
+Defect
+: under the one-rule front end, the front door answers an existing file as
+  `static` and leaves it to the processor. The processor served it only when
+  the content root differs from the docroot or `auth/acls.json` exists. A new
+  site has no `acls.json`, so images, fonts, theme CSS and JS, `robots.txt`
+  and the engine's own `/assets/lazysite-chrome.{css,js}` were all 404.
+
+Reproduction
+: reporter: on a site with no rules, `GET /assets/images/logo.png` is 404;
+  after creating `auth/acls.json` containing `{}`, it is 200 `image/png`.
+  Also reproduced by running `lazysite-processor.pl` directly with
+  `LAZYSITE_FRONT_DOOR=1`.
+
+Workaround
+: until a stable release carries n981: an `auth/acls.json` containing `{}`.
+
+Fix
+: n981 adds the front door to the condition (`$FRONT_DOOR`); the ACL check
+  inside `_serve_content_static` is unchanged. Found independently by BOOM Lab
+  on 0.17.13.
