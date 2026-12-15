@@ -24,6 +24,8 @@ use strict;
 use warnings;
 use Test::More;
 use File::Temp qw(tempdir);
+use File::Path qw(make_path);
+use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
@@ -36,6 +38,29 @@ TestHelper::cannot_run( 'a file the repository ships is missing: ' . $cov ) unle
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $inp ) unless -f $inp;
 
 my $dir = tempdir( CLEANUP => 1 );
+
+# n997: THE DECISION IS TAKEN ON A SMALL TREE, a copy of the harness with one
+# module and one test beside it. On the repository, the first call digests every
+# file under t/, lib/ and extensions/ with a cold PPI cache: 4m40s alone on two
+# idle cores, and past the 900 s per-file limit (n984) under the 0.17.14 gate's
+# six-way load, twice. The decision is the same code on any tree; what it is
+# asked of is the digest coverage.sh itself reports, as before. A copy also keeps
+# coverage.sh's lock and its `rm -rf cover_db` in the tempdir.
+my $tree = "$dir/tree";
+make_path( map {"$tree/$_"} qw(tools dist/config lib/Lazysite t) );
+for my $f ( 'tools/coverage.sh', 'tools/coverage-inputs.pl', 'tools/heavy-lock.sh', 'dist/config/coverage-floor' ) {
+    next unless -f "$root/$f";
+    copy( "$root/$f", "$tree/$f" ) or die "copy $f: $!";
+}
+{
+    open my $fh, '>', "$tree/lib/Lazysite/Small.pm" or die $!;
+    print {$fh} "package Lazysite::Small;\nsub one { 1 }\n1;\n";
+    close $fh;
+    open $fh, '>', "$tree/t/small.t" or die $!;
+    print {$fh} "use Lazysite::Small;\nprint \"1..1\\nok 1\\n\";\n";
+    close $fh;
+}
+$cov = "$tree/tools/coverage.sh";
 
 # THE DIGEST IS ASKED OF THE SCRIPT, not computed alongside it.
 #
