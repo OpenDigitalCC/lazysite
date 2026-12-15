@@ -4,7 +4,7 @@ title: "SM1567: the Odoo in-process path hands OOM the session's identity"
 subtitle: "boom 0.50 asked for three things only the extension can do to cut a call's latency. Two have landed (the cache directory, n973; the TTL keys, n988). The third, handing OOM who the session is, so a session read skips its get_session_info request, is not built. Ruling 273 rules it out today; this filing records the ask and what a change of ruling would need."
 brand: plain
 standard-margins: true
-status: candidate
+status: withdrawn
 raised: 2026-12-09
 raised-by: "OOM agent (boom), inbox 2026-12-01-from-oom-0.50-what-the-in-process-path-should-pass.md; filed on the owner's instruction of 9 December 2026"
 area: odoo
@@ -36,3 +36,15 @@ area: odoo
    - a session Odoo has dropped still fails as `session`;
    - a test proves one request on the wire for a session read, where today there are two.
 3. **If it does not:** close this as declined, with the daemon as the answer, and say so to boom.
+
+# Decision
+
+**Declined by the owner, 15 December 2026.** Ruling 273 stands: no identity is stored, and the daemon (`odoo_daemon: on`) is the answer for any Odoo call a person waits for. The daemon already removes the `get_session_info` request this filing would have saved, and also the module load and registry build a fresh process pays (about 250–300 ms per read in odoo's figures of 14 December, SM1576), so passing an identity on top adds little or nothing.
+
+The owner's test was whether anything justifies a site running without the daemon. The cases where a call runs in-process are:
+
+- a site installed without lazysited or `odoo-oom-tools`, which is a choice of install; the documentation already says to turn the daemon on;
+- a call that carries a secret, which by design never goes to `oomd` and is limited like a sign-in;
+- the daemon being down under `odoo_daemon: on`, which is a degraded mode.
+
+None of them was judged worth reversing ruling 273. The work goes to SM1576 (the resident Odoo endpoint). boom is told the same.
