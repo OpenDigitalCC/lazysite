@@ -78,15 +78,31 @@ subtest 'the default is two jobs, pinned to CPUS 0,1, at nice 19, under a 6 h ti
 };
 
 subtest 'LAZYSITE_SUITE_JOBS, LAZYSITE_SUITE_CPUS and LAZYSITE_GATE_LIMIT change it' => sub {
-    my ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 4, LAZYSITE_SUITE_CPUS => '2,3', LAZYSITE_GATE_LIMIT => '2h' } );
+    my ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 4, LAZYSITE_GATE_JOBS_MAX => 4, LAZYSITE_SUITE_CPUS => '2,3', LAZYSITE_GATE_LIMIT => '2h' } );
     is( $rc, 0, 'the gate passes' ) or diag($out);
-    like( $c, qr/^PROVE --exec \S+ --formatter TestHistory -lr -j4 t\/$/m,       'four jobs when asked' );
+    like( $c, qr/^PROVE --exec \S+ --formatter TestHistory -lr -j4 t\/$/m,       'four jobs when asked (and allowed)' );
     like( $c, qr/^TASKSET -c 2,3 prove$/m,    'the given CPU list' );
     like( $c, qr/^TIMEOUT --kill-after=60 2h$/m, 'the given limit' );
     ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_CPUS => '' } );
     is( $rc, 0, 'an empty CPU list: the gate passes' ) or diag($out);
     like( $c, qr/^PROVE --exec \S+\/test-file-limit\.sh --formatter TestHistory -lr -j2 t\/$/m, 'prove still ran' );
     unlike( $c, qr/TASKSET/, '...without taskset' );
+};
+
+# n1000: the build machine offers six (LAZYSITE_SUITE_JOBS=6); the gate runs three, and says so.
+# Sabotage: drop the cap in release.sh and -j6 reaches prove.
+subtest 'the gate runs at most three files at once unless LAZYSITE_GATE_JOBS_MAX says otherwise' => sub {
+    my ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 6 } );
+    is( $rc, 0, 'the gate passes' ) or diag($out);
+    like( $c, qr/^PROVE --exec \S+ --formatter TestHistory -lr -j3 t\/$/m, 'six offered, three run' );
+    like( $out, qr/6 jobs offered; the gate runs 3 \(LAZYSITE_GATE_JOBS_MAX\)/, '...and it says so' );
+    ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 6, LAZYSITE_SUITE_RUNNER => "$bin/runner" } );
+    is( $rc, 0, 'through the suite runner: the gate passes' ) or diag($out);
+    like( $c, qr/^RUNNER jobs=3$/m, '...and the runner is given three' );
+    ( $rc, $out, $c ) = gate( { LAZYSITE_SUITE_JOBS => 6, LAZYSITE_GATE_JOBS_MAX => 'many' } );
+    isnt( $rc, 0, 'a cap that is not a number refuses the gate' );
+    like( $out, qr/LAZYSITE_GATE_JOBS_MAX must be a positive number/, '...naming it' );
+    unlike( $c // '', qr/^PROVE (?:--exec \S+ )?.*-lr/m, '...before the suite runs' );
 };
 
 subtest 'a job count that is not a number refuses the gate before the suite runs' => sub {

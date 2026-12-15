@@ -1263,6 +1263,19 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
     # shellcheck source=tools/heavy-lock.sh
     . "$ORIGIN/tools/heavy-lock.sh" || abort_build "cannot read $ORIGIN/tools/heavy-lock.sh (the run limits)."
     SUITE_JOBS=$(heavy_jobs) || abort_build "LAZYSITE_SUITE_JOBS is not a positive number."
+    # n1000: AT MOST THREE FILES AT ONCE (LAZYSITE_GATE_JOBS_MAX). On aidev-ctr-1 the gate ran six
+    # (LAZYSITE_SUITE_JOBS=6, one per CPU), and many files start servers and pools of their own;
+    # three 0.17.14 gates in a row then failed different timing checks (a pool stop of 6 s against
+    # 3, a CGI's cpu_ms, a file killed at 900 s), each of which passed alone on the same machine
+    # in seconds. A gate is a verdict on the code, so it runs where the timings hold.
+    GATE_JOBS_MAX=${LAZYSITE_GATE_JOBS_MAX:-3}
+    case "$GATE_JOBS_MAX" in
+        '' | *[!0-9]* | 0) abort_build "LAZYSITE_GATE_JOBS_MAX must be a positive number, not '$GATE_JOBS_MAX'." ;;
+    esac
+    if [ "$SUITE_JOBS" -gt "$GATE_JOBS_MAX" ]; then
+        echo "==> suite: $SUITE_JOBS jobs offered; the gate runs $GATE_JOBS_MAX (LAZYSITE_GATE_JOBS_MAX)"
+        SUITE_JOBS=$GATE_JOBS_MAX
+    fi
     heavy_limits "${LAZYSITE_GATE_LIMIT:-6h}"
     # SM1548: the gate's files go in the test history (tools/test-history.pl), at the commit it tests.
     export LAZYSITE_TEST_RUN_KIND=gate LAZYSITE_TEST_RUN_COMMIT="$TARGET_SHA"
