@@ -102,3 +102,38 @@ Fix
   and active-theme cases plus the permitted-write (no-reason) path. The broader
   discoverability asks (a machine-parseable capability map, quickstarts) are
   recorded in `docs/feature-requests/BACKLOG.md`.
+
+## RI-003 - a theme upload says "Extraction failed" when the temporary directory is reached through a link (macOS)
+
+Reported
+: 2026-12-15, by a site builder and their agent, by email to the owner, against
+  0.16.1 run with `tools/lazysite-server.pl` on macOS (Apple's system Perl 5.34,
+  Archive::Zip 1.68). The code is unchanged on main.
+
+Status
+: **Validated** 2026-12-15, by reproduction on ai-dev. Filed as SM1577, which
+  also covers the predictable working folder; not yet fixed.
+
+Component
+: `lib/Lazysite/Manager/Themes.pm` (`action_theme_upload`) and
+  `lib/Lazysite/Manager/Layouts.pm` (the catalogue and the manifest install).
+
+Defect
+: each extracts its archive with `extractTree( '', "$extract_dir/" )` into
+  `/tmp/lazysite-<kind>-<pid>/extracted`, the unresolved path. Archive::Zip 1.68
+  refuses to extract through a path with a symbolic link in it
+  (`_extractionNameIsSafe`: "... /tmp is an existing symbolic link"), and on
+  macOS `/tmp` is a link to `/private/tmp`, so every upload fails with
+  "Extraction failed". The theme upload computes the resolved path
+  (`$extract_real`) and does not use it.
+
+Reproduction
+: reporter: the same zip extracted under `/tmp` returns 2 with the message
+  above, and under the home directory returns 0. On ai-dev (Debian 13,
+  Archive::Zip 1.68), `extractTree` into a directory reached through a link
+  returns 2, and into the resolved directory 0.
+
+Fix
+: SM1577: extract into the resolved path of a working folder made new under
+  the process's temporary directory, in all three places, with a test that
+  extracts through a linked temporary directory.
