@@ -70,6 +70,18 @@ INC=()
 if [ -d "$PWD/lib" ]; then
     INC=("-I$PWD/lib")
 fi
+# n999: AND ON PERL5LIB, as prove itself does. A switch reaches the test's own perl only; the
+# programs a test starts (`qx($^X script)`, a CGI child) inherit PERL5LIB and nothing else. Without
+# it t/unit/manager/582's on_save hook could not load Lazysite::Ext::OIDC in every 0.17.14 gate,
+# while plain `prove -l` passed it on ai-dev.
+P5=()
+for _sw in ${INC[@]+"${INC[@]}"} ${HARNESS_PERL_SWITCHES:-}; do
+    case "$_sw" in -I?*) P5+=("${_sw#-I}") ;; esac
+done
+if [ "${#P5[@]}" -gt 0 ]; then
+    _p5=$(IFS=:; echo "${P5[*]}")
+    export PERL5LIB="$_p5${PERL5LIB:+:$PERL5LIB}"
+fi
 
 # shellcheck disable=SC2086  # HARNESS_PERL_SWITCHES is a list of switches
 timeout --kill-after=30 "$LIMIT" "${LAZYSITE_TEST_PERL:-perl}" ${INC[@]+"${INC[@]}"} ${HARNESS_PERL_SWITCHES:-} "$@"

@@ -99,6 +99,26 @@ my $pidfile = "$d/child.pid";
         or diag( join '', @missing );
 }
 
+# n999: a program the test starts finds lib/ too, through PERL5LIB, as under plain `prove -l`.
+# Every 0.17.14 gate failed t/unit/manager/582 without it: its hook, a separate perl, could not load
+# a Lazysite module. Sabotage: drop the PERL5LIB export from the wrapper and this fails.
+{
+    my $w = "$d/inc";
+    make_path("$w/lib/N999", "$w/t");
+    open my $fh, '>', "$w/lib/N999/Probe.pm" or die $!;
+    print {$fh} "package N999::Probe;\n1;\n";
+    close $fh;
+    open $fh, '>', "$w/t/child.t" or die $!;
+    print {$fh} 'my $o = qx($^X -MN999::Probe -e "print q(loaded)" 2>&1); print "1..1\n", ( $o eq "loaded" ? "ok 1" : "not ok 1 - $o" ), "\n";', "\n";
+    close $fh;
+    local $ENV{PERL5LIB};
+    delete $ENV{PERL5LIB};
+    local $ENV{HARNESS_PERL_SWITCHES};
+    delete $ENV{HARNESS_PERL_SWITCHES};
+    my $r = run_child( [ 'bash', '-c', 'cd "$1" && exec "$2" t/child.t', 'x', $w, $wrap ], stderr => 'merge' );
+    like( $r->{out}, qr/^ok 1$/m, "a child perl of the test loads a module from the run's lib/" ) or diag( $r->{out} );
+}
+
 # heavy-run.sh (the Makefile's door): a stub prove shows the words it was handed.
 {
     my $bin = "$d/bin";
