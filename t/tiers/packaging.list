@@ -2,8 +2,8 @@
 #
 # One test file a line; # starts a comment. A file here builds a package, a manifest or an image, or
 # holds the .deb deploy and rollout to the script's (the parity harness); these are the slowest files
-# of the suite (3 to 12 minutes each). Skipped on edge and beta as soak.list says; the nightly, and a
-# stable or certified gate, run them.
+# of the suite (3 to 12 minutes each). Skipped by every gate as soak.list says; the nightly runs them,
+# and a stable or certified build needs its passes (n1005).
 
 t/tools/01-build-manifest.t
 t/tools/03-install-pl.t

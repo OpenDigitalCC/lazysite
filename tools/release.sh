@@ -633,6 +633,58 @@ if [ "$MODE" = build ]; then
         printf '%s\n' "$MOVED" | sed 's/^/      /'
     fi
 
+    # n1005: A STABLE CUT TAKES THE NIGHTLY'S TIER PASSES (owner, 16 December 2026). The gate above left
+    # the soak and packaging tiers (t/tiers/) to the nightly, so a stable build asks the test history
+    # whether the nightly has passed every file of both lists on a commit between the previous stable
+    # release and the gated one (tools/test-history.pl tier-evidence). There is no bypass. A tree with no
+    # lists is an old tree and is not asked. The history is the main checkout's tmp/test-history
+    # (LAZYSITE_TEST_HISTORY names another).
+    case "$CHANNEL" in
+        stable | certified)
+            TIER_LISTS=""
+            for _t in soak packaging; do
+                if git -C "$ORIGIN" cat-file -e "$TARGET_SHA:t/tiers/$_t.list" 2>/dev/null; then
+                    git -C "$ORIGIN" show "$TARGET_SHA:t/tiers/$_t.list" > "$STAGE_BASE/lazysite-tiers-$$-$_t.list"
+                    TIER_LISTS="$TIER_LISTS $STAGE_BASE/lazysite-tiers-$$-$_t.list"
+                fi
+            done
+            if [ -n "$TIER_LISTS" ]; then
+                # The previous stable release: the newest stable row of the GATE-LOG at the gated commit,
+                # by its tag when it has one, else by the commit the row names; none, the root commit.
+                TIER_SINCE=""
+                PREV_STABLE=$(git -C "$ORIGIN" show "$TARGET_SHA:docs/releases/GATE-LOG.md" 2>/dev/null \
+                    | awk -F'|' '{ v = $2; c = $3; gsub(/ /, "", v); gsub(/ /, "", c) } c == "stable" { last = v } END { print last }') || true
+                if [ -n "$PREV_STABLE" ] && git -C "$ORIGIN" rev-parse --verify --quiet "v$PREV_STABLE^{commit}" >/dev/null; then
+                    TIER_SINCE="v$PREV_STABLE"
+                fi
+                if [ -z "$TIER_SINCE" ]; then
+                    TIER_SINCE=$(git -C "$ORIGIN" rev-list --max-parents=0 "$TARGET_SHA" | head -1)
+                fi
+                echo "==> tier evidence: the nightly's passes of the soak and packaging files since $TIER_SINCE"
+                TIER_OUT=""
+                TIER_RC=0
+                TIER_STORE=${LAZYSITE_TEST_HISTORY:-}
+                case "$TIER_STORE" in
+                    '' | off) TIER_STORE=$(git -C "$ORIGIN" rev-parse --path-format=absolute --git-common-dir)
+                              TIER_STORE="${TIER_STORE%/*}/tmp/test-history" ;;
+                esac
+                # shellcheck disable=SC2086  # TIER_LISTS is a list of paths
+                TIER_OUT=$(perl "$ORIGIN/tools/test-history.pl" --store "$TIER_STORE" tier-evidence --repo "$ORIGIN" --target "$TARGET_SHA" \
+                    --since "$TIER_SINCE" $TIER_LISTS 2>&1) || TIER_RC=$?
+                rm -f $TIER_LISTS
+                if [ "$TIER_RC" -ne 0 ]; then
+                    echo "release.sh: a $CHANNEL cut needs the soak and packaging tests to have passed on this line, and" >&2
+                    echo "release.sh: the nightly has not yet passed them since $TIER_SINCE:" >&2
+                    printf '%s\n' "$TIER_OUT" | sed 's/^/release.sh:   /' >&2
+                    echo "release.sh: wait for a nightly that passes them (tools/test-history.pl file PATH shows a file's runs)." >&2
+                    echo "release.sh: An edge or beta build does not need this." >&2
+                    exit 1
+                fi
+                printf '%s\n' "$TIER_OUT" | sed 's/^/==>   /'
+            fi
+            ;;
+    esac
+
     # Where the base (main, or the --ref branch) is checked out, if anywhere: the
     # build moves it, and a worktree on it moves with it - which needs that
     # worktree clean. Asked now, not after the packages are built.
@@ -1312,15 +1364,16 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
         SUITE_JOBS=$GATE_JOBS_MAX
     fi
     heavy_limits "${LAZYSITE_GATE_LIMIT:-6h}"
-    # n1004: AN EDGE OR BETA GATE LEAVES THE SOAK AND PACKAGING TIERS TO THE NIGHTLY (owner, 16 December
-    # 2026: "waiting tests are soak, not release"; edge keeps the security tests, as it is deployed live).
+    # n1004, n1005: A GATE LEAVES THE SOAK AND PACKAGING TIERS TO THE NIGHTLY (owner, 16 December 2026:
+    # "waiting tests are soak, not release"; edge keeps the security tests, as it is deployed live; a stable
+    # cut does not wait for them but must know they HAVE passed: the build asks the test history, below).
     # t/tiers/soak.list holds the files that assert a timing, a wait, a performance figure or a quality
     # measure; t/tiers/packaging.list the package, manifest, image and .deb parity files. Each tier whose
     # list the staged tree has is named in LAZYSITE_SKIP_TIERS, which tools/test-file-limit.sh reads; the
-    # suite line in the receipt says which. A stable or certified gate runs everything.
+    # suite line in the receipt says which. The nightly runs everything.
     SKIP_TIERS=""
     case "$CHANNEL" in
-        edge | beta)
+        edge | beta | stable | certified)
             for _t in soak packaging; do
                 [ ! -f "$STAGE/t/tiers/$_t.list" ] || SKIP_TIERS="${SKIP_TIERS:+$SKIP_TIERS }$_t"
             done

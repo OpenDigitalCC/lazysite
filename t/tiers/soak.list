@@ -2,9 +2,10 @@
 #
 # One test file a line; # starts a comment. A file here asserts a timing, a wait, a performance figure
 # or a quality measure: whether it passes depends on the load and the clock of the host as much as on
-# the code. tools/release.sh gate sets LAZYSITE_SKIP_TIERS="soak packaging" on edge and beta, and
-# tools/test-file-limit.sh reports these files as skipped there; the nightly, and a stable or
-# certified gate, run them. A security test is never listed here: an edge release is deployed live.
+# the code. tools/release.sh gate sets LAZYSITE_SKIP_TIERS="soak packaging" on every channel, and
+# tools/test-file-limit.sh reports these files as skipped there; the nightly runs them, and a stable
+# or certified build needs the nightly to have passed them since the previous stable release (n1005).
+# A security test is never listed here: an edge release is deployed live.
 # t/lint/1004 keeps the list to files that exist, each once, in one tier.
 
 # timing: an answer, a stop or a wait inside a bound in seconds

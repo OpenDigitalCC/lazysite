@@ -13,6 +13,9 @@
 #   perl tools/test-history.pl record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG
 #                                                     rows from a prove log that came back from the build
 #                                                     machine (build-log); LOG '-' reads standard input
+#   perl tools/test-history.pl tier-evidence --repo DIR --target SHA --since REF LIST...
+#                                                     the files named in the tier lists (t/tiers/NAME.list) that
+#                                                     have no pass on a commit between REF and SHA (n1005)
 #   perl tools/test-history.pl prune                  drop rows older than 180 days
 #
 # map-faults reads the selections a handoff keeps beside the rows (selections/COMMIT.txt: the branch, the
@@ -20,6 +23,11 @@
 # fault in the map (tools/precheck-areas.pl): `map fault: FILE failed on SHA (BRANCH); the selection reached
 # N files and not this one`. Reading only.
 #
+# tier-evidence is what a stable cut asks of the nightly: for each file of the lists (one path a line,
+# `#` comments, blank lines) a row with result `pass` whose commit is an ancestor-or-equal of SHA and a
+# descendant-or-equal of REF in the git repository DIR. It prints `no pass: FILE (since REF)` for each file
+# without one and `tier evidence: N of M files passed since REF`; exit 0 when every file has evidence, 1 when
+# one lacks it, 2 for a usage error. A row whose commit git does not know is no evidence. Reading only.
 # The store is one TSV a month under tmp/test-history/ of the main checkout (LAZYSITE_TEST_HISTORY, or
 # --store DIR, names another); a row is `ts kind host commit file result tests secs` (see
 # tools/lib/TestHistory/Store.pm). The runners write it: tools/suite.sh, the release gate, tools/precheck.sh
@@ -46,7 +54,8 @@ my $cmd = shift @args // '';
 sub usage {
     print STDERR "usage: test-history.pl [--store DIR] never-failed DAYS | failures [DAYS] | slowest [N] | flaky [DAYS] | map-faults [DAYS] | file PATH\n"
         . "       test-history.pl [--store DIR] report-faults --month YYYY-MM [--faults FILE]\n"
-        . "       test-history.pl [--store DIR] record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG | prune\n";
+        . "       test-history.pl [--store DIR] record-log --kind KIND --host HOST --commit SHA [--ts ISO] LOG | prune\n"
+        . "       test-history.pl [--store DIR] tier-evidence --repo DIR --target SHA --since REF LIST...\n";
     exit 2;
 }
 
@@ -77,6 +86,7 @@ elsif ( $cmd eq 'flaky' ) { flaky( number( $args[0], TestHistory::Store::keep_da
 elsif ( $cmd eq 'map-faults' )    { map_faults( number( $args[0], 30 ) ) }
 elsif ( $cmd eq 'file' )          { usage() unless @args == 1; one_file( $args[0] ) }
 elsif ( $cmd eq 'report-faults' ) { report_faults() }
+elsif ( $cmd eq 'tier-evidence' ) { tier_evidence() }
 else                              { usage() }
 exit 0;
 
@@ -347,4 +357,69 @@ sub report_faults {
     print "  none\n" unless @caught;
     printf "  %s  %s  %s  %s\n", $_->{date}, $_->{id}, $_->{caught_by}, $_->{note} for sort { $a->{date} cmp $b->{date} || $a->{id} cmp $b->{id} } @caught;
     return;
+}
+
+# n1005: A STABLE CUT TAKES THE NIGHTLY'S TIER PASSES. See the header.
+sub tier_evidence {
+    my %o;
+    while ( @args && $args[0] =~ /^--(repo|target|since)$/ ) {
+        my $k = $1;
+        usage() unless @args >= 2;
+        ( undef, $o{$k} ) = splice @args, 0, 2;
+    }
+    usage() unless defined $o{repo} && defined $o{target} && defined $o{since} && @args;
+    my $target = git_commit( $o{repo}, $o{target} );
+    my $since  = git_commit( $o{repo}, $o{since} );
+    if ( !defined $target || !defined $since ) {
+        print STDERR "test-history: tier-evidence: '$o{target}' and '$o{since}' must both name a commit in $o{repo}\n";
+        exit 2;
+    }
+    my @files;
+    my %want;
+    for my $list (@args) {
+        open my $in, '<', $list or do { print STDERR "test-history: $list: $!\n"; exit 2 };
+        while ( my $l = <$in> ) {
+            $l =~ s/#.*//;
+            $l =~ s/^\s+|\s+$//g;
+            $l =~ s{^\./}{};
+            next unless length $l;
+            push @files, $l unless $want{$l}++;
+        }
+        close $in;
+    }
+    my ( %ok, %passed );
+    TestHistory::Store::each_row(
+        $dir, undef,
+        sub {
+            my ($r) = @_;
+            return if $r->{result} ne 'pass' || !$want{ $r->{file} } || $passed{ $r->{file} };
+            my $c = $r->{commit};
+            $ok{$c} //= between( $o{repo}, $c, $since, $target );
+            $passed{ $r->{file} } = 1 if $ok{$c};
+        }
+    );
+    my @lacking = grep { !$passed{$_} } @files;
+    print "no pass: $_ (since $o{since})\n" for @lacking;
+    printf "tier evidence: %d of %d files passed since %s\n", scalar(@files) - scalar(@lacking), scalar @files, $o{since};
+    exit( @lacking ? 1 : 0 );
+}
+
+# The full SHA of a commit-ish in a repository, or undef: nothing printed for an unknown one.
+sub git_commit {
+    my ( $repo, $ref ) = @_;
+    return undef unless defined $ref && $ref =~ /^[0-9A-Za-z][-\w.\/^~]*$/;
+    open my $p, '-|', 'git', '-C', $repo, 'rev-parse', '--verify', '--quiet', "$ref^{commit}" or return undef;
+    my $sha = <$p>;
+    close $p;
+    return undef unless defined $sha && $sha =~ /^([0-9a-f]{40})\s*$/;
+    return $1;
+}
+
+# Is COMMIT a descendant-or-equal of SINCE and an ancestor-or-equal of TARGET? A commit git does not know is not.
+sub between {
+    my ( $repo, $commit, $since, $target ) = @_;
+    my $sha = git_commit( $repo, $commit );
+    return 0 unless defined $sha;
+    return 0 unless system( 'git', '-C', $repo, 'merge-base', '--is-ancestor', $since, $sha ) == 0;
+    return system( 'git', '-C', $repo, 'merge-base', '--is-ancestor', $sha, $target ) == 0 ? 1 : 0;
 }
