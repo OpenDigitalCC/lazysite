@@ -605,6 +605,7 @@ if [ "$MODE" = build ]; then
     fi
     echo "==> Gate passed for ${TARGET_SHA:0:12} ($(receipt_field finished)): $(receipt_field files) files, $(receipt_field tests) tests"
     [ -z "$(receipt_field suite)" ] || echo "==>   suite: $(receipt_field suite) ($(receipt_field suite_from))"
+    [ -z "$(receipt_field suite_rerun)" ] || echo "==>   re-run: $(receipt_field suite_rerun) - name these in the release notes"
     echo "==>   coverage: $(receipt_field coverage) $(receipt_field coverage_from)"
     echo "==>   receipt and logs: $RECEIPT_DIR"
 
@@ -1255,6 +1256,40 @@ if [ "${LAZYSITE_SUITE_FRESH:-}" != 1 ] && [ -e "$SUITE_RECORD" ]; then
     echo "suite: skipped - $SUITE_FROM" > "$GATE_OUT"
 fi
 
+# n1002: A FAILED SUITE RE-RUNS WHAT FAILED, ALONE, BEFORE IT DECIDES.
+#
+# Six 0.17.14 gates on aidev-ctr-1 (12-15 December 2026) each failed on one to three timing
+# checks out of 2,145 files - a pool stop, a CGI's cpu_ms, an endpoint's start-up - and every
+# one passed when run alone on the same machine; each fix to one such check cost a whole gate,
+# and the next gate failed on another. So the files prove names as failed (its Test Summary
+# Report) are run again, one at a time, at once. If every one passes alone the suite passes,
+# and the receipt says which (suite_rerun=) - build prints it, so the release notes can carry
+# it and the files become follow-up items. A file that fails alone too is a fault: the gate
+# fails as before. More than LAZYSITE_GATE_RERUN_MAX failed files (default 10; 0: no re-run),
+# or a failure that names no file (a timeout, a killed run), fails the gate unchanged.
+SUITE_RERUN=""
+suite_rerun_or_abort() {
+    local why=$1 max=${LAZYSITE_GATE_RERUN_MAX:-10} rerun_out="$RECEIPT_DIR/suite-rerun.txt"
+    local -a failed=()
+    case "$max" in
+        '' | *[!0-9]*) abort_build "$why" "LAZYSITE_GATE_RERUN_MAX must be a number, not '$max'." ;;
+    esac
+    [ -f "$GATE_OUT" ] && mapfile -t failed < <(sed -n '/^Test Summary Report/,$ s/^\(t\/[^ ]*\.t\) \{1,\}(.*/\1/p' "$GATE_OUT" | sort -u)
+    if [ "${#failed[@]}" -eq 0 ]; then
+        abort_build "$why" "prove named no failed file to run again."
+    fi
+    if [ "${#failed[@]}" -gt "$max" ]; then
+        abort_build "$why" "${#failed[@]} files failed; at most $max are run again alone (LAZYSITE_GATE_RERUN_MAX)."
+    fi
+    echo "==> suite: ${#failed[@]} file(s) failed; running them again, alone: ${failed[*]}"
+    # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
+    if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -l -j1 "${failed[@]}" 2>&1 | tee "$rerun_out" ); then
+        abort_build "$why" "the files that failed failed again alone (above; $rerun_out)."
+    fi
+    SUITE_RERUN="${#failed[@]} failed in the suite and passed alone: ${failed[*]}"
+    echo "==> suite: $SUITE_RERUN"
+}
+
 if [ "$SUITE_SKIPPED" = 0 ]; then
     # n983 (home-tech W-2 to W-5): the suite is TWO jobs (LAZYSITE_SUITE_JOBS raises it), at
     # nice 19, pinned to CPUs 0,1 (LAZYSITE_SUITE_CPUS; empty: no pin), under a timeout
@@ -1288,13 +1323,13 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
         detached $HEAVY_RUN "$LAZYSITE_SUITE_RUNNER" "$STAGE" "$SUITE_JOBS" "$GATE_OUT" || RUNNER_RC=$?
         [ ! -f "$GATE_OUT" ] || cat "$GATE_OUT"
         if [ "$RUNNER_RC" -ne 0 ]; then
-            abort_build "test suite failed (the runner exited $RUNNER_RC); not releasing."
+            suite_rerun_or_abort "test suite failed (the runner exited $RUNNER_RC); not releasing."
         fi
     elif [ "$SUITE_MODE" = patch ]; then
         echo "==> Running the patch gate's tests: t/lint/ and ${#SUITE_TESTS[@]} selected"
         # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
         if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -lr -j"$SUITE_JOBS" t/lint "${SUITE_TESTS[@]}" 2>&1 | tee "$GATE_OUT" ); then
-            abort_build "test suite failed; not releasing."
+            suite_rerun_or_abort "test suite failed; not releasing."
         fi
     else
         echo "==> Running full test suite"
@@ -1302,7 +1337,7 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
         # limited as above. prove's summary line is the same either way.
         # shellcheck disable=SC2086  # HEAVY_RUN is a list of words (tools/heavy-lock.sh)
         if ! ( cd "$STAGE" && set -o pipefail && detached $HEAVY_RUN prove $HEAVY_PROVE_EXEC $HEAVY_PROVE_RECORD -lr -j"$SUITE_JOBS" t/ 2>&1 | tee "$GATE_OUT" ); then
-            abort_build "test suite failed; not releasing."
+            suite_rerun_or_abort "test suite failed; not releasing."
         fi
     fi
 
@@ -1317,9 +1352,14 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
     # SM1454 R2: only a PASS is kept, here, with the summary read - a failed, stopped
     # or timed-out run aborted above and leaves nothing. Not a gate failure if the
     # store cannot be written: the next gate runs the suite again, and says so.
-    suite_record_write "$SUITE_STORE" "$SUITE_KEY" "$SUITE_TREE" "$TARGET_SHA" "$VERSION" "$CHANNEL" \
-        "$SUITE_KEY_MODE" "$GATE_FILES" "$GATE_TESTS" \
-        || echo "release.sh: WARNING - the suite pass was not kept for reuse" >&2
+    # n1002: a pass that needed a re-run is not kept - a reused record would not say so.
+    if [ -n "$SUITE_RERUN" ]; then
+        echo "==> suite: a pass with a re-run is not kept for reuse"
+    else
+        suite_record_write "$SUITE_STORE" "$SUITE_KEY" "$SUITE_TREE" "$TARGET_SHA" "$VERSION" "$CHANNEL" \
+            "$SUITE_KEY_MODE" "$GATE_FILES" "$GATE_TESTS" \
+            || echo "release.sh: WARNING - the suite pass was not kept for reuse" >&2
+    fi
 fi
 echo "==> Gate: $GATE_FILES files, $GATE_TESTS tests, at $TARGET_SHA"
 
@@ -1598,6 +1638,7 @@ git -C "$STAGE" show --stat --format='%H %s' "$MATERIAL_SHA" > "$RECEIPT_DIR/mat
     echo "result=pass"
     echo "suite=$SUITE_LINE"
     echo "suite_from=$SUITE_FROM"
+    [ -z "$SUITE_RERUN" ] || echo "suite_rerun=$SUITE_RERUN"
     [ -z "${SUITE_WHEN:-}" ] || echo "suite_passed_at=$SUITE_WHEN"
     [ -z "$SUITE_BASE_FIELD" ] || echo "suite_base=$SUITE_BASE_FIELD"
     echo "coverage=$COV_MODE"

@@ -76,7 +76,8 @@ subtest 'the gate on main runs detached too' => sub {
 subtest 'the build\'s own checks run detached too' => sub {
     my @runs = grep { /\bprove (?:\$HEAVY_PROVE_EXEC )?(?:\$HEAVY_PROVE_RECORD )?-l\b/ && !/\bprove (?:\$HEAVY_PROVE_EXEC )?(?:\$HEAVY_PROVE_RECORD )?-lr\b/ } code_lines($rel);
     ok( scalar @runs >= 2, 'the release-material checks and the download check are in the build' ) or return;
-    is( scalar( grep { !/\bdetached prove\b/ } @runs ), 0, 'and each is detached' )
+    # n1002: the gate's re-run of failed files is limited as the suite is (detached $HEAVY_RUN prove).
+    is( scalar( grep { !/\bdetached (?:\$HEAVY_RUN )?prove\b/ } @runs ), 0, 'and each is detached' )
         or diag( join "\n", @runs );
 };
 
