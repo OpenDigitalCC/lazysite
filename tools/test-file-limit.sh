@@ -82,6 +82,10 @@ for _tier in ${LAZYSITE_SKIP_TIERS:-}; do
         exit 0
     fi
 done
+# n1006: the skip is for the files this wrapper is handed, never for the runs a test starts itself. A
+# test that builds a tree and runs prove in it (919, 935, 165, ...) has no t/tiers there, and its
+# inner wrapper would refuse; and a skip in its rig would change what the rig measures.
+unset LAZYSITE_SKIP_TIERS
 
 # With `--exec` prove does NOT hand over its own `-l` or `-I DIR` (it runs this program with the
 # file name alone), so a test that relies on them for @INC would die with "Can't locate ..."

@@ -61,6 +61,13 @@ subtest 'a bad tier name or a missing list refuses, never skips silently' => sub
     like( $out, qr/names 'packaging', and \S+packaging\.list is missing/, '...naming it' );
 };
 
+subtest 'n1006: the skip stops at the file the wrapper runs; that file\'s own runs never see it' => sub {
+    spit( "$w/t/c.t", "my \$v = exists \$ENV{LAZYSITE_SKIP_TIERS} ? 'set' : 'unset'; print qq{1..1\\nok 1 - c sees \$v\\n};\n" );
+    my ( $rc, $out ) = wrap( { LAZYSITE_SKIP_TIERS => 'soak' }, 't/c.t' );
+    is( $rc, 0, 'a file not listed runs' );
+    like( $out, qr/ok 1 - c sees unset/, '...without LAZYSITE_SKIP_TIERS, so a prove it starts in a tree of its own has no tier to look for' );
+};
+
 # ---- the gate ----------------------------------------------------------------------
 my $LOG = tempdir( CLEANUP => 1 ) . '/runs';
 my %TIERED = (
