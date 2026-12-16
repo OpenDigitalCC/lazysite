@@ -97,12 +97,12 @@ subtest 'a failed suite records nothing' => sub {
     my ( $rc, $out ) = gate( $d, { STUB_SUITE_FAIL => 1 } );
     isnt( $rc, 0, 'a failing suite fails the gate' );
     like( $out, qr/test suite failed; not releasing/, 'saying so' );
-    is( runs(), 1, 'the suite ran' );
+    is( runs(), 2, 'the suite ran, and (n1002) its failed file again, alone, and failed again' );
     is_deeply( [ records($d) ], [], 'and no record was kept' );
     ok( !-e "$d/tmp/release-gate/0.1.1/receipt", 'nor a receipt' );
     ( $rc, $out ) = gate($d);
     is( $rc,                   0, 'the next gate of that tree passes' ) or diag($out);
-    is( runs(),                2, 'by running the suite, not by a record' );
+    is( runs(),                3, 'by running the suite, not by a record' );
     is( scalar( () = records($d) ), 1, 'and now there is one' );
     is_deeply( [ glob("$d/tmp/release-gate/suite-passes/*.[0-9]*") ], [], 'no half-written file is left beside it' );
 };

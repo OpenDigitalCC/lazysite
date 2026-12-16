@@ -119,7 +119,7 @@ is( scalar @lines, 6, 'a second run appends its row, and changes none' );
 
 # The runners: every whole-suite prove line gives the formatter; the kinds are set.
 {
-    my %want = ( 'tools/suite.sh' => 2, 'tools/precheck.sh' => 1, 'tools/release.sh' => 2 );
+    my %want = ( 'tools/suite.sh' => 2, 'tools/precheck.sh' => 1, 'tools/release.sh' => 3 );    # n1002: the suite, a patch gate's tests, the re-run of failed files
     for my $f ( sort keys %want ) {
         my $n = 0;
         open my $fh, '<', "$root/$f" or die "$f: $!";
