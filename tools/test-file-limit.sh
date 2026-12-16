@@ -60,6 +60,29 @@ if [ "$TIER" != all ]; then
     fi
 fi
 
+# n1004: TIERS A GATE LEAVES TO THE NIGHTLY. LAZYSITE_SKIP_TIERS names tiers (tools/release.sh gate sets
+# "soak packaging" on edge and beta); a file in t/tiers/NAME.list of one of them is reported as skipped.
+# A name that is not lower-case letters, or a tier with no list, refuses (exit 2): a skip is never silent.
+for _tier in ${LAZYSITE_SKIP_TIERS:-}; do
+    case "$_tier" in
+        *[!a-z]*)
+            echo "test-file-limit: LAZYSITE_SKIP_TIERS names tiers in lower-case letters, not '$_tier'" >&2
+            exit 2
+            ;;
+    esac
+    _tl="$PWD/t/tiers/$_tier.list"
+    if [ ! -f "$_tl" ]; then
+        echo "test-file-limit: LAZYSITE_SKIP_TIERS names '$_tier', and $_tl is missing" >&2
+        exit 2
+    fi
+    _rel=${FILE#"$PWD"/}
+    _rel=${_rel#./}
+    if grep -qxF -- "$_rel" <(sed -e 's/[[:space:]]*#.*//' -e 's/[[:space:]]*$//' "$_tl"); then
+        echo "1..0 # SKIP in the $_tier tier (t/tiers/$_tier.list): the nightly runs it"
+        exit 0
+    fi
+done
+
 # With `--exec` prove does NOT hand over its own `-l` or `-I DIR` (it runs this program with the
 # file name alone), so a test that relies on them for @INC would die with "Can't locate ..."
 # (exit 2). Put back what they would have given, as absolute paths (a test may chdir):

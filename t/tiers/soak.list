@@ -1,0 +1,36 @@
+# t/tiers/soak.list - test files an edge or beta gate leaves to the nightly: the soak tier (n1004).
+#
+# One test file a line; # starts a comment. A file here asserts a timing, a wait, a performance figure
+# or a quality measure: whether it passes depends on the load and the clock of the host as much as on
+# the code. tools/release.sh gate sets LAZYSITE_SKIP_TIERS="soak packaging" on edge and beta, and
+# tools/test-file-limit.sh reports these files as skipped there; the nightly, and a stable or
+# certified gate, run them. A security test is never listed here: an edge release is deployed live.
+# t/lint/1004 keeps the list to files that exist, each once, in one tier.
+
+# timing: an answer, a stop or a wait inside a bound in seconds
+t/integration/809-two-starts-by-one-payer-take-turns.t
+t/integration/830-a-pool-stops-in-bounded-time.t
+t/integration/833-a-pooled-front-door-names-its-surface-and-caps-its-relays.t
+t/tools/802-the-dev-server-runs-the-site-on-a-pool.t
+t/tools/810-a-site-starts-on-its-first-request.t
+t/tools/938-the-soak-dry-run-drives-a-real-install-and-passes.t
+t/unit/lib/207-a-test-child-never-deadlocks-on-its-pipes.t
+t/unit/lib/331-a-socket-read-in-a-test-is-bounded.t
+t/unit/manager/977-a-full-backup-outlives-its-request.t
+t/unit/odoo/361-the-plan-prune-is-detached-on-every-transport.t
+t/unit/odoo/401-the-basket-prune-runs-hourly-bounded-and-detached.t
+t/unit/tools/83-the-dev-server-answers-connections-side-by-side.t
+
+# performance: a bench figure or a counter against its baseline
+t/tools/44-the-gate-measures-work-not-only-time.t
+t/tools/777-the-counters-gate-fails-a-counter-above-its-baseline.t
+t/tools/778-the-counters-are-taken-from-the-requests-themselves.t
+t/tools/926-a-bench-figure-is-compared-only-with-a-baseline-from-the-same-host.t
+
+# quality: style, static analysis and coverage
+t/lint/02-perlcritic.t
+t/lint/06-tidy.t
+t/lint/07-shellcheck.t
+t/lint/111-the-coverage-digest-covers-what-is-measured.t
+t/tools/100-the-coverage-digest-counts-only-tests-that-reach-measured-code.t
+t/unit/tools/76-the-coverage-skip-actually-fires.t

@@ -1312,6 +1312,27 @@ if [ "$SUITE_SKIPPED" = 0 ]; then
         SUITE_JOBS=$GATE_JOBS_MAX
     fi
     heavy_limits "${LAZYSITE_GATE_LIMIT:-6h}"
+    # n1004: AN EDGE OR BETA GATE LEAVES THE SOAK AND PACKAGING TIERS TO THE NIGHTLY (owner, 16 December
+    # 2026: "waiting tests are soak, not release"; edge keeps the security tests, as it is deployed live).
+    # t/tiers/soak.list holds the files that assert a timing, a wait, a performance figure or a quality
+    # measure; t/tiers/packaging.list the package, manifest, image and .deb parity files. Each tier whose
+    # list the staged tree has is named in LAZYSITE_SKIP_TIERS, which tools/test-file-limit.sh reads; the
+    # suite line in the receipt says which. A stable or certified gate runs everything.
+    SKIP_TIERS=""
+    case "$CHANNEL" in
+        edge | beta)
+            for _t in soak packaging; do
+                [ ! -f "$STAGE/t/tiers/$_t.list" ] || SKIP_TIERS="${SKIP_TIERS:+$SKIP_TIERS }$_t"
+            done
+            ;;
+    esac
+    if [ -n "$SKIP_TIERS" ]; then
+        export LAZYSITE_SKIP_TIERS="$SKIP_TIERS"
+        SUITE_LINE="$SUITE_LINE; $CHANNEL: the $SKIP_TIERS tiers are left to the nightly"
+        echo "==> suite: $CHANNEL - the $SKIP_TIERS tiers (t/tiers/) are left to the nightly"
+    else
+        unset LAZYSITE_SKIP_TIERS
+    fi
     # SM1548: the gate's files go in the test history (tools/test-history.pl), at the commit it tests.
     export LAZYSITE_TEST_RUN_KIND=gate LAZYSITE_TEST_RUN_COMMIT="$TARGET_SHA"
     # SM1454 (the lab runner): LAZYSITE_SUITE_RUNNER takes the FULL suite - see the
@@ -1367,9 +1388,16 @@ echo "==> Gate: $GATE_FILES files, $GATE_TESTS tests, at $TARGET_SHA"
 # Committed baseline in dist/config/bench-baseline.json; fails on a gross
 # regression. Costs ~5 seconds, so it runs before the slow coverage gate.
 
-echo "==> bench.pl --check"
-if ! ( set -o pipefail && detached perl "$STAGE/tools/bench.pl" --check 2>&1 | tee "$RECEIPT_DIR/bench.txt" ); then
-    abort_build "benchmark regression; not releasing."
+# n1004: performance is the soak tier's on edge and beta (owner, 16 December 2026); the nightly and a
+# stable or certified gate run the bench.
+if [ "$CHANNEL" = edge ] || [ "$CHANNEL" = beta ]; then
+    echo "==> bench.pl --check: left to the nightly on $CHANNEL (performance is the soak tier's)"
+    echo "bench: not run - $CHANNEL leaves performance to the nightly" > "$RECEIPT_DIR/bench.txt"
+else
+    echo "==> bench.pl --check"
+    if ! ( set -o pipefail && detached perl "$STAGE/tools/bench.pl" --check 2>&1 | tee "$RECEIPT_DIR/bench.txt" ); then
+        abort_build "benchmark regression; not releasing."
+    fi
 fi
 
 # --- coverage gate (eight-dimension review D3) ---

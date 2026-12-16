@@ -1,0 +1,41 @@
+# t/tiers/packaging.list - test files an edge or beta gate leaves to the nightly: the packaging tier (n1004).
+#
+# One test file a line; # starts a comment. A file here builds a package, a manifest or an image, or
+# holds the .deb deploy and rollout to the script's (the parity harness); these are the slowest files
+# of the suite (3 to 12 minutes each). Skipped on edge and beta as soak.list says; the nightly, and a
+# stable or certified gate, run them.
+
+t/tools/01-build-manifest.t
+t/tools/03-install-pl.t
+t/tools/213-a-certified-cut-gets-past-the-manifest-build.t
+t/tools/45-a-release-builds-its-packages.t
+t/tools/870-the-deploy-parity-harness-runs-both-sides.t
+t/tools/871-the-deb-deploy-matches-the-script-on-the-site-steps.t
+t/tools/872-the-deb-deploy-matches-the-script-on-the-pool-registry.t
+t/tools/873-the-deb-deploy-matches-the-script-on-the-pool-probes.t
+t/tools/874-the-deb-deploy-matches-the-script-on-the-pool-conf-and-switch.t
+t/tools/875-the-deb-deploy-matches-the-script-on-its-arguments.t
+t/tools/876-the-deb-deploy-matches-the-script-on-a-new-site.t
+t/tools/877-the-deb-deploy-matches-the-script-on-an-existing-site.t
+t/tools/878-the-deb-deploy-matches-the-script-on-the-host-steps.t
+t/tools/879-the-deb-deploy-puts-its-templates-into-hestia-first.t
+t/tools/880-a-pool-that-does-not-start-fails-the-deploy-and-says-why.t
+t/tools/881-the-deb-rollout-matches-the-script-on-the-site-reads.t
+t/tools/882-the-deb-rollout-matches-the-script-on-the-templates.t
+t/tools/883-the-deb-rollout-matches-the-script-on-the-report.t
+t/tools/884-the-deb-rollout-matches-the-script-on-the-findings.t
+t/tools/885-the-deb-rollout-matches-the-script-on-the-probes.t
+t/tools/886-the-deb-rollout-matches-the-script-on-the-arguments.t
+t/tools/887-the-deb-rollout-matches-the-script-on-the-table.t
+t/tools/888-the-deb-rollout-matches-the-script-on-a-run.t
+t/tools/889-the-deb-rollout-matches-the-script-on-the-options.t
+t/tools/890-the-takeover-keeps-the-tarballs-units-and-launcher-and-restarts-nothing.t
+t/tools/891-the-takeover-leaves-what-an-operator-edited-and-a-host-that-is-not-tarball.t
+t/tools/892-removing-the-package-restores-the-tarballs-files-and-names-what-it-cannot.t
+t/tools/894-the-pool-limits-are-written-as-a-drop-in-by-both-deploys.t
+t/tools/897-remove-puts-back-the-web-template-the-domain-had-before-its-first-deploy.t
+t/tools/901-the-install-origin-version-follows-the-package-and-the-adopted-version-stays.t
+t/tools/903-off-turns-a-pool-limit-off-for-that-site-in-both-deploys.t
+t/tools/912-a-deploy-after-remove-puts-the-domain-back-on.t
+t/tools/941-image-build-builds-the-build-image-from-the-checkout-and-the-tenant-debs.t
+t/tools/946-deb-smoke-builds-the-deb-and-installs-it-in-a-clean-container.t
