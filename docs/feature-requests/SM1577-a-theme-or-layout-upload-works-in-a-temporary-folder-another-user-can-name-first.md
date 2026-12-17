@@ -4,11 +4,11 @@ title: "SM1577: a theme or layout upload works in a temporary folder another use
 subtitle: "The theme upload and the two layout installs work in /tmp/lazysite-<kind>-<pid>, a name fixed by the process id, made with make_path, which accepts a folder that is already there; another local user can make it first. They extract through the unresolved path, which Archive::Zip refuses when it holds a link, so on macOS every upload says Extraction failed."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, from a site builder's report about theme uploads on macOS; the code read on main"
 area: manager
-status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 11 of docs/plans/2026-12-17-the-upload-working-folder.md."
+status-note: "SHIPPED (next release) - Common::make_working_dir (new folder under File::Spec->tmpdir, resolved path, 0700) and remove_working_dir (only a folder this process made) serve the theme upload, catalogue actions and manifest install; removed once on every exit. Tests: t/unit/manager/104."
 ---
 
 # What happens

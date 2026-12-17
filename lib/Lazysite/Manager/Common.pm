@@ -12,6 +12,8 @@ use warnings;
 use Cwd            qw(realpath);
 use Errno          ();                  # %! (errno names) for the permission-failure hint
 use File::Basename qw(dirname basename);
+use File::Path     ();
+use File::Temp     ();
 use Fcntl          qw(:flock);
 use IPC::Open2     qw(open2);           # SM944 S22b: the users-tool client
 use JSON::PP       ();
@@ -44,7 +46,7 @@ our @EXPORT_OK = qw(validate_path is_blocked_path write_file_checked respond _em
     reset_request_context NO_REQUEST_CONTEXT users_api _users_tool_run _users_tool_path _tool_path _user_caps
     $action $auth_user $token_auth %token_caps @REQUEST_SCOPES $REQUEST_CONFINED $IS_OPERATOR $path $body
     %USER_CAPS $REQUEST_IP _request_ip _display_names _operator
-    %params $JSON_BODY _json_body);
+    %params $JSON_BODY _json_body make_working_dir remove_working_dir);
 
 our $DOCROOT;    # set by the script
 
@@ -3097,5 +3099,37 @@ sub write_conf_content {
 # Back-compat: the old private name, kept so existing callers and the
 # content-history extension (which imports it by name at runtime) keep working.
 sub _write_conf_key { return write_conf_key(@_) }
+
+# SM1577: the working folder an archive action unpacks into. It is made new,
+# under the temporary directory the process is given (File::Spec->tmpdir, which
+# File::Temp asks for TMPDIR => 1: the TMPDIR variable, else /tmp), with
+# a name no other user can know first, and handed back by its RESOLVED path, so
+# an archive extracted into it never goes through a symbolic link (Archive::Zip
+# refuses that, and a temporary directory behind a link is every macOS host).
+# The folders this process made are kept here, and remove_working_dir removes
+# only a folder on that list: not one found by its name.
+my %WORKING_DIRS;
+
+sub make_working_dir {
+    my ($kind) = @_;
+    my $made = eval {
+        File::Temp::tempdir( "lazysite-$kind-XXXXXX", TMPDIR => 1 );
+    };
+    return undef unless defined $made;
+    my $real = realpath($made);
+    unless ( defined $real ) {
+        File::Path::remove_tree($made);
+        return undef;
+    }
+    $WORKING_DIRS{$real} = 1;
+    return $real;
+}
+
+sub remove_working_dir {
+    my ($dir) = @_;
+    return unless defined $dir && delete $WORKING_DIRS{$dir};
+    File::Path::remove_tree($dir);
+    return;
+}
 
 1;

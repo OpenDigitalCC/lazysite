@@ -144,10 +144,11 @@ sub _fetch_release_zip {
     return { ok => 0, error => 'Failed to fetch zipball: ' . $res->status_line }
         unless $res->is_success;
 
-    my $tmp_dir = "/tmp/lazysite-layouts-$$";
-    make_path($tmp_dir);
+    # SM1577: made new by this call, by its resolved path.
+    my $tmp_dir = Lazysite::Manager::Common::make_working_dir('layouts');
+    return { ok => 0, error => 'Cannot make a working folder' } unless defined $tmp_dir;
     my $fail = sub {
-        _cleanup_tmp_layouts($tmp_dir);
+        Lazysite::Manager::Common::remove_working_dir($tmp_dir);
         return { ok => 0, error => $_[0] };
     };
 
@@ -214,210 +215,210 @@ sub action_layouts_install {
             . '(repo must follow D013 nested shape: layouts/LAYOUT/themes/THEME/)',
     );
     return $z unless $z->{ok};
-    my ( $repo, $tmp_dir, $layouts_dir ) = @{$z}{qw(repo tmp_dir layouts_dir)};
 
-    my @results;
-    my @layout_results;    # SM060: per-layout install outcomes
-    opendir my $ld, $layouts_dir or do {
-        _cleanup_tmp_layouts($tmp_dir);
-        return { ok => 0, error => 'Cannot read layouts dir' };
-    };
-    for my $layout_name ( sort readdir $ld ) {
-        next if $layout_name =~ /^\./;
-        my $layout_path = "$layouts_dir/$layout_name";
-        next unless -d $layout_path;
+    # SM1577: the work runs in $work, and the working folder is removed once
+    # after it, on every way out - success, refusal and die alike. (The work
+    # stays in this sub, not a helper: t/unit/lib/18 finds this action's
+    # content-history hook in its body.)
+    my $work = sub {
+        my ( $repo, $layouts_dir ) = @{$z}{qw(repo layouts_dir)};
 
-        # SM060: install the layout itself before its themes, so
-        # _install_theme_from_dir's target-site check finds the
-        # expected layout.tt on disk. A layout without a themes/
-        # subdir still gets installed — operators can publish a
-        # release with just a layout update.
-        my $layout_src_rel = "layouts/$layout_name";
-        my $layout_had_tt  = -f "$layout_path/layout.tt";
-        my $layout_ok      = 1;
-        if ($layout_had_tt) {
-            my $lr = _install_layout_from_dir(
-                $layout_path,      $layout_name,
-                'layouts-install', $auth_user );
-            push @layout_results,
-                { source => $layout_src_rel, %$lr };
-            $layout_ok = $lr->{ok} ? 1 : 0;
-        }
-        # If there's no layout.tt in the release for this layout
-        # dir, we don't record a layout entry — this is common
-        # for release repos that ship only themes, and the
-        # existing theme-level error ('Theme targets missing
-        # layout(s): X') carries the useful message when the
-        # target site doesn't have the layout either.
+        my @results;
+        my @layout_results;    # SM060: per-layout install outcomes
+        opendir my $ld, $layouts_dir or do {
+            return { ok => 0, error => 'Cannot read layouts dir' };
+        };
+        for my $layout_name ( sort readdir $ld ) {
+            next if $layout_name =~ /^\./;
+            my $layout_path = "$layouts_dir/$layout_name";
+            next unless -d $layout_path;
 
-        my $themes_path = "$layout_path/themes";
-        next unless -d $themes_path;
+            # SM060: install the layout itself before its themes, so
+            # _install_theme_from_dir's target-site check finds the
+            # expected layout.tt on disk. A layout without a themes/
+            # subdir still gets installed — operators can publish a
+            # release with just a layout update.
+            my $layout_src_rel = "layouts/$layout_name";
+            my $layout_had_tt  = -f "$layout_path/layout.tt";
+            my $layout_ok      = 1;
+            if ($layout_had_tt) {
+                my $lr = _install_layout_from_dir(
+                    $layout_path,      $layout_name,
+                    'layouts-install', $auth_user );
+                push @layout_results,
+                    { source => $layout_src_rel, %$lr };
+                $layout_ok = $lr->{ok} ? 1 : 0;
+            }
+            # If there's no layout.tt in the release for this layout
+            # dir, we don't record a layout entry — this is common
+            # for release repos that ship only themes, and the
+            # existing theme-level error ('Theme targets missing
+            # layout(s): X') carries the useful message when the
+            # target site doesn't have the layout either.
 
-        # Per-layout failure: don't install orphaned themes under
-        # a layout we couldn't successfully place or verify.
-        unless ($layout_ok) {
-            if ( opendir my $th_skip, $themes_path ) {
-                for my $theme_name ( sort readdir $th_skip ) {
-                    next if $theme_name =~ /^\./;
-                    my $theme_path = "$themes_path/$theme_name";
-                    next unless -d $theme_path;
+            my $themes_path = "$layout_path/themes";
+            next unless -d $themes_path;
+
+            # Per-layout failure: don't install orphaned themes under
+            # a layout we couldn't successfully place or verify.
+            unless ($layout_ok) {
+                if ( opendir my $th_skip, $themes_path ) {
+                    for my $theme_name ( sort readdir $th_skip ) {
+                        next if $theme_name =~ /^\./;
+                        my $theme_path = "$themes_path/$theme_name";
+                        next unless -d $theme_path;
+                        push @results, {
+                            source => "layouts/$layout_name/themes/$theme_name",
+                            ok     => JSON::PP::false(),
+                            error  => "Skipped: layout $layout_name install did "
+                                . "not succeed",
+                        };
+                    }
+                    closedir $th_skip;
+                }
+                next;
+            }
+
+            opendir my $th, $themes_path or next;
+            for my $theme_name ( sort readdir $th ) {
+                next if $theme_name =~ /^\./;
+                my $theme_path = "$themes_path/$theme_name";
+                next unless -d $theme_path;
+
+                my $source_rel = "layouts/$layout_name/themes/$theme_name";
+
+                unless ( -f "$theme_path/theme.json" ) {
                     push @results, {
-                        source => "layouts/$layout_name/themes/$theme_name",
+                        source => $source_rel,
                         ok     => JSON::PP::false(),
-                        error  => "Skipped: layout $layout_name install did "
-                            . "not succeed",
+                        error  => 'Missing theme.json',
                     };
+                    next;
                 }
-                closedir $th_skip;
+
+                # SM046 consistency check: theme.json's layouts[] must
+                # include the source-path LAYOUT. Catches repo-author
+                # mistakes (theme filed under the wrong layout dir) at
+                # install time rather than at render time. Does NOT
+                # replace _install_theme_from_dir's target-site check
+                # — that validates every declared layout exists on
+                # this install.
+                my $mismatch;
+                my $meta = _read_json_file("$theme_path/theme.json");
+                if ( ref $meta eq 'HASH' && ref $meta->{layouts} eq 'ARRAY' ) {
+                    unless ( grep { $_ eq $layout_name } @{ $meta->{layouts} } ) {
+                        $mismatch = sprintf(
+                            "Theme %s under %s declares layouts: [%s], "
+                                . "mismatching source path",
+                            $theme_name, $source_rel,
+                            join( ', ', @{ $meta->{layouts} } )
+                        );
+                    }
+                }
+                if ($mismatch) {
+                    push @results, {
+                        source => $source_rel,
+                        ok     => JSON::PP::false(),
+                        error  => $mismatch,
+                    };
+                    next;
+                }
+
+                my $r = _install_theme_from_dir(
+                    $theme_path, 'layouts-install', $auth_user );
+                push @results, { source => $source_rel, %$r };
             }
-            next;
+            closedir $th;
+        }
+        closedir $ld;
+
+        # SM060: release may ship a layout-only update (no themes at all).
+        # Only error "no themes found" if we ALSO installed no layouts.
+        unless ( @results || @layout_results ) {
+            return { ok => 0,
+                error => 'No layouts or themes found under layouts/*/ in release' };
         }
 
-        opendir my $th, $themes_path or next;
-        for my $theme_name ( sort readdir $th ) {
-            next if $theme_name =~ /^\./;
-            my $theme_path = "$themes_path/$theme_name";
-            next unless -d $theme_path;
+        my $themes_installed  = scalar grep { $_->{ok} } @results;
+        my $layouts_installed = scalar grep { $_->{ok} } @layout_results;
 
-            my $source_rel = "layouts/$layout_name/themes/$theme_name";
+        # SM068: auto-set layout:/theme: in lazysite.conf on a fresh
+        # site so the sysop isn't left at an empty config after a
+        # successful install. Never overwrite an operator-set value —
+        # only populate when the key is currently unset or empty. If
+        # the install had zero layout successes, no auto-set happens
+        # (same for theme).
+        my ( $layout_auto_set, $layout_auto_set_name ) = ( 0, '' );
+        my ( $theme_auto_set,  $theme_auto_set_name )  = ( 0, '' );
+        if ( $layouts_installed >= 1 ) {
+            my ( $cur_layout, $cur_theme ) = _read_active_layout_and_theme();
 
-            unless ( -f "$theme_path/theme.json" ) {
-                push @results, {
-                    source => $source_rel,
-                    ok     => JSON::PP::false(),
-                    error  => 'Missing theme.json',
-                };
-                next;
-            }
-
-            # SM046 consistency check: theme.json's layouts[] must
-            # include the source-path LAYOUT. Catches repo-author
-            # mistakes (theme filed under the wrong layout dir) at
-            # install time rather than at render time. Does NOT
-            # replace _install_theme_from_dir's target-site check
-            # — that validates every declared layout exists on
-            # this install.
-            my $mismatch;
-            my $meta = _read_json_file("$theme_path/theme.json");
-            if ( ref $meta eq 'HASH' && ref $meta->{layouts} eq 'ARRAY' ) {
-                unless ( grep { $_ eq $layout_name } @{ $meta->{layouts} } ) {
-                    $mismatch = sprintf(
-                        "Theme %s under %s declares layouts: [%s], "
-                            . "mismatching source path",
-                        $theme_name, $source_rel,
-                        join( ', ', @{ $meta->{layouts} } )
-                    );
+            unless ( length $cur_layout ) {
+                my ($first_layout) = map { $_->{source} =~ m{^layouts/([^/]+)$} ? $1 : () }
+                    grep { $_->{ok} } @layout_results;
+                if ( defined $first_layout && length $first_layout ) {
+                    if ( _write_conf_key( 'layout', $first_layout ) ) {
+                        $layout_auto_set      = 1;
+                        $layout_auto_set_name = $first_layout;
+                        $cur_layout           = $first_layout;
+                        log_event( 'INFO', 'layouts-install',
+                            'layout auto-set', name => $first_layout,
+                            user => $auth_user );
+                    }
                 }
             }
-            if ($mismatch) {
-                push @results, {
-                    source => $source_rel,
-                    ok     => JSON::PP::false(),
-                    error  => $mismatch,
-                };
-                next;
-            }
 
-            my $r = _install_theme_from_dir(
-                $theme_path, 'layouts-install', $auth_user );
-            push @results, { source => $source_rel, %$r };
-        }
-        closedir $th;
-    }
-    closedir $ld;
-
-    _cleanup_tmp_layouts($tmp_dir);
-
-    # SM060: release may ship a layout-only update (no themes at all).
-    # Only error "no themes found" if we ALSO installed no layouts.
-    unless ( @results || @layout_results ) {
-        return { ok => 0,
-            error => 'No layouts or themes found under layouts/*/ in release' };
-    }
-
-    my $themes_installed  = scalar grep { $_->{ok} } @results;
-    my $layouts_installed = scalar grep { $_->{ok} } @layout_results;
-
-    # SM068: auto-set layout:/theme: in lazysite.conf on a fresh
-    # site so the sysop isn't left at an empty config after a
-    # successful install. Never overwrite an operator-set value —
-    # only populate when the key is currently unset or empty. If
-    # the install had zero layout successes, no auto-set happens
-    # (same for theme).
-    my ( $layout_auto_set, $layout_auto_set_name ) = ( 0, '' );
-    my ( $theme_auto_set,  $theme_auto_set_name )  = ( 0, '' );
-    if ( $layouts_installed >= 1 ) {
-        my ( $cur_layout, $cur_theme ) = _read_active_layout_and_theme();
-
-        unless ( length $cur_layout ) {
-            my ($first_layout) = map { $_->{source} =~ m{^layouts/([^/]+)$} ? $1 : () }
-                grep { $_->{ok} } @layout_results;
-            if ( defined $first_layout && length $first_layout ) {
-                if ( _write_conf_key( 'layout', $first_layout ) ) {
-                    $layout_auto_set      = 1;
-                    $layout_auto_set_name = $first_layout;
-                    $cur_layout           = $first_layout;
-                    log_event( 'INFO', 'layouts-install',
-                        'layout auto-set', name => $first_layout,
-                        user => $auth_user );
+            # Theme auto-set only when we now have a layout AND theme is
+            # unset AND at least one theme installed under that layout.
+            if ( length $cur_layout && !length $cur_theme
+                && $themes_installed >= 1 ) {
+                my ($first_theme) = map {
+                    $_->{source} =~ m{^layouts/\Q$cur_layout\E/themes/([^/]+)$}
+                        ? $1 : ()
+                } grep { $_->{ok} } @results;
+                if ( defined $first_theme && length $first_theme ) {
+                    if ( _write_conf_key( 'theme', $first_theme ) ) {
+                        $theme_auto_set      = 1;
+                        $theme_auto_set_name = $first_theme;
+                        log_event( 'INFO', 'layouts-install',
+                            'theme auto-set', name => $first_theme,
+                            layout => $cur_layout, user => $auth_user );
+                    }
                 }
             }
         }
 
-        # Theme auto-set only when we now have a layout AND theme is
-        # unset AND at least one theme installed under that layout.
-        if ( length $cur_layout && !length $cur_theme
-            && $themes_installed >= 1 ) {
-            my ($first_theme) = map {
-                $_->{source} =~ m{^layouts/\Q$cur_layout\E/themes/([^/]+)$}
-                    ? $1 : ()
-            } grep { $_->{ok} } @results;
-            if ( defined $first_theme && length $first_theme ) {
-                if ( _write_conf_key( 'theme', $first_theme ) ) {
-                    $theme_auto_set      = 1;
-                    $theme_auto_set_name = $first_theme;
-                    log_event( 'INFO', 'layouts-install',
-                        'theme auto-set', name => $first_theme,
-                        layout => $cur_layout, user => $auth_user );
-                }
-            }
-        }
-    }
+        log_event( 'INFO', 'layouts-install', 'release installed',
+            repo            => $repo, tag => $tag,
+            layouts_total   => scalar @layout_results,
+            layouts_ok      => $layouts_installed,
+            themes_total    => scalar @results,
+            themes_ok       => $themes_installed,
+            layout_auto_set => $layout_auto_set,
+            theme_auto_set  => $theme_auto_set,
+            user            => $auth_user );
 
-    log_event( 'INFO', 'layouts-install', 'release installed',
-        repo            => $repo, tag => $tag,
-        layouts_total   => scalar @layout_results,
-        layouts_ok      => $layouts_installed,
-        themes_total    => scalar @results,
-        themes_ok       => $themes_installed,
-        layout_auto_set => $layout_auto_set,
-        theme_auto_set  => $theme_auto_set,
-        user            => $auth_user );
-
-    return {
-        ok              => 1,
-        repo            => $repo,
-        tag             => $tag,
-        layouts         => \@layout_results,
-        themes          => \@results,
-        layout_auto_set => $layout_auto_set
-        ? JSON::PP::true() : JSON::PP::false(),
-        theme_auto_set => $theme_auto_set
-        ? JSON::PP::true() : JSON::PP::false(),
-        layout_auto_set_name => $layout_auto_set_name,
-        theme_auto_set_name  => $theme_auto_set_name,
+        return {
+            ok              => 1,
+            repo            => $repo,
+            tag             => $tag,
+            layouts         => \@layout_results,
+            themes          => \@results,
+            layout_auto_set => $layout_auto_set
+            ? JSON::PP::true() : JSON::PP::false(),
+            theme_auto_set => $theme_auto_set
+            ? JSON::PP::true() : JSON::PP::false(),
+            layout_auto_set_name => $layout_auto_set_name,
+            theme_auto_set_name  => $theme_auto_set_name,
+        };
     };
-}
 
-# Removes only a working directory THIS module minted. Two prefixes: the
-# catalogue actions work in /tmp/lazysite-layouts-<pid>; the manifest install
-# in /tmp/lazysite-layout-install-<pid>. SM533: the guard named only the first,
-# so every install handed it a path it did not recognise and the downloaded
-# packages stayed in /tmp - a leak per install, reported as success.
-sub _cleanup_tmp_layouts {
-    my ($dir) = @_;
-    system( "rm", "-rf", $dir )
-        if $dir =~ m{^/tmp/lazysite-(?:layouts|layout-install)-\d+$};
+    my $out;
+    my $done = eval { $out = $work->(); 1 };
+    my $err  = $@;
+    Lazysite::Manager::Common::remove_working_dir( $z->{tmp_dir} );
+    die $err unless $done;
+    return $out;
 }
 
 sub action_layouts_release_contents {
@@ -432,12 +433,25 @@ sub action_layouts_release_contents {
             . '(repo must follow D013 nested shape)',
     );
     return $z unless $z->{ok};
-    my ( $repo, $tmp_dir, $layouts_dir ) = @{$z}{qw(repo tmp_dir layouts_dir)};
+    my ( $repo, $layouts_dir ) = @{$z}{qw(repo layouts_dir)};
 
     # Walk layouts/LAYOUT/themes/THEME/theme.json. Any parse errors
     # or missing manifests produce an entry with ok => 0 rather than
     # aborting the whole walk — the operator still gets a partial
     # preview.
+    # SM1577: the working folder is removed once, on every way out, die included.
+    my @themes;
+    my $done = eval { @themes = _release_themes($layouts_dir); 1 };
+    my $err  = $@;
+    Lazysite::Manager::Common::remove_working_dir( $z->{tmp_dir} );
+    die $err unless $done;
+
+    return { ok => 1, repo => $repo, tag => $tag, themes => \@themes };
+}
+
+# The theme list of an extracted release's layouts/ folder.
+sub _release_themes {
+    my ($layouts_dir) = @_;
     my @themes;
     if ( opendir my $ld, $layouts_dir ) {
         for my $layout_name ( sort readdir $ld ) {
@@ -467,9 +481,7 @@ sub action_layouts_release_contents {
         closedir $ld;
     }
 
-    _cleanup_tmp_layouts($tmp_dir);
-
-    return { ok => 1, repo => $repo, tag => $tag, themes => \@themes };
+    return @themes;
 }
 
 sub action_layouts_available {
@@ -952,51 +964,62 @@ sub action_layout_install {
         ( $all ? undef : $theme ), $all );
     return $plan unless $plan->{ok};
 
-    my $tmp_dir = "/tmp/lazysite-layout-install-$$";
-    make_path($tmp_dir);
+    # SM1577: made new by this call, by its resolved path, and removed once
+    # below on every way out - a refusal, a success and a die alike.
+    my $tmp_dir = Lazysite::Manager::Common::make_working_dir('layout-install');
+    return { ok => 0, error => 'Cannot make a working folder' } unless defined $tmp_dir;
 
-    # 1. Layout package.
-    my ( $lok, $ldir ) =
-        _download_extract( "$base/$plan->{layout}{package}", "$tmp_dir/layout" );
-    unless ($lok) {
-        _cleanup_tmp_layouts($tmp_dir);
-        return { ok => 0, error => "Layout download/extract failed: $ldir" };
-    }
-    my $lr = _install_layout_from_dir( $ldir, $layout, 'layout-install',
-        $auth_user, $update );
-    unless ( $lr->{ok} ) {
-        _cleanup_tmp_layouts($tmp_dir);
-        return { ok => 0, error => "Layout install failed: $lr->{error}" };
-    }
-
-    # 2. Theme package(s).
+    my $refusal;
+    my $lr;
     my @themes_installed;
     my @theme_errors;
     my @theme_warnings;    # SM1386
-    for my $t ( @{ $plan->{themes} } ) {
-        my $tname = $t->{name};
-        my ( $tok, $tdir ) =
-            _download_extract( "$base/$t->{package}", "$tmp_dir/theme-$tname" );
-        unless ($tok) {
-            push @theme_errors, "$tname: download/extract ($tdir)";
-            next;
-        }
-        # The update flag reaches the THEME installer too. Without it an update
-        # installed each theme under a dated name beside the one in use, so the
-        # layout template updated and its stylesheet did not - reported as
-        # success by every surface. See Themes::_install_theme_from_dir.
-        my $tr = _install_theme_from_dir( $tdir, 'layout-install', $auth_user, $update );
-        if ( $tr->{ok} ) {
-            _mirror_theme_assets( $layout, $tname );
-            push @themes_installed, $tname;
-            push @theme_warnings,   @{ $tr->{warnings} || [] };
-        }
-        else {
-            push @theme_errors, "$tname: $tr->{error}";
-        }
-    }
+    my $done = eval {
 
-    _cleanup_tmp_layouts($tmp_dir);
+        # 1. Layout package.
+        my ( $lok, $ldir ) =
+            _download_extract( "$base/$plan->{layout}{package}", "$tmp_dir/layout" );
+        unless ($lok) {
+            $refusal = { ok => 0, error => "Layout download/extract failed: $ldir" };
+            return 1;
+        }
+        $lr = _install_layout_from_dir( $ldir, $layout, 'layout-install',
+            $auth_user, $update );
+        unless ( $lr->{ok} ) {
+            $refusal = { ok => 0, error => "Layout install failed: $lr->{error}" };
+            return 1;
+        }
+
+        # 2. Theme package(s).
+        for my $t ( @{ $plan->{themes} } ) {
+            my $tname = $t->{name};
+            my ( $tok, $tdir ) =
+                _download_extract( "$base/$t->{package}", "$tmp_dir/theme-$tname" );
+            unless ($tok) {
+                push @theme_errors, "$tname: download/extract ($tdir)";
+                next;
+            }
+            # The update flag reaches the THEME installer too. Without it an update
+            # installed each theme under a dated name beside the one in use, so the
+            # layout template updated and its stylesheet did not - reported as
+            # success by every surface. See Themes::_install_theme_from_dir.
+            my $tr = _install_theme_from_dir( $tdir, 'layout-install', $auth_user, $update );
+            if ( $tr->{ok} ) {
+                _mirror_theme_assets( $layout, $tname );
+                push @themes_installed, $tname;
+                push @theme_warnings,   @{ $tr->{warnings} || [] };
+            }
+            else {
+                push @theme_errors, "$tname: $tr->{error}";
+            }
+        }
+
+        1;
+    };
+    my $err = $@;
+    Lazysite::Manager::Common::remove_working_dir($tmp_dir);
+    die $err unless $done;
+    return $refusal if $refusal;
 
     # 3. Activate (atomic; rebuilds the mirror + busts the cache).
     my $primary = ( defined $theme && length $theme ) ? $theme
@@ -1021,8 +1044,8 @@ sub action_layout_install {
         themes_installed => \@themes_installed,
         theme_errors     => \@theme_errors,
         ( @theme_warnings ? ( theme_warnings => \@theme_warnings ) : () ),
-        active_theme     => $primary,
-        activated        => $activated,
+        active_theme => $primary,
+        activated    => $activated,
 
         # SM1378: the install's engine note travels to the caller, as the
         # activation's does; activation, when asked for, says it again.

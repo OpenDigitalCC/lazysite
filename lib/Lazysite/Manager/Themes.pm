@@ -2190,27 +2190,36 @@ sub action_theme_upload {
                 length($zip_data), $max, $max / ( 1024 * 1024 ) ) };
     }
 
-    my $tmp_dir = "/tmp/lazysite-theme-$$";
-    make_path($tmp_dir);
+    # SM1577: the working folder is made new by this call (a name no other user
+    # can know first), by its resolved path, and removed once, on every way
+    # out - a refusal, a success and a die alike.
+    my $tmp_dir = Lazysite::Manager::Common::make_working_dir('theme');
+    return { ok => 0, error => "Cannot make a working folder" } unless defined $tmp_dir;
+
+    my $result;
+    my $done = eval { $result = _theme_upload_in( $tmp_dir, $zip_data ); 1 };
+    my $err  = $@;
+    Lazysite::Manager::Common::remove_working_dir($tmp_dir);
+    die $err unless $done;
+    return $result;
+}
+
+# SM1577: the work of action_theme_upload inside the working folder it was
+# handed. It removes nothing: its caller does, once.
+sub _theme_upload_in {
+    my ( $tmp_dir, $zip_data ) = @_;
 
     my $zip_path = "$tmp_dir/upload.zip";
     open my $fh, '>:raw', $zip_path
-        or do { _cleanup_tmp($tmp_dir); return { ok => 0, error => "Cannot write upload" } };
+        or return { ok => 0, error => "Cannot write upload" };
     print $fh $zip_data;
     close $fh;
 
     my $extract_dir = "$tmp_dir/extracted";
     make_path($extract_dir);
 
-    my $extract_real = realpath($extract_dir);
-    unless ( defined $extract_real ) {
-        _cleanup_tmp($tmp_dir);
-        return { ok => 0, error => "Cannot resolve extract dir" };
-    }
-
     my $zip = Archive::Zip->new();
     unless ( $zip->read($zip_path) == Archive::Zip::AZ_OK() ) {
-        _cleanup_tmp($tmp_dir);
         return { ok => 0, error => "Cannot read uploaded zip" };
     }
 
@@ -2218,11 +2227,9 @@ sub action_theme_upload {
     for my $member ( $zip->members ) {
         my $name = $member->fileName;
         if ( $name =~ m{\A/} ) {
-            _cleanup_tmp($tmp_dir);
             return { ok => 0, error => "Zip entry has absolute path: $name" };
         }
         if ( $name =~ m{(?:^|/)\.\.(?:/|$)} ) {
-            _cleanup_tmp($tmp_dir);
             return { ok => 0, error => "Zip slip detected in: $name" };
         }
 
@@ -2234,26 +2241,22 @@ sub action_theme_upload {
         # the mirror as a program. Every entry is checked before any is
         # extracted, so one refused entry refuses the whole archive.
         if ( $member->isSymbolicLink ) {
-            _cleanup_tmp($tmp_dir);
             return { ok => 0, kind => 'blocked', error => "Zip entry is a symbolic link: $name" };
         }
         if ( !$member->isDirectory && $name =~ $Lazysite::Manager::Common::DANGEROUS_RE ) {
-            _cleanup_tmp($tmp_dir);
             return { ok => 0, kind => 'blocked',
                 error => "Zip entry is a file type the web server would run, which a theme may not carry: $name" };
         }
     }
 
-    # Extract with tree layout under $extract_dir. extractTree returns
-    # AZ_OK on full success.
+    # Extract with tree layout under $extract_dir (under the RESOLVED working
+    # folder, so no link is in the path). extractTree returns AZ_OK on full
+    # success.
     unless ( $zip->extractTree( '', "$extract_dir/" ) == Archive::Zip::AZ_OK() ) {
-        _cleanup_tmp($tmp_dir);
         return { ok => 0, error => "Extraction failed" };
     }
 
-    my $result = _install_theme_from_dir( $extract_dir, $action, $auth_user );
-    _cleanup_tmp($tmp_dir);
-    return $result;
+    return _install_theme_from_dir( $extract_dir, $action, $auth_user );
 }
 
 sub _install_theme_from_dir {
@@ -2444,11 +2447,6 @@ sub _css_outside_assets_warning {
         . 'installed and every page it styles has no CSS. Move '
         . ( $n == 1 ? 'it' : 'them' )
         . ' into assets/ in the theme (or the zip) and install it again.';
-}
-
-sub _cleanup_tmp {
-    my ($dir) = @_;
-    system( "rm", "-rf", $dir ) if $dir =~ m{^/tmp/lazysite-theme-\d+$};
 }
 
 # SM734: EVERY content root this instance serves, distinct, docroot excluded.
