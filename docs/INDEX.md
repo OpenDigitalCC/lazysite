@@ -162,6 +162,7 @@ Multi-release workplans: what is sequenced, and what each phase unlocks.
 | [`2026-12-17-the-mcp-form-extension.md`](2026-12-17-the-mcp-form-extension.md) - SM1578: the MCP form extension | A plan for an extension in which a site declares a form, an approved person's AI fills it in over MCP, and the site's answer is read back by the same ... |
 | [`2026-12-17-the-newcomer-path.md`](2026-12-17-the-newcomer-path.md) - The newcomer path | SM1580: what a newcomer finds today on the platform, the release and the first sign-in, what the code says about each, and the pages that give one tru... |
 | [`2026-12-17-the-odoo-call-without-a-program-start.md`](2026-12-17-the-odoo-call-without-a-program-start.md) - The Odoo call without a program start | SM1576: which front ends start a fresh perl for an Odoo call, what the warm fork's children still pay, and a measurement first, then the steps that re... |
+| [`2026-12-17-the-pay-page-ships-with-payments.md`](2026-12-17-the-pay-page-ships-with-payments.md) - The pay page ships with payments | SM1587: how the payments extension provides the pay page, how a site gets it and loses it, what happens to a site that already has pay.md, and the tes... |
 | [`2026-12-17-the-upload-working-folder.md`](2026-12-17-the-upload-working-folder.md) - The upload working folder | SM1577: how the three archive actions make, extract into and clean up a working folder today, and one helper that makes it new, extracts into its reso... |
 | [`apps-portability-workplan.md`](apps-portability-workplan.md) - Apps portability and the marketplace: workplan | SM715-SM723, sequenced. Eight core phases chipped away alongside ordinary releases until the round trip passes, which is critical mass; the marketplac... |
 | [`next-release.md`](next-release.md) - The next release: what is queued, and what stable needs after it | 0.11.11 beta, then a stable. What each item is, what decides it, and what is deliberately held back. Kept here rather than in a conversation, because ... |
@@ -247,4 +248,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*131 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*132 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
