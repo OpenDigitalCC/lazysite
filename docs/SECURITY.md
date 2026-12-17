@@ -8644,3 +8644,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-17 - n1009 (0.17.17, PENDING): only a rule that governs reading covers a private-store file
+
+Assessment drafted by the developer agent (n1009); awaiting the release manager's confirmation. A narrowing of what counts as covering a private-store file under SM1583, by the owner's decision of 17 December 2026.
+
+what changed
+: `_store_unruled` (`lazysite-processor/acl.pm`) asks `_acl_entry_for` with mode `see`, as `_acl_governed` does, so only an `acls.json` entry with a read list or a draft flag covers a store file. A store file whose only rule is write-only is refused and logged as a `store anomaly`, as one with no rule is. The lazysite check finding (`report_unruled_store_files`, `tools/lazysite-check.pl`) uses the same read-or-draft test.
+
+threat delta
+: Narrows what is served. A site-wide write-only `/` entry no longer turns the store refusal off, so a store file it alone covered, which was served to anyone, is refused. Nothing new is served and no new input is read.
+
+controls
+: `t/integration/996` (a store file under only a write-only rule is the site's 404 and logged; under a read rule it is served to the reader) and `t/tools/04` (the check names a store file under a write-only rule over its folder or a site-wide one).
+
+residual risk
+: A site that relied on a write-only entry to serve a store file openly loses it until it adds a read rule; `lazysite check` names each such file.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.
