@@ -12,9 +12,36 @@ extensions run (a site's own extension file is refused, and `lazysite check`
 names it). A site whose end user takes it over moves to a dedicated service:
 Hestia, or a container of its own.
 
+## Start from nothing
+
+**What you need.** Docker with the `docker compose` command, on a Linux host.
+Docker Desktop on macOS or Windows should work, and the project does not test it.
+Running the engine directly on a Mac is not supported; this container is the way
+to try lazysite there (`docs/PLATFORMS.md`).
+
+**Which release.** Take the stable release from `download/` in the lazysite
+repository. That folder holds the current stable release and only that; edge and
+beta builds are not in it. It is the release to pin: the tag you build is the
+release (`LAZYSITE_IMAGE=lazysite:X.Y.Z`, below), with X.Y.Z the number in the
+tarball's file name.
+
+**Fetch and check it.** Put `lazysite-X.Y.Z.tar.gz` and
+`lazysite-X.Y.Z.tar.gz.sha256` from `download/` in one folder, and in that folder
+run:
+
+```bash
+sha256sum -c lazysite-X.Y.Z.tar.gz.sha256
+```
+
+It prints `lazysite-X.Y.Z.tar.gz: OK`. Stop if it does not.
+
+Then unpack it and run the five commands below, the last of which makes the
+first account (see First sign-in, after them).
+
 ## Build and start
 
 ```bash
+# unpack the stable release you fetched and checked
 tar xzf lazysite-X.Y.Z.tar.gz
 cd lazysite-X.Y.Z/installers/docker
 docker compose build
@@ -43,6 +70,32 @@ environment or a `.env` file beside `compose.yaml`).
 | `LAZYSITE_RELAY_NICE` | unset | `0` to `19`: the nice value the work of a relayed request runs at (the manager, forms, signed-in pages, MCP, DAV), so each site's cached pages outrank it. Unset is `10` (the default in `tools/pool-limits.defaults`, ruling 365); `off` changes nothing. |
 
 `LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` (the per-site `CPU_QUOTA` and `MEMORY_MAX` of a Hestia pool) are ignored here when someone sets them: the container has no systemd to apply them, the pool says so in its log and `lazysite-sites check NAME` warns (the defaults, and `off`, are not warned about). Bound the container itself (`cpus` and `mem_limit`), or give a site that needs its own limit a systemd host. Worker recycling and `LAZYSITE_WORKERS` stay the per-site limits here.
+
+## First sign-in
+
+The last of the five commands, `sysop`, makes the site's first account. A fresh
+site has none and there is no default login. The command prints the account and
+its group, then a single-use link for that person to set their own password,
+which expires in 24 hours. Then:
+
+1. **Sign in.** Open the link, set a password, and go to `https://DOMAIN/manager`
+   (`DOMAIN` is the domain you gave `add`), where you sign in as that account.
+   If the link is printed as a path only (`/claim?...`, marked PATH ONLY), put the
+   site's address in front of it first. nginx in the container routes each request
+   by its `Host`, so reach the site through your proxy under the name it was added
+   with. The page sets a password over HTTPS, or from the loopback address, and
+   refuses any other plain HTTP request; opening the site on `localhost` over
+   plain HTTP is something the project has not checked.
+2. **Install a layout.** A new site has none. Open the manager's Appearance page
+   (`/manager/appearance`). In the Browse the repo card, press Refresh to load the
+   catalogue, then Install beside a layout. That installs the layout and its
+   default theme and does not activate it: in Installed layouts & themes, press
+   Activate on the layout. The catalogue is read from the Layouts repo setting on
+   the same page (`OpenDigitalCC/lazysite-layouts` unless you set another).
+3. **Add a theme.** On the same page, either press Themes beside the layout in
+   Browse the repo and Install beside a theme, or use Upload a theme with a
+   `.zip` that has `theme.json` at its root. Then press Activate on the theme in
+   Installed layouts & themes.
 
 ## The sites
 
@@ -221,7 +274,8 @@ an always-on site), the site is brought to the image on its own, decided by its 
 | at the image's version | reinstalled: the engine's templates, manager pages and assets are copied in again |
 | **newer than the image** | **refused**: an older engine is never run on newer state. The log prints the restore command, and the site answers 503. The other sites serve. |
 
-**Upgrade.** Build the new release under a new tag
+**Upgrade.** Take the new stable release from `download/` and check it as above,
+then build it under a new tag
 (`LAZYSITE_IMAGE=lazysite:X.Y.Z docker compose build`), set `LAZYSITE_IMAGE`
 to it in `.env`, then run `docker compose up -d`. Every site moves with the image, at its next start.
 

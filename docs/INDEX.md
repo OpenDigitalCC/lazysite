@@ -52,6 +52,7 @@ Top-level references: the manuals an operator, developer or implementor reads en
 | [`MANUAL-CHECKS.md`](MANUAL-CHECKS.md) - lazysite - What the test suite cannot check | The areas where a green gate proves nothing, why each one is out of reach, and the manual pass that covers it |
 | [`OPERATOR.md`](OPERATOR.md) - lazysite - Operator guide | For someone running lazysite in production. |
 | [`PATH-TO-STABLE.md`](PATH-TO-STABLE.md) - lazysite - the path to a promotable stable | One release with maximal fixes, tested in one pass, cut when the inbox has been evaluated |
+| [`PLATFORMS.md`](PLATFORMS.md) - Where lazysite runs | This page says what the project has run, what it expects to work and has not run, and what it does not support. |
 | [`POLICY.md`](POLICY.md) - lazysite - Policy and compliance posture | The project's regulatory posture and the artefacts the chosen regime requires. |
 | [`RELIABILITY.md`](RELIABILITY.md) - lazysite - Reliability and resilience declaration | SLOs, error budget, RTO/RPO, evidence mapping, and restore rehearsals (eight-dimension review D5) |
 | [`SECURITY.md`](SECURITY.md) - lazysite - threat model | Structured security assessment for the Commercial regime (eight-dimension review D6). |
@@ -245,4 +246,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*129 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*130 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*

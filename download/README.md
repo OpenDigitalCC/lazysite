@@ -5,6 +5,9 @@ brand: plain
 standard-margins: true
 ---
 
+To run it in Docker, see `installers/docker/README.md` in the tarball. For the
+platforms, see `docs/PLATFORMS.md`.
+
 # What is here
 
 **The current stable release, and only that.** Not the newest cut - the newest

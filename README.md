@@ -68,6 +68,11 @@ Operations
 
 Open http://localhost:8080/ to browse the starter site.
 
+A clone is the development tip: newer than the stable release and not for
+production. The stable release is in `download/` (see Which release, below). The
+development server runs on Linux hosts; on a Mac, use Docker
+(`docs/PLATFORMS.md`).
+
 ### Browse any folder of Markdown
 
 The dev server can present any tree of Markdown - a `docs/` folder, a notes
@@ -82,6 +87,9 @@ an `index.md`. Scaffolding is only ever seeded into a real lazysite docroot; an
 arbitrary tree is left untouched (force seeding off anywhere with `--no-seed`).
 
 ## Installation
+
+Where lazysite runs, what has been run and what has not, and what each way needs
+are in [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 You install lazysite on a host; you *provision* a site. Three site verbs, and
 you say which one you mean - none of them guesses from the state of the disk:
@@ -108,6 +116,13 @@ backups at `{docroot}/lazysite/backups/` and `--restore` puts one back.
 HestiaCP users: see `installers/hestia/`. Docker Compose users: see
 `installers/docker/` (built locally from the release tarball; no registry image).
 
+### Which release
+
+Take the stable release from `download/` in this repository. That folder holds
+the current stable release and only that, with a checksum for the tarball
+(`download/README.md`). It is the release to install and, for Docker, the one to
+pin. A clone of this repository is the development tip, not the stable release.
+
 ### First sign-in
 
 Open the admin at **`https://your-site/manager`** - go straight there rather than the
@@ -117,16 +132,24 @@ your homepage shows that placeholder, remove the stray file:
 `rm -f /path/to/public_html/index.html`.
 
 Create the first administrator with `setup-sysop`, which makes a NAMED account,
-puts it in the `sysops` group and issues a single-use registration link (so no
-password is handed over). A site may be deployed with no accounts at all - run
-this when the person is ready to collect the link.
-puts it in the admin group, enables the manager in `lazysite.conf`, and prints a
-generated password if you don't supply one:
+puts it in the `sysops` group (or the site's existing manager group), sets
+`manager: enabled` in `lazysite.conf` and issues a single-use registration link,
+so no password is handed over. A site may be deployed with no accounts at all - run
+this when the person is ready to collect the link:
 
     perl tools/lazysite-users.pl --docroot /path/to/public_html setup-sysop --user NAME
 
-(The HestiaCP deploy runs this for you on a fresh install and prints the password in
-its output.) Pass a password as a final argument to set your own.
+It prints the account and its group, then the link, which expires in 24 hours.
+Send the link to that person: they open it, set their own password, and sign in
+at `/manager`. If the printed link is a path only (`/claim?...`, marked PATH
+ONLY), put your site's address in front of it before you send it. Run the command
+again with another name for each further sysop. To set the password yourself, give
+it as a final argument: no link is made.
+
+In Docker, `lazysite-sites sysop SITE NAME` runs it for a site in the container
+(`installers/docker/README.md`). The HestiaCP deploy runs it when given
+`--sysop NAME`, and prints the claim link (`lazysite-hestia-deploy.sh USER DOMAIN
+--sysop NAME`).
 
 Full installation details in
 [starter/lazysite/templates/docs/install.md](starter/lazysite/templates/docs/install.md).
@@ -177,6 +200,8 @@ manager Themes page, which unpacks it under
 manually or via the "Install from Releases" browser.
 
 ## Requirements
+
+Where it runs, and what each way needs: [docs/PLATFORMS.md](docs/PLATFORMS.md).
 
 - Perl 5.10 or later
 - Apache or nginx with CGI support

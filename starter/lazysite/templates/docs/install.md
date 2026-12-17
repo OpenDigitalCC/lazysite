@@ -19,7 +19,7 @@ For the full motivation behind lazysite, see [Motivation](https://lazysite.io/mo
 lazysite runs on its own built-in server, or on any standard web server via
 CGI and error-handler mechanisms.
 
-- Built-in server - `perl tools/lazysite-server.pl` runs the full processor on a non-privileged port with no configuration; ideal for development, previews, and small internal or home use
+- Built-in server - `perl tools/lazysite-server.pl` runs the full processor on a non-privileged port with no configuration; ideal for development, previews, and small internal or home use, on Linux hosts (on a Mac, use Docker)
 - Apache 2.4 - supported, HestiaCP installer provided
 - Apache without HestiaCP - configure `FallbackResource` manually
 - Nginx - use `error_page 403 404` to point to the CGI script
@@ -34,8 +34,12 @@ need nothing.
 
 ## Requirements
 
-- Apache 2.4 with CGI support and `FallbackResource` configuration
-- Debian / Ubuntu (or any Linux with the Perl modules below)
+Which hosts lazysite runs on, what the project has run and what it has not, is in
+`docs/PLATFORMS.md` in the repository and the tarball.
+
+- A web server with CGI support: Apache 2.4 (with `FallbackResource`) or nginx,
+  as above
+- Debian, or another Linux with the Perl modules below
 - `libtext-multimarkdown-perl`
 - `libtemplate-perl`
 - `libwww-perl` (for remote `.url` sources and oEmbed)
@@ -251,7 +255,8 @@ features the processor loads modules for are missing.
 
 ### Local development
 
-Clone the repository and run the built-in development server:
+A clone is the development tip; the stable release is in `download/` in the
+repository. Clone it and run the built-in development server on a Linux host:
 
     git clone https://github.com/OpenDigitalCC/lazysite.git
     cd lazysite
@@ -262,13 +267,18 @@ configuration required for local development.
 
 ### After installing on a server
 
-1. Install a layout from
+1. Create the first sysop: a fresh install has no accounts. Run
+   `perl tools/lazysite-users.pl --docroot /path/to/public_html setup-sysop --user NAME`
+   as the site's user. It prints a single-use link, good for 24 hours; the
+   person opens it, sets a password, and signs in at `/manager`. The README's
+   "First sign-in" section has the whole of it.
+2. Install a layout from
    [lazysite-layouts][layouts] or write your own `layout.tt`
-2. Install a compatible theme (manager UI or zip upload) and set
+3. Install a compatible theme (manager UI or zip upload) and set
    `layout:` and `theme:` in `lazysite.conf`
-3. Edit `public_html/lazysite/nav.conf` to define your site navigation
-4. Edit `public_html/index.md` for your home page content
-5. Add pages by dropping `.md` files anywhere in the docroot
+4. Edit `public_html/lazysite/nav.conf` to define your site navigation
+5. Edit `public_html/index.md` for your home page content
+6. Add pages by dropping `.md` files anywhere in the docroot
 
 Pages are available immediately at their extensionless URL:
 

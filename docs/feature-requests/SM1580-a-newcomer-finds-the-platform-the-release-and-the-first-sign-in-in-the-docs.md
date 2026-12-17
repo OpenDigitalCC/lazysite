@@ -4,11 +4,11 @@ title: "SM1580: a newcomer finds the platform, the release and the first sign-in
 subtitle: "The docs do not say which platforms lazysite runs on, the Docker guide starts from a tarball it does not say where to get or how to check, and the README's first sign-in paragraph says two contradictory things. A site builder ran the tarball on macOS, patched the code by hand, and had to ask which release to pin."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, after a site builder's email about theme uploads on macOS and which release to pin for Docker"
 area: docs
-status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 11 of docs/plans/2026-12-17-the-newcomer-path.md."
+status-note: "SHIPPED (next release) - docs/PLATFORMS.md (run, should work and untested, not supported), README Which release and a First sign-in that agrees with setup-sysop, Docker guide from nothing to sign-in, layout and theme, POD sentence fixed. Lints t/lint/1005, 1006, 1007, 1008."
 ---
 
 # What happens

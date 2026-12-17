@@ -7,6 +7,9 @@ this is the map. For running it afterwards see [OPERATOR.md](OPERATOR.md).
 
 ## Requirements
 
+Which hosts lazysite runs on, what the project has run and what it has not, is
+in [PLATFORMS.md](PLATFORMS.md).
+
 - A **CGI-capable web server**. Apache is first-class: lazysite relies on
   `FallbackResource`, `ScriptAlias`, `mod_headers` (the `RequestHeader unset
   X-Remote-*` trust-strip), `mod_rewrite`, and `+ExecCGI`. nginx is supported

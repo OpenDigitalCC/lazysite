@@ -7154,7 +7154,7 @@ where the group has not decided it; the upgrade runs it.
 =item Bootstrap
 
 C<setup-sysop> - one command to create the sysop account and its group, and to
-hand over a setup link (C<--link>, the default) or a generated password.
+hand over a setup link (C<--link>, the default) or, when given a password, that password.
 Idempotent. A username is required; there is no default.
 
 It is also the only way to the FIRST manager access. C<add> followed by
