@@ -4,10 +4,11 @@ title: "SM1585: a remote run is done when the waiter says so, not when its outpu
 subtitle: "The remote scripts decide that a run on the build machine has finished by looking for the words running, timed out or still anywhere in what the waiter returns. A finished run whose own output contains one of those words is taken as unfinished: the script waits out its limit, stops a request that had already ended, and reports the run as still going. The decision is made from the waiter's own status instead."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-17
 raised-by: "the lazysite dev agent, from a test-remote run during the 0.17.14 gates (December 2026) that reported still running after its files had finished"
 area: tooling
+status-note: "SHIPPED (next release) - remote_wait reads ced wait's header and exit (0/1 COMPLETE ended, 2 PENDING again, anything else the waiter failing: return 2, WAIT_FAULT, no stop); the five remote scripts name a waiter fault. Tests: t/tools/954, 925."
 ---
 
 # What happens

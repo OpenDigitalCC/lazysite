@@ -28,10 +28,11 @@
 #   remote_wait REQ SECS MAX PAUSE
 #                                waits in waits of SECS, MAX times at most, PAUSE seconds between;
 #                                0 and RESULT set when it ended, 1 when it did not (the run was then
-#                                asked to stop)
+#                                asked to stop), 2 when the waiter itself failed (WAIT_FAULT says
+#                                how; the run was not asked to stop, and its state is not known)
 #   remote_fetch_log ID TOTAL OUT
 #                                reads the machine's build-log of run ID, TOTAL lines, into OUT
-# shellcheck disable=SC2034  # PUSH, RUN, WAIT, INBOUND, PRC, REQ and RESULT are read by the sourcing script
+# shellcheck disable=SC2034  # PUSH, RUN, WAIT, INBOUND, PRC, REQ, RESULT and WAIT_FAULT are read by the sourcing script
 
 remote_init() {
   TENANT=$1
@@ -77,16 +78,34 @@ remote_start() {
 }
 
 # MAX waits of SECS, a pause between them (W-5), no more.
+#
+# The waiter's own answer decides (SM1585), never a word in the run's output. dispatcher-wait hands
+# on ctrl-exec's `ced wait`, which prints a header `Request REQ  (script: S)  [COMPLETE|PENDING]`
+# and exits 0 when the run ended and every host passed, 1 when it ended and a host failed, 2 when
+# it is still pending. dispatcher-wait's own refusals, an unknown request and a failed docker exec
+# exit 1 or another code with no such header. So: COMPLETE with 0 or 1 is the run's end, PENDING
+# with 2 is a wait to repeat, and anything else is the waiter failing.
 remote_wait() {
-  local req=$1 secs=$2 max=$3 pause=$4 n=0 out
+  local req=$1 secs=$2 max=$3 pause=$4 n=0 out rc state
   RESULT=''
+  WAIT_FAULT=''
   while [ "$n" -lt "$max" ]; do
     n=$((n + 1))
-    out=$("$WAIT" "$TENANT" "$MACHINE" wait "$req" "$secs" 2>&1 </dev/null)
-    if ! echo "$out" | grep -qiE 'running|timed out|still'; then
-      RESULT=$out
-      return 0
-    fi
+    rc=0
+    out=$("$WAIT" "$TENANT" "$MACHINE" wait "$req" "$secs" 2>&1 </dev/null) || rc=$?
+    state=$(printf '%s\n' "$out" | sed -n "s/^Request $req  (script: .*)  \[\(COMPLETE\|PENDING\)\]\$/\1/p" | head -n 1)
+    case "$rc:$state" in
+      0:COMPLETE | 1:COMPLETE)
+        RESULT=$out
+        return 0
+        ;;
+      2:PENDING) ;;
+      *)
+        printf '%s\n' "$out" >>"$LOG"
+        WAIT_FAULT="the waiter failed (dispatcher-wait exit $rc, ${state:-no} request header): $(printf '%s\n' "$out" | grep -v '^[[:space:]]*$' | tail -n 1)"
+        return 2
+        ;;
+    esac
     [ "$pause" = 0 ] || sleep "$pause"
   done
   "$WAIT" "$TENANT" "$MACHINE" stop "$req" >>"$LOG" 2>&1 </dev/null

@@ -150,7 +150,14 @@ fi
 say "build-run started, request $REQ"
 
 # 3. wait: MAX_WAITS waits of WAIT_SECS, a pause between them (W-5), no more.
-if ! remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE"; then
+WRC=0
+remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" || WRC=$?
+if [ "$WRC" = 2 ]; then
+  say "STOPPED: $WAIT_FAULT; the state of request $REQ on the build machine is not known"
+  report_failure 124 "$SHA"
+  finish 124
+fi
+if [ "$WRC" != 0 ]; then
   say "STOPPED: still running after $((WAIT_SECS * MAX_WAITS)) s; asked the build machine to stop request $REQ"
   report_failure 124 "$SHA"
   finish 124

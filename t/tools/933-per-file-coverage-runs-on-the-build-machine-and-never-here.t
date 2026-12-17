@@ -94,8 +94,12 @@ SH
 #!/bin/sh
 echo "DISPATCH wait $*" >> "$STUB_CALLS"
 if [ "$3" = stop ]; then echo "stopped"; exit 0; fi
-if [ -n "${STUB_NEVER_DONE:-}" ]; then echo "request $4 is still running"; exit 0; fi
+# As ced wait answers (SM1585): a Request header; exit 2 while pending, 1 when a host's exit is not 0.
+if [ -n "${STUB_WAIT_FAULT:-}" ]; then echo "error: lazysite-aidev-ctr-1 does not exist" >&2; exit 1; fi
+if [ -n "${STUB_NEVER_DONE:-}" ]; then printf 'Request %s  (script: lazysite-run)  [PENDING]\n==> aidev-ctr-1  [running]\n' "$4"; exit 2; fi
+printf 'Request %s  (script: lazysite-run)  [COMPLETE]\n' "$4"
 cat "$STUB_DIR/answer.txt"
+if grep -qE '^==> [^ ]+  \[[A-Za-z]+  exit:[1-9]' "$STUB_DIR/answer.txt"; then exit 1; fi
 SH
     return $d;
 }

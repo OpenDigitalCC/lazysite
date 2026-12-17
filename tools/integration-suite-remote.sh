@@ -135,9 +135,10 @@ remote_start build-run "$ARCHIVE" "$REF" "$JOBS" ${TIER:+"$TIER"} \
   || done_with unreachable 3 "the build machine $MACHINE could not be reached: build-run did not name a request id; the suite did NOT run, here or there"
 say "build-run started, request $REQ"
 
-if ! remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE"; then
-  done_with timeout 4 "the suite was still running on $MACHINE after $((WAIT_SECS * MAX_WAITS)) s; asked it to stop request $REQ"
-fi
+WRC=0
+remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" || WRC=$?
+[ "$WRC" != 2 ] || done_with waiter 4 "$WAIT_FAULT; the state of request $REQ on $MACHINE is not known"
+[ "$WRC" = 0 ] || done_with timeout 4 "the suite was still running on $MACHINE after $((WAIT_SECS * MAX_WAITS)) s; asked it to stop request $REQ"
 
 echo "$RESULT" | grep -v -e '^Wide character' | tail -n 40 >>"$LOG"
 PROVE_RC=$(echo "$RESULT" | sed -n 's/^prove exit \([0-9][0-9]*\).*/\1/p' | head -n 1)

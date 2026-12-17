@@ -115,8 +115,10 @@ remote_start cover-run "$ARCHIVE" "$REF" "$JOBS" "$TIER" "$BUDGET" ||
   stop 3 "the build machine $MACHINE could not be reached: cover-run did not name a request id; the coverage run did NOT run, here or there"
 say "cover-run started, request $REQ"
 
-remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" ||
-  stop 4 "the coverage run was still going on $MACHINE after $((WAIT_SECS * MAX_WAITS)) s; asked it to stop request $REQ"
+WRC=0
+remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" || WRC=$?
+[ "$WRC" != 2 ] || stop 4 "$WAIT_FAULT; the state of request $REQ on $MACHINE is not known"
+[ "$WRC" = 0 ] || stop 4 "the coverage run was still going on $MACHINE after $((WAIT_SECS * MAX_WAITS)) s; asked it to stop request $REQ"
 
 BEGIN='^==== unique-coverage ====$'
 END='^==== end unique-coverage ====$'

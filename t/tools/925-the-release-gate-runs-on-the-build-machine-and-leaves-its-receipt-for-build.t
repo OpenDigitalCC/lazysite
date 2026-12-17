@@ -57,8 +57,12 @@ SH
 #!/bin/sh
 echo "wait $*" >> "$STUB_DIR/calls"
 if [ "$3" = stop ]; then echo "stopped"; exit 0; fi
-if [ -n "${STUB_NEVER_DONE:-}" ]; then echo "request $4 is still running"; exit 0; fi
+# As ced wait answers (SM1585): a Request header; exit 2 while pending, 1 when a host's exit is not 0.
+if [ -n "${STUB_WAIT_FAULT:-}" ]; then echo "error: lazysite-aidev-ctr-1 does not exist" >&2; exit 1; fi
+if [ -n "${STUB_NEVER_DONE:-}" ]; then printf 'Request %s  (script: lazysite-run)  [PENDING]\n==> aidev-ctr-1  [running]\n' "$4"; exit 2; fi
+printf 'Request %s  (script: lazysite-run)  [COMPLETE]\n' "$4"
 cat "$STUB_DIR/result.txt"
+if grep -qE '^==> [^ ]+  \[[A-Za-z]+  exit:[1-9]' "$STUB_DIR/result.txt"; then exit 1; fi
 SH
     chmod 0755, "$s/push", "$s/run", "$s/wait";
     # A stand-in for the other gate: it must never be run by gate-remote.sh.
@@ -198,6 +202,29 @@ subtest 'step 5: a run that never ends is stopped at the bound' => sub {
     my @w = $calls =~ /^wait lazysite aidev-ctr-1 wait /mg;
     is( scalar @w, 2, 'exactly the allowed number of waits' );
     like( $calls, qr/^wait lazysite aidev-ctr-1 stop 0123456789abcdef$/m, 'then the run is asked to stop' );
+    no_receipt($d);
+};
+
+subtest 'step 5: a waiter that fails is named as such, and the run is not stopped (SM1585)' => sub {
+    my $d = rig();
+    my ( $rc, $out, $calls ) = gate( $d, { STUB_WAIT_FAULT => 1 }, '0.1.1' );
+    is( $rc, 1, 'exit 1' );
+    like( $out, qr/FAILED at step 5 wait: the waiter failed \(dispatcher-wait exit 1, no request header\): error: lazysite-aidev-ctr-1 does not exist; the state of request 0123456789abcdef on aidev-ctr-1 is not known/, 'step 5 names the waiter' );
+    my @w = $calls =~ /^wait lazysite aidev-ctr-1 wait /mg;
+    is( scalar @w, 1, 'one wait' );
+    unlike( $calls, qr/^wait lazysite aidev-ctr-1 stop /m, 'and no stop' );
+    no_receipt($d);
+};
+
+subtest 'a failed gate (exit 1 from the waiter) is a finished run, read as before (SM1585)' => sub {
+    my $d = rig();
+    answer( $d, exit => 1 );
+    my ( $rc, $out, $calls ) = gate( $d, {}, '0.1.1' );
+    isnt( $rc, 0, 'the gate fails' );
+    unlike( $out, qr/step 5 wait/, 'not at the wait' );
+    my @w = $calls =~ /^wait lazysite aidev-ctr-1 wait /mg;
+    is( scalar @w, 1, 'one wait' );
+    unlike( $calls, qr/^wait lazysite aidev-ctr-1 stop /m, 'and no stop' );
     no_receipt($d);
 };
 

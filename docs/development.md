@@ -180,6 +180,13 @@ and its log (`build-log`), checks the receipt, and writes
 in the main checkout, where `release.sh build` reads them. The dispatcher calls are
 `tools/remote-build-lib.sh`'s, shared with `tools/nightly-remote.sh`.
 
+A wait is read from the waiter's own answer (SM1585): `dispatcher-wait` hands on
+ctrl-exec's `ced wait`, whose header `Request REQ (script: S) [COMPLETE|PENDING]` and
+exit (0 ended, 1 ended with a host failed, 2 still pending) decide; the words in the
+run's output never do. A run still pending at the limit is asked to stop. Any other
+answer is the waiter failing: the script says so, names its exit and last line, and
+stops nothing, as the run's state is then not known.
+
 On the build machine `gate-run` (installed by hps-tenant, not part of this repository)
 unpacks the bundle, checks the commit out and runs `tools/release.sh gate VERSION
 --commit SHA` there under the build user's own umask. The gate keeps no ai-dev limit

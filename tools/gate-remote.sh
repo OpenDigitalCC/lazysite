@@ -145,8 +145,10 @@ remote_start gate-run "$ARCHIVE" "$SHA" "$VERSION" "$CHANNEL" || fail "4 start" 
 say "gate-run started, request $REQ"
 
 # 5. wait
-remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" \
-  || fail "5 wait" "still running after $((WAIT_SECS * MAX_WAITS)) s; asked $MACHINE to stop request $REQ"
+WRC=0
+remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" || WRC=$?
+[ "$WRC" != 2 ] || fail "5 wait" "$WAIT_FAULT; the state of request $REQ on $MACHINE is not known"
+[ "$WRC" = 0 ] || fail "5 wait" "still running after $((WAIT_SECS * MAX_WAITS)) s; asked $MACHINE to stop request $REQ"
 printf '%s\n' "$RESULT" >"$STAGE/result.txt"
 
 # section NAME: the lines between `==== NAME ====` and `==== end NAME ====` of the answer.

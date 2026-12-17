@@ -111,8 +111,10 @@ remote_start test-files "$ARCHIVE" "$SHA" "${FILES[@]}" || fail "3 start" "test-
 say "test-files started, request $REQ"
 
 # 4. wait
-remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" \
-  || fail "4 wait" "still running after $((WAIT_SECS * MAX_WAITS)) s; asked $MACHINE to stop request $REQ"
+WRC=0
+remote_wait "$REQ" "$WAIT_SECS" "$MAX_WAITS" "$PAUSE" || WRC=$?
+[ "$WRC" != 2 ] || fail "4 wait" "$WAIT_FAULT; the state of request $REQ on $MACHINE is not known"
+[ "$WRC" = 0 ] || fail "4 wait" "still running after $((WAIT_SECS * MAX_WAITS)) s; asked $MACHINE to stop request $REQ"
 
 # 5. the answer
 printf '%s\n' "$RESULT" >"$STAGE/result.txt"
