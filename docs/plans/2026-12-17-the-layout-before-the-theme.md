@@ -169,3 +169,14 @@ Lints on the changes: 02 and 06 for Perl, 912 for the tests, and the page lints 
 4. Should an operator be shown the one-step offer whether or not `whoami` lists `manage_layouts` (recommended: yes)?
 5. Who adds the two sentences to the Docker guide: this plan's builder after SM1580 lands, or SM1580's builder now (recommended: SM1580's builder, from this plan's section 6)?
 6. Release: with SM1577, after 0.17.14, as the filing says (recommended: yes).
+
+# 11. The owner's decisions
+
+The owner took the recommendation on all six questions on 17 December 2026 ("go with your recommendations on all the plan questions"):
+
+1. The page makes the two calls and the server only offers; no new server action installs the layout and the theme in one request.
+2. The refusal may read the repository's manifest to say whether it offers the layout: one read, on this refusal only, with a 5 second timeout, and the refusal is complete when the read fails.
+3. The Upload button is disabled while no layout is installed.
+4. An operator is shown the one-step offer whether or not `whoami` lists `manage_layouts`.
+5. SM1580's builder adds the two sentences to the Docker guide, from this plan's section 6.
+6. It ships with SM1577, after 0.17.14.
