@@ -426,6 +426,16 @@ subtest 'a private-store file no access rule covers is named, with the remedy' =
         'with the remedy: add a rule, or move the file back' );
     unlike( $out, qr/ruled\/ok\.json/, 'and a ruled file is not named' );
 
+    # a write-only rule over the folder, or a site-wide write-only one, is no cover (n1009)
+    open $af, '>', $acls or die $!;
+    print {$af} '{"ruled":{"read":["alice"]},"loose":{"write":["alice"]},"members":{"read":["alice"]}}';
+    close $af;
+    like( run(), qr/loose\/orphan\.json/, 'a write-only rule over the folder still names the file' );
+    open $af, '>', $acls or die $!;
+    print {$af} '{"ruled":{"read":["alice"]},"/":{"write":["alice"]}}';
+    close $af;
+    like( run(), qr/loose\/orphan\.json/, 'a site-wide write-only rule still names the file' );
+
     # a rule over the folder covers it
     open $af, '>', $acls or die $!;
     print {$af} '{"ruled":{"read":["alice"]},"loose":{"read":["alice"]},"members":{"read":["alice"]}}';

@@ -5834,7 +5834,8 @@ sub report_stray_public {
 # exposed, but it is not served either, and nothing else says why. Listed with
 # the two ways out. A path is covered the way the engine asks (_acl_entry_for): by
 # its own key, its page stem's key, a folder key above it, or a site-wide key
-# (any entry).
+# (an entry that governs reading: a read list or a draft flag; a write-only
+# entry covers nothing).
 # WARN, not FAIL: the site is not exposing anything.
 sub report_unruled_store_files {
     my $d = $opt{docroot};
@@ -5845,8 +5846,14 @@ sub report_unruled_store_files {
 
     my ( $map, $state ) = _read_json_state( _acls_file($d) );
     $map = {} unless $state eq 'ok' && ref $map eq 'HASH';
-    # Any entry covers a path, as the engine asks (_acl_entry_for with no mode).
-    my $sees = sub { return ref $_[0] eq 'HASH' ? 1 : 0 };
+    # Only an entry that governs reading covers a path, as the engine asks
+    # (_acl_entry_for with mode 'see', SM1068: a read list or a draft flag). A
+    # write-only or owner-only entry is no cover (n1009).
+    my $sees = sub {
+        my ($e) = @_;
+        return 0 unless ref $e eq 'HASH';
+        return ( $e->{draft} || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } ) ) ? 1 : 0;
+    };
     my %key = map { ( my $k = $_ ) =~ s{\A/+|/+\z}{}g; ( $k => 1 ) } grep { $sees->( $map->{$_} ) } keys %$map;
     my $site_wide = grep { $sees->( $map->{$_} ) } ( '/', '', '.' );
 
