@@ -1536,7 +1536,7 @@ sub main {
 
     # SM1587: then a public page an enabled extension ships at the path its own
     # function answers (hooks.site_pages), when the site has no page of its own
-    # there - no .md and no .url; cached as an engine page is. The page's own
+    # there - no .md and no .url; never cached (below). The page's own
     # `auth:` gates it, as a site page's does.
     if ( !$engine_page
         && !defined $DRAFT_BYTES
