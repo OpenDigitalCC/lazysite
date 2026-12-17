@@ -305,3 +305,12 @@ Not a correction: the filing's "oomd lists `run-apply` in `result.phases`" is ri
 4. A write with no key from the caller: a generated key per request, or the three requests?
    Options: (a) lazysite makes a one-use key (4.2), so every immediate write gets the saving, and each makes one file in oomd's `.idem` registry; (b) `run-apply` only where the caller sent a key, which leaves the basket's keyless writes on three requests.
    Recommended: (a). The writes the filing names (the basket and checkout) are the ones with no key; (b) saves nothing for them. R2's file growth is the price and is for the build to measure; if oomd does not remove the files, a prune of `.idem` for runs that are gone belongs in the daemon's side, not in lazysite.
+
+# 12. The owner's decisions
+
+The owner took the recommendation on all four questions on 17 December 2026 ("go with your recommendations on all the plan questions"):
+
+1. The actor on the one request is the person's label, as `run` sends it, with a note naming the binding (`apply: immediate on the binding <id>`).
+2. A key sent again after its apply was refused post-approval is answered with a refusal (`idem-unapplied`, kind `refused`) saying the first write was approved and not applied, and a new key makes a new request.
+3. `run-apply` is tested with this plan's stand-in; adopting boom 0.65 in `t/vendor/oom` is filed on its own; a manual run of the real oomd on the HPS lab is the release check.
+4. A write with no key from the caller gets a one-use key that lazysite makes, so every immediate write takes the one request.

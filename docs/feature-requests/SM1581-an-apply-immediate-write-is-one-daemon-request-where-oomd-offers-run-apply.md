@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, on odoo's note of the same day that boom 0.65 ships run-apply (answering lazysite's request of 7 December)"
 area: odoo
+status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 12 of docs/plans/2026-12-17-the-immediate-write.md."
 ---
 
 # What happens
