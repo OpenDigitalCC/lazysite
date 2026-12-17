@@ -8554,3 +8554,26 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+
+### 2026-12-17 - SM1581 (0.17.16, PENDING): an apply-immediate Odoo write is one oomd request, and the approval on it names the person
+
+Assessment drafted by the developer agent (SM1581); awaiting the release manager's confirmation. A runtime change inside the Odoo extension (`Lazysite::Odoo`, `Lazysite::Odoo::Daemon`, `Lazysite::Odoo::Check`) and the endpoint's timing phase list; core is unchanged.
+
+what changed
+: Where oomd's health lists `run-apply` (boom 0.65), an `apply: immediate` write is one `run-apply` request in place of `run`, `approve` and `apply`. Lazysite keeps whether oomd offers it in `lazysite/odoo/oomd-phases.json` (`{ pid, phases, at }`, mode 0660 under umask 0007, written through a temporary file and renamed) under the pid the supervisor started oomd as; a new pid is asked again and a failed health keeps nothing. A write with no key from the caller sends a one-use key lazysite makes (`lz1-r` and 32 random hex digits from the plan-id generator), which is written to no file and no call record. A new timing phase `run-apply` is declared with the others.
+
+threat delta
+: The audit changes for the approval. The three requests record the plan and the apply as the person and the approval as `binding:<id>`; the one request carries one actor, the person's label as `run` sends it, so oomd's approval is by the person and the binding is named in the approval's note (`apply: immediate on the binding <id>`) and in lazysite's own `meta.json` (`binding`). The standing approval of the binding is unchanged; what is recorded for it is the person's label with the binding's name beside it. The phases record holds phase names only: no secret, no parameter, no person. The one-use key is a bearer of nothing: it names a run in oomd's own registry and is not a credential.
+
+controls
+: A key the three-request path already holds stays on it (its `meta.json` has a run and no `run_apply`), so one key is never on both paths. oomd's refusal of a key used the other way is a named refusal and is never retried down the other path. A key whose first write was approved and refused at the apply is answered `idem-unapplied` and nothing is sent. A spent anonymous binding's records are redacted as before: the visitor hash in the approval of oomd's `run.json` is reached by the same pass. `t/unit/odoo/421` proves each of these against a stand-in daemon that wraps the vendored OOM, and `t/unit/odoo/422` proves the offer is read once per daemon.
+
+residual risk
+: Nothing here has seen a real `run-apply`: the vendored OOM is 0.44, the tests play the daemon, and a manual run against the real oomd on the HPS lab is the release check. oomd holds one `.idem` file per immediate write, where a write with no key made none; whether oomd removes them with the run is not settled here. One timeout covers plan, approval and apply together. A crash of the web process between oomd's answer and the `meta.json` write leaves a run oomd knows and lazysite has no record of; a caller's repeat heals it.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.

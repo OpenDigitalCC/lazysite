@@ -56,7 +56,7 @@ use Lazysite::Timing ();
 
 # n986 (ruling 370): this engine's own timing phases, declared to the generic hook
 # when the module loads (the endpoint declares them too, before its stopwatch starts).
-Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply cache));
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply cache run-apply));
 
 our $DOCROOT = '';
 
@@ -547,6 +547,9 @@ my %REFUSED_KIND = (
     'not-a-plan' => [ 'invalid', 'that is a result, not a plan' ],
     'idem-mismatch' => [ 'refused', 'that Idempotency-Key was used for a different request - give this request a key of its own' ],
     'idem-withdrawn' => [ 'refused', 'the plan made with that Idempotency-Key was withdrawn - give the request a new key' ],
+# SM1581: oomd's run-apply and the three requests are two ways to write; a key belongs to one
+    'idem-phase' => [ 'refused', 'that Idempotency-Key was used by a write made the other way - give this request a key of its own' ],
+    'idem-unapplied' => [ 'refused', 'the first write with that Idempotency-Key was approved and not applied, and the data it read may have changed - give this request a new key' ],
     'run-gone' => [ 'not-found', 'this plan is no longer held by the Odoo daemon - make the plan again' ], # SM1261
         # SM1275: OOM read every unknown change it could and one names no read that tells
     'unknown-outcome' => [ 'unknown-outcome', 'a change of this run cannot be read back from {name}, so whether it was made is for a person to say: look in {name}, then resume it saying it was made or was not',
@@ -2704,6 +2707,16 @@ sub _run_daemon {
     # the approve and the apply of the same run, which OOM binds to the one key.
     my $idem = $class->writes ? $c->{idem}        : undef;
     my %ik   = defined $idem  ? ( idem => $idem ) : ();
+
+    # SM1581: an immediate write where oomd offers run-apply is ONE request. A daemon
+    # that does not offer it, and a key the three requests already hold, go on below.
+    if ( $class->writes && ( $b->{apply} // '' ) eq 'immediate' && _run_apply_wanted( $cl, $idem ) ) {
+        my $ra = eval { _run_apply( $cl, $b, $params, $c, \%req, $idem ) };
+        return $ra if ref $ra eq 'HASH';
+        my $e = $@;
+        die $e unless _unknown_run_apply($e);
+        Lazysite::Odoo::Daemon::not_offered( $DOCROOT, 'run-apply' ); # the record was wrong: nothing was planned
+    }
     _phase('plan') if $class->writes;
     my $r = $cl->run( $b->{operation}, $params, %req, %ik );
     _phase('call');
@@ -2766,6 +2779,68 @@ sub _run_daemon {
     return $res;
 }
 
+# SM1581: whether this write is sent as oomd's one `run-apply` request. Not for a key
+# the three-request path already holds (its meta.json has a run and no run_apply), so
+# one key is never on both paths; else when the daemon lists the phase in its health.
+sub _run_apply_wanted {
+    my ( $cl, $idem ) = @_;
+    if ( defined $idem ) {
+        my $m = _read_json_file( plans_dir() . '/' . _idem_pid($idem) . '/meta.json' );
+        return 0 if ref $m eq 'HASH' && length( $m->{run_id} // '' ) && !$m->{run_apply};
+    }
+    require Lazysite::Odoo::Daemon;
+    return Lazysite::Odoo::Daemon::offers( $DOCROOT, 'run-apply', $cl ) ? 1 : 0;
+}
+
+# An older oomd's answer to a phase it does not know, sent before it does any work.
+sub _unknown_run_apply {
+    my ($e) = @_;
+    return ref $e && eval { $e->isa('Odoo::Error') } && ( $e->kind // '' ) eq 'usage'
+        && ( $e->message // '' ) =~ /\Aunknown phase 'run-apply'/ ? 1 : 0;
+}
+
+# SM1581: THE IMMEDIATE WRITE IN ONE REQUEST. oomd plans, approves and applies under
+# one key and one actor (decision 1: the person's label, as `run` sends it, with a note
+# naming the binding). run-apply needs a key: the caller's, derived as for the three
+# requests, else one this request makes and uses nowhere else - not in meta.json, not in
+# the call record - so every immediate write takes the one request (decision 4). The
+# answer carries no Plan object, so lazysite's record is meta.json alone, written from
+# the answer; the plan is the daemon's own plan.json in its run folder.
+sub _run_apply {
+    my ( $cl, $b, $params, $c, $req, $idem ) = @_;
+    require Lazysite::Odoo::Visitor;
+    my $key = $idem // ( 'lz1-r' . ( Lazysite::Odoo::Visitor::random_hex(16)
+                or die Odoo::Error->new( kind => 'config', message => 'no CSPRNG for a request key' ) ) );
+    _phase('run-apply');
+    my $ar = $cl->call( { phase => 'run-apply', op => $b->{operation}, params => $params, %$req,
+            note => "apply: immediate on the binding $b->{id}", idem => $key } );
+    _phase('call');
+    die _idem_error( 'idem-unapplied',
+        'the first write with that Idempotency-Key was approved and not applied - give this request a new key' )
+        if ref $ar eq 'HASH' && ( $ar->{kind} // '' ) eq 'plan';
+    my $run_id = ref $ar eq 'HASH' ? ( $ar->{run_id} // '' ) : '';
+    $run_id = '' unless $run_id =~ /\A[A-Za-z0-9][\w.-]{0,127}\z/;
+    my $again = ref $ar eq 'HASH' && $ar->{repeat} ? 1 : 0;
+    _phase('plan-store');
+    my ( $pid, $dir, $reuse );
+    if ( defined $idem ) {
+        ( $pid, $dir ) = ( _idem_pid($idem), plans_dir() . '/' . _idem_pid($idem) );
+        my $m = _read_json_file("$dir/meta.json");
+        if ( ref $m eq 'HASH' && length $run_id && ( $m->{run_id} // '' ) eq $run_id ) { $reuse = 1 }
+        else { ( $pid, $dir ) = _new_plan_dir( $pid, 'plan-store' ) }
+    }
+    else { ( $pid, $dir ) = _new_plan_dir( undef, 'plan-store' ) }
+    _write_json_file( "$dir/meta.json",
+        { binding => $b->{id}, operation => $b->{operation}, owner => _owner(%$c), created => time,
+            fingerprint => ( $ar->{fingerprint} // '' ), run_apply => 1,
+            ( length $run_id ? ( run_id => $run_id ) : () ), ( defined $idem ? ( idem => $idem ) : () ) } )
+        unless $reuse;
+    _phase('call');
+    my $a = _applied_answer( $pid, $ar, run => $run_id, ( $again ? () : ( give => 1 ) ) );
+    $a->{repeat} = 1 if $again;
+    return $a;
+}
+
 # An apply's answer as the page is given it. oomd answers a plan with nothing to APPLY
 # - every change in it held or skipped, as a clock-in with no position is - as
 # `kind => 'nothing'` and NO result, where the in-process runner answers the held
@@ -2777,16 +2852,21 @@ sub _run_daemon {
 # empty result the endpoint refuses (lazysite-odoo.pl, _settle).
 sub _applied_answer {
     my ( $pid, $ar, %o ) = @_;
-    return { ok => 1, applied => 1, plan => $pid, result => _nothing_to_apply_result($pid) }
+    my $run = delete $o{run}; # SM1581: a run-apply write keeps its plan.json in the daemon's run folder
+    return { ok => 1, applied => 1, plan => $pid, result => _nothing_to_apply_result( $pid, $run ) }
         unless ref $ar eq 'HASH' && $ar->{result};
     return { ok => ( $ar->{result}->ok ? 1 : 0 ), applied => 1, plan => $pid,
         ( $ar->{repeat} ? ( repeat => 1 ) : () ), result => _result_summary( $ar->{result}, %o ) };
 }
 
 sub _nothing_to_apply_result {
-    my ($pid) = @_;
+    my ( $pid, $run ) = @_;
     my %out = ( total => 0, counts => {}, by_bucket => {}, verified => 0, not_verified => 0, changes => [] );
     my $plan = defined $pid ? _read_json_file( plans_dir() . "/$pid/plan.json" ) : undef;
+    if ( !$plan && defined $run && $run =~ /\A[A-Za-z0-9][\w.-]{0,127}\z/ ) { # SM1581: the daemon's own copy
+        require Lazysite::Odoo::Daemon;
+        $plan = _read_json_file( Lazysite::Odoo::Daemon::runs_dir($DOCROOT) . "/$run/plan.json" );
+    }
     return \%out unless ref $plan eq 'HASH' && ref $plan->{changes} eq 'ARRAY';
     my $seq = 0;
     for my $ch ( grep { ref $_ eq 'HASH' } @{ $plan->{changes} } ) {

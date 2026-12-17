@@ -111,7 +111,13 @@ page:
   signed-in person is (for 60 seconds, forgotten the moment Odoo says the session has
   ended) and the state of Odoo's field definitions. `on` falls back to the in-process
   path when `oomd` is not running; `required` refuses the call instead. On a site
-  behind a pool, `lazysite check` notes it when this is `off`.
+  behind a pool, `lazysite check` notes it when this is `off`. A binding with
+  `apply: immediate` is **one request to `oomd`** from boom 0.65, which offers
+  `run-apply` (plan, approve and apply in one), and three requests (`run`,
+  `approve`, `apply`) before it. Lazysite reads whether `oomd` lists the phase from
+  its health once per daemon, keeps the answer beside the site's Odoo store under
+  the supervisor's pid, and asks again when `oomd` restarts; `lazysite check` says
+  which it is.
 
 `odoo_daemon_workers`
 : How many requests `oomd` serves at once, 1 to 64, default 4. Set it to the number
@@ -741,6 +747,22 @@ How long
 Both paths do this the same way: in-process and through oomd, for an immediate
 apply and for a plan with a confirm. The call record has the key OOM holds as `idem`
 (never your key) and `repeat` for an answer that was a repeat.
+
+An immediate write through `oomd` of boom 0.65 is one `run-apply` request, and
+`run-apply` needs a key. A request with a key sends the key above; a request with
+none gets a one-use key lazysite makes (`lz1-r` and 32 hex digits), kept in no
+record, so a write without a key has no repeat. **A key belongs to one way of
+writing.** A key the three-request path already holds stays on it, and `oomd`
+refusing a key used the other way is answered `refused` ("that Idempotency-Key was
+used by a write made the other way - give this request a key of its own"). A key
+whose first write was approved and then refused at the apply (`stale`, for one) is
+answered `refused` when it is sent again, with `code: idem-unapplied`: the first
+write was approved and not applied, the data it read may have changed, and **a new
+key makes a new request**. `oomd` records the one request's actor as the person's
+label, as `run` sends it, and the approval's note names the binding
+(`apply: immediate on the binding <id>`). The first run of `run-apply` against the
+real `oomd` is a manual check on the HPS lab before a release; the tests play the
+daemon with a stand-in.
 
 ## A write whose answer never came
 
@@ -1484,7 +1506,7 @@ never returned. The kinds a caller meets most:
 | `second-factor` | 401 | Odoo did not accept the code; the person may try again |
 | `invalid` | 400 | a parameter is unmapped, of the wrong type, or missing; for a file, of a type the binding does not accept, a name that is not a plain name, or too many files |
 | `too-large` | 413 | a multipart request is larger than the binding's `file_max_kb` allows (refused before its body is read), or one file is over the cap; or a JSON body is over 64 KB (or the budget a declared rows `max` gives its binding); or a download over `download_max_kb` |
-| `refused` | 400 | OOM refused it before Odoo answered; with an `Idempotency-Key`, that the key was used for a different request, or its plan was withdrawn; from OOM 0.43, that the account may not read the record (`access`) or that the record no longer exists (`missing`), each with its own sentence |
+| `refused` | 400 | OOM refused it before Odoo answered; with an `Idempotency-Key`, that the key was used for a different request (`idem-mismatch`), or its plan was withdrawn, or it was used by a write made the other way (`idem-phase`), or its first write was approved and not applied (`idem-unapplied`); from OOM 0.43, that the account may not read the record (`access`) or that the record no longer exists (`missing`), each with its own sentence |
 | `rate` | 429 | a rate cap is reached |
 | `method` | 405 | a `POST` to a binding with `answer: download`, or a `GET` of one that writes |
 | `not-found` | 404 | no such binding, or no such plan for this caller; or the Odoo daemon no longer holds the plan it made (its run folder is gone): make the plan again |

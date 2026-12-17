@@ -1026,7 +1026,8 @@ when it writes. Lazysite holds no Odoo model name, field name or RPC shape -
   such call counts on the sign-in limiter and is refused under `odoo_daemon:
   required`, as it runs in the process.
 - **Where a call's time went is in the access log.** The endpoint enters finer
-  `Lazysite::Timing` phases (`plan`, `plan-store`, `prune`, `approve`, `apply`, and
+  `Lazysite::Timing` phases (`plan`, `plan-store`, `prune`, `approve`, `apply`, `run-apply`
+  for an immediate write oomd takes as one request (boom 0.65), and
   the basket's `basket` and `copy`), declared through core's generic
   `register_phases`, so core names no feature's phases. Every endpoint answer also
   writes **one line to `lazysite/logs/access-YYYYMMDD.jsonl`** through

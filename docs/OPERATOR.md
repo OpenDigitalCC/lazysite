@@ -648,7 +648,9 @@ systemctl restart lazysited@<domain>
   request at a time, pinned to one CPU at the lowest priority (a development tool, in the source tree, not installed on a site).
   The Odoo endpoint (`lazysite-odoo.pl`) says what its `call` phase was made of, for a
   write: `plan` (oomd's `run`, or the operation run in the process), `plan-store` (the
-  plan's folder, `plan.json` and `meta.json`), `approve` and `apply`; `call` is what is left (the
+  plan's folder, `plan.json` and `meta.json`), `approve` and `apply` (an immediate write
+  that oomd takes as one `run-apply` request, from boom 0.65, enters `run-apply` and none of
+  `plan`, `approve` and `apply`, so the log says which way a write went); `call` is what is left (the
   gate, the binding, the answer). They are in the `Server-Timing` header where that is
   shown, and each endpoint request is now one line of the access log too, in the same
   `lazysite/logs/access-YYYYMMDD.jsonl`: `t`, `p` (the path, no query), `s`, `ch`

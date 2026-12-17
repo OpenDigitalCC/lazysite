@@ -415,6 +415,95 @@ sub client {
     ), '' );
 }
 
+# --- SM1581: what the daemon offers -------------------------------------------------------------
+#
+# Whether oomd's health lists a phase (`run-apply`, boom 0.65). A request is a fresh
+# process, so the answer is kept in a file, lazysite/odoo/oomd-phases.json, under the pid
+# the supervisor started oomd as: a restarted oomd is a new pid and is asked again, and a
+# warm request reads a file and checks a pid, with no socket. An oomd with no supervisor
+# pid is asked once per process and nothing is kept. A health that fails keeps nothing
+# and answers "not offered", so the write goes as three requests.
+sub phases_file { return _lz( $_[0] ) . '/odoo/oomd-phases.json' }
+
+our %ASKED;    # per process, for an oomd the supervisor did not start
+
+sub _supervised_pid {
+    my ($root) = @_;
+    require Lazysite::Daemon::Supervisor;
+    return Lazysite::Daemon::Supervisor::service_pid( $root, 'oomd' );
+}
+
+sub _has_phase {
+    my ( $phases, $phase ) = @_;
+    return 0 unless ref $phases eq 'ARRAY';
+    return ( scalar grep { defined $_ && $_ eq $phase } @$phases ) ? 1 : 0;
+}
+
+sub _read_phases {
+    my ($root) = @_;
+    open my $fh, '<:raw', phases_file($root) or return undef;
+    my $raw = do { local $/; <$fh> };
+    close $fh;
+    require JSON::PP;
+    my $d = eval { JSON::PP::decode_json( $raw // '' ) };
+    return ref $d eq 'HASH' ? $d : undef;
+}
+
+sub _keep_phases {
+    my ( $root, $pid, $phases ) = @_;
+    my $f = phases_file($root);
+    require JSON::PP;
+    ( my $dir = $f ) =~ s{/[^/]+\z}{};
+    make_path($dir) unless -d $dir;
+    my $um = umask 0007;
+    my $ok = open my $out, '>:raw', "$f.tmp.$$";
+    umask $um;
+    return 0 unless $ok;
+    print {$out} JSON::PP->new->canonical->encode( { pid => $pid, phases => $phases, at => time } );
+    unless ( close $out )             { unlink "$f.tmp.$$"; return 0 }
+    unless ( rename "$f.tmp.$$", $f ) { unlink "$f.tmp.$$"; return 0 }
+    return 1;
+}
+
+# offers( $root, $phase, $client ): 1 when oomd lists $phase, else 0. $client is the OOM
+# client the write uses (its `health` is asked); without one, a client is made.
+sub offers {
+    my ( $root, $phase, $cl ) = @_;
+    my $pid = _supervised_pid($root);
+    if ($pid) {
+        my $rec = _read_phases($root);
+        return _has_phase( $rec->{phases}, $phase )
+            if ref $rec eq 'HASH' && ( $rec->{pid} // 0 ) == $pid && ref $rec->{phases} eq 'ARRAY';
+    }
+    elsif ( ref $ASKED{$root} eq 'ARRAY' ) {
+        return _has_phase( $ASKED{$root}, $phase );
+    }
+    unless ($cl) {
+        ($cl) = client( $root, {} );
+        return 0 unless $cl;
+    }
+    my $h = eval { $cl->health };
+    return 0 unless ref $h eq 'HASH';
+    my $phases = ref $h->{phases} eq 'ARRAY' ? [ grep { defined $_ && !ref $_ } @{ $h->{phases} } ] : [];
+    if ($pid) { _keep_phases( $root, $pid, $phases ) }
+    else      { $ASKED{$root} = $phases }
+    return _has_phase( $phases, $phase );
+}
+
+# The record was wrong (oomd answered `unknown phase`): keep "not offered" under the pid.
+sub not_offered {
+    my ( $root, $phase ) = @_;
+    my $pid = _supervised_pid($root);
+    if ($pid) {
+        my $rec = _read_phases($root);
+        my @keep = ref $rec eq 'HASH' && ( $rec->{pid} // 0 ) == $pid && ref $rec->{phases} eq 'ARRAY'
+            ? grep { $_ ne $phase } @{ $rec->{phases} } : ();
+        _keep_phases( $root, $pid, \@keep );
+    }
+    else { $ASKED{$root} = [] }
+    return;
+}
+
 # --- D4: what the operator sees -----------------------------------------------------------------
 
 # { mode, name, socket, socket_in, installed, running, health => { ... },
@@ -446,6 +535,7 @@ sub status {
             packs   => $h->{packs},
             workers => ( $w->{total} // $h->{workers} ),
             uptime  => $h->{uptime},
+            phases => ( ref $h->{phases} eq 'ARRAY' ? $h->{phases} : [] ), # SM1581: run-apply is listed from boom 0.65
         };
     }
     require Lazysite::Daemon::Supervisor;

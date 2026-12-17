@@ -468,6 +468,10 @@ sub daemon {
         $say->( 'OK', "the Odoo extension's oomd is running ($st->{name}, OOM $h->{version}, $h->{workers} workers); $where" );
         # SM1244: a call oomd answers runs in oomd's OOM, not the one the site
         # loads, so its version is asked the same question.
+        # SM1581: an immediate write is one request where oomd lists run-apply (boom 0.65)
+        $say->( 'OK', ( grep { defined $_ && $_ eq 'run-apply' } @{ ref $h->{phases} eq 'ARRAY' ? $h->{phases} : [] } )
+            ? "the Odoo extension's oomd offers run-apply: an immediate write is one request"
+            : "the Odoo extension's oomd (OOM @{[ $h->{version} // 'unknown' ]}) does not offer run-apply (boom 0.65 does): an immediate write is three requests" );
         require version;
         $say->( 'WARN',
             "the Odoo extension's oomd runs OOM $h->{version}: OOM older than $OOM_SAFE_RESEND can send a write "

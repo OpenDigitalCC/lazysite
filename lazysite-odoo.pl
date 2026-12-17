@@ -103,7 +103,7 @@ use Time::HiRes      ();
 
 # n986 (ruling 370): the phases of an Odoo write's call, declared to Timing's generic
 # hook before the stopwatch starts (Lazysite::Odoo declares the same names when it loads).
-Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply basket copy cache));
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply basket copy cache run-apply));
 
 # File-scope state is set BEFORE the line that runs main(): below it, an
 # assignment never runs when this is the program (n981, t/lint/675).

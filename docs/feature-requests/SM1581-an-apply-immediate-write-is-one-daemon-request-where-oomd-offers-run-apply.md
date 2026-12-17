@@ -4,11 +4,11 @@ title: "SM1581: an apply-immediate write is one daemon request where oomd offers
 subtitle: "A write on a binding with apply: immediate costs three requests to oomd: run, approve, apply. boom 0.65 offers run-apply, which plans, approves and applies in one request bound to one idem key. The Odoo extension uses it where the daemon lists it, and keeps the three requests where it does not."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, on odoo's note of the same day that boom 0.65 ships run-apply (answering lazysite's request of 7 December)"
 area: odoo
-status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 12 of docs/plans/2026-12-17-the-immediate-write.md."
+status-note: "SHIPPED (next release) - an apply-immediate write is one run-apply request where oomd lists it (Odoo.pm _run_apply; Daemon.pm offers, kept per oomd pid), else the three requests; keyless writes get a one-use key; idem-phase and idem-unapplied refused. Stand-in tests: t/unit/odoo/421, 422. Real oomd on the HPS lab is the release check."
 ---
 
 # What happens
