@@ -274,6 +274,17 @@ when a hook slice removes some, lower the counts there.
 - **The index.** `lazysite/extensions.index.json`, built by
   `Lazysite::Manager::Extensions::rebuild_hook_index` on enable, disable and save, and
   by `install.pl` on upgrade. A site with no hooks has none.
+- **A public page (`site_pages`, SM1587).** `site_pages: [ { page => 'name.md', path =>
+  'Module::function' } ]` serves `pages/name.md` from the extension's payload at the
+  site path the function answers (`/shop/hello`; nothing means no page now). It is
+  called with the hook context (`docroot`, `lazysite_dir`, `version`) on a request no
+  page of the site's own answers, only while the extension is on. The site's own `.md` or
+  `.url` at the path wins; core refuses a path the engine owns (a system page, `docs`,
+  `assets`, `cgi-bin`, `lazysite`, the manager and sign-in paths, `index`) and one
+  that is not plain segments of letters, digits, hyphens and underscores. The page carries
+  its own `auth:`; the hook adds no gate, and its render is never cached. Two extensions
+  that answer one path: the first by id serves. `system_pages` is not this: it is
+  reserved for the engine's own pages (SM1490).
 - **Calling.** `Lazysite::Extensions::Hooks::call_hook( $docroot, $id, $function, @args )`
   returns `( 1, @result )` or `( 0, $why )`. The caller decides the safe answer for a
   failure: signed out, an empty value, a failed delivery, not wanted.

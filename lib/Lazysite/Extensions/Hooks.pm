@@ -167,6 +167,18 @@ our %KINDS = (
     template_vars => { hook => 'H-10', slice => 'X5', live => 1, form => 'records', check_values => \&_check_template_vars,
         functions => [qw(render)], fields => [qw(name)], required => [qw(name render)] },
 
+    # SM1587: LIVE. A public page the extension ships in its payload's pages/
+    # directory, served at the path its function answers - a path the extension's
+    # own settings choose, so it is a function and not a fixed name. `page` is the
+    # file <name>.md, `path` a fully qualified function called with the hook
+    # context and answering a site path ("/pay") or nothing, meaning no page now.
+    # The site's own page at that path wins; core refuses a path the engine owns.
+    # The page carries its own `auth:`; the hook adds no gate. Consumer: the
+    # processor (lazysite-processor/extensions.pm, _extension_site_page).
+    # (`system_pages` below is another thing, the engine's own pages: SM1490.)
+    site_pages => { hook => 'H-10', slice => 'SM1587', live => 1, form => 'records', check_values => \&_check_site_pages,
+        functions => [qw(path)], fields => [qw(page)], required => [qw(page path)] },
+
     system_pages      => { hook => 'H-10', slice => 'X5' },
     docs              => { hook => 'H-10', slice => 'X5' },
     tests             => { hook => 'H-12', slice => 'X7' },
@@ -829,6 +841,20 @@ sub _check_panels {
     return @bad;
 }
 
+# SM1587: a site page's file is one <name>.md in the payload's pages/, once each.
+sub _check_site_pages {
+    my ( $id, $kind, $v ) = @_;
+    my ( @bad, %seen );
+    for my $i ( 0 .. $#$v ) {
+        my $f = $v->[$i]{page};
+        push @bad, _err( $id, "hooks.$kind", "site_pages[$i].page must be a page's file name, <name>.md (lower-case letters, digits, hyphens)" )
+            unless defined $f && !ref $f && $f =~ /\A[a-z][a-z0-9-]{0,47}\.md\z/;
+        push @bad, _err( $id, "hooks.$kind", "site_pages[$i].page '$f' is declared twice" )
+            if defined $f && !ref $f && $seen{$f}++;
+    }
+    return @bad;
+}
+
 sub _check_endpoints {
     my ( $id, $kind, $v ) = @_;
     my ( @bad, %seen );
@@ -887,6 +913,10 @@ sub check_payload_files {
     push @want, map { [ 'manager page', "manager/$_->{page}" ] }
         grep { ref $_ eq 'HASH' && _plain_file( $_->{page} ) }
         @{ ref $hooks->{panels} eq 'ARRAY' ? $hooks->{panels} : [] };
+    # SM1587: a site page, in the payload's pages/
+    push @want, map { [ 'site page', "pages/$_->{page}" ] }
+        grep { ref $_ eq 'HASH' && _plain_file( $_->{page} ) }
+        @{ ref $hooks->{site_pages} eq 'ARRAY' ? $hooks->{site_pages} : [] };
     return (undef) unless @want;
     my $dir = Lazysite::Extensions::payload_dir($descriptor);
     return ( undef,
@@ -908,7 +938,8 @@ sub names_payload_files {
     return 0 unless ref $hooks eq 'HASH';
     return ( ref $hooks->{assets} eq 'ARRAY' && @{ $hooks->{assets} } )
         || ( ref $hooks->{components} eq 'ARRAY' && @{ $hooks->{components} } )
-        || ( ref $hooks->{panels} eq 'ARRAY'     && @{ $hooks->{panels} } ) ? 1 : 0;
+        || ( ref $hooks->{panels} eq 'ARRAY'     && @{ $hooks->{panels} } )
+        || ( ref $hooks->{site_pages} eq 'ARRAY' && @{ $hooks->{site_pages} } ) ? 1 : 0;
 }
 
 # `requires`: the ids of the extensions this one builds on. Enabling it while

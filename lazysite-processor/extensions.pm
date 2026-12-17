@@ -29,6 +29,8 @@ package main;
 #         (SM1369 X5, H-5: a declared warm endpoint, for the front door),
 #         _extension_page, _extension_page_refused and _extension_page_real
 #         (SM1369 X6, H-8: a manager page an extension ships),
+#         _extension_site_page, _site_page_base and _extension_site_page_real
+#         (SM1587: a public page an extension ships, at a path its function answers),
 #         _call_extension_hook (the one door to an extension's own code), and
 #         the identity providers' (X4): _identity_providers, _provider_on,
 #         _provider_signin_page, _provider_signin_paths, _identity_template_vars.
@@ -38,6 +40,7 @@ package main;
 # CALLS   _enabled_extensions, _lazysite_version, _esc_html, _security_headers,
 #         _timing_header, _static_cache_control, _lazy_lib, log_event,
 #         _site_grants_manager, _request_identity, _groups_grant_cap, _cap_groups,
+#         _system_page_names (the script's),
 #         resolve_site_vars, forbidden, realpath (the script and its parts);
 #         decode_json (imported by the script's `use`, before its parts load).
 # READS   $DOCROOT, $LAZYSITE_DIR, %ACCESS_REC, %STATIC_CT (the script's, `our`
@@ -285,6 +288,74 @@ sub _extension_page_real {
         my ( $id, $e ) = @$pair;
         next unless defined $e->{payload} && !ref $e->{payload} && _entry_list( $e, 'panels' );
         my $dir = realpath("$e->{payload}/manager") // next;
+        return 1 if index( $real, "$dir/" ) == 0;
+    }
+    return 0;
+}
+
+# SM1587: A PUBLIC PAGE AN EXTENSION SHIPS, AT A PATH ITS OWN FUNCTION ANSWERS.
+# For a request no page of the site's answers, the first extension (by id) that
+# is on now, and whose declared site page (hooks.site_pages: { page, path }) is a
+# file in the payload's pages/, with a path function that answers this request's
+# page. Returns { md, id, path } or undef. The function is reached through the
+# one door; one that dies or answers nothing means no page. The page carries its
+# own `auth:`: the hook adds no gate.
+sub _extension_site_page {
+    my ( $base, $mroot ) = @_;
+    return undef unless defined $base && length $base;
+    for my $pair ( @{ _extension_entries() } ) {
+        my ( $id, $e ) = @$pair;
+        next unless defined $e->{payload} && !ref $e->{payload} && $e->{payload} =~ m{\A/};
+        for my $p ( _entry_list( $e, 'site_pages' ) ) {
+            next unless defined $p->{page} && !ref $p->{page} && $p->{page} =~ /\A[a-z][a-z0-9-]{0,47}\.md\z/;
+            next unless defined $p->{path} && !ref $p->{path};
+            my $md = "$e->{payload}/pages/$p->{page}";
+            next if -l $md || !-f $md;
+            my ( $ok, $answer ) = _call_extension_hook( $id, $p->{path}, _hook_context() );
+            next unless $ok && defined $answer && !ref $answer;
+            my $b = _site_page_base( $answer, $mroot );
+            if ( !defined $b ) {
+                log_event( 'WARN', 'extension-hook', 'a site page path the engine does not serve or owns', extension => $id,
+                    path => $answer );
+                next;
+            }
+            return { md => $md, id => $id, path => $answer } if $b eq $base;
+        }
+    }
+    return undef;
+}
+
+# The page a site path names, as the processor's $base: segments of letters,
+# digits, hyphens and underscores, no dot, no empty segment, no trailing slash;
+# undef for anything else and for a path the engine owns (a system page, the docs,
+# the assets, the scripts, the engine's tree, the manager, the sign-in path, the
+# home page). The first segment decides.
+sub _site_page_base {
+    my ( $path, $mroot ) = @_;
+    return undef unless defined $path && $path =~ m{ \A / ( [A-Za-z0-9] [A-Za-z0-9_-]* (?: / [A-Za-z0-9] [A-Za-z0-9_-]* )* ) \z }x;
+    my $base  = $1;
+    my ($top) = $base =~ m{\A([^/]+)};
+    my %owned = map { $_ => 1 } ( _system_page_names(), qw(docs assets cgi-bin lazysite index) );
+    $owned{$mroot} = 1 if defined $mroot && length $mroot;
+    my %sv = resolve_site_vars();
+    for my $p ( grep { defined && length } @sv{qw(auth_redirect manager_path)} ) {
+        $owned{$1} = 1 if $p =~ m{\A/*([^/]+)};
+    }
+    return undef if $owned{$top};
+    return undef if $base =~ m{(?:\A|/)index\z};
+    return $base;
+}
+
+# Is a source's real path a declared site page of an extension that is on?
+# The render path confines a page to the content root; like an extension's
+# manager page, this is another tree a page may come from.
+sub _extension_site_page_real {
+    my ($real) = @_;
+    return 0 unless defined $real && length $real;
+    for my $pair ( @{ _extension_entries() } ) {
+        my ( $id, $e ) = @$pair;
+        next unless defined $e->{payload} && !ref $e->{payload} && _entry_list( $e, 'site_pages' );
+        my $dir = realpath("$e->{payload}/pages") // next;
         return 1 if index( $real, "$dir/" ) == 0;
     }
     return 0;

@@ -1533,6 +1533,28 @@ sub main {
             $engine_page = $engine_doc = 1;
         }
     }
+
+    # SM1587: then a public page an enabled extension ships at the path its own
+    # function answers (hooks.site_pages), when the site has no page of its own
+    # there - no .md and no .url; cached as an engine page is. The page's own
+    # `auth:` gates it, as a site page's does.
+    if ( !$engine_page
+        && !defined $DRAFT_BYTES
+        && !-f _content_abs($md_path)
+        && !-f _content_abs("$croot/$base.url") )
+    {
+        my %sv    = resolve_site_vars();
+        my $mroot = ( $sv{manager_path} || '/manager' ) =~ s{\A/+|/+\z}{}gr;
+        if ( my $sp = _extension_site_page( $base, $mroot ) ) {
+            $md_path     = $sp->{md};
+            $engine_page = $engine_doc = 1;
+            # Never cached: the cache is fresh by the source's mtime, and the
+            # source at this path is whichever page the extension's function
+            # answers now - another path, another extension, or none - so a
+            # render kept under the path could outlive the answer that made it.
+            $ENV{LAZYSITE_NOCACHE} = '1';
+        }
+    }
     my $url_path  = "$croot/$base.url";
     my $html_path = "$croot/$base.html";
 
@@ -1901,7 +1923,7 @@ sub main {
         # sibling domain's or the docroot's files (spec S1).
         my $real = _draft_is($md_path) ? _draft_real($md_path) : realpath($md_path); # SM1030
         if ( !_path_under_content( $real, $croot )
-            && !( $engine_page && ( _engine_page_real($real) || _extension_page_real($real) ) ) ) # SM1283, SM1369 X6
+            && !( $engine_page && ( _engine_page_real($real) || _extension_page_real($real) || _extension_site_page_real($real) ) ) ) # SM1283, SM1369 X6, SM1587
         {
             not_found($uri);
             return;

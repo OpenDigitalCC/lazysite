@@ -8666,3 +8666,26 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+
+### 2026-12-17 - SM1587 (PENDING): an enabled extension serves a public page at a path its own function answers
+
+Assessment drafted by the developer agent (SM1587); awaiting the release manager's confirmation. A new hook kind, `hooks.site_pages`, in core (`Lazysite::Extensions::Hooks`, `lazysite-processor/extensions.pm`, one block in `lazysite-processor.pl`); the payments extension is its first user.
+
+what changed
+: An extension declares `{ page, path }`: a page file in its payload's `pages/` directory and a function that answers the site path the page is served at (or nothing). For a request that no page of the site's own answers (no `.md`, no `.url`), the processor serves that file at that path, from the payload, while the extension and what it requires are on. The page carries its own `auth:`; the hook adds no gate. The render is never cached.
+
+threat delta
+: A new public path can now answer from a file outside the content root. Spoofing and Tampering: the file is the extension's own, checked at the index build as a regular file in the payload (not a link) and again at the request, and allowed to leave the content root by its real path under the payload's `pages/` only. A site's own page at the path always wins, so an operator can replace the page and an extension cannot take over a page a site has. Elevation of privilege: the path function runs as the extension's code through the one door (`call_hook`), which checks the extension is on, the function is one the index names and the module is the extension's own; one that dies or answers nothing means no page. Core refuses a path the engine owns - a system page, `/docs`, `/assets`, `/cgi-bin`, the engine's tree, the manager path, the sign-in path, the home page - and any path that is not plain segments of letters, digits, hyphens and underscores (no dot, no empty segment, no trailing slash, no query), so an extension cannot claim a page the engine needs or reach a file by a crafted path. Information disclosure: a page that needs a sign-in says so in its own front matter and is gated as any page is; a render is never kept, so none outlives the answer that made it.
+
+controls
+: `t/unit/extensions/93` proves the page is served from the payload at the answered path while the extension is on; 404 off, at another path, and when the function answers nothing; the site's `.md` and `.url` win; the path follows the function with the old path a 404; a path the engine owns or a malformed one serves nothing; a declaration naming a missing or linked file is refused at the build; no render is kept; two extensions that answer one path are served by the first by id; the new core code names no extension. It was sabotaged: the site-wins guard, the enabled list (with the call's own check), the owned-path refusal and the no-cache line each turn it red.
+
+residual risk
+: An extension is Perl running as the site user and is trusted code (ADR 0009 keeps out-of-tree extensions aside until a signing story exists); the hook is a contract, not a sandbox. The path function runs for every request that reaches the block (a request no page of the site's answers, a 404 included) while an enabled extension declares the hook; it is the extension's to keep cheap. Two extensions that answer one path are not reported by `lazysite check`: the first by id serves.
+
+ADR 0007 trigger
+: Assessed for a new external interface (a public path served from an extension's payload) and judged not to fire as one: the path is a page of the site's own kind, behind the same auth, ACL and payment gates, and the site's own page always wins. It is the release manager's to confirm. No new secret, no sign-in method, no dependency.
+
+verdict
+: awaiting the release manager's confirmation.
