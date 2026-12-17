@@ -253,3 +253,14 @@ Each question has options and a recommendation. None re-asks the choice already 
 6. Which release builds it?
    Options: (a) with the hook in one release and the page move in the next, so the first can be proved on its own; (b) both in one release, as two commits.
    Recommended: (b). The hook has no user but this page, and a release that carries the hook with no consumer holds code nobody calls. The filing already says "built after 0.17.14".
+
+# 10. The owner's decisions
+
+The owner took the recommendation on all six questions on 17 December 2026 ("go with your recommendations on the SM1587 questions"):
+
+1. The page reaches a site through a new generic hook, `site_pages` (section 3.2).
+2. An operator gets an editable copy through a manager action, "copy the pay page to this site", held by `manage_payments`, if the build can do it with the existing page-write routines; otherwise the guide says where the file is in the extension's payload and the extension's card shows its path.
+3. A site with payments off that loses `/pay` is told so in the upgrade output and in `UPGRADE.md`.
+4. An unedited `pay.md` whose install state was lost is left in place, and `UPGRADE.md` names the case.
+5. Two hooks: `site_pages` here; `system_pages` stays for SM1490's engine pages.
+6. The hook and the page move ship in one release, as two commits.

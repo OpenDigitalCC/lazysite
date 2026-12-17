@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-17
 raised-by: "the owner, 15 December 2026, choosing 'Ship with payments' for starter/pay.md"
 area: extensions
+status-note: "DECIDED (2026-12-17) - the owner took the plan's six recommendations: a generic site_pages hook; a manage_payments action copies the page to the site (else the guide names its path); the upgrade says when /pay goes; a stateless unedited copy is left; system_pages stays for SM1490; hook and page move in one release. Plan: docs/plans/2026-12-17-the-pay-page-ships-with-payments.md."
 ---
 
 # What happens
