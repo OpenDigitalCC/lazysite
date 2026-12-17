@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-14
 raised-by: "odoo, for BOOM Lab's shop latency list (14 December 2026); filed on the owner's instruction of 14 December 2026"
 area: integrations
+status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 8 of docs/plans/2026-12-17-the-odoo-call-without-a-program-start.md."
 ---
 
 # What was measured

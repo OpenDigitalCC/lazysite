@@ -222,3 +222,13 @@ And, by this plan:
 3. **A registry in the parent.** Rule now, or after the measurement? Recommended: after. Section 3.4 says it is safe in data; section 3.5 says it needs a change to a lint, and may save nothing if the shop's bindings take the stored-declaration path.
 4. **The launcher in core.** Move the launch code to a generic core module (step 2)? Recommended: yes. It is the only way the dev server can start the parents without naming Odoo (ruling 370).
 5. **The measurement.** odoo runs it on aidev-odoodev-1, in the order of section 4.2, with rows 1 and 2 first? Recommended: yes. Those two give the answer to the filing's first question, and they need no code from lazysite.
+
+# 8. The owner's decisions
+
+The owner took the recommendation on all five questions on 17 December 2026 ("go with your recommendations on all the plan questions"):
+
+1. The dev server's `--pool` starts the warm-fork parents; the default path stays one program per call, the CGI's twin.
+2. The pool's launcher does not start a parent itself when there is no lazysited; `lazysite check` and the guide say so (step 4).
+3. A registry in the parent is ruled after the measurement, not now.
+4. The launch code moves to a generic core module (step 2), so the dev server starts the parents without naming Odoo (ruling 370).
+5. odoo runs the measurement on aidev-odoodev-1 in the order of section 4.2, rows 1 and 2 first.
