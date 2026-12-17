@@ -59,7 +59,8 @@ sub _denied {
     # one-rule front door never hands one to the static serve. /.well-known/ is
     # published on purpose and passes.
     ( my $p = $uri ) =~ s{\A/+}{};
-    return 0 if $p =~ m{\A\.well-known(?:/|\z)};
+    # The first segment only: /.well-known/.x is refused.
+    $p =~ s{\A\.well-known(?:/+|\z)}{};
     return 1 if grep { /\A\./ } split m{/+}, $p;
     return 0;
 }

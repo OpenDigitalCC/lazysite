@@ -176,7 +176,8 @@ subtest 'a dot path is refused outright, /.well-known/ excepted (SM1583)' => sub
     for my $acls ( 0, 1 ) {
         $acls ? acls_on() : acls_off();
         my $w = $acls ? 'with a store' : 'no store';
-        for my $u ( '/.hidden.json', '/.git/config.json', '/assets/.cache/x.png', '/.hidden.json?v=1', '/.nothere' ) {
+        for my $u ( '/.hidden.json', '/.git/config.json', '/assets/.cache/x.png', '/.hidden.json?v=1', '/.nothere',
+            '/.well-known/.x/y.json' ) {
             is( r($u)->{surface}, 'denied', "$u is refused ($w)" );
         }
         isnt( r('/.well-known/security.txt')->{surface}, 'denied', "/.well-known/ is not refused ($w)" );

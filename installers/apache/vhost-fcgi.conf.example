@@ -101,8 +101,10 @@
 
     # SM1583: a DOT PATH is never served - any segment of the path starting with
     # a dot (.git/config, .hidden.json, a/.cache/x.png), whatever its extension.
-    # /.well-known/ is published on purpose and is the one exception. The engine
+    # /.well-known/ is published on purpose and is the one exception. Only its first
+    # segment is: a dot segment below it is refused too. The engine
     # refuses the same paths (_dot_path), so every layout gives the same 404.
+    RewriteRule ^/\.well-known/(?:[^/]*/)*\. - [R=404,L]
     RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$)
     RewriteRule ^/(?:[^/]*/)*\. - [R=404,L]
 

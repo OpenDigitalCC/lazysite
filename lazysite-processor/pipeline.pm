@@ -706,9 +706,10 @@ sub _parse_http_date {
 sub _dot_path {
     my ($p) = @_;
     return 0 unless defined $p;
-    $p             =~ s/[?#].*\z//s;
-    $p             =~ s{\A/+}{};
-    return 0 if $p =~ m{\A\.well-known(?:/|\z)};
+    $p =~ s/[?#].*\z//s;
+    $p =~ s{\A/+}{};
+    # Only the first segment is let through: /.well-known/.x is still refused.
+    $p =~ s{\A\.well-known(?:/+|\z)}{};
     return ( grep { /\A\./ } split m{/+}, $p ) ? 1 : 0;
 }
 

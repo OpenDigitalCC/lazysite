@@ -142,6 +142,10 @@ like( fetch('/.hidden.json'),       qr/Status: 404/,       '...it is the site\'s
 unlike( fetch('/.cache/data.json'), qr/DOT-FOLDER-SECRET/, 'a file under a dot folder is not served' );
 unlike( fetch('/plain.json'),       qr/DOT-FOLDER-SECRET/, 'a plain name resolving into a dot folder is not served' );
 like( fetch('/.well-known/note.txt'), qr/WELL-KNOWN-PUBLIC/, '/.well-known/ is still served' );
+make_path("$d/.well-known/.private");
+put( '.well-known/.private/x.json', "{\"WELL-KNOWN-DOT-SECRET\":1}\n" );
+unlike( fetch('/.well-known/.private/x.json'), qr/WELL-KNOWN-DOT-SECRET/,
+    'the exception is its first segment only: a dot folder under /.well-known/ is not served' );
 
 # --- EACH HALF PINNED ON ITS OWN --------------------------------------------
 # The two halves overlap on purpose: with the collapse reverted, the denylist
