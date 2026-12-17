@@ -158,6 +158,7 @@ Multi-release workplans: what is sequenced, and what each phase unlocks.
 | [`2026-12-11-the-shop-read-cache.md`](2026-12-11-the-shop-read-cache.md) - The shop read cache | SM1513: what ruling 327's table asks, what OOM's cache and the basket's copy already give, and a design that fills the rest in the Odoo extension |
 | [`2026-12-17-the-immediate-write.md`](2026-12-17-the-immediate-write.md) - The immediate write | SM1581: what an apply-immediate write costs oomd today, request by request, what boom 0.65's run-apply takes and returns, and a design that sends one ... |
 | [`2026-12-17-the-layout-before-the-theme.md`](2026-12-17-the-layout-before-the-theme.md) - The layout before the theme | SM1582: how a refusal for a missing layout can say what to do, offer the install, and how the Appearance page and the getting-started text can say tha... |
+| [`2026-12-17-the-newcomer-path.md`](2026-12-17-the-newcomer-path.md) - The newcomer path | SM1580: what a newcomer finds today on the platform, the release and the first sign-in, what the code says about each, and the pages that give one tru... |
 | [`2026-12-17-the-odoo-call-without-a-program-start.md`](2026-12-17-the-odoo-call-without-a-program-start.md) - The Odoo call without a program start | SM1576: which front ends start a fresh perl for an Odoo call, what the warm fork's children still pay, and a measurement first, then the steps that re... |
 | [`2026-12-17-the-upload-working-folder.md`](2026-12-17-the-upload-working-folder.md) - The upload working folder | SM1577: how the three archive actions make, extract into and clean up a working folder today, and one helper that makes it new, extracts into its reso... |
 | [`apps-portability-workplan.md`](apps-portability-workplan.md) - Apps portability and the marketplace: workplan | SM715-SM723, sequenced. Eight core phases chipped away alongside ordinary releases until the round trip passes, which is critical mass; the marketplac... |
@@ -244,4 +245,4 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 
 ---
 
-*128 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*129 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
