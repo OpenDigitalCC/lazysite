@@ -788,6 +788,7 @@ my @TASKS = (
     { id => 'install-theme', title => 'Install and activate a theme',
         requires => ['manage_themes'],
         steps    => [
+            'if no layout is installed (a theme is installed under the layouts its theme.json names, and each must be there first), call install_layout (MCP, needs manage_layouts) or POST action=layout-install (control API)',
             'PUT the theme files under lazysite/layouts/<layout>/themes/<name>/ over WebDAV (or use the MCP write_file tool on those paths)',
             'call activate_theme (MCP) or POST action=theme-activate (control API)',
         ],

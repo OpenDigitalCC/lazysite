@@ -4,11 +4,11 @@ title: "SM1582: a new user is shown that a theme needs its layout installed firs
 subtitle: "A site starts with no layout, and a theme is for a named layout. A new user learns this only when the upload is refused with 'Theme targets missing layout(s): default', which says what is missing but not what to do. The refusal names the remedy, the upload can install the layout too, and the Appearance page says first that a layout comes before a theme."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, after a site builder's local install refused a theme for a layout it did not have, and the builder took it for a fault in their setup (RI-003's follow-up)"
 area: manager
-status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 11 of docs/plans/2026-12-17-the-layout-before-the-theme.md."
+status-note: "SHIPPED (next release) - refusal kind missing-layout with missing, offered (one 5 s manifest read), install_with, next; Appearance page: empty-state note, Upload off, offer then two calls. Docker guide lines go with SM1580. Tests: t/unit/processor/17, t/unit/mcp/61, t/unit/manager/06 and 1582."
 ---
 
 # What happens

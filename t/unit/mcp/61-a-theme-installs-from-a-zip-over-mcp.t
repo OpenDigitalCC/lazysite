@@ -49,7 +49,9 @@ spit( "$d/lazysite/layouts/default/layout.tt", '<html><body>[% content %]</body>
 spit( "$d/lazysite/layouts/default/themes/day/theme.json",
     encode_json( { name => 'day', version => '1.0', layouts => ['default'] } ) );
 spit( "$d/lazysite/lazysite.conf",
-    "site_name: T\nmcp_enabled: true\nlayout: default\ntheme: day\nmanager_upload_max_mb: 1\n" );
+    # SM1582: layouts_repo is not OWNER/REPO, so a refusal for a layout that is not
+    # installed reads no repository here (the subtest that does uses a stand-in).
+    "site_name: T\nmcp_enabled: true\nlayout: default\ntheme: day\nmanager_upload_max_mb: 1\nlayouts_repo: none\n" );
 spit( "$d/index.md", "---\ntitle: Home\n---\nHome.\n" );
 
 spit( "$d/users-stub.pl", <<'STUB' );
@@ -63,11 +65,14 @@ print encode_json( { ok => 1, settings => \%s } );
 STUB
 chmod 0755, "$d/users-stub.pl";
 
+my %EXTRA_ENV;    # SM1582: the layouts-repository stand-in, for the child
+
 sub mcp {
     my ( $user, $tool, $args ) = @_;
     my $body = encode_json( { jsonrpc => '2.0', id => 1, method => 'tools/call',
             params => { name => $tool, arguments => $args } } );
     local %ENV = ( env_passthrough(),
+        %EXTRA_ENV,
         PATH                         => $ENV{PATH},
         DOCUMENT_ROOT                => $d,
         REQUEST_METHOD               => 'POST',
@@ -200,6 +205,38 @@ subtest 'refusals' => sub {
             zip_of( { 'theme.json' => $json->( $_[0] ), 'assets/big.bin' => $noise } ) }, qr/at most 1048576/ );
     is( $big->{kind}, 'too-large', 'as too-large' );
     ok( !-e "$MIRROR/r$_", "no asset mirror for refusal $_" ) for 1 .. $NEXT;
+};
+
+# SM1582: a theme for a layout that is not installed is refused with what to do.
+# An agent reads the kind, the names and the call that installs the layout, makes
+# that call (install_layout) and installs the theme again; the refusal itself
+# installs nothing.
+subtest 'a layout not installed: the refusal names the call that installs it' => sub {
+    my $plain = refused( 'a layout not installed', themer => sub {
+            zip_of( { 'theme.json' => encode_json( { name => $_[0], layouts => ['studio'] } ) } ) }, qr/missing layout/ );
+    is( $plain->{kind}, 'missing-layout', 'the kind' );
+    is_deeply( $plain->{missing}, ['studio'], 'the layout it is missing' );
+    like( $plain->{error}, qr/A layout is installed before a theme: .*install_layout/, 'the text says a layout comes first' );
+    ok( !exists $plain->{install_with}, 'no offer while no repository is read' );
+
+    my $manifest = "$d/stub-manifest.json";
+    spit( $manifest, encode_json( { layouts => [ { name => 'studio', version => '1.0' } ] } ) );
+    spit( "$d/lazysite/lazysite.conf",
+        "site_name: T\nmcp_enabled: true\nlayout: default\ntheme: day\nmanager_upload_max_mb: 1\nlayouts_repo: Test/layouts\n" );
+    local $EXTRA_ENV{PERL5OPT} = "-I$root/lib -I$root/t/lib -MStubLayoutsRepo";
+    local $EXTRA_ENV{LAZYSITE_TEST_MANIFEST} = $manifest;
+    my $name = 'r' . ++$NEXT;
+    my $r = install( themer => zip_of( { 'theme.json' => encode_json( { name => $name, layouts => ['studio'] } ) } ) );
+    ok( !$r->{ok}, 'refused' ) or diag explain $r;
+    is( $r->{kind}, 'missing-layout', 'the kind' );
+    ok( $r->{offered}, 'the repository offers it' );
+    is_deeply( $r->{install_with}, [ { action => 'layout-install', layout => 'studio' } ],
+        'install_with names the call: layout-install, which is install_layout over MCP' );
+    like( $r->{next} // '', qr/install_layout layout:'studio', then install_theme again/, 'next says what to do' );
+    ok( !-e "$d/lazysite/layouts/studio", 'the layout is not installed by the refusal' );
+    ok( !-e "$THEME/$name" && !-e "$MIRROR/$name", 'nor is the theme, in the layout or the mirror' );
+    spit( "$d/lazysite/lazysite.conf",
+        "site_name: T\nmcp_enabled: true\nlayout: default\ntheme: day\nmanager_upload_max_mb: 1\nlayouts_repo: none\n" );
 };
 
 done_testing;

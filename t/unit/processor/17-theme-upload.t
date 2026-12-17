@@ -31,7 +31,9 @@ open my $lfh, '>', "$docroot/lazysite/layouts/default/layout.tt" or die $!;
 print $lfh "<html>[% content %]</html>\n";
 close $lfh;
 open my $cf, '>', "$docroot/lazysite/lazysite.conf" or die $!;
-print $cf "site_name: T\nlayout: default\n";
+# SM1582: layouts_repo is not OWNER/REPO, so a refusal for a layout that is not
+# installed never reads a repository: this test makes no network call.
+print $cf "site_name: T\nlayout: default\nlayouts_repo: none\n";
 close $cf;
 
 sub build_zip {
@@ -52,10 +54,14 @@ sub build_zip {
     return $bytes;
 }
 
+# SM1582: extra environment for the CGI child (the layouts-repository stand-in).
+my %EXTRA_ENV;
+
 sub api_post {
     my ( $action, $filename, $body, $token ) = @_;
     local %ENV = (
         env_passthrough(),   # keep coverage instrumentation for the CGI child
+        %EXTRA_ENV,
         DOCUMENT_ROOT      => $docroot,
         REQUEST_METHOD     => 'POST',
         QUERY_STRING       => "action=$action"
@@ -174,6 +180,81 @@ ok( $token && length($token) == 64, 'csrf token obtained' );
     is( $r->{ok}, 0, 'theme targeting missing layout rejected' );
     like( $r->{error} // '', qr/missing layout/i,
           'error names the missing layout' );
+    # SM1582: the refusal says what to do, and what is missing as a field.
+    is( $r->{kind}, 'missing-layout', 'the refusal has a kind' );
+    is_deeply( $r->{missing}, ['not-installed'], '...and the missing layout as a field' );
+    like( $r->{error} // '', qr/not-installed\. A layout is installed before a theme/,
+          'the text says a layout comes first' );
+    like( $r->{error} // '', qr/Browse the repo.*install_layout \/ layout-install/,
+          '...and where to install one' );
+    ok( !exists $r->{offered}, 'offered is absent when the repository cannot be read' );
+    ok( !exists $r->{install_with}, '...and so is the install offer' );
+}
+
+# --- 4b. SM1582: the refusal says whether the repository offers the layout ---
+# The CGI child reads t/lib/StubLayoutsRepo.pm in place of the network: its
+# manifest lists `studio` and nothing else. The refusal reads it once, with a
+# 5 second timeout, and only on this refusal.
+{
+    my $manifest = "$docroot/stub-manifest.json";
+    my $gets     = "$docroot/stub-gets.log";
+    open my $mf, '>', $manifest or die $!;
+    print $mf encode_json( { layouts => [ { name => 'studio', version => '1.0' } ] } );
+    close $mf;
+    open my $cf2, '>', "$docroot/lazysite/lazysite.conf" or die $!;
+    print $cf2 "site_name: T\nlayout: default\nlayouts_repo: Test/layouts\n";
+    close $cf2;
+    local $EXTRA_ENV{PERL5OPT} = "-I$root/lib -I$root/t/lib -MStubLayoutsRepo";
+    local $EXTRA_ENV{LAZYSITE_TEST_MANIFEST} = $manifest;
+    local $EXTRA_ENV{LAZYSITE_TEST_GETS}     = $gets;
+
+    my $refuse = sub {
+        my (@layouts) = @_;
+        my $meta = encode_json( { name => 'wants', version => '1.0', layouts => [@layouts], config => {} } );
+        return api_post( 'theme-upload', 'wants.zip', build_zip( [ [ 'theme.json' => $meta ] ] ), $token );
+    };
+    my $reads = sub {
+        return 0 unless open my $g, '<', $gets;
+        my @l = <$g>;
+        close $g;
+        return scalar @l;
+    };
+
+    my $r = $refuse->('studio');
+    is( $r->{kind}, 'missing-layout', 'a layout the repository lists: refused as missing-layout' );
+    ok( $r->{offered}, '...and offered is true' );
+    like( $r->{error}, qr/The repository offers it\./, '...the text says so' );
+    is_deeply( $r->{install_with}, [ { action => 'layout-install', layout => 'studio' } ],
+        '...and names the call that installs it' );
+    like( $r->{next} // '', qr/install_layout layout:'studio', then install_theme again/, '...and what follows' );
+    is( $reads->(), 1, 'one read of the repository' );
+    like( do { open my $g, '<', $gets or die $!; local $/; <$g> },
+        qr{/Test/layouts/main/manifest\.json 5\n}, '...of its manifest, with a 5 second timeout' );
+    ok( !-e "$docroot/lazysite/layouts/studio", 'and nothing was installed' );
+
+    unlink $gets;
+    $r = $refuse->('nowhere');
+    is( $r->{kind}, 'missing-layout', 'a layout the repository does not list: refused as missing-layout' );
+    ok( exists $r->{offered} && !$r->{offered}, '...and offered is false' );
+    like( $r->{error}, qr/The repository does not offer it; check layouts_repo\./, '...the text says so' );
+    ok( !exists $r->{install_with}, '...and no install is offered' );
+
+    $r = $refuse->( 'studio', 'nowhere' );
+    ok( exists $r->{offered} && !$r->{offered}, 'two missing, one not listed: offered is false' );
+    is_deeply( $r->{missing}, [ 'studio', 'nowhere' ], '...both named' );
+
+    $r = $refuse->('default');
+    is( $r->{ok}, 1, 'an installed layout is not refused' );
+    is( $reads->(), 2, 'and the repository was read only for the two refusals' );
+
+    # The repository cannot be read: the refusal is complete without it.
+    local $EXTRA_ENV{LAZYSITE_TEST_MANIFEST} = "$docroot/no-such-manifest.json";
+    $r = $refuse->('studio');
+    is( $r->{kind}, 'missing-layout', 'a manifest that cannot be read: still refused as missing-layout' );
+    ok( !exists $r->{offered}, '...offered is absent' );
+    like( $r->{error}, qr/missing layout\(s\): studio\. A layout is installed before a theme/,
+        '...and the text is complete' );
+    ok( !exists $r->{install_with}, '...with no install offered' );
 }
 
 # --- 5. Missing theme.json → rejected ---

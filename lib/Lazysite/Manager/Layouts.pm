@@ -771,12 +771,30 @@ sub _raw_base {
 }
 
 sub _http_get {
-    my ($url) = @_;
+    my ( $url, $timeout ) = @_;
     require LWP::UserAgent;
-    my $ua  = LWP::UserAgent->new( timeout => 30, agent => 'lazysite/1.0' );
+    my $ua  = LWP::UserAgent->new( timeout => $timeout // 30, agent => 'lazysite/1.0' );
     my $res = $ua->get($url);
     return ( 0, 'HTTP ' . $res->status_line ) unless $res->is_success;
     return ( 1, $res->content );
+}
+
+# SM1582: does the configured repository's manifest list each of these layouts?
+# Asked by a theme refusal for a layout that is not installed, so it can say
+# whether the one-step install is on offer. ONE read, five seconds at most, and
+# only on that refusal. Returns a hash ref of name => 1|0, or undef when the
+# manifest cannot be read for any reason - the refusal is complete without it.
+sub layouts_offered {
+    my (@names) = @_;
+    my $repo = _layouts_repo();
+    return unless _valid_repo($repo);
+    my ( $ok, $body ) = eval { _http_get( _raw_base() . '/manifest.json', 5 ) };
+    return unless $ok;
+    my $data = eval { decode_json($body) };
+    return unless ref $data eq 'HASH' && ref $data->{layouts} eq 'ARRAY';
+    my %listed = map { ( ref $_ eq 'HASH' && defined $_->{name} ) ? ( $_->{name} => 1 ) : () }
+        @{ $data->{layouts} };
+    return { map { $_ => ( $listed{$_} ? 1 : 0 ) } @names };
 }
 
 # Download a zip to a fresh dir and extract it (with zip-slip guards).

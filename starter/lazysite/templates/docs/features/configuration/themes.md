@@ -161,6 +161,16 @@ via the Upload Theme card. The manager:
    with assets mirrored to `/lazysite-assets/LAYOUT/THEME/` for
    each.
 
+A layout is installed before a theme. A new site has no layout, and
+the Appearance page says so at the top, loads the catalogue, and keeps
+the Upload button off until one is installed. A theme for a layout that
+is missing is refused with `kind: missing-layout`, the names in
+`missing`, and whether the layouts repository lists them in `offered`.
+When it does, the page offers to install the layout (with its default
+theme, activating nothing) and then adds the theme from the same file;
+over MCP the refusal carries `install_with` and `next` - call
+`install_layout`, then `install_theme` again.
+
 Every entry is checked before any is extracted: an absolute path, a
 `..`, a symbolic link or a file type the web server runs (`.php`,
 `.cgi`, `.pl` and the rest) refuses the whole archive, and so does an

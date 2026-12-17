@@ -13,8 +13,9 @@ Each recipe uses the supported surfaces (WebDAV / control API / MCP) - never edi
 
 Requires: `manage_themes`
 
-1. PUT the theme files under lazysite/layouts/<layout>/themes/<name>/ over WebDAV (or use the MCP write_file tool on those paths)
-2. call activate_theme (MCP) or POST action=theme-activate (control API)
+1. if no layout is installed (a theme is installed under the layouts its theme.json names, and each must be there first), call install_layout (MCP, needs manage_layouts) or POST action=layout-install (control API)
+2. PUT the theme files under lazysite/layouts/<layout>/themes/<name>/ over WebDAV (or use the MCP write_file tool on those paths)
+3. call activate_theme (MCP) or POST action=theme-activate (control API)
 
 ## Author and activate a layout
 

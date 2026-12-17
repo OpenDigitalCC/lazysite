@@ -28,6 +28,10 @@ for my $a ( action_keys() ) {
 }
 
 ok( @{ $map->{tasks} } >= 3, 'task recipes present' );
+# SM1582: a layout is installed before a theme, so the theme recipe says so first.
+my ($install_theme) = grep { $_->{id} eq 'install-theme' } @{ $map->{tasks} };
+like( $install_theme->{steps}[0] // '', qr/install_layout.*layout-install/,
+    'the install-theme recipe starts with installing a layout when none is installed' );
 ok( @{ $map->{engine_owned} } >= 3, 'engine-owned boundary present' );
 
 # --- SM225: the documentation index -----------------------------------------

@@ -619,6 +619,11 @@ subtest 'layouts-install: release missing layout.tt, target missing too' => sub 
         'theme rejected (target has no layout)' );
     like( $r->{themes}[0]{error}, qr/missing layout\(s\)/,
         'error names the missing-on-target layout' );
+    # SM1582: the refusal's kind and names come through the per-theme result, and
+    # a manifest that cannot be read (no response queued) leaves offered absent.
+    is( $r->{themes}[0]{kind}, 'missing-layout', 'the refusal keeps its kind in the release result' );
+    is_deeply( $r->{themes}[0]{missing}, ['default'], '...and the layout it is missing' );
+    ok( !exists $r->{themes}[0]{offered}, '...and offered is absent when the manifest cannot be read' );
 
     # Restore bare fixture.
     make_path("$docroot/lazysite/layouts/default");

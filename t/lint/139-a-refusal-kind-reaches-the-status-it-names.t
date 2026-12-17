@@ -59,6 +59,7 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
     nav-not-here inherits-nav nav-unsafe-url nav-name nav-who raw-content-refused brief-sidecar-refused
     address-profile-refused address-profile-missing
     active-artifact-refused db-binding-unchecked db-table-not-published
+    missing-layout
 
     api-page-is-a-document document-in-page chrome-in-page style-block-in-page
     raw-html-page hand-authored hand-authored-form no-title description-not-read

@@ -2259,6 +2259,47 @@ sub _theme_upload_in {
     return _install_theme_from_dir( $extract_dir, $action, $auth_user );
 }
 
+# SM1582: the refusal for a theme that targets a layout not installed says what
+# to do, not only what is wrong. `missing` names the layouts; `offered` says
+# whether the configured repository lists them (absent when it could not be
+# read - the refusal is complete without it); `install_with` is the call the
+# page or an agent makes, and nothing is installed here. The phrase "missing
+# layout" stays: tests and clients match it.
+sub _missing_layout_refusal {
+    my (@missing) = @_;
+    my $names     = join ', ', @missing;
+    require Lazysite::Manager::Layouts;
+    my $listed = Lazysite::Manager::Layouts::layouts_offered(@missing);
+    my %r      = (
+        ok      => 0,
+        kind    => 'missing-layout',
+        missing => [@missing],
+    );
+    my $error = "Theme targets missing layout(s): $names. A layout is installed before a theme: "
+        . 'from the Appearance page (Browse the repo), or with install_layout / layout-install.';
+    my $next;
+    if ($listed) {
+        my $all = !grep { !$listed->{$_} } @missing;
+        $r{offered} = $all ? JSON::PP::true() : JSON::PP::false();
+        if ($all) {
+            $error .= ' The repository offers ' . ( @missing > 1 ? 'them' : 'it' ) . '.';
+            $r{install_with} = [ map { { action => 'layout-install', layout => $_ } } @missing ];
+            $next = 'install_layout ' . join( ', ', map { "layout:'$_'" } @missing )
+                . ', then install_theme again';
+        }
+        else {
+            $error .= ' The repository does not offer ' . ( @missing > 1 ? 'all of them' : 'it' )
+                . '; check layouts_repo.';
+        }
+    }
+    $r{error}        = $error;
+    $r{next}         = $next if defined $next;
+    $r{audit_detail} = "missing-layout: the theme targets $names, which "
+        . ( @missing > 1 ? 'are' : 'is' ) . ' not installed - install '
+        . ( @missing > 1 ? 'them' : 'it' ) . ' from the layouts repository, then upload again';
+    return \%r;
+}
+
 sub _install_theme_from_dir {
     my ( $extract_dir, $action_label, $user, $update ) = @_;
     # TLO-4: _lz() stats the tree beside the docroot to decide where the engine
@@ -2311,8 +2352,7 @@ sub _install_theme_from_dir {
             unless -f "$lz/layouts/$l/layout.tt";
     }
     if (@missing) {
-        return { ok => 0,
-            error => "Theme targets missing layout(s): " . join( ', ', @missing ) };
+        return _missing_layout_refusal(@missing);
     }
 
     # Resolve the on-disk install name once, using the first layout

@@ -9,6 +9,10 @@ query_params:
 
 <div id="status" class="mg-status"></div>
 
+<!-- SM1582: a layout comes before a theme. With none installed this says so at
+     the top, where a new user looks first. -->
+<p id="no-layout-note" class="mg-note mg-note-info" hidden>This site has no layout yet. Install a layout from Browse the repo below, then add themes.</p>
+
 <!-- WHAT YOU HAVE, THEN WHERE MORE COMES FROM. The catalogue and the repo
      setting used to sit above this: the page opened on a list of things the
      operator could download, and the thing they came to change - which layout
@@ -40,13 +44,14 @@ query_params:
 <div class="mg-card">
 <div class="mg-card-header"><span class="mg-card-title">Upload a theme</span></div>
 <div class="mg-card-body">
-<p class="mg-card-subtitle" style="margin:0 0 8px 0;">A .zip with <code>theme.json</code> at its root and an <code>assets/</code> subtree. Installs under the active layout. (Layouts install from the catalogue.)</p>
+<p class="mg-card-subtitle" style="margin:0 0 8px 0;">A .zip with <code>theme.json</code> at its root and an <code>assets/</code> subtree. Installs under each layout its <code>theme.json</code> names; every one must be installed. (Layouts install from the catalogue.)</p>
+<p id="upload-layouts" class="mg-card-subtitle"></p>
 <!-- .mg-line, which wraps. A file input is unusually wide and does not
      shrink, so this row as a nowrap flex put Upload 44px off the side of a
      420px screen with nothing to scroll to it. -->
 <div class="mg-line">
 <input type="file" id="theme-file" accept=".zip">
-<button class="mg-btn" onclick="uploadTheme()">Upload</button>
+<button class="mg-btn" id="theme-upload-btn" onclick="uploadTheme()">Upload</button>
 </div>
 </div>
 </div>
@@ -171,7 +176,30 @@ function loadAll() {
     layouts.sort();
 
     renderInstalled(layouts, byLayout);
+    renderLayoutState(layouts);
   }).catch(function(e) { showStatus('Failed to load: ' + e.message, true); });
+}
+
+// SM1582: a layout comes before a theme, so the page says where it stands. With
+// none installed: the note at the top, the catalogue asked for here (no Refresh
+// click), and the Upload button off - an upload with no layout always fails.
+// With some: the upload card names them.
+var CATALOGUE_ASKED = false;
+function renderLayoutState(layouts) {
+  var none = !layouts.length;
+  var note = document.getElementById('no-layout-note');
+  if (note) note.hidden = !none;
+  var btn = document.getElementById('theme-upload-btn');
+  if (btn) {
+    btn.disabled = none;
+    btn.title = none ? 'Install a layout first: a theme is installed under a layout.' : '';
+  }
+  var el = document.getElementById('upload-layouts');
+  if (el) {
+    el.textContent = none ? 'Installed layouts: none installed yet. Install one from Browse the repo first.'
+                          : 'Installed layouts: ' + layouts.join(', ') + '.';
+  }
+  if (none && !CATALOGUE_ASKED) { CATALOGUE_ASKED = true; loadCatalogue(); }
 }
 
 // SM234: domain usage, captured at load. "active" means the site-wide default;
@@ -204,7 +232,7 @@ function renderInstalled(layouts, byLayout) {
   var box = document.getElementById('installed');
   if (!layouts.length) {
     box.innerHTML = '<div class="mg-row"><span class="mg-file-name mg-empty">'
-      + 'No layouts installed - install one from the catalogue above.</span></div>';
+      + 'No layouts installed - install one from the catalogue below.</span></div>';
     return;
   }
   // Active layout first.
@@ -454,6 +482,76 @@ function syncStopPreview() {
 }
 
 // --- Upload a theme ---
+// SM1582: the theme's zip is posted by one function so it can be posted again,
+// the same bytes, once a missing layout is installed.
+function postThemeZip(name, bytes) {
+  return fetch(API + '?action=theme-upload&filename=' + encodeURIComponent(name),
+    { method: 'POST', body: bytes }).then(function(r){ return r.json(); });
+}
+
+function themeUploaded(d, name) {
+  // SM1386: installed, with any warning (stylesheets outside assets/) shown.
+  if (d.warnings && d.warnings.length) {
+    showStatus('Theme uploaded: ' + (d.name || name) + ' - ' + d.warnings.join('; '), true);
+  } else {
+    showStatus('Theme uploaded: ' + (d.name || name));
+  }
+}
+
+// SM1582: the layouts a refusal says to install, one call each, in order, and
+// stopping at the first that fails. Resolves { done: [names], failed: refusal|null }.
+function installMissingLayouts(names) {
+  var done = [];
+  function next(i) {
+    if (i >= names.length) return Promise.resolve({ done: done, failed: null });
+    return fetch(API + '?action=layout-install', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ layout: names[i] })
+    }).then(function(r){ return r.json(); }).then(function(d) {
+      if (!d.ok) return { done: done, failed: d };
+      done.push(names[i]);
+      return next(i + 1);
+    });
+  }
+  return next(0);
+}
+
+// SM1582 (ruled 2026-12-17): the server only offers; the page makes the two
+// calls, each under its own grant. Shown to every caller the server says the
+// repository offers the layout to - an operator holds the grant without listing
+// it - and the server's own gate refuses a caller who lacks it.
+function offerLayoutInstall(name, bytes, d) {
+  var want = (d.install_with || []).map(function(c){ return c.layout; });
+  if (!want.length) want = d.missing || [];
+  var list = want.join(', ');
+  return mgConfirm('This theme needs the layout ' + list + ', which is not installed. The repository offers '
+    + (want.length === 1 ? 'it' : 'them') + '. Install ' + (want.length === 1 ? 'it' : 'each')
+    + ' with its default theme, then add this theme? Nothing is activated.', { ok: 'Install and add' }).then(function(ok) {
+    if (!ok) { showStatus(d.error, true); return; }
+    showStatus('Installing ' + list + '...');
+    return installMissingLayouts(want).then(function(res) {
+      if (res.failed) {
+        var f = res.failed;
+        showStatus((f.error || 'Layout install failed.')
+          + (f.kind === 'forbidden' ? ' Ask someone who holds manage_layouts to install it.' : '')
+          + (res.done.length ? ' Installed: ' + res.done.join(', ') + '.' : '')
+          + ' The theme is not installed.', true);
+        loadAll();
+        return;
+      }
+      return postThemeZip(name, bytes).then(function(d2) {
+        if (!d2.ok) {
+          showStatus('Layout ' + list + ' is installed, and the theme is not: ' + (d2.error || 'upload refused.'), true);
+          loadAll();
+          return;
+        }
+        themeUploaded(d2, name);
+        loadAll(); loadCatalogue();
+      });
+    });
+  });
+}
+
 function uploadTheme() {
   var fi = document.getElementById('theme-file');
   if (!fi.files.length) { showStatus('Select a .zip file first.', true); return; }
@@ -461,16 +559,14 @@ function uploadTheme() {
   if (!/\.zip$/i.test(file.name)) { showStatus('File must be a .zip archive.', true); return; }
   var reader = new FileReader();
   reader.onload = function(e) {
-    fetch(API + '?action=theme-upload&filename=' + encodeURIComponent(file.name),
-      { method: 'POST', body: e.target.result })
-      .then(function(r){ return r.json(); }).then(function(d) {
-        if (!d.ok) { showStatus(d.error, true); return; }
-        // SM1386: installed, with any warning (stylesheets outside assets/) shown.
-        if (d.warnings && d.warnings.length) {
-          showStatus('Theme uploaded: ' + (d.name || file.name) + ' - ' + d.warnings.join('; '), true);
-        } else {
-          showStatus('Theme uploaded: ' + (d.name || file.name));
+    var bytes = e.target.result;
+    postThemeZip(file.name, bytes).then(function(d) {
+        if (!d.ok) {
+          if (d.kind === 'missing-layout' && d.offered) { return offerLayoutInstall(file.name, bytes, d); }
+          showStatus(d.error, true);
+          return;
         }
+        themeUploaded(d, file.name);
         fi.value = ''; loadAll();
       }).catch(function(err){ showStatus('Upload failed: ' + err.message, true); });
   };
