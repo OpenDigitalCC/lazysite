@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.13"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.14"
 brand: plain
 ---
 
@@ -2373,6 +2373,18 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.14** (2026-12-17, edge) - **A shop basket before and after a contact,
+  a shop read cache, and a kept page served while it renders again.** A
+  visitor's basket is held on the site before a contact and becomes an Odoo
+  quotation at checkout, with a JSON call, a browser helper and a no-script
+  path (SM1480, SM1514). Shop reads a binding names a class for are cached
+  briefly, and stock is shown as a status from the site's own map, never a
+  count (SM1513). A page with a ttl: whose copy has lapsed is served at once
+  while one request renders it again, and a render whose data read failed no
+  longer replaces the good copy (SM1559). Payments gain a manager page, a
+  hand-off at the webhook and a stock re-check when a guest's payment is
+  recorded (SM1158, SM1480). The docker image serves a site with the compose
+  file's four capabilities (SM1547).
 - **0.17.13** (2026-12-04, edge) - **A full restore gives its directories their
   declared modes under any umask, and a WebDAV upload ends promptly when the
   web server times it out.** A full restore (install.pl --restore-full) gives

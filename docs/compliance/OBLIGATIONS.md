@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.13
+reviewed_at_version: 0.17.14
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-04
+reviewed_on:         2026-12-17
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.14: what a person must confirm
+
+Patch-walked on 2026-12-17 by tools/release-material.pl for 0.17.14, an **edge patch** of 0.17.13, against the
+diff alone (`git diff v0.17.13 HEAD`, 829 files). Runtime files it changes: `extensions/odoo.pl`, `extensions/odoo/assets/lazysite-odoo.js`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Abandoned.pm`, `extensions/odoo/lib/Lazysite/Odoo/Actions.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Confirm.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Copy.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Lines.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Match.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Move.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Pay.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Plain.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Prune.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Route.pm`, `extensions/odoo/lib/Lazysite/Odoo/Basket/Store.pm`, `extensions/odoo/lib/Lazysite/Odoo/Binding.pm`, `extensions/odoo/lib/Lazysite/Odoo/Check.pm`, `extensions/odoo/lib/Lazysite/Odoo/Daemon.pm`, `extensions/odoo/lib/Lazysite/Odoo/Decl.pm`, `extensions/odoo/lib/Lazysite/Odoo/Hooks.pm`, `extensions/odoo/lib/Lazysite/Odoo/ReadCache.pm`, `extensions/odoo/lib/Lazysite/Odoo/ReadCache/Admin.pm`, `extensions/odoo/lib/Lazysite/Odoo/ReadCache/Class.pm`, `extensions/odoo/lib/Lazysite/Odoo/ReadCache/Map.pm`, `extensions/odoo/lib/Lazysite/Odoo/ReadCache/Store.pm`, `extensions/odoo/lib/Lazysite/Odoo/ReadCache/Sweep.pm`, `extensions/odoo/manager/readcache.md`, `extensions/oidc.pl`, `extensions/payments.pl`, `extensions/payments/lib/Lazysite/Payments/Actions.pm`, `extensions/payments/lib/Lazysite/Payments/Check.pm`, `extensions/payments/lib/Lazysite/Payments/Config.pm`, `extensions/payments/lib/Lazysite/Payments/Handoff.pm`, `extensions/payments/lib/Lazysite/Payments/Oom.pm`, `extensions/payments/lib/Lazysite/Payments/Record.pm`, `extensions/payments/lib/Lazysite/Payments/Stripe.pm`, `extensions/payments/manager/attempts.md`, `install.pl`, `installers/docker/Dockerfile`, `installers/docker/README.md`, `installers/docker/compose.yaml`, `installers/docker/entrypoint.sh`, `installers/docker/lazysite-waker`, `installers/docker/nginx.conf`, `installers/hestia/tarball-shipped.sha256`, `lazysite-front.pl`, `lazysite-odoo.pl`, `lazysite-pay.pl`, `lazysite-processor.pl`, `lazysite-processor/access-log.pm`, `lazysite-processor/ct-cache.pm`, `lazysite-processor/front-door.pm`, `lazysite-processor/pipeline.pm`, `lazysite-processor/sources.pm`, `lib/Lazysite/AccessLog.pm`, `lib/Lazysite/Extensions/Hooks.pm`, `lib/Lazysite/Manager/Backups.pm`, `lib/Lazysite/Timing.pm`, `starter/lazysite/templates/docs/card-payments.md`, `starter/lazysite/templates/docs/development.md`, `starter/lazysite/templates/docs/frontmatter.md`, `starter/lazysite/templates/docs/install.md`, `starter/lazysite/templates/docs/odoo.md`, `starter/pay.md`, `tools/lazysite-check.pl`, `tools/lazysite-site-move.pl`.
+Register entries it carries: 2026-12-06 - SM1146 (n981; 0.17.14, PENDING): file-scope state in a script is set before the line that runs the program, so the Odoo endpoint's batch cap holds; 2026-12-06 - SM223 (n981; 0.17.14, PENDING): the one-rule front end serves a docroot's static files on a site with no ACL store; 2026-12-06 - SM1546 (0.17.14, PENDING): an Odoo binding carries a request secret to an operation's perform(), and a returned secret goes back only to the request that made it. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.13.
 
 # Walked for 0.17.13: what a person must confirm
 

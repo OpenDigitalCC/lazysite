@@ -4,11 +4,11 @@ title: "SM1562: the deb recommends the search index's JSON::Escape plugin"
 subtitle: "lazysite-common's Depends and Recommends do not name libtemplate-plugin-json-escape-perl, which the starter's search index needs; install.pl warns when it is missing, the deb says nothing. A host without it answers /search-index with the page's raw template."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-09
 raised-by: "lazysite (SM1555's build-machine run 20261209T092159Z, t/smoke/02)"
 area: packaging
-status-note: "BUILT on claude/deb-install-works-on-a-clean-host: lazysite-common Recommends libtemplate-plugin-json-escape-perl, t/lint/914 fails when a package print_dep_check names is in none of Depends, Recommends or Suggests, and lazysite check warns, naming the package, on a site with search-index.md and no plugin (t/unit/tools/118)."
+status-note: "SHIPPED (0.17.14): BUILT on claude/deb-install-works-on-a-clean-host: lazysite-common Recommends libtemplate-plugin-json-escape-perl, t/lint/914 fails when a package print_dep_check names is in none of Depends, Recommends or Suggests, and lazysite check warns, naming the package, on a site with search-index.md and no plugin (t/unit/tools/118)."
 ---
 
 # What happens

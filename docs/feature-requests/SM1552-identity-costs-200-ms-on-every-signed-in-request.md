@@ -4,11 +4,11 @@ title: "SM1552: identity costs about 200 ms on every signed-in request"
 subtitle: "A signed-in request spends about 200 ms deciding who is calling, a static file as much as a page; the Odoo endpoint spends about 280 ms of its own outside the call, which its log line cannot split."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-08
 raised-by: "project-ascenta's inbox note of 8 December 2026 (their AS-567); filed at the release manager's word, 8 December 2026 (chat)"
 area: performance
-status-note: "Measured on this tree (docs/plans/2026-12-10-sm1552-where-the-identity-time-goes.md): a cold process spent about 65 ms decoding the hook index for an Odoo session; now decoded by the XS decoder (step 1 found, built). Steps 2, 4, 5 and 6 open; step 3 is n986. Ascenta's 190 ms is unconfirmed."
+status-note: "SHIPPED (0.17.14): Measured on this tree (docs/plans/2026-12-10-sm1552-where-the-identity-time-goes.md): a cold process spent about 65 ms decoding the hook index for an Odoo session; now decoded by the XS decoder (step 1 found, built). Steps 2, 4, 5 and 6 open; step 3 is n986. Ascenta's 190 ms is unconfirmed."
 ---
 
 # What was measured

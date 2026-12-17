@@ -123,3 +123,4 @@ the two differ only by the release material (`tools/release-material.pl --paths`
 | 0.17.11 | edge | `026601d736fe3d4c30082706648b9893e5dd97e4` | 1988 | 34706 | 2026-12-01 17:19 |
 | 0.17.12 | edge | `d9871276700a616424da8a1c0b65aa4c2eddfe52` | 2051 | 35335 | 2026-12-04 14:03 |
 | 0.17.13 | edge | `0d019eead224f38cc8e5e9b7f054aa31b4b6bda4` | 2053 | 35350 | 2026-12-04 21:07 |
+| 0.17.14 | edge | `104b7fb52ec6961187b42c98517bacedcd9774dd` | 2148 | 36401 | 2026-12-17 09:24 |

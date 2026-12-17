@@ -4,7 +4,8 @@ title: "SM1560: the build runs in lazysite's own image on the container host"
 subtitle: "The suite, gate, coverage, bench and soak run inside a lazysite build image on aidev-ctr-1, so a new tool is a Dockerfile line, not a machine remake."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (0.17.14)."
 raised: 2026-12-09
 raised-by: "the release manager, 9 December 2026 (chat): 'start the build image now'; hps-tenant's container host, same day"
 area: tests

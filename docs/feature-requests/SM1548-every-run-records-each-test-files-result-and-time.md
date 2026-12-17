@@ -4,11 +4,11 @@ title: "SM1548: every suite run records each test file's result and time"
 subtitle: "A small history of pass, fail, skip and seconds per file, so that pruning, tiering and flake-hunting rest on evidence."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-07
 raised-by: "the release manager, 7 December 2026 (chat), after the test-suite review: 'go 1, 2 and 3'"
 area: tests
-status-note: "Accepted in chat on 7 December 2026. The first of three test-suite changes (SM1548, SM1549, SM1550) toward the target in SM1551."
+status-note: "SHIPPED (0.17.14): Accepted in chat on 7 December 2026. The first of three test-suite changes (SM1548, SM1549, SM1550) toward the target in SM1551."
 ---
 
 # What was seen

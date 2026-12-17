@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-12-09
 raised-by: "odoo (BOOM Lab), inbox 2026-12-09 06:14 and 06:26 UTC (serve-the-kept-copy, and its measurement)"
 area: cache
-status-note: "SHIPPED (PENDING) - Ruling 375 (2026-12-11) to build. A per-page non-blocking lock: one render of a lapsed kept page, others sent the copy (hard limit kept_max_age, 3600 s). A source's failed read (failed => 1; Odoo sets it) keeps the good copy and WARNs. Tests: t/unit/processor/266, odoo/14."
+status-note: "SHIPPED (0.17.14) - Ruling 375 (2026-12-11) to build. A per-page non-blocking lock: one render of a lapsed kept page, others sent the copy (hard limit kept_max_age, 3600 s). A source's failed read (failed => 1; Odoo sets it) keeps the good copy and WARNs. Tests: t/unit/processor/266, odoo/14."
 ---
 
 # What was seen

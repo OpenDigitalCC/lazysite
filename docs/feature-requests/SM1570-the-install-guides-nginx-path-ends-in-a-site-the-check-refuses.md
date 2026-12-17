@@ -4,11 +4,11 @@ title: "SM1570: the install guide's nginx path ends in a site the health check r
 subtitle: "Followed as written on a clean Debian 13 with the debs, `lazysite provision` as the site user exits 4: the site's stores are siteuser:siteuser, the CGI runs as www-data, and the guide gives no root step that joins them."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-09
 raised-by: "lazysite (SM1556's first deb-smoke run on aidev-ctr-1, 20261209T213701Z-d797665162)"
 area: packaging
-status-note: "BUILT on claude/deb-install-works-on-a-clean-host: the guide gives the whole root sequence (site user; provision, exit 4 on a clean host; usermod and lazysite check --fix; the registry file; vhost and enable). provision stays site-user only; no new verb. deb-smoke-inside.sh and t/tools/946 follow the guide."
+status-note: "SHIPPED (0.17.14): BUILT on claude/deb-install-works-on-a-clean-host: the guide gives the whole root sequence (site user; provision, exit 4 on a clean host; usermod and lazysite check --fix; the registry file; vhost and enable). provision stays site-user only; no new verb. deb-smoke-inside.sh and t/tools/946 follow the guide."
 ---
 
 # What happens

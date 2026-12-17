@@ -4,12 +4,12 @@ title: "SM1558: retire the unit tests that the real boundary proves"
 subtitle: "SM1551 part 5: area by area, from the per-file coverage ranking and the release manager's list, remove tests that only re-prove what SM1554-SM1556 prove."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-09
 raised-by: "the release manager, 9 December 2026 (chat): break SM1551 into sub-tasks"
 area: tests
 parent: SM1551
-status-note: "Amendment built 2026-12-10 (release manager, chat): per-file coverage keeps a keyed store, takes a tier and a time budget, measures only what changed, and ranks from current sets. The removals still wait for the basket (ruling 371) and a full ranking."
+status-note: "SHIPPED (0.17.14): Amendment built 2026-12-10 (release manager, chat): per-file coverage keeps a keyed store, takes a tier and a time budget, measures only what changed, and ranks from current sets. The removals still wait for the basket (ruling 371) and a full ranking."
 ---
 
 # Why

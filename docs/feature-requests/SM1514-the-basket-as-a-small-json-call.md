@@ -4,11 +4,11 @@ title: "SM1514: the basket as a small JSON call"
 subtitle: "Add, change, remove and read a basket through one small JSON call that returns the basket and its totals, and let the page script update the page in place instead of reloading it."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 7"
 area: performance
-status-note: "CANDIDATE. Built on claude/the-basket-before-and-after-a-contact (unreleased, ruling 371): GET and POST ?basket=1 on the Odoo endpoint, LazysiteOdoo.basket drawing the page in place, and the no-script confirm, form post, 303 and plain page. Not built: the odoo-basket page source in the site layout, the load figures (SM1516). Depends on SM1480 and SM1513."
+status-note: "PARTIALLY SHIPPED (0.17.14): CANDIDATE. Built on claude/the-basket-before-and-after-a-contact (unreleased, ruling 371): GET and POST ?basket=1 on the Odoo endpoint, LazysiteOdoo.basket drawing the page in place, and the no-script confirm, form post, 303 and plain page. Not built: the odoo-basket page source in the site layout, the load figures (SM1516). Depends on SM1480 and SM1513."
 ---
 
 # What was seen
