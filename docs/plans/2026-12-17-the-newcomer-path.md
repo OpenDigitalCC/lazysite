@@ -256,3 +256,15 @@ Each new test carries one sabotage in its build, with the file backed up and res
 5. **What the quick start tells a person who clones.** A clone is the development tip (edge), and the stable is in `download/`.
    Options: (a) keep the quick start and add one line saying it is the development tip and where the stable is; (b) move the quick start under a "Development" heading and open the README with "Get the stable release" first; (c) leave it.
    Recommended: (a) now. It fixes G1 without reordering the repository's front page, which the owner may want to shape separately. If the owner wants (b), it is one move of text and lint 1 of 6.2 is unchanged.
+
+# 11. The owner's decisions
+
+The owner took the recommendation on all five questions on 17 December 2026 ("go with your recommendations on all the plan questions"):
+
+1. The platforms page says what has been run, and names Ubuntu and Docker Desktop as "should work, and the project does not test it".
+2. The platforms statement lives in a new `docs/PLATFORMS.md`, linked from the README, the install guide and the implementor guide.
+3. The development server carries the same rule: Linux hosts only; a Mac uses Docker to try lazysite.
+4. The stale POD sentence in `tools/lazysite-users.pl` is fixed in this change; the unreachable branch stays, for a filing of its own.
+5. The quick start stays, with one line saying a clone is the development tip and where the stable release is.
+
+The two sentences SM1582's plan asks of the Docker guide (its section 6) are added by this build (SM1582 decision 5).

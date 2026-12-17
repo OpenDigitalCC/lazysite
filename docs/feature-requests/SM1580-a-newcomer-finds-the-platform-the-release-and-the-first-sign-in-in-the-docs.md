@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, after a site builder's email about theme uploads on macOS and which release to pin for Docker"
 area: docs
+status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 11 of docs/plans/2026-12-17-the-newcomer-path.md."
 ---
 
 # What happens
