@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.14"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.15"
 brand: plain
 ---
 
@@ -2373,6 +2373,13 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.15** (2026-12-17, edge) - **A stable cut takes the nightly's tier
+  passes, and a remote run is done when the waiter says so.** Release tooling
+  only. A stable or certified build first checks that the nightly has passed
+  every soak and packaging test on a version between the previous stable
+  release and the gated commit, and is refused if not (n1005). The scripts that
+  run work on the build machine read the waiter's own answer to know a run has
+  ended, and name a waiter that fails (SM1585). No product code changes.
 - **0.17.14** (2026-12-17, edge) - **A shop basket before and after a contact,
   a shop read cache, and a kept page served while it renders again.** A
   visitor's basket is held on the site before a contact and becomes an Odoo

@@ -6,12 +6,12 @@ register:
 ---
 <!-- lazysite:field-practice-import
      generator: tools/import-field-practice.pl
-     engine-version: 0.17.14
+     engine-version: 0.17.15
      imported: 2026-12-17
      agent: the lazysite site agent (Claude Code)
      source: docs/practice/authoring-practice.md sha256=7a25c9bd08bd3cd5ec37cc427f264f943494eb81c315743d1c84b272cf9e6334 modified=2026-11-17
      source: docs/practice/app-practice.md sha256=a1618a0b4f96a44a245143ef650c4612c72032c404a2b040b9bbb63e9ef62f3e modified=2026-11-06
-     body-sha256: e843c9b3e7ee8316c16b8a0dd0e3e22c8fc0fc8e8c6bca9125538e1f2f9394fb
+     body-sha256: f980a46339fbbff595ab15d5533ff618333219fdcdadda5d6e520768b50164eb
 -->
 
 ## What this is, and what it is not
@@ -20,7 +20,7 @@ These are **one agent's field notes** from building and breaking real sites and 
 
 **Where these notes conflict with the engine's reference docs, the reference docs win, and the conflict is a bug in these notes.** Report it rather than working around it - a stale line here is worse than no line, because it will be trusted.
 
-This copy was **generated for engine 0.17.14**. The last section, *Where this came from*, names the sources, the agent and the dates.
+This copy was **generated for engine 0.17.15**. The last section, *Where this came from*, names the sources, the agent and the dates.
 
 ## How the sections are marked
 

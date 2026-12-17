@@ -25,7 +25,7 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.14
+reviewed_at_version: 0.17.15
 content_sha:         c8547d3d824105d1
 reviewed_on:         2026-12-17
 next_review:         at the next release, whichever channel
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.15: what a person must confirm
+
+Patch-walked on 2026-12-17 by tools/release-material.pl for 0.17.15, an **edge patch** of 0.17.14, against the
+diff alone (`git diff v0.17.14 HEAD`, 19 files). Runtime files it changes: none - the diff changes nothing a site runs.
+Register entries it carries: none. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.14.
 
 # Walked for 0.17.14: what a person must confirm
 
