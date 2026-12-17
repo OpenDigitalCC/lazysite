@@ -1154,8 +1154,9 @@ stock figure**: it asks Odoo and shows the answer. The extension's guide is
   waits for boom.
 - **A pay link** is how a customer who phones pays. Odoo's portal link for a
   quotation carries its order and access token; `/pay?order=...&access_token=...`
-  (the starter page `pay.md`) opens a button that posts them to the start route, on
-  a page that carries no amount. Staff can instead make the link on the operator's
+  (the payments extension's own page, served at `payments_pay_page` while payments
+  is on) opens a button that posts them to the start route, on a page that carries
+  no amount; the operator's page can copy it into the site's own content to reword it. Staff can instead make the link on the operator's
   page (`payments-link`, `manage_payments`, through `payments_link_binding` running
   Odoo's `pay.link`); it is shown once and is in no log, call record or audit line.
   A wrong token and a missing order are answered in the same words, so the link

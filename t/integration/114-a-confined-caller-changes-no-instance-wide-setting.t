@@ -168,6 +168,8 @@ my %CALL = (
     'payments-handoff-run'  => [ {} ],
     # SM1480 decision 5: a staff pay link runs through the instance's payments_link_binding.
     'payments-link' => [ { order => 'S00042' } ],
+    # SM1587: copying the extension's pay page writes a page to the instance's content.
+    'payments-pay-page-copy' => [ {} ],
     # SM1051: handler-save and handler-delete left the list - a handler may carry
     # domain:, and an instance handler (none) is refused to a confined caller in
     # the branch: t/integration/210.

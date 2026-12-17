@@ -117,7 +117,7 @@ sub describe {
                 note => 'The id of the Odoo binding that runs pay.link (boom 0.62, pay pack 1.3.0) with credential: service and apply: immediate. Staff make a link for a quotation on the Payments page and send it; blank: no links.' },
             { key => 'payments_pay_page', label => 'The pay page a link opens', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_pay_page',
-                note => 'A path on this site, default /pay: it starts with / and has no query, fragment or space. The Odoo website\'s domain must be this site\'s host.' },
+                note => 'A path on this site, default /pay: it starts with / and has no query, fragment or space. The extension serves its pay page there while it is on (letters, digits, hyphens and underscores, such as /pay or /shop/pay: any other path serves no page). The Odoo website\'s domain must be this site\'s host.' },
             { key => 'payments_provider_id', label => 'Odoo payment provider (id)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_odoo_id',
                 note => 'The Odoo payment.provider the payment is recorded under. No default: a site that has not set it, and the two below, starts no payment.' },
@@ -176,7 +176,7 @@ sub hooks {
                     . 'payments extension.',
                 grants => 'Set and clear the payments provider\'s secret key and webhook signing secret for the test '
                     . 'and the live mode (never read one back), and read the payments configuration and which '
-                    . 'secrets are set, and read the payment attempts and the call record (never a secret, a token or an event body). Where the money goes and who holds the keys is authority of its own, so '
+                    . 'secrets are set, and read the payment attempts and the call record (never a secret, a token or an event body), and copy the extension\'s pay page into the site\'s own content. Where the money goes and who holds the keys is authority of its own, so '
                     . 'this is held by the operator group by default and given to no other.',
                 unlocks => { ui => [ 'the payments extension\'s settings and Status (Extensions)', 'the Payments page: attempts, hand-off failures, flags and the call record (/manager/payments-attempts)' ] },
             },
@@ -223,6 +223,10 @@ sub hooks {
                     { name => 'order', in => 'body', note => 'the quotation\'s name, such as S00042' },
                     { name => 'website', in => 'body', note => 'the Odoo website whose domain the link is on (default the first)' },
                 ] },
+# SM1587: copy the extension's pay page into the site's own content, to word it the site's way.
+# Written through the manager's own page save; does nothing when a page is already there.
+            { name => 'payments-pay-page-copy', handler => 'Lazysite::Payments::Pages::copy',
+                gate => ['manage_payments'], cookie_cap => 'manage_payments', instance_wide => 1, mutates => 1, params => [] },
             { name => 'payments-choices', handler => 'Lazysite::Payments::Actions::choices',
                 gate => ['manage_payments'], cookie_cap => 'manage_payments', params => [] },
             { name => 'payments-postings-set', handler => 'Lazysite::Payments::Actions::postings_set',
@@ -244,6 +248,11 @@ sub hooks {
 # last webhook per mode - is the extension's own manager page (as the Odoo extension's), served at
 # /manager/payments-attempts to a holder of manage_payments and linked from its card.
         panels => [ { page => 'attempts.md', label => 'Payments', cap => 'manage_payments' } ],
+
+# SM1587: the pay page a staff link opens ships with this extension (pages/pay.md in the payload)
+# and is served, while the extension is on, at the path payments_pay_page names (default /pay). A
+# page of the site's own at that path wins.
+        site_pages => [ { page => 'pay.md', path => 'Lazysite::Payments::Pages::pay_path' } ],
 
         # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
         endpoints => [ { script => 'lazysite-pay.pl' } ],

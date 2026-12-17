@@ -24,7 +24,23 @@ sub run {
     return [ { level => 'FAIL', text => "the payments hand-off cannot run: the payments configuration is faulty ($why)", fix => 'fix the setting it names on the payments page' } ]
         unless $cfg;
     my $rows = _handoff_rows( $docroot, $lz, $cfg );
-    return [ @$rows, @{ _shop_rows($cfg) }, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
+    return [ @$rows, @{ _shop_rows($cfg) }, @{ _page_rows( $docroot, $cfg ) }, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
+}
+
+# SM1587: THE PAY PAGE the extension ships, each line only when it finds something. A path core cannot
+# serve a page at serves nothing (the pay link would open a 404); a page of the site's own at the path
+# is served instead of the extension's, and is the site's to keep up.
+sub _page_rows {
+    my ( $docroot, $cfg ) = @_;
+    require Lazysite::Payments::Pages;
+    my $path = $cfg->{payments_pay_page} // '/pay';
+    return [ { level => 'WARN', text => "payments_pay_page ($path) is not a path the extension's pay page can be served at, so the page does not appear and a pay link opens a 404",
+            fix => 'use letters, digits, hyphens and underscores in segments, such as /pay or /shop/pay' } ]
+        unless Lazysite::Payments::Pages::servable($path);
+    my ($rel) = $path =~ m{\A/(.+)\z};
+    return [ { level => 'INFO', text => "the site's own page at $path is served, not the extension's pay page: it is the site's to keep up, and it stays when payments is turned off" } ]
+        if defined $docroot && grep { -e "$docroot/$rel.$_" } qw(md url);
+    return [];
 }
 
 # SM1480: the stock check at paid and the pay link are opt-in (a binding each), so a site with neither says nothing.

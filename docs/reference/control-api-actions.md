@@ -246,6 +246,7 @@ tone: medium
 `payments-handoff-run` | manage_payments |  
 `payments-link` | manage_payments | order (body), website (body)
 `payments-list` | manage_payments | state (query), handoff (query), flag (query), order (query), limit (query), offset (query)
+`payments-pay-page-copy` | manage_payments |  
 `payments-postings-set` | manage_payments | payment_method_line_id (body), journal_id (body)
 `payments-secret-clear` | manage_payments | mode (body), kind (body)
 `payments-secret-set` | manage_payments | mode (body), kind (body), secret (body)

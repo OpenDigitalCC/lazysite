@@ -4,11 +4,11 @@ title: "SM1587: the pay page ships with the payments extension, not with every s
 subtitle: "starter/pay.md, the page a staff payment link opens, is laid on every new site as starter content, though it works only with the payments extension. It moves to the payments extension, which provides it at the page payments_pay_page names when the extension is turned on. A site without payments has no dead page."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-17
 raised-by: "the owner, 15 December 2026, choosing 'Ship with payments' for starter/pay.md"
 area: extensions
-status-note: "DECIDED (2026-12-17) - the owner took the plan's six recommendations: a generic site_pages hook; a manage_payments action copies the page to the site (else the guide names its path); the upgrade says when /pay goes; a stateless unedited copy is left; system_pages stays for SM1490; hook and page move in one release. Plan: docs/plans/2026-12-17-the-pay-page-ships-with-payments.md."
+status-note: "SHIPPED (next release) - A generic site_pages hook (an extension serves a public page at a path its function answers; the site's page wins) and the pay page moved into the payments extension, served at payments_pay_page. Upgrade removes an unedited pay.md and says when /pay goes; payments-pay-page-copy copies the page. Tests: unit/extensions/93, payments/103, 107, tools/281, 997."
 ---
 
 # What happens

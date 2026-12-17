@@ -1,9 +1,9 @@
 #!/usr/bin/perl
 # SM1480 decision 5: A LINK STAFF SEND BY PHONE OPENS A PAGE, AND THE CUSTOMER PAYS ON THE SITE.
 #
-# The starter page `pay.md` is opened as /pay?order=<reference>&access_token=<token> (an Odoo
-# quotation's portal link carries the two). Run through the real processor with the page as shipped,
-# this holds:
+# The pay page the payments extension ships (extensions/payments/pages/pay.md, SM1587) is opened as
+# /pay?order=<reference>&access_token=<token> (an Odoo quotation's portal link carries the two). Run
+# through the real processor, served by the extension's site_pages hook with payments on, this holds:
 #
 #   * the page renders with the link's order named, and a form that posts to the payments start
 #     route (`/cgi-bin/lazysite-pay.pl?start=1`) carrying the link's order and access token as
@@ -22,18 +22,15 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use TestHelper qw(setup_minimal_site run_processor site_tempdir repo_root);
+use TestHelper qw(run_processor repo_root);
+use PayTest qw(pay_site);
 
 my $root    = repo_root();
-my $docroot = site_tempdir();
-setup_minimal_site($docroot);
-copy( "$root/starter/pay.md", "$docroot/pay.md" ) or die "copy pay.md: $!";
-open my $cf, '>', "$docroot/lazysite/lazysite.conf" or die $!;
-print {$cf} "site_name: Shop\nsite_url: http://localhost\n";
-close $cf;
+my $site    = pay_site();    # payments on, its hook index built: the page is the extension's, there is no pay.md in the site
+my $docroot = $site->{d};
+ok( !-e "$docroot/pay.md", 'the site has no pay.md of its own' );
 
 sub fetch {
     my ($qs) = @_;

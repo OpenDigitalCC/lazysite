@@ -2001,6 +2001,14 @@ sub compute_plan {
     my @plan;
     my %manifest_installs;
 
+   # SM1587: a page an extension now ships (extensions/<id>/pages/<name>.md) that a site's
+   # content root held as <name>.md before: its removal below names the extension.
+    my %page_of_extension;
+    for my $e ( @{ $manifest->{files} } ) {
+        next unless ( $e->{path} // '' ) =~ m{\Aextensions/([a-z][a-z0-9-]*)/pages/([^/]+\.md)\z};
+        $page_of_extension{$2} = $1;
+    }
+
     for my $entry ( @{ $manifest->{files} } ) {
         next unless defined $entry->{install_to};    # null = tarball-only
 
@@ -2123,7 +2131,11 @@ sub compute_plan {
             my $stored  = $stored_files->{$dest};
             my $on_disk = _sha256_tag($dest);
             if ( $on_disk eq $stored ) {
-                push @plan, { action => 'remove', dest => $dest };
+                my %step = ( action => 'remove', dest => $dest );
+                my ($leaf) = $dest =~ m{/([^/]+\.md)\z};
+                $step{moved_to_extension} = $page_of_extension{$leaf}
+                    if defined $leaf && $page_of_extension{$leaf} && $dest eq resolve_placeholders( "{DOCROOT}/$leaf", $subs );
+                push @plan, \%step;
             }
             else {
                 push @plan, { action => 'orphan_warn', dest => $dest };
@@ -2145,6 +2157,11 @@ sub print_plan {
         print "  $action: $count\n";
         if ( $action eq 'preserve' || $action eq 'orphan_warn' ) {
             print "    - $_->{dest}\n" for @$items;
+        }
+        # SM1587: a removed page that an extension now ships
+        if ( $action eq 'remove' ) {
+            print "    - $_->{dest} (now the '$_->{moved_to_extension}' extension's page)\n"
+                for grep { $_->{moved_to_extension} } @$items;
         }
     }
     print "\nRuntime paths:\n";
@@ -2249,6 +2266,16 @@ sub execute_plan {
         elsif ( $a eq 'remove' ) {
             remove_page_file( $opt{docroot}, $step->{dest} );
             $stats{removed}++;
+           # SM1587: the page is now an extension's. With the extension on, it is served
+           # from the extension at the path it was; with it off, the path answers nothing.
+            if ( my $ext = $step->{moved_to_extension} ) {
+                ( my $page = $step->{dest} ) =~ s{\A.*/}{};
+                $page =~ s/\.md\z//;
+                push @warnings,
+                    conf_lists_extension( _conf_path( $opt{docroot} ), "extensions/$ext.pl" )
+                    ? "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is on: it is served from the extension"
+                    : "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is off: /$page no longer answers until the extension is turned on (a page of your own at that path would keep serving)";
+            }
         }
         elsif ( $a eq 'already_gone' ) {
             # No-op, not in new state.

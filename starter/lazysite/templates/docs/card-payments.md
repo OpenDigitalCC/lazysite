@@ -312,7 +312,7 @@ The `payments-handoff-run` action runs the same hand-off once on demand.
 Staff open the quotation in Odoo and send the customer a link to pay for it. The customer
 opens it and pays on the site, while on the phone. Staff never take card details.
 
-The starter page `pay.md` is the page the link opens. The link is
+The payments extension's own pay page is the page the link opens. The link is
 
     https://<your site>/pay?order=<the order's reference>&access_token=<the order's access token>
 
@@ -325,10 +325,20 @@ and the page carries none of them. A wrong token, a missing order and an order t
 Odoo's to pay are all answered "not found", in the same words, so the link cannot be used to
 probe which orders exist. The binding's modes need `public`, as for a basket.
 
-The page is shipped with the starter pages, which a new install lays only when it is asked
-for them (`--starter`). A site made without them copies `pay.md` to its own content and
-changes the wording; its form's action, its three hidden fields and the script's two routes
-are what the payments endpoint needs, and a figure on the page is never used.
+The page comes with the payments extension, not with the site's content. While payments is
+turned on, the page answers at the path `payments_pay_page` names (default `/pay`: letters,
+digits, hyphens and underscores, such as `/pay` or `/shop/pay`). Change the setting and the page
+moves with it; the old path is a 404. Turn payments off and the page is gone: there is no file
+of the extension's left in the site to clean up.
+
+To word the page your own way, press **Copy the pay page to this site** on the Payments page
+(the `payments-pay-page-copy` action, held by `manage_payments`). It writes the page to
+your own content at that path and does nothing when the site already has a page there. A page
+of the site's own at the pay path always wins over the extension's. A copy is the site's: an
+upgrade never updates it, and it keeps answering after payments is turned off, though its form
+then posts to a start route that no longer answers, so remove it when payments is off for good.
+A copy keeps the form's action, its three hidden fields and the script's two routes, which are
+what the payments endpoint needs, and a figure on the page is never used.
 
 Staff can make the link on the Payments page instead, under "Make a pay link": name the
 quotation and the page shows the link once, to send to the customer. It is made by Odoo's

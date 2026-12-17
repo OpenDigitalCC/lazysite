@@ -84,7 +84,11 @@ my $RUNTIME_STATE = qr{\Astarter/lazysite/(?:cache|logs|auth)/
     | \Astarter/lazysite/(?:lazysite|nav)\.conf\z
     | \Astarter/lazysite/forms/}x;
 
-my %EXEMPT_TOKEN = map { $_ => 1 } ();
+# SM1587: starter/pay.md moved to extensions/payments/pages/pay.md. The two dated plans
+# (docs/plans/2026-12-10-the-shop-uses-boom-0-62.md, 2026-12-17-the-pay-page-ships-with-payments.md) and
+# the compliance index of 0.17.14 (docs/compliance/TECHNICAL-FILE.md, OBLIGATIONS.md) name the file as
+# it stood on the day they describe; rewriting a record to follow the move would falsify it.
+my %EXEMPT_TOKEN = map { $_ => 1 } ('starter/pay.md');
 
 # Script names a doc may legitimately mention without the repo containing them.
 # Each carries its reason: an unexplained exemption is how a lint stops meaning

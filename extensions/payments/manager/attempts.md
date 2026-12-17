@@ -11,7 +11,9 @@ search: false
      for two read-only actions, payments-list and payments-calls; what they answer
      holds no secret, no order token and no event body. -->
 <!-- SM1480: the one form that mutates is "Make a pay link" (payments-link, POST): the link comes back once in
-     the answer and is in no log, call record or audit line. -->
+     the answer and is in no log, call record or audit line. SM1587: and "Copy the pay page to this site"
+     (payments-pay-page-copy, POST), which writes the extension's page to the site's own content. -->
+
 <div class="mg-toolbar">
   <a class="mg-btn mg-btn-sm" href="/manager/extension-config">Extensions - configure</a>
 </div>
@@ -28,6 +30,13 @@ search: false
   <button class="mg-btn mg-btn-sm" id="pay-l-make">Make link</button>
 </div>
 <div class="mg-card-body" id="pay-link"></div>
+
+<h2>The pay page</h2>
+<div class="mg-note mg-note-info">The extension serves the pay page at the path payments_pay_page names while it is on. To word it your own way, copy it to this site: the copy is a page of the site's own, which wins, is never updated, and stays when the extension is turned off. Nothing is done when the site already has a page there.</div>
+<div class="mg-toolbar">
+  <button class="mg-btn mg-btn-sm" id="pay-p-copy">Copy the pay page to this site</button>
+</div>
+<div class="mg-card-body" id="pay-page"></div>
 
 <h2>Attempts by state</h2>
 <div class="mg-card-body" id="pay-counts">Loading&hellip;</div>
@@ -181,6 +190,17 @@ document.getElementById('pay-l-make').addEventListener('click', function () {
     .then(function (r) { return r.json(); })
     .then(function (d) {
       if (d && d.ok) el.innerHTML = '<p>The link for ' + esc(d.order) + ':</p><p><input type="text" readonly size="80" value="' + esc(d.url) + '"></p>';
+      else fail(el, d);
+    }).catch(function (e) { el.textContent = 'Error: ' + e.message; });
+});
+
+document.getElementById('pay-p-copy').addEventListener('click', function () {
+  var el = document.getElementById('pay-page');
+  el.textContent = 'Copying...';
+  fetch(API + '?action=payments-pay-page-copy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
+    .then(function (r) { return r.json(); })
+    .then(function (d) {
+      if (d && d.ok) el.innerHTML = '<p>' + esc(d.message) + '</p>';
       else fail(el, d);
     }).catch(function (e) { el.textContent = 'Error: ' + e.message; });
 });

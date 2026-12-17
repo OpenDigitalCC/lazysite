@@ -102,6 +102,30 @@ visitor's. A site that serves a built-in probe path on purpose (`console/`, `ven
 `bad_url_builtin_off` in `lazysite.conf`; an upgrade never rewrites that file's keys, and
 `lazysite check` names each built-in switched off.
 
+**The pay page comes with the payments extension (SM1587).** `pay.md`, the page a staff pay link
+opens, is no longer a starter page. The payments extension ships it and serves it at the path
+`payments_pay_page` names (default `/pay`) while payments is turned on. What the upgrade does to a
+site that has a `pay.md`:
+
+- A `pay.md` never edited since it was installed is removed by the upgrade. With payments on, the
+  same page answers at `/pay` straight after, from the extension; the visitor sees no change.
+- **A site with payments off loses `/pay`:** the page was removed and nothing serves it, so `/pay`
+  answers 404 until payments is turned on. The upgrade says so in its output, in a line that begins
+  `MOVED PAGE`, and a dry run lists the page. A menu entry in `nav.conf` that linked it is not edited;
+  remove it, or turn payments on.
+- A `pay.md` that was edited is kept and keeps serving as the site's own page (the upgrade lists it
+  as an orphan left in place); the site's own page wins over the extension's. It is the site's to keep
+  up, and it keeps answering after payments is turned off.
+- **A `pay.md` whose install state was lost** (the site's `.install-state.json` is gone, or the file
+  was copied in by hand) is left in place, edited or not, because the upgrade only removes files it
+  recorded. If it is unedited it is the same page as the extension's, and it shadows it: it is no
+  longer listed by `lazysite starter --list`, so delete it by hand if you want the extension's page
+  to answer, and keep it if you want your own wording.
+
+A site that wants its own wording copies the extension's page: the Payments page has **Copy the pay
+page to this site**. Nothing else changes: a site made without `--starter` never had the page, and
+now gets it by turning payments on.
+
 ## An unfinished backup is named, a full backup runs in the background, and the rest of 0.17.0 (the stable)
 
 0.17.0 is the stable (rulings 227, 242): the 0.16.12 beta plus only the fixes of the 0.16.11 and
@@ -1074,7 +1098,9 @@ from older docs:
 ## Starter pages are opt-in for new sites (SM1285, SM1286)
 
 Nothing changes on an existing site. Its starter pages are kept: the demos, the
-sample contact and members pages and the starter's welcome page. A site
+sample contact and members pages and the starter's welcome page. (A later release moved
+`pay.md` out of the starter, to the payments extension: see "The pay page comes with the
+payments extension (SM1587)" under Unreleased.) A site
 provisioned from now on gets none of them unless `provision --starter` asks. It
 has the system pages, the site search, the `/docs` manual and a minimal home page
 that the engine serves until the site writes its own `index.md`.

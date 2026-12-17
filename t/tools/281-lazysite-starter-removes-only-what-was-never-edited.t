@@ -60,11 +60,13 @@ sub spit {
 
 sub slurp { open my $fh, '<', $_[0] or return ''; local $/; return scalar <$fh> }
 
-# SM1480 decision 5 added starter/pay.md, stamped lazysite-starter like the payment demos.
-my @UNMODIFIED = qw(index.md lazysite-demo.md payment-demo.md payment-members-demo.md members.md pay.md);
+# SM1587: the pay page (SM1480 decision 5) is the payments extension's, no longer a starter page, so a
+# starter site has no pay.md and the starter tools list and remove five pages, not six.
+my @UNMODIFIED = qw(index.md lazysite-demo.md payment-demo.md payment-members-demo.md members.md);
 my @NEEDED     = qw(forgot.md logout.md search-index.md search-results.md);
 
 my $d = provision();
+ok( !-e "$d/pay.md", 'a --starter site has no pay.md: the pay page is the payments extension\'s (SM1587)' );
 spit( "$d/contact.md", slurp("$d/contact.md") . "\nOUR PHONE NUMBER\n" );    # edited
 spit( "$d/lazysite-demo.html", "<p>cached render</p>\n" );
 spit( "$d/about.md", "---\ntitle: About us\n---\nOURS\n" );                    # the site's own
@@ -106,7 +108,7 @@ subtest '--remove-unmodified takes only what was never edited' => sub {
     ok( -f "$d/lazysite/templates/docs/ai-briefing-building-sites.md", 'the manual is untouched' );
     like( $out, qr{nav\.conf still links a removed page - edit the menu: Demo \| /lazysite-demo},
         'a menu entry left pointing at a removed page is named' );
-    like( slurp("$d/lazysite/logs/audit.log"), qr/\| starter-removed \| 6 page\(s\) \|/, 'and audited' );
+    like( slurp("$d/lazysite/logs/audit.log"), qr/\| starter-removed \| 5 page\(s\) \|/, 'and audited' );
 };
 
 subtest 'a second run removes nothing, and a reinstall brings none back' => sub {

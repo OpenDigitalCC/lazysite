@@ -135,7 +135,9 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #   151, SM1158: payments-list and payments-calls, gated manage_payments as payments-status is -
 #        the attempts and the call record, read-only, no MCP twin, no new grant.
 #   155, SM1513: odoo-readcache-purge, odoo-readcache-stock-map and odoo-readcache-stock-map-set, gated manage_odoo.
-    is( scalar keys %caps, 155, '155 actions are reachable with a token' )
+#   156, SM1587: payments-pay-page-copy, gated manage_payments as the rest of the extension's actions are - copies the
+#        extension's pay page into the site's own content; instance-wide, no MCP twin, no new grant.
+    is( scalar keys %caps, 156, '156 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

@@ -1,6 +1,4 @@
 ---
-provenance: lazysite-starter
-starter_role: content
 title: Pay for your order
 subtitle: Pay by card for the order the shop sent you a link to.
 auth: none
@@ -17,9 +15,12 @@ query_params:
      THIS PAGE CARRIES NO AMOUNT, NO CURRENCY AND NO PRICE, and must not be given one: the amount is
      Odoo's, read by the payments endpoint from the order and token below (pay.payable) when the
      button is pressed, and the visitor sees it on the card page. It sends the link's order and
-     access token to the payments start route, and nothing else of the link. The wording is the
-     site's to change; the form's action, its three hidden fields and the script's two routes
-     are what the endpoint needs. Nothing on the page is a link's own text: both values reach
+     access token to the payments start route, and nothing else of the link. THIS FILE IS THE
+     PAYMENTS EXTENSION'S: it is served at the page payments_pay_page names while the extension
+     is on, and is never edited in place. The wording is the site's to change in a page of its
+     own at that path (the payments-pay-page-copy action copies this one there), which wins. A copy keeps the
+     form's action, its three hidden fields and the script's two routes: they are what the
+     endpoint needs. Nothing on the page is a link's own text: both values reach
      it already escaped. -->
 
 [% IF query.order && query.access_token %]
