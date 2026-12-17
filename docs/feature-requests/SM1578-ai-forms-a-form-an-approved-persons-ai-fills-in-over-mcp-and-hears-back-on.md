@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, after a bug report arrived as a free-text email without the error text that would have explained it"
 area: extensions
+status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 13 of docs/plans/2026-12-17-the-mcp-form-extension.md."
 ---
 
 # Why

@@ -341,3 +341,14 @@ Each slice is a commit on the branch that leaves the suite green.
 5. **Which limits?** The defaults in section 6 (10 submits an hour and 30 a day per account and form, 50 open records, 8,000 characters a field, 32,000 a record) are mine, not measured. Options: (a) ship these as the defaults, each a setting the site may change; (b) ship with lower figures (3 an hour, 10 open) until a real report arrives. Recommendation: (a). A bug report from an AI that has just worked through a problem is usually one to three in a session, so 10 an hour does not hinder it, and a setting is cheap to tighten.
 
 6. **Is the intranet Q&A to share this mechanism, and where is it?** The filing asks the plan to examine it so the two can share one mechanism, and it is not in this repository (the nearest is SM1360, a candidate). Options: (a) the owner points to the Q&A, or to its description, and a short addendum to this plan compares the thread shapes before slice 3 starts; (b) go ahead with the thread as designed here and let SM1360 adopt the thread module later. Recommendation: (a), but only if it can be done before slice 3 (section 10). The thread is the one part another feature would reuse, and changing its record shape after records exist is the costly change. If it cannot, take (b).
+
+# 13. The owner's decisions
+
+The owner took the recommendation on all six questions on 17 December 2026 ("go with your recommendations on all the plan questions"):
+
+1. An approved person's group stays manual: the operator adds the account to the form's group after pressing Approve. No core hook.
+2. Replies and new records use the existing `event` notice type. A generic `notice_types` hook may follow as its own commit if the routing proves too blunt.
+3. The operator issues the AI's connect code or pairing key on the Users page, as for any account; no self-service door.
+4. The core `submit_feedback` tool and the `feedback` capability are removed in the same release as the extension; `lazysite/feedback/` files are left in place, and the upgrade note and CHANGELOG say the operator may delete them.
+5. The limits of section 6 ship as the defaults, each a setting the site may change.
+6. If the owner points to the intranet Q&A, or its description, before slice 3 starts, a short addendum compares the thread shapes first; otherwise the thread is built as designed and SM1360 may adopt it later.
