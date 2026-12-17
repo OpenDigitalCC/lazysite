@@ -39,7 +39,15 @@ A count by name (matching `lazysite-server.pl`, `lazysited`, the pool helpers, `
    - a file on the list and a file off it each land in the result;
    - the lint fails for an unlisted file that starts a server.
 
-   Measure one gate on aidev-ctr-1 before and after: its wall time, and the timing checks of 830, 778 and 873.
+   Measure on aidev-ctr-1 before and after: the wall time of an edge gate, and the timing checks of 830, 778 and 873 in a nightly run (an edge gate no longer runs them; see below).
+
+# With the soak and packaging tiers (n1004)
+
+Since n1004 an edge or beta gate leaves `t/tiers/soak.list` and `t/tiers/packaging.list` to the nightly. The three files above are among them: 830 and 778 in soak, 873 in packaging. The 16 December 2026 edge gate, the first without them, ran in 1 h 43 min at three files at once.
+
+- **`t/tiers/instance.list` is a width group, not a skip tier.** A file may be on it and on soak or packaging: the group says how many run at once wherever the file runs, and the tiers say where it runs. Lint 1004's one-list rule covers the skip tiers (soak, packaging, monthly) only, and the instance list stays outside it.
+- **The grouping applies to every run**, the nightly included, which runs both tiers and the instance files on them. In an edge gate it covers the instance files the tiers leave in.
+- **Whether n1000's cap of three is still needed on edge** is measured, not assumed: an edge gate with the cap and one at full width for the files off the list.
 
 # Not asked
 
