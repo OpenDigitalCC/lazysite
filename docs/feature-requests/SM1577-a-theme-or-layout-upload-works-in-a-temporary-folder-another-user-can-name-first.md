@@ -8,6 +8,7 @@ status: candidate
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, from a site builder's report about theme uploads on macOS; the code read on main"
 area: manager
+status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 11 of docs/plans/2026-12-17-the-upload-working-folder.md."
 ---
 
 # What happens

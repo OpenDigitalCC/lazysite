@@ -164,3 +164,14 @@ Lints touched: a new function in Common for 02 and 06; no new file, so 676 and 2
 4. Name Archive::Zip's reason in the "Extraction failed" refusal? Recommended: no, a separate filing, so this one stays a safety fix.
 5. A sweep of stray `/tmp/lazysite-*` folders left by past releases? Recommended: no, and say in the release note that they may be removed by hand.
 6. Release: with SM1582, after 0.17.14, as the filing says (`:29`)? Recommended: yes, the one edge release.
+
+# 11. The owner's decisions
+
+The owner took the recommendation on all six questions on 17 December 2026 ("go with your recommendations on all the plan questions"):
+
+1. One helper in `Common.pm`, not three local changes.
+2. The base is `File::Spec->tmpdir` (it reads `TMPDIR` and falls back to `/tmp`).
+3. The pattern guards are removed, and the registry is trusted.
+4. The "Extraction failed" refusal does not name Archive::Zip's reason here; that is a separate filing, so this one stays a safety fix.
+5. No sweep of stray `/tmp/lazysite-*` folders from past releases; the release note says they may be removed by hand.
+6. It ships with SM1582, after 0.17.14, in the one edge release.
