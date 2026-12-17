@@ -84,8 +84,10 @@ is an empty string. Layouts should guard theme references:
 Install from the catalogue on **Appearance** (`/manager/appearance`):
 "Browse the repo" lists the layouts in the configured `layouts_repo`
 (its `manifest.json`); installing one pulls the layout plus its
-default theme (or a chosen / all themes), mirrors assets, and
-activates it. An already-installed layout offers **Update** (re-pull a
+default theme (or a chosen / all themes) and mirrors assets. It is
+not activated: the site keeps its layout until you press
+**Activate** (an API caller can ask for it with `activate: true`).
+An already-installed layout offers **Update** (re-pull a
 changed version, keeping its themes); a non-active layout can be
 **deleted** (with its themes). A layout's `components/` subtree (see
 "Content components" in the layout-authoring guide) is bundled and
