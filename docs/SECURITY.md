@@ -8577,3 +8577,70 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+
+### 2026-12-17 - SM1583 (n1010; 0.17.16, PENDING): a dot path and a private-store file no access rule covers are not served
+
+Assessment drafted by the developer agent (n1010); awaiting the release manager's confirmation. A fix to what the engine serves (SM1583), from an external report against the 0.17.2 Docker install.
+
+what changed
+: A request whose path has any segment starting with a dot is the site's 404, on the request path and on the resolved path, in the processor (`lazysite-processor.pl`, `lazysite-processor/pipeline.pm`) and in the one-rule front door (`Lazysite::FrontDoor::route` answers `denied`); `/.well-known/` is served as before. The cgi and fcgi web server templates under `installers/apache/` and `installers/nginx/` refuse the same paths with the same exception. A file in the private store, or a page rendered from it, that no access rule in `acls.json` covers is refused, closed by default, and logged as a WARN `store anomaly` naming the path (`_store_unruled`, `lazysite-processor/acl.pm`). `tools/lazysite-check.pl` lists such files with the remedy.
+
+threat delta
+: Narrows what is served. A dot file or anything under a dot folder (`.git/`, `.env`-style names whose extension was not on the deny list) was served as a static file; it no longer is. A store file left without a rule, which was served to anyone, is refused. Nothing new is served and no new input is read.
+
+controls
+: `t/unit/processor/74`, `t/unit/lib/21`, `t/integration/847`, `t/integration/237` and `t/tools/04` cover the refusals, the `/.well-known/` exception, a symbolic link to a dot file, and the check's finding. A site whose web server config was made from an older template keeps it until the config is made again; the engine refuses the same paths behind it.
+
+residual risk
+: Any entry in `acls.json` over a store file counts as covering it, a write-only entry included, so a site-wide write-only `/` entry turns the store check off for that site. The owner decided on 17 December 2026 that only a read list or a draft flag covers a store file; that change (n1009) follows. A site that served a dot file on purpose loses it.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-17 - SM1582 (n1010; 0.17.16, PENDING): a theme refused for a missing layout says whether the layouts repository offers it
+
+Assessment drafted by the developer agent (n1010); awaiting the release manager's confirmation. A change to a refusal and the Appearance page (SM1582).
+
+what changed
+: A theme refused because its layout is not installed now carries `kind: missing-layout`, the missing layouts, and `offered`: whether the configured layouts repository lists them. `layouts_offered` (`lib/Lazysite/Manager/Layouts.pm`) reads the repository's `manifest.json` once, on this refusal only, with a 5 second timeout, through `_http_get` after the `_valid_repo` check. When every missing layout is offered, the refusal carries `install_with` (the `layout-install` call for each) and `next`. The Appearance page (`starter/manager/appearance.md`) asks the person, then posts `layout-install` and the same theme upload again, each under its own grant. Nothing is installed by the refusal itself.
+
+threat delta
+: One outbound read of the configured repository's manifest is added to a refused theme upload. It reads the same configured repository the catalogue reads, bounded by a 5 second timeout; a failed read leaves `offered` out. The install it offers is the existing `layout-install` action, checked against its own grant (`manage_layouts`) when the page posts it.
+
+controls
+: `t/unit/processor/17` (one read, the timeout, offered true, false and absent), `t/unit/mcp/61` (`install_with` and `next` over MCP, nothing installed), `t/unit/manager/06`, `t/unit/manager/1582` (the page's two calls with the same bytes, declined, refused by the gate).
+
+residual risk
+: A slow or unreachable repository adds up to 5 seconds to a refused upload.
+
+ADR 0007 trigger
+: Does not fire: the read is to the repository the site already configures and the catalogue already reads; no new secret, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-17 - SM1577 (n1010; 0.17.16, PENDING): a theme or layout upload works in a private folder made new for each request
+
+Assessment drafted by the developer agent (n1010); awaiting the release manager's confirmation. A fix to the upload working folder (SM1577).
+
+what changed
+: The theme upload and the two layout install actions worked in `/tmp/lazysite-<kind>-<pid>`, a name fixed by the process id and made with `make_path`, which accepts a folder already there. Each now uses `make_working_dir` (`lib/Lazysite/Manager/Common.pm`): a new folder under the process's temporary directory (`TMPDIR`, else `/tmp`), with an unpredictable name and mode 0700, extracted into by its resolved path, and removed on every way out by `remove_working_dir`, which removes only a folder this process made. The two pattern-guarded cleaners are removed.
+
+threat delta
+: Closes a pre-creation risk on a shared host: another local user could make the fixed-name folder first, and the upload would extract into it. The new folder cannot be named in advance and is not shared. Removal is limited to folders this process registered, so no folder found by name is removed.
+
+controls
+: `t/unit/manager/104`: the helper, a temporary directory reached through a link for all three actions, a folder at the old name neither used nor removed, the folder gone after each success, refusal and die, and a hostile `TMPDIR`.
+
+residual risk
+: Folders at the old names left by earlier releases are not swept; the release notes say they may be removed by hand.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.
