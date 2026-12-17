@@ -4,10 +4,11 @@ title: "SM1583: a dotfile, and a file in the private store that no rule covers, 
 subtitle: "The engine serves a static file whose name or folder starts with a dot when its extension is not on the deny list, and serves a file found in the private store when no access rule covers it. Both are refused instead: a dot path everywhere, in the engine and in the web server templates, and a private-store file unless a rule covers it."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, from an external report against the 0.17.2 Docker install (RI-004), whose follow-up noticed both once statics were served"
 area: engine
+status-note: "SHIPPED (PENDING) - all four points built. The engine and the one-rule front door refuse a dot path (404, /.well-known/ excepted); the cgi and fcgi templates do the same; an unruled private-store file or page is refused and logged, and lazysite check lists it. Tests: t/unit/processor/74, t/unit/lib/21, t/integration/847, t/integration/237, t/tools/04."
 ---
 
 # What happens

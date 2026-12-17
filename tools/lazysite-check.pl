@@ -1565,6 +1565,9 @@ sub run_checks {
     # --- 8d. is any protected content ALSO sitting in the docroot? (SM286) ------
     report_stray_public();
 
+    # --- 8d1. is any file in the private store covered by no rule? (SM1583) -----
+    report_unruled_store_files();
+
     # --- 8d2. a symbolic link planted in the served asset mirror (SM1304) -------
     report_asset_links();
 
@@ -5819,6 +5822,84 @@ sub report_stray_public {
         'the copy in the document root is the exposure. Confirm the copy in '
             . 'the private store is the current one, then remove the public '
             . 'copy - this tool will not delete content for you.'
+    );
+    return;
+}
+
+# SM1583: A FILE IN THE PRIVATE STORE THAT NO ACCESS RULE COVERS.
+#
+# Files reach the store when a rule makes them private, so one with no rule (put
+# there by hand, or left when its rule was removed) is an anomaly. The engine
+# refuses it - closed by default, logged as a store anomaly - so it is not
+# exposed, but it is not served either, and nothing else says why. Listed with
+# the two ways out. A path is covered the way the engine asks (_acl_entry_for): by
+# its own key, its page stem's key, a folder key above it, or a site-wide key
+# (any entry).
+# WARN, not FAIL: the site is not exposing anything.
+sub report_unruled_store_files {
+    my $d = $opt{docroot};
+
+    require Lazysite::Private;
+    my $root = Lazysite::Private::private_root($d);
+    return unless defined $root && -d $root;
+
+    my ( $map, $state ) = _read_json_state( _acls_file($d) );
+    $map = {} unless $state eq 'ok' && ref $map eq 'HASH';
+    # Any entry covers a path, as the engine asks (_acl_entry_for with no mode).
+    my $sees = sub { return ref $_[0] eq 'HASH' ? 1 : 0 };
+    my %key = map { ( my $k = $_ ) =~ s{\A/+|/+\z}{}g; ( $k => 1 ) } grep { $sees->( $map->{$_} ) } keys %$map;
+    my $site_wide = grep { $sees->( $map->{$_} ) } ( '/', '', '.' );
+
+    require Lazysite::ProtectedHistory;
+    my $history = Lazysite::ProtectedHistory::history_git_dir($root);
+
+    my @unruled;
+    find_noting( 'the unruled-store-file check',
+        { no_chdir => 1,
+            wanted => sub {
+                my $p = $File::Find::name;
+                if ( -d $p && !-l $p && $p eq $history ) { $File::Find::prune = 1; return }
+                return if -l $p || !-f $p;
+                return if $site_wide;
+                my $rel = substr $p, length($root) + 1;
+                return if $key{$rel};
+                if ( $rel =~ m{\A(.+)\.(?:md|url|html)\z} ) {
+                    return if $key{$1};
+
+                    # a page's render cache follows its source into the store
+                    return if $rel =~ /\.html\z/ && ( -f "$root/$1.md" || -f "$root/$1.url" );
+                }
+                my $i = length $rel;
+                while ( ( $i = rindex( $rel, '/', $i - 1 ) ) > 0 ) {
+                    return if $key{ substr( $rel, 0, $i ) };
+                }
+                push @unruled, $rel;
+            },
+        },
+        $root
+    );
+
+    unless (@unruled) {
+        report_ok_read( 'the unruled-store-file check',
+            'every file in the private store is covered by an access rule' );
+        return;
+    }
+
+    my $n     = scalar @unruled;
+    my @shown = @unruled[ 0 .. ( $n > 10 ? 9 : $n - 1 ) ];
+    report(
+        'WARN',
+        "$n "
+            . ( $n == 1 ? 'file' : 'files' )
+            . ' in the private store '
+            . ( $n == 1 ? 'is' : 'are' )
+            . ' covered by no access rule, so the engine refuses '
+            . ( $n == 1 ? 'it' : 'them' )
+            . ' (store anomaly): '
+            . join( ', ', @shown )
+            . ( $n > 10 ? sprintf( ' (and %d more)', $n - 10 ) : '' ),
+        'add an access rule that covers the path, or move the file back to the '
+            . 'document root - this tool will not move content for you.'
     );
     return;
 }

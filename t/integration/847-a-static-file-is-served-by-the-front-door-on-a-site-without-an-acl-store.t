@@ -105,4 +105,35 @@ subtest 'the plain processor keeps its rule (t/integration/35): a docroot PDF is
     like( $out, qr/Status: 404/, 'no front door, no store: a 404 from the processor' );
 };
 
+# SM1583: a dot path is the site's 404 under both ways in, whatever its extension, and
+# whatever the store; /.well-known/ is still served.
+subtest 'a dot file and a file under a dot folder are refused (SM1583)' => sub {
+    spit( "$d/.hidden.json",           "{\"DOT-FILE-SECRET\":1}\n" );
+    spit( "$d/.cache/data.json",       "{\"DOT-FOLDER-SECRET\":1}\n" );
+    spit( "$d/assets/.private/x.png",  "DOT-NESTED-SECRET\n" );
+    spit( "$d/.well-known/security.txt", "WELL-KNOWN-PUBLIC\n" );
+    symlink "$d/.cache/data.json", "$d/assets/innocent.json" or die "symlink: $!";
+    for my $store ( 0, 1 ) {
+        spit( "$d/lazysite/auth/acls.json", "{}\n" ) if $store;
+        my $with = $store ? 'with a store' : 'no store';
+        for my $w ( sort keys %way ) {
+            for my $case (
+                [ '/.hidden.json',            'DOT-FILE-SECRET',   'a dot file' ],
+                [ '/.cache/data.json',        'DOT-FOLDER-SECRET', 'a file under a dot folder' ],
+                [ '/assets/.private/x.png',   'DOT-NESTED-SECRET', 'a nested dot folder' ],
+                [ '/assets/innocent.json',    'DOT-FOLDER-SECRET', 'a plain name that resolves into a dot folder' ],
+                )
+            {
+                my ( $uri, $secret, $what ) = @$case;
+                my $out = $way{$w}->($uri);
+                unlike( $out, qr/\Q$secret\E/, "$w, $with: $what is not served ($uri)" );
+                like( $out, qr/Status: 404/, "$w, $with: $what is a 404" );
+            }
+            like( $way{$w}->('/.well-known/security.txt'), qr/WELL-KNOWN-PUBLIC/,
+                "$w, $with: /.well-known/ is still served" );
+        }
+    }
+    unlink "$d/lazysite/auth/acls.json";
+};
+
 done_testing;

@@ -16,7 +16,7 @@ use warnings;
 use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(setup_auth_site site_tempdir run_processor);
+use TestHelper qw(setup_auth_site site_tempdir run_processor run_child processor_path);
 
 sub put { my ( $p, $c ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $c; close $fh; return }
 sub cache_control { my ($r) = @_; my ($cc) = $r =~ /^Cache-Control:\s*([^\r\n]*)/mi; return $cc // '' }
@@ -106,6 +106,37 @@ subtest 'a page in the PRIVATE STORE is never written to or served from the publ
     ok( !-f "$priv/sec/page.html", 'nor in the store, since it is governed' );
     my $anon = run_processor( $d, '/sec/page' );
     unlike( $anon, qr/GATED-BODY-1068/, 'and anonymous is refused' );
+};
+
+# SM1583: a file in the private store that no rule covers is refused (closed by
+# default) and named in the log; a ruled one is served to the allowed caller as before.
+subtest 'a private-store file or page no rule covers is refused and logged (SM1583)' => sub {
+    my $d = site( '{"sec":{"read":["alice"]}}' );
+    my $priv = "$d-lazysite-private";
+    mkdir $priv;
+    mkdir "$priv/sec";
+    mkdir "$priv/loose";
+    rename "$d/sec/page.md", "$priv/sec/page.md" or die "move to store: $!";
+    put( "$priv/sec/report.json", "{\"RULED-STATIC-1583\":1}\n" );
+    put( "$priv/loose/data.json", "{\"UNRULED-STATIC-1583\":1}\n" );
+    put( "$priv/loose/page.md",   "---\ntitle: Loose\n---\nUNRULED-PAGE-1583\n" );
+
+    my $ok = run_processor( $d, '/sec/report.json', @ALICE );
+    like( $ok, qr/RULED-STATIC-1583/, 'a ruled static is served to the allowed caller' );
+    like( run_processor( $d, '/sec/page', @ALICE ), qr/GATED-BODY-1068/, 'and a ruled page' );
+
+    my $proc = processor_path();
+    for my $case ( [ '/loose/data.json', 'UNRULED-STATIC-1583', 'a static' ],
+        [ '/loose/page', 'UNRULED-PAGE-1583', 'a page' ] )
+    {
+        my ( $uri, $secret, $what ) = @$case;
+        local %ENV = ( %ENV, DOCUMENT_ROOT => $d, REDIRECT_URL => $uri, REQUEST_METHOD => 'GET',
+            QUERY_STRING => '', LAZYSITE_LOG_LEVEL => 'INFO' );
+        my $r = run_child( [ $^X, $proc ] );
+        unlike( $r->{out}, qr/\Q$secret\E/, "$what with no rule is not served" );
+        is( status( $r->{out} ), 404, "$what: the site's 404" );
+        like( $r->{err}, qr/store anomaly.*\Q$priv\E\/loose/s, "$what: logged as a store anomaly naming the path" );
+    }
 };
 
 done_testing();

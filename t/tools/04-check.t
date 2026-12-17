@@ -399,6 +399,49 @@ subtest 'a stray public copy of protected content is a FAIL' => sub {
     unlink "$doc/members/secret.md";
 };
 
+# --- SM1583: a private-store file no rule covers is listed, with the remedy ---
+subtest 'a private-store file no access rule covers is named, with the remedy' => sub {
+    my $store = "$base/public_html-lazysite-private";
+    make_path("$store/ruled");
+    make_path("$store/loose");
+    for my $p ( "$store/ruled/ok.json", "$store/loose/orphan.json" ) {
+        open my $pf, '>', $p or die $!;
+        print {$pf} "{}\n";
+        close $pf;
+    }
+    my $acls = "$doc/lazysite/auth/acls.json";
+    my $was;
+    if ( open my $in, '<', $acls ) {
+        $was = do { local $/; <$in> };
+        close $in;
+    }
+    open my $af, '>', $acls or die $!;
+    print {$af} '{"ruled":{"read":["alice"]},"members":{"read":["alice"]}}';
+    close $af;
+
+    my $out = run();
+    like( $out, qr/loose\/orphan\.json/, 'the file no rule covers is named' );
+    like( $out, qr/covered by no access rule/, 'as covered by no access rule' );
+    like( $out, qr/add an access rule .*or move the file back to the document root/s,
+        'with the remedy: add a rule, or move the file back' );
+    unlike( $out, qr/ruled\/ok\.json/, 'and a ruled file is not named' );
+
+    # a rule over the folder covers it
+    open $af, '>', $acls or die $!;
+    print {$af} '{"ruled":{"read":["alice"]},"loose":{"read":["alice"]},"members":{"read":["alice"]}}';
+    close $af;
+    like( run(), qr/every file in the private store is covered by an access rule/,
+        'with a rule over its folder the finding clears' );
+
+    if ( defined $was ) {
+        open $af, '>', $acls or die $!;
+        print {$af} $was;
+        close $af;
+    }
+    else { unlink $acls }
+    unlink "$store/loose/orphan.json", "$store/ruled/ok.json";
+};
+
 # --- SM1389: the protected-folder history repository is not a stray copy ----
 # Since SM1324 the store holds a second git repository at <store>/lazysite/git;
 # its HEAD, config, refs and identical objects share relative paths with the

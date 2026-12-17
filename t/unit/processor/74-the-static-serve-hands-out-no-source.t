@@ -128,6 +128,21 @@ for my $case (
 like( fetch('/data.json'), qr/JSON-PUBLIC/,
     'JSON is still served - sites publish data and manifests on purpose' );
 
+# --- SM1583: A DOT PATH IS NEVER SERVED --------------------------------------
+# The extension list does not see a dot file or a file in a dot folder when its
+# extension is an ordinary one. Request path and resolved path both asked.
+make_path("$d/.cache");
+make_path("$d/.well-known");
+put( '.hidden.json',          "{\"DOT-FILE-SECRET\":1}\n" );
+put( '.cache/data.json',      "{\"DOT-FOLDER-SECRET\":1}\n" );
+put( '.well-known/note.txt',  "WELL-KNOWN-PUBLIC\n" );
+symlink "$d/.cache/data.json", "$d/plain.json" or die "symlink: $!";
+unlike( fetch('/.hidden.json'),     qr/DOT-FILE-SECRET/,   'a dot file is not served' );
+like( fetch('/.hidden.json'),       qr/Status: 404/,       '...it is the site\'s 404' );
+unlike( fetch('/.cache/data.json'), qr/DOT-FOLDER-SECRET/, 'a file under a dot folder is not served' );
+unlike( fetch('/plain.json'),       qr/DOT-FOLDER-SECRET/, 'a plain name resolving into a dot folder is not served' );
+like( fetch('/.well-known/note.txt'), qr/WELL-KNOWN-PUBLIC/, '/.well-known/ is still served' );
+
 # --- EACH HALF PINNED ON ITS OWN --------------------------------------------
 # The two halves overlap on purpose: with the collapse reverted, the denylist
 # still refuses `.md`, so every request above still passes. That is defence in

@@ -1457,6 +1457,14 @@ sub main {
         return;
     }
 
+    # SM1583: a dot path (a segment starting with a dot) is the site's 404,
+    # except under /.well-known/. The request path here; the resolved path is
+    # asked again where the file is opened (_serve_content_static).
+    if ( _dot_path($uri) || _dot_path($base) ) {
+        not_found($uri);
+        return;
+    }
+
     # SM151: per-domain content root. When the resolved site vars carry a
     # content_root (a base `content_root:` on the primary host, or an alias's
     # whitelisted override), the request is served from that confined subtree -
@@ -1599,6 +1607,8 @@ sub main {
             : -f $url_path ? $url_path
             :                undef;
         if ( defined $gate_src ) {
+            # SM1583: a page rendered from the private store with no rule over it.
+            return if _store_unruled( $gate_src, $uri );
             return if _acl_refused( $gate_src, $uri );
             # Governed => per-identity => never written to or served from the
             # shared render cache.

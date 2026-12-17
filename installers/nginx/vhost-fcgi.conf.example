@@ -62,6 +62,13 @@ server {
     location ^~ /lazysite/ {
         deny all;
     }
+    # SM1583: a DOT PATH is never served - any segment of the path starting with
+    # a dot (.git/config, .hidden.json, a/.cache/x.png), whatever its extension.
+    # /.well-known/ is published on purpose and is the one exception. The engine
+    # refuses the same paths (_dot_path), so every layout gives the same 404.
+    location ~ ^/(?!\.well-known(?:/|$))(?:[^/]*/)*\. {
+        return 404;
+    }
     # SM797: what is SOURCE rather than asset is the engine's to answer, never
     # this server's. The engine refuses to hand these types out and renders a
     # page asked for by its source name (/about.md is /about) - but try_files

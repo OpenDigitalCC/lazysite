@@ -94,6 +94,13 @@
     RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav|lazysite)(?:/|$)
     RewriteRule \.(?:md|url|brief|bak|swp|swo|orig|old|tmp|conf|ini|env|pem|key|pl|pm|cgi|fcgi|phtml|php|php3|php4|php5|phps|phar|htaccess|htpasswd)$ /cgi-bin/lazysite-auth.pl [NC,PT,L]
 
+    # SM1583: a DOT PATH is never served - any segment of the path starting with
+    # a dot (.git/config, .hidden.json, a/.cache/x.png), whatever its extension.
+    # /.well-known/ is published on purpose and is the one exception. The engine
+    # refuses the same paths (_dot_path), so every layout gives the same 404.
+    RewriteCond %{REQUEST_URI} !^/\.well-known(?:/|$)
+    RewriteRule ^/(?:[^/]*/)*\. - [R=404,L]
+
     # SM223: static files under access control. A file the web server serves
     # directly is reachable by anyone who knows its path, and no auth decision
     # lazysite makes can reach it - the [L] on every rule below is exactly the

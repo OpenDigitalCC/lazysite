@@ -168,4 +168,21 @@ subtest 'a query string never changes the decision' => sub {
         'and cannot get past a deny' );
 };
 
+subtest 'a dot path is refused outright, /.well-known/ excepted (SM1583)' => sub {
+    spit("$d/.hidden.json");
+    spit("$d/.git/config.json");
+    spit("$d/assets/.cache/x.png");
+    spit("$d/.well-known/security.txt");
+    for my $acls ( 0, 1 ) {
+        $acls ? acls_on() : acls_off();
+        my $w = $acls ? 'with a store' : 'no store';
+        for my $u ( '/.hidden.json', '/.git/config.json', '/assets/.cache/x.png', '/.hidden.json?v=1', '/.nothere' ) {
+            is( r($u)->{surface}, 'denied', "$u is refused ($w)" );
+        }
+        isnt( r('/.well-known/security.txt')->{surface}, 'denied', "/.well-known/ is not refused ($w)" );
+        isnt( r('/assets/logo.png')->{surface}, 'denied', "an ordinary static is not refused ($w)" );
+    }
+    acls_off();
+};
+
 done_testing();

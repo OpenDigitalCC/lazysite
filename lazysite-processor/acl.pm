@@ -407,6 +407,33 @@ sub _content_abs {
     return $abs;
 }
 
+# SM1583: A FILE IN THE PRIVATE STORE THAT NO ACCESS RULE COVERS IS NOT SERVED.
+# Files reach the store when a rule makes them private, so one with no rule (copied
+# there by hand, a rule removed under it) is an anomaly, and the engine used to
+# treat it as public. Closed by default: the refusal is the site's 404, logged as a
+# store anomaly naming the path. Any entry covers the path (_acl_entry_for with no mode): the path's own, a folder
+# entry above it, or the site-wide one. An owner-only entry is a rule - such a
+# page is governed content the public may still see. Returns 1 when
+# it has refused and written the response; 0 for a path outside the store.
+sub _store_unruled {
+    my ( $abs, $uri ) = @_;
+    return 0 unless defined $abs;
+    my $priv = _private_root();
+    return 0 unless length $priv;
+    my $real = realpath($abs) // $abs;
+    return 0 unless index( $real, "$priv/" ) == 0;
+    my $rel = _content_rel($real);
+    return 0 unless defined $rel;
+    if ( -f "$LAZYSITE_DIR/auth/acls.json" ) {
+        my $map = _acl_map($rel);
+        return 0 if ref $map eq 'HASH' && ref( _acl_entry_for( $map, $rel, '' ) ) eq 'HASH';
+    }
+    log_event( 'WARN', $uri // '-', 'store anomaly: a private-store file no access rule covers - refused',
+        path => $real );
+    not_found( $uri // '' );
+    return 1;
+}
+
 # The private twin of a docroot path, whether or not it exists. Used for files
 # that must FOLLOW their source into the store rather than be looked up - the
 # page cache above all: a gated page whose .html render lands in the docroot has

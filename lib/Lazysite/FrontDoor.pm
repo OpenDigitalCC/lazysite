@@ -54,6 +54,13 @@ sub _denied {
     my ($uri) = @_;
     return 1 if $uri =~ m{\A/lazysite(?:/|\z)};
     return 1 if $uri =~ /\.brief\z/;
+
+    # SM1583: a dot path (any segment starting with a dot) is not served, so the
+    # one-rule front door never hands one to the static serve. /.well-known/ is
+    # published on purpose and passes.
+    ( my $p = $uri ) =~ s{\A/+}{};
+    return 0 if $p =~ m{\A\.well-known(?:/|\z)};
+    return 1 if grep { /\A\./ } split m{/+}, $p;
     return 0;
 }
 

@@ -697,6 +697,21 @@ sub _parse_http_date {
     return $t;
 }
 
+# SM1583: A DOT PATH IS NEVER SERVED. A path with any segment that starts with a
+# dot (.git/config, .hidden.json, a/.cache/x.png) names something an operator did
+# not mean to publish, whatever its extension. The one exception is /.well-known/,
+# which sites publish on purpose. Asked of the request path AND of the resolved
+# path (as SM795 and SM797 do), because a symlink can carry an innocent name to a
+# dot file. The path is relative: a dot in the docroot's own parents is not asked.
+sub _dot_path {
+    my ($p) = @_;
+    return 0 unless defined $p;
+    $p             =~ s/[?#].*\z//s;
+    $p             =~ s{\A/+}{};
+    return 0 if $p =~ m{\A\.well-known(?:/|\z)};
+    return ( grep { /\A\./ } split m{/+}, $p ) ? 1 : 0;
+}
+
 sub _serve_content_static {
     my ( $root, $rel, $uri ) = @_;
     return 0 unless length $rel;
@@ -707,6 +722,9 @@ sub _serve_content_static {
     # canonical path below once it is resolved, because a symlink can carry an
     # innocent name to a denied target.
     return 0 if $STATIC_DENY{ lc $ext };
+
+    # SM1583: and a dot path, on the request.
+    return 0 if _dot_path($rel);
 
     # SM286: the file may live in the private store rather than under $root,
     # and the confinement test has to accept whichever tree answered - while
@@ -737,6 +755,17 @@ sub _serve_content_static {
     # makes exactly this test, with a comment saying why. One sink of three had
     # it; now two do, and the DAV half is filed as SM795's second part.
     return 0 if length $LAZYSITE_DIR && _path_under( $real, $LAZYSITE_DIR );
+
+    # SM1583: a dot path, on the CANONICAL path (relative to the tree that
+    # answered), for the reason SM795 gives above.
+    {
+        my $under = index( $real, "$root/" ) == 0 ? "$root/" : "$priv/";
+        return 0 if _dot_path( substr( $real, length $under ) );
+    }
+
+    # SM1583: a file in the private store that no access rule covers is refused,
+    # closed by default (_store_unruled logs it and writes the site's 404).
+    return 1 if _store_unruled( $real, $uri // ( $ENV{REDIRECT_URL} // '' ) );
 
     # SM797: and by the CANONICAL path's extension, for the reason SM795 gives
     # above - the rule holds on what was resolved, never only on what was asked.
