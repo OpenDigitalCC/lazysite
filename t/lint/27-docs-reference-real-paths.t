@@ -40,6 +40,11 @@ File::Find::find(
             # stood that day, and names the files it read. The rename moved
             # three of them; rewriting the record to follow would falsify it.
             return if $File::Find::name =~ m{/docs/review/};
+            # n1007: and so are the dated plans. A plan is written before its
+            # build, and names the files the build will make and the files of
+            # other repositories it read (boom's modules, boomlab's scripts);
+            # once built, it is the record of the design as it stood that day.
+            return if $File::Find::name =~ m{/docs/plans/};
             # SM946: the changelog archive is the CHANGELOG's history, exempt for
             # the reason given below.
             return if $File::Find::name =~ m{/docs/releases/CHANGELOG-archive\.md\z};
