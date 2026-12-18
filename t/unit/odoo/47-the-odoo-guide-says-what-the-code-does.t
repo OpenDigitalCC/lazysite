@@ -45,4 +45,11 @@ like( $doc, qr/identity: \{name\}/, '`?csrf=1`\'s identity is documented' );
 like( $doc, qr/`POST \{calls: \[/, 'and the batch' );
 like( $doc, qr/data-ls-odoo-name/, 'and the name element' );
 
+# SM1576: the guide says where a call pays a program start, in the five front ends' words.
+like( $doc, qr/^## Where a call pays a program start$/m, 'the guide has a section on where a call pays a program start' );
+my ($start) = $doc =~ /^## Where a call pays a program start\n(.*?)(?:\n## |\z)/ms;
+for my $what ( 'lazysited', '--pool', 'Plain CGI', 'warm-fork parent', 'development server' ) {
+    like( $start // '', qr/\Q$what\E/, "that section names $what" );
+}
+
 done_testing;

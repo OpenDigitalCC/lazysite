@@ -4,11 +4,11 @@ title: "SM1576: an Odoo call pays no program start on any front end it is measur
 subtitle: "BOOM Lab measured about 110 ms of engine start and 70-80 ms of OOM and registry set-up in every call to the Odoo endpoint, on lazysite's dev server. The warm fork of SM1226 removes the program start only behind a pool with lazysited, and the registry is built again in each forked child."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-14
 raised-by: "odoo, for BOOM Lab's shop latency list (14 December 2026); filed on the owner's instruction of 14 December 2026"
 area: integrations
-status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 8 of docs/plans/2026-12-17-the-odoo-call-without-a-program-start.md."
+status-note: "BUILT: plan steps 1-4 (render split into oom-load and registry phases; core WarmFork::Launch; dev server --pool starts the warm parents; lazysite check line and guide table). NOT BUILT: step 5, a registry in the warm child; the plan rules it after the measurement, and the stored path builds none."
 ---
 
 # What was measured

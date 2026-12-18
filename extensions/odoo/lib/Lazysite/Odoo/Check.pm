@@ -33,6 +33,7 @@ sub run {
     scheduled_keys( $lz, $say );
     oom_version($say);
     daemon( $docroot, $lz, $say );
+    warm_fork( $docroot, $say );
     service_credential( $docroot, $say );
     data_cache( $docroot, $say );
     cache_keys( $docroot, $say );
@@ -422,6 +423,30 @@ sub oom_version {
             . 'so a change can be made twice in Odoo',
         "install OOM $OOM_SAFE_RESEND or later (libodoo-oom-perl >= $OOM_SAFE_RESEND, and odoo-oom-tools "
             . 'for oomd)' );
+    return;
+}
+
+# SM1576 (ruled 17 December 2026): A POOLED SITE WITH NO WARM-FORK PARENT. A call to the
+# endpoint of a site behind a pool is answered by a fresh child of a warm-fork parent when
+# lazysited runs one (the daemon extension, enabled; the supervisor starts it for a site with
+# a pool conf and this extension on). With none, the pool's worker starts a perl for every
+# call and the endpoint's modules are compiled in it. Nothing is wrong, so an INFO note: it
+# names the socket looked for and what starts the parent. Said only for a site with a pool conf
+# (a plain-CGI site always pays the program start and has no pool to say it of), and only when
+# the socket path fits (a longer one is no socket, which the supervisor logs).
+sub warm_fork {
+    my ( $docroot, $say ) = @_;
+    require Lazysite::Paths;
+    require Lazysite::WarmFork::Wire;
+    return unless defined Lazysite::Paths::pool_conf_for($docroot);
+    my ($sock) = Lazysite::WarmFork::Wire::socket_for( Lazysite::Paths::lazysite_dir($docroot), 'lazysite-odoo.pl' );
+    return unless defined $sock;
+    return if -S $sock;
+    $say->( 'INFO',
+        "the Odoo extension is on and the site runs behind a pool, but no warm-fork parent answers on $sock: "
+            . 'every Odoo call starts a perl of its own',
+        'lazysited starts the parent, with the daemon extension enabled and its runtime running; '
+            . 'the guide\'s "Where a call pays a program start" says what each front end costs' );
     return;
 }
 

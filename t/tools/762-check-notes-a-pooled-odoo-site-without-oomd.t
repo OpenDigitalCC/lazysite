@@ -60,7 +60,7 @@ subtest 'a pool and odoo_daemon off: an INFO note naming the setting' => sub {
     unlike( $l->[0] // '', qr/warn|FAIL/i, 'not a warning' );
     like( $out, qr/-> .*set odoo_daemon: on/, 'the hint names the exact setting to change' );
     my $off = summary($out);
-    is( $off->{notes}, 1, 'counted as one note' );
+    is( $off->{notes}, 2, 'counted as two notes: odoo_daemon, and the warm-fork parent (SM1576)' );
     my $shown = () = $out =~ /^\[ warn \]/mg;
     is( $off->{warn}, $shown, 'the warning count is the warnings shown: the note is not among them' );
 };
@@ -70,7 +70,7 @@ subtest 'odoo_daemon on: no note' => sub {
     my ( $l, $out ) = check();
     is_deeply( $l, [], 'no note' );
     my $on = summary($out);
-    is( $on->{notes}, 0, 'and no note count' );
+    is( $on->{notes}, 1, 'and one note: the warm-fork parent (SM1576), not odoo_daemon' );
 };
 
 subtest 'a pool for another docroot does not count' => sub {
@@ -78,6 +78,38 @@ subtest 'a pool for another docroot does not count' => sub {
     spit( "$pools/site.conf", "DOCROOT=$base/elsewhere\nUSER=nobody\n" );
     my ($l) = check();
     is_deeply( $l, [], 'no note' );
+};
+
+# SM1576: A POOLED SITE WITH NO WARM-FORK PARENT's SOCKET IS TOLD SO, ONCE, AT INFO.
+sub warm_lines { my ($out) = @_; return grep { /warm-fork parent/ } split /\n/, $out }
+
+subtest 'a pool and no warm-fork parent socket: an INFO line naming the socket and what starts the parent' => sub {
+    conf_write( odoo_daemon => 'on', odoo_daemon_workers => 2 );
+    spit( "$pools/site.conf", "DOCROOT=\"$d\"\nUSER=nobody\n" );
+    my ( undef, $out ) = check();
+    my @l = warm_lines($out);
+    is( scalar @l, 1, 'one line' ) or diag $out;
+    like( $l[0] // '', qr/^\[ info \] /, 'at INFO' );
+    like( $l[0] // '', qr{\Q$d\E/lazysite/run/odoo-endpoint\.sock}, 'naming the socket looked for' );
+    like( $out, qr/-> lazysited starts the parent/, 'and the hint names what starts it' );
+};
+
+subtest 'the parent\'s socket is there: nothing is said' => sub {
+    require IO::Socket::UNIX;
+    make_path("$d/lazysite/run");
+    my $sock = "$d/lazysite/run/odoo-endpoint.sock";
+    unlink $sock;
+    my $srv = IO::Socket::UNIX->new( Local => $sock, Listen => 1 ) or die "socket $sock: $!";
+    my ( undef, $out ) = check();
+    is_deeply( [ warm_lines($out) ], [], 'no warm-fork line' ) or diag $out;
+    close $srv;
+    unlink $sock;
+};
+
+subtest 'no pool for this docroot (plain CGI): nothing is said' => sub {
+    unlink "$pools/site.conf";
+    my ( undef, $out ) = check();
+    is_deeply( [ warm_lines($out) ], [], 'no warm-fork line' ) or diag $out;
 };
 
 done_testing();

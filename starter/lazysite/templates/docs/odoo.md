@@ -689,6 +689,25 @@ The control API and MCP
   `authenticated`, under the binding's `callers`; it is never a visitor, so a
   binding with a `visitor_param` is not listed or run here.
 
+## Where a call pays a program start
+
+A call is a request to `/cgi-bin/lazysite-odoo.pl`. Whether it starts a fresh perl, and
+compiles the endpoint's modules in it, depends on how the site is served.
+
+| How the site runs | A program start per call? |
+|---|---|
+| Behind a pool, with lazysited running (the daemon extension enabled) | None. lazysited keeps a warm-fork parent of the endpoint, and a fresh child of it answers each call. Nothing of one visitor reaches the next. |
+| Behind a pool, without lazysited | One per call, started by the pool's worker. `lazysite check` says so. |
+| The development server, `tools/lazysite-server.pl` | One per call, as plain CGI. |
+| The development server with `--pool` | None. The server starts the warm-fork parent with the pool and stops it with the pool. |
+| Plain CGI | One per call, always. |
+
+The warm-fork parent compiles the endpoint and OOM's client modules once. What a call
+still pays after that is its own work: reading the site's configuration, the identity
+check and, when `odoo_daemon` is off or a binding's stored declaration is out of date,
+the operation registry (`lazysite check` and the call record's `decl` field say which).
+With `odoo_daemon: on` and the declaration stored, a call loads no registry.
+
 ## A write sent twice (`Idempotency-Key`)
 
 A page that queues its writes while the device is offline and sends them when the
