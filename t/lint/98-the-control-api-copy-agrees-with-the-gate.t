@@ -142,7 +142,8 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #   165, SM1578: the AI forms extension's rows, gated by its own capabilities (aiforms_submit for the person's
 #        tools, aiforms_manage for the staff's) - the forms, a person's records and their submit, the staff's lists,
 #        reads and delete; the later slices add rows.
-    is( scalar keys %caps, 165, '165 actions are reachable with a token' )
+#   169, SM1578: the AI forms extension's rows, gated by its own capabilities (aiforms_submit for the person's
+    is( scalar keys %caps, 169, '169 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

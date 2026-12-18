@@ -209,6 +209,7 @@ sub submit {
         Lazysite::Aiforms::Rate::refund_submit( $lz, $account, $form->{name}, $now );
         return _refuse( 'not-saved', 'The report could not be saved; try again later.', audit_detail => 'not-saved: record' );
     }
+    _notice( $ctx, message => "A new report $rec->{id} arrived on form $form->{name}." );
     return {
         ok => 1, id => $rec->{id}, form => $form->{name}, status => 'received', audit_target => $rec->{id},
         message => 'Stored. Ask for your records (aiforms_my_records) later to hear back on it.',
@@ -356,6 +357,179 @@ sub record_delete {
     my ( $ok, $why ) = Lazysite::Aiforms::Records::remove( _lz($ctx), $p->{id} );
     return _refuse( $why eq 'no such record' ? 'not-found' : 'not-saved', ucfirst $why, audit_detail => "refused: $why" ) unless $ok;
     return { ok => 1, id => $p->{id}, deleted => JSON::PP::true, audit_target => $p->{id} };
+}
+
+
+# ---- the thread (slice 3) ---------------------------------------------------
+
+# A notice, by the `event` type the site already routes. The message names the form
+# and the record's id and nothing a person's AI wrote. `to` is an account (the
+# sender), absent is a broadcast the operator's bell shows. A notice that cannot be
+# sent never fails the call: the reply or the record is the thing, the notice is the
+# tap on the shoulder.
+sub _notice {
+    my ( $ctx, %n ) = @_;
+    return 0 unless $ctx->{docroot};
+    my $sent = eval {
+        require Lazysite::Notify;
+        Lazysite::Notify::notify( $ctx->{docroot}, { type => 'event', ( exists $n{to} ? () : ( url => '/manager/aiforms-forms' ) ), %n } );
+    };
+    return $sent ? 1 : 0;
+}
+
+# A message's text, checked the way a field is: a string, not empty, not over the
+# site's message limit, no key or token in it. A problem answers a refusal.
+sub _message_text {
+    my ( $text, $cfg, $who ) = @_;
+    return ( undef, _refuse( 'invalid', 'text is required', audit_detail => 'invalid: text' ) )
+        unless defined $text && !ref $text && $text =~ /\S/;
+    return ( undef,
+        _refuse( 'too-large', "A message may hold at most $cfg->{aiforms_message_max} characters.", audit_detail => 'too-large: message' ) )
+        if length $text > $cfg->{aiforms_message_max};
+    if ( $who eq 'sender' ) {
+        require Lazysite::Aiforms::Secrets;
+        if ( my $class = Lazysite::Aiforms::Secrets::scan($text) ) {
+            return ( undef,
+                _refuse( 'invalid', "text looks like $class; send nothing of the kind.", fields => [ { field => 'text', problem => 'credential' } ],
+                    audit_detail => 'invalid: text (credential)' ) );
+        }
+    }
+    ( my $clean = $text ) =~ s/\r\n?/\n/g;
+    $clean =~ s/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]//g;
+    return ($clean);
+}
+
+# aiforms_reply { id, text, status? }: staff add a message to a record's thread, and
+# may move its status in the same call (asking: a question the sender can answer).
+# The sender is told by a notice that names the form and the record.
+sub reply {
+    my ( $p, $ctx ) = @_;
+    my $staff = _who($ctx) // return _refuse( 'forbidden', 'No account.' );
+    my ( $cfg, $bad ) = _config($ctx);
+    return $bad unless $cfg;
+    return _refuse( 'invalid', 'status is one of ' . join( ', ', @Lazysite::Aiforms::Records::STATUSES ), audit_detail => 'invalid: status' )
+        if defined $p->{status} && !Lazysite::Aiforms::Records::valid_status( $p->{status} );
+    my ( $text, $refusal ) = _message_text( $p->{text}, $cfg, 'staff' );
+    return $refusal unless defined $text;
+    my $now = _now($ctx);
+    my $full;
+    my ( $rec, $why ) = Lazysite::Aiforms::Records::update(
+        _lz($ctx), $p->{id},
+        sub {
+            my ($r) = @_;
+            $r->{thread} = [] unless ref $r->{thread} eq 'ARRAY';
+            if ( @{ $r->{thread} } >= $cfg->{aiforms_thread_max} ) { $full = 1; return 0 }
+            push @{ $r->{thread} }, { ts => $now, role => 'staff', by => $staff, text => $text };
+            $r->{status} = $p->{status} if defined $p->{status};
+            return 1;
+        },
+        now => $now
+    );
+    return _no_record() if !$rec && ( $why // '' ) eq 'no such record';
+    return _refuse( 'not-saved', 'The reply could not be saved.', audit_detail => 'not-saved: record' ) unless $rec;
+    return _refuse( 'limit-reached', "The thread already holds $cfg->{aiforms_thread_max} messages.", audit_detail => 'limit-reached: thread' ) if $full;
+    my $told = _notice( $ctx, to => $rec->{account}, message => "The site replied to your report $rec->{id} on form $rec->{form}." );
+    return {
+        ok => 1, id => $rec->{id}, status => $rec->{status}, messages => scalar @{ $rec->{thread} },
+        notified => $told ? JSON::PP::true : JSON::PP::false, audit_target => $rec->{id},
+    };
+}
+
+# aiforms_set_status { id, status, reference? }: move a record's status. A reference
+# (where the report was filed) goes only with `filed`.
+sub set_status {
+    my ( $p, $ctx ) = @_;
+    return _refuse( 'invalid', 'status is one of ' . join( ', ', @Lazysite::Aiforms::Records::STATUSES ), audit_detail => 'invalid: status' )
+        unless Lazysite::Aiforms::Records::valid_status( $p->{status} );
+    my $ref = $p->{reference};
+    if ( defined $ref ) {
+        return _refuse( 'invalid', 'A reference goes only with the status filed.', audit_detail => 'invalid: reference' ) unless $p->{status} eq 'filed';
+        return _refuse( 'invalid', 'reference is a short line of text (at most 200 characters).', audit_detail => 'invalid: reference' )
+            if ref $ref || length $ref > 200 || $ref =~ /[\x00-\x1F\x7F]/ || $ref !~ /\S/;
+    }
+    my $now = _now($ctx);
+    my ( $rec, $why ) = Lazysite::Aiforms::Records::update(
+        _lz($ctx), $p->{id},
+        sub {
+            my ($r) = @_;
+            $r->{status}    = $p->{status};
+            $r->{reference} = $ref if defined $ref;
+            return 1;
+        },
+        now => $now
+    );
+    return _no_record() if !$rec && ( $why // '' ) eq 'no such record';
+    return _refuse( 'not-saved', 'The status could not be saved.', audit_detail => 'not-saved: record' ) unless $rec;
+    my $told = _notice( $ctx, to => $rec->{account}, message => "Your report $rec->{id} on form $rec->{form} is now $rec->{status}." );
+    return { ok => 1, id => $rec->{id}, status => $rec->{status}, reference => $rec->{reference}, notified => $told ? JSON::PP::true : JSON::PP::false,
+        audit_target => $rec->{id} };
+}
+
+# aiforms_answer { id, text }: the sender answers a question - only while the record
+# is `asking`, only on their own record. It goes back to `received` for staff.
+sub answer {
+    my ( $p, $ctx ) = @_;
+    my $account = _who($ctx) // return _refuse( 'forbidden', 'No account.' );
+    my ( $cfg, $bad ) = _config($ctx);
+    return $bad unless $cfg;
+    my $lz  = _lz($ctx);
+    my $now = _now($ctx);
+    my ( $own, $st ) = Lazysite::Aiforms::Records::get( $lz, $p->{id} );
+    return _no_record() unless $own && ( $own->{account} // '' ) eq $account;
+    return _refuse( 'not-asking', 'The site has asked nothing of you on this record; there is nothing to answer.', audit_detail => 'not-asking: status ' . $own->{status} )
+        unless ( $own->{status} // '' ) eq 'asking';
+    my ( $text, $refusal ) = _message_text( $p->{text}, $cfg, 'sender' );
+    return $refusal unless defined $text;
+    my ( $ok, $minutes ) = Lazysite::Aiforms::Rate::take_answer( $lz, $account, $cfg, $now );
+    return _refuse( 'cannot-tell', 'The answer limits cannot be told just now; tell the operator.', audit_detail => 'cannot-tell: rate state' )
+        unless defined $ok;
+    return _refuse( 'rate-limited', "Too many answers this hour; try again in $minutes minute(s).",
+        retry_after_minutes => $minutes, audit_detail => 'rate-limited: answers' )
+        unless $ok;
+    my ( $full, $moved );
+    my ( $rec, $why ) = Lazysite::Aiforms::Records::update(
+        $lz, $p->{id},
+        sub {
+            my ($r) = @_;
+            if ( ( $r->{status} // '' ) ne 'asking' ) { $moved = 1; return 0 }
+            $r->{thread} = [] unless ref $r->{thread} eq 'ARRAY';
+            if ( @{ $r->{thread} } >= $cfg->{aiforms_thread_max} ) { $full = 1; return 0 }
+            push @{ $r->{thread} }, { ts => $now, role => 'sender', by => $account, text => $text };
+            $r->{status}         = 'received';
+            $r->{seen_by_sender} = scalar @{ $r->{thread} };
+            return 1;
+        },
+        now => $now
+    );
+    return _refuse( 'not-asking', 'The question was already answered or withdrawn.', audit_detail => 'not-asking: status moved' ) if $moved;
+    return _refuse( 'limit-reached', "The thread already holds $cfg->{aiforms_thread_max} messages.", audit_detail => 'limit-reached: thread' ) if $full;
+    return _refuse( 'not-saved', 'The answer could not be saved; try again later.', audit_detail => 'not-saved: record' ) unless $rec;
+    _notice( $ctx, message => "An answer arrived on report $rec->{id} on form $rec->{form}." );
+    return { ok => 1, id => $rec->{id}, status => $rec->{status}, audit_target => $rec->{id} };
+}
+
+# aiforms_agent_notes { form, since? }: what the AIs said of the form itself, counted
+# - the agent part's choice and short-text fields, by value. Counts and the values
+# of choice fields; the free text is read in the record, not here.
+sub agent_notes {
+    my ( $p, $ctx ) = @_;
+    return _refuse( 'invalid', 'form is a form name', audit_detail => 'invalid: form' ) unless Lazysite::Aiforms::Store::valid_name( $p->{form} );
+    return _refuse( 'invalid', 'since is a number of seconds since 1970', audit_detail => 'invalid: since' )
+        if defined $p->{since} && ( ref $p->{since} || "$p->{since}" !~ /\A[0-9]{1,12}\z/ );
+    my ( $form, $st ) = Lazysite::Aiforms::Store::read_form( _lz($ctx), $p->{form} );
+    return _no_form( $p->{form} ) unless $form;
+    my %choice = map { $_->{name} => 1 } grep { ref $_ eq 'HASH' && ( $_->{type} // '' ) eq 'choice' } @{ ref $form->{agent_fields} eq 'ARRAY' ? $form->{agent_fields} : [] };
+    my ( $all, $bad )   = Lazysite::Aiforms::Records::all( _lz($ctx) );
+    my ( $n,   %count ) = (0);
+    for my $r ( grep { $_->{form} eq $p->{form} && ( !defined $p->{since} || $_->{created} > $p->{since} ) } @$all ) {
+        next unless ref $r->{agent} eq 'HASH';
+        $n++;
+        for my $f ( keys %choice ) {
+            my $v = $r->{agent}{$f};
+            $count{$f}{ $v // '' }++ if defined $v && !ref $v;
+        }
+    }
+    return { ok => 1, form => $p->{form}, records => $n, counts => \%count, ( $bad ? ( unreadable => $bad ) : () ) };
 }
 
 1;
