@@ -235,6 +235,10 @@ my %COOKIE_READ = map { $_ => 1 } map { ( my $l = $_ ) =~ s/#.*//; split ' ', $l
     # call record; the writers, odoo-secret-set and -clear, are in %MUTATING.
     odoo-status odoo-calls
 
+    # SM1578: the AI forms extension's reads - the forms a person may fill in and one form's fields, and the
+    # staff list of forms; its writers declare mutates, so they are POST-forced.
+    aiforms-list-forms aiforms-get-form aiforms-form-list
+
     # SM1158 S1: the payments configuration and which secrets are set (1, 0 or null,
     # never the value); the writers, payments-secret-set and -clear, are in %MUTATING.
     payments-status

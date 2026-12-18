@@ -73,6 +73,9 @@ tone: medium
 `address-profile-delete` | cookie only | name (body)
 `address-profile-set` | cookie only | name (body), kind (body), entries (body)
 `address-profiles` | manage_users |  
+`aiforms-form-list` | aiforms_manage |  
+`aiforms-get-form` | aiforms_submit | form (query)
+`aiforms-list-forms` | aiforms_submit |  
 `aliases-list` | manage_content | host (query), path (query)
 `analyse_visitors` | analytics | window (query), day (query), month (query), index (query), trails (query), host (query), by_host (query), by_account (query)
 `artifact-backups-delete` | purge | path (query)

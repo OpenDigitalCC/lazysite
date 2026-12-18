@@ -223,9 +223,11 @@ ok( scalar( keys %TOOL ) > 50, 'the MCP tools were read' );
 # at the door from the index; their one `run` is the loader (_run_declared),
 # which takes no host and no path, so the per-tool reads below find nothing
 # to ask and the rows' own flags (instance_wide, on the twin) decide.
+my %DECLARED_TOOL;
 {
     TestHelper::mirror_engine();
     my %declared = Lazysite::ControlApi::Actions::declared_tools();
+    $DECLARED_TOOL{$_} = 1 for keys %declared;
     cmp_ok( scalar keys %declared, '>=', 1, 'an extension declares tools' );
     $TOOL{$_} //= "        # declared by an extension; run => _run_declared\n" for keys %declared;
 }
@@ -413,7 +415,9 @@ my @fb_missing = grep { !( $BRANCH{$_} && fb_asks_in( with_callees( $BRANCH{$_} 
 is_deeply( \@fb_missing, [], 'every form and brief action on the control API asks the form or brief rule' )
     or diag( 'Ask Lazysite::Manager::Common::form_reach_refusal or brief_reach_refusal in the branch '
         . '(_refuse_unreachable_form / _refuse_unreachable_brief), or filter a listing by the predicate.' );
-my @fb_tools = grep { /form|brief/ } sort keys %TOOL;
+# SM1578: an extension's tools are named for its own forms (AI forms), not core's form and brief
+# verbs; they answer to the extension's own rule.
+my @fb_tools = grep { /form|brief/ && !$DECLARED_TOOL{$_} } sort keys %TOOL;
 cmp_ok( scalar @fb_tools, '>=', 12, 'the MCP form and brief tools were found' );
 my @fb_tool_missing = grep { !fb_asks_in( with_callees( $TOOL{$_} =~ s/\\&(\w+)/$1(/gr ) ) } @fb_tools;
 is_deeply( \@fb_tool_missing, [], 'every MCP form and brief tool asks the form or brief rule' );

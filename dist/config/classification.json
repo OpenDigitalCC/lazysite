@@ -843,6 +843,31 @@
       "why": "as ../extensions/payments - SM1587, the extension's own public page (owns.hooks.site_pages), the pay page, served by the processor at the path payments_pay_page names while the extension is on"
     },
     {
+      "path": "{DOCROOT}/../extensions/aiforms",
+      "mode": "0755",
+      "why": "as ../extensions - SM1578, the AI forms extension's payload beside its descriptor. Code and read-only; the extension's store is {LAZYSITE}/aiforms (forms, records, rate state), created by the extension when first used"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/aiforms/lib",
+      "mode": "0755",
+      "why": "as ../lib - the AI forms extension's own modules (its payload lib, the X1 layout)"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/aiforms/lib/Lazysite",
+      "mode": "0755",
+      "why": "as ../lib"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/aiforms/lib/Lazysite/Aiforms",
+      "mode": "0755",
+      "why": "as ../lib - SM1578, the AI forms extension's store, field, secret-scan, limit and action modules"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/aiforms/manager",
+      "mode": "0755",
+      "why": "as ../extensions/aiforms - SM1578, the extension's own manager page (owns.hooks.panels), served by the processor at /manager/aiforms-forms"
+    },
+    {
       "path": "{DOCROOT}/../extensions/app-offline",
       "mode": "0755",
       "why": "as ../extensions - SM1396, the offline kit extension's payload beside its descriptor (ruling 53)"
