@@ -707,6 +707,9 @@ still pays after that is its own work: reading the site's configuration, the ide
 check and, when `odoo_daemon` is off or a binding's stored declaration is out of date,
 the operation registry (`lazysite check` and the call record's `decl` field say which).
 With `odoo_daemon: on` and the declaration stored, a call loads no registry.
+The access log's `tm` (and `Server-Timing`, where shown) names that work: `oom-load` is
+the full OOM check and load, `registry` is a registry build; a call that does neither
+shows neither.
 
 ## A write sent twice (`Idempotency-Key`)
 

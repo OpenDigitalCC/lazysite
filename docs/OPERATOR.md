@@ -651,7 +651,13 @@ systemctl restart lazysited@<domain>
   plan's folder, `plan.json` and `meta.json`), `approve` and `apply` (an immediate write
   that oomd takes as one `run-apply` request, from boom 0.65, enters `run-apply` and none of
   `plan`, `approve` and `apply`, so the log says which way a write went); `call` is what is left (the
-  gate, the binding, the answer). They are in the `Server-Timing` header where that is
+  gate, the binding, the answer). Two more phases say where the rest of a call or a
+  read went (SM1576): `oom-load` is the full OOM check and load (`Odoo::Ops` required
+  and its version checked), and `registry` is the build of the operation registry, which
+  a process builds once per site configuration and then keeps. A phase appears only
+  where that code runs: a call answered on a stored declaration shows neither, the light
+  daemon check shows neither, and a process whose registry is already built shows no
+  `registry`. Both are in the access-log line's `tm`, as every phase is. The phases are in the `Server-Timing` header where that is
   shown, and each endpoint request is now one line of the access log too, in the same
   `lazysite/logs/access-YYYYMMDD.jsonl`: `t`, `p` (the path, no query), `s`, `ch`
   (`odoo`, which the stats extension does not count as a visit), `h`, `ms` and `tm`. It
