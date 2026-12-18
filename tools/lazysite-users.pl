@@ -7003,7 +7003,7 @@ Commands:
                               manage_forms, manage_themes, manage_layouts,
                               manage_domains, manage_config, manage_services,
                               manage_users,
-                              analytics, audit, notifications, feedback,
+                              analytics, audit, notifications,
                               read_submissions, manage_data, create_sub_users,
                               delegate_sub_user_creation. Also takes the
                               non-capability keys grantable (a comma list of

@@ -333,7 +333,6 @@ my %API_ONLY = (
     'bad-url-unblock' => 'undecided',
 );
 my %MCP_ONLY = (
-    'submit_feedback' => 'deliberate - an agent-to-operator channel with no API caller',
     'upload_file'     => 'deliberate (SM240) - the API channel has WebDAV for bulk bytes',
     'theme_tokens'    => 'undecided',
     'create_theme'    => 'undecided',

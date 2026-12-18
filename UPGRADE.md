@@ -70,6 +70,8 @@ Sections below are per-release notes, newest first. Where an older section says
 
 ## Unreleased (0.17.3)
 
+**The `submit_feedback` tool and the `feedback` capability are removed (SM1578).** A new extension, AI forms, replaces them (off until you enable it on the Extensions page; see the operator guide). Nothing needs doing for a site to keep working: a group whose settings file still says `feedback: 1` loads as before, the retired key holds nothing, and no group is changed. The reports an earlier release wrote under `lazysite/feedback/` are left where they are and are no longer read by anything; delete the directory when you have no use for them.
+
 **Search results are rendered on the server (SM414).** Nothing to do. A site that edited its starter `search-results` page keeps that page as it is, and so
 keeps its client-side search (the script that fetches the index and filters it in the browser); the
 upgrade does not replace an edited page. The starter's own page, and a page never edited, answer

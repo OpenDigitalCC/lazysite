@@ -4,11 +4,11 @@ title: "SM1578: AI forms - a form an approved person's AI fills in over MCP, and
 subtitle: "A general-purpose extension: a site declares a form as instructions plus structured fields, and an approved person's AI fetches the instructions, collects the answers in rounds, and submits a record into a store, with its own account of what would improve the software. The site answers on the record, the person is told, and their AI reads the reply. Bug reports for each project are the first use. It replaces the core submit_feedback tool."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, after a bug report arrived as a free-text email without the error text that would have explained it"
 area: extensions
-status-note: "DECIDED (2026-12-17) - the owner took the plan's recommendation on every question; section 13 of docs/plans/2026-12-17-the-mcp-form-extension.md."
+status-note: "SHIPPED (next release): built on the plan of 2026-12-17 in five slices - the aiforms extension (list and get a form, submit with refusal of secrets, per-account limits, thread with reply, status and answer, templates and manager page), and the core submit_feedback tool and feedback capability removed. t/unit/aiforms/01-22."
 ---
 
 # Why

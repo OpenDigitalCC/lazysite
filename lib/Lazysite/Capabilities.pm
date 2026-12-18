@@ -312,15 +312,15 @@ my %ACTION_INFO = (
         unlocks => {
             api => [ qw(data-row-save data-row-delete
                     data-row-switch data-row-undo data-wizards data-wizard data-wizard-run) ], # SM1355
-            # SM943: NO `mcp` HALF, and it was an over-claim while it stood.
-            # save_data_row and delete_data_row are gated on manage_data alone
-            # (`cap` in lazysite-mcp.pl), so a write_data-only partner is
-            # refused both and this map told it otherwise. The gate is what is
-            # right: neither tool asks Manager::Data::row_write_refusal, so
-            # admitting write_data there would make it an instance-wide row
-            # write over MCP - the SM682 round-2 escalation, on the other
-            # door. A write_data MCP door needs that check first. t/lint/90
-            # now compares the map with each tool's gate in this direction.
+                # SM943: NO `mcp` HALF, and it was an over-claim while it stood.
+                # save_data_row and delete_data_row are gated on manage_data alone
+                # (`cap` in lazysite-mcp.pl), so a write_data-only partner is
+                # refused both and this map told it otherwise. The gate is what is
+                # right: neither tool asks Manager::Data::row_write_refusal, so
+                # admitting write_data there would make it an instance-wide row
+                # write over MCP - the SM682 round-2 escalation, on the other
+                # door. A write_data MCP door needs that check first. t/lint/90
+                # now compares the map with each tool's gate in this direction.
         },
     },
 
@@ -671,12 +671,6 @@ my %ACTION_INFO = (
             api => ['notices'],
             mcp => ['read_notices'],
         },
-    },
-    feedback => {
-        section => 'Insight',
-        title => 'Submit agent feedback over MCP. Off by default: the operator opts a group in so an agent may write to lazysite/feedback/ and notify the operator.',
-        grants => 'Write files into lazysite/feedback/ and raise an operator notification. Off unless an operator opts the group in.',
-        unlocks => { mcp => [qw(submit_feedback)] },
     },
     read_submissions => {
         # SM758 follow-up (133E-03): an operator hunting for who may READ what

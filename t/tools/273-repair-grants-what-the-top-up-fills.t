@@ -68,7 +68,7 @@ my $real   = payload( 'payload', undef );
 my $broken = payload( 'payload-broken', \"print STDERR \"cannot open the group store\\n\"; exit 3;\n" );
 
 # A site made the way a real one is, then aged: sysops lacks maintenance_access
-# (added after it was seeded) and has declined feedback.
+# (added after it was seeded) and has declined read_submissions.
 my $n = 0;
 sub site {
     my $d = "$t/sites/" . ++$n . '/public_html';
@@ -79,7 +79,7 @@ sub site {
     my $gs = decode_json( slurp($p) );
     die "setup-sysop made no sysops group\n" unless ref $gs->{sysops} eq 'HASH';
     delete $gs->{sysops}{maintenance_access};
-    $gs->{sysops}{feedback} = 0;
+    $gs->{sysops}{read_submissions} = 0;
     spit( $p, JSON::PP->new->canonical->encode($gs) );
     make_path("$t/reg$n");
     spit( "$t/reg$n/site.example", "docroot=$d\n" );
@@ -110,7 +110,7 @@ subtest 'a declined capability stays declined' => sub {
     my $out = repair( $real, $reg );
     is( sysops($d)->{maintenance_access}, 1, 'the top-up ran (the absent one is granted)' )
         or diag $out;
-    is( sysops($d)->{feedback}, 0, 'and feedback, declined, is still 0' );
+    is( sysops($d)->{read_submissions}, 0, 'and read_submissions, declined, is still 0' );
 };
 
 subtest 'the dry run says it would run the top-up, and runs nothing' => sub {

@@ -51,7 +51,7 @@ subtest 'SM645 CHANGED WHAT A MANAGER GROUP HAS LEFT TO DECIDE' => sub {
     # is delegate groups, which have never had it.
     my $g       = view();
     my %pending = map { $_ => 1 } @{ $g->{pending} || [] };
-    ok( !$pending{feedback},
+    ok( !$pending{read_submissions},
         'a manager group has no undecided capability - SM645 fills them' );
     ok( !$pending{manage_content}, 'a granted one is not pending either' );
     ok( !$pending{api} && !$pending{mcp},
@@ -67,24 +67,24 @@ subtest 'SM645 CHANGED WHAT A MANAGER GROUP HAS LEFT TO DECIDE' => sub {
 };
 
 subtest 'off is a DECISION now, not a deletion' => sub {
-    my $r = api( action => 'group-settings-set', group => 'ops', key => 'feedback', value => 'off' );
+    my $r = api( action => 'group-settings-set', group => 'ops', key => 'read_submissions', value => 'off' );
     ok( $r->{ok}, 'dismissing (off) succeeds' ) or diag explain $r;
     open my $fh, '<', "$d/lazysite/auth/groups-settings.json" or die $!;
     my $store = decode_json( do { local $/; <$fh> } );
     close $fh;
-    ok( exists $store->{ops}{feedback}, 'the key SURVIVES in the store' )
+    ok( exists $store->{ops}{read_submissions}, 'the key SURVIVES in the store' )
         or diag( 'Deleted: the store just forgot the decision, which is the '
             . 'pre-SM496 behaviour this file exists to prevent.' );
-    ok( !$store->{ops}{feedback}, 'as an explicit false' );
+    ok( !$store->{ops}{read_submissions}, 'as an explicit false' );
     my %pending = map { $_ => 1 } @{ view()->{pending} || [] };
-    ok( !$pending{feedback},       'and a declined capability stops pending' );
-    ok( !view()->{caps}{feedback}, 'while the grid shows it unticked' );
+    ok( !$pending{read_submissions},       'and a declined capability stops pending' );
+    ok( !view()->{caps}{read_submissions}, 'while the grid shows it unticked' );
 };
 
 subtest 'a dismissal is a decision, not a lock' => sub {
-    my $r = api( action => 'group-settings-set', group => 'ops', key => 'feedback', value => 'on' );
+    my $r = api( action => 'group-settings-set', group => 'ops', key => 'read_submissions', value => 'on' );
     ok( $r->{ok},                 're-granting from the grid works' ) or diag explain $r;
-    ok( view()->{caps}{feedback}, 'granted' );
+    ok( view()->{caps}{read_submissions}, 'granted' );
 };
 
 subtest 'a non-manager group is not nagged' => sub {

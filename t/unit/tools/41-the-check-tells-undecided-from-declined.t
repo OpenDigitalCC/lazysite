@@ -62,9 +62,9 @@ subtest 'ABSENT on a manager group: granted on the next use, no decision asked' 
     # the next use of the manager or the users tool, so there is nothing to
     # decide - and the remedy still names the manager, not a shell, first.
     my %g = %granted;
-    delete $g{feedback};    # the store has never seen it - a release-added cap
+    delete $g{read_submissions};    # the store has never seen it - a release-added cap
     my $out = site_with(%g);
-    like( $out, qr/do not hold capabilities this release has yet: ops\/feedback/,
+    like( $out, qr/do not hold capabilities this release has yet: ops\/read_submissions/,
         'names the group and the capability' );
     like( $out, qr/granted them on the next use of the manager or the users\s+tool \(opening the Users, Groups or Config page/,
         'says it is granted, and names the use that does it, the manager first' )
@@ -102,7 +102,7 @@ subtest 'a gap the top-up does not fill keeps the decision wording (SM1272)' => 
 
 subtest 'DECLINED is a decision, not a warning' => sub {
     my %g = %granted;
-    $g{feedback} = 0;       # somebody said no, and the store remembers
+    $g{read_submissions} = 0;       # somebody said no, and the store remembers
     my $out = site_with(%g);
     unlike( $out, qr/have not decided on capabilities/,
         'an explicit 0 does not warn' )

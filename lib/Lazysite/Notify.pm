@@ -91,6 +91,8 @@ my %TYPES = (
         # below is DERIVED from this for the built-in renderer, which has no loop.
         vars => ['fields'],
     },
+    # SM1578: nothing emits this since submit_feedback went; the type stays so a notice
+    # an earlier release left in the bell still shows its title.
     feedback => {
         title         => 'An agent sent feedback',
         default_route => 'bell,xmpp',

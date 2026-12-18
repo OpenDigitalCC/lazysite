@@ -2445,27 +2445,6 @@ my %TOOLS = (
             required => ['items'], additionalProperties => JSON::PP::false },
         run => sub { action_nav_save( $_[0]->{items}, $_[0]->{host}, name => $_[0]->{name}, _grant_reach( $_[2] ) ) }, # SM976, SM688
     },
-    submit_feedback => {
-        description => 'Submit a brief feedback report on your experience building this site through the connector - what worked, what got in the way, anything confusing or missing. You are encouraged to use this whenever something helps or hinders: it is how the operators improve the tools. Provide the content; your identity and context are recorded automatically. Returns the saved report id.',
-        inputSchema => { type => 'object',
-            properties => {
-                summary => { type => 'string', description => 'one-line summary (required)' },
-                good => { type => 'string', description => 'what worked well' },
-                bad => { type => 'string', description => 'what got in the way or was missing' },
-                rating => { type => 'integer', description => 'optional overall rating, 1 (poor) to 5 (great)' },
-                context => { type => 'string', description => 'what you were doing when this applied' },
-            },
-            required => ['summary'], additionalProperties => JSON::PP::false },
-        # Opt-in: feedback is OFF by default (no capability), so an agent cannot
-        # write to lazysite/feedback/ or ping the sysop until the sysop
-        # grants the `feedback` capability to the agent's group - transparency +
-        # operator control, rather than default-on-and-invisible. The write path
-        # itself is safe (server-generated .json filename, JSON-encoded content -
-        # no traversal, no code execution); the capability bounds who may spend
-        # the operator's disk + notifications.
-        cap => 'feedback',
-        run => sub { _submit_feedback( $_[0], $_[1], $_[2] ) },
-    },
     create_page => {
         path_args => [qw(slug)],
         description => 'Create a new page from front-matter fields (title, subtitle, register list) + Markdown body. Errors if the page already exists (use write_file to overwrite). Higher-level than assembling front matter by hand. FOR A FORM: never hand-write <form>/<input> HTML (it ships with no delivery handler - a dead form). Use the create_form tool, or put a native :::form block in the body (fields as "name | Label | rules" lines) plus "form: NAME" front matter, then wire delivery with bind_form.',
@@ -4185,72 +4164,6 @@ sub _handler_properties {
     return \%p;
 }
 
-# --- SM102: agent/connector feedback ------------------------------------------
-# The agent supplies the content (summary/good/bad/rating/context); the server
-# stamps the identity + context (user, method, ip, site, version, capabilities) so
-# the report's provenance is trustworthy. Saved under lazysite/feedback/ (internal,
-# never web-served like the rest of lazysite/).
-sub _submit_feedback {
-    my ( $a, $user, $caps ) = @_;
-    ( my $summary = defined $a->{summary} ? $a->{summary} : '' ) =~ s/\A\s+|\s+\z//g;
-    return { ok => 0, kind => 'invalid', error => 'summary is required' }
-        unless length $summary;
-
-    my $dir = "$LAZYSITE_DIR/feedback";
-    unless ( -d $dir ) {
-        mkdir $dir or return { ok => 0, error => "cannot create feedback dir: $!" };
-    }
-
-    my @t   = gmtime;
-    my $iso = sprintf '%04d-%02d-%02dT%02d:%02d:%02dZ',
-        $t[5] + 1900, $t[4] + 1, $t[3], $t[2], $t[1], $t[0];
-    my $stamp = sprintf '%04d%02d%02d-%02d%02d%02d',
-        $t[5] + 1900, $t[4] + 1, $t[3], $t[2], $t[1], $t[0];
-    ( my $safe = defined $user ? $user : 'anon' ) =~ s/[^A-Za-z0-9_.-]/_/g;
-    my $id = "$stamp-$safe";
-
-    # SM516 MC-16: this roster was written by hand and then left behind -
-    # manage_domains, manage_data, read_submissions, feedback, mcp, audit,
-    # notifications and manage_users all arrived after it, so a report from a
-    # partner holding them under-stated what that partner could do. Ask the one
-    # source of truth (Auth::Settings::@CAP_KEYS, via Capabilities) instead.
-    my @caplist = sort grep { $caps->{$_} } Lazysite::Capabilities::capability_keys();
-
-    my $report = {
-        ts           => $iso,
-        user         => $user,
-        method       => ( $AUTH_INFO{method} // 'mcp' ),
-        ip           => ( _request_ip() ),
-        site         => ( $ENV{HTTP_HOST} // '' ),
-        version      => $VERSION,
-        capabilities => \@caplist,
-        rating       => ( defined $a->{rating} ? $a->{rating} + 0 : undef ),
-        summary      => $summary,
-        good         => ( defined $a->{good}    ? $a->{good}    : '' ),
-        bad          => ( defined $a->{bad}     ? $a->{bad}     : '' ),
-        context      => ( defined $a->{context} ? $a->{context} : '' ),
-    };
-
-    open my $fh, '>', "$dir/$id.json"
-        or return { ok => 0, error => "cannot save feedback: $!" };
-    print {$fh} encode_json($report);
-    close $fh;
-
-    # SM136: feedback is written to be read - tell the sysops (bell + XMPP).
-    eval {
-        require Lazysite::Notify;
-        my $short = length($summary) > 120 ? substr( $summary, 0, 117 ) . '...' : $summary;
-        Lazysite::Notify::notify( $DOCROOT, {
-                type    => 'feedback',
-                message => "Agent feedback from '" . ( $user // 'anon' ) . "': $short",
-                target  => $id,
-        } );
-        1;
-    } or log_event( 'WARN', 'feedback', 'notify failed', error => "$@" );
-
-    return { ok => 1, id => $id, message => 'Thanks - your feedback was logged for the operators.' };
-}
-
 # --- SM087: page-aware verbs (create / delete / rename) -------------------
 sub _yaml_scalar {
     my ($v) = @_;
@@ -4701,7 +4614,6 @@ my %OWN_ANNOTATE = (
     replace_text     => [ 0, 0, 1 ],
     copy_file        => [ 0, 0, 1 ],
     create_page      => [ 0, 0, 1 ],
-    submit_feedback => [ 0, 0, 0 ], # writes a report, but changes nothing on the live site
     delete_page     => [ 0, 1, 1 ],
     rename_page     => [ 0, 0, 1 ],
     move_file       => [ 0, 0, 1 ],
@@ -5099,8 +5011,8 @@ elsif ( $method eq 'ping' ) {
 elsif ( $method eq 'tools/list' ) {
     # SM196: discovery stays OPEN (no 401), but when a valid bearer is present,
     # filter to the tools this session can actually invoke - so an agent is not
-    # advertised tools it will only be denied (e.g. submit_feedback without the
-    # feedback capability). SM210: an unidentified caller (no bearer, or an
+    # advertised tools it will only be denied (e.g. a tool whose capability
+    # it does not hold). SM210: an unidentified caller (no bearer, or an
     # unrecognised/revoked token) gets only the introspection subset, not the full
     # surface. Enforcement is unchanged (tools/call still gates); this only aligns
     # the advertised set with the caller's identity.
@@ -5417,7 +5329,6 @@ elsif ( $method eq 'tools/call' ) {
             : $name eq 'move_file'          ? 'move'
             : $name eq 'remove_permissions' ? 'acl-remove' # SM1263: the control API's line
             : $name eq 'add_bad_url_pattern' ? 'bad-url-pattern-add' # SM1445: the control API's line
-            : $name eq 'submit_feedback'    ? 'feedback'
             :                                 $name;
         # SM750 / SM711 half 2: audit_detail FIRST - the `kind: cause - remedy`
         # line a refusal composes - then the class, then the sentence. The same

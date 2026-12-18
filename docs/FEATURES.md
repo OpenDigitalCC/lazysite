@@ -475,7 +475,6 @@ effective set.
 | `notifications` | The manager notices bell - operator notifications such as form submissions and requests awaiting a response (SM136; seeded on `user-managers`) |
 | `read_submissions` | Least-privilege read of stored form submissions, without the broader `manage_forms` (SM187) |
 | `delete_submissions` | Delete **any** submission on the site, over the API. Off by default, and separate from `read_submissions` - a stored row records no author, so this cannot be narrowed to the rows a caller created (SM924) |
-| `feedback` | Agent feedback over MCP (`submit_feedback`); off by default (0.9.0) |
 | `create_sub_users` / `delegate_sub_user_creation` | Sub-account creation and onward delegation |
 
 The per-account `ui` flag in `user-settings.json` survives only as the
@@ -1061,6 +1060,47 @@ HttpOnly, SameSite=Strict cookie scoped to the endpoint.
 
 Not built: a site user's API-key sign-in (an API key cannot start an Odoo session), and the
 per-user path's own page and security entries. Page: `/docs/odoo`.
+
+## The AI forms extension (SM1578)
+
+`extensions/aiforms.pl`, a contract extension (installed disabled), lets a site
+declare a form that a person's AI fills in over MCP and hears back on. It is the
+replacement for the core `submit_feedback` tool, which went in the same release
+together with the `feedback` capability.
+
+- **The form** is a definition in `lazysite/aiforms/forms/<name>.json`: a title, the
+  instructions for the AI, the groups it is offered to, the **person's fields** (text,
+  free text, choice, yes or no, whole number, version) and an **agent part**, the
+  questions the AI answers for itself (what in the documentation misled it). The manager
+  page (`/manager/aiforms-forms`) lists the forms, copies the lazysite bug-report
+  template, saves a definition (its revision goes up by one) and removes one.
+- **Who may use it.** An approved person's account holds `mcp` and `aiforms_submit` by
+  membership of a group an operator makes on the Users page by hand: there is no
+  self-service door. Staff hold `aiforms_manage`. The person's tools are
+  `aiforms_list_forms`, `aiforms_get_form`, `aiforms_submit`, `aiforms_my_records`,
+  `aiforms_read_record` and `aiforms_answer`; the staff's are `aiforms_form_list`,
+  `aiforms_form_read`, `aiforms_form_save`, `aiforms_form_delete`,
+  `aiforms_template_list`, `aiforms_template_copy`, `aiforms_list_records`,
+  `aiforms_read_record_staff`, `aiforms_reply`, `aiforms_set_status`,
+  `aiforms_agent_notes` and `aiforms_record_delete`.
+- **A submit** is checked whole against the form, every problem named at once, and
+  stored under the account the door verified. A field carrying a key, token or connect
+  code is refused, naming the field and never echoing it. One record is one file under
+  `lazysite/aiforms/records/`, two submits in a second make two records, and a crash
+  leaves no half record.
+- **Hearing back.** Staff reply and move the status (`received`, `asking`, `accepted`,
+  `filed` with a reference, `closed`). The sender's list shows the status and the replies
+  not yet read; reading marks them read. A reply with status `asking` is a question the
+  sender answers once. The sender is told by an `event` notice that names the form and
+  the record and carries none of the text; a person who has opted in to mail notices
+  is mailed.
+- **The limits** are defaults, each a setting in `lazysite/aiforms.conf`:
+  `aiforms_submits_per_hour` 10, `aiforms_submits_per_day` 30,
+  `aiforms_answers_per_hour` 20, `aiforms_open_records` 50, `aiforms_field_max` 8000,
+  `aiforms_record_max` 32000, `aiforms_message_max` 4000, `aiforms_thread_max` 100.
+- **Records are data.** What a person's AI sent is returned as a value, never put into a
+  template, and staff results carry `untrusted`; the manager page writes it with
+  `textContent`.
 
 ## The payments extension (SM1158)
 

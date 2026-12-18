@@ -101,6 +101,21 @@ If a tool call is refused, the error's `reason` names the cause precisely:
 fresh code), `token-expired` (reconnect, or let the client refresh), or
 `token-invalid` (the token was revoked or the site secret was rotated - reconnect).
 
+## Reporting back through a form (an approved person)
+
+A site that has turned on the AI forms extension may offer a form to people it has
+approved. The operator approves a request, then adds the account to the group the form
+names (a separate step, on the Users page); that group holds `mcp` and `aiforms_submit`
+and nothing else. You then connect your AI as above, and ask it to list the forms
+(`aiforms_list_forms`) and fill one in. Three things are yours to do:
+
+1. Turn on mail notices for your account if you want to be told of a reply; there is
+   no way for the site to tell an AI, so a reply waits until your AI asks for its
+   reports (`aiforms_my_records`).
+2. Keep your credential to yourself, and leave passwords, tokens and keys out of a
+   report. The form refuses them.
+3. Ask your AI to show you a report before it sends it.
+
 ## Claude Desktop / Claude Code / scripts (static bearer)
 
 1. Users page → the partner → **Generate agent brief** (gives a pairing key) or

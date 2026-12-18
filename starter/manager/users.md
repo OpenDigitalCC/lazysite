@@ -284,7 +284,7 @@ var PERM_LABELS = {
   manage_connectors: 'Connectors',
   manage_notifications: 'Notification rules',
   manage_users: 'Users & groups', analytics: 'Analytics', audit: 'Audit trail',
-  notifications: 'Notifications', feedback: 'Agent feedback',
+  notifications: 'Notifications',
   read_submissions: 'Read submissions',
   delete_submissions: 'Delete any submission',
   approve_accounts: 'Approve account requests',

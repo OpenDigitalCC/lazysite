@@ -158,8 +158,7 @@ like( $api_src, qr/'describe-capabilities'/, 'describe-capabilities is a control
     ok( $surf->{notifications}{ui},       'notifications HAS a ui surface' );
     ok( !$surf->{audit}{mcp},             'audit has NO mcp surface' );
     ok( $surf->{audit}{api},              'audit HAS an api surface' );
-    ok( !$surf->{feedback}{webdav},       'feedback has NO webdav surface' );
-    ok( $surf->{feedback}{mcp},           'feedback HAS an mcp surface' );
+    ok( !exists $surf->{feedback}, 'the feedback capability is gone (SM1578)' );
     ok( !$surf->{read_submissions}{webdav}, 'read_submissions has NO webdav surface' );
 
     # Coverage + honesty: every action is present, every named channel is real.

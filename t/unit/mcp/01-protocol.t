@@ -41,7 +41,6 @@ my %caps = $u =~ /full/  ? (webdav=>1, manage_content=>1, manage_themes=>1, mana
          :                 (webdav=>1, manage_content=>1);
 $caps{manage_nav} = $caps{manage_forms} = 1 if $caps{manage_content};   # SM105/SM106: inherit from content
 $caps{mcp} = 1 unless $u =~ /nomcp/;   # SM126: an MCP client holds the mcp channel cap (a 'nomcp' user is refused by the gate)
-$caps{feedback} = 1 if $u =~ /fb/;     # feedback is OPT-IN: only a granted group holds it (default off)
 print encode_json({ ok => 1, settings => \%caps });
 STUB
 close $sf;
@@ -85,21 +84,21 @@ my %names = map { $_->{name} => $_ } @{ $r->{result}{tools} };
 ok( $names{whoami} && $names{describe_capabilities},
     'anonymous tools/list shows the introspection subset (SM210)' );
 ok( !$names{write_file} && !$names{activate_theme} && !$names{list_files}
-        && !$names{invalidate_cache} && !$names{submit_feedback},
+        && !$names{invalidate_cache},
     'anonymous tools/list withholds the write/management surface (SM210)' );
 ok( $names{whoami}{annotations}{readOnlyHint}, 'whoami is annotated read-only' );
 
 # --- SM196: an AUTHENTICATED tools/list is filtered to invocable tools ---------
 {
-    # Full caps but NO feedback grant: content/theme tools present, submit_feedback
-    # filtered out (it would only be denied at call time).
+    # Full caps: content/theme tools present, and a tool that is not served (the retired
+    # submit_feedback, SM1578) is not offered.
     my ( undef, $rf ) = mcp( { jsonrpc => '2.0', id => 20, method => 'tools/list' },
         auth => $bearer_full );
     my %fn = map { $_->{name} => $_ } @{ $rf->{result}{tools} };
     ok( $fn{whoami},         'authed list keeps whoami (introspection)' );
     ok( $fn{write_file},     'full caps: write_file present' );
     ok( $fn{activate_theme}, 'full caps: activate_theme present (manage_themes)' );
-    ok( !$fn{submit_feedback}, 'full caps, no feedback: submit_feedback filtered out (SM196)' );
+    ok( !$fn{submit_feedback}, 'submit_feedback is no longer a tool (SM1578)' );
 
     # Tool schema + annotation shape (asserted on the authed list, where the write
     # surface is visible - SM210 keeps it out of the anonymous list).
@@ -107,11 +106,11 @@ ok( $names{whoami}{annotations}{readOnlyHint}, 'whoami is annotated read-only' )
     ok( !$fn{write_file}{annotations}{readOnlyHint} && $fn{write_file}{annotations}{openWorldHint},
         'write_file: not read-only, open-world (publishes to the site)' );
 
-    # A session that DOES hold feedback sees submit_feedback.
+    # A session that held the retired feedback capability is not offered it either.
     my ( undef, $rfb ) = mcp( { jsonrpc => '2.0', id => 21, method => 'tools/list' },
         auth => 'Bearer claudefullfb:lzs_tok' );
     my %fbn = map { $_->{name} => 1 } @{ $rfb->{result}{tools} };
-    ok( $fbn{submit_feedback}, 'feedback held: submit_feedback advertised (SM196)' );
+    ok( !$fbn{submit_feedback}, 'a session that held feedback is not offered submit_feedback (SM1578)' );
 
     # A content/webdav-only session: no theme/layout tools.
     my ( undef, $rl ) = mcp( { jsonrpc => '2.0', id => 22, method => 'tools/list' },
@@ -404,22 +403,12 @@ is( $r->{error}{code}, -32602, 'unknown tool -> invalid params' );
 ( $st, $r ) = mcp( { jsonrpc => '2.0', id => 9, method => 'no/such/method' } );
 is( $r->{error}{code}, -32601, 'unknown method -> method not found' );
 
-# --- SM102: submit_feedback writes a stamped report and requires a summary -----
-# Feedback is OPT-IN (the `feedback` capability, off by default). A holder
-# ('claudefb') succeeds; a non-holder ('claudelim') is refused by the cap gate.
-my $bearer_fb = 'Bearer claudefb:lzs_tok';    # /fb/ -> holds the feedback cap + mcp
-( $st, $r ) = call( 'submit_feedback',
-    { summary => 'good run', good => 'fast', bad => 'forms tricky', rating => 4 }, $bearer_fb );
-ok( $r->{result}{structuredContent}{ok}, 'submit_feedback succeeds with the feedback cap' ) or diag( encode_json($r) );
-like( $r->{result}{structuredContent}{id}, qr/^\d{8}-\d{6}-claudefb\z/, 'feedback id is stamped with the user' );
-ok( -f "$d/lazysite/feedback/$r->{result}{structuredContent}{id}.json", 'feedback report written under lazysite/feedback/' );
-( $st, $r ) = call( 'submit_feedback', { good => 'no summary given' }, $bearer_fb );
-ok( !$r->{result}{structuredContent}{ok}, 'submit_feedback requires a summary' );
-
-# opt-in gate: an mcp agent WITHOUT the feedback capability cannot submit (and
-# thus cannot spend the operator's disk / notifications) - default is off.
-( $st, $r ) = call( 'submit_feedback', { summary => 'let me in' }, $bearer_lim );
-is( $r->{error}{code}, -32002, 'submit_feedback is refused without the feedback capability (opt-in)' );
-like( $r->{error}{message}, qr/feedback/, 'denial names the feedback capability' );
+# --- SM1578: submit_feedback is gone; asking for it is an unknown tool, whoever asks -----
+my $bearer_fb = 'Bearer claudefb:lzs_tok';
+for my $who ( $bearer_full, $bearer_fb, $bearer_lim ) {
+    ( $st, $r ) = call( 'submit_feedback', { summary => 'good run' }, $who );
+    is( $r->{error}{code}, -32602, 'submit_feedback is an unknown tool' );
+}
+ok( !-e "$d/lazysite/feedback", 'and nothing was written under lazysite/feedback/' );
 
 done_testing();

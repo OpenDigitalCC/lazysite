@@ -726,6 +726,24 @@ turn the visitor log off (`first_party: off` in `lazysite/stats.conf`) or shorte
 - **Scanner blocking:** the bad-URL auto-blocker (on by default) blocks a source
   IP after repeated scanner-probe hits; review and unblock on the manager **Stats**
   page, and tune the threshold/window under **Extensions -> Configure**.
+- **AI forms (SM1578):** a form a person's AI fills in over MCP and hears back on.
+  Turn the extension on under **Extensions**. On **AI forms** (`/manager/aiforms-forms`),
+  make a form from the lazysite bug-report template (or save your own definition), and
+  name the group it is offered to. To approve a person: approve their request, make a
+  group that holds `mcp` and `aiforms_submit` and nothing else, add the account to it
+  on the Users page, and send them a connect code or pairing key from there (a
+  separate step each; there is no self-service door). Reports are files under
+  `lazysite/aiforms/records/` (private, never served, not in a site package); reply,
+  ask a question (status `asking`), file with a reference or close from the same page.
+  A reply tells the sender by an `event` notice; a person who has not asked for mail
+  notices hears only when their AI asks. The limits are defaults, each a key in
+  `lazysite/aiforms.conf` (`aiforms_submits_per_hour` 10, `aiforms_submits_per_day` 30,
+  `aiforms_answers_per_hour` 20, `aiforms_open_records` 50, `aiforms_field_max` 8000,
+  `aiforms_record_max` 32000, `aiforms_message_max` 4000, `aiforms_thread_max` 100).
+  Delete a record that holds a secret with **Delete record**; withdrawing the group
+  or the capability refuses the next call and keeps the records. The core
+  `submit_feedback` tool and the `feedback` capability are gone; files an earlier
+  release wrote under `lazysite/feedback/` stay where they are, and you may delete them.
 
 ## What a site is running, read from outside
 

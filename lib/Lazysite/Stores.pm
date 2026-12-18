@@ -240,8 +240,8 @@ my @STORES = (
     },
     { dir => 'feedback',
         store => 0,
-        why => 'agent feedback files, addressed by name and listed for the operator; a file '
-            . 'that will not open is one the listing cannot show, not a fact about the site',
+        why => 'agent feedback files an earlier release wrote (the tool and its capability are gone, and an '
+            . 'operator may delete the directory); a file that will not open is not a fact about the site',
     },
     { dir => 'notify-templates',
         store => 0,

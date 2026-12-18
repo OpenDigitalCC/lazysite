@@ -384,7 +384,6 @@ __DATA__
       "delegate_sub_user_creation" : 1,
       "delete_submissions" : 1,
       "description" : "The site owner. Holds every capability except the remote api/mcp channels (manager groups are interactive-only), and may CONFER any capability - including the ones it does not hold - so narrowing what it holds never costs it the ability to delegate.",
-      "feedback" : 1,
       "grantable" : [
          "analytics",
          "api",
@@ -393,7 +392,6 @@ __DATA__
          "create_sub_users",
          "delegate_sub_user_creation",
          "delete_submissions",
-         "feedback",
          "housekeeping",
          "manage_briefs",
          "manage_config",

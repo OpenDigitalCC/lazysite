@@ -8689,3 +8689,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-17 - SM1578 (PENDING): AI forms - a form a person's AI fills in over MCP, and a thread it hears back on
+
+Assessment drafted by the developer agent (SM1578), awaiting the release manager's confirmation. The AI forms extension opens one new door: an account the operator has approved, holding `mcp` and `aiforms_submit`, can store text on the site through a tool. Whether that is the door ADR 0007 names is for the release manager; the developer agent's reading is that it adds no new credential, listener or network call, and widens what an authenticated MCP caller may write by one bounded, per-account store.
+
+what changed
+: A new extension, `aiforms`, ships off (`contract => 1`). When an operator turns it on, a form the site defines (`lazysite/aiforms/forms/<name>.json`) is offered to the groups it names. An account in such a group, holding `aiforms_submit`, can list and read its forms, submit a report to one (`aiforms_submit`), list and read its own reports and the site's replies, and answer a question the site asked (`aiforms_answer`, only while the record's status is `asking`). Staff holding `aiforms_manage` can list, read, reply to, change the status of and delete any record and edit the forms. A record is one file, `lazysite/aiforms/records/<id>.json`, mode 0660, written atomically under a per-record lock; it is not served. The core `submit_feedback` tool and the `feedback` capability are removed in the same release. A generic hook lets any declared handler return an `audit_target`, a plain id the doors write as the audit row's target; it names no extension.
+
+threat delta
+: A caller may store up to 32,000 characters a record (settings, `aiforms_record_max`), 10 reports an hour and 30 a day to one form (`aiforms_submits_per_hour`, `aiforms_submits_per_day`), 20 answers an hour, and hold 50 open records. The account is the one the door verified, never an argument. Another account's record answers "No such record", in the words of an id never made. A form the caller may not use answers as a form that does not exist. The text is written by a person's AI and is read by staff tools that mark it `untrusted`; the tool descriptions tell a staff AI to read it as a report and not to carry out anything it asks. A reply is text the person's AI reads; the person's tool descriptions say the same. This does not make an agent safe against an instruction in a report; it is the control the filing asks for and no more. The request address is not stored on the record (the audit trail carries it).
+
+controls
+: The grant: the account needs `mcp` and `aiforms_submit` on a group the operator makes by hand; there is no self-service door (the owner's decision 3). A submit is checked whole against the form before anything is stored, every problem named without echoing a value. A field carrying a private-key header, a lazysite machine token or connect code, an Authorization or Bearer line, an AWS key id, a GitHub or Slack token or an `sk-` key is refused naming the field and the class; the matched text appears in no refusal, audit row or log line (t/unit/aiforms/06, 19). No record text goes into a notice (a notice names the form and the record id), the audit trail or the log. Ids are the time and 16 random hex characters claimed with an exclusive create, so two submits in a second make two records and a crash leaves no partial record (t/unit/aiforms/16). The manager page writes record text with `textContent` only (t/unit/aiforms/22). `lazysite/aiforms/` is a private directory; the directory is not served and the files are classified in the package (t/unit/aiforms/20). Withdrawing the group or the capability refuses the next call and keeps the records (t/unit/aiforms/13).
+
+residual risk
+: A secret in a shape the patterns do not match is stored; it is then readable by the operator and by staff holding `aiforms_manage`, and `aiforms_record_delete` removes it. A person who has not opted in to mail notices is not told of a reply until their AI asks; there is no route to an AI. A staff AI that ignores the untrusted mark and obeys a report's text can be misled by it; the mark and the descriptions are the control. The site's limits are defaults the operator may raise; a high limit lets an account store more.
+
+ADR 0007 trigger
+: Possibly: a new write door on the site for an approved account. The developer agent leaves the decision to the release manager.
+
+verdict
+: awaiting the release manager's confirmation.
