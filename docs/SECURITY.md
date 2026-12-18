@@ -8645,7 +8645,7 @@ ADR 0007 trigger
 verdict
 : awaiting the release manager's confirmation.
 
-### 2026-12-17 - n1009 (0.17.17, PENDING): only a rule that governs reading covers a private-store file
+### 2026-12-17 - SM1583 (n1009; 0.17.17, PENDING): only a rule that governs reading covers a private-store file
 
 Assessment drafted by the developer agent (n1009); awaiting the release manager's confirmation. A narrowing of what counts as covering a private-store file under SM1583, by the owner's decision of 17 December 2026.
 
