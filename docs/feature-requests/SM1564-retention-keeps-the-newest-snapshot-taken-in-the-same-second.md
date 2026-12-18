@@ -4,7 +4,7 @@ title: "SM1564: retention keeps the newest snapshot taken in the same second"
 subtitle: "The manager's snapshot retention ordered a kind's snapshots by whole-second mtime alone. Snapshots taken in one second tied, directory order chose the survivors, and the snapshot just taken could be expired."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-09
 raised-by: "lazysite (SM1560's suite in the build image, run 20261209T114606Z, t/unit/manager/64)"
 area: backups
