@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.16"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.17"
 brand: plain
 ---
 
@@ -2374,6 +2374,16 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.17** (2026-12-18, edge) - **A write-only rule no longer covers a
+  private-store file, and a newcomer finds the platform, the release and the
+  first sign-in.** A private-store file whose only access rule is write-only is
+  refused and logged as one with no rule, and lazysite check names it; a read,
+  draft or owner-only rule still covers it (n1009, n1014). New
+  docs/PLATFORMS.md says where lazysite has run and which release to take; the
+  README, the install guide and the Docker guide give a newcomer the download,
+  the first sign-in and the steps after it, held by four new lints (SM1580).
+  The 0.17.16 CHANGELOG section is whole again after two later landings
+  repeated it (n1012).
 - **0.17.16** (2026-12-18, edge) - **Dot paths and unruled private-store files
   are not served, a theme says its layout comes first, and uploads use a
   private working folder.** A path with any segment starting with a dot is the
