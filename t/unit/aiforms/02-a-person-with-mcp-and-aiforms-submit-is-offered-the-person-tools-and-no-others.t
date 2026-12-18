@@ -48,7 +48,7 @@ subtest 'a reporter is offered the person\'s tools and no staff tool' => sub {
 
 subtest 'staff are offered the staff tools and not the person\'s' => sub {
     my @t = mine( names('sam') );
-    is_deeply( \@t, [qw(aiforms_agent_notes aiforms_form_list aiforms_list_records aiforms_read_record_staff aiforms_record_delete aiforms_reply aiforms_set_status)], 'the seven staff tools' ) or diag explain \@t;
+    is_deeply( \@t, [qw(aiforms_agent_notes aiforms_form_delete aiforms_form_list aiforms_form_read aiforms_form_save aiforms_list_records aiforms_read_record_staff aiforms_record_delete aiforms_reply aiforms_set_status aiforms_template_copy aiforms_template_list)], 'the twelve staff tools' ) or diag explain \@t;
 };
 
 subtest 'mcp alone sees neither, and an anonymous caller only introspection' => sub {

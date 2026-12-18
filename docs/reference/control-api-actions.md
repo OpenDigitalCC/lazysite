@@ -75,7 +75,10 @@ tone: medium
 `address-profiles` | manage_users |  
 `aiforms-agent-notes` | aiforms_manage | form (query), since (query)
 `aiforms-answer` | aiforms_submit | id (body), text (body)
+`aiforms-form-delete` | aiforms_manage | name (body)
 `aiforms-form-list` | aiforms_manage |  
+`aiforms-form-read` | aiforms_manage | name (query)
+`aiforms-form-save` | aiforms_manage | form (body)
 `aiforms-get-form` | aiforms_submit | form (query)
 `aiforms-list-forms` | aiforms_submit |  
 `aiforms-list-records` | aiforms_manage | form (query), status (query), account (query), since (query), limit (query), offset (query)
@@ -86,6 +89,8 @@ tone: medium
 `aiforms-reply` | aiforms_manage | id (body), text (body), status (body)
 `aiforms-set-status` | aiforms_manage | id (body), status (body), reference (body)
 `aiforms-submit` | aiforms_submit | form (body), fields (body), agent (body)
+`aiforms-template-copy` | aiforms_manage | template (body), name (body), groups (body)
+`aiforms-template-list` | aiforms_manage |  
 `aliases-list` | manage_content | host (query), path (query)
 `analyse_visitors` | analytics | window (query), day (query), month (query), index (query), trails (query), host (query), by_host (query), by_account (query)
 `artifact-backups-delete` | purge | path (query)
