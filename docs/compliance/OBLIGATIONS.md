@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.15
+reviewed_at_version: 0.17.16
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-17
+reviewed_on:         2026-12-18
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.16: what a person must confirm
+
+Patch-walked on 2026-12-18 by tools/release-material.pl for 0.17.16, an **edge patch** of 0.17.15, against the
+diff alone (`git diff v0.17.15 HEAD`, 65 files). Runtime files it changes: `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Check.pm`, `extensions/odoo/lib/Lazysite/Odoo/Daemon.pm`, `installers/apache/vhost-cgi.conf.example`, `installers/apache/vhost-fcgi.conf.example`, `installers/nginx/vhost-cgi.conf.example`, `installers/nginx/vhost-fcgi.conf.example`, `lazysite-odoo.pl`, `lazysite-processor.pl`, `lazysite-processor/acl.pm`, `lazysite-processor/pipeline.pm`, `lib/Lazysite/Capabilities.pm`, `lib/Lazysite/FrontDoor.pm`, `lib/Lazysite/Manager/Common.pm`, `lib/Lazysite/Manager/Layouts.pm`, `lib/Lazysite/Manager/Themes.pm`, `starter/lazysite/templates/docs/features/configuration/layouts.md`, `starter/lazysite/templates/docs/features/configuration/themes.md`, `starter/lazysite/templates/docs/odoo.md`, `starter/manager/appearance.md`, `tools/lazysite-check.pl`.
+Register entries it carries: 2026-12-17 - SM1581 (0.17.16, PENDING): an apply-immediate Odoo write is one oomd request, and the approval on it names the person; 2026-12-17 - SM1583 (n1010; 0.17.16, PENDING): a dot path and a private-store file no access rule covers are not served; 2026-12-17 - SM1582 (n1010; 0.17.16, PENDING): a theme refused for a missing layout says whether the layouts repository offers it; 2026-12-17 - SM1577 (n1010; 0.17.16, PENDING): a theme or layout upload works in a private folder made new for each request. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.15.
 
 # Walked for 0.17.15: what a person must confirm
 

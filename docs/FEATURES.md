@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.15"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.16"
 brand: plain
 ---
 
@@ -2374,6 +2374,17 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.16** (2026-12-18, edge) - **Dot paths and unruled private-store files
+  are not served, a theme says its layout comes first, and uploads use a
+  private working folder.** A path with any segment starting with a dot is the
+  site's 404 (/.well-known/ still served), and a private-store file no access
+  rule covers is refused and logged, with lazysite check naming it (SM1583). A
+  theme refused for a missing layout says what to do, and the Appearance page
+  offers to install the layout and then the theme (SM1582). Theme and layout
+  uploads work in a new private folder under TMPDIR, also behind a symbolic
+  link as on macOS (SM1577). An immediate Odoo write is one request where oomd
+  offers run-apply (SM1581). A dated plan may name files not yet built (n1007,
+  tests only).
 - **0.17.15** (2026-12-17, edge) - **A stable cut takes the nightly's tier
   passes, and a remote run is done when the waiter says so.** Release tooling
   only. A stable or certified build first checks that the nightly has passed

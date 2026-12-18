@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, from an external report against the 0.17.2 Docker install (RI-004), whose follow-up noticed both once statics were served"
 area: engine
-status-note: "SHIPPED (PENDING) - all four points built. The engine and the one-rule front door refuse a dot path (404, /.well-known/ excepted); the cgi and fcgi templates do the same; an unruled private-store file or page is refused and logged, and lazysite check lists it. Tests: t/unit/processor/74, t/unit/lib/21, t/integration/847, t/integration/237, t/tools/04."
+status-note: "SHIPPED (0.17.16) - all four points built. The engine and the one-rule front door refuse a dot path (404, /.well-known/ excepted); the cgi and fcgi templates do the same; an unruled private-store file or page is refused and logged, and lazysite check lists it. Tests: t/unit/processor/74, t/unit/lib/21, t/integration/847, t/integration/237, t/tools/04."
 ---
 
 # What happens
