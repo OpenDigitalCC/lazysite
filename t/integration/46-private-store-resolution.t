@@ -102,15 +102,15 @@ subtest 'a draft section in the private store 404s rather than bouncing' => sub 
         'and 404, because a draft section does not admit that it exists' );
 };
 
-# --- an ungoverned file in the private store still resolves -----------------
-# The store is where gated content lives, but resolution must not depend on the
-# ACL: a path that is there for any reason is found, and the ACL decides
-# separately. Coupling them would make a store/ACL mismatch fail open.
-subtest 'resolution does not depend on there being an ACL' => sub {
+# --- an ungoverned file in the private store is refused ---------------------
+# The store is where gated content lives, so a file there that no rule covers
+# is a store/ACL mismatch, and since SM1583 it fails closed: the site's 404,
+# logged as a store anomaly (t/integration/237 checks the log line).
+subtest 'a store file with no ACL at all is refused, closed by default' => sub {
     with_acls( {} );
-    like( get_anon('/upcoming/secret.pdf'), qr/PRIVATEBYTES/,
-        'with no ACL at all the private file is served - resolution and the '
-            . 'access decision are separate questions' );
+    my $out = get_anon('/upcoming/secret.pdf');
+    unlike( $out, qr/PRIVATEBYTES/, 'with no ACL at all the private file is not served' );
+    like( $out, qr/Status: 404/, "and the answer is the site's 404" );
 };
 
 # --- the docroot is untouched ------------------------------------------------
