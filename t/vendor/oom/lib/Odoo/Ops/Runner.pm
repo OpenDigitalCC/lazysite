@@ -29,6 +29,7 @@ use Odoo::Portable;
 
 our %SIDE;    # see _side_before
 
+use constant NONE_ANSWER => 'none (over XML-RPC Odoo cannot marshal an empty answer; the call ran)';
 use constant UNKNOWN_REASON => 'the request was sent and no answer came; Odoo may have made this change';
 
 =head1 NAME
@@ -146,8 +147,14 @@ sub apply ($class, $ctx, $plan, %opts) {
         fix     => 'apply with the config of the instance the plan was made for, or plan again with this one: oom-ops run ' . $plan->op . ' ...',
     ) if Odoo::Ops::json()->encode( $plan->instance ) ne Odoo::Ops::json()->encode( $ctx->instance );
 
+    # an operation may refuse a plan its config no longer allows (pay.settle with pay_settle = off): read again at apply
+    if ( !$opts{acting} ) {
+        my $cls = eval { Odoo::Ops::Registry->new->class_for( $plan->op ) };
+        $cls->apply_gate($ctx) if $cls && $cls->can('apply_gate');
+    }
+
     # a plan made for a person is applied with the service credential, by that person only (Odoo::Ops::Acting)
-    return Odoo::Ops::Acting->as_service( $ctx, $plan->acts_for, sub ($svc) { $class->apply( $svc, $plan, %opts, acting => 1 ) }, op => $plan->op )
+    return Odoo::Ops::Acting->as_service( $ctx, $plan->acts_for, sub ($svc) { $class->apply( $svc, $plan, %opts, acting => 1 ) }, op => ( $plan->op eq 'revert' ? ( $plan->{params}{of_op} // 'revert' ) : $plan->op ) )   # a revert plan is judged as the operation it undoes
         if $plan->acts_for && !$opts{acting};
 
     my $dir = $opts{dir}
@@ -220,18 +227,31 @@ sub apply ($class, $ctx, $plan, %opts) {
 
         # what must hold around the apply: read now, and again after the last change
         my @invariants = Odoo::Ops::Invariant->for_plan( $ctx, $plan );
-        my @skipped    = grep { !_scope_reads( $plan, $_->{model} ) } @invariants;
-        @invariants = grep { _scope_reads( $plan, $_->{model} ) } @invariants;
-        my $inv_before = Odoo::Ops::Invariant->measure_all( $client, \@invariants );
+        my $reads_all  = sub ($i) { !grep { !_scope_reads( $plan, $_ ) } Odoo::Ops::Invariant->models_read($i) };
+        my @skipped    = grep { !$reads_all->($_) } @invariants;
+        @invariants = grep { $reads_all->($_) } @invariants;
+        # the records the plan names, and after the apply also those it made: what an invariant's crossings read
+        my %touched;
+        my $touch = sub ($model, @ids) { $touched{$model}{$_} = 1 for grep { defined && /^\d+\z/ } @ids };
+        for my $c ( @{ $plan->changes } ) {
+            next if !$c->{model} || $c->{action} eq 'skip' || $c->{action} eq 'hold';
+            $touch->( $c->{model}, $c->{id}, ref $c->{ids} eq 'ARRAY' ? @{ $c->{ids} } : () );
+        }
+        my $touched_ids = sub () { +{ map { $_ => [ sort { $a <=> $b } keys %{ $touched{$_} } ] } keys %touched } };
+        my $inv_before = Odoo::Ops::Invariant->measure_all( $client, \@invariants, touched => $touched_ids->() );
 
-        my ( %counts, %by_bucket, %refs, $verified, $not_verified, $stopped );
+        my ( %counts, %by_bucket, %refs, %ended, $verified, $not_verified, $stopped );
         my ( %created, %written, %unlinked, @custom, @failed, @unknown, @held );    # what the result reports back
         my $record = sub ( $c, $entry, $outcome ) {
+            $ended{ $c->{seq} } = $outcome;
+            my $secret = delete $entry->{secret};
+            $touch->( $c->{model}, $entry->{id} ) if $c->{model} && !ref $entry->{id};
             $refs{ $c->{ref} } = $entry->{id} if $outcome eq 'done' && defined $c->{ref};
             if ( $outcome eq 'done' ) {
                 my %made = ( create => \%created, write => \%written, unlink => \%unlinked );
                 push @{ $made{ $c->{action} }{ $c->{model} } }, $entry->{id} // $c->{id} if $made{ $c->{action} };
-                push @custom, { key => $c->{key}, kind => $c->{kind}, returned => $entry->{returned}, ( $entry->{created} ? ( created => $entry->{created} ) : () ) } if $c->{action} eq 'custom';
+                push @custom, { key => $c->{key}, kind => $c->{kind}, returned => ( $secret ? { %{ ref $entry->{returned} eq 'HASH' ? $entry->{returned} : {} }, %$secret } : $entry->{returned} ),
+                    ( $secret ? ( secret => [ sort keys %$secret ] ) : () ), ( $entry->{created} ? ( created => $entry->{created} ) : () ) } if $c->{action} eq 'custom';
                 # a created row that brought other records into being says which, in the summary as in the journal
                 push @custom, { key => $c->{key}, kind => 'made alongside', returned => { model => $c->{model}, id => $entry->{id} }, created => $entry->{created} }
                     if $c->{action} eq 'create' && ref $entry->{created} eq 'ARRAY' && @{ $entry->{created} };
@@ -315,6 +335,11 @@ sub apply ($class, $ctx, $plan, %opts) {
                 if ( $c->{action} eq 'skip' || $c->{action} eq 'hold' ) {
                     $outcome = $c->{action} eq 'skip' ? 'skipped' : 'held';
                 }
+                elsif ( defined $c->{follows} && ( my ($not) = grep { ( $ended{$_} // '' ) ne 'done' } ref $c->{follows} ? @{ $c->{follows} } : $c->{follows} ) ) {
+                    # a change about another (a note after its write) is made only when that one was done
+                    $outcome = 'skipped';
+                    $entry{reason} = "change $not, which this one follows, ended " . ( $ended{$not} // 'not attempted' ) . '; nothing was sent';
+                }
                 elsif ( $c->{action} eq 'create' && $c->{unique_by}
                     && defined( my $have = $class->_existing( $client, $c ) ) )
                 {
@@ -329,7 +354,8 @@ sub apply ($class, $ctx, $plan, %opts) {
                         $ctx->audit->ready;
                         # id_ref: a write, call or custom change on a record an earlier change makes; its id is known now
                         my $resolved = { %$c, vals => _resolve_refs( $c->{vals}, \%refs ),
-                            ( defined $c->{id_ref} ? ( id => _resolve_refs( { '$ref' => $c->{id_ref} }, \%refs ) ) : () ) };
+                            ( defined $c->{id_ref} ? ( id => _resolve_refs( { '$ref' => $c->{id_ref} }, \%refs ) ) : () ),
+                            ( ref $c->{verify} eq 'HASH' ? ( verify => _resolve_refs( $c->{verify}, \%refs ) ) : () ) };
                         # the journal names the record an id_ref change acted on (a call has no later place to learn it)
                         $entry{id} //= $resolved->{id} if defined $c->{id_ref};
                         $entry{vals} = $orig{ $c->{seq} } ? _resolve_refs( $orig{ $c->{seq} }{vals}, \%refs ) : $resolved->{vals} if exists $c->{vals};
@@ -339,13 +365,13 @@ sub apply ($class, $ctx, $plan, %opts) {
                     };
                     if ( !$ok ) {
                         my $err = $@;
-                        # Odoo asked which way a backorder goes and the change did not say: held, with the moves
-                        # short, for the caller to decide (the transfer stays staged)
-                        if ( blessed($err) && $err->isa('Odoo::Error') && $err->kind eq 'refused' && ( $err->code // '' ) eq 'backorder-choice' ) {
+                        # Odoo asked which way a backorder goes, or whether an expired lot may go, and the change did not say:
+                        # held, with the moves short or the lot named, for the caller to decide (the transfer stays staged)
+                        if ( blessed($err) && $err->isa('Odoo::Error') && $err->kind eq 'refused' && ( $err->code // '' ) =~ /\A(?:backorder|expiry)-choice\z/ ) {
                             $outcome = 'held';
                             $entry{reason} = $err->message . '; fix: ' . $err->fix;
-                            $entry{hold}   = 'backorder-choice';
-                            push @held, { seq => $c->{seq}, key => $c->{key}, bucket => $c->{bucket}, hold => 'backorder-choice', reason => $entry{reason} };
+                            $entry{hold}   = $err->code;
+                            push @held, { seq => $c->{seq}, key => $c->{key}, bucket => $c->{bucket}, hold => $err->code, reason => $entry{reason} };
                         }
                         else { $outcome = $fail->( $c, \%entry, $err ) }
                     }
@@ -354,9 +380,9 @@ sub apply ($class, $ctx, $plan, %opts) {
             }
         }
 
-        my @inv_rows = Odoo::Ops::Invariant->judge( \@invariants, $inv_before, Odoo::Ops::Invariant->measure_all( $client, \@invariants ) );
+        my @inv_rows = Odoo::Ops::Invariant->judge( \@invariants, $inv_before, Odoo::Ops::Invariant->measure_all( $client, \@invariants, touched => $touched_ids->() ) );
         # a plan saved before its scope named the read cannot be checked: say so, never pass it silently
-        push @inv_rows, map { { name => $_->{name}, model => $_->{model}, text => $_->{text}, ok => 1, skipped => "plan scope lacks search_read on $_->{model}" } } @skipped;
+        push @inv_rows, map { { name => $_->{name}, model => $_->{model}, text => $_->{text}, ok => 1, skipped => 'plan scope lacks search_read on ' . join( ', ', Odoo::Ops::Invariant->models_read($_) ) } } @skipped;
         my $inv_failed = grep { !$_->{ok} && !$_->{preexisting} && !$_->{skipped} } @inv_rows;
 
         my $finished = $ctx->now;
@@ -720,9 +746,23 @@ sub _do_change ($class, $client, $c, $entry, $ctx = undef) {
         my $class = Odoo::Ops::Registry->new->class_for_handler( $c->{handler} );
         # OOM_STRICT_CALLS=1 (the offline suite sets it): the apply may make only the calls the change declared
         local $Odoo::Ops::Guard::DECLARED = $ENV{OOM_STRICT_CALLS} && ref $c->{calls} eq 'ARRAY' ? { map { ( "$_->[0].$_->[1]" => 1 ) } @{ $c->{calls} } } : undef;
-        my $out = $class->apply_custom( $client, $c );
+        delete $client->{answer};
+        # a handler that keeps state beside Odoo (shop.signup's bound) asks for the run's context; the others take the two arguments they always did
+        my $out = $class->can('wants_ctx') && $class->wants_ctx ? $class->apply_custom( $client, $c, $ctx ) : $class->apply_custom( $client, $c );
+        # XML-RPC and a method that answered None (account.post, core.action): it ran. The handler's own read-back
+        # of the record's state is the proof; a handler that read nothing back leaves the change not verified.
+        if ( ( delete $client->{answer} // '' ) eq 'none-unmarshalled' ) {
+            $entry->{answered} = NONE_ANSWER;
+            # read back means a value read: an after-image of only the record's id (or model and method) proves nothing
+            if ( !( ref $out->{after} eq 'HASH' && grep { !/\A(?:id|model|method)\z/ } keys %{ $out->{after} } ) ) {
+                $entry->{unverified} = "unverified: $c->{model} $c->{handler} ran but Odoo's answer could not be marshalled over XML-RPC, and nothing was read back";
+                $out->{after} = undef;
+            }
+        }
         $entry->{id}       = $out->{id} if defined $out->{id};
         $entry->{returned} = $out->{returned} if exists $out->{returned};
+        # what the change hands the caller and must not keep (an order's access token): in the result in memory, never in the journal or result.json
+        $entry->{secret} = { %{ $out->{secret} } } if ref $out->{secret} eq 'HASH' && %{ $out->{secret} };
         $entry->{reported} = $out->{reported} if defined $out->{reported};
         # what Odoo made as a side effect of the method (core.action, core.wizard): [ { model, id, name, state } ]
         $entry->{created} = $out->{created} if ref $out->{created} eq 'ARRAY' && @{ $out->{created} };
@@ -732,8 +772,13 @@ sub _do_change ($class, $client, $c, $entry, $ctx = undef) {
         my $ids = $c->{ids} // ( $c->{id} ? [ $c->{id} ] : [] );
         # no verify: the model's state, when its behaviour file names one, is read before and after
         my ( $sfield, $sbefore, $swhy ) = $c->{verify} ? () : $class->_call_state( $ctx, $client, $c->{model}, $ids );
+        delete $client->{answer};    # the mark the transport leaves is this call's own
         my $ret = $client->execute_kw( $c->{model}, $c->{method},
             [ $ids, @{ $c->{args} // [] } ], $c->{kwargs} // {} );
+        # XML-RPC: Odoo committed the call and then could not marshal its None answer. The call ran; the
+        # read-back below is the proof, and without one the change says it is not proven.
+        my $none = ( delete $client->{answer} // '' ) eq 'none-unmarshalled';
+        $entry->{answered} = NONE_ANSWER if $none;
         $entry->{returned} = $ret if !ref $ret || ( ref $ret eq 'ARRAY' && !grep { ref } @$ret );
         # a call that says what it should have produced is read back:
         # verify => { model, fields => { field => expected } }, the ids
@@ -762,6 +807,7 @@ sub _do_change ($class, $client, $c, $entry, $ctx = undef) {
             return $entry->{after} = { ids => [@$ids], $sfield => ( @$ids == 1 ? $now{ $ids->[0] } : \%now ) };
         }
         $entry->{unverified} = $swhy if defined $swhy;
+        $entry->{unverified} = "unverified: $c->{model} $c->{method} ran but Odoo's answer could not be marshalled over XML-RPC, and the call named no verify" if $none && !$c->{verify};
         return undef;
     }
     Odoo::Error->throw( kind => 'usage', message => "cannot apply action '$action'" );
@@ -1082,7 +1128,7 @@ sub revert_plan ($class, $ctx, $journal_path, %o) {
     Odoo::Ops::Runs->refuse_closed( _dir_of($journal_path) );
     my ( $header, $changes ) = Odoo::Ops::Journal->read($journal_path);
     # a run made for a person is undone by that person, planned through the service credential
-    return Odoo::Ops::Acting->as_service( $ctx, $header->{acts_for}, sub ($svc) { $class->revert_plan( $svc, $journal_path, acting => 1 ) }, op => 'revert' )
+    return Odoo::Ops::Acting->as_service( $ctx, $header->{acts_for}, sub ($svc) { $class->revert_plan( $svc, $journal_path, acting => 1 ) }, op => ( $header->{op} // 'revert' ) )
         if $header->{acts_for} && !$o{acting};
     my $other = $class->_journal_owner( $ctx, $header, 'revert' );
 
@@ -1201,6 +1247,10 @@ sub revert_plan ($class, $ctx, $journal_path, %o) {
             );
             $scope{ $c->{model} }{$_} = 1 for qw(read write);
         }
+        elsif ( $c->{action} eq 'call' && ( $c->{method} // '' ) eq 'message_post' ) {
+            # the message_post of a thread: the message it made is emptied the way discuss.delete does it
+            $class->_revert_post( $ctx, $plan, $c, $c->{returned}, \%scope );
+        }
         elsif ( $c->{action} eq 'custom' ) {
             my ( $undo, $why, $handler ) = $class->_undo_custom($c);
             # what the action made is named on the revert's line; the revert never plans a change to it
@@ -1260,6 +1310,46 @@ sub revert_plan ($class, $ctx, $journal_path, %o) {
         if %{ $inbound->{unknown} };
     $plan->set_scope($ps);
     return $plan->finalize;
+}
+
+# The inverse of a message_post: the message it made (the id the journal holds as the method's return value) is
+# emptied by discuss.delete, planned as this login, so a message Odoo would refuse is held with the reason
+# (not-author, series) before anything is sent. A journal that did not record the id holds as irreversible.
+sub _revert_post ($class, $ctx, $plan, $c, $ret, $scope) {
+    my @ids = _returned_ids($ret);
+    my $on  = "$c->{model}" . ( defined $c->{id} ? " $c->{id}" : '' );
+    if ( @ids != 1 ) {
+        $plan->add(
+            bucket => 'irreversible', action => 'hold', model => $c->{model},
+            of_seq => $c->{seq}, undoes => $c->{seq},
+            reason => "message_post on $on: the journal did not record the id of the message it made (a run from before 0.45), so there is no message to take back by id",
+        );
+        return;
+    }
+    my $mid = $ids[0];
+    require Odoo::Ops::Discuss::Delete;
+    my $dp = eval { Odoo::Ops::Discuss::Delete->new( ctx => $ctx, params => { message => $mid } )->run };
+    if ( my $e = $@ ) {
+        die $e if !( blessed($e) && $e->isa('Odoo::Error') && ( $e->kind // '' ) eq 'refused' );
+        $plan->add( bucket => ( $e->code // 'series' ), action => 'hold', model => $c->{model}, of_seq => $c->{seq}, undoes => $c->{seq},
+            reason => "message_post on $on made message $mid: " . $e->message );
+        return;
+    }
+    my %ch = %{ $dp->changes->[0] };
+    my $why = "undo message_post on $on: message $mid is emptied the way Odoo's client empties a note (the record stays, with its body removed)";
+    if ( $ch{action} eq 'custom' ) {
+        %ch = ( %ch, bucket => 'undo-post', key => "undo:message:$mid", unmakes => 1, reason => $why, of_seq => $c->{seq}, undoes => $c->{seq} );
+        $plan->add(%ch);
+        my $op = bless { ctx => $ctx, params => {} }, 'Odoo::Ops::Discuss::Delete';
+        my $hs = $op->scope_for('apply');
+        for my $m ( keys %$hs ) { $scope->{$m}{$_} = 1 for @{ $hs->{$m} } }
+        return;
+    }
+    $plan->add(
+        bucket => ( $ch{action} eq 'skip' ? 'undo-post' : $ch{bucket} ), action => $ch{action}, model => $c->{model}, id => $mid,
+        of_seq => $c->{seq}, undoes => $c->{seq}, reason => "message_post on $on made message $mid: " . ( $ch{reason} // '' ),
+    );
+    return;
 }
 
 # The reason a restored value would be refused by Odoo, from the behaviour file's guards: the file says which write
@@ -1624,9 +1714,10 @@ sub resume_plan ($class, $ctx, $journal_path, %o) {
     my @stale = $ctx->guard->with_scope( $scope, 'resume', sub { $class->_stale_changes( $ctx->client, \@carry, $ctx ) } );
     my %stale = map { $_ => 1 } @stale;
 
+    my %now;    # the number a carried change has in this plan
     for my $c (@carry) {
         if ( $stale{ $c->{seq} } ) {
-            $plan->add(
+            $now{ $c->{seq} } = $plan->add(
                 bucket => 'stale', action => 'hold', model => $c->{model}, id => $c->{id}, key => $c->{key},
                 reason => "$c->{model} $c->{id} changed since the plan was made; re-plan this row",
                 resumes => $c->{seq},
@@ -1636,8 +1727,28 @@ sub resume_plan ($class, $ctx, $journal_path, %o) {
         my %copy = %$c;
         delete $copy{$_} for qw(seq effects);
         $copy{vals}    = _subst_refs( $c->{vals}, \%made ) if exists $c->{vals};
+        $copy{verify}  = _subst_refs( $c->{verify}, \%made ) if ref $c->{verify} eq 'HASH';
+        # the record an id_ref names was made by the earlier run: its id now
+        if ( defined $c->{id_ref} && exists $made{ $c->{id_ref} } ) { $copy{id} = $made{ $c->{id_ref} }; delete $copy{id_ref} }
+        # follows: done in the earlier run, the condition holds; carried, it names its new number
+        if ( defined $c->{follows} ) {
+            my ( @still, $lost );
+            for my $s ( ref $c->{follows} ? @{ $c->{follows} } : $c->{follows} ) {
+                my $e = $outcome{$s};
+                next if $e && $e->{outcome} eq 'done';
+                if ( $now{$s} ) { push @still, $now{$s}; next }
+                $lost = "change $s, which this one follows, ended " . ( $e ? $e->{outcome} : 'not attempted' ) . ' in the earlier run and is not carried';
+                last;
+            }
+            if ($lost) {
+                $now{ $c->{seq} } = $plan->add( bucket => $c->{bucket}, action => 'skip', model => $c->{model}, key => $c->{key}, resumes => $c->{seq},
+                    ( $c->{support} ? ( support => 1 ) : () ), reason => $lost );
+                next;
+            }
+            if (@still) { $copy{follows} = @still == 1 ? $still[0] : \@still } else { delete $copy{follows} }
+        }
         $copy{resumes} = $c->{seq};
-        $plan->add(%copy);
+        $now{ $c->{seq} } = $plan->add(%copy);
     }
     $plan->note( "this run was applied by $other; you resume it as an administrator (" . $ctx->instance->{login} . ')' ) if defined $other;
     $plan->note($_) for @unknown_notes;

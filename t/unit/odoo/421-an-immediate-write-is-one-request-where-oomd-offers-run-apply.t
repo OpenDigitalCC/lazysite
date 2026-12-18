@@ -1,10 +1,10 @@
 #!/usr/bin/perl
 # SM1581: an `apply: immediate` write is ONE request to oomd, `run-apply`, where oomd's
 # health lists it (boom 0.65), and the three requests (run, approve, apply) where it does
-# not. The vendored oomd is 0.44 and offers no run-apply, so a daemon that does is played
-# by t/lib/OdooRunApplyClient.pm, which wraps the real vendored client: the plan, the
-# approval and the result are made by the real OOM against its fake Odoo. The release
-# check is a manual run against the real oomd on the HPS lab, not this test.
+# not. The vendored oomd (boom 0.65,
+# SM1588) offers run-apply: the last subtest runs the real one, the others play a daemon through
+# t/lib/OdooRunApplyClient.pm, which wraps the real vendored client: the plan, the
+# approval and the result are made by the real OOM against its fake Odoo.
 use strict;
 use warnings;
 use Test::More;
@@ -338,6 +338,29 @@ subtest 'a plan that waits, and its confirm, are the three requests as before' =
     my ( undef, $c ) = quiet( sub { Lazysite::Odoo::confirm( $p->{plan}, %SAM ) } );
     ok( $c->{applied}, 'confirmed' ) or diag explain $c;
     is_deeply( $s->sent, [qw(run approve apply)], 'and the confirm is approve and apply' );
+};
+
+subtest 'the real oomd (boom 0.65) lists run-apply and answers one request, with no stand-in' => sub {
+    $STAND = undef;                        # the extension's own client, as built
+    %Lazysite::Odoo::Daemon::ASKED = ();
+    my ($c) = $REAL->($d);
+    ok( $c, 'the extension builds a client for the real oomd' );
+    ok( ( grep { $_ eq 'run-apply' } @{ $c->health->{phases} // [] } ), 'the real oomd\'s health lists run-apply' );
+    my $n0 = partners();
+    my $r = call_b( 'make_now', { name => 'RealRunApply' }, idem_key => 'real-run-apply-0008-i' );
+    is( Lazysite::Odoo::last_via(), 'daemon', 'it went through the real oomd' );
+    ok( $r->{ok} && $r->{applied}, 'applied' ) or diag explain $r;
+    is( partners(), $n0 + 1, 'one new record in the fake Odoo' );
+    my $m = meta_of( $r->{plan} );
+    is( $m->{run_apply}, 1, 'the record is marked as a run-apply write' );
+    my $run = slurp_json("$d/lazysite/odoo/runs/$m->{run_id}/run.json");
+    is( $run->{approval}{by}, 'account:sam', 'the real oomd\'s approval is by the person' ) or diag explain $run;
+    my $again = call_b( 'make_now', { name => 'RealRunApply' }, idem_key => 'real-run-apply-0008-i' );
+    ok( $again->{applied} && $again->{repeat}, 'the same key again answers the first result' ) or diag explain $again;
+    is( partners(), $n0 + 1, 'nothing made twice' );
+    my $nothing = call_b( 'clock_now', { name => 'RealNobody' } );
+    ok( $nothing->{ok} && $nothing->{applied}, 'a plan with nothing to apply is answered' ) or diag explain $nothing;
+    is( $nothing->{result}{counts}{held}, 1, 'as the held result' ) or diag explain $nothing;
 };
 
 oomd_stop($svc);

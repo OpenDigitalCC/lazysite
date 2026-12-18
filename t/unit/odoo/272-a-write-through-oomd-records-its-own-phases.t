@@ -58,22 +58,24 @@ sub phases_of {
 }
 
 my @WRITE = qw(plan plan-store approve apply);    # n987: prune is no longer inside the write
+my @ONE   = qw(plan-store run-apply);    # SM1588: the vendored oomd (boom 0.65) offers run-apply, so an immediate write is one request
 
-subtest 'an apply: immediate write enters all five, in the daemon' => sub {
+subtest 'an apply: immediate write enters plan-store and run-apply, in the daemon' => sub {
     my ( $ph, $r ) = phases_of( sub {
             my ($b) = Lazysite::Odoo::find_binding('rename');
             Lazysite::Odoo::call( $b, { id => 1, title => 'Phased' }, %STAFF );
     } );
     ok( $r->{ok} && $r->{applied}, 'applied immediately' ) or diag explain $r;
     is( Lazysite::Odoo::last_via(), 'daemon', 'by the daemon' );
-    for my $p (@WRITE) {
+    for my $p (@ONE) {
         ok( defined $ph->{$p}, "the $p phase was recorded" ) or diag join ',', sort keys %$ph;
     }
     ok( !defined $ph->{prune}, 'and no prune phase: the write own wait holds none (n987)' ) or diag join ',', sort keys %$ph;
     my @order = map { $_->[0] } Lazysite::Timing::phases();
-    is_deeply( [ grep { my $n = $_; grep { $_ eq $n } @WRITE } @order ], [@WRITE], 'in the order they happen' );
+    ok( !defined $ph->{$_}, "and no separate $_ phase: it is one request" ) for qw(plan approve apply);
+    is_deeply( [ grep { my $n = $_; grep { $_ eq $n } @ONE } @order ], [@ONE], 'in the order they happen' );
     Lazysite::Timing::operator(1);
-    like( Lazysite::Timing::header_line(), qr/plan;dur=[\d.]+, plan-store;dur=[\d.]+, approve;dur=[\d.]+, apply;dur=[\d.]+/,
+    like( Lazysite::Timing::header_line(), qr/plan-store;dur=[\d.]+, run-apply;dur=[\d.]+/,
         'and the Server-Timing header names them' );
 };
 

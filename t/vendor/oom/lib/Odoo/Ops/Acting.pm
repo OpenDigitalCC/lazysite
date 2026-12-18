@@ -8,6 +8,7 @@ no warnings 'experimental::signatures';
 use File::Basename ();
 use Scalar::Util qw(blessed);
 
+use Odoo::Cache ();
 use Odoo::Error;
 use Odoo::Ops::Config;
 use Odoo::Ops::Credential;
@@ -99,17 +100,17 @@ sub source ($class, $ctx) {
     return { kind => 'act_as_conf', name => File::Basename::basename($path), via => $conf->get('login'), conf => $conf };
 }
 
-=head2 require_service($ctx, $op_name)
+=head2 require_service($ctx, $op_name, service_only => 1)
 
 The source, or C<refused/no-service-credential>.
 
 =cut
 
-sub require_service ($class, $ctx, $op) {
+sub require_service ($class, $ctx, $op, %o) {
     return $class->source($ctx) // Odoo::Error->throw(
         kind    => 'refused',
         code    => 'no-service-credential',
-        message => "$op acts for a person and writes with a service credential, and this configuration names none"
+        message => ( $o{service_only} ? "$op runs as a service credential and this configuration names none" : "$op acts for a person and writes with a service credential, and this configuration names none" )
             . ' (act_as_conf in the config, or act_as in the oomd config)',
         fix => 'name the service login: act_as_conf = /path/to/its/ops.conf in the config, or act_as = LABEL in the oomd config (a label of its credentials)',
     );
@@ -133,7 +134,12 @@ sub _person_error ($class, $e) {
 =head2 person($ctx)
 
 The verified identity, as C<< { uid, login, name, partner_id, commercial_partner_id } >> (asked once per
-context). C<refused/no-person> when Odoo does not accept the credential, gives no user or no partner, or
+context; for a key credential the login, name and partner are also kept in the cache directory
+(C<person-key-E<lt>digestE<gt>.json>, named by url, db and a digest of the key, never the key; it holds the uid it answered
+for and is forgotten when the key's uid changes) for C<cache_ttl_version> seconds, so a new process does not read
+C<res.users> again, and a read Odoo refuses is not kept;the commercial partner is also kept in the cache directory for C<cache_ttl_version> seconds, per url, db, uid and
+partner, so a new process does not read it again. It is Odoo's answer, read as that person, and never a parameter; a read
+that is refused or answers another partner is not kept). C<refused/no-person> when Odoo does not accept the credential, gives no user or no partner, or
 does not let the person read their own partner.
 
 =cut
@@ -152,11 +158,19 @@ sub person ($class, $ctx) {
     if ( ref $id eq 'HASH' && ( $id->{uid} // 0 ) == $uid && defined $id->{login} && $id->{partner_id} ) {
         ( $login, $name, $pid ) = @$id{qw(login name partner_id)};
     }
+    elsif ( my $kept = $class->_kept_person( $ctx, $uid ) ) {
+        # a key is asked once for who it is; the answer is kept for cache_ttl_version seconds (perf-51)
+        ( $login, $name, $pid ) = @$kept{qw(login name partner_id)};
+    }
     else {
         my $row = eval { $client->model('res.users')->read_one( $uid, [qw(login name partner_id)] ) };
         die $class->_person_error($@) if $@;
         die $class->_no_person('no such user') if ref $row ne 'HASH';
         ( $login, $name, $pid ) = @$row{qw(login name partner_id)};
+        $pid = $pid->[0] if ref $pid eq 'ARRAY';
+        # only an answer that names a person is kept; a read Odoo refused died above
+        $class->_keep_person( $ctx, $uid, $login, $name, $pid )
+            if $pid && $pid =~ /\A[1-9]\d*\z/ && defined $login && length $login && !ref $login;
     }
     $pid = $pid->[0] if ref $pid eq 'ARRAY';
     die $class->_no_person('the user has no partner') if !$pid || $pid !~ /\A[1-9]\d*\z/ || !defined $login || !length $login;
@@ -165,6 +179,16 @@ sub person ($class, $ctx) {
     # answered for it goes with it, so the next request of the same session does not ask again. It is Odoo's answer, as read
     # for this very session, never a parameter; a session Odoo no longer accepts is forgotten by the daemon.
     my $cp = ref $id eq 'HASH' && ( $id->{uid} // 0 ) == $uid && ( $id->{partner_id_of_commercial} // 0 ) == $pid ? $id->{commercial_partner_id} : undef;
+    # An in-process caller (one new process per call) has no daemon memory: the answer is kept in the cache directory,
+    # per url, db, uid and partner, for cache_ttl_version seconds. A read that is refused, or answers another partner,
+    # is never kept.
+    if ( !defined $cp || $cp !~ /\A[1-9]\d*\z/ ) {
+        my $kept = $class->_kept_commercial( $ctx, $uid, $pid );
+        if ($kept) {
+            $cp = $kept;
+            @$id{qw(commercial_partner_id partner_id_of_commercial)} = ( 0 + $cp, 0 + $pid ) if ref $id eq 'HASH' && ( $id->{uid} // 0 ) == $uid;
+        }
+    }
     if ( !defined $cp || $cp !~ /\A[1-9]\d*\z/ ) {
         my $p = eval {
             $ctx->guard->with_scope( { 'res.partner' => ['read'] }, 'person.verify',
@@ -174,10 +198,69 @@ sub person ($class, $ctx) {
         $cp = ref $p eq 'HASH' ? $p->{commercial_partner_id} : undef;
         $cp = $cp->[0] if ref $cp eq 'ARRAY';
         die $class->_no_person('the user cannot read their own partner') if !$cp || $cp !~ /\A[1-9]\d*\z/;
+        $class->_keep_commercial( $ctx, $uid, $pid, $cp ) if ref $p eq 'HASH' && ( $p->{id} // $pid ) == $pid;
         @$id{qw(commercial_partner_id partner_id_of_commercial)} = ( 0 + $cp, 0 + $pid ) if ref $id eq 'HASH' && ( $id->{uid} // 0 ) == $uid;
     }
 
     return $act->{person} = { uid => 0 + $uid, login => "$login", name => $name, partner_id => 0 + $pid, commercial_partner_id => 0 + $cp };
+}
+
+# The file of one key's person: url, db and a digest of the key name it (never the key); the uid it answered for is inside,
+# so a key whose uid changed finds a file that is not its own and forgets it.
+sub _person_file ($class, $ctx) {
+    my $client = $ctx->client;
+    my $kd     = $client->can('key_digest') ? $client->key_digest : undef;
+    return undef if !defined $kd;
+    my $cfg = $ctx->config;
+    return 'person-key-' . substr( Odoo::Cache->digest( 'person-key', $cfg->get('url'), $cfg->get('db'), $kd ), 0, 16 ) . '.json';
+}
+
+sub _kept_person ($class, $ctx, $uid) {
+    my $cache = $ctx->cache or return undef;
+    my $ttl   = $ctx->config->cache_ttl_version;
+    return undef if $ttl <= 0;
+    my $file = $class->_person_file($ctx) // return undef;
+    my $k    = $cache->recall($file);
+    return undef if ref $k ne 'HASH';
+    # another uid answers for this key now: what was kept belongs to the old one
+    if ( ( $k->{uid} // 0 ) != $uid ) { $cache->forget($file); return undef }
+    my $now = $ctx->now;
+    return undef if !defined $k->{at} || $k->{at} !~ /\A\d+\z/ || $now < $k->{at} || $now - $k->{at} >= $ttl;
+    return undef if !$k->{partner_id} || $k->{partner_id} !~ /\A[1-9]\d*\z/ || !defined $k->{login} || !length $k->{login};
+    return { login => $k->{login}, name => $k->{name}, partner_id => 0 + $k->{partner_id} };
+}
+
+sub _keep_person ($class, $ctx, $uid, $login, $name, $pid) {
+    my $cache = $ctx->cache or return;
+    return if $ctx->config->cache_ttl_version <= 0;
+    my $file = $class->_person_file($ctx) // return;
+    $cache->keep( $file, { at => $ctx->now, uid => 0 + $uid, login => "$login", name => $name, partner_id => 0 + $pid } );
+    return;
+}
+
+# the file of one person's commercial partner: url, db, uid and partner id name it, nothing else
+sub _commercial_file ($class, $ctx, $uid, $pid) {
+    my $cfg = $ctx->config;
+    return 'person-' . substr( Odoo::Cache->digest( 'person', $cfg->get('url'), $cfg->get('db'), $uid, $pid ), 0, 16 ) . '.json';
+}
+
+sub _kept_commercial ($class, $ctx, $uid, $pid) {
+    my $cache = $ctx->cache or return undef;
+    my $ttl   = $ctx->config->cache_ttl_version;
+    return undef if $ttl <= 0;
+    my $k = $cache->recall( $class->_commercial_file( $ctx, $uid, $pid ) );
+    return undef if ref $k ne 'HASH' || ( $k->{uid} // 0 ) != $uid || ( $k->{partner_id} // 0 ) != $pid;
+    my $now = $ctx->now;
+    return undef if !defined $k->{at} || $k->{at} !~ /\A\d+\z/ || $now < $k->{at} || $now - $k->{at} >= $ttl;
+    return defined $k->{commercial_partner_id} && $k->{commercial_partner_id} =~ /\A[1-9]\d*\z/ ? 0 + $k->{commercial_partner_id} : undef;
+}
+
+sub _keep_commercial ($class, $ctx, $uid, $pid, $cp) {
+    my $cache = $ctx->cache or return;
+    return if $ctx->config->cache_ttl_version <= 0;
+    $cache->keep( $class->_commercial_file( $ctx, $uid, $pid ),
+        { at => $ctx->now, uid => 0 + $uid, partner_id => 0 + $pid, commercial_partner_id => 0 + $cp } );
+    return;
 }
 
 =head2 service($ctx)
@@ -291,6 +374,64 @@ sub around ($class, $op, $code) {
     return $want ? @r : $r[0];
 }
 
+=head2 around_service($op, $code)
+
+What C<run> of an operation that declares C<service_only> does around its report or plan: the service credential is
+required (C<refused/no-service-credential>), no person is asked for, every audit line says the service login as C<login>,
+C<via> and the actor, C<person: none> and the operation's C<service_reason>, and C<$code> is run. A request that carries a
+person's session is accepted and the person is not used: the run's lines name the caller as the audit's C<actor> as any run does.
+
+=cut
+
+sub _service_info ($class, $src, $reason) {
+    return { via => $src->{via}, login => $src->{via}, person => 'none', ( defined $reason ? ( reason => $reason ) : () ) };
+}
+
+# Operations that may run as the service alone, for no person: pay.settle (the owner's ruling of 01/12/2026: a
+# payment the provider confirmed must be recorded, on by default), and whatever the config's service_only_allow names.
+# A pack that declares service_only gains nothing until it is in this list: a person-less write is the operator's choice.
+our @SERVICE_ONLY_DEFAULT = ('pay.settle');
+
+sub service_only_allowed ($class, $ctx, $op) {
+    my %ok = map { $_ => 1 } @SERVICE_ONLY_DEFAULT,
+        grep { length } map { s/\A\s+|\s+\z//gr } split /,/, ( $ctx->config->get('service_only_allow') // '' );
+    return 1 if defined $op && $ok{$op};
+    Odoo::Error->throw(
+        kind    => 'refused',
+        code    => 'not-permitted',
+        message => ( $op // 'this run' ) . ' runs as the service credential for no person, and this instance does not allow it'
+            . ' (only ' . join( ', ', @SERVICE_ONLY_DEFAULT ) . ' and what service_only_allow names may)',
+        fix => 'name the operation in service_only_allow in the config if this instance may run it for no person',
+    );
+}
+
+sub around_service ($class, $op, $code) {
+    my $ctx = $op->ctx;
+    $class->service_only_allowed( $ctx, $op->op_name );
+    my $src = $class->require_service( $ctx, $op->op_name, service_only => 1 );
+    return $class->_with_service( $ctx, $class->_service_info( $src, $op->service_reason ), sub ($svc) { $code->() }, wantarray );
+}
+
+# the common run of a person-less service: mark the lines, build the service context, run, unmark
+sub _with_service ($class, $ctx, $info, $code, $want) {
+    $class->_mark( $ctx, $info );
+    my @r;
+    my $ok = eval {
+        my $svc = $class->service($ctx);
+        $info->{uid} = $svc->client->uid;
+        $svc->guard->acting( $info, 'service' );
+        @r = $want ? $code->($svc) : scalar $code->($svc);
+        1;
+    };
+    my $err = $@;
+    $class->_unmark($ctx);
+    if ( !$ok ) {
+        $err->{acting} //= {%$info} if blessed($err) && $err->isa('Odoo::Error');
+        die $err;
+    }
+    return $want ? @r : $r[0];
+}
+
 =head2 as_service($ctx, $acts, $code, op =E<gt> NAME)
 
 For the apply, revert or resume of a run that was made for a person (C<$acts> is the C<acts_for> its plan or
@@ -302,6 +443,13 @@ the audit.
 =cut
 
 sub as_service ($class, $ctx, $acts, $code, %o) {
+    # a plan or journal of an operation that runs as the service alone (person => 'none') has no person to verify
+    if ( ref $acts eq 'HASH' && ( $acts->{person} // '' ) eq 'none' ) {
+        $class->service_only_allowed( $ctx, $o{op} );
+        my $src = $class->require_service( $ctx, $o{op} // 'this run', service_only => 1 );
+        my $reason = defined $acts->{reason} && $acts->{reason} =~ /\A[a-z][a-z-]{0,39}\z/ ? $acts->{reason} : undef;
+        return $class->_with_service( $ctx, $class->_service_info( $src, $reason ), $code, wantarray );
+    }
     my $src = $class->require_service( $ctx, $o{op} // 'this run' );
     my %info = ( via => $src->{via} );
     $class->_mark( $ctx, \%info );
@@ -341,6 +489,20 @@ sub plan_stamp ($class, $op) {
     my $p   = $class->person($ctx);
     my $src = $class->require_service( $ctx, $op->op_name );
     return { %$p, via => $src->{via} };
+}
+
+=head2 plan_stamp_service($op)
+
+The C<acts_for> a plan of a C<service_only> operation records: C<< { person => 'none', reason, login, uid, via } >>, the
+service login and no person. The plan's seal covers it.
+
+=cut
+
+sub plan_stamp_service ($class, $op) {
+    my $ctx = $op->ctx;
+    my $src = $class->require_service( $ctx, $op->op_name, service_only => 1 );
+    my $svc = $class->service($ctx);
+    return { %{ $class->_service_info( $src, $op->service_reason ) }, uid => 0 + $svc->client->uid };
 }
 
 =head2 own($op, model =E<gt> M, ids =E<gt> [...], field =E<gt> F, fields =E<gt> [...])

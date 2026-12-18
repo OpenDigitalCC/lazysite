@@ -30,7 +30,8 @@ C<created>, C<written> and C<unlinked> are C<< { model => [ids] } >> in
 the order the journal has them, and C<custom> is C<< [ { key, kind,
 returned, created } ] >> for every custom change that was done (what its handler
 returned: a mailing's send state, a user's new id; C<created>, C<< [ { model, id, name, state } ] >>,
-is there when the change made records as a side effect, see L<Odoo::Ops::Core::Action>). The journal holds the
+is there when the change made records as a side effect, see L<Odoo::Ops::Core::Action>, and for the picking of every
+C<stock.transfer>, whose id is also in C<created> as C<< { 'stock.picking' => [id] } >>). The journal holds the
 same facts line by line; the result gathers them. C<failed_changes> is
 C<< [ { seq, key, action, model, id, message } ] >> for every change that
 failed, with Odoo's message, so a screen can say why without the journal. An apply
@@ -107,10 +108,18 @@ sub ok         ($self) { !$self->{counts}{failed} && !$self->{counts}{unknown} &
 
 sub to_hash ($self) { return { %$self } }
 
+# the hash a file keeps: a custom entry's secret keys (an order's access token) are in the answer to the caller only, never on disk
+sub to_hash_kept ($self) {
+    my $h = { %$self };
+    $h->{custom} = [ map { my $c = $_; ref $c->{secret} eq 'ARRAY' && ref $c->{returned} eq 'HASH'
+        ? do { my %r = %{ $c->{returned} }; delete @r{ @{ $c->{secret} } }; +{ %$c, returned => \%r } } : $c } @{ $h->{custom} } ];
+    return $h;
+}
+
 sub save ($self, $path) {
     open my $fh, '>', $path
         or Odoo::Error->throw( kind => 'config', message => "cannot write result $path: $!" );
-    print {$fh} Odoo::JSON->new( pretty => 1 )->encode( $self->to_hash );
+    print {$fh} Odoo::JSON->new( pretty => 1 )->encode( $self->to_hash_kept );
     close $fh;
     return $path;
 }

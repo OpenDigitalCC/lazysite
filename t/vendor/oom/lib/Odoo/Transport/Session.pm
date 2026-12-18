@@ -11,7 +11,7 @@ use Odoo::JSON ();
 use Odoo::Error;
 use Odoo::Transport;
 
-our $VERSION = '0.44';
+our $VERSION = '0.65';
 
 use constant TRUSTED_DEVICE_COOKIE => 'td_id';
  use constant DEVICE_AGENT => 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36 odoo-oom-perl';
@@ -120,6 +120,13 @@ C<company_ids> (allowed companies), C<is_admin>, C<is_system>,
 C<partner_id>, C<db>, plus C<raw> (the server's whole answer). Set by
 C<authenticate>; for a resumed session, filled on the first
 C<common.authenticate> (which asks C</web/session/get_session_info>).
+
+A caller that holds the session id and already knows who it is passes C<< identity => {...} >> to C<new>, and then no
+C<get_session_info> is asked. The least is C<< { uid => N } >> (read live on Odoo 18, lab18, 2026-12-01); add C<login> so that
+L<Odoo::Client> can keep the session's field definitions per login, and C<partner_id>, C<name> for
+L<Odoo::Ops::Acting/person>. The identity is trusted for who the session is and for nothing else: a session Odoo no longer
+accepts fails on the first real call as fault category C<session> and the transport forgets the identity. Pass only an
+identity this program learned from Odoo, never one a visitor chose.
 
 =cut
 

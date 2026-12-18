@@ -39,7 +39,7 @@ close $fh;
 for my $k (qw(source-commit source-commit-date source-subject source-deb licence spec-sha256)) {
     ok( defined $meta{$k} && length $meta{$k}, "the MANIFEST says $k" );
 }
-like( $meta{'source-commit'} // '', qr/\A[0-9a-f]{40}\z/, 'and the source commit is a full hash' );
+like( $meta{'source-commit'} // '', qr/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/, 'and the source commit is a full hash (SHA-1, or SHA-256 as the boom repository uses)' );
 cmp_ok( scalar keys %want, '>', 50, 'and it lists the snapshot\'s files' );
 
 my @bad;

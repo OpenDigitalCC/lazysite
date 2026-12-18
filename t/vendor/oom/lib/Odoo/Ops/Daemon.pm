@@ -72,8 +72,8 @@ One JSON object per line, one response per request.
     {"id":..., "ok":true,  "result":{...}}
     {"id":..., "ok":false, "error":{"kind","code","message","fix"}}
 
-C<phase> is C<run>, C<check>, C<apply>, C<revert>, C<resume> or C<approve>
-(L<Odoo::Ops::Service>). A key is never sent: a request names a C<label> of the
+C<phase> is C<run>, C<check>, C<apply>, C<revert>, C<resume>, C<approve> or
+C<run-apply> (L<Odoo::Ops::Service>); the health verb's C<phases> lists them. A key is never sent: a request names a C<label> of the
 C<credentials> the daemon's config lists, and a session id is used for that
 request only.
 
@@ -89,7 +89,9 @@ finish the request in hand and exit, and the generation rises. If any fails, or 
 answered when the swap is done (C<generation>, C<namespaces>, C<packs>, C<workers>) or when it is refused (an
 error of kind C<config>). The health verb carries C<generation>, C<namespaces> and C<packs> too. With
 C<$ENV{OOMD_TEST_STAMP_GENERATION}> set, a worker adds C<oomd_generation> to each answer: a test's way to see
-which generation served it.
+which generation served it. With C<$ENV{OOMD_TEST_SLOW_EXIT}> set to seconds, a worker waits that long after its
+socket closes before it exits: a test's way to see that the daemon waits for every worker, retired ones included,
+before it exits itself.
 
 =head2 Config
 
@@ -106,10 +108,35 @@ is refused.
                        config's own api_key_file
     act_as             the label of one of those credentials (or conn): the service credential an
                        operation that declares acts_for writes with (docs/OPS.md, Acting for a person)
+    warm               1 (default) or 0: a worker signs in and reads what a request would otherwise
+                       ask for first, before it says READY; 0 makes no call before the first request
+    warm_models        a comma list of models whose fields_get a worker reads while it warms (for the
+                       conn credential and the act_as one), default none
+    warm_timeout       seconds a worker's warm-up may take in all, 1 to 600, default 20; a worker that
+                       is not warm by then says READY all the same
+    pack_check         seconds between two looks of a worker at its packs, 0 to 86400, default 60; a pack
+                       changed on disk is served from its new code by a worker's first request after its
+                       next look (0: every request looks, as before 0.64); a reload is seen at once
+
+=head2 Warm-up
+
+A worker that is forked cold would pay, on the first request it serves, for everything a worker keeps: the
+sign-in of each credential it uses, the server version, the state of C<ir.model.fields> (or the refusal to
+read it) and the C<fields_get> of each model. With C<warm = 1> the worker does that itself, after its
+operations load and before it says C<READY>: for C<conn> and for the C<act_as> credential (a session credential
+is a person's and is never warmed) it builds the connection the way a request with that credential would, and
+asks for the uid, the version and the state of C<ir.model.fields>; for each of C<warm_models> it reads the
+fields. What it primes is what a request later reads (the worker's memory and the cache directory), so the
+first request makes none of those calls. A failure (Odoo down, a key refused, C<warm_timeout> reached) is
+swallowed: the worker says C<READY> as before and the first request meets the real error in its own words.
+Nothing the warm-up does is logged. A worker started by a reload, and one that replaces a worker retired by
+C<max_requests>, warms the same way; a replacement is handed no request until it says C<READY>. The cost is
+that a start, or a reload, takes up to C<warm_timeout> seconds longer (the workers warm side by side, so
+not per worker); the 30 seconds a reload waits and the 30 the start allows the workers both include it.
 
 =cut
 
-my %KEYS = map { $_ => 1 } qw(workers max_requests shutdown_deadline socket log credentials act_as);
+my %KEYS = map { $_ => 1 } qw(workers max_requests shutdown_deadline socket log credentials act_as warm warm_models warm_timeout pack_check);
 my $MAX_LINE   = 64 * 1024 * 1024;
 my $MAX_QUEUE  = 1024;
 my $CLIENT_IDLE = 120;
@@ -161,7 +188,23 @@ sub load_config ($class, $name, $path) {
         max_requests => $int->( 'max_requests', 500, 1, 1_000_000 ),
         deadline     => $int->( 'shutdown_deadline', 30, 1, 3600 ),
         credentials  => {},
+        warm         => 1,
+        warm_models  => [],
+        warm_timeout => $int->( 'warm_timeout', 20, 1, 600 ),
+        pack_check   => $int->( 'pack_check', 60, 0, 86400 ),
     );
+    if ( defined $x->{warm} ) {
+        Odoo::Error->throw( kind => 'config', message => "warm must be 1 or 0, not '$x->{warm}'" ) if $x->{warm} !~ /\A[01]\z/;
+        $c{warm} = 0 + $x->{warm};
+    }
+    if ( defined $x->{warm_models} ) {
+        my @m = grep { length } map { s/^\s+|\s+\z//gr } split /,/, $x->{warm_models};
+        for my $m (@m) {
+            Odoo::Error->throw( kind => 'config', message => "warm_models: '$m' is not a model name (a comma list such as res.partner,product.product)" )
+                if $m !~ /\A[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)*\z/;
+        }
+        $c{warm_models} = \@m;
+    }
     for my $k (qw(socket log)) {
         next if !defined $x->{$k};
         Odoo::Error->throw( kind => 'config', message => "$k must be an absolute path, not '$x->{$k}'" ) if $x->{$k} !~ m{\A/};
@@ -577,6 +620,7 @@ sub _spawn_worker ($self, $conf, $gen, $check) {
     }
     close $w;
     $m->blocking(0);
+    $self->{children}{$pid} = 1;    # until reaped: only these pids are ever signalled or waited for
     return { pid => $pid, sock => $m, in => '', out => '', busy => 0, retiring => 0, client => undef, born => time, gen => $gen, ready => 0 };
 }
 
@@ -602,7 +646,7 @@ sub _worker_main ($self, $sock, $conf, $gen, $check) {
     open STDERR, '>',  '/dev/null';
     srand();
     require Odoo::Ops::Service;
-    my $svc = Odoo::Ops::Service->new( config => $conf->{config}, mode => 'daemon', credentials => $conf->{credentials}, name => $self->{name}, act_as => $conf->{act_as} );
+    my $svc = Odoo::Ops::Service->new( config => $conf->{config}, mode => 'daemon', credentials => $conf->{credentials}, name => $self->{name}, act_as => $conf->{act_as}, pack_check => $conf->{pack_check} );
     $sock->autoflush(1);
     my $why = eval { $self->_worker_check( $conf, $check ) };
     $why = 'the operations do not load: ' . ( ref $@ && $@->can('message') ? $@->message : "$@" ) if $@;
@@ -611,8 +655,10 @@ sub _worker_main ($self, $sock, $conf, $gen, $check) {
         syswrite( $sock, 'FAIL' . "\t" . substr( $why, 0, 500 ) . "\n" );
         POSIX::_exit(1);
     }
+    # warm before READY: a failure is never a reason to refuse; the first request meets it in its own words
+    if ( $conf->{warm} ) { eval { $svc->warm( timeout => $conf->{warm_timeout}, models => $conf->{warm_models} ) } }
     syswrite( $sock, "READY\n" );
-    my $stamp  = $ENV{OOMD_TEST_STAMP_GENERATION} ? 1 : 0;
+    my $stamp = $ENV{OOMD_TEST_STAMP_GENERATION} ? 1 : 0;
     my $served = 0;
     my $max    = $conf->{max_requests};
     while ( defined( my $line = <$sock> ) ) {
@@ -640,6 +686,8 @@ sub _worker_main ($self, $sock, $conf, $gen, $check) {
         }
         last if $retire;
     }
+    # a test can make a worker slow to go once its socket closes, as a loaded host does
+    Time::HiRes::sleep( $ENV{OOMD_TEST_SLOW_EXIT} ) if $ENV{OOMD_TEST_SLOW_EXIT} && $ENV{OOMD_TEST_SLOW_EXIT} =~ /\A[0-9.]+\z/;
     POSIX::_exit(0);
 }
 
@@ -757,7 +805,17 @@ sub _remove_worker ($self, $w, $why) {
 sub _reap ($self) {
     while ( ( my $pid = waitpid( -1, POSIX::WNOHANG() ) ) > 0 ) {
         # the exit is accounted for where the socket shows it, after the last answer has been read
+        delete $self->{children}{$pid};
     }
+    return;
+}
+
+# Ends a worker that may still run: KILL and wait, but only while it is an unreaped child of this process. A pid
+# already reaped may belong to another process by now, so it is never signalled.
+sub _end_child ($self, $pid) {
+    return if !delete $self->{children}{$pid};
+    kill 'KILL', $pid;
+    waitpid( $pid, 0 );
     return;
 }
 
@@ -765,7 +823,7 @@ sub _dispatch ($self) {
     # while a reload builds its workers no request is handed on: it waits, and is served by the generation that follows
     return if $self->{pending};
     while ( @{ $self->{queue} } ) {
-        my ($w) = grep { !$_->{busy} && !$_->{retiring} && !$_->{closed} } @{ $self->{workers} };
+        my ($w) = grep { $_->{ready} && !$_->{busy} && !$_->{retiring} && !$_->{closed} } @{ $self->{workers} };
         last if !$w;
         my $job = shift @{ $self->{queue} };
         my $c = $job->{client};
@@ -781,8 +839,7 @@ sub _dispatch ($self) {
 
 sub _kill_busy ($self) {
     for my $w ( grep { $_->{busy} } @{ $self->{workers} } ) {
-        kill 'KILL', $w->{pid};
-        waitpid( $w->{pid}, 0 );
+        $self->_end_child( $w->{pid} );
         $self->_worker_gone($w);
     }
     return;
@@ -874,8 +931,7 @@ sub _reload_end ($self, $p, $why) {
     for my $w ( @{ $p->{workers} } ) {
         close $w->{sock} if !$w->{closed};
         $w->{closed} = 1;
-        if ( kill( 0, $w->{pid} ) ) { kill 'KILL', $w->{pid} }
-        waitpid( $w->{pid}, 0 );
+        $self->_end_child( $w->{pid} );
     }
     delete $self->{pending};
     $self->_log("reload refused: $why");
@@ -954,8 +1010,7 @@ sub _begin_stop ($self) {
         for my $w ( @{ $p->{workers} } ) {
             close $w->{sock} if !$w->{closed};
             $w->{closed} = 1;
-            kill 'KILL', $w->{pid};
-            waitpid( $w->{pid}, 0 );
+            $self->_end_child( $w->{pid} );
         }
         for my $wt ( @{ $p->{waiters} }, @{ delete( $self->{reload_next} ) // [] } ) {
             my $c = $wt->{client} or next;
@@ -972,14 +1027,15 @@ sub _begin_stop ($self) {
 sub _finish ($self) {
     my $p = $self->{paths};
     for my $w ( @{ $self->{workers} } ) { close $w->{sock} unless $w->{closed}; $w->{closed} = 1 }
+    # every worker not yet reaped, the retired ones included: a retired worker has left the list, and may still be
+    # running when the last request is answered (under load, after the daemon would otherwise have exited)
     my $until = _now() + 3;
     while ( _now() < $until ) {
-        my $any = 0;
-        for my $w ( @{ $self->{workers} } ) { $any++ if waitpid( $w->{pid}, POSIX::WNOHANG() ) == 0 }
-        last if !$any;
+        for my $pid ( keys %{ $self->{children} } ) { delete $self->{children}{$pid} if waitpid( $pid, POSIX::WNOHANG() ) != 0 }
+        last if !%{ $self->{children} };
         Time::HiRes::sleep(0.05);
     }
-    for my $w ( @{ $self->{workers} } ) { if ( kill( 0, $w->{pid} ) ) { kill 'KILL', $w->{pid}; waitpid( $w->{pid}, 0 ) } }
+    $self->_end_child($_) for keys %{ $self->{children} // {} };
     unlink $p->{socket} if -S $p->{socket};
     unlink $p->{pid};
     $self->_log("stopped served=$self->{stats}{served}");
@@ -1010,6 +1066,7 @@ sub _health ($self) {
         uptime    => time - $self->{t0},
         instance  => { url => ( $c->get('url') =~ s{/+\z}{}r ), db => $c->get('db') },
         socket    => $self->{paths}{socket},
+        field_policy => $c->get('field_policy'),
         workers   => { total => scalar @w, busy => scalar( grep { $_->{busy} } @w ), idle => scalar( grep { !$_->{busy} } @w ),
             pids => [ sort { $a <=> $b } map { $_->{pid} } @w ], max_requests => $self->{conf}{max_requests} },
         requests  => { %{ $self->{stats} } },
@@ -1018,6 +1075,8 @@ sub _health ($self) {
         packs     => $packs,
         packs_refused => $refused,
         credentials => [ 'conn', sort grep { $_ ne 'conn' } keys %{ $self->{conf}{credentials} } ],
+        # what a request may ask for, so a caller can tell whether this daemon offers run-apply
+        phases    => [ Odoo::Ops::Service->phases ],
     };
 }
 

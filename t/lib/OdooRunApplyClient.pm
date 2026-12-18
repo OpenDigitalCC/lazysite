@@ -1,7 +1,9 @@
 package OdooRunApplyClient;
 
-# SM1581: THE STAND-IN FOR AN oomd THAT OFFERS run-apply (boom 0.65). The vendored OOM
-# is 0.44 and knows no such phase, so a daemon that offers it is played here: an object
+# SM1581: THE STAND-IN FOR AN oomd THAT OFFERS run-apply (boom 0.65). Since SM1588 the vendored
+# oomd offers it too (t/unit/odoo/421 has a subtest on the real one); the stand-in stays for what the
+# real one cannot be made to do in a test (a refusal before the plan, a refusal after the approval,
+# a timeout, a lost answer, an old daemon). It is a daemon that offers it, played here: an object
 # with the client's calls (run, approve, apply, resume, call, health) that WRAPS the real
 # vendored client, so the plan, the approval and the result are made by the real OOM
 # against its fake Odoo. A `run-apply` request is answered as docs/OPS.md and Service.pm
@@ -11,8 +13,8 @@ package OdooRunApplyClient;
 # apply is `kind: nothing` with no approval, and a key repeated after its apply was
 # refused is `kind: plan` with `repeat: 1` and nothing applied.
 #
-# What it cannot prove: that a real 0.65 oomd answers as this does. The release check
-# is a manual run against the real oomd on the HPS lab.
+# Its health drops the real daemon's own `phases` and answers its own. The release check
+# on the HPS lab is still a manual run.
 #
 # Every request the extension makes is recorded by `sent` (the phases), in order, and in
 # `requests` in full. Knobs, set on the object by the test:
@@ -46,7 +48,7 @@ sub health {
     my $h = $self->{real}->health;
     my %h = %$h;
     delete $h{phases};
-    return { %$h, ( ref $self->{phases} eq 'ARRAY' ? ( phases => [ @{ $self->{phases} } ] ) : () ) };
+    return { %h, ( ref $self->{phases} eq 'ARRAY' ? ( phases => [ @{ $self->{phases} } ] ) : () ) };
 }
 
 sub call {

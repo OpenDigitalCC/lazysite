@@ -138,11 +138,16 @@ sub new ($class, %args) {
         url       => $config->get('url'),
         db        => $config->get('db'),
         %cred,
-        ( $cache ? ( cache => $cache, cache_ttl_version => $config->cache_ttl_version, cache_ttl_fields_stamp => $config->cache_ttl_fields_stamp, ( $args{stamp_memory} ? ( stamp_memory => $args{stamp_memory} ) : () ), %stamp ) : () ),
+        ( $cache ? ( cache => $cache, cache_ttl_version => $config->cache_ttl_version, cache_ttl_fields_stamp => $config->cache_ttl_fields_stamp, cache_ttl_stamp_denied => $config->cache_ttl_stamp_denied, cache_ttl_fields_unstamped => $config->cache_ttl_fields_unstamped, ( $args{stamp_memory} ? ( stamp_memory => $args{stamp_memory} ) : () ), %stamp ) : () ),
         transport => $guard,
         context   => \%ctx,
+        ( $config->can('field_policy') && $config->field_policy ? ( field_policy => $config->field_policy ) : () ),
         ( $args{retries} ? ( retries => $args{retries} ) : () ),
     );
+    # a password credential has no key in the client; an action that needs the login's own web session (an administrator
+    # turning another user's two-factor off) reads the password file when it asks
+    $client->set_own_secret_source( $login, sub { Odoo::Ops::Credential->secret_file( $pw_file, 'password_file' ) } )
+        if $by_login && defined $pw_file && defined $login;
     $trail->set_uid_source($client) if $trail && !exists $args{trail};
 
     my $self = bless {

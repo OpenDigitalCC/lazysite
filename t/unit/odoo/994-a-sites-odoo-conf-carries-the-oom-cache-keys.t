@@ -174,8 +174,8 @@ subtest 'lazysite check says which keys are set, and notes the daemon gap' => su
     like( $f[0]{text}, qr/odoo_cache_ttl_stamp_denied must be a whole number of seconds.*line \d+/, '...naming the key and the line' );
 
     my @v = $run->( odoo_cache_ttl_stamp_denied => 3600 );
-    ok( ( grep { $_->{level} eq 'WARN' && $_->{text} =~ /older than 0\.50 does not know them/ } @v ),
-        'the vendored OOM (0.44) does not know the lifetimes: WARN' );
+    ok( !( grep { $_->{level} eq 'WARN' && $_->{text} =~ /older than 0\.50 does not know them/ } @v ),
+        'the vendored OOM (0.65) knows the lifetimes: no WARN' );
 };
 
 done_testing;

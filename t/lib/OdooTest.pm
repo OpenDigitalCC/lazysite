@@ -17,7 +17,7 @@ package OdooTest;
 # advisory compatibility tier, which runs these same tests against the installed
 # deb and against OOM's tree. Nothing in the gate sets them.
 #
-# THE SNAPSHOT IS A RELEASED OOM (0.44 since SM1346; its MANIFEST names the commit and
+# THE SNAPSHOT IS A RELEASED OOM (0.65 since SM1588; its MANIFEST names the commit and
 # the deb), which satisfies the engine's declared minimum,
 # so nothing needs to pretend a version any more (`pretend_released` is kept for
 # the tests that call it and does nothing). The refusal of an OOM that is too old

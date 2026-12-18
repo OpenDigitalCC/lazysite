@@ -4,10 +4,11 @@ title: "SM1588: the OOM the tests run is a boom that offers run-apply"
 subtitle: "The tests run the OOM vendored in t/vendor/oom, which is 0.44 and has no run-apply phase. SM1581's one-request write is tested only against a stand-in that plays the newer daemon. Adopting the boom release that offers run-apply lets the same tests run against the real daemon code."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-17
 raised-by: "the lazysite dev agent, from the owner's decision 3 on the SM1581 plan (17 December 2026): adopting the newer boom in t/vendor/oom is filed on its own"
 area: odoo
+status-note: "SHIPPED (PENDING): t/vendor/oom is boom 0.65 (be9f840), taken by tools/vendor-oom.sh with the 0.65 debs. SM747 re-filed. t/unit/odoo/421 now also runs the real oomd run-apply; the stand-in stays for refusals, timeouts and an old daemon. Tests 272, 61 and 994 follow 0.65."
 ---
 
 # What happens

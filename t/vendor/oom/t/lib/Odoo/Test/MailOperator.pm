@@ -18,7 +18,7 @@ use Odoo::Ops::Runs;
 # A user with the mass-mailing group and nothing else, for the live tests of
 # docs/specs/mailing-4.md: the rights a mailing operator has and an
 # administrator's, an accountant's and an access-rights administrator's it
-# has not, which is what the xi-marketing session ran the pack as. Made
+# has not, which is what the marketing session ran the pack as. Made
 # through core.user under the caller's stamp, given a password from a 0600
 # file under tmp/ of the working tree, and written as a config copy
 # (credential = password) at the path the caller names - the main checkout's

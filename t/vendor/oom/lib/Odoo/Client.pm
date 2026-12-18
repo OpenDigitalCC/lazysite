@@ -15,7 +15,7 @@ use Odoo::Error;
 use Odoo::Model;
 use Odoo::Portable;
 
-our $VERSION = '0.44';
+our $VERSION = '0.65';
 
 =head1 NAME
 
@@ -104,6 +104,14 @@ may (C<stamp_source>, a coderef answering the state as C<fields_stamp> reads it,
 login for the shared record): the state is a fact about the server, so it is read there once and checked for
 every login, while each login's definitions stay in its own files and are never read for another.
 
+=item * A login that may not read C<ir.model.fields> and has no C<stamp_source> is not asked again for a while: the
+refusal is kept (C<cache_ttl_stamp_denied> seconds, default 300; 0 asks every time), and its C<fields_get>
+answers are kept by time, with no state to check them against, for C<cache_ttl_fields_unstamped> seconds (default 300;
+0 fetches every time, as before). The trade: a schema changed on the server (a module installed, a field made) is seen
+by such a login within C<cache_ttl_fields_unstamped> seconds, at once after C<forget_fields> (what
+C<< $model->refresh_fields >> calls), and at once wherever a C<stamp_source> is given. An answer kept with a state is
+never taken for one kept by time, nor the reverse.
+
 =back
 
 The files hold ids, definitions and dates; no key, password, session id or
@@ -170,11 +178,16 @@ sub new ($class, %args) {
         ttl_version => $args{cache_ttl_version} // 300,
         # how long the state of ir.model.fields is shared between processes through the cache directory
         ttl_fields_stamp => $args{cache_ttl_fields_stamp} // 5,
+        # how long a refusal to read ir.model.fields is remembered, so a login that may not read it is not asked again
+        ttl_stamp_denied => $args{cache_ttl_stamp_denied} // 300,
+        # how long field definitions kept without a state of ir.model.fields are used (0: fetched every time)
+        ttl_fields_unstamped => $args{cache_ttl_fields_unstamped} // 300,
         # a resident program lends the state of ir.model.fields from one client to the next (per login)
         stamp_memory => $args{stamp_memory},
         # a program that holds a login which may read ir.model.fields reads the state for every other login
         stamp_source => $args{stamp_source},
         stamp_source_name => $args{stamp_source_name},
+        field_policy => $args{field_policy},
         now     => $args{now} // sub { time },
         # a remembered uid or field list is for a key that says who is calling
         keyed   => ( defined $key && $key ne '' && !$sessioned ) ? 1 : 0,
@@ -222,6 +235,73 @@ sub _read_key_file ($path) {
     close $fh;
     chomp $key if defined $key;
     return $key;
+}
+
+=head2 Field policy
+
+With C<field_policy> (an L<Odoo::FieldPolicy>; L<Odoo::Ops::Context> passes the config's) every
+C<execute_kw> is checked before the transport is called, so no operation and no generic call goes
+round it. It is fail-closed and refuses (C<refused>, code C<field-denied>, naming the model, the
+field, the method and the policy file, never a value):
+
+=over
+
+=item * C<read>, C<search_read>, C<search_fetch>, C<fetch>, C<web_read>, C<web_search_read> naming a denied field (a
+C<specification> is checked key by key, nested ones included); with no field list the model's
+field names minus the denied ones are asked for, never "all fields";
+
+=item * a domain anywhere (the first argument of C<search>, C<search_count>, C<search_read>,
+C<read_group>, C<formatted_read_group>, C<web_read_group>, C<web_search_read>, and the C<domain>
+keyword of any call) with a leaf on a denied field, a dotted path checked hop by hop, an C<any>
+sub-domain checked on its comodel; a leaf on C<id> is never denied; an C<order> naming a denied field;
+
+=item * C<read_group>, C<formatted_read_group>, C<web_read_group> grouping or aggregating a denied field
+(C<read_group> with no field list sums only the numeric fields that are not denied);
+
+=item * C<export_data> and C<onchange> on a model that has any denied field (C<onchange> returns field values under a spec that is not read, so it is refused);
+
+=item * C<create> and C<write> with a denied field in the values (the commands of a one2many or
+many2many are checked against the comodel).
+
+=back
+
+C<name_search> is allowed: it returns display names, which the policy does not cover. Every other
+method passes, because OOM cannot know what an arbitrary method returns: the behaviour files
+(C<behaviours/>) are the list of the methods OOM calls. C<fields_get> metadata (names and types) is
+not a value and is never refused.
+
+=head2 denied_fields($model)
+
+The fields of C<$model> the policy denies, as a list of names (the patterns when the model's
+fields cannot be read); empty with no policy. An operation that chooses fields for itself skips these
+instead of being refused.
+
+=head2 field_policy
+
+The L<Odoo::FieldPolicy> of this client, or undef.
+
+=cut
+
+sub field_policy ($self) { $self->{field_policy} }
+
+=head2 check_policy($model, $method, \@args, \%kwargs)
+
+Asks the field policy about a call without making it (a plan that has no read to be refused by, such as
+a create, asks at plan time); dies as C<execute_kw> would, returns nothing. A client with no policy
+accepts everything.
+
+=cut
+
+sub check_policy ($self, $model, $method, $args = [], $kwargs = {}) {
+    $self->{field_policy}->enforce( $self, $model, $method, $args, $kwargs ) if $self->{field_policy};
+    return;
+}
+
+sub denied_fields ($self, $model) {
+    my $p = $self->{field_policy} or return ();
+    my $f = eval { $self->model($model)->fields };
+    return @{ $p->denied($model) } if ref $f ne 'HASH';
+    return sort grep { $p->is_denied( $model, $_ ) } keys %$f;
 }
 
 sub url       ($self) { $self->{url} }
@@ -356,11 +436,39 @@ secret (a session client).
 =cut
 
 sub own_web_session ($self) {
+    my $login  = $self->{login} // $self->{own_login};
+    my $secret = $self->{key} // ( $self->{own_secret_code} ? $self->{own_secret_code}->() : undef );
     Odoo::Error->throw( kind => 'usage', message => 'this client holds no login and key to open a web session with' )
-        if !defined $self->{login} || !defined $self->{key} || $self->{key} eq '';
+        if !defined $login || !defined $secret || $secret eq '';
     my $web = $self->web_session;
-    Odoo::Transport::Session::require_signed_in( $web, $web->authenticate( $self->{db}, $self->{login}, $self->{key} ) );
+    Odoo::Transport::Session::require_signed_in( $web, $web->authenticate( $self->{db}, $login, $secret ) );
     return $web;
+}
+
+=head2 set_own_secret_source($login, $code)
+
+For a client that signs in by password over a web session (so it holds no key): the login, and a code ref that returns
+the password when it is asked for, so that C<own_web_session> and C<own_secret> serve it too. The code reads the
+password file each time; nothing keeps the value. L<Odoo::Ops::Context> sets it for a C<credential = password> config.
+
+=cut
+
+sub set_own_secret_source ($self, $login, $code) {
+    $self->{own_login}       = $login;
+    $self->{own_secret_code} = $code;
+    return $self;
+}
+
+=head2 key_digest
+
+A one-way digest of this client's key (never the key), for naming what is kept about whoever the key is; undef when the
+client has no key (a session). It is the digest the uid file is named with.
+
+=cut
+
+sub key_digest ($self) {
+    return undef if !$self->{keyed};
+    return Odoo::Cache->digest( 'key', $self->{key} );
 }
 
 =head2 own_secret
@@ -372,8 +480,9 @@ write it anywhere.
 =cut
 
 sub own_secret ($self) {
-    Odoo::Error->throw( kind => 'usage', message => 'this client holds no key' ) if !defined $self->{key} || $self->{key} eq '';
-    return $self->{key};
+    my $s = $self->{key} // ( $self->{own_secret_code} ? $self->{own_secret_code}->() : undef );
+    Odoo::Error->throw( kind => 'usage', message => 'this client holds no key' ) if !defined $s || $s eq '';
+    return $s;
 }
 
 =head2 session_identity
@@ -425,10 +534,20 @@ credentials. C<< db => >> overrides the database to check against.
 =cut
 
 sub verify_credentials ($self, $login, $secret, %opts) {
-    my $uid = $self->_call(
-        'common', 'authenticate',
-        $opts{db} // $self->{db}, $login, $secret, {},
-    );
+    # a client on a web session would answer for its own session whoever is asked about: the check goes over a wire
+    # of its own (the session's HTTP client, so the same CA), through the same guard and audit
+    my $st = _session_transport( $self->{transport} );
+    my $uid;
+    if ( $st && $st->can('http') ) {
+        require Odoo::Transport::JSONRPC;
+        my $wire = Odoo::Transport::JSONRPC->new( url => $self->{url}, http => $st->http );
+        my $t = $self->{transport};
+        $t = blessed($t) && $t->can('derive') ? $t->derive( $wire, login => $login ) : $wire;
+        $uid = $t->call( 'common', 'authenticate', $opts{db} // $self->{db}, $login, $secret, {} );
+    }
+    else {
+        $uid = $self->_call( 'common', 'authenticate', $opts{db} // $self->{db}, $login, $secret, {} );
+    }
     return ( defined $uid && looks_like_number($uid) && $uid ) ? $uid : undef;
 }
 
@@ -502,6 +621,8 @@ sub whoami ($self) {
 }
 
 sub execute_kw ($self, $model, $method, $args = [], $kwargs = {}) {
+    # the field policy is checked before anything is sent, here, where every call passes
+    ( $args, $kwargs ) = $self->{field_policy}->enforce( $self, $model, $method, $args, $kwargs ) if $self->{field_policy};
     my %kw  = %$kwargs;
     my %ctx = (%{ $self->{context} }, %{ delete($kw{context}) // {} });
     $kw{context} = \%ctx if %ctx;
@@ -586,7 +707,11 @@ Makes the next C<fields_cached> look at the date of C<ir.model.fields> again.
 sub forget_fields ($self, $model) {
     my $login = $self->{stamp_login} // $self->{login} // '';
     my @keys = ( $login, ( $self->{stamp_source} ? $self->_via_key : () ) );
-    if ( $self->{cache} ) { $self->{cache}->forget( $self->_stamp_file($_) ) for @keys }
+    if ( $self->{cache} ) {
+        # the state, a refusal to read it, and the definitions kept by time all go
+        $self->{cache}->forget( $self->_stamp_file($_) ) for @keys;
+        $self->{cache}->forget( $self->_fields_file( $model, $login ) );
+    }
     delete $self->{fields_stamp};
     delete $self->{stamp_memory}{$_} for grep { $self->{stamp_memory} } @keys;
 }
@@ -605,15 +730,30 @@ sub fields_cached ($self, $model, $fetch) {
     $self->{stamp_login} = $login;
     my $stamp = $self->{fields_stamp} //= $self->_stamp_for($login);
     my $wd = $stamp->[0];
-    return $fetch->() if !defined $wd;
-    my $name = 'fields-' . ( $model =~ s/[^\w.-]//gr ) . '-'
-        . substr( Odoo::Cache->digest( 'fields', $self->{url}, $self->{db}, $model, $login, $self->{context}{lang} ), 0, 16 ) . '.json';
+    # no state to check against: the definitions are kept by time, or not at all (cache_ttl_fields_unstamped = 0)
+    my $by_time = !defined $wd;
+    return $fetch->() if $by_time && $self->{ttl_fields_unstamped} <= 0;
+    my $name = $self->_fields_file( $model, $login );
     my $kept = $cache->recall($name);
-    return $kept->{fields} if ref $kept eq 'HASH' && ref $kept->{fields} eq 'HASH' && ( $kept->{stamp} // '' ) eq $wd;
+    if ( ref $kept eq 'HASH' && ref $kept->{fields} eq 'HASH' ) {
+        # a kept answer with a real state is never taken for an unstamped one, nor the reverse
+        return $kept->{fields} if !$by_time && ( $kept->{stamp} // '' ) eq $wd;
+        if ( $by_time && ( $kept->{stamp} // 'x' ) eq '' ) {
+            my $now = $self->{now}->();
+            return $kept->{fields}
+                if defined $kept->{at} && $kept->{at} =~ /\A\d+\z/ && $now >= $kept->{at} && $now - $kept->{at} < $self->{ttl_fields_unstamped};
+        }
+    }
     my $fields = $fetch->();
     $cache->keep( $name, { model => $model, url => $self->{url}, db => $self->{db}, login => $login,
-            stamp => $wd, fields => $fields } ) if ref $fields eq 'HASH';
+            stamp => $by_time ? '' : $wd, at => $self->{now}->(), fields => $fields } ) if ref $fields eq 'HASH';
     return $fields;
+}
+
+# the file of one model's definitions, per url, db, model, login and language
+sub _fields_file ($self, $model, $login) {
+    return 'fields-' . ( $model =~ s/[^\w.-]//gr ) . '-'
+        . substr( Odoo::Cache->digest( 'fields', $self->{url}, $self->{db}, $model, $login, $self->{context}{lang} ), 0, 16 ) . '.json';
 }
 
 # The state of ir.model.fields for this login: read, or, for a resident program that lends its memory to each client
@@ -635,22 +775,39 @@ sub _stamp_via ($self, $key, $read) {
     my $mem = $self->{stamp_memory};
     my $now = $self->{now}->();
     my $m   = $mem ? $mem->{$key} : undef;
-    return $m->{stamp} if $m && $self->{ttl_version} > 0 && $now >= $m->{at} && $now - $m->{at} < $self->{ttl_version};
+    my $denied_ttl = $self->{ttl_stamp_denied};
+    if ( $m && $now >= $m->{at} ) {
+        # a refusal (an undef state) is held for cache_ttl_stamp_denied, a state for cache_ttl_version
+        my $life = defined $m->{stamp}[0] ? $self->{ttl_version} : $denied_ttl;
+        return $m->{stamp} if $life > 0 && $now - $m->{at} < $life;
+    }
     # a burst of short-lived processes shares one reading for cache_ttl_fields_stamp seconds
     my $ttl  = $self->{ttl_fields_stamp};
     my $name = $self->_stamp_file($key);
-    if ( $ttl > 0 && $self->{cache} ) {
+    if ( $self->{cache} && ( $ttl > 0 || $denied_ttl > 0 ) ) {
         my $kept = $self->{cache}->recall($name);
-        if ( ref $kept eq 'HASH' && defined $kept->{stamp} && !ref $kept->{stamp} && defined $kept->{at} && $kept->{at} =~ /\A\d+\z/
-            && $now >= $kept->{at} && $now - $kept->{at} < $ttl ) {
-            my $s = [ $kept->{stamp} ];
-            $mem->{$key} = { stamp => $s, at => $kept->{at} } if $mem;
-            return $s;
+        if ( ref $kept eq 'HASH' && defined $kept->{at} && $kept->{at} =~ /\A\d+\z/ && $now >= $kept->{at} ) {
+            my $s;
+            if ( $kept->{denied} ) {
+                $s = [undef] if $denied_ttl > 0 && $now - $kept->{at} < $denied_ttl;
+            }
+            elsif ( defined $kept->{stamp} && !ref $kept->{stamp} ) {
+                $s = [ $kept->{stamp} ] if $ttl > 0 && $now - $kept->{at} < $ttl;
+            }
+            if ($s) {
+                $mem->{$key} = { stamp => $s, at => $kept->{at} } if $mem;
+                return $s;
+            }
         }
     }
+    delete $self->{stamp_transient};
     my $s = [ $read->() ];
     $mem->{$key} = { stamp => $s, at => $now } if $mem;
-    $self->{cache}->keep( $name, { at => $now, stamp => $s->[0] } ) if $ttl > 0 && $self->{cache} && defined $s->[0];
+    if ( $self->{cache} ) {
+        if ( defined $s->[0] ) { $self->{cache}->keep( $name, { at => $now, stamp => $s->[0] } ) if $ttl > 0 }
+        # a transport failure says nothing about the login's rights, so it is not remembered as a refusal
+        elsif ( $denied_ttl > 0 && !$self->{stamp_transient} ) { $self->{cache}->keep( $name, { at => $now, denied => 1 } ) }
+    }
     return $s;
 }
 
@@ -677,6 +834,25 @@ what a C<stamp_source> hands to the clients of other logins.
 
 sub fields_stamp ($self) { return $self->_fields_stamp }
 
+=head2 warm
+
+Asks for what a first request would otherwise ask for, by the code a request
+takes: the uid (the sign-in, kept in the uid file of the cache directory for a
+key), the server version (kept the same way) and, for a client that has a
+cache and a login, the state of C<ir.model.fields> (or the refusal to read it),
+held in the C<stamp_memory> a resident program lends. Dies when the sign-in or
+the version cannot be had (Odoo down, a key refused), before the state is read,
+so a failure of the connection is never remembered as a refusal to read.
+
+=cut
+
+sub warm ($self) {
+    $self->uid;
+    $self->version;
+    $self->_stamp_for( $self->{login} ) if $self->{cache} && defined $self->{login};
+    return;
+}
+
 sub _fields_stamp ($self) {
     my $ask = sub ( $method, $domain, $kw ) {
         $self->_call( 'object', 'execute_kw', $self->{db}, $self->uid, $self->{key}, 'ir.model.fields', $method, [$domain], $kw );
@@ -691,6 +867,10 @@ sub _fields_stamp ($self) {
         my $wd = ref $dated->[0] eq 'HASH' && defined $dated->[0]{write_date} && !ref $dated->[0]{write_date} ? $dated->[0]{write_date} : '';
         ( $id // 0, $count, $wd );
     };
+    if ( !@part ) {
+        my $err = $@;
+        $self->{stamp_transient} = 1 if blessed($err) && $err->isa('Odoo::Error') && $err->is_transport;
+    }
     return @part == 3 ? join( ':', @part ) : undef;
 }
 
@@ -728,7 +908,14 @@ sub _call ($self, $service, $method, @args) {
         sleep $delay if $delay;
         my $result;
         my $ok = eval { $result = $self->{transport}->call($service, $method, @args); 1 };
-        return $result if $ok;
+        if ($ok) {
+            # a transport that marks an answer (XML-RPC: the call ran, Odoo could not marshal None)
+            # leaves it for the caller that cares, the Runner; a marked call is never made again
+            my $t = $self->{transport};    # a guard wraps the wire: walk down to the transport that marks
+            $t = $t->inner_transport while blessed($t) && !$t->can('take_answer') && $t->can('inner_transport');
+            if ( blessed($t) && $t->can('take_answer') && ( my $mark = $t->take_answer ) ) { $self->{answer} = $mark }
+            return $result;
+        }
         $last = $@;
         die $last
             if !(blessed($last) && $last->isa('Odoo::Error') && $last->is_transport);

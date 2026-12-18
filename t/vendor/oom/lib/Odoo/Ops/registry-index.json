@@ -25,7 +25,7 @@
          }
       },
       "Odoo::Ops::Core" : {
-         "files" : "Access.pm,Action.pm,ActionCommon.pm,Archive.pm,Attach.pm,Check.pm,Configure.pm,Credential.pm,Doctor.pm,Fetch.pm,Get.pm,Group.pm,HasGroups.pm,Import.pm,Mail.pm,Make.pm,OneRecord.pm,Read.pm,ReadContext.pm,Report.pm,Reports.pm,Rights.pm,Set.pm,Skeleton.pm,Unarchive.pm,User.pm,Whoami.pm,Wizard.pm",
+         "files" : "Access.pm,Action.pm,ActionCommon.pm,Archive.pm,Attach.pm,Check.pm,Configure.pm,Credential.pm,Delete.pm,Doctor.pm,Fetch.pm,Get.pm,Group.pm,HasGroups.pm,Import.pm,Mail.pm,Make.pm,Note.pm,OneRecord.pm,Quality.pm,Read.pm,ReadContext.pm,Report.pm,Reports.pm,Rights.pm,Set.pm,Skeleton.pm,Unarchive.pm,User.pm,Whoami.pm,Wizard.pm",
          "ops" : {
             "core.access" : "Odoo::Ops::Core::Access",
             "core.action" : "Odoo::Ops::Core::Action",
@@ -34,6 +34,7 @@
             "core.check" : "Odoo::Ops::Core::Check",
             "core.configure" : "Odoo::Ops::Core::Configure",
             "core.credential" : "Odoo::Ops::Core::Credential",
+            "core.delete" : "Odoo::Ops::Core::Delete",
             "core.doctor" : "Odoo::Ops::Core::Doctor",
             "core.fetch" : "Odoo::Ops::Core::Fetch",
             "core.get" : "Odoo::Ops::Core::Get",
@@ -42,6 +43,8 @@
             "core.import" : "Odoo::Ops::Core::Import",
             "core.mail" : "Odoo::Ops::Core::Mail",
             "core.make" : "Odoo::Ops::Core::Make",
+            "core.note" : "Odoo::Ops::Core::Note",
+            "core.quality" : "Odoo::Ops::Core::Quality",
             "core.read" : "Odoo::Ops::Core::Read",
             "core.report" : "Odoo::Ops::Core::Report",
             "core.reports" : "Odoo::Ops::Core::Reports",
@@ -129,15 +132,17 @@
          }
       },
       "Odoo::Ops::Stock" : {
-         "files" : "Adjust.pm,Dispatch.pm,Inspect.pm,LinkStranded.pm,Net.pm,Relocate.pm,Transfer.pm,Validate.pm",
+         "files" : "Adjust.pm,Cancel.pm,Dispatch.pm,Inspect.pm,LinkStranded.pm,Net.pm,Pickings.pm,Relocate.pm,Transfer.pm,Validate.pm,ValidatePickings.pm",
          "ops" : {
             "stock.adjust" : "Odoo::Ops::Stock::Adjust",
+            "stock.cancel" : "Odoo::Ops::Stock::Cancel",
             "stock.dispatch" : "Odoo::Ops::Stock::Dispatch",
             "stock.inspect" : "Odoo::Ops::Stock::Inspect",
             "stock.link_stranded" : "Odoo::Ops::Stock::LinkStranded",
             "stock.net" : "Odoo::Ops::Stock::Net",
             "stock.relocate" : "Odoo::Ops::Stock::Relocate",
-            "stock.transfer" : "Odoo::Ops::Stock::Transfer"
+            "stock.transfer" : "Odoo::Ops::Stock::Transfer",
+            "stock.validate" : "Odoo::Ops::Stock::ValidatePickings"
          }
       }
    }

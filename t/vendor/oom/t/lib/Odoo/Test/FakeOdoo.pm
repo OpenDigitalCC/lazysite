@@ -222,6 +222,8 @@ sub call ($self, $service, $method, @args) {
     return {%$f} if $m eq 'fields_get';
     # Odoo's defaults: a field whose definition carries a default has one (what a new record would get)
     return { map { $_ => $f->{$_}{default} } grep { exists $f->{$_}{default} } @{ $margs->[0] // [] } } if $m eq 'default_get';
+    # mail.thread's message_post, on a model whose fields show the chatter (message_ids)
+    return $self->_message_post( $model, $f, $margs, $kw ) if $m eq 'message_post';
 
     if ( $m eq 'search_read' || $m eq 'search' || $m eq 'search_count' ) {
         my @ids = $self->_search( $model, $margs->[0] // [], $kw->{context} );
@@ -263,7 +265,7 @@ sub call ($self, $service, $method, @args) {
         return [ map {
             my $k = $_;
             my $val = $k eq '' ? 0
-                : $type =~ /^many2/ ? [ $k, $self->{data}{ $f->{$g}{relation} }{$k}{name} // "#$k" ]
+                : $type =~ /^many2/ ? [ $k, ( $self->{data}{ $f->{$g}{relation} }{$k} // {} )->{name} // "#$k" ]
                 : $k;
             +{ $g => $val, $self->_count_keys( $kw, $g, $n{$k} ) }
         } sort keys %n ];
@@ -302,6 +304,35 @@ sub call ($self, $service, $method, @args) {
         return JSON::PP::true;
     }
     _fault( 'UserError', "fake has no method $model.$m" );
+}
+
+# message_post as the 16.0 to 19.0 sources do it, for a test that sets no method of its own: a model without
+# mail.thread has no such method; the call is on one record; 16 reads a str body as HTML and takes no body_is_html,
+# 17 to 19 escape a str body unless body_is_html is true; the message is made as the caller, with the subtype the
+# xml id names (mail.mt_note: internal, its followers not subscribed, so nobody is notified). Followers subscribed
+# to a public subtype and the partners named get a mail.mail row each, as Odoo queues them. Answers the id (19 a list).
+sub _message_post ($self, $model, $f, $margs, $kw) {
+    _fault( 'AttributeError', "'$model' object has no attribute 'message_post'" ) if !$f->{message_ids};
+    my @ids = @{ $margs->[0] // [] };
+    _fault( 'ValueError', "Expected singleton: $model(" . join( ',', @ids ) . ')' ) if @ids != 1;
+    my $rec = $self->{data}{$model}{ $ids[0] } or _fault( 'MissingError', "Record does not exist or has been deleted.\n(Record: $model($ids[0],))" );
+    my $body = $kw->{body} // '';
+    if ( $self->{series} >= 17 ) {
+        $body = '<p>' . ( $body =~ s/&/&amp;/gr =~ s/</&lt;/gr =~ s/>/&gt;/gr ) . '</p>' if !$kw->{body_is_html};
+    }
+    elsif ( exists $kw->{body_is_html} ) {
+        _fault( 'TypeError', "_notify_thread() got an unexpected keyword argument 'body_is_html'" );
+    }
+    my $x = $kw->{subtype_xmlid} // 'mail.mt_comment';
+    my $mid = $self->insert( 'mail.message', {
+        model => $model, res_id => $ids[0], body => $body, message_type => $kw->{message_type} // 'notification',
+        subtype_xmlid => $x, author_id => $self->{caller_uid}, partner_ids => [ @{ $kw->{partner_ids} // [] } ],
+    } );
+    my @to = @{ $kw->{partner_ids} // [] };
+    push @to, @{ $rec->{follower_partner_ids} // [] } if $x ne 'mail.mt_note';
+    my %once;
+    $self->insert( 'mail.mail', { mail_message_id => $mid, recipient_partner_id => $_ } ) for grep { !$once{$_}++ } @to;
+    return $self->{series} >= 19 ? [$mid] : $mid;
 }
 
 # What deleting a record does to the rows that point at it, from the
@@ -389,7 +420,7 @@ sub _read_group_rich ($self, $model, $f, $margs, $kw) {
             }
             elsif ( ( $def->{type} // '' ) eq 'many2one' ) {
                 my $id = ref $v0 eq 'ARRAY' ? $v0->[0] : $v0;
-                $row{ $gi->{name} } = $id ? [ $id, $self->{data}{ $def->{relation} }{$id}{name} // "#$id" ] : JSON::PP::false;
+                $row{ $gi->{name} } = $id ? [ $id, ( $self->{data}{ $def->{relation} }{$id} // {} )->{name} // "#$id" ] : JSON::PP::false;
                 push @dom, [ $gi->{name}, '=', $id || JSON::PP::false ];
             }
             else {
@@ -629,6 +660,7 @@ sub name       ($self) { 'session' }
 sub session_id ($self) { $self->{sid} }
 sub identity   ($self) { $self->{identity} }
 
+# web_refuses_keys (a test sets it): Odoo's web login takes the password and refuses an API key
 sub authenticate ($self, $db, $login, $password) {
     my $fake = $self->{fake};
     my ($user) = grep { $_->{login} eq $login } values %{ $fake->{data}{'res.users'} // {} };
@@ -636,7 +668,7 @@ sub authenticate ($self, $db, $login, $password) {
     # the web login route: a right password with two-factor on opens no session
     return { second_factor => 'totp', pending => 1 }
         if $pw_ok && $user->{active} && $user->{totp_enabled};
-    my $uid = $user && $user->{active} && ( $pw_ok || $fake->{keys}{$login}{ $password // '' } ) ? $user->{id} : 0;
+    my $uid = $user && $user->{active} && ( $pw_ok || ( !$fake->{web_refuses_keys} && $fake->{keys}{$login}{ $password // '' } ) ) ? $user->{id} : 0;
     Odoo::Error->throw( kind => 'fault', message => 'authentication failed', fault_class => 'odoo.exceptions.AccessDenied' ) if !$uid;
     delete $fake->{idchecked}{$login};
     $self->{sid}      = "fake-session-$uid";

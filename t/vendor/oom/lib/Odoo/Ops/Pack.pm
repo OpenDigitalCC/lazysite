@@ -9,8 +9,8 @@ use Digest::SHA ();
 use File::Spec;
 use Time::HiRes ();
 use JSON::PP ();
-use YAML::PP ();
 
+use Odoo::Cache;
 use Odoo::Error;
 
 =head1 NAME
@@ -49,7 +49,9 @@ C<read_scope>, C<write_scope>, C<buckets>, C<holds>, C<fields>,
 C<models_touched>, and on an instance C<ctx>, C<client>, C<param>,
 C<all_params>, C<model>, C<new_plan>, C<fields_for>, C<report> and C<plan>; and for an
 operation that declares C<acts_for> (see L<Odoo::Ops::Acting>) the class method C<acts_for> and, on an instance,
-C<person>, C<service_client> and C<own>.
+C<person>, C<service_client> and C<own>; for an operation that declares C<service_only> (it runs as the service
+credential alone, for no person) the class methods C<service_only>, C<service_reason> and C<apply_gate> and, on an
+instance, C<service_client>.
 
 =item * The change kinds of L<Odoo::Ops::Plan>: C<create>, C<write>,
 C<unlink>, C<call>, C<custom>, C<skip> and C<hold>, with the keys the
@@ -63,6 +65,8 @@ C<refused> errors.
 
 =item * The helpers of L<Odoo::Ops>: C<json> and C<iso_time>.
 
+=item * L<Odoo::Util>, C<const_eq>: a text compared with a secret one a caller sent (a portal token) in constant time.
+
 =item * This module's C<read>, the composition helper below: a pack calls a
 core read operation through it, never by loading the core module.
 
@@ -74,6 +78,8 @@ do), below.
 C<unreconcile>, C<statement_undo> and C<mail> (the changes of C<account.reconcile>,
 C<account.unreconcile>, C<account.statement_undo> and C<core.mail> in a pack's plan) and
 C<needs> (what the operation declares to call them), below.
+
+=item * This module's C<take_reset> (the password-reset page taken for a person who holds the token), below.
 
 =item * Its own namespace, C<Odoo::Pack::E<lt>NameE<gt>>.
 
@@ -326,6 +332,81 @@ sub service_read ($class, $op, $name, %params) {
     return $class->_read( $op, $op->ctx->service_context, $name, %params );
 }
 
+=head2 keep($op, key =E<gt> [...], models =E<gt> [...], max_age =E<gt> N, fetch =E<gt> sub) / service_keep(...)
+
+An answer a pack computes from several calls (a price, which is Odoo's C<onchange> and no model's rows), kept in the
+data cache (L<Odoo::Cache::Data>, C<answer>) as a read with C<max_age> is: served while the signal of every model in
+C<models> is the one it was filled under and it is at most C<max_age> seconds behind, else C<fetch> is called and its
+value kept. C<key> says what was asked (plain values); the url, db and login are added. C<keep> keeps it in the files
+of the login the operation runs as, C<service_keep> (an operation that declares C<acts_for>) in the service
+credential's, where the key must name whom it is for. The operation declares C<read_group> of each model in
+C<models>. The pack, not core, decides what it keeps: a stock figure, a reservation or an order state is never given
+to it. Answers C<< { value, cached, age, checked } >>, and the composing operation's audit line says C<cached> and
+C<age> as for C<read>. Absent or 0 C<max_age>: C<fetch> is called and nothing is kept.
+
+=cut
+
+sub keep ($class, $op, %o) { return $class->_keep( $op, $op->ctx, %o ) }
+
+sub service_keep ($class, $op, %o) {
+    Odoo::Error->throw( kind => 'usage', message => 'pack operation ' . $op->op_name . ' keeps an answer as the service credential and does not declare acts_for' )
+        if !$op->acts_for;
+    return $class->_keep( $op, $op->ctx->service_context, %o );
+}
+
+sub _keep ($class, $op, $ctx, %o) {
+    Odoo::Error->throw( kind => 'usage', message => 'keep needs key, models and fetch' ) if ref $o{fetch} ne 'CODE' || ref $o{models} ne 'ARRAY' || ref $o{key} ne 'ARRAY';
+    my $got = $ctx->data_cache->answer( key => $o{key}, models => $o{models}, max_age => $o{max_age}, fetch => $o{fetch} );
+    if ( defined $o{max_age} && $o{max_age} > 0 ) {
+        my $n = $op->{cache_note} //= { cached => 0 };
+        $n->{cached} = 1 if $got->{cached};
+        $n->{age} = $got->{age} if $got->{cached} && ( !defined $n->{age} || $got->{age} > $n->{age} );
+    }
+    return $got;
+}
+
+=head2 take_reset($op, token =E<gt> T, password =E<gt> P)
+
+What C<core.user>'s C<reset-take> does, for a pack that is handed a password-reset (or signup) token and the new password by the
+person who holds them: Odoo's own reset page is read with the token (a public route, no login), its form is submitted with the
+password, and the password is proved by signing in with it where the form names the login (16 and 18). The password is used and
+kept nowhere: not in a plan, a journal, a note or the answer. A token that is unknown, used or expired is C<refused/token-invalid>
+and the error says nothing more; a password Odoo's policy refuses is C<refused/password-refused>, in Odoo's words. Answers
+C<< { ok =E<gt> 1, login =E<gt> L, verified =E<gt> 1|0 } >> (C<login> is undef where the series' form does not name it, and
+C<verified> is 0 then).
+
+=cut
+
+sub take_reset ($class, $op, %o) {
+    my ( $token, $password ) = @o{qw(token password)};
+    Odoo::Error->throw( kind => 'usage', message => 'take_reset needs a token and a password' )
+        if !defined $token || !length $token || !defined $password || !length $password;
+    require Odoo::Ops::ResetForm;
+    require Odoo::Transport::Session;
+    my $cfg    = $op->ctx->config;
+    my $db     = $cfg->get('db');
+    my $client = $op->client;
+    my $invalid = sub () { Odoo::Error->throw( kind => 'refused', code => 'token-invalid', message => 'the link is not valid or has expired',
+        fix => 'ask for a new link' ) };
+    my $web  = $client->web_session;
+    my $page = Odoo::Ops::ResetForm->read( $web, db => $db, token => $token );
+    $invalid->() if $page->{kind} ne 'form';
+    my $r = Odoo::Ops::ResetForm->submit( $web, $page, password => $password );
+    if ( !$r->{ok} ) {
+        my $why = Odoo::Ops::ResetForm->scrub( $r->{error} // 'Odoo refused the password', $token );
+        $why =~ s/\Q$password\E/***/g;
+        Odoo::Error->throw( kind => 'refused', code => 'password-refused', message => "Odoo refused the password: $why", fix => 'choose another password' );
+    }
+    my ( $login, $verified ) = ( $page->{login}, 0 );
+    if ( defined $login ) {
+        my $as = $client->web_session;
+        my $id = eval { Odoo::Transport::Session::require_signed_in( $as, $as->authenticate( $db, $login, $password ) ) };
+        $verified = $id && $id->{uid} ? 1 : 0;
+        eval { $as->destroy };
+    }
+    return { ok => 1, login => $login, verified => $verified };
+}
+
 =head2 file_stamp($path)
 
 What a kept answer about a file is checked against: size, modification time
@@ -387,6 +468,7 @@ sub manifest ($class, $dir) {
     my $path = File::Spec->catfile( $dir, 'pack.yaml' );
     my $bad  = sub ($why) { Odoo::Error->throw( kind => 'config', message => "pack $name: $why", fix => 'packs/README.md says what pack.yaml holds' ) };
     -f $path or $bad->("$path is missing");
+    require YAML::PP;
     my $m = eval { YAML::PP->new( schema => ['Core'] )->load_file($path) };
     ref $m eq 'HASH' or $bad->( 'pack.yaml cannot be read: ' . ( $@ ? ( $@ =~ s/\s+at \S+ line \d+.*//sr ) : 'not a mapping' ) );
     for my $k (qw(name version oom_min namespace series summary)) {
@@ -423,6 +505,11 @@ refused (C<core lists hr.leave; a pack may not replace it>). C<only>, the
 config's C<pack>, limits which packs load; a name in it that no directory
 holds is refused as not found.
 
+With C<< cache =E<gt> $cache >> (an L<Odoo::Cache>) the answer is also kept in C<pack-discover.json> in the cache directory, so
+a process of its own for each call does not parse every C<pack.yaml> again; it is used only while the manifests'
+stamps (size, time and content digest), the running OOM version and the names of the model directories the
+"may not replace core" check compares are as they were.
+
 =cut
 
 my %MEMO;
@@ -446,6 +533,21 @@ sub discover ($class, $dirs, %args) {
     my $memo_key = join "\0", @$dirs, '--', sort keys %only;
     my $sig = join ';', map { join ':', $_, $class->file_stamp( File::Spec->catfile( $_, 'pack.yaml' ) ) } map { @{ $seen{$_} } } sort keys %seen;
     return $MEMO{$memo_key}{result} if $MEMO{$memo_key} && $MEMO{$memo_key}{sig} eq $sig;
+    # a process of its own for each call (perf-51): the answer is also kept in the cache directory, while everything the
+    # checks read is as it was: the manifests' stamps, the running version, and the names of the model directories of each
+    # pack and of core that the "may not replace core" check compares
+    my ( $kept_name, $kept_sig ) = ( undef, undef );
+    if ( my $cache = $args{cache} ) {
+        $kept_name = Odoo::Cache->digest( 'pack-discover', $memo_key );
+        $kept_sig  = join ';', $sig, 'oom ' . _running(), $class->_check_inputs( map { @{ $seen{$_} } } sort keys %seen );
+        my $kept = $cache->recall('pack-discover.json');
+        my $e = ref $kept eq 'HASH' ? $kept->{$kept_name} : undef;
+        if ( ref $e eq 'HASH' && ( $e->{signature} // '' ) eq $kept_sig && ref $e->{result} eq 'HASH'
+            && ref $e->{result}{packs} eq 'HASH' && ref $e->{result}{refused} eq 'ARRAY' ) {
+            $MEMO{$memo_key} = { sig => $sig, result => $e->{result} };
+            return $e->{result};
+        }
+    }
     my %packs;
     for my $n ( sort keys %seen ) {
         my @at = @{ $seen{$n} };
@@ -462,7 +564,28 @@ sub discover ($class, $dirs, %args) {
     }
     my $result = { packs => \%packs, refused => \@refused };
     $MEMO{$memo_key} = { sig => $sig, result => $result };
+    if ( defined $kept_name ) {
+        my $kept = $args{cache}->recall('pack-discover.json');
+        $kept = {} if ref $kept ne 'HASH';
+        $kept->{$kept_name} = { signature => $kept_sig, result => $result };
+        $args{cache}->keep( 'pack-discover.json', $kept );
+    }
     return $result;
+}
+
+# what the "a pack may not replace core" check reads besides pack.yaml: the model directories of each pack's behaviours/
+# and profiles/ and of core's (names only)
+sub _check_inputs ($class, @dirs) {
+    require Odoo::Ops::Behaviour;
+    require Odoo::Ops::Profile;
+    my $names = sub ($dir) {
+        opendir my $dh, $dir or return '-';
+        my @n = sort grep { !/^\./ && -d File::Spec->catdir( $dir, $_ ) } readdir $dh;
+        closedir $dh;
+        return join ',', @n;
+    };
+    return ( ( map { my $d = $_; map { "$d/$_=" . $names->( File::Spec->catdir( $d, $_ ) ) } qw(behaviours profiles) } @dirs ),
+        ( map { "core:$_=" . $names->($_) } Odoo::Ops::Behaviour->core_dirs, Odoo::Ops::Profile->core_dirs ) );
 }
 
 sub _msg ($e) { ref $e && $e->can('message') ? $e->message : "$e" =~ s/\s+\z//r }
@@ -528,7 +651,7 @@ C<SUPER::_x>).
 
 =cut
 
-my @ALLOWED = qw(Odoo::Ops::Operation Odoo::Ops::Plan Odoo::Error Odoo::Ops Odoo::Ops::Pack);
+my @ALLOWED = qw(Odoo::Ops::Operation Odoo::Ops::Plan Odoo::Error Odoo::Ops Odoo::Ops::Pack Odoo::Ops::OrderVersion Odoo::Util);
 
 sub lint_pack ($class, $dir) {
     my $m   = $class->manifest($dir);
@@ -610,12 +733,12 @@ sub lint_file ($class, $path, $own) {
             push @bad, "$path:$.: calls $mod\::$sub, a private sub of core";
         }
         push @bad, "$path:$.: calls SUPER::$1, a private sub of core" if $code =~ /\bSUPER::(_\w+)/;
-        $acting //= $.  if $code =~ /->\s*(?:service_client|person|own|service_read)\b|\bservice_read\b/;
-        $declares = 1  if $code =~ /\bsub\s+acts_for\b[^{]*\{\s*(?:return\s+)?[1-9]/;
+        $acting //= $.  if $code =~ /->\s*(?:service_client|person|own|service_read|service_keep)\b|\bservice_(?:read|keep)\b/;
+        $declares = 1  if $code =~ /\bsub\s+(?:acts_for|service_only)\b[^{]*\{\s*(?:return\s+)?[1-9]/;
     }
     close $fh;
     # a service credential's client and the person's identity are for an operation that declares acts_for
-    push @bad, "$path:$acting: uses person, service_client, own or service_read, and the file declares no acts_for (sub acts_for { 1 })"
+    push @bad, "$path:$acting: uses person, service_client, own or service_read, and the file declares no acts_for (sub acts_for { 1 }) and no service_only (sub service_only { 1 })"
         if defined $acting && !$declares;
     my %seen;
     return grep { !$seen{$_}++ } @bad;

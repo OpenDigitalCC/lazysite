@@ -25,7 +25,7 @@ identical to what the XML-RPC transport returns.
 The interface is C<call($service, $method, @params)>; failures die
 with an L<Odoo::Error> of kind C<fault> or C<transport>.
 
-Note some proxied deployments (Cloudient) gate C</jsonrpc> while
+Note some proxied deployments gate C</jsonrpc> while
 leaving C</xmlrpc/2/> open; if every call dies with an HTML page in
 the transport error, switch the client to the xmlrpc transport.
 

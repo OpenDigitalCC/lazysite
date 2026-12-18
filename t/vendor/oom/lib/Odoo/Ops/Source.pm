@@ -191,7 +191,7 @@ hashes, with the reader's own table row as the record. There is no join
 language: Template Toolkit loops and filters. This builds the input of
 C<stock.dispatch> (one row per sale order: C<order>, C<date>, C<lines>
 each with C<product>, C<qty> and C<lots>, and C<note>) from the four
-tables of the recall portal for each order whose C<recon_so> row is
+tables of the dispatch portal for each order whose C<recon_so> row is
 ready:
 
     source: recon-portal
@@ -223,7 +223,7 @@ ready:
           ]
         transform: [json]
         require: present
-      note: { template: "Loading sheet [% so %], answered on the recall portal" }
+      note: { template: "Loading sheet [% so %], answered on the dispatch portal" }
       check:                           # a question unanswered or UNKNOWN holds the order
         template: |
           [% bad = [] %][% FOREACH q IN tables.questions.sort('qid') %][% NEXT UNLESS q.sale_order == so AND q.kind == 'undispatched' %]
@@ -247,8 +247,8 @@ that keeps C<dd/mm/yyyy> adds a C<regex:> transform).
 Two ways to hold rows, beside source flags:
 
     hold_when:                         # rules, over the raw record (TT)
-      - if: "company == 'Cloudient'"
-        reason: Cloudient-only enquiry - belongs in the Cloudient CRM
+      - if: "company == 'Contoso'"
+        reason: Contoso-only enquiry - belongs in the Contoso CRM
     overrides: overrides.yaml          # a person's per-record decisions
 
 The overrides file is keyed by source key; each entry may C<set> raw

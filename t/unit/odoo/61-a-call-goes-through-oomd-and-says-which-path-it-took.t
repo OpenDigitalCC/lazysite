@@ -93,7 +93,7 @@ subtest 'a write is planned and applied through the daemon, with the actor on th
     is( last_call()->{via}, 'daemon', 'via daemon on the write too' );
     my $txt = '';
     File::Find::find( { no_chdir => 1, wanted => sub { return unless -f $_ && /\.json\z/; open my $fh, '<', $_ or return; local $/; $txt .= <$fh> } }, "$d/lazysite/odoo/runs" );
-    like( $txt, qr/binding:rename/, 'the approval records the actor lazysite sent (the binding, for apply: immediate)' );
+    like( $txt, qr/account:alice/, 'the approval records the actor lazysite sent (the person, for apply: immediate run-apply, SM1581)' );
 };
 
 subtest 'a plan waits for its maker\'s confirm, and the confirm goes through the daemon' => sub {
