@@ -208,6 +208,18 @@ for my $rel ( sort keys %ALLOWED ) {
     push @new, "$rel: names no extension now - remove it from %ALLOWED";
 }
 
+# SM1576: the launcher of a warm-fork parent is generic, so it names no extension at all -
+# not in code, not in a comment - and has no place in the allow-list.
+{
+    my $launch = 'lib/Lazysite/WarmFork/Launch.pm';
+    ok( ( grep { $_ eq $launch } @core ), 'the warm-fork launcher is a core file' );
+    open my $lh, '<', "$root/$launch" or die "$launch: $!";
+    my $text = do { local $/; <$lh> };
+    close $lh;
+    ok( $text !~ $NAMED{odoo}, 'it names no extension, comments included' );
+    ok( !exists $ALLOWED{$launch}, 'and is in no allow-list' );
+}
+
 is( scalar @new, 0, 'core names no extension beyond the allow-list, and the list is exact' )
     or diag( join( "\n", @new )
         . "\n\nCore names no extension (SM1369, ruling 55): what an extension needs from core "

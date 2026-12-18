@@ -26,14 +26,13 @@ package Lazysite::Daemon::Service::OdooEndpoint;
 use strict;
 use warnings;
 use POSIX ();
-use IO::Handle;
-use IO::Select;
 use Time::HiRes              ();
 use File::Basename           ();
 use File::Path               qw(make_path);
 use Lazysite::Util           qw(log_event);
 use Lazysite::Paths          ();
 use Lazysite::WarmFork::Wire ();
+use Lazysite::WarmFork::Launch (); # SM1576: the start, the wait and the stop, for any endpoint
 
 our $VERSION = '0.1';
 
@@ -85,14 +84,6 @@ sub wanted {
     return defined $sock ? 1 : 0;
 }
 
-sub _program {
-    require Cwd;
-    my $wf = Cwd::abs_path( $INC{'Lazysite/WarmFork/Wire.pm'} );
-    $wf =~ s{/Wire\.pm\z}{.pm};
-    ( my $lib = $wf ) =~ s{/Lazysite/WarmFork\.pm\z}{};
-    return ( $lib, $wf );
-}
-
 # The modules the extension declares for the parent to compile beside the
 # endpoint's own (hooks.endpoints, preload), from the site's hook index: the
 # OOM client its daemon path uses. Code only (t/lint/272); each is skipped by
@@ -102,55 +93,6 @@ sub _declared_preload {
     require Lazysite::Extensions::Hooks;
     my $ep = Lazysite::Extensions::Hooks::warm_endpoint( Lazysite::Paths::lazysite_dir($root), $ENDPOINT );
     return $ep && ref $ep->{preload} eq 'ARRAY' ? @{ $ep->{preload} } : ();
-}
-
-sub _start {
-    my ( $root, $script, $sock ) = @_;
-    my ( $lib, $prog ) = _program();
-    my @pre = map { ( '--preload', $_ ) } _declared_preload($root);
-    pipe( my $r, my $w ) or return;
-    my $pid = fork();
-    return unless defined $pid;
-    if ( $pid == 0 ) {
-        close $r;
-        open( STDOUT, '>&', $w ) or do { print STDERR "cannot redirect the output of the warm-fork parent: $!\n"; POSIX::_exit(127) };
-        exec( $^X, '-I', $lib, $prog, '--docroot', $root, '--script', $script, '--socket', $sock,
-            @pre, @PROGRAM_ARGS )
-            or do { print STDERR "cannot run the warm-fork parent: $!\n"; POSIX::_exit(127) };
-    }
-    close $w;
-    $r->blocking(0);
-    return ( $pid, $r );
-}
-
-sub _wait_ready {
-    my ( $pid, $r, $abort ) = @_;
-    my $sel   = IO::Select->new($r);
-    my $buf   = '';
-    my $until = time + $READY_WAIT;
-    while ( time < $until ) {
-        return 0 if $abort->();
-        if ( $sel->can_read(0.2) ) {
-            my $n = sysread( $r, $buf, 4096, length $buf );
-            return 0 if defined $n && $n == 0;
-        }
-        return 1 if $buf =~ /^lazysite-warm-fork ready \S+$/m;
-        return 0 if waitpid( $pid, POSIX::WNOHANG() ) == $pid;
-    }
-    return 0;
-}
-
-sub _stop {
-    my ($pid) = @_;
-    kill 'TERM', $pid;
-    my $until = Time::HiRes::time() + $STOP_WAIT;
-    while ( Time::HiRes::time() < $until ) {
-        return 1 if waitpid( $pid, POSIX::WNOHANG() ) == $pid;
-        Time::HiRes::sleep(0.05);
-    }
-    kill 'KILL', $pid;
-    waitpid( $pid, 0 );
-    return 0;
 }
 
 sub run {
@@ -175,10 +117,12 @@ sub run {
     chmod 0700, $dir;
 
     while (1) {
-        my ( $pid, $r ) = _start( $root, $script, $sock );
+        my ( $pid, $r ) = Lazysite::WarmFork::Launch::start(
+            docroot => $root, script => $script, socket => $sock,
+            preload => [ _declared_preload($root) ], args => [@PROGRAM_ARGS] );
         unless ($pid) { log_event( 'ERROR', 'warm-fork', 'could not start the warm-fork parent' ); return 1 }
-        unless ( _wait_ready( $pid, $r, sub { $term } ) ) {
-            _stop($pid);
+        unless ( Lazysite::WarmFork::Launch::wait_ready( $pid, $r, sub { $term }, wait => $READY_WAIT ) ) {
+            Lazysite::WarmFork::Launch::stop( $pid, wait => $STOP_WAIT );
             return 0 if $term;
             log_event( 'ERROR', 'warm-fork', 'the warm-fork parent did not say it was ready' );
             return 1;
@@ -190,7 +134,7 @@ sub run {
             if ( waitpid( $pid, POSIX::WNOHANG() ) == $pid ) { $code = $? >> 8; last }
             Time::HiRes::sleep(0.2);
         }
-        if ($term) { _stop($pid); return 0 }
+        if ($term) { Lazysite::WarmFork::Launch::stop( $pid, wait => $STOP_WAIT ); return 0 }
         if ( $code == 75 ) {
             log_event( 'INFO', 'warm-fork', 'the warm-fork parent restarted for a changed engine' );
             next;
