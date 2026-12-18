@@ -43,12 +43,12 @@ sub mine { return grep {/\Aaiforms_/} @_ }
 
 subtest 'a reporter is offered the person\'s tools and no staff tool' => sub {
     my @t = mine( names('rita') );
-    is_deeply( \@t, [qw(aiforms_get_form aiforms_list_forms)], 'the two person tools' ) or diag explain \@t;
+    is_deeply( \@t, [qw(aiforms_get_form aiforms_list_forms aiforms_my_records aiforms_read_record aiforms_submit)], 'the five person tools' ) or diag explain \@t;
 };
 
 subtest 'staff are offered the staff tools and not the person\'s' => sub {
     my @t = mine( names('sam') );
-    is_deeply( \@t, ['aiforms_form_list'], 'the staff tool' ) or diag explain \@t;
+    is_deeply( \@t, [qw(aiforms_form_list aiforms_list_records aiforms_read_record_staff aiforms_record_delete)], 'the four staff tools' ) or diag explain \@t;
 };
 
 subtest 'mcp alone sees neither, and an anonymous caller only introspection' => sub {

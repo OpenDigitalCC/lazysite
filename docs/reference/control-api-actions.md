@@ -76,6 +76,12 @@ tone: medium
 `aiforms-form-list` | aiforms_manage |  
 `aiforms-get-form` | aiforms_submit | form (query)
 `aiforms-list-forms` | aiforms_submit |  
+`aiforms-list-records` | aiforms_manage | form (query), status (query), account (query), since (query), limit (query), offset (query)
+`aiforms-my-records` | aiforms_submit | form (query), status (query), since (query)
+`aiforms-read-record` | aiforms_submit | id (body)
+`aiforms-read-record-staff` | aiforms_manage | id (query)
+`aiforms-record-delete` | aiforms_manage | id (body)
+`aiforms-submit` | aiforms_submit | form (body), fields (body), agent (body)
 `aliases-list` | manage_content | host (query), path (query)
 `analyse_visitors` | analytics | window (query), day (query), month (query), index (query), trails (query), host (query), by_host (query), by_account (query)
 `artifact-backups-delete` | purge | path (query)

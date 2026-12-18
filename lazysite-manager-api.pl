@@ -716,6 +716,8 @@ sub _confine_scope {
 # (a host that is not a configured domain is served as the primary).
 my ( $MEMBER_ROOT, %MEMBER_SENT ) = ('');    # the session's root; each field as sent
 my $MEMBER_DOOR = 0;    # SM1414: this request came through the member content door
+# SM1578: what a declared action says its act was about (audit_target), read at the audit
+my $DECLARED_TARGET;
 
 # The site path a member sent for a docroot-relative path or rule key: the
 # session's content root taken off, so a refusal names what the caller knows.
@@ -3070,6 +3072,7 @@ elsif ( $action eq 'artifact-validate' ) { $result = action_artifact_validate( \
 # own function, run through the loader, which checks the extension is on now.
 elsif ( defined Lazysite::ControlApi::Actions::extension_of($action) ) {
     $result = dispatch_extension_action();
+    $DECLARED_TARGET = delete $result->{audit_target} if ref $result eq q(HASH);
 }
 else {
     # SM670: an action that does not exist is not found - 404, not 400. A name
@@ -3250,6 +3253,7 @@ if ( ( $ENV{REQUEST_METHOD} // '' ) eq 'POST' || $AUDIT_FAILED ) {
     if ( length $imp && ( !length $aud_target || $aud_target eq '/' ) ) {
         $aud_target = $imp;
     }
+    $aud_target = $DECLARED_TARGET if defined $DECLARED_TARGET && !ref $DECLARED_TARGET && $DECLARED_TARGET =~ /\A[A-Za-z0-9._:\@-]{1,80}\z/;
 
     # Meaningful file events: a save is a create (new file) or an edit.
     #

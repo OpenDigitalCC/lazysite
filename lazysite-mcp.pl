@@ -5375,6 +5375,8 @@ elsif ( $method eq 'tools/call' ) {
     # and a read whose answer is a refusal or an error (SM943 ruling 1): a read
     # that succeeds is site activity, and one that is refused is an event.
     my $aok = ref $out eq 'HASH' && $out->{ok};
+    # SM1578: read below, never sent in the answer
+    my $audit_target = ref $out eq 'HASH' ? delete $out->{audit_target} : undef;
     # SM1325 (rulings 50, 97): and a successful read of a page or a file, when
     # the site has asked for its AI reads to be recorded (`audit_reads: on`) -
     # on the reads file, never the change trail.
@@ -5393,6 +5395,12 @@ elsif ( $method eq 'tools/call' ) {
             ( $target = ( defined $args->{pattern} && !ref $args->{pattern} ? $args->{pattern} : '' ) ) =~ s/[^\x21-\x7e]//g;
             $target = substr( $target, 0, 120 );
         }
+        # SM1578: A DECLARED TOOL'S ANSWER MAY NAME WHAT THE ACT WAS ABOUT. An
+        # extension's handler puts `audit_target` in its result - a short id of
+        # the plain characters below, never text a caller sent - and the trail's
+        # target field carries it, so a row says WHICH record without the door
+        # knowing what a record is. Taken off the answer once read.
+        $target = $audit_target if defined $audit_target && !ref $audit_target && $audit_target =~ /\A[A-Za-z0-9._:\@-]{1,80}\z/;
         # Meaningful file-event labels (create/edit/delete/move) to match the
         # manager UI + WebDAV audit vocabulary.
         my $act =

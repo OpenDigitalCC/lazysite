@@ -289,6 +289,13 @@ my %NOT_INSTANCE_WIDE = (
         . 'it changes no setting',
     'odoo-dismiss' => 'marks one Odoo run of a domain the caller reaches as not to be resumed; '
         . 'it changes no setting',
+  # SM1578: the AI forms extension's actions write its own private store (records, the one
+  # per-account rate file) or a form definition under lazysite/aiforms/; no setting that
+  # changes what the instance serves, and the extension's own group and capability decide
+  # who may call.
+    'aiforms-submit' => 'SM1578: files one record in the extension\'s private store; the form\'s groups and the aiforms_submit capability decide who may',
+    'aiforms-read-record' => 'SM1578: marks the sender\'s own reply as read in the extension\'s private store; nothing the site serves changes',
+    'aiforms-record-delete' => 'SM1578: removes one record from the extension\'s private store; nothing the site serves changes',
     'key-revoke'              => $OPERATOR_ONLY,
     'session-revoke'          => $OPERATOR_ONLY,
     'user-revoke'             => $OPERATOR_ONLY,

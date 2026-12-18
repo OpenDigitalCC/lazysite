@@ -139,7 +139,10 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #        extension's pay page into the site's own content; instance-wide, no MCP twin, no new grant.
 #   159, SM1578: aiforms-list-forms, aiforms-get-form (gated aiforms_submit) and aiforms-form-list (gated
 #        aiforms_manage) - the AI forms extension's own capabilities, read only; the next slices add rows.
-    is( scalar keys %caps, 159, '159 actions are reachable with a token' )
+#   165, SM1578: the AI forms extension's rows, gated by its own capabilities (aiforms_submit for the person's
+#        tools, aiforms_manage for the staff's) - the forms, a person's records and their submit, the staff's lists,
+#        reads and delete; the later slices add rows.
+    is( scalar keys %caps, 165, '165 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 
