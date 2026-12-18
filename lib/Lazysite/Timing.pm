@@ -134,6 +134,10 @@ sub to {
     return;
 }
 
+# The phase in progress, or undef when no stopwatch is running (a surface that
+# enters a phase for a sub it calls, and returns to the one it was in).
+sub current { return $LAST ? $CURRENT : undef }
+
 # Close the phase in progress and stay in it: the figures are complete up to now.
 sub finish { return to( $CURRENT // 'config' ) }
 

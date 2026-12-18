@@ -84,4 +84,10 @@ Lazysite::Timing::finish();
 is( $p{'zz-first'}, 5, 'a handed-over figure for a registered phase is taken' );
 ok( !exists $p{bogus}, '...and one for an unknown phase is not' );
 
+# --- SM1576: the phase in progress is readable, so a surface can return to it
+Lazysite::Timing::to('zz-first');
+is( Lazysite::Timing::current(), 'zz-first', 'current() names the phase in progress' );
+Lazysite::Timing::to('not-registered');
+is( Lazysite::Timing::current(), 'zz-first', '...and an unknown name does not change it' );
+
 done_testing;

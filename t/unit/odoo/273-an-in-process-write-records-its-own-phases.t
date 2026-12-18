@@ -41,6 +41,20 @@ sub phases_of {
     return ( { map { $_->[0] => $_->[1] } Lazysite::Timing::phases() }, $r[1] );
 }
 
+# SM1576: the phases of what a read pays and a stored path does not. The first read in a process
+# loads OOM in full and builds the registry; a second finds the registry held. With no stopwatch
+# begun, neither phase is recorded.
+subtest 'a read that loads OOM and builds the registry says so' => sub {
+    my ($b) = Lazysite::Odoo::find_binding('list');
+    my @none = quiet( sub { Lazysite::Odoo::call( $b, {}, mode => 'public', ip => '192.0.2.7' ) } );
+    ok( $none[1]{ok}, 'a call with no stopwatch is answered' ) or diag explain \@none;
+    is_deeply( [ Lazysite::Timing::phases() ], [], '...and no phase name is recorded: the stopwatch was never begun' );
+    my ( $ph, $r ) = phases_of( sub { Lazysite::Odoo::call( $b, {}, mode => 'public', ip => '192.0.2.7' ) } );
+    ok( $r->{ok}, 'answered' ) or diag explain $r;
+    ok( defined $ph->{'oom-load'}, 'the oom-load phase is recorded' ) or diag join ',', sort keys %$ph;
+    ok( !defined $ph->{registry}, 'and no registry phase once the registry is held (the first call built it; t/unit/odoo/73 proves the phase where it is built)' ) or diag join ',', sort keys %$ph;
+};
+
 subtest 'an apply: immediate write enters all five' => sub {
     my ( $ph, $r ) = phases_of( sub {
             my ($b) = Lazysite::Odoo::find_binding('add');

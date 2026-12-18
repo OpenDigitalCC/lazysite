@@ -56,7 +56,7 @@ use Lazysite::Timing ();
 
 # n986 (ruling 370): this engine's own timing phases, declared to the generic hook
 # when the module loads (the endpoint declares them too, before its stopwatch starts).
-Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply cache run-apply));
+Lazysite::Timing::register_phases(qw(plan plan-store prune approve apply cache run-apply oom-load registry));
 
 our $DOCROOT = '';
 
@@ -120,6 +120,11 @@ sub oom_check {
         return ( 1, '' ) if defined $have && eval { version->parse($have) >= version->parse($OOM_MIN) };
         return ( 0, "$need - this host has " . ( $have // 'unversioned' ) . ', which does not carry what the extension calls' );
     }
+    return _in_phase( 'oom-load', sub { _oom_check_full($need) } );
+}
+
+sub _oom_check_full {
+    my ($need) = @_;
     my $loaded = eval { require Odoo::Ops; 1 };
     return ( 0, "$need - it is not installed (Odoo::Ops cannot be loaded)" )
         unless $loaded;
@@ -1096,6 +1101,25 @@ sub _phase {
     return;
 }
 
+# SM1576: a phase for ONE sub that really runs - OOM loaded in full, a registry built - so the
+# endpoint's `render` and `call` stop hiding it. The stopwatch goes back to the phase it was in
+# (even when the sub dies). Where no stopwatch runs, or Timing is not loaded, it is just the sub.
+# A path that runs neither sub (a stored declaration, the light daemon check) enters neither phase.
+sub _in_phase {
+    my ( $name, $code ) = @_;
+    return $code->() unless $INC{'Lazysite/Timing.pm'};
+    my $back = Lazysite::Timing::current();
+    return $code->() unless defined $back;
+    Lazysite::Timing::to($name);
+    my $want = wantarray;
+    my @r;
+    my $ok = eval { @r = $want ? $code->() : scalar $code->(); 1 };
+    my $e  = $@;
+    Lazysite::Timing::to($back);
+    die $e unless $ok;
+    return wantarray ? @r : $r[0];
+}
+
 # The OOM client for this site's daemon, ( $client ) when the call should be
 # tried there, () when it should run in-process (odoo_daemon off, or on without
 # a client). With `required` and no client the call is refused with OOM's
@@ -1154,7 +1178,7 @@ sub registry {
     my ($conn) = @_;
     my $key = join "\0", $DOCROOT, store_dir() . '/cache', ( Odoo::Ops->VERSION // '' ),
         join( ',', @{ $conn->{packs} || [] } ), join( ':', @{ $conn->{pack_dirs} || [] } );
-    return $REGISTRY{$key} //= _build_registry($conn);
+    return $REGISTRY{$key} //= _in_phase( 'registry', sub { _build_registry($conn) } );
 }
 
 sub _build_registry {

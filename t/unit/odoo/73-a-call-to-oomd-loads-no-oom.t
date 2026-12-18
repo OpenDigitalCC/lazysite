@@ -59,10 +59,13 @@ if ( $ENV{T_FAKE} ) { unshift @INC, $ENV{T_TESTLIB}; require OdooTest; $Lazysite
 my ($b) = Lazysite::Odoo::find_binding( $ENV{T_BINDING} );
 my $in  = $ENV{T_INPUT} ? decode_json( $ENV{T_INPUT} ) : { e => 'hi' };
 my @ctx = $ENV{T_INPUT} ? ( mode => 'authenticated', actor => 'sam', groups => ['staff'], caps => {}, ip => '192.0.2.7' ) : ( mode => 'public', ip => '192.0.2.7' );
+Lazysite::Timing::begin();    # SM1576: the stopwatch, as the endpoint runs it
 my $r = Lazysite::Odoo::call( $b, $in, @ctx );
+Lazysite::Timing::finish();
 my @loaded = sort grep { m{\AOdoo/} } keys %INC;
 print encode_json( { ok => $r->{ok} ? 1 : 0, planned => $r->{planned} ? 1 : 0, kind => $r->{kind}, error => $r->{error},
     pid => $r->{report}{rows}[0]{pid}, via => Lazysite::Odoo::last_via(),
+    phases => [ map { $_->[0] } Lazysite::Timing::phases() ],
     loaded => { map { $_ => 1 } @loaded } } ), "\n";
 PERL
     close $fh;
@@ -111,6 +114,7 @@ subtest 'a daemon-path call loads no registry, no service, no OOM client' => sub
     note 'Odoo modules loaded: ' . join( ', ', sort keys %{ $r->{loaded} } );
     is( last_call()->{decl}, 'stored', 'the call record says the stored declaration was used' );
     is( last_call()->{via},  'daemon', 'and the path' );
+    is_deeply( [ grep { $_ eq 'oom-load' || $_ eq 'registry' } @{ $r->{phases} } ], [], 'SM1576: and the stored path shows neither the oom-load nor the registry phase' ) or diag explain $r->{phases};
 };
 
 # SM1198: a request that feeds a rows parameter used to load OOM's tree, because
@@ -146,6 +150,7 @@ subtest 'a stale stamp is re-checked once, stored again, and said' => sub {
     is( last_call()->{decl}, 'rechecked', 'the record says it was re-checked' );
     is( $r->{via}, 'daemon', 'and still goes to the daemon' );
     ok( $r->{loaded}{'Odoo/Ops/Registry.pm'}, 'the registry was read in-process, once' );
+    is_deeply( [ grep { $_ eq 'oom-load' || $_ eq 'registry' } @{ $r->{phases} } ], [ 'oom-load', 'registry' ], 'SM1576: and both the oom-load and the registry phase say where that time went' ) or diag explain $r->{phases};
     require Odoo::Ops::Version;
     is( read_decl()->{stamp}{oom}, $Odoo::Ops::Version::VERSION, 'and the declaration is stamped again' );
     my $r2 = child();
