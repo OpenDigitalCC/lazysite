@@ -81,6 +81,17 @@ subtest 'the index says which endpoint is warm' => sub {
     spit( "$d/lazysite/lazysite.conf", "site_name: t\nextensions:\n  - extensions/probe.pl\n" );
 };
 
+subtest 'SM1576: every warm endpoint of an extension that is on, for a caller that starts a parent for each' => sub {
+    my @all = Lazysite::Extensions::Hooks::warm_endpoints("$d/lazysite");
+    is_deeply( [ map { $_->{script} } @all ], ['lazysite-probe.pl'], 'the warm one, and not the cold one' );
+    is( $all[0]{extension}, 'probe', '...with its extension' );
+    is_deeply( $all[0]{preload}, [qw(List::Util No::Such::Module)], '...and its preload list' );
+    spit( "$d/lazysite/lazysite.conf", "site_name: t\n" );
+    is_deeply( [ Lazysite::Extensions::Hooks::warm_endpoints("$d/lazysite") ], [], 'the extension off in the conf: none' );
+    spit( "$d/lazysite/lazysite.conf", "site_name: t\nextensions:\n  - extensions/probe.pl\n" );
+    is_deeply( [ Lazysite::Extensions::Hooks::warm_endpoints("$d/nowhere") ], [], 'no index: none' );
+};
+
 subtest 'the parent is handed the declared list, and its socket is named for its endpoint' => sub {
     is( ( Lazysite::WarmFork::Wire::socket_for( '/s/lazysite', 'lazysite-odoo.pl' ) )[0], '/s/lazysite/run/odoo-endpoint.sock',
         'the Odoo endpoint keeps its socket' );

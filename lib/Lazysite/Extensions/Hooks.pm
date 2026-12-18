@@ -696,6 +696,27 @@ sub warm_endpoint {
     return undef;
 }
 
+# SM1576: EVERY WARM ENDPOINT, from the index: the declarations
+# { script, warm, preload, extension } of the extensions that are on now, whose
+# endpoints are warm, in the order of the extensions' ids. For a caller that starts
+# a parent for each (the dev server's --pool); it names no extension.
+sub warm_endpoints {
+    my ($lz)  = @_;
+    my $index = read_index($lz);
+    my $on    = enabled_keys($lz);
+    my @out;
+    for my $id ( sort keys %{ $index->{extensions} } ) {
+        my $e = $index->{extensions}{$id};
+        next unless ref $e eq 'HASH' && ref $e->{hooks} eq 'HASH' && ref $e->{hooks}{endpoints} eq 'ARRAY';
+        next unless $on->{ $e->{key} // '' };
+        for my $ep ( grep { ref $_ eq 'HASH' } @{ $e->{hooks}{endpoints} } ) {
+            next unless $ep->{warm} && ( $ep->{script} // '' ) =~ /\Alazysite-[a-z][a-z0-9-]*\.pl\z/;
+            push @out, { %$ep, extension => $id };
+        }
+    }
+    return @out;
+}
+
 # THE HANDLER TYPES THE INDEX DECLARES, for Lazysite::Handlers: type name to
 # its record, each carrying the extension that owns it.
 sub handler_types {

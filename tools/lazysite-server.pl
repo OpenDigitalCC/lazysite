@@ -157,10 +157,13 @@ my @POOL_DEV_ENV = qw(
     LAZYSITE_DEV_SERVER LAZYSITE_LOG_LEVEL LAZYSITE_LOG_FORMAT
 );
 my %POOL;    # SM1529: the pool this server started: pid, dir, sock, out, parent
+my %WARM;           # SM1576: the warm-fork parents this server started: pid => socket
+my $WARM_PARENT;    # the server process that started them
 
 END {
     # SM1529 R4: the PARENT stops the pool it started. A connection's child leaves
     # with POSIX::_exit and never reaches here; the pid test is the second guard.
+    stop_warm_parents() if %WARM      && $WARM_PARENT == $$;
     stop_pool()      if $POOL{pid} && $POOL{parent} == $$;
     unlink $ERR_FILE if -f $ERR_FILE;
     if ( $BROWSE_CACHE && -d $BROWSE_CACHE ) {
@@ -219,7 +222,10 @@ Options:
                       (a lab timing the pool), not a way to serve a site on a
                       host. Needs the perl FCGI module. A pool that is down is a
                       503 that says so; the server never falls back to a new
-                      perl. The pool stops with the server.
+                      perl. The pool stops with the server. The warm-fork
+                      parent of each warm endpoint the site's extensions
+                      declare is started with it and stopped with it, so such
+                      a call has no program start either.
   --debug             Enable DEBUG level logging
   --log       FILE    Write log lines to file in addition to terminal
   --help              Show this help
@@ -472,6 +478,7 @@ print "  manager:   " .  ( $manager_enabled ? "enabled" : "disabled" ) . "\n";
 print "  log level: " .  ( $ENV{LAZYSITE_LOG_LEVEL}  // 'INFO' ) . "\n";
 print "  log format: " . ( $ENV{LAZYSITE_LOG_FORMAT} // 'text' ) . "\n";
 start_pool()                                                    if $USE_POOL;
+start_warm_parents()                                            if $USE_POOL;
 print "  log file:  " . ( $LOG_FILE || 'terminal only' ) . "\n" if $LOG_FILE;
 print "\nPress Ctrl+C to stop.\n\n";
 
@@ -694,6 +701,73 @@ sub stop_pool {
         File::Path::remove_tree( $POOL{dir} );
     }
     delete $POOL{pid};
+    return;
+}
+
+# SM1576: --pool also starts the WARM-FORK PARENT of every warm endpoint the site's
+# enabled extensions declare (hooks.endpoints, warm: 1), as the supervisor's service
+# does on a host, so the pool's front door hands a call to a fresh child of a parent
+# that compiled the endpoint once, and no perl starts per call. It names no
+# extension: the endpoint's script comes from the hook index and is the file beside
+# tools/ that the CGI path would run. The socket is where the pool's worker looks for
+# it (the site's lazysite/run); a socket path past the Unix limit, or a script not
+# found, leaves that endpoint to run as a program per call, said on the banner. The
+# default path (no --pool) starts nothing. The parents are stopped with the pool.
+sub start_warm_parents {
+    require Lazysite::Extensions::Hooks;
+    require Lazysite::WarmFork::Launch;
+    require Lazysite::WarmFork::Wire;
+    require File::Path;
+    my $root = abs_path("$SCRIPT_DIR/..");
+    for my $ep ( Lazysite::Extensions::Hooks::warm_endpoints($LAZYSITE_DIR) ) {
+        my $script = "$root/$ep->{script}";
+        my ( $sock, $why ) = Lazysite::WarmFork::Wire::socket_for( $LAZYSITE_DIR, $ep->{script} );
+        if ( !-f $script || !-r _ ) {
+            print "  warm:      $ep->{script} is not beside tools/; its calls run as a program each\n";
+            next;
+        }
+        if ( !defined $sock ) {
+            print "  warm:      $ep->{script}: $why; its calls run as a program each\n";
+            next;
+        }
+        ( my $dir = $sock ) =~ s{/[^/]+\z}{};
+        my $um = umask 077;
+        File::Path::make_path( $dir, { mode => 0700 } );
+        umask $um;
+        chmod 0700, $dir;
+        my ( $pid, $rd ) = Lazysite::WarmFork::Launch::start(
+            docroot => $DOCROOT,       script => $script, socket => $sock,
+            preload => $ep->{preload}, args   => [] );
+        unless ($pid) {
+            print "  warm:      $ep->{script}: the parent could not be started; its calls run as a program each\n";
+            next;
+        }
+        if ( Lazysite::WarmFork::Launch::wait_ready( $pid, $rd, undef ) ) {
+            $WARM{$pid} = $sock;
+            $WARM_PARENT = $$;
+            print "  warm:      $ep->{script}: pid $pid, socket $sock\n";
+        }
+        else {
+            Lazysite::WarmFork::Launch::stop($pid);
+            unlink $sock if -S $sock;
+            print "  warm:      $ep->{script}: the parent did not say it was ready; its calls run as a program each\n";
+        }
+    }
+    return;
+}
+
+# Stop every parent this server started, by pid, and remove its socket.
+sub stop_warm_parents {
+    require Lazysite::WarmFork::Launch;
+    local $?;
+    local @SIG{qw(INT TERM HUP)} = ('IGNORE') x 3;
+    for my $pid ( sort { $a <=> $b } keys %WARM ) {
+        Lazysite::WarmFork::Launch::stop($pid);
+        my $sock = delete $WARM{$pid};
+        unlink $sock if defined $sock && -S $sock;
+        ( my $dir = $sock // '' ) =~ s{/[^/]+\z}{};
+        rmdir $dir if length $dir && -d $dir;    # only when empty
+    }
     return;
 }
 
