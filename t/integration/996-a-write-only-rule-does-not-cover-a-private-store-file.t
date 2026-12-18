@@ -4,7 +4,8 @@
 # "governed" - covers a file in the private store. A store file whose only rule is
 # write-only (its folder's, or a site-wide "/" entry) is refused as an anomaly,
 # exactly as one with no rule: the site's 404, and a WARN `store anomaly` line.
-# Under a read rule the file is served to an allowed reader as before.
+# Under a read rule the file is served to an allowed reader as before. n1014
+# (owner, 18 December 2026): an owner-only rule covers it too.
 use strict;
 use warnings;
 use Test::More;
@@ -43,7 +44,7 @@ sub run_logged {
 for my $case (
     [ 'a write-only rule over the folder', '{"loose":{"write":["alice"]}}' ],
     [ 'a site-wide write-only "/" entry',  '{"/":{"owner":"root","write":["@admins"]}}' ],
-    [ 'an owner-only rule over the folder', '{"loose":{"owner":"alice"}}' ],
+    [ 'an owner and a write list over the folder', '{"loose":{"owner":"alice","write":["bob"]}}' ],
     )
 {
     my ( $what, $rules ) = @$case;
@@ -68,6 +69,20 @@ subtest 'a read rule covers it: served to an allowed reader as before' => sub {
     like( run_processor( $d, '/loose/page', @ALICE ), qr/STORE-PAGE-1009/, 'and a page' );
     my $r = run_logged( $d, '/loose/data.json' );
     unlike( $r->{err}, qr/store anomaly/, 'and nothing is logged as a store anomaly' );
+};
+
+# n1014 (owner, 18 December 2026): an owner-only rule - an owner and no write
+# list - covers a store file. It has no read list, so it does not restrict
+# reading: K5's governed content that an anonymous visitor may see. The site-wide
+# default "/" {owner, write} beside it changes nothing.
+subtest 'an owner-only rule covers it: served to the public, nothing logged' => sub {
+    my ( $d, $priv ) = site('{"/":{"owner":"root","write":["@admins"]},"loose":{"owner":"alice"}}');
+    for my $c ( [ '/loose/data.json', 'STORE-STATIC-1009', 'a static' ], [ '/loose/page', 'STORE-PAGE-1009', 'a page' ] ) {
+        my ( $uri, $secret, $kind ) = @$c;
+        my $r = run_logged( $d, $uri );
+        like( $r->{out}, qr/\Q$secret\E/, "$kind is served to an anonymous visitor" );
+        unlike( $r->{err}, qr/store anomaly/, "$kind: nothing is logged as a store anomaly" );
+    }
 };
 
 done_testing();

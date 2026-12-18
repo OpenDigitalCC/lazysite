@@ -5,7 +5,7 @@
 #
 # The walk is kept here as the reference, verbatim from before the change, and
 # both are asked the same questions over generated stores: every mode ('read',
-# 'draft', 'see', none), key spellings with and without leading and trailing
+# 'draft', 'see', 'store', none), key spellings with and without leading and trailing
 # slashes, nested folders, exact and stem keys, the site-wide rule, and paths
 # with a doubled slash. Where two spellings of one folder both govern, the walk
 # took whichever the hash gave first; both answers are then entries of that one
@@ -34,6 +34,12 @@ sub walk {
         return ( $e->{draft} ? 1 : 0 ) if $mode eq 'draft';
         return ( $e->{draft} || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } ) ) ? 1 : 0
             if $mode eq 'see';
+        return ( $e->{draft}
+                || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } )
+                || ( defined $e->{owner} && length $e->{owner} && !( ref $e->{write} eq 'ARRAY' && @{ $e->{write} } ) ) )
+            ? 1
+            : 0
+            if $mode eq 'store';
         return ( ref $e->{$mode} eq 'ARRAY' && @{ $e->{$mode} } ) ? 1 : 0;
     };
     return $map->{$rel} if $governs->( $map->{$rel} );
@@ -61,7 +67,7 @@ sub tag { my ($e) = @_; return ref $e eq 'HASH' ? $e->{_tag} : 'none' }
 my $seed = $ENV{SM1069_SEED} // 1069;
 srand $seed;
 my @dirs  = qw(a a/b a/b/c d d/e x);
-my @kinds = ( { read => ['alice'] }, { draft => 1 }, { write => ['bob'] }, { owner => 'bob' },
+my @kinds = ( { read => ['alice'] }, { draft => 1 }, { write => ['bob'] }, { owner => 'bob' }, { owner => 'bob', write => ['bob'] },
     { read => [] }, { read => ['alice'], draft => 1 } );
 my @paths = ( 'a/b/c/p.md', 'a/b/p.md', 'a/p.md', 'a/b.md', 'd/e/f/g.md', 'x.md', 'q.md',
     'a//b/p.md', 'a/b/c/', 'd/e.url', '/a/b/c/p.md' );
@@ -81,7 +87,7 @@ for my $round ( 1 .. 300 ) {
     $map{ ( '/', '', '.' )[ rand 3 ] } = { %{ $kinds[ rand @kinds ] }, _tag => 'root' } if rand() < 0.4;
 
     for my $p (@paths) {
-        for my $mode ( 'read', 'draft', 'see', undef ) {
+        for my $mode ( 'read', 'draft', 'see', 'store', undef ) {
             $asked++;
             my $want = tag( walk( \%map, $p, $mode ) );
             my $got  = tag( main::_acl_entry_for( \%map, $p, $mode ) );

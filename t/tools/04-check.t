@@ -435,6 +435,17 @@ subtest 'a private-store file no access rule covers is named, with the remedy' =
     print {$af} '{"ruled":{"read":["alice"]},"/":{"write":["alice"]}}';
     close $af;
     like( run(), qr/loose\/orphan\.json/, 'a site-wide write-only rule still names the file' );
+    open $af, '>', $acls or die $!;
+    print {$af} '{"ruled":{"read":["alice"]},"/":{"owner":"root","write":["@admins"]},"members":{"read":["alice"]}}';
+    close $af;
+    like( run(), qr/loose\/orphan\.json/, 'the site-wide default owner-and-write rule still names the file' );
+
+    # an owner-only rule over the folder covers it (n1014, K5)
+    open $af, '>', $acls or die $!;
+    print {$af} '{"ruled":{"read":["alice"]},"loose":{"owner":"alice"},"members":{"read":["alice"]}}';
+    close $af;
+    like( run(), qr/every file in the private store is covered by an access rule/,
+        'an owner-only rule over its folder clears the finding' );
 
     # a rule over the folder covers it
     open $af, '>', $acls or die $!;

@@ -201,6 +201,12 @@ sub _acl_entry_for {
     # rule) hid its folder's draft flag: a page moved into a draft folder with no
     # read list was served to anonymous visitors. The H10 reasoning above, for
     # the flag it had not yet been applied to.
+    #
+    # SM1583 (n1009, n1014): mode 'store' is what covers a file in the private
+    # store - an entry that governs reading, or an owner-only one (an owner and no
+    # write list: K5's governed content the public may see). A write list says who
+    # may change a page, so an entry carrying one and no read list or draft covers
+    # nothing, the site-wide default "/" {owner, write} included.
     my $governs = sub {
         my ($e) = @_;
         return 0 unless ref $e eq 'HASH';
@@ -208,6 +214,12 @@ sub _acl_entry_for {
         return ( $e->{draft} ? 1 : 0 ) if $mode eq 'draft';
         return ( $e->{draft} || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } ) ) ? 1 : 0
             if $mode eq 'see';    # SM1068
+        return ( $e->{draft}
+                || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } )
+                || ( defined $e->{owner} && length $e->{owner} && !( ref $e->{write} eq 'ARRAY' && @{ $e->{write} } ) ) )
+            ? 1
+            : 0
+            if $mode eq 'store';
         return ( ref $e->{$mode} eq 'ARRAY' && @{ $e->{$mode} } ) ? 1 : 0;
     };
 
@@ -411,12 +423,15 @@ sub _content_abs {
 # Files reach the store when a rule makes them private, so one with no rule (copied
 # there by hand, a rule removed under it) is an anomaly, and the engine used to
 # treat it as public. Closed by default: the refusal is the site's 404, logged as a
-# store anomaly naming the path. Only an entry that governs reading covers the path
-# (_acl_entry_for with mode 'see', SM1068: a read list or a draft flag): the path's
-# own, a folder entry above it, or the site-wide one. A write-only or owner-only entry
-# says nothing about who sees the file, so it is no cover (owner, 17 December 2026,
-# on SM1583; n1009). Returns 1 when it has refused and written the response; 0
-# for a path outside the store.
+# store anomaly naming the path. What covers the path is asked with mode 'store':
+# an entry that governs reading (SM1068: a read list or a draft flag), or an
+# owner-only entry (an owner and no write list), which K5 made governed content the
+# public may see. The path's own, a folder entry above it, or the site-wide one. A
+# write-only entry says who may change a file and nothing about who sees it, so it is
+# no cover (owner, 17 December 2026, on SM1583; n1009), the site-wide default "/"
+# {owner, write} included; an owner-only entry is (owner, 18 December 2026; n1014).
+# Returns 1 when it has refused and written the response; 0 for a path outside the
+# store.
 sub _store_unruled {
     my ( $abs, $uri ) = @_;
     return 0 unless defined $abs;
@@ -428,7 +443,7 @@ sub _store_unruled {
     return 0 unless defined $rel;
     if ( -f "$LAZYSITE_DIR/auth/acls.json" ) {
         my $map = _acl_map($rel);
-        return 0 if ref $map eq 'HASH' && ref( _acl_entry_for( $map, $rel, 'see' ) ) eq 'HASH';
+        return 0 if ref $map eq 'HASH' && ref( _acl_entry_for( $map, $rel, 'store' ) ) eq 'HASH';
     }
     log_event( 'WARN', $uri // '-', 'store anomaly: a private-store file no access rule covers - refused',
         path => $real );

@@ -8645,18 +8645,18 @@ ADR 0007 trigger
 verdict
 : awaiting the release manager's confirmation.
 
-### 2026-12-17 - SM1583 (n1009; 0.17.17, PENDING): only a rule that governs reading covers a private-store file
+### 2026-12-17 - SM1583 (n1009; 0.17.17, PENDING): only a rule that governs reading, or an owner-only one, covers a private-store file
 
-Assessment drafted by the developer agent (n1009); awaiting the release manager's confirmation. A narrowing of what counts as covering a private-store file under SM1583, by the owner's decision of 17 December 2026.
+Assessment drafted by the developer agent (n1009, n1014); awaiting the release manager's confirmation. A narrowing of what counts as covering a private-store file under SM1583, by the owner's decision of 17 December 2026, and of 18 December 2026 that an owner-only rule covers.
 
 what changed
-: `_store_unruled` (`lazysite-processor/acl.pm`) asks `_acl_entry_for` with mode `see`, as `_acl_governed` does, so only an `acls.json` entry with a read list or a draft flag covers a store file. A store file whose only rule is write-only is refused and logged as a `store anomaly`, as one with no rule is. The lazysite check finding (`report_unruled_store_files`, `tools/lazysite-check.pl`) uses the same read-or-draft test.
+: `_store_unruled` (`lazysite-processor/acl.pm`) asks `_acl_entry_for` with mode `store`: an `acls.json` entry with a read list or a draft flag (as mode `see` asks), or an owner and no write list (K5's governed content the public may see), covers a store file. A store file whose only rule carries a write list and no read list or draft is refused and logged as a `store anomaly`, as one with no rule is. The lazysite check finding (`report_unruled_store_files`, `tools/lazysite-check.pl`) uses the same test.
 
 threat delta
 : Narrows what is served. A site-wide write-only `/` entry no longer turns the store refusal off, so a store file it alone covered, which was served to anyone, is refused. Nothing new is served and no new input is read.
 
 controls
-: `t/integration/996` (a store file under only a write-only rule is the site's 404 and logged; under a read rule it is served to the reader) and `t/tools/04` (the check names a store file under a write-only rule over its folder or a site-wide one).
+: `t/integration/996` (a store file under only a write-only rule is the site's 404 and logged; under a read rule it is served to the reader, and under an owner-only rule to the public), `t/tools/04` (the check names a store file under a write-only rule over its folder or a site-wide one, and not one under an owner-only rule), `t/unit/processor/129` (the lookup agrees with the reference walk for mode `store`), and `t/integration/103` and `104` (K5).
 
 residual risk
 : A site that relied on a write-only entry to serve a store file openly loses it until it adds a read rule; `lazysite check` names each such file.

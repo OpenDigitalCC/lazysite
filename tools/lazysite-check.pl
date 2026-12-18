@@ -5846,13 +5846,19 @@ sub report_unruled_store_files {
 
     my ( $map, $state ) = _read_json_state( _acls_file($d) );
     $map = {} unless $state eq 'ok' && ref $map eq 'HASH';
-    # Only an entry that governs reading covers a path, as the engine asks
-    # (_acl_entry_for with mode 'see', SM1068: a read list or a draft flag). A
-    # write-only or owner-only entry is no cover (n1009).
+    # What covers a path, as the engine asks (_acl_entry_for with mode 'store'):
+    # an entry that governs reading (SM1068: a read list or a draft flag), or an
+    # owner-only one (an owner and no write list, K5). A write-only entry is no
+    # cover (n1009), the site-wide default "/" {owner, write} included; an
+    # owner-only one is (n1014).
     my $sees = sub {
         my ($e) = @_;
         return 0 unless ref $e eq 'HASH';
-        return ( $e->{draft} || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } ) ) ? 1 : 0;
+        return ( $e->{draft}
+                || ( ref $e->{read} eq 'ARRAY' && @{ $e->{read} } )
+                || ( defined $e->{owner} && length $e->{owner} && !( ref $e->{write} eq 'ARRAY' && @{ $e->{write} } ) ) )
+            ? 1
+            : 0;
     };
     my %key = map { ( my $k = $_ ) =~ s{\A/+|/+\z}{}g; ( $k => 1 ) } grep { $sees->( $map->{$_} ) } keys %$map;
     my $site_wide = grep { $sees->( $map->{$_} ) } ( '/', '', '.' );
