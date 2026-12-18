@@ -8711,3 +8711,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-18 - SM1576 (0.17.17, PENDING): the dev server's pool starts the warm-fork parents, and the launcher moves to core
+
+Assessment drafted by the developer agent (SM1576); awaiting the release manager's confirmation. A change to how a warm-fork parent is started, and where (SM1576, steps 1 to 4 of the plan of 17 December 2026).
+
+what changed
+: The start, ready-wait and stop of a warm-fork parent move from the Odoo endpoint's service (`OdooEndpoint.pm`) to a core module that names no extension, `Lazysite::WarmFork::Launch`; the service keeps its gate, `wanted` and the restart loop, and starts the same program with the same arguments. `tools/lazysite-server.pl --pool` now starts one parent for each warm endpoint an enabled extension declares (`Lazysite::Extensions::Hooks::warm_endpoints`, script names matching `lazysite-[a-z][a-z0-9-]*.pl`, resolved beside `tools/`), with its socket under the site's `lazysite/run` in a folder made 0700, and stops each by pid with the server, removing the socket. Without `--pool` nothing starts. The Odoo endpoint records two more timing phases (`oom-load`, `registry`), and `lazysite check` adds one INFO line for a pooled Odoo site with no parent socket. The Odoo guide says which front ends pay a program start.
+
+threat delta
+: No change on a production front end: lazysited starts the same parent as before, through the moved code. On the dev server with `--pool`, a long-lived parent process now runs for each warm endpoint, under the developer's own user, listening on a socket in a 0700 folder of the site's tree; it is the program lazysited runs in production, with the same preload rules (`t/lint/272`, unchanged) and a fresh child per request. The timing phases and the check line carry names and durations only.
+
+controls
+: `t/unit/daemon/97` (the launcher starts, waits, stops; a refused start returns false), `t/integration/850` (with `--pool` a call is answered by the parent's child; with the parent stopped it is answered as before; without `--pool` no parent starts; stopping the server stops the parent and removes its socket), `t/integration/325` and `831` unchanged, `t/lint/321` (the launcher names no extension), `t/unit/odoo/73` and `273` (the phases), `t/tools/762` (the check line).
+
+residual risk
+: A dev server stopped by SIGKILL does not run its stop, so it neither stops its parents nor removes their sockets; whether a parent then exits by itself has not been checked.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path; the new process is local to the developer's machine and reached only through a 0700 folder.
+
+verdict
+: awaiting the release manager's confirmation.
