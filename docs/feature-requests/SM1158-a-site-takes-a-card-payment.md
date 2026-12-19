@@ -8,7 +8,7 @@ status: partial
 raised: 2026-10-17
 raised-by: "release manager, 2026-10-17 (L6, via the OOM agent)"
 area: payments
-status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branches claude/the-payments-path-is-timed-and-watched (hand-off on demand, Payments page) and claude/the-shop-uses-boom-0-62 (stock check at paid, staff pay link). To come: the shop18 run (ruling 348), the edge proof with test keys."
+status-note: "PARTIAL. S0-S4 shipped in 0.17.3, S5-S7 in 0.17.11; n962 runs pay.settle with the order's token kept. Branches claude/the-payments-path-is-timed-and-watched (hand-off on demand, Payments page) and claude/the-shop-uses-boom-0-62 (stock check at paid, staff pay link). To come: the shop18 run (ruling 348, remade 2026-12-19 below), the edge proof with test keys."
 ---
 
 # The request
@@ -742,3 +742,26 @@ Tests: t/unit/payments/91 to 96, t/integration/835, t/unit/odoo/262 and 263, wit
 `t/lib/FakeOomPay.pm` (it answers as pay-48 says and as OOM confirmed: each refusal, an idempotent `recorded`,
 `changed` after a line change, and a missing posting or a money field in the wrong form refused as `usage`; its
 `pay.choices` has the confirmed shapes, with `providers` null and a reason when not readable).
+
+# Ruling 348, remade (2026-12-19)
+
+The text of ruling 348 was not kept. On 19 December 2026 the owner asked for it to be remade from what the record holds. This section is that remake. Where it says more than the record, it says so.
+
+What the record holds:
+
+- OOM's note of 30 November 2026 (`inbox/archive/2026-11-30-oom-0.48-shop-18-and-pay-shipped.md`): OOM 0.48's payments and shop packs were proved live on `shop18`, OOM's own Odoo 18.0 shop (94 of 94 payment checks, 172 of 172 shop checks), with Stripe never called. lazysite "can run its side (SM1158 S5-S7) against `shop18.localhost`" with a login from the owner; OOM's secrets stay with OOM. Not proved live: that Odoo's refund transaction points back at OOM's (`source_transaction_id`), because Odoo makes it in the same step that calls Stripe.
+- The n962 brief (December 2026): "A live run against `shop18.localhost`. Ruling 348 covers that, with a login from the release manager."
+- SM1158's status note from n947 (1 December 2026): "To come: the shop18 end-to-end run (ruling 348) and the edge proof with test keys."
+
+The ruling, as remade:
+
+1. **The shop18 run.** lazysite's payment path (S5 to S7: the start from an Odoo quotation, the hand-off, the sweep and the postings) is run end to end against `shop18`, the Odoo 18.0 test shop that OOM keeps, through a real oomd. It is a test host: nothing in it is a real order.
+2. **The login.** The release manager gives the run its Odoo login. lazysite never reads OOM's secrets.
+3. **Stripe is not called in this run.** A payment is presented to the hand-off as Stripe would report it, the same way OOM proved its side. The call to Stripe is the separate edge proof with test keys (see the test plan above).
+4. **What it proves.** Each step writes to Odoo what SM1158 and SM1480 say: the quotation becomes a sale order once it is paid, the payment is posted to the journal the postings name, a repeat is answered `already`, and every refusal answers as documented.
+5. **Where it runs.** Not on the shared dev host. It runs from a lab machine, or from the odoo project's rig on lazysite's request, whichever can reach `shop18`.
+
+Added by the remake (not in the record):
+
+- From boom 0.63 the run uses the service login and `shop.confirm_paid` (ruling 372 item 3; the SM1480 build of December 2026), and the oomd config names the service operations in `service_only_allow`.
+- The refund pointer that OOM could not prove without Stripe is proved in the edge proof with test keys, not here.
