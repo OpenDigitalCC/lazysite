@@ -111,6 +111,26 @@ site that has a `pay.md`:
 
 - A `pay.md` never edited since it was installed is removed by the upgrade. With payments on, the
   same page answers at `/pay` straight after, from the extension; the visitor sees no change.
+- The upgrade asks the engine before it removes the copy (SM1590). After it has rebuilt the extension
+  hook index, with payments on, it moves `pay.md` aside to a hidden name beside it, runs the installed
+  processor for `/pay`, and puts the copy back. It removes the copy only if the processor answered 200
+  without it, so `/pay` answers throughout, except while the copy is aside: a few milliseconds, or up
+  to 60 seconds if the processor hangs (it is stopped then and the copy is put back and kept). The
+  copy's rendered copies (`pay.html`, and those under `lazysite/cache/hosts/`) go aside with it. The
+  question can write one thing besides the renames: when the engine answers 404, the processor may
+  write or refresh the site's cached `404.html`, as it does for any visitor's 404. A run killed while
+  the copy is aside leaves hidden `.pay.md.sm1590-aside` files; the next upgrade puts every one back
+  before it plans anything (a `--dry-run` says it would, and puts nothing back). If it did not (the index could not be rebuilt, the
+  extension requires another that is off, `payments_pay_page` names another path, the payments
+  configuration is faulty, or the processor could not be run), the copy stays, a `MOVED PAGE` line
+  says why, and every later upgrade asks again: it stays until the engine serves the page itself.
+  The same holds while a pool for the site is running with the engine it had before the upgrade (the
+  pool holds the engine in memory, see "After an upgrade, restart anything holding engine code"
+  above; the pool holds the processor, `lazysite-processor/` and `lib/`, and any of them changed in
+  the upgrade, or a pool older than the newest of them, counts): the copy stays, and an upgrade run after you restart the pool, with the engine unchanged,
+  removes it. A pool the installer cannot find (no conf in `/etc/lazysite/pools` naming the docroot,
+  or a socket that does not answer) is not waited for: restart one you run by other means before the
+  upgrade, or `/pay` can answer 404 from the old engine until you do.
 - **A site with payments off loses `/pay`:** the page was removed and nothing serves it, so `/pay`
   answers 404 until payments is turned on. The upgrade says so in its output, in a line that begins
   `MOVED PAGE`, and a dry run lists the page. A menu entry in `nav.conf` that linked it is not edited;

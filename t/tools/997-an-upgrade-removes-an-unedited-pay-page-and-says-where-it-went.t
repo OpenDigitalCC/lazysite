@@ -7,9 +7,9 @@
 # install state recorded a pay.md (as the last release laid it with --starter), an upgrade (T16):
 #
 #   * removes a pay.md never edited since it was installed, and prints a `MOVED PAGE` line that says
-#     /pay is now the extension's page - with payments on, "served from the extension"; with payments
+#     /pay is now the extension's page - with payments on, "the engine served it from the extension"; with payments
 #     off, "no longer answers until the extension is turned on" (the filing's decision 3);
-#   * a dry run lists the page as the extension's, and removes nothing;
+#   * a dry run lists the page as the extension's (with payments off, as removed because nothing would serve it), and removes nothing;
 #   * keeps an edited pay.md, with the orphan warning, and prints no MOVED PAGE line;
 #   * leaves a pay.md that was never in the recorded state, edited or not, and says nothing of it
 #     (the filing's decision 4; UPGRADE.md names the case);
@@ -106,7 +106,7 @@ subtest 'T16 payments off: an unedited pay.md is removed and the output says /pa
     my ( $out, $rc ) = reinstall( $d, '--dry-run' );
     is( $rc, 0, 'dry run' ) or diag $out;
     ok( -f $f, 'a dry run removes nothing' );
-    like( $out, qr{\Q$f\E \(now the 'payments' extension's page\)}, 'and lists the page as the extension\'s' );
+    like( $out, qr{\Q$f\E \(now the 'payments' extension's page: removed after the upgrade, as the extension is off and nothing would serve it\)}, 'and lists the page as the extension\'s' );
     ( $out, $rc ) = reinstall($d);
     cmp_ok( $rc, '!=', 1, 'reinstalled (exit 4 is the health check of a bare test site)' ) or diag $out;
     ok( !-e $f, 'the unedited pay.md is removed' );
@@ -119,7 +119,7 @@ subtest 'T16 payments on: removed, and the output says the extension serves it' 
     my ( $out, $rc ) = reinstall($d);
     cmp_ok( $rc, '!=', 1, 'reinstalled (exit 4 is the health check of a bare test site)' ) or diag $out;
     ok( !-e $f, 'the unedited pay.md is removed' );
-    like( $out, qr{MOVED PAGE: /pay was a page of this site and is now the 'payments' extension's, which is on: it is served from the extension}, 'and says the extension serves it' );
+    like( $out, qr{MOVED PAGE: /pay was a page of this site and is now the 'payments' extension's, which is on: the engine served it from the extension}, 'and says the extension serves it' );
     unlike( $out, qr/which is off/, 'and not that it is off' );
 };
 

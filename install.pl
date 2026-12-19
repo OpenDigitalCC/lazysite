@@ -63,6 +63,10 @@ our $CHANNEL_DEFAULT = 'stable';
 # SM1369 X7: the extensions this payload does not carry (absent_extensions).
 our %ABSENT_EXT;
 
+# SM1590: the engine's files (checksums, newest mtime) before the file step, and the engine's root
+# (finish_moved_pages: has a running pool the engine just installed?).
+our ( $ENGINE_BEFORE, $ENGINE_ROOT );
+
 # SM1361 (rulings 201, 202): THE SHARED READ-ONLY ENGINE. A volume-hosted site
 # runs in a container whose image IS this payload; the site holds only its own
 # state. With --engine shared (the container's entrypoint passes it, and the
@@ -1074,6 +1078,9 @@ sub cmd_install {
     info( '  not in this payload, left out: ' . join( ', ', sort keys %ABSENT_EXT ) )
         if %ABSENT_EXT;
 
+    # ---- a page left aside by an interrupted upgrade (SM1590) ----
+    restore_asides($o);
+
     # ---- plan ----
     my $plan = compute_plan( $manifest, $state, \%subs );
     if ( $o->{dry_run} ) {
@@ -1113,6 +1120,11 @@ sub cmd_install {
     }
 
     # ---- execute plan ----
+    # SM1590: the engine as it is before the file step, for finish_moved_pages' pool check
+    if ( grep { $_->{moved_to_extension} } @$plan ) {
+        $ENGINE_ROOT   = $subs{ENGINE};
+        $ENGINE_BEFORE = engine_state( $o->{cgibin}, $ENGINE_ROOT );
+    }
     my ( $state_files, $plan_stats, $warnings ) = execute_plan($plan);
 
     # ---- imperative post-steps ----
@@ -1244,6 +1256,9 @@ sub cmd_install {
             unless $ok;
     }
 
+    # ---- the pages that moved into an extension (SM1590) ----
+    finish_moved_pages( $o, $state_files, $plan_stats, $warnings );
+
     # ---- the declared capabilities' top-up (SM1369 X2, ruling 167) ----
     #
     # On an upgrade or reinstall, after the index above: a capability an
@@ -1347,6 +1362,310 @@ sub run_hook_index_build {
     my $rc = $? >> 8;
     return ( 1, '' ) if $rc == 0;
     return ( 0, $rc == 1 ? 'the index could not be written' : "the build exited $rc" );
+}
+
+# SM1590: THE PAGE AN EXTENSION NOW SHIPS IS REMOVED FROM THE SITE ONLY WHEN THE ENGINE SERVES IT.
+# A site's unedited copy of a page that left the manifest for an extension's pages/ (SM1587) used to be
+# removed in the file step. The extension serves the path from the hook index, which the previous
+# release's index does not name and which is rebuilt only after the file step: from the removal to the
+# rebuild the path answered 404. So the file step leaves the copy (execute_plan queues it), and this runs
+# after the rebuild, once per queued page. It does not work out from the index whether the engine will
+# serve the page: the engine is asked.
+#   - the extension is off: nothing will answer, so the copy is removed as SM1587 decided and the
+#     output says the path goes;
+#   - a pool for the site is running with an engine older than the one just installed (the pool holds
+#     the engine in memory and is restarted by the operator, as UPGRADE.md says): the copy stays;
+#   - otherwise the copy and its renders are renamed to hidden names beside them, the installed
+#     processor is run in a child process for the page's path (engine_serves_page), and they are
+#     renamed back. The copy is removed only if the processor answered 200 without it. The child runs
+#     the engine itself, so a configured path other than the page's, a faulty payments configuration,
+#     an index the engine does not read, an extension it requires being off, or a processor that will
+#     not start all leave the copy in place;
+#   - a copy that stays is recorded in the install state, so a later upgrade treats it as a file that
+#     left the manifest again and asks again. It stays on every upgrade until the engine serves the page.
+sub ext_is_on {
+    my ( $conf, $ext ) = @_;
+
+# on as the processor reads the conf (layout.pm _enabled_extensions): the raw entry, its basename or its id
+    return ( grep { conf_lists_extension( $conf, $_ ) } "extensions/$ext.pl", "$ext.pl", $ext ) ? 1 : 0;
+}
+
+sub finish_moved_pages {
+    my ( $o, $state_files, $stats, $warnings ) = @_;
+    my @moved = @{ $stats->{moved} || [] };
+    return unless @moved;
+    my $docroot = $o->{docroot};
+    my $conf    = _conf_path($docroot);
+    my $pool    = stale_pool_socket($o);
+    for my $step (@moved) {
+        my $ext  = $step->{moved_to_extension};
+        my $dest = $step->{dest};
+        ( my $leaf = $dest ) =~ s{\A.*/}{};
+        ( my $page = $leaf ) =~ s/\.md\z//;
+        if ( !ext_is_on( $conf, $ext ) ) {
+            remove_page_file( $docroot, $dest );
+            $stats->{removed}++;
+            push @$warnings,
+                "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is off: /$page no longer answers until the extension is turned on (a page of your own at that path would keep serving)";
+            next;
+        }
+        my $kept;
+        if ($pool) {
+            $kept = "a pool for this site is running with the engine it had before this upgrade ($pool): restart it (systemctl restart lazysite\@<site>), and an upgrade run after that, with this engine unchanged, removes the copy once the engine serves the page";
+        }
+        else {
+            my ( $served, $why ) = engine_serves_page( $o, $dest, $page );
+            if ($served) {
+                remove_page_file( $docroot, $dest );
+                $stats->{removed}++;
+                push @$warnings,
+                    "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is on: the engine served it from the extension with the copy moved aside, and the copy is removed";
+                next;
+            }
+            $kept = "the engine did not serve it from the extension with the copy moved aside ($why): it stays on every upgrade until it does (check the extension's settings and the extensions it requires, and enable or save the extension in the manager)";
+        }
+
+# the copy is recorded so that a later upgrade asks again; one that could not be put back is
+# not there to record, and the next run puts it back before it plans (restore_asides)
+        $state_files->{$dest} = _sha256_tag($dest) if -f $dest;
+        push @$warnings, "MOVED PAGE: /$page is kept in place: $kept";
+    }
+    return;
+}
+
+# SM1590: ASK THE ENGINE. Rename the site's copy of a page, and every render of it, to hidden names
+# beside them, run the installed processor in a child process for the page's path, rename them back, and
+# say whether the engine answered 200. ( $served, $why ): $served true only for a 200 with a body; $why
+# says what else it got or why it could not be asked, and a processor that cannot be run counts as not
+# served. As root the child becomes the docroot's owner first, as the installer's other children do. The
+# copy is put back first, and every file is tried whatever happens to the others.
+sub engine_serves_page {
+    my ( $o, $dest, $page ) = @_;
+    my $processor = "$o->{cgibin}/lazysite-processor.pl";
+    return ( 0, "the processor is not at $processor" ) unless -f $processor;
+    ( my $aside = $dest ) =~ s{([^/]+)\z}{.$1.sm1590-aside};
+    return ( 0, "a file is already at $aside" ) if -e $aside;
+
+# The copy and every render of it (the page's .html beside it and in the per-host caches) go aside
+# together: a render left in place would answer 200 for a page whose source is no longer there.
+    my @pairs;
+    for my $f ( $dest, rendered_copies( $o->{docroot}, $dest ) ) {
+        ( my $a = $f ) =~ s{([^/]+)\z}{.$1.sm1590-aside};
+        if ( !rename $f, $a ) {
+            my $err = $!;
+            put_back( \@pairs );
+            return ( 0, "the copy could not be moved aside: $err" );
+        }
+        push @pairs, [ $f, $a ];
+    }
+    my ( $status, $why ) = eval { page_status( $o, $processor, $page ) };
+    $why = "the probe died: $@" unless $@ eq '';
+    my @bad = put_back( \@pairs );
+    return ( 0, 'could not be put back: ' . join( '; ', @bad ) ) if @bad;
+    return ( 0, $why // 'no answer' )           unless defined $status;
+    return ( 0, "the engine answered $status" ) unless $status == 200;
+    return ( 1, '' );
+}
+
+# Rename each ( original, aside ) pair back, in order (the copy was first), going on past a failure.
+# Returns what could not be put back, one sentence each.
+sub put_back {
+    my ($pairs) = @_;
+    my @bad;
+    for my $p (@$pairs) {
+        next if rename $p->[1], $p->[0];
+        push @bad, "$p->[1] to $p->[0]: $!";
+    }
+    return @bad;
+}
+
+# SM1590: A RUN KILLED WHILE A COPY WAS ASIDE leaves .<name>.sm1590-aside beside it (and for each render).
+# The install state is written at the end, so the next run would plan that page as already gone and never
+# ask about it: so, before it plans, every such file goes back where it came from - in the content root and
+# in each host's cache. A file that has come back some other way, so that the name is taken, is left and
+# named. A dry run says what it would put back and puts nothing.
+sub restore_asides {
+    my ($o)     = @_;
+    my $docroot = $o->{docroot};
+    my @dirs    = ($docroot);
+    my $hosts   = lazysite_dir_for($docroot) . '/cache/hosts';
+    if ( opendir my $hd, $hosts ) {
+        push @dirs, map { "$hosts/$_" } grep { !/\A\./ && -d "$hosts/$_" } readdir $hd;
+        closedir $hd;
+    }
+    for my $dir (@dirs) {
+        opendir my $dh, $dir or next;
+        my @asides = sort grep { /\A\..+\.sm1590-aside\z/ } readdir $dh;
+        closedir $dh;
+        for my $a (@asides) {
+            ( my $orig = $a ) =~ s/\A\.//;
+            $orig =~ s/\.sm1590-aside\z//;
+            my ( $from, $to ) = ( "$dir/$a", "$dir/$orig" );
+            if ( -e $to ) {
+                info("  aside:     $from is left: $to exists beside it (an interrupted upgrade left it; keep one by hand)");
+                next;
+            }
+            if ( $o->{dry_run} ) {
+                info("  would put back: $to (an interrupted upgrade left it aside)");
+                next;
+            }
+            if ( rename $from, $to ) { info("  restored:  $to (an interrupted upgrade left it aside)") }
+            else { info("  aside:     $from could not be put back to $to: $!") }
+        }
+    }
+    return;
+}
+
+# The renders of a page's source: its .html beside it and the per-host cache copies (as remove_page_file
+# removes them). The ones that exist.
+sub rendered_copies {
+    my ( $docroot, $dest ) = @_;
+    return () unless $dest =~ /\.md\z/;
+    ( my $cached = $dest ) =~ s/\.md\z/.html/;
+    my @r;
+    push @r, $cached if -f $cached;
+    ( my $rel = $cached ) =~ s{^\Q$docroot\E/?}{};
+    my $hosts = lazysite_dir_for($docroot) . '/cache/hosts';
+    if ( length $rel && $rel !~ m{\.\.} && opendir( my $hd, $hosts ) ) {
+        for my $h ( sort readdir $hd ) {
+            next if $h =~ /\A\./;
+            push @r, "$hosts/$h/$rel" if -f "$hosts/$h/$rel";
+        }
+        closedir $hd;
+    }
+    return @r;
+}
+
+# The status the processor answers for GET /<page> on the site, or undef and why. The wait is 60 seconds,
+# or LAZYSITE_INSTALL_PROBE_TIMEOUT (a whole number of seconds) where a test shortens it.
+sub page_status {
+    my ( $o, $processor, $page ) = @_;
+    my $docroot = $o->{docroot};
+    my $limit   = $ENV{LAZYSITE_INSTALL_PROBE_TIMEOUT};
+    $limit = 60 unless defined $limit && $limit =~ /\A[1-9][0-9]{0,3}\z/;
+    my $pid = open( my $fh, '-|' );
+    return ( undef, "cannot fork: $!" ) unless defined $pid;
+    if ( !$pid ) {
+        if ( $> == 0 ) {
+            my @st = stat $docroot;
+            if ( @st && $st[4] != 0 ) {
+                POSIX::setgid( $st[5] );
+                POSIX::setuid( $st[4] );
+            }
+        }
+        %ENV = (
+            PATH               => $ENV{PATH} // '/usr/bin:/bin',
+            DOCUMENT_ROOT      => $docroot,
+            REQUEST_METHOD     => 'GET',
+            REQUEST_URI        => "/$page",
+            REDIRECT_URL       => "/$page",
+            QUERY_STRING       => '',
+            LAZYSITE_LOG_LEVEL => 'FATAL',
+        );
+        open( STDERR, '>', '/dev/null' ) or POSIX::_exit(127);
+        exec( $^X, $processor )          or POSIX::_exit(127);
+    }
+    my $out;
+    my $got = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm $limit;
+        local $/;
+        $out = <$fh>;
+        alarm 0;
+        1;
+    };
+    if ( !$got ) {
+        alarm 0;
+        kill 'KILL', $pid;
+        close $fh;
+        return ( undef, "the processor did not answer within $limit seconds" );
+    }
+    close $fh;
+    return ( undef, 'the processor gave no output' ) unless defined $out && length $out;
+    my ( $head, $body ) = split /\r?\n\r?\n/, $out, 2;
+    return ( undef, 'the processor gave no page' ) unless defined $body && length $body;
+    my ($status) = $head =~ /^Status:\s*(\d{3})/m;
+    return ( $status // 200, '' );
+}
+
+# SM1590: A POOL THAT HOLDS THE OLD ENGINE. A site on the FastCGI pool has the engine in memory until
+# the pool restarts (UPGRADE.md, "After an upgrade, restart anything holding engine code"), so a copy
+# removed now would 404 on the old code. The engine is the whole of what a pool loads: the processor,
+# lazysite-processor/ beside it and lib/ in the engine's root, and the hook for a page an extension ships
+# is in them, not in the processor file alone. engine_state records each file's checksum and the newest
+# mtime; it is taken before the file step (for a run with a moved page) and again here.
+# stale_pool_socket returns the pool's socket when a pool conf names this docroot, its socket answers, and
+# the pool is older than the engine the upgrade installed: some engine file changed in this run (the pool
+# cannot hold it), or the socket was made before the newest engine file was last written. Otherwise undef.
+# The conf directory is /etc/lazysite/pools, or LAZYSITE_POOLS_DIR as `lazysite check` reads it.
+sub engine_state {
+    my ( $cgibin, $engine ) = @_;
+    my ( %sha, $newest );
+    for my $r ( "$cgibin/lazysite-processor.pl", "$cgibin/lazysite-processor", "$engine/lib" ) {
+        next unless -e $r;
+        my @files;
+        if ( -d $r ) { File::Find::find( { no_chdir => 1, wanted => sub { push @files, $File::Find::name if -f $File::Find::name } }, $r ) }
+        else         { @files = ($r) }
+        for my $f (@files) {
+            my $t = eval { _sha256_tag($f) };
+            next unless defined $t;
+            $sha{$f} = $t;
+            my $m = ( stat $f )[9];
+            $newest = $m if !defined $newest || $m > $newest;
+        }
+    }
+    return { sha => \%sha, newest => $newest // 0 };
+}
+
+sub engine_changed {
+    my ( $a, $b ) = @_;
+    return 1 if keys %{ $a->{sha} } != keys %{ $b->{sha} };
+    for my $f ( keys %{ $a->{sha} } ) {
+        return 1 unless defined $b->{sha}{$f} && $b->{sha}{$f} eq $a->{sha}{$f};
+    }
+    return 0;
+}
+
+sub stale_pool_socket {
+    my ($o) = @_;
+    my $dir = $ENV{LAZYSITE_POOLS_DIR} || '/etc/lazysite/pools';
+    opendir my $dh, $dir or return undef;
+    my @confs = sort grep { /\.conf\z/ } readdir $dh;
+    closedir $dh;
+    my $want = abs_path( $o->{docroot} ) // $o->{docroot};
+    for my $c (@confs) {
+        open my $fh, '<', "$dir/$c" or next;
+        my ( $root, $sock );
+        while ( my $l = <$fh> ) {
+            $root = $1 if $l =~ /^\s*DOCROOT\s*=\s*"?([^"\s]+)"?/;
+            $sock = $1 if $l =~ /^\s*SOCKET\s*=\s*"?([^"\s]+)"?/;
+        }
+        close $fh;
+        next unless defined $root && ( abs_path($root) // $root ) eq $want;
+        ( my $inst = $c ) =~ s/\.conf\z//;
+        $sock //= "/run/lazysite/$inst.sock";
+        next unless -S $sock && socket_answers($sock);
+        my $before = $ENGINE_BEFORE or return $sock; # no record of the engine before: the pool is not known to be current
+        my $now = engine_state( $o->{cgibin}, $ENGINE_ROOT );
+        return $sock if engine_changed( $before, $now ) || ( stat $sock )[9] < $before->{newest};
+    }
+    return undef;
+}
+
+sub socket_answers {
+    my ($sock) = @_;
+    require Socket;
+    my $ok = eval {
+        local $SIG{ALRM} = sub { die "timeout\n" };
+        alarm 3;
+        socket( my $s, Socket::AF_UNIX(), Socket::SOCK_STREAM(), 0 ) or die "socket: $!\n";
+        connect( $s, Socket::pack_sockaddr_un($sock) ) or die "connect: $!\n";
+        close $s;
+        alarm 0;
+        1;
+    };
+    alarm 0;
+    return $ok ? 1 : 0;
 }
 
 # SM1369 X2 (ruling 167): run the installed users tool's capability-top-up as
@@ -2160,8 +2479,13 @@ sub print_plan {
         }
         # SM1587: a removed page that an extension now ships
         if ( $action eq 'remove' ) {
-            print "    - $_->{dest} (now the '$_->{moved_to_extension}' extension's page)\n"
-                for grep { $_->{moved_to_extension} } @$items;
+            my $conf = _conf_path( $subs->{DOCROOT} );
+            for ( grep { $_->{moved_to_extension} } @$items ) {
+                my $ext = $_->{moved_to_extension};
+                print ext_is_on( $conf, $ext )
+                    ? "    - $_->{dest} (now the '$ext' extension's page: removed after the upgrade only if the engine serves it from the extension)\n"
+                    : "    - $_->{dest} (now the '$ext' extension's page: removed after the upgrade, as the extension is off and nothing would serve it)\n";
+            }
         }
     }
     print "\nRuntime paths:\n";
@@ -2264,18 +2588,14 @@ sub execute_plan {
             push @{ $stats{preserved} }, $step->{dest};
         }
         elsif ( $a eq 'remove' ) {
+   # SM1590: a page an extension now ships stays where it is until finish_moved_pages,
+   # after the hook index is rebuilt: the extension answers the path only from that index.
+            if ( $step->{moved_to_extension} ) {
+                push @{ $stats{moved} }, $step;
+                next;
+            }
             remove_page_file( $opt{docroot}, $step->{dest} );
             $stats{removed}++;
-           # SM1587: the page is now an extension's. With the extension on, it is served
-           # from the extension at the path it was; with it off, the path answers nothing.
-            if ( my $ext = $step->{moved_to_extension} ) {
-                ( my $page = $step->{dest} ) =~ s{\A.*/}{};
-                $page =~ s/\.md\z//;
-                push @warnings,
-                    conf_lists_extension( _conf_path( $opt{docroot} ), "extensions/$ext.pl" )
-                    ? "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is on: it is served from the extension"
-                    : "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is off: /$page no longer answers until the extension is turned on (a page of your own at that path would keep serving)";
-            }
         }
         elsif ( $a eq 'already_gone' ) {
             # No-op, not in new state.

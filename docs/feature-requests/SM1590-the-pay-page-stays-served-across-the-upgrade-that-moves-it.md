@@ -4,10 +4,11 @@ title: "SM1590: the pay page stays served across the upgrade that moves it into 
 subtitle: "SM1587 moves the pay page from the starter into the payments extension, and an upgrade removes a site's unedited starter copy. Whether a site's /pay goes unanswered at any point during that upgrade has not been checked."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-17
 raised-by: "the lazysite dev agent, from the SM1587 build review; the owner asked for it to be filed on 17 December 2026"
 area: payments
+status-note: "SHIPPED (next release) - install.pl removed the unedited pay.md before the hook index was rebuilt, so /pay answered 404 between. It now removes it after, only if the installed processor serves the page without it; else it stays, as with an older pool. Aside for ms, up to 60 s if hung; a killed run is restored next upgrade. Test: tools/998."
 ---
 
 # What happens
