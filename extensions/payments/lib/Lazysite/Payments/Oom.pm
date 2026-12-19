@@ -12,8 +12,11 @@ package Lazysite::Payments::Oom;
 #                             here. boom 0.51, pay pack 1.1.0 (ruling 353): pay.record's parameters
 #                             plus the order's `access_token`, run as the SERVICE CREDENTIAL ALONE
 #                             (SM1538: odoo_service_login, odoo_service_key_file), for no person
-#   shop.confirm (SM1480)     with `paid`: the stock checked again once the payment is recorded, an order
-#                             Odoo cannot fill confirmed and flagged for staff. Role `confirm` here.
+#   shop.confirm_paid (SM1480) the stock checked again once the payment is recorded, an order Odoo cannot fill
+#                             confirmed and flagged for staff. Role `confirm` here. boom 0.63, shop pack 1.11.0
+#                             (ruling 372 item 3): run as the SERVICE CREDENTIAL ALONE, for no person, so it
+#                             also confirms a customer's basket and reads an order Odoo's cron confirmed first.
+#                             `shop.confirm` with `paid` (boom 0.62) is still accepted, for a site on boom 0.62.
 #
 # THE ANSWERS ARE READ BY NAME AND A MISSING FIELD IS REFUSED BY NAME, as the
 # provider's are: an answer that lacks what is needed is `bad-answer`, never a
@@ -41,6 +44,27 @@ use warnings;
 # ( $role, \%input, \%engine_params, \%ctx ) with $role payable | choices | record,
 # answering what Lazysite::Odoo::call answers. Nothing in production sets it.
 our $CALLER;
+
+# FOR TESTS ONLY: the operation the stand-in's confirm binding runs, when $CALLER is set (no binding is looked
+# up then). Undef is shop.confirm_paid.
+our $CONFIRM_OPERATION;
+
+# The operations the confirm role accepts: boom 0.63's, and boom 0.62's while a site is on it.
+my %CONFIRM_OPS = map { $_ => 1 } qw(shop.confirm_paid shop.confirm);
+
+# confirm_operation( $docroot, $binding ) -> 'shop.confirm_paid' | 'shop.confirm' | undef (no binding, or one for another
+# operation, which confirm() then refuses by name). The hand-off asks it to choose the engine's parameters.
+sub confirm_operation {
+    my ( $docroot, $binding ) = @_;
+    return $CONFIRM_OPERATION // 'shop.confirm_paid' if $CALLER;
+    return undef unless defined $binding && length $binding;
+    require Lazysite::Odoo;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT = $docroot;
+    my ($b) = Lazysite::Odoo::find_binding($binding);
+    return undef unless ref $b eq 'HASH' && $CONFIRM_OPS{ $b->{operation} // '' };
+    return $b->{operation};
+}
 
 # EVERY REFUSAL CODE OF THE PAY PACK, AS OOM'S README (packs/pay/README.md, "Refusals") LISTS IT, AND WHAT
 # THE EXTENSION DOES WITH IT. A code that is not here is a retry (t/unit/payments/97 fails when the
@@ -126,8 +150,16 @@ sub _send {
 # takes no access token) is the site's to change; nothing is sent to it.
     return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the hand-off binding does not run pay.settle' }
         if $role eq 'record' && ( $b->{operation} // '' ) ne 'pay.settle';
-    return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the confirm binding does not run shop.confirm' }
-        if $role eq 'confirm' && ( $b->{operation} // '' ) ne 'shop.confirm';
+    return { ok => 0, kind => 'refused', code => 'wrong-operation', error => 'the confirm binding does not run shop.confirm_paid (or shop.confirm)' }
+        if $role eq 'confirm' && !$CONFIRM_OPS{ $b->{operation} // '' };
+
+# SM1480 (review): shop.confirm_paid runs as the service login and does not look for a payment, so it is sent through
+# a binding that only the hand-off can reach (scheduled mode, nothing of the order mapped from a request) and no other.
+    if ( $role eq 'confirm' ) {
+        require Lazysite::Odoo::Binding;
+        my $why = Lazysite::Odoo::Binding::confirm_paid_problem($b);
+        return { ok => 0, kind => 'refused', code => 'wrong-operation', error => $why } if length $why;
+    }
 # SM1513 (plan 4.8): the payment start is never answered from the read cache, whatever its binding names
     return Lazysite::Odoo::call( $b, $input, %ctx, no_readcache => 1, ( %$engine ? ( engine_params => $engine ) : () ) );
 }
@@ -256,35 +288,46 @@ sub pay_link {
     return { ok => 0, kind => 'unavailable', reason => length $code ? $code : ( $r->{kind} // 'refused' ) };
 }
 
-# SM1480 decision 8, ruling 372 (item 3, plan B2): shop.confirm WITH `paid`, boom 0.62, shop pack 1.10.0.
+# SM1480 decision 8, ruling 372 (item 3, plan B2): THE STOCK CHECKED AGAIN AT PAID, through payments_confirm_binding.
 #
-# The hand-off calls it straight after pay.settle is recorded, through payments_confirm_binding: a binding
-# for shop.confirm with the scheduled mode and apply: immediate. The parameters are the engine's, never a
-# request's: `order` (Odoo's INTEGER id, not the name pay.settle takes), `access_token`, `paid` 1 and, only when
-# the site set them, `assign_to` and `notify`. The call acts for a person, so for now it is a guest's only:
-# it runs as the visitor login with the order's token (ruling 372 item 3). The path for a customer's basket
-# and for an order the cron has confirmed waits for boom, which is asked to let the service login call it; it
-# will change the binding's credential and not this role.
+# shop.confirm_paid (boom 0.63, shop pack 1.11.0) is the operation. The hand-off calls it straight after pay.settle
+# is recorded, through a binding with the connection credential, the scheduled mode and apply: immediate. The
+# operation runs as the service login for no person (`service_only`), so the Odoo ops config must name it in
+# `service_only_allow`, which the Odoo extension writes whenever the site has a service credential. The parameters
+# are the engine's, never a request's: `order` (the order's NAME, as pay.settle takes it), `access_token` and, only
+# when the site set them, `assign_to` and `notify`. There is no `paid`. A draft or sent order is confirmed once; an
+# order Odoo's cron confirmed first is never confirmed again and its reservation is read as it stands
+# (`confirmed_now` 0), so a signed-in customer's basket and a cron-first order are checked as a guest's is.
 #
-# Read from the custom entry's `returned`: outcome (confirmed, oversold, or short, which `paid` never gives:
-# a short order is cancelled only without it), flagged (the staff activity was made), flag_note (Odoo's words
-# when it was not), lines (what is short, a variant and a quantity), notified.
+# `shop.confirm` with `paid` (boom 0.62, shop pack 1.10.0; `order` the INTEGER id) is still accepted, for a site that
+# is on boom 0.62: it acts for a person, so it is a guest's only, and an order the cron confirmed first is
+# `not-a-basket`.
 #
-#   { ok => 1, outcome => confirmed | oversold, flagged => 0|1, [ flag_note ], [ short => [ { variant, short } ] ], [ notified => 0|1 ] }
-#   { ok => 0, kind => 'not-draft' }       Odoo's cron confirmed the order first, or it is no basket now: the stock
-#                                          was not checked again at paid, and nothing more can be done here
-#   { ok => 0, kind => 'config', reason, setting, message }   the site's set-up is wrong (no-person, an assign_to Odoo refuses)
-#   { ok => 0, kind => 'person', reason }  the order cannot be confirmed as it stands (not-yours, a usage fault of ours)
+# Read from the custom entry's `returned`: outcome (confirmed, oversold, or short, which shop.confirm's `paid`
+# never gives), confirmed_now (shop.confirm_paid: 1 when this call confirmed the order), flagged (the staff activity
+# was made), already_flagged (a repeat found the activity made earlier), flag_note (Odoo's words when it was not),
+# lines (what is short, a variant and a quantity), notified.
+#
+#   { ok => 1, outcome => confirmed | oversold, flagged => 0|1, [ flag_note ], [ short => [ { variant, short } ] ],
+#     [ notified => 0|1 ], [ confirmed_now => 0|1 ], [ already_flagged => 1 ] }
+#   { ok => 0, kind => 'not-draft' }       shop.confirm only: Odoo's cron confirmed the order first, so the stock was not
+#                                          checked again at paid
+#   { ok => 0, kind => 'config', reason, setting, message }   the site's set-up is wrong (not-permitted, no-service-credential,
+#                                          no-person, an assign_to Odoo refuses)
+#   { ok => 0, kind => 'person', reason }  the order cannot be confirmed as it stands (not-yours, and with shop.confirm_paid
+#                                          not-a-basket: it is cancelled or done; a usage fault of ours)
 #   { ok => 0, kind => 'retry', reason }   anything else: asked again
 my %CONFIRM_CONFIG = (
+    'not-permitted' => { setting => 'service_only_allow',
+        fix => 'Odoo refused shop.confirm_paid: the Odoo ops config does not allow it to run as the service login. lazysite writes service_only_allow when the Odoo service login is set (odoo_service_login and odoo_service_key_file) and the installed boom is 0.63 or later: set them, and update boom' },
     'no-person' => { setting => 'payments_confirm_binding',
-        fix => 'shop.confirm ran as a login that is no person (the service login): payments_confirm_binding must name a binding that runs as the visitor login, with the connection credential' },
+        fix => 'shop.confirm (boom 0.62) ran as a login that is no person (the service login): a shop.confirm binding runs as the visitor login, with the connection credential, and a site on boom 0.63 names a shop.confirm_paid binding in payments_confirm_binding instead, which runs as the service login for no person' },
     'no-service-credential' => { setting => 'odoo_service_login and odoo_service_key_file',
         fix => 'the Odoo connection names no service credential: set odoo_service_login and odoo_service_key_file on the Odoo page' },
     'not-applicable' => { setting => 'the Odoo connection',
         fix => 'the Odoo behind this binding is not Odoo 18.0 or lacks a module the shop pack needs' },
     'wrong-operation' => { setting => 'payments_confirm_binding',
-        fix => 'payments_confirm_binding names a binding for an operation other than shop.confirm: it needs boom 0.62 and the shop pack 1.10.0, the scheduled mode and apply: immediate' },
+        fix => 'payments_confirm_binding names a binding for an operation other than shop.confirm_paid (boom 0.63, shop pack 1.11.0) or shop.confirm (boom 0.62): it needs the scheduled mode and apply: immediate' },
 );
 
 sub confirm {
@@ -296,6 +339,7 @@ sub confirm {
         $t =~ s/\Q$tok\E/[token]/g;
         return $t;
     };
+    my $paid_op = ( confirm_operation( $docroot, $binding ) // '' ) eq 'shop.confirm_paid' ? 1 : 0;
     my $r = _send( $docroot, $binding, 'confirm', {}, $fields, %ctx );
     return { ok => 0, kind => 'retry', reason => 'bad-answer' } unless ref $r eq 'HASH';
     if ( $r->{ok} ) {
@@ -307,6 +351,8 @@ sub confirm {
         my %out = ( ok => 1, outcome => $ret->{outcome}, flagged => ( $ret->{outcome} eq 'oversold' ? _bool( $ret->{flagged} ) : 0 ) );
         $out{flag_note} = substr( $scrub->( $ret->{flag_note} ), 0, 300 ) if defined $ret->{flag_note} && !ref $ret->{flag_note} && length $ret->{flag_note};
         $out{notified} = _bool( $ret->{notified} ) if defined $ret->{notified};
+        $out{confirmed_now} = _bool( $ret->{confirmed_now} ) if $paid_op && defined $ret->{confirmed_now};
+        $out{already_flagged} = 1 if $paid_op && $out{flagged} && _bool( $ret->{already_flagged} );
         if ( ref $ret->{lines} eq 'ARRAY' ) {
             my @s = map { { variant => $_->{variant} + 0, short => "$_->{short}" } }
                 grep { ref $_ eq 'HASH' && defined $_->{variant} && !ref $_->{variant} && $_->{variant} =~ /\A[0-9]{1,12}\z/ && defined $_->{short} && !ref $_->{short} && $_->{short} =~ /\A[0-9]+(?:\.[0-9]+)?\z/ && $_->{short} > 0 }
@@ -319,7 +365,9 @@ sub confirm {
     my $code = $r->{code} // '';
     return { ok => 0, kind => 'retry', reason => 'unknown-change' } if $kind eq 'apply-incomplete' && $r->{unknown};
     if ( $kind eq 'refused' ) {
-        return { ok => 0, kind => 'not-draft' } if $code eq 'not-a-basket';
+        return { ok => 0, kind => 'not-draft' } if $code eq 'not-a-basket' && !$paid_op;
+        return { ok => 0, kind => 'person', reason => $code, message => 'Odoo will not confirm this order: it is cancelled or done, so it is for a person to settle in Odoo' }
+            if $code eq 'not-a-basket';
         if ( my $c = $CONFIRM_CONFIG{$code} ) { return { ok => 0, kind => 'config', reason => $code, setting => $c->{setting}, message => $c->{fix} } }
         return { ok => 0, kind => 'person', reason => $code, message => 'Odoo will not confirm this order as the customer\'s own: it was left as it was and is for a person to settle in Odoo' }
             if $code eq 'not-yours' || $code eq 'not-found';
@@ -329,7 +377,7 @@ sub confirm {
         return { ok => 0, kind => 'config', reason => 'usage', setting => 'payments_oversold_assign_to',
             message => 'Odoo refused the login payments_oversold_assign_to names (it must be an active internal user, not a portal or public login): fix the setting' }
             if defined $msg && $msg =~ /assign_to/;
-        return { ok => 0, kind => 'person', reason => 'usage', bug => 1, ( defined $msg ? ( detail => $msg ) : () ), message => 'a bug in the hand-off: shop.confirm refused what it was sent' };
+        return { ok => 0, kind => 'person', reason => 'usage', bug => 1, ( defined $msg ? ( detail => $msg ) : () ), message => 'a bug in the hand-off: ' . ( $paid_op ? 'shop.confirm_paid' : 'shop.confirm' ) . ' refused what it was sent' };
     }
     return { ok => 0, kind => 'retry', reason => length $code ? $code : ( length $kind ? $kind : 'refused' ) };
 }

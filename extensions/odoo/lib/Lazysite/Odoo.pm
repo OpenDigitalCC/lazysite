@@ -482,6 +482,45 @@ sub service_conf_text {
     ) . "\n";
 }
 
+# SM1480 (ruling 372 item 3): boom 0.63 runs a pack's `service_only` operation (shop.abandoned, shop.guest_match,
+# pay.link and shop.confirm_paid) as the service credential for no person, and refuses it `not-permitted` unless the
+# ops config's `service_only_allow` names it. The setting is written only when the site has a service credential
+# ($has), and only for an installed OOM that knows the key: a config key it does not know is refused outright (an
+# OOM before 0.63), and the site's every call would go with it. Returns the ( key => value ) pair, or nothing.
+our $SERVICE_ONLY_MIN = '0.63';
+
+# version_at_least( $have, $min ): numeric per component, so 0.100 is later than 0.63 (a decimal compare says
+# the opposite). A version that is not dotted digits is not at least anything.
+sub version_at_least {
+    my ( $have, $min ) = @_;
+    return 0 unless defined $have && defined $min;
+    my ($h) = $have =~ /\A(\d+(?:\.\d+)*)/ or return 0;
+    my ($m) = $min  =~ /\A(\d+(?:\.\d+)*)/ or return 0;
+    my @h   = split /\./, $h;
+    my @m   = split /\./, $m;
+    for my $i ( 0 .. ( $#h > $#m ? $#h : $#m ) ) {
+        my ( $x, $y ) = ( $h[$i] // 0, $m[$i] // 0 );
+        return $x > $y ? 1 : 0 if $x != $y;
+    }
+    return 1;
+}
+
+# The version of OOM on disk NOW. A warm process (Odoo.pm preloads Odoo::Ops::Version) holds the version it
+# started with, and a package upgraded under it must be seen: the oomd service's own read, which loads the file
+# afresh (and takes a test's INSTALLED_VERSION).
+sub installed_oom_version {
+    require Lazysite::Daemon::Service::Oomd;
+    return Lazysite::Daemon::Service::Oomd::installed_version();
+}
+
+sub service_only_allow_setting {
+    my ($has) = @_;
+    return () unless $has;
+    return () unless version_at_least( installed_oom_version(), $SERVICE_ONLY_MIN );
+    require Lazysite::Odoo::Binding;
+    return ( service_only_allow => Lazysite::Odoo::Binding::service_only_allow() );
+}
+
 my %SERVICE_SEEN;
 
 # The path of the service ops config to hand OOM as act_as_conf, written 0600 in the
@@ -1348,6 +1387,7 @@ sub context {
             cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
             _data_cache_conf($conn),                                            # n973
             ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
+            service_only_allow_setting($svc),                                   # SM1480
             ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
         );
         require Lazysite::Odoo::Session;
@@ -1390,6 +1430,7 @@ sub context {
         cache_ttl_fields_stamp => _fields_stamp_ttl($conn),                 # SM1472
         _data_cache_conf($conn),                                            # n973
         ( $svc             ? ( act_as_conf => $svc )             : () ),    # SM1538
+        service_only_allow_setting($svc),                                   # SM1480
         ( $conn->{ca_file} ? ( ssl_ca_file => $conn->{ca_file} ) : () ),    # SM1149
     );
     return Odoo::Ops::Context->new(
@@ -1593,8 +1634,8 @@ sub call {
     my $account = $ctx{account};
 # SM1480 (ruling 372 item 2a): `service` is "call with the service login's own credential". boom 0.62's
 # shop.abandoned, shop.guest_match and pay.link check the calling login themselves; from boom 0.63 they move onto
-# OOM's `service_only` path (docs/OPS.md, "Acting for no person"), and `act_as` plus `service_only_allow` in the oomd
-# config then replaces this.
+# OOM's `service_only` path (docs/OPS.md, "Acting for no person"); `act_as` and `service_only_allow` (service_only_allow_setting)
+# then carry the service login to them.
     my $as_service = ( ref $b eq 'HASH' && ( $b->{credential} // '' ) eq 'service' ) ? 1 : 0;
     if ( !$account && !$as_service && ( $c{mode} // '' ) eq 'scheduled' ) {
         my ( $sa, $swhy ) = account_for_scheduled( $b->{id} );

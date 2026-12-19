@@ -56,6 +56,39 @@ our @MODES = qw(scheduled authenticated public);
 # SM1480 (ruling 372): the operations a `credential: service` binding may name.
 our %SERVICE_OPS = map { $_ => 1 } qw(shop.abandoned shop.guest_match pay.link);
 
+# SM1480: the operations boom 0.63+ declares `service_only` (they run as the service credential for no person) and
+# that this engine runs. Every one is refused `not-permitted` unless the ops config's `service_only_allow` names it
+# (pay.settle is allowed by default and so is not listed). The three of %SERVICE_OPS are the ones a binding runs with
+# `credential: service`; shop.confirm_paid is run by the payments hand-off through a `connection` binding, so it is
+# not in %SERVICE_OPS and is here. One list: the in-process config and the generated oomd config both write it.
+sub service_only_allow { return join ', ', sort( keys %SERVICE_OPS, 'shop.confirm_paid' ) }
+
+# SM1480 (review): shop.confirm_paid runs as the service login and, once service_only_allow names it, checks only the
+# order's name, its token and its state, never that a payment was taken. So it must be reachable by the payments
+# hand-off alone: a binding for it has the scheduled mode and no other, runs as the connection credential, and gives
+# order, access_token, assign_to and notify no source of its own (they are the engine's). A request that could name
+# the order and its token (a public or authenticated mode, a mapped or fixed field) would let a guest confirm an
+# unpaid order as the service login. Returns the problem as words, or '' when the binding is fit. Run by parse (at
+# save and at load), by `lazysite check` and by the payments extension before it sends a call.
+sub confirm_paid_problem {
+    my ($b) = @_;
+    return '' unless ref $b eq 'HASH' && ( $b->{operation} // '' ) eq 'shop.confirm_paid';
+    my $m = ref $b->{modes} eq 'HASH' ? $b->{modes} : {};
+    return 'shop.confirm_paid runs as the service login for the payments hand-off alone: its binding has the scheduled mode and no other'
+        if $m->{public} || $m->{authenticated} || !$m->{scheduled};
+    return 'shop.confirm_paid runs as the service login: its binding takes the connection credential'
+        if ( $b->{credential} // 'connection' ) ne 'connection';
+    my @src = (
+        ( map { $_ } values %{ $b->{params} || {} } ), keys %{ $b->{fixed} || {} }, values %{ $b->{file_params} || {} },
+        grep { defined && length } @$b{qw(visitor_param address_param)} );
+    my %own = map { $_ => 1 } @{ $Lazysite::Odoo::Binding::ENGINE_PARAMS{'shop.confirm_paid'} };
+    for my $p ( sort @src ) {
+        return "shop.confirm_paid's $p is the engine's own: a binding that maps or fixes it could confirm an order nobody paid for as the service login"
+            if $own{$p};
+    }
+    return '';
+}
+
 my $FIELD = qr/\A[A-Za-z][A-Za-z0-9_.-]{0,127}\z/;
 my $PARAM = qr/\A[a-z][a-z0-9_]{0,63}\z/;
 
@@ -124,6 +157,10 @@ our %ENGINE_PARAMS = (
     'shop.delivery_methods' => [qw(order access_token)],
     'shop.delivery'         => [qw(order access_token)],
     'shop.confirm'          => [qw(order access_token paid assign_to notify)],
+
+# SM1480 (ruling 372 item 3, boom 0.63, shop pack 1.11.0): the same call for the service login. `order` is the order's
+# NAME (what pay.settle takes), and there is no `paid`: the operation is only ever called for a payment.
+    'shop.confirm_paid' => [qw(order access_token assign_to notify)],
     'pay.payable'           => [qw(order access_token)],
 
 # SM1480 (ruling 372, plan C3): a guest's order and its access token are the engine's ALONE for the
@@ -135,7 +172,10 @@ our %ENGINE_PARAMS = (
 # settings (payments_oversold_assign_to, payments_confirm_notify) and the hand-off's own fact (the customer has
 # paid), so they are the engine's ALONE even though the operation's `order` and `access_token` are shared: a
 # binding that maps or fixes one is refused at save, and a request can feed none.
-our %ENGINE_ONLY = ( 'shop.confirm' => { map { $_ => 1 } qw(paid assign_to notify) } );
+our %ENGINE_ONLY = (
+    'shop.confirm'      => { map { $_ => 1 } qw(paid assign_to notify) },
+    'shop.confirm_paid' => { map { $_ => 1 } qw(assign_to notify) },
+);
 
 # n962: the engine-given parameters that are SECRETS. The operation's plan, run and journal
 # records keep every parameter it was sent; once the plan is spent each of these is nulled
@@ -147,6 +187,7 @@ our %ENGINE_SECRET = (
     'shop.delivery_methods' => [qw(access_token)],
     'shop.delivery'         => [qw(access_token)],
     'shop.confirm'          => [qw(access_token)],
+    'shop.confirm_paid'     => [qw(access_token)],
     'pay.payable'           => [qw(access_token)],
     'shop.guest_match'      => [qw(access_token)],
 );
@@ -446,6 +487,9 @@ sub parse {
     return ( undef, "credential must be connection, session or service (got '$cred')", 'credential' )
         unless $cred =~ /\A(?:connection|session|service)\z/;
     $b{credential} = $cred;
+
+   # SM1480 (review): shop.confirm_paid is the hand-off's alone (see confirm_paid_problem)
+    if ( my $why = confirm_paid_problem( { %b, operation => $h->{operation} // '' } ) ) { return ( undef, $why, 'modes' ) }
 
     # SM1480 (ruling 372, item 2): `service` runs the call as the site's service login
     # (odoo_service_login and its key file, SM1538), for the operations that run as the

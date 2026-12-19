@@ -8,7 +8,7 @@
 # path of its key file (in process), or the label of one of the daemon's credentials (through oomd). The
 # service login is that, with the key file the site already holds for SM1538.
 #
-# On the fixture LazysiteTest::OdooOps::ShopAbandoned (the vendored OOM is 0.44 and has no shop pack):
+# On the fixture LazysiteTest::OdooOps::ShopAbandoned (the vendored OOM is 0.65 and has no shop pack):
 #   * a binding for shop.abandoned saves with only fixed fields in `scheduled` mode, and not as public or
 #     authenticated; a service binding for another operation, or one that does not apply at once, is refused
 #   * run as the connection login the answer is `refused/service-only`; the same call as a service binding is

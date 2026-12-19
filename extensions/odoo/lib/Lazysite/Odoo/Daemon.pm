@@ -319,7 +319,7 @@ sub render_conf {
     if ( $c->{service} && !Lazysite::Odoo::service_key_problem( $c->{service}{key_file} ) ) {
         my $label = service_label_for($c);
         push @cred, "$label:$c->{service}{login}:$c->{service}{key_file}";
-        @act = ("act_as = $label");
+        @act = ( "act_as = $label", map { "$_->[0] = $_->[1]" } _pairs( Lazysite::Odoo::service_only_allow_setting(1) ) ); # SM1480
     }
     push @l, 'credentials = ' . join( ', ', @cred ) if @cred;
     push @l, @act;

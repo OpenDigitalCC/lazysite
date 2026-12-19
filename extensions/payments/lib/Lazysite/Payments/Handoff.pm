@@ -223,24 +223,28 @@ sub _ask {
 # confirm_step( $docroot, $lz, $cfg, $att, $now [, $tries] ) -> the attempt's `handoff.confirm` record, or undef
 # when the site has no payments_confirm_binding (nothing is called and nothing is recorded: the hand-off is as it
 # was). It is called once, straight after pay.settle answered `recorded`, and the record it returns is what
-# makes it once: a hand-off whose `confirm` is set never calls shop.confirm again except to retry a lost answer.
+# makes it once: a hand-off whose `confirm` is set never calls the confirm operation again except to retry a lost
+# answer.
 #
 #   done        enough stock: confirmed
-#   oversold    confirmed and FLAGGED (`flagged` 1 when staff were given an activity, 0 and `flag_note` when Odoo
-#               refused it); `short` names the variants and how much each falls short. Nothing is cancelled,
-#               refunded or voided: decision 8
-#   not-draft   Odoo's post-processing cron confirmed the order first, so the stock was not checked again at paid
+#   already     (shop.confirm_paid) Odoo's post-processing cron confirmed the order first: it was not confirmed
+#               again, and the stock was read as Odoo reserved it (`confirmed_now` 0). Nothing was cancelled
+#   oversold    confirmed (or found confirmed) and FLAGGED (`flagged` 1 when staff were given an activity, 0 and
+#               `flag_note` when Odoo refused it; `already_flagged` when a repeat found the activity made); `short`
+#               names the variants and how much each falls short. Nothing is cancelled, refunded or voided:
+#               decision 8
+#   not-draft   (shop.confirm only) the cron confirmed the order first, so the stock was not checked again at paid
 #   flagged     the call is refused for the site's set-up (`config`, the setting named) or for a person to settle;
 #               never retried at the schedule
 #   retry       the answer was lost or Odoo is unreachable: asked again at the hand-off's backoff, at most 3 times
-#   skipped     no call was made: `no-order-id` (an attempt made before the id was kept, or a pay link's) or
-#               `signed-in` (a customer's basket)
+#   skipped     no call was made: `no-order-id` (shop.confirm only: an attempt made before the id was kept, or a
+#               pay link's), `signed-in` (shop.confirm only: a customer's basket) or `no-access-token`
 #
-# THE GUEST-ONLY INTERIM. shop.confirm acts for a person and refuses an order that is not a draft. For a guest the
-# visitor login with the order's token is a person, so the call runs as the connection login. A signed-in
-# customer's basket, and an order the cron confirmed before this call, wait for boom (ruling 372 item 3): when it
-# lets the service login call shop.confirm with `paid` on an order already confirmed, the credential of the
-# confirm binding changes and this step does not.
+# THE SERVICE-LOGIN PATH (ruling 372 item 3). The binding runs shop.confirm_paid (boom 0.63), which is for no person:
+# it takes the order by NAME and its token, for a guest's basket, a signed-in customer's basket (the token pay.payable
+# returned is on the attempt) and an order the cron confirmed first, so none of those is skipped. A site still on boom
+# 0.62 has a binding for shop.confirm, which acts for a person and so keeps its limits: a guest's basket only, by the
+# integer order id, and an order the cron confirmed first is `not-draft`.
 sub confirm_step {
     my ( $docroot, $lz, $cfg, $att, $now, $tries ) = @_;
     return undef unless defined $cfg->{payments_confirm_binding};
@@ -250,14 +254,17 @@ sub confirm_step {
         log_event( 'WARN', 'payments', "the stock was not checked again at paid: $why", attempt => $id, order => $att->{order_ref} ) if $why eq 'no-order-id';
         return { state => 'skipped', reason => $why, at => $now };
     };
-    return $skip->('signed-in') if ( $att->{actor} // '' ) =~ /\Aaccount:/;
-    return $skip->('no-order-id') unless defined $att->{order_id} && !ref $att->{order_id} && $att->{order_id} =~ /\A[1-9][0-9]{0,17}\z/;
+    my $paid = ( Lazysite::Payments::Oom::confirm_operation( $docroot, $cfg->{payments_confirm_binding} ) // 'shop.confirm_paid' ) eq 'shop.confirm_paid';
+    unless ($paid) {
+        return $skip->('signed-in') if ( $att->{actor} // '' ) =~ /\Aaccount:/;
+        return $skip->('no-order-id') unless defined $att->{order_id} && !ref $att->{order_id} && $att->{order_id} =~ /\A[1-9][0-9]{0,17}\z/;
+    }
+    return $skip->('no-order-id') unless defined $att->{order_ref} && !ref $att->{order_ref} && $att->{order_ref} =~ /\A[\x21-\x7e]{1,128}\z/;
     return $skip->('no-access-token') unless Lazysite::Payments::Record::valid_token( $att->{access_token} );
 
-# THE SERVICE-LOGIN PATH GOES HERE. boom 0.63 adds shop.confirm_paid (service_only; order, access_token, website,
-# assign_to, notify; accepts a draft or a confirmed order; answers confirmed or oversold). The hand-off will use it
-# for a customer's basket and for an order the cron confirmed first, and the guest-only checks above go.
-    my %e = ( order => $att->{order_id} + 0, access_token => $att->{access_token}, paid => 1 );
+    my %e = $paid
+        ? ( order => $att->{order_ref}, access_token => $att->{access_token} )
+        : ( order => $att->{order_id} + 0, access_token => $att->{access_token}, paid => 1 );
     $e{assign_to} = $cfg->{payments_oversold_assign_to} if defined $cfg->{payments_oversold_assign_to} && length $cfg->{payments_oversold_assign_to};
     $e{notify} = 1 if Lazysite::Payments::Config::notify_on( $cfg->{payments_confirm_notify} );
     my $r = Lazysite::Payments::Oom::confirm( $docroot, $cfg->{payments_confirm_binding}, \%e, mode => 'scheduled' );
@@ -265,7 +272,14 @@ sub confirm_step {
 
     if ( $r->{ok} ) {
         my %c = ( state => $r->{outcome} eq 'oversold' ? 'oversold' : 'done', at => $now, flagged => $r->{flagged}, tries => $n );
-        @c{qw(flag_note short notified)} = @$r{qw(flag_note short notified)};
+        @c{qw(flag_note short notified confirmed_now already_flagged)} = @$r{qw(flag_note short notified confirmed_now already_flagged)};
+
+# the cron confirmed the order first: nothing was confirmed again, and the stock was read as it stands
+        if ( defined $c{confirmed_now} && !$c{confirmed_now} && $c{state} eq 'done' ) {
+            $c{state} = 'already';
+            log_event( 'INFO', 'payments', 'Odoo\'s cron confirmed the order before the payment was handed off: it was not confirmed again, and what Odoo reserved was read as it stands',
+                attempt => $id, order => $att->{order_ref} );
+        }
         delete @c{ grep { !defined $c{$_} } keys %c };
         log_event( 'WARN', 'payments',
             'an order was paid for and is oversold: Odoo confirmed it and ' . ( $r->{flagged} ? 'flagged it for staff' : 'could NOT flag it for staff, so a person must look at it in Odoo' ),

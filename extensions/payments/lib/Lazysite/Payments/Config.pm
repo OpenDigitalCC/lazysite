@@ -56,7 +56,7 @@ our %DEFAULT = (
 #   payments_provider_id      the Odoo payment.provider id               (none)
 #   payments_journal_id       the account.journal id the payment posts to (none)
 #   payments_payment_method_line_id  the account.payment.method.line id  (none)
-#   payments_confirm_binding  the binding that runs shop.confirm with paid (SM1480, ruling 372)  (none)
+#   payments_confirm_binding  the binding that runs shop.confirm_paid, or shop.confirm on boom 0.62 (SM1480, ruling 372)  (none)
 #   payments_oversold_assign_to  the Odoo login an oversold order's activity is assigned to       (blank: Odoo's own)
 #   payments_confirm_notify   send Odoo's order confirmation mail at paid: on or off            (off)
 #   payments_link_binding     the binding that runs pay.link, for staff to make a pay link (SM1480)  (none)

@@ -1,27 +1,38 @@
 #!/usr/bin/perl
 # SM1480 decision 8, ruling 372 (item 3, plan steps B2 to B5): THE HAND-OFF CHECKS STOCK AGAIN AT PAID.
 #
-# Straight after pay.settle answers `recorded`, and while Odoo's post-processing cron has not yet confirmed the
-# order, the hand-off runs shop.confirm with `paid` through the binding payments_confirm_binding, as the visitor
-# login with the order's own id and token (the guest-only interim of ruling 372 item 3: a customer's basket and an
-# order the cron already confirmed wait for boom). An order Odoo cannot fill is confirmed and FLAGGED, never
-# cancelled and never refunded.
+# Straight after pay.settle answers `recorded`, the hand-off runs boom 0.63's shop.confirm_paid through the binding
+# payments_confirm_binding, as the service login for no person, with the order's NAME and its own token (no `paid`: the
+# operation has none). A guest's basket, a signed-in customer's basket and an order Odoo's post-processing cron
+# confirmed first are all checked. An order Odoo cannot fill is confirmed and FLAGGED, never cancelled and never refunded.
 #
-#   * enough stock: `confirmed`, `confirm: done`, the engine gives order (the integer id), access_token and paid,
-#     and no assign_to or notify unless the settings are set; nothing at WARN
+#   * enough stock: `confirmed`, `confirm: done`, the engine gives order (the NAME) and access_token, and no paid,
+#     assign_to or notify unless the settings are set; nothing at WARN
 #   * short of stock: `oversold`, the order is not cancelled, the attempt keeps the shortage, a WARN names the
-#     order and the attempt, and the only calls are pay.settle and shop.confirm (no refund, no void)
+#     order and the attempt, and the only calls are pay.settle and the confirm (no refund, no void)
 #   * assign_to is sent only when set; an assign_to Odoo refuses is a `config` flag naming the setting and is not
 #     retried at the five-minute schedule; notify is sent only when on
-#   * the cron first: `not-a-basket` is recorded `not-draft` and WARNed; the hand-off is still done and nothing is retried
-#   * `no-person` is a `config` flag naming payments_confirm_binding, once per attempt
-#   * a lost answer is retried and pay.settle is not called a second time
+#   * the cron first: the order is `already` confirmed, is NOT confirmed again, is never cancelled, and its stock is
+#     read as it stands; the hand-off is done and nothing is retried
+#   * a signed-in customer's basket, and an attempt with no integer order id, are confirmed (the interim's skips are gone)
+#   * not-permitted (service_only_allow) and no-service-credential are `config` flags naming their setting; not-a-basket
+#     and not-yours are `person`; each once per attempt
+#   * a lost answer is retried and pay.settle is not called a second time; a flag made before the answer was lost is
+#     found again (`already_flagged`), not made twice
 #   * a flag Odoo refused (`flagged` 0) shows on the Payments page with Odoo's words, the order stays confirmed and
 #     the attempt is not failed
-#   * no binding set, no order id, or a signed-in customer's basket: no call, and the reason is recorded
+#   * a site on boom 0.62 keeps a shop.confirm binding: the integer id and `paid`, a signed-in customer's basket or no
+#     id skipped, `no-person` a config flag, the cron-first order `not-draft`
+#   * no binding set: no call, and nothing recorded
+#   * a shop.confirm_paid binding a request could reach (public or authenticated mode, order or token mapped) is refused
+#     before any call, and `lazysite check` says FAIL for it; with no Odoo service credential it says WARN
+#   * a confirm binding the setting names that cannot be loaded (an unsafe one written by hand into the store, or none) is a
+#     FAIL finding with the parse's reason
 #   * the token is in no log line, call record or Payments page row
 #
-# Sabotage: leave `paid` out of the engine's parameters (the stock-short subtest goes red: Odoo cancels the order).
+# Sabotage: make the step cancel or confirm again on `already` (the cron-first and the lost-answer subtests go red);
+# drop confirm_paid_problem's guard from Oom::_send (the refusal subtest goes red), or from Check (the FAIL subtest does);
+# leave `paid` out of the shop.confirm parameters (the boom 0.62 stock-short subtest goes red: Odoo cancels the order).
 use strict;
 use warnings;
 use Test::More;
@@ -33,11 +44,17 @@ use TestHelper ();
 use FakeStripe qw(event_json);
 use FakeOomPay ();
 use PayTest    qw(pay_site);
+use OdooTest   qw(oom_or_skip);
 use Lazysite::Payments::Actions  ();
+use Lazysite::Payments::Check    ();
 use Lazysite::Payments::Handoff  ();
 use Lazysite::Payments::Oom      ();
 use Lazysite::Payments::Record   ();
 use Lazysite::Payments::Provider ();
+
+BEGIN { oom_or_skip() }
+use File::Path qw(make_path);
+use Lazysite::Handlers ();
 
 my ($P) = Lazysite::Payments::Provider::class_for('stripe');
 my %CFG = ( payments_order_reference => undef, payments_order_amount => undef, payments_order_currency => undef,
@@ -49,7 +66,8 @@ my $T0 = 1_700_000_000;
 my $N  = 0;
 my $oom;
 
-sub fresh { $oom = FakeOomPay->new(@_); no warnings 'once'; $Lazysite::Payments::Oom::CALLER = $oom->caller_sub; return $oom }
+# The stand-in's Odoo and the operation its confirm binding runs: shop.confirm_paid, or confirm_op => 'shop.confirm' (boom 0.62).
+sub fresh { $oom = FakeOomPay->new(@_); no warnings 'once'; $Lazysite::Payments::Oom::CALLER = $oom->caller_sub; $Lazysite::Payments::Oom::CONFIRM_OPERATION = $oom->confirm_op; return $oom }
 
 # A paid attempt for a new order, as the webhook leaves it. %o: order_id => 0 leaves the id out; actor.
 sub paid {
@@ -80,8 +98,9 @@ sub run {
     return ( $r, $log );
 }
 sub roles { return join ',', map { $_->{role} } $oom->calls }
+sub asked { return scalar( () = $oom->calls_of('confirm') ) }
 
-subtest 'enough stock: confirmed, done, and the engine gives the order\'s id, the token and paid' => sub {
+subtest 'enough stock: confirmed, done, and the engine gives the order\'s name and the token, no paid' => sub {
     fresh();
     my $s = pay_site(%CFG);
     my ( $id, $order ) = paid($s);
@@ -90,17 +109,18 @@ subtest 'enough stock: confirmed, done, and the engine gives the order\'s id, th
     is( $h->{state}, 'done', 'the hand-off is done' );
     is( $h->{confirm}{state}, 'done', 'and the confirm step is done' ) or diag explain $h;
     is( $h->{confirm}{flagged}, 0, 'with nothing flagged' );
-    is( roles(), 'record,confirm', 'pay.settle, then shop.confirm' );
+    is( $h->{confirm}{confirmed_now}, 1, 'this call confirmed the order' );
+    is( roles(), 'record,confirm', 'pay.settle, then the confirm' );
     my ($c) = $oom->calls_of('confirm');
-    is( $c->{engine}{order}, $order->{id}, 'the order is the integer id, not the name' );
+    is( $c->{engine}{order}, $order->{name}, 'the order is its name, not the integer id' );
     is( $c->{engine}{access_token}, $order->{token}, 'the order\'s token' );
-    ok( $c->{engine}{paid}, 'with paid' );
+    ok( !exists $c->{engine}{paid}, 'with no paid: the operation has none' );
     ok( !exists $c->{engine}{assign_to} && !exists $c->{engine}{notify}, 'and no assign_to or notify, which no setting asked for' );
     is( $c->{ctx}{mode}, 'scheduled', 'run as the scheduled binding' );
     is( $oom->order( $order->{name} )->{state}, 'sale', 'the order is confirmed' );
     unlike( $log, qr/oversold|flagged|WARN/, 'nothing at WARN' );
     run( $s, $T0 + 7200 );
-    is( scalar( () = $oom->calls_of('confirm') ), 1, 'and it is asked once' );
+    is( asked(), 1, 'and it is asked once' );
 };
 
 subtest 'short of stock: oversold, confirmed and flagged, never cancelled or refunded' => sub {
@@ -116,7 +136,7 @@ subtest 'short of stock: oversold, confirmed and flagged, never cancelled or ref
     is( $c->{flagged}, 1, 'staff have an activity' );
     is_deeply( $c->{short}, [ { variant => 7, short => '2' } ], 'the attempt keeps the shortage' );
     is( $oom->order( $order->{name} )->{state}, 'sale', 'the order stays confirmed: it was not cancelled' );
-    is( roles(), 'record,confirm', 'and the only calls are pay.settle and shop.confirm: no refund, no void' );
+    is( roles(), 'record,confirm', 'and the only calls are pay.settle and the confirm: no refund, no void' );
     like( $log, qr/\[WARN\].*oversold/, 'a WARN says oversold' );
     like( $log, qr/oversold.*order=\Q$order->{name}\E/, 'naming the order' );
     like( $log, qr/oversold.*attempt=\Q$id\E/, 'and the attempt' );
@@ -146,11 +166,11 @@ subtest 'assign_to and notify are sent only when set; an assign_to Odoo refuses 
     like( $log, qr/\[ERROR\].*payments_oversold_assign_to/, 'at ERROR' ) or diag $log;
     run( $s, $T0 + 3600 );
     run( $s, $T0 + 86400 );
-    is( scalar( () = $oom->calls_of('confirm') ), 1, 'and it is not tried again at the schedule' );
+    is( asked(), 1, 'and it is not tried again at the schedule' );
     ok( !$oom->order( $order->{name} )->{confirms}, 'the order is still a draft: nothing was done' );
 };
 
-subtest 'the cron first: not-draft is recorded and WARNed, the hand-off is done and nothing is retried' => sub {
+subtest 'the cron first: the order is already confirmed, is not confirmed again or cancelled, and nothing is retried' => sub {
     fresh();
     $oom->cron_first(1);
     my $s = pay_site(%CFG);
@@ -158,22 +178,81 @@ subtest 'the cron first: not-draft is recorded and WARNed, the hand-off is done 
     my ( undef, $log ) = run( $s, $T0 + 10 );
     my $h = get( $s, $id )->{handoff};
     is( $h->{state}, 'done', 'the hand-off is done' );
-    is( $h->{confirm}{state}, 'not-draft', 'the step is not-draft' );
-    like( $log, qr/\[WARN\].*Odoo's cron confirmed the order before.*attempt=\Q$id\E/, 'a WARN says the stock was not re-checked' ) or diag $log;
+    is( $h->{confirm}{state}, 'already', 'the step is already' ) or diag explain $h;
+    is( $h->{confirm}{confirmed_now}, 0, 'this call confirmed nothing' );
+    my $o = $oom->order( $order->{name} );
+    ok( !$o->{confirms}, 'the order was not confirmed again' );
+    is( $o->{state}, 'sale', 'and it is not cancelled' );
+    is( $o->{reads}, 1, 'its stock was read as it stands' );
+    like( $log, qr/\[INFO\].*cron confirmed the order before.*attempt=\Q$id\E/, 'the log says the cron got there first' ) or diag $log;
+    unlike( $log, qr/\[(?:WARN|ERROR)\]/, 'and does not warn: nothing is wrong' );
     run( $s, $T0 + 7200 );
-    is( scalar( () = $oom->calls_of('confirm') ), 1, 'shop.confirm is asked once' );
+    is( asked(), 1, 'the confirm is asked once' );
+
+    # cron first and short: still flagged, still confirmed
+    fresh();
+    $oom->cron_first(1);
+    $s = pay_site(%CFG);
+    ( $id, $order ) = paid($s);
+    $oom->short( $order->{name}, 7 => '3' );
+    ( undef, $log ) = run( $s, $T0 + 10 );
+    my $c = get( $s, $id )->{handoff}{confirm};
+    is( $c->{state}, 'oversold', 'an order the cron confirmed that is short is oversold' ) or diag explain $c;
+    is_deeply( [ @$c{qw(flagged confirmed_now)} ], [ 1, 0 ], 'flagged for staff, not confirmed by this call' );
+    is( $oom->order( $order->{name} )->{state}, 'sale', 'and never cancelled' );
 };
 
-subtest 'no-person is a config flag naming the binding, once per attempt' => sub {
+subtest 'a signed-in customer\'s basket and an attempt with no integer order id are confirmed' => sub {
     fresh();
-    $oom->confirm_needs_person(1);
     my $s = pay_site(%CFG);
-    my ( $id, $order ) = paid($s);
-    my ( undef, $log ) = run( $s, $T0 + 10 );
-    my $c = get( $s, $id )->{handoff}{confirm};
-    is_deeply( [ @$c{qw(state kind setting)} ], [ 'flagged', 'config', 'payments_confirm_binding' ], 'flagged, config, naming the binding' ) or diag explain $c;
-    run( $s, $T0 + 86400 );
-    is( scalar( () = $oom->calls_of('confirm') ), 1, 'asked once' );
+    my ($id, $order) = paid( $s, actor => 'account:jo' );
+    run( $s, $T0 + 10 );
+    is( roles(), 'record,confirm', 'a signed-in customer: pay.settle and the confirm' );
+    is( get( $s, $id )->{handoff}{confirm}{state}, 'done', 'confirmed' );
+    is( $oom->order( $order->{name} )->{state}, 'sale', 'the order is confirmed' );
+
+    fresh();
+    $s = pay_site(%CFG);
+    ( $id, $order ) = paid( $s, order_id => 0 );
+    run( $s, $T0 + 10 );
+    is( roles(), 'record,confirm', 'no order id: the name is enough' );
+    is( get( $s, $id )->{handoff}{confirm}{state}, 'done', 'confirmed' );
+
+    fresh();
+    $s = pay_site( %CFG, payments_confirm_binding => undef );
+    ($id) = paid($s);
+    run( $s, $T0 + 10 );
+    is( roles(), 'record', 'no binding: pay.settle only' );
+    ok( !defined get( $s, $id )->{handoff}{confirm}, 'and no confirm is recorded' );
+};
+
+subtest 'a refusal is a config flag naming its setting, or a person\'s to settle, and is asked once' => sub {
+    my %want = (
+        'not-permitted'         => [ 'config', qr/service_only_allow/ ],
+        'no-service-credential' => [ 'config', qr/odoo_service_login/ ],
+        'not-a-basket'          => [ 'person', qr/cancelled or done/ ],
+        'not-yours'             => [ 'person', qr/person to settle/ ],
+    );
+    for my $code ( sort keys %want ) {
+        fresh();
+        $oom->confirm_refuse($code);
+        my $s = pay_site(%CFG);
+        my ( $id, $order ) = paid($s);
+        my ( undef, $log ) = run( $s, $T0 + 10 );
+        my $h = get( $s, $id )->{handoff};
+        is( $h->{state}, 'done', "$code: the payment is still done" );
+        is_deeply( [ @{ $h->{confirm} }{qw(state kind reason)} ], [ 'flagged', $want{$code}[0], $code ], "$code: flagged as $want{$code}[0]" ) or diag explain $h;
+        like( $h->{confirm}{message}, $want{$code}[1], "$code: the words say what to do" );
+        run( $s, $T0 + 86400 );
+        is( asked(), 1, "$code: asked once" );
+        ok( !$oom->order( $order->{name} )->{confirms}, "$code: nothing was confirmed" );
+    }
+    fresh();
+    $oom->confirm_refuse('not-permitted');
+    my $s = pay_site(%CFG);
+    my ($id) = paid($s);
+    run( $s, $T0 + 10 );
+    is( get( $s, $id )->{handoff}{confirm}{setting}, 'service_only_allow', 'not-permitted names service_only_allow' );
 };
 
 subtest 'a lost answer is retried, and pay.settle is not called a second time' => sub {
@@ -187,12 +266,30 @@ subtest 'a lost answer is retried, and pay.settle is not called a second time' =
     is( $h->{confirm}{state}, 'retry', 'the confirm step waits to be tried again' );
     is( $h->{confirm}{next}, $T0 + 10 + 300, 'in five minutes' );
     run( $s, $T0 + 100 );
-    is( scalar( () = $oom->calls_of('confirm') ), 1, 'not before its time' );
+    is( asked(), 1, 'not before its time' );
     run( $s, $T0 + 10 + 300 );
     $h = get( $s, $id )->{handoff};
     is( $h->{confirm}{state}, 'done', 'then it is done' ) or diag explain $h;
     is( scalar( () = $oom->calls_of('record') ), 1, 'pay.settle was called once' );
-    is( scalar( () = $oom->calls_of('confirm') ), 2, 'and shop.confirm twice' );
+    is( asked(), 2, 'and the confirm twice' );
+};
+
+subtest 'an answer lost after the write: the retry finds the order confirmed and the flag made, and makes neither again' => sub {
+    fresh();
+    $oom->lose_confirm( 1, 1 );
+    my $s = pay_site(%CFG);
+    my ( $id, $order ) = paid($s);
+    $oom->short( $order->{name}, 7 => '2' );
+    run( $s, $T0 + 10 );
+    is( get( $s, $id )->{handoff}{confirm}{state}, 'retry', 'the answer was lost' );
+    is( $oom->order( $order->{name} )->{confirms}, 1, 'though the order was confirmed' );
+    run( $s, $T0 + 10 + 300 );
+    my $c = get( $s, $id )->{handoff}{confirm};
+    is( $c->{state}, 'oversold', 'the retry says oversold' ) or diag explain $c;
+    is_deeply( [ @$c{qw(confirmed_now already_flagged flagged)} ], [ 0, 1, 1 ], 'found confirmed already, and the flag found already made' );
+    is( $oom->order( $order->{name} )->{confirms}, 1, 'the order was not confirmed a second time' );
+    is( $oom->order( $order->{name} )->{state}, 'sale', 'and not cancelled' );
+    is( scalar( () = $oom->calls_of('record') ), 1, 'pay.settle was called once' );
 };
 
 subtest 'a flag Odoo refused shows with its words, and the order and the attempt stand' => sub {
@@ -213,28 +310,175 @@ subtest 'a flag Odoo refused shows with its words, and the order and the attempt
     like( $v->{confirm}{flag_note}, qr/could not be made/, 'with the words' );
 };
 
-subtest 'nothing to call: no binding, no order id, a signed-in customer' => sub {
+subtest 'the Payments page row says already, and whether this call confirmed the order' => sub {
     fresh();
-    my $s = pay_site( %CFG, payments_confirm_binding => undef );
+    $oom->cron_first(1);
+    my $s = pay_site(%CFG);
     my ($id) = paid($s);
     run( $s, $T0 + 10 );
-    is( roles(), 'record', 'no binding: pay.settle only' );
-    ok( !defined get( $s, $id )->{handoff}{confirm}, 'and no confirm is recorded' );
+    my $v = Lazysite::Payments::Actions::_view( get( $s, $id ), $T0 + 20 );
+    is( $v->{confirm}{state}, 'already', 'already' );
+    is( $v->{confirm}{confirmed_now}, 0, 'and confirmed_now 0' );
+};
 
-    fresh();
+# ---- a site on boom 0.62: a shop.confirm binding, the connection login, a guest's basket only -------------------------
+
+subtest 'boom 0.62: shop.confirm gets the integer id and paid, and the guest-only limits hold' => sub {
+    fresh( confirm_op => 'shop.confirm' );
+    my $s = pay_site(%CFG);
+    my ( $id, $order ) = paid($s);
+    my ( undef, $log ) = run( $s, $T0 + 10 );
+    is( get( $s, $id )->{handoff}{confirm}{state}, 'done', 'the confirm step is done' );
+    my ($c) = $oom->calls_of('confirm');
+    is( $c->{engine}{order}, $order->{id}, 'the order is the integer id' );
+    ok( $c->{engine}{paid}, 'with paid' );
+    unlike( $log, qr/WARN/, 'nothing at WARN' );
+
+    fresh( confirm_op => 'shop.confirm' );
+    $s = pay_site(%CFG);
+    ( $id, $order ) = paid($s);
+    $oom->short( $order->{name}, 7 => '2' );
+    run( $s, $T0 + 10 );
+    is( get( $s, $id )->{handoff}{confirm}{state}, 'oversold', 'short of stock: oversold' );
+    is( $oom->order( $order->{name} )->{state}, 'sale', 'and not cancelled, since paid went with it' );
+
+    fresh( confirm_op => 'shop.confirm' );
+    $oom->cron_first(1);
+    $s = pay_site(%CFG);
+    ( $id, $order ) = paid($s);
+    ( undef, $log ) = run( $s, $T0 + 10 );
+    is( get( $s, $id )->{handoff}{confirm}{state}, 'not-draft', 'the cron first: not-draft' );
+    like( $log, qr/\[WARN\].*Odoo's cron confirmed the order before.*attempt=\Q$id\E/, 'and WARNed' ) or diag $log;
+    run( $s, $T0 + 7200 );
+    is( asked(), 1, 'asked once' );
+
+    fresh( confirm_op => 'shop.confirm' );
+    $oom->confirm_needs_person(1);
+    $s = pay_site(%CFG);
+    ( $id, $order ) = paid($s);
+    run( $s, $T0 + 10 );
+    my $f = get( $s, $id )->{handoff}{confirm};
+    is_deeply( [ @$f{qw(state kind setting)} ], [ 'flagged', 'config', 'payments_confirm_binding' ], 'no-person: flagged, config, naming the binding' ) or diag explain $f;
+    run( $s, $T0 + 86400 );
+    is( asked(), 1, 'asked once' );
+
+    fresh( confirm_op => 'shop.confirm' );
     $s = pay_site(%CFG);
     ($id) = paid( $s, order_id => 0 );
-    my ( undef, $log ) = run( $s, $T0 + 10 );
+    ( undef, $log ) = run( $s, $T0 + 10 );
     is( roles(), 'record', 'no order id: pay.settle only' );
     is_deeply( [ @{ get( $s, $id )->{handoff}{confirm} }{qw(state reason)} ], [ 'skipped', 'no-order-id' ], 'and the case is recorded' );
     like( $log, qr/no-order-id/, 'and named in the log' );
 
-    fresh();
+    fresh( confirm_op => 'shop.confirm' );
     $s = pay_site(%CFG);
     ($id) = paid( $s, actor => 'account:jo' );
     run( $s, $T0 + 10 );
     is( roles(), 'record', 'a signed-in customer: pay.settle only' );
     is_deeply( [ @{ get( $s, $id )->{handoff}{confirm} }{qw(state reason)} ], [ 'skipped', 'signed-in' ], 'and the case is recorded' );
+};
+
+# ---- the binding is the hand-off's alone (review): a request could name the order and its token otherwise ---------------
+
+# A binding as Lazysite::Odoo::find_binding gives it (parsed: modes a hash), and a Lazysite::Odoo::call that records.
+sub with_binding {
+    my ( $b, $code ) = @_;
+    my @sent;
+    no warnings 'redefine';
+    local $Lazysite::Payments::Oom::CALLER;
+    require Lazysite::Odoo;
+    local *Lazysite::Odoo::find_binding = sub { return ($b) };
+    local *Lazysite::Odoo::call = sub {
+        push @sent, [@_];
+        return { ok => 1, result => { changes => [ { returned => { outcome => 'confirmed', confirmed_now => 1 } } ] } };
+    };
+    my $r = $code->();
+    return ( $r, \@sent );
+}
+my %FIT = ( id => 'c', operation => 'shop.confirm_paid', modes => { scheduled => 1, public => 0, authenticated => 0 }, credential => 'connection',
+    params => {}, fixed => {}, file_params => {}, visitor_param => '', address_param => '' );
+my %SEND = ( order => 'S00042', access_token => 'tok' );
+
+subtest 'Oom::confirm refuses a shop.confirm_paid binding a request could reach, and sends nothing' => sub {
+    for my $case (
+        [ 'public mode',            { modes  => { public => 1, scheduled => 1 } } ],
+        [ 'authenticated mode',     { modes  => { authenticated => 1, scheduled => 1 } } ],
+        [ 'a mapped order',         { params => { field => 'order' } } ],
+        [ 'a fixed access_token',   { fixed  => { access_token => 'x' } } ],
+        [ 'the session credential', { credential => 'session' } ],
+        )
+    {
+        my ( $name, $bad ) = @$case;
+        my ( $r, $sent ) = with_binding( { %FIT, %$bad }, sub { Lazysite::Payments::Oom::confirm( '/nowhere', 'c', {%SEND}, mode => 'scheduled' ) } );
+        ok( !$r->{ok}, "$name: refused" ) or diag explain $r;
+        is( $r->{kind}, 'config', "$name: as the site's set-up" );
+        is( $r->{reason}, 'wrong-operation', "$name: wrong-operation, naming payments_confirm_binding" );
+        is( scalar @$sent, 0, "$name: nothing was sent to Odoo" );
+    }
+    my ( $r, $sent ) = with_binding( {%FIT}, sub { Lazysite::Payments::Oom::confirm( '/nowhere', 'c', {%SEND}, mode => 'scheduled' ) } );
+    ok( $r->{ok}, 'a fit binding goes through' ) or diag explain $r;
+    is( scalar @$sent, 1, 'and is sent once' );
+};
+
+subtest 'lazysite check says FAIL for an unusable confirm binding and WARN for a missing service credential' => sub {
+    fresh();
+    my $s = pay_site( %CFG, payments_confirm_binding => 'c' );
+    my $rows;
+    {
+        no warnings 'redefine';
+        require Lazysite::Odoo;
+        local *Lazysite::Odoo::find_binding = sub { return ( { %FIT, modes => { public => 1 } } ) };
+        $rows = Lazysite::Payments::Check::run( $s->{d}, $s->{lz} );
+    }
+    my ($f) = grep { $_->{level} eq 'FAIL' && $_->{text} =~ /payments_confirm_binding \(c\) is unusable/ } @$rows;
+    ok( $f, 'a binding a request could reach is a FAIL finding' ) or diag explain $rows;
+    like( $f->{fix}, qr/scheduled mode only/, 'with the fix' ) if $f;
+
+    {
+        no warnings 'redefine';
+        local *Lazysite::Odoo::find_binding = sub { return ( {%FIT} ) };
+        $rows = Lazysite::Payments::Check::run( $s->{d}, $s->{lz} );
+    }
+    ok( !( grep { $_->{level} eq 'FAIL' && $_->{text} =~ /unusable/ } @$rows ), 'a fit binding is not' ) or diag explain $rows;
+    my ($w) = grep { $_->{level} eq 'WARN' && $_->{text} =~ /payments_confirm_binding is set and the Odoo service credential is not/ } @$rows;
+    ok( $w, 'with no Odoo service credential: a WARN' ) or diag explain $rows;
+    like( $w->{text}, qr/service_only_allow/, 'naming service_only_allow' ) if $w;
+
+    open my $fh, '>', "$s->{lz}/odoo.conf" or die $!;
+    print {$fh} "odoo_service_login: shop-service\nodoo_service_key_file: /nowhere/key\n";
+    close $fh;
+    {
+        no warnings 'redefine';
+        local *Lazysite::Odoo::find_binding = sub { return ( {%FIT} ) };
+        $rows = Lazysite::Payments::Check::run( $s->{d}, $s->{lz} );
+    }
+    ok( !( grep { $_->{text} =~ /payments_confirm_binding is set and the Odoo service credential is not/ } @$rows ), 'with the credential set: no WARN' ) or diag explain $rows;
+
+    my $none = pay_site( %CFG, payments_confirm_binding => undef );
+    $rows = Lazysite::Payments::Check::run( $none->{d}, $none->{lz} );
+    ok( !( grep { $_->{text} =~ /payments_confirm_binding is set and the Odoo service credential is not|unusable/ } @$rows ), 'a site with no confirm binding: neither' ) or diag explain $rows;
+};
+
+subtest 'lazysite check says FAIL with its reason for a confirm binding in the store that cannot be loaded' => sub {
+    fresh();
+    my $s = pay_site( %CFG, payments_confirm_binding => 'c' );
+    my $store = sub { my ($d, $modes) = @_; make_path("$d/lazysite/forms"); open my $o, '>', "$d/lazysite/forms/handlers.conf" or die $!; print {$o} "handlers:\n  - id: c\n    type: odoo\n    operation: shop.confirm_paid\n    modes: $modes\n    apply: immediate\n"; close $o };
+    $store->( $s->{d}, 'scheduled' );
+    my $rows = Lazysite::Payments::Check::run( $s->{d}, $s->{lz} );
+    ok( !( grep { $_->{level} eq 'FAIL' && $_->{text} =~ /payments_confirm_binding/ } @$rows ), 'a fit binding in the store: no FAIL' ) or diag explain $rows;
+
+    # a binding written by hand into the store with a mode a request can reach: the parse refuses it, so it cannot be loaded
+    $store->( $s->{d}, 'public' );
+    $rows = Lazysite::Payments::Check::run( $s->{d}, $s->{lz} );
+    my ($f) = grep { $_->{level} eq 'FAIL' && $_->{text} =~ /payments_confirm_binding \(c\) is unusable: it cannot be loaded/ } @$rows;
+    ok( $f, 'FAIL, naming the binding' ) or diag explain $rows;
+    like( $f->{text}, qr/scheduled mode and no other/, 'and the reason the parse gave' ) if $f;
+
+    # a binding the setting names that is not in the store at all
+    my $gone = pay_site( %CFG, payments_confirm_binding => 'nothing-here' );
+    $rows = Lazysite::Payments::Check::run( $gone->{d}, $gone->{lz} );
+    ($f) = grep { $_->{level} eq 'FAIL' && $_->{text} =~ /payments_confirm_binding \(nothing-here\) is unusable: it cannot be loaded/ } @$rows;
+    ok( $f, 'a binding that does not exist is a FAIL too' ) or diag explain $rows;
 };
 
 subtest 'the token is in no log line, call record or Payments page row' => sub {

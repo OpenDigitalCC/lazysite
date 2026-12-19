@@ -101,11 +101,13 @@ sub describe {
             { key => 'payments_choices_binding', label => 'Odoo binding: what to post to (pay.choices)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_binding',
                 note => 'The id of the Odoo binding that runs pay.choices. The settings offer the three numbers below from it.' },
-            { key => 'payments_confirm_binding', label => 'Odoo binding: check the stock again at paid (shop.confirm)', type => 'text',
+            { key => 'payments_confirm_binding', label => 'Odoo binding: check the stock again at paid (shop.confirm_paid)', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_binding',
-                note => 'The id of the Odoo binding that runs shop.confirm (boom 0.62, shop pack 1.10.0), with the scheduled mode and apply: immediate, '
-                    . 'run as the connection (visitor) login. Straight after a payment is recorded the stock is checked again for a guest\'s order; an order '
-                    . 'Odoo cannot fill is confirmed and flagged for staff, never refunded. A signed-in customer\'s basket is not checked yet. Blank: no check.' },
+                note => 'The id of the Odoo binding that runs shop.confirm_paid (boom 0.63, shop pack 1.11.0), with the scheduled mode and apply: immediate. '
+                    . 'It runs as the Odoo service credential (odoo_service_login and odoo_service_key_file), for a guest\'s order and a signed-in customer\'s, '
+                    . 'and an order Odoo\'s own cron confirmed first is read, not confirmed again. Straight after a payment is recorded the stock is checked again; an order '
+                    . 'Odoo cannot fill is confirmed and flagged for staff, never refunded. A site still on boom 0.62 names a shop.confirm binding (the connection login) instead, '
+                    . 'which checks a guest\'s order only. Blank: no check.' },
             { key => 'payments_oversold_assign_to', label => 'Odoo login the oversold order\'s activity goes to', type => 'text',
                 validate => 'Lazysite::Payments::Config::validate_login',
                 note => 'An active internal Odoo user (not a portal or public login). Blank: the order\'s salesperson, then the sales team\'s leader, then the service login.' },

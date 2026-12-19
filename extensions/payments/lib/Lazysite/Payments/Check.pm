@@ -24,7 +24,7 @@ sub run {
     return [ { level => 'FAIL', text => "the payments hand-off cannot run: the payments configuration is faulty ($why)", fix => 'fix the setting it names on the payments page' } ]
         unless $cfg;
     my $rows = _handoff_rows( $docroot, $lz, $cfg );
-    return [ @$rows, @{ _shop_rows($cfg) }, @{ _page_rows( $docroot, $cfg ) }, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
+    return [ @$rows, @{ _shop_rows( $cfg, _odoo_conf($lz), $docroot ) }, @{ _page_rows( $docroot, $cfg ) }, @{ _watch_rows( $docroot, $lz, $cfg ) } ];
 }
 
 # SM1587: THE PAY PAGE the extension ships, each line only when it finds something. A path core cannot
@@ -45,12 +45,44 @@ sub _page_rows {
 
 # SM1480: the stock check at paid and the pay link are opt-in (a binding each), so a site with neither says nothing.
 # A setting that has no effect without the confirm binding is named.
+# The problem with the named confirm binding, as words, or '' (no Odoo extension, or a fit one): unsafe, or not loadable.
+sub _confirm_binding_problem {
+    my ( $docroot, $id ) = @_;
+    my $why = eval {
+        require Lazysite::Odoo;
+        require Lazysite::Odoo::Binding;
+        no warnings 'once';
+        local $Lazysite::Odoo::DOCROOT = $docroot;
+        my ( $b, $why ) = Lazysite::Odoo::find_binding($id);
+
+# a binding that does not parse (an unsafe confirm_paid one is refused by parse) cannot be loaded: the call is refused, so say so
+        $b ? Lazysite::Odoo::Binding::confirm_paid_problem($b) : "it cannot be loaded ($why)";
+    };
+    return $why // '';
+}
+
 sub _shop_rows {
-    my ($cfg) = @_;
+    my ( $cfg, $odoo, $docroot ) = @_;
     my @r;
     push @r, { level => 'WARN', text => 'payments_oversold_assign_to or payments_confirm_notify is set and payments_confirm_binding is not: the stock is not checked again at paid, so neither is used',
-        fix => 'create an Odoo binding for shop.confirm (scheduled mode, apply: immediate, boom 0.62) and name it in payments_confirm_binding on the Payments page' }
+        fix => 'create an Odoo binding for shop.confirm_paid (scheduled mode, apply: immediate, boom 0.63) and name it in payments_confirm_binding on the Payments page' }
         if !defined $cfg->{payments_confirm_binding} && ( defined $cfg->{payments_oversold_assign_to} || Lazysite::Payments::Config::notify_on( $cfg->{payments_confirm_notify} ) );
+
+# SM1480 (review): a shop.confirm_paid binding that a request could reach confirms an unpaid order as the service login.
+    if ( defined $cfg->{payments_confirm_binding} && defined $docroot ) {
+        my $why = _confirm_binding_problem( $docroot, $cfg->{payments_confirm_binding} );
+        push @r, { level => 'FAIL', text => "payments_confirm_binding ($cfg->{payments_confirm_binding}) is unusable: $why",
+            fix => 'save the binding again with the scheduled mode only and no order, access_token, assign_to or notify mapped or fixed: the payments extension gives them' }
+            if length $why;
+    }
+
+# SM1480: shop.confirm_paid runs as the Odoo service credential alone, and the Odoo extension writes `service_only_allow`
+# (which boom 0.63 needs to run it) only when that credential is set: a confirm binding with no credential is refused.
+    if ( defined $cfg->{payments_confirm_binding} && defined $odoo && !( length( $odoo->{odoo_service_login} // '' ) && length( $odoo->{odoo_service_key_file} // '' ) ) ) {
+        push @r, { level => 'WARN',
+            text => 'payments_confirm_binding is set and the Odoo service credential is not: shop.confirm_paid runs as it alone, and service_only_allow, which lets boom 0.63 run it, is written only with it, so the stock is not checked again at paid',
+            fix => 'set odoo_service_login and odoo_service_key_file on the Odoo page, or name a shop.confirm binding (boom 0.62) in payments_confirm_binding' };
+    }
     return \@r;
 }
 

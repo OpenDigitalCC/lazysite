@@ -5,7 +5,7 @@ package LazysiteTest::OdooOps::ShopAbandoned;
 # change for each quotation the test names, and answers each as the README does:
 # `returned` { order, name, cancelled (1 or 0), skipped (the reason, when 0), state, was }.
 # It runs as the service login itself: a request as any other login is `refused/service-only`, as
-# the pack's `service_only` check refuses a portal or public login. The vendored OOM is 0.44 and has
+# the pack's `service_only` check refuses a portal or public login. The vendored OOM is 0.65 (SM1588) and has
 # no shop pack, which is why the shape is a fixture (basket plan, section 13).
 #
 # KNOBS (package variables the test sets):

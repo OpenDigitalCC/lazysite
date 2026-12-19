@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-27
 raised-by: "the release manager (rulings 286 and 287)"
 area: integrations
-status-note: "PARTIAL: on main for the release after 0.17.13 - decisions 2, 4 and 5 (the basket, the quotation, ?basket=1, the browser and no-script paths) and ruling 372 (order id, shop.abandoned, stock check at paid, staff pay link, guest match). Remaining: a guest's payment recorded through boom 0.63's shop.confirm_paid, not shop.confirm with paid. Payment side: SM1158."
+status-note: "PARTIAL: on main for the release after 0.17.13 - decisions 2, 4 and 5 (the basket, the quotation, ?basket=1, the browser and no-script paths) and ruling 372 (order id, shop.abandoned, stock check at paid, staff pay link, guest match). The hand-off records a paid basket through boom 0.63's shop.confirm_paid (service_only_allow written); shop.confirm stays for 0.62. Payment side: SM1158."
 ---
 
 # What is asked

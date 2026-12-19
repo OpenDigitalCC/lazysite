@@ -291,17 +291,27 @@ Such an attempt is named in the log as flagged for a person.
 - A payment taken more than a day ago that Odoo has not been told of is named in the
   log each run, and the manager's bell carries one notice for it, naming the order and the
   attempt. The Payments page below shows why.
-- A guest's order is checked for stock once more as soon as Odoo holds the payment
-  (boom 0.62, shop pack 1.10.0). Set `payments_confirm_binding` to an Odoo binding that runs
-  `shop.confirm` (scheduled mode, apply: immediate, run as the connection login). The
-  hand-off then confirms the order with `paid`: an order Odoo cannot fill is still confirmed,
-  and Odoo gives staff a To Do activity (to `payments_oversold_assign_to` when set, with
-  Odoo's confirmation mail only when `payments_confirm_notify` is on). Nothing is cancelled
-  and nothing is refunded by the site. The Payments page shows the result on the attempt:
-  `done`, `oversold` (with what fell short, and a note when Odoo could not make the activity),
-  or `not-draft` when Odoo's own cron confirmed the order first, so the stock was not checked
-  again (the log warns). A signed-in customer's basket is not checked yet: that waits for a
-  later boom, which lets the service login confirm it.
+- An order is checked for stock once more as soon as Odoo holds the payment (boom 0.63, shop
+  pack 1.11.0). Set `payments_confirm_binding` to an Odoo binding that runs `shop.confirm_paid`
+  (scheduled mode, apply: immediate). It runs as the Odoo service credential
+  (`odoo_service_login` and `odoo_service_key_file`) for no person, so it checks a guest's
+  order and a signed-in customer's alike, and the Odoo extension writes the OOM setting
+  `service_only_allow` that lets it run, for OOM 0.63 or later only (an older OOM refuses
+  the key, so it is not written), and only when the Odoo service credential is set. The
+  binding must have the scheduled mode and no other, and gives `order`, `access_token`,
+  `assign_to` and `notify` no source of its own: they are the hand-off's, and a binding a
+  request could reach would confirm an unpaid order as the service login, so such a binding
+  is refused when it is saved, by `lazysite check`, and again before any call. The hand-off
+  confirms the order: an order Odoo cannot
+  fill is still confirmed, and Odoo gives staff a To Do activity (to `payments_oversold_assign_to`
+  when set, with Odoo's confirmation mail only when `payments_confirm_notify` is on). An order
+  Odoo's own cron confirmed first is not confirmed again: what Odoo reserved is read as it
+  stands. Nothing is cancelled and nothing is refunded by the site. The Payments page shows
+  the result on the attempt: `done`, `already` (the cron confirmed the order first, and the
+  stock was read as it stands), or `oversold` (with what fell short, and a note when Odoo could
+  not make the activity). A site still on boom 0.62 names a binding for `shop.confirm`
+  (connection login) instead: it checks a guest's order only, a signed-in customer's basket is
+  not checked, and an order the cron confirmed first is `not-draft` (the log warns).
 - An attempt left open past an hour, whose notice never arrived, is read from Stripe by
   the same job and brought to what Stripe says.
 

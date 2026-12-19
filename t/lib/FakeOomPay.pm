@@ -69,7 +69,7 @@ sub add_order {
     return $self->{orders}{$name};
 }
 
-# The order with this integer id (shop.confirm takes the id; pay.settle and pay.payable the name).
+# The order with this integer id (shop.confirm takes the id; pay.settle, pay.payable and shop.confirm_paid the name).
 sub order_by_id { my ( $self, $id ) = @_; my ($o) = grep { $_->{id} == $id } values %{ $self->{orders} }; return $o }
 
 sub order { return $_[0]{orders}{ $_[1] } }
@@ -270,6 +270,19 @@ sub _settle {
     return $self->_recorded( $self->{tx}[-1], 1 );
 }
 
+# ---- shop.confirm_paid (boom 0.63, shop pack 1.11.0), role `confirm` ------------------------------------
+#
+# The operation the hand-off uses unless `new( confirm_op => 'shop.confirm' )` says the site is on boom 0.62 (the
+# test sets $Lazysite::Payments::Oom::CONFIRM_OPERATION to $fake->confirm_op beside the CALLER). It runs as the
+# service login for no person. The engine gives `order` (the order NAME), `access_token` and `assign_to` / `notify`
+# when the site set them; a `paid` is refused `usage` (it has none). A wrong token or no such order is
+# `refused/not-yours` (one answer). A draft or sent order is confirmed once (`confirmed_now` 1); a `sale` order is
+# NEVER confirmed again and is read as it stands (`confirmed_now` 0: cron_first(1) makes pay.settle's success
+# confirm the order, as Odoo's cron does); a cancelled or done order is `refused/not-a-basket`. A short order is
+# `oversold`, confirmed and flagged with one activity: a repeat finds it (`already_flagged` 1, no second one).
+# confirm_refuse('not-permitted') answers that refusal code for every call (or no-service-credential).
+# `notify` sends mail only when this call confirmed the order. lose_confirm(N) is as for shop.confirm.
+#
 # ---- shop.confirm with `paid` (boom 0.62, shop pack 1.10.0), role `confirm` ------------------------------
 #
 # Called as ( 'confirm', \%input, \%engine, \%ctx ) like `record`. The engine gives `order` (the INTEGER id:
@@ -291,8 +304,48 @@ sub no_mail             { $_[0]{no_mail}             = $_[1] // 1; return $_[0] 
 # short( 'S90001', 7 => '2' ): the order's lines are short of stock by that much
 sub short { my ( $self, $name, %v ) = @_; $self->{orders}{$name}{short} = {%v}; return $self }
 
+sub confirm_op     { return $_[0]{confirm_op} // 'shop.confirm_paid' }
+sub confirm_refuse { $_[0]{confirm_refuse} = $_[1]; return $_[0] }
+
+sub confirm_paid {
+    my ( $self, $e ) = @_;
+    return _refused( $self->{confirm_refuse} ) if defined $self->{confirm_refuse};
+    return _usage('order') unless defined $e->{order} && !ref $e->{order} && length $e->{order};
+    return _usage('access_token') unless defined $e->{access_token} && length $e->{access_token};
+    return _usage('paid') if exists $e->{paid};
+    my $o = $self->order( $e->{order} );
+    return _refused('not-yours') unless $o && $o->{token} eq $e->{access_token};
+    return _refused('not-a-basket') unless $o->{state} =~ /\A(?:draft|sent|sale)\z/;
+    return _usage('assign_to') if defined $e->{assign_to} && $self->{assign_unknown};
+    my $now = $o->{state} ne 'sale' ? 1 : 0;
+    if ( $self->{lose_confirm} && $self->{lose_confirm}-- > 0 ) {
+        if ( $self->{lose_confirm_wrote} ) {
+            $o->{state} = 'sale';
+            $o->{confirms}++ if $now;
+            $o->{activity} ||= { assign_to => $e->{assign_to} } if %{ $o->{short} || {} };
+        }
+        return { ok => 0, applied => 0, kind => 'apply-incomplete', unknown => 1, error => 'a change was sent and no answer came' };
+    }
+    if ($now) { $o->{state} = 'sale'; $o->{confirms}++ }
+    $o->{reads}++;
+    my %short = %{ $o->{short} || {} };
+    my %ret = ( outcome => ( %short ? 'oversold' : 'confirmed' ), order => $o->{id}, name => $o->{name}, state => $o->{state}, confirmed_now => $now, cancelled => 0,
+        fully_reserved => ( %short ? 0 : 1 ), lines => [ map { { variant => $_ + 0, short => $short{$_} } } sort { $a <=> $b } keys %short ] );
+    if (%short) {
+        if ( $o->{activity} ) { @ret{qw(flagged already_flagged)} = ( 1, 1 ) }
+        else {
+            $ret{flagged} = $self->{flag_refused} ? 0 : 1;
+            $ret{flag_note} = 'the To Do activity could not be made: refused by Odoo' if $self->{flag_refused};
+            $o->{activity} = { assign_to => $e->{assign_to} } unless $self->{flag_refused};
+        }
+    }
+    $ret{notified} = $self->{no_mail} ? 0 : 1 if $e->{notify} && $now;
+    return { ok => 1, applied => 1, plan => "c$o->{id}", result => { total => 1, counts => { custom => 1 }, changes => [ { seq => 1, bucket => 'confirm', outcome => 'done', returned => \%ret } ] } };
+}
+
 sub confirm {
     my ( $self, $input, $e, $ctx ) = @_;
+    return $self->confirm_paid($e) if $self->confirm_op eq 'shop.confirm_paid';
     return _usage('order') unless defined $e->{order} && !ref $e->{order} && $e->{order} =~ /\A[1-9][0-9]*\z/;
     return _usage('access_token') unless defined $e->{access_token} && length $e->{access_token};
     return _refused('no-person') if $self->{needs_person};

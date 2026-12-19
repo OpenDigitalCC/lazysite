@@ -91,7 +91,7 @@ sub _view {
 
 sub _confirm_view {
     my ($c) = @_;
-    my %v = map { defined $c->{$_} && !ref $c->{$_} ? ( $_ => $c->{$_} ) : () } qw(state kind reason setting message flagged flag_note notified tries at next);
+    my %v = map { defined $c->{$_} && !ref $c->{$_} ? ( $_ => $c->{$_} ) : () } qw(state kind reason setting message flagged already_flagged confirmed_now flag_note notified tries at next);
     $v{short} = [ map { { variant => $_->{variant}, short => $_->{short} } } grep { ref $_ eq 'HASH' } @{ $c->{short} } ] if ref $c->{short} eq 'ARRAY';
     return \%v;
 }
