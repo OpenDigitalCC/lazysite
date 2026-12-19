@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.17
+reviewed_at_version: 0.17.18
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-18
+reviewed_on:         2026-12-19
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.18: what a person must confirm
+
+Patch-walked on 2026-12-19 by tools/release-material.pl for 0.17.18, an **edge patch** of 0.17.17, against the
+diff alone (`git diff v0.17.17 HEAD`, 227 files). Runtime files it changes: `UPGRADE.md`, `extensions/aiforms.pl`, `extensions/aiforms/lib/Lazysite/Aiforms/Actions.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Config.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Editor.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Fields.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Rate.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Records.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Secrets.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Store.pm`, `extensions/aiforms/lib/Lazysite/Aiforms/Templates.pm`, `extensions/aiforms/manager/forms.md`, `extensions/odoo/lib/Lazysite/Daemon/Service/OdooEndpoint.pm`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Check.pm`, `extensions/payments.pl`, `extensions/payments/lib/Lazysite/Payments/Check.pm`, `extensions/payments/lib/Lazysite/Payments/Pages.pm`, `extensions/payments/manager/attempts.md`, `extensions/payments/pages/pay.md`, `install.pl`, `lazysite-manager-api.pl`, `lazysite-mcp.pl`, `lazysite-odoo.pl`, `lazysite-processor.pl`, `lazysite-processor/extensions.pm`, `lib/Lazysite/Auth/Settings.pm`, `lib/Lazysite/Capabilities.pm`, `lib/Lazysite/Extensions/Hooks.pm`, `lib/Lazysite/Notify.pm`, `lib/Lazysite/Stores.pm`, `lib/Lazysite/Timing.pm`, `lib/Lazysite/WarmFork/Launch.pm`, `starter/lazysite/templates/docs/ai-connector-setup.md`, `starter/lazysite/templates/docs/ai-connector-tools.md`, `starter/lazysite/templates/docs/card-payments.md`, `starter/lazysite/templates/docs/odoo.md`, `starter/manager/groups.md`, `starter/manager/users.md`, `tools/lazysite-check.pl`, `tools/lazysite-server.pl`, `tools/lazysite-users.pl`.
+Register entries it carries: 2026-12-17 - SM1587 (PENDING): an enabled extension serves a public page at a path its own function answers; 2026-12-17 - SM1578 (PENDING): AI forms - a form a person's AI fills in over MCP, and a thread it hears back on; 2026-12-18 - SM1576 (0.17.17, PENDING): the dev server's pool starts the warm-fork parents, and the launcher moves to core. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.17.
 
 # Walked for 0.17.17: what a person must confirm
 

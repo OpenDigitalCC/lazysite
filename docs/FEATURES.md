@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.17"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.18"
 brand: plain
 ---
 
@@ -2415,6 +2415,15 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.18** (2026-12-19, edge) - **The pay page ships with the payments
+  extension, a person's AI can file a structured report over MCP, and an Odoo
+  call says where its time went.** The payments extension serves the pay page
+  through a new generic site_pages hook, and the starter no longer ships pay.md
+  (SM1587). A new AI forms extension lets an approved person's AI fill in a
+  declared form over MCP and read the site's replies; the core submit_feedback
+  tool and feedback capability are removed (SM1578). The Odoo endpoint's access
+  log names the oom-load and registry phases, and the dev server's --pool runs
+  warm endpoints (SM1576). The tests run boom 0.65 (SM1588).
 - **0.17.17** (2026-12-18, edge) - **A write-only rule no longer covers a
   private-store file, and a newcomer finds the platform, the release and the
   first sign-in.** A private-store file whose only access rule is write-only is
