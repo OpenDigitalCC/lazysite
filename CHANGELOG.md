@@ -53,6 +53,7 @@ Archive
 
 ## Unreleased
 
+- SM1592 (PENDING) **a pool conf laid for a container site no longer makes `lazysite check` fail it for want of its own engine** (odoo, 18 December 2026, from the SM1576 rig). A container site runs the shared engine of the image, so when the engine tree the check runs from holds `SHARED-ENGINE`, as the pool launcher reads it, the check reports that engine and fails only if its processor or lib is missing; a Hestia or tarball site is refused as before (ruling 203).
 - SM1576 (PENDING) **the operator docs name the `oom-load` and `registry` timing phases** that 0.17.18 added to the Odoo endpoint. `docs/OPERATOR.md`, `docs/FEATURES.md` and the Odoo guide say what each measures and when it appears: only where that code runs, so a stored declaration or the light daemon check shows neither, and a registry already built in the process shows no `registry`. Docs only.
 
 ## 0.17.18 - EDGE: the pay page ships with the payments extension, a person's AI can file a structured report over MCP, and an Odoo call says where its time went (2026-12-19)

@@ -4,7 +4,8 @@ title: "SM1592: a pool conf laid before a container's site serves does not make 
 subtitle: "In BOOM Lab's container, a pool conf (DOCROOT= only) present at container start made lazysite 0.17.14's check fail both sites with 'pool engine: the site's own engine is missing'; with the conf laid only once the sites serve, they run."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (0.17.18) - the check was wrong for a container site. report_pool_engine now finds the shared engine (SHARED-ENGINE in the tree the check runs from, as the launcher reads it) and fails only if its processor or lib is missing; a Hestia or tarball site is refused as before (ruling 203). Test: t/tools/999."
 raised: 2026-12-18
 raised-by: "odoo, from the SM1576 measurement rig on aidev-odoodev-1 (note of 18 December 2026, 01:05 UTC)"
 area: install

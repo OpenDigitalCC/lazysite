@@ -4867,6 +4867,28 @@ sub report_pool_engine {
     require File::Basename;
     my $up  = File::Basename::dirname( abs_path( $opt{docroot} ) // $opt{docroot} );
     my $cgi = length( $p->{cgibin} // '' ) ? $p->{cgibin} : "$up/cgi-bin";
+
+    # SM1592: a container site runs the SHARED engine (SM1361), not one beside its
+    # docroot. The launcher takes the engine root from its own tree when that tree
+    # holds SHARED-ENGINE (tools/lazysite-pool.pl), so a pool conf laid for a
+    # container site (DOCROOT= alone) is served by that engine. The marker is read
+    # where the launcher reads it: in the engine tree this tool runs from, which
+    # is the launcher's tree too (dirname(dirname(abs_path($0))), as
+    # tools/lazysite-pool.pl computes it). Neither CGIBIN= nor --cgibin nor the
+    # site's cgi-bin decides it, so a site cannot plant it. A marker that is a
+    # symlink does not count, as in the launcher. The shared engine itself must be
+    # whole: its processor and its lib.
+    {
+        my $eng = File::Basename::dirname( File::Basename::dirname( abs_path($0) // $0 ) );
+        last unless -f "$eng/SHARED-ENGINE" && !-l "$eng/SHARED-ENGINE";
+        my @gone;
+        push @gone, "$eng/lazysite-processor.pl" unless -f "$eng/lazysite-processor.pl";
+        push @gone, "$eng/lib/"                  unless -d "$eng/lib/Lazysite";
+        return report( 'OK', "pool engine: the shared engine ($eng)" ) unless @gone;
+        return report( 'FAIL', "pool engine: the shared engine is missing: " . join( ', ', @gone ),
+            "The pool ($p->{file}) runs the shared engine of the container and it is not whole; "
+                . 'rebuild or pull the container image, then restart the container.' );
+    }
     my @missing;
     push @missing, "$cgi/lazysite-processor.pl" unless -f "$cgi/lazysite-processor.pl";
     push @missing, "$cgi/lazysite-processor/"   unless -d "$cgi/lazysite-processor";

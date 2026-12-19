@@ -71,6 +71,8 @@ environment or a `.env` file beside `compose.yaml`).
 
 `LAZYSITE_CPU_QUOTA` and `LAZYSITE_MEMORY_MAX` (the per-site `CPU_QUOTA` and `MEMORY_MAX` of a Hestia pool) are ignored here when someone sets them: the container has no systemd to apply them, the pool says so in its log and `lazysite-sites check NAME` warns (the defaults, and `off`, are not warned about). Bound the container itself (`cpus` and `mem_limit`), or give a site that needs its own limit a systemd host. Worker recycling and `LAZYSITE_WORKERS` stay the per-site limits here.
 
+A site here runs the image's shared engine, with no cgi-bin or lib beside its docroot. A pool conf laid for one in `LAZYSITE_POOLS_DIR` (so that lazysited starts the Odoo endpoint's warm-fork parent) holds `DOCROOT=` and nothing else: `lazysite-sites check NAME` runs the check from the engine root, which holds `SHARED-ENGINE`, and reports `pool engine: the shared engine`. It fails only when that engine's processor or lib is missing.
+
 ## First sign-in
 
 The last of the five commands, `sysop`, makes the site's first account. A fresh

@@ -8733,3 +8733,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-18 - SM1592 (0.17.18, PENDING): the install check finds the shared engine a container site's pool runs
+
+Assessment drafted by the developer agent (SM1592); awaiting the release manager's confirmation. Ruling 203 for a Hestia or tarball site is unchanged.
+
+what changed
+: `report_pool_engine` in `tools/lazysite-check.pl` looked for a pool site's own engine beside its docroot and refused a container site, whose pool runs the shared engine of the image (SM1361). When the engine tree the check itself runs from (`dirname(dirname(abs_path($0)))`, the tree the pool launcher computes the same way) holds `SHARED-ENGINE` as a regular file, not a symlink, the check now reports the shared engine instead, and fails only if that tree lacks its processor or its lib. `CGIBIN=`, `--cgibin` and the site's cgi-bin do not decide it. Otherwise the code is as before. No other file changes behaviour.
+
+threat delta
+: None at run time: the check is a read-only report and starts nothing. It reads two more paths (`SHARED-ENGINE`, and the shared engine's processor and lib) and prints one more line shape. The marker is read where the launcher reads it, in the tool's own tree, so a site cannot make the check say OK for a missing own engine by planting a marker in its own cgi-bin, by `CGIBIN=`, or by a `--cgibin` that points at a marked directory (t/tools/999 holds each).
+
+controls
+: The marker must be a regular file, not a symlink. The shared engine must hold `lazysite-processor.pl` and `lib/Lazysite` or the check fails and says so. A tool whose own tree holds no marker (every Hestia or tarball host) is refused as before (t/tools/999).
+
+residual risk
+: The check reads the marker in its own tree, and the launcher in its own: the two agree where both run from one engine tree (the container's `/usr/share/lazysite`, a package's tree), and a pool started from a different tree than the check is not seen by it. An OK line is a report, not a proof of what the pool serves. `report_pool_limits` still reads `$CGI/SHARED-ENGINE` (cgi-bin or `--cgibin`) for its own decision; it is not changed here.
+
+ADR 0007 trigger
+: Does not fire: no new secret, network surface, privilege or authentication path.
+
+verdict
+: awaiting the release manager's confirmation.
