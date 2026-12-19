@@ -1215,7 +1215,8 @@ script to the page.
 `basket_binding_read`, `basket_binding_member_read`, `basket_binding_payable`,
 `basket_binding_price`, `basket_binding_bands` and `basket_binding_match` name the bindings the basket
 calls (a blank one leaves its part unavailable); `basket_hold_days` (7),
-`basket_cache_ceiling` (900 seconds), `basket_max_records` (50000),
+`basket_cache_ceiling` (900 seconds), `basket_pay_url` (`/pay`, the Pay link of
+the layout component), `basket_max_records` (50000),
 `basket_rate_per_visitor_hour` (600) and `basket_rate_per_hour` (20000) are the
 bounds. A binding the basket calls should carry `rate_per_visitor_hour` of 240
 or more and `rate_per_hour` of 5000 or more: a basket is changed often.
@@ -1231,6 +1232,71 @@ one, and is answered `303 See Other` to `?basket=1&view=page` or, when `next`
 is a path on the same site, to it. `?basket=1&view=page` is the basket as plain
 HTML, with a form to change or remove each line and a contact form; a refusal
 is shown on it in words. These pages are standalone, not in the site's layout.
+
+### In the site's layout
+
+A page can draw the visitor's own basket in the site's layout, with no Odoo call
+when the page is rendered. Name the source in the page's own front matter and
+put the component in its body:
+
+    ---
+    title: Your basket
+    tt_page_var:
+      basket: odoo-basket:
+    ---
+    ::: odoo-basket
+    :::
+
+`odoo-basket:` answers from what lazysite holds for the viewer named by their
+visitor cookie: the held lines before a contact (unpriced, since a price is
+Odoo's and a page view does not ask), or a quotation's cached copy (lines,
+totals, currency, notices, `order`, `can_pay`). `basket.state` is:
+
+`empty`
+: no cookie, a cookie that does not verify, no basket, or a hold that ended.
+
+`lines`
+: held lines, before a contact.
+
+`quotation`
+: the cached copy of the quotation.
+
+`ended`
+: the quotation was paid, cancelled, expired or is gone in Odoo. There are no
+  lines; `basket.match.step` is the guest-match step when one is offered, which is
+  after payment only.
+
+`unknown`
+: a quotation whose copy is missing, older than `basket_cache_ceiling` or retired
+  (an account's basket without its signed-in session is the same), or a record
+  that cannot be read as a basket.
+
+The answer also carries `units`, `rev`, `visitor_token`, `post_url`, `pay_url`
+and `next` for a form. A render cannot set a cookie, so a visitor with no key sees
+an empty basket and no form; the first line is added through an Add link, which
+mints the key. A render writes nothing: with no visitor secret on the site yet,
+every cookie is treated as none.
+
+The component `::: odoo-basket` draws the count, the total and currency, the
+notices, each line with a form to change or remove it, the order name, a Pay link
+(shown only when the basket can be paid; it goes to `basket_pay_url`, `/pay` by
+default) and, for an `ended` basket that offers it, the guest-match step as
+forms. Held lines carry a link to the standalone page for the contact step, which
+a source cannot take (the request's query string is not given to it).
+
+The render itself makes no Odoo call. The page script, which the engine adds to
+any page carrying the component, reads the basket live through `?basket=1` on
+every page load and redraws these parts in place; that read reaches the endpoint
+and can call Odoo (a quotation's copy is rebuilt when it is missing or old, which
+is how `unknown` is drawn). Without script the forms post to the endpoint and are
+answered `303 See Other` back to the page.
+
+A page that draws a basket is made for each visitor: it is never read from or
+written to the shared page cache and is sent `no-store`, and the source is
+refused outside the page's own `tt_page_var`. A visitor sees only their own
+basket. Core escapes every value the source gives, so a layout's own
+`components/odoo-basket.tt` must not escape again; keep the `data-ls-odoo-basket*`
+attributes for the script to redraw it.
 
 ### Paying
 

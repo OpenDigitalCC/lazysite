@@ -21,6 +21,7 @@ package Lazysite::Odoo::Basket::Route;
 #   basket_mail_from             the From of the confirmation code's mail (blank: the Form SMTP extension's own)
 #   basket_hold_days             1 to 7, default 7 (clamped)
 #   basket_cache_ceiling         seconds a quotation's copy may be served, default 900, 0 none
+#   basket_pay_url               a same-site path, the basket component's Pay link (default /pay)
 #   basket_max_records           records the store may hold, default 50000
 #   basket_rate_per_visitor_hour  store operations per visitor per hour, default 600
 #   basket_rate_per_hour          store operations per site per hour, default 20000
@@ -61,6 +62,14 @@ sub conf {
     return \%kv;
 }
 
+# The pay page's path: a same-site path as written, else /pay.
+sub _pay_url {
+    my ($v) = @_;
+    return '/pay' unless defined $v && !ref $v;
+    ( my $p = $v ) =~ s/\A\s+|\s+\z//g;
+    return $p ne '/' && Lazysite::Util::sanitise_next($p) eq $p ? $p : '/pay';
+}
+
 # settings( \%conf ) -> { bindings => { role => id }, hold_days, ceiling, max_records, rate_visitor, rate_site }
 sub settings {
     my ($kv) = @_;
@@ -74,6 +83,7 @@ sub settings {
         bindings => \%b,
         mail_from => ( defined $kv->{basket_mail_from} && $kv->{basket_mail_from} =~ /\A\s*([^\s,;<>]{1,254})\s*\z/ ? $1 : '' ),
         hold_days => Lazysite::Odoo::Basket::Store::hold_days( _num( $kv->{basket_hold_days}, 7, 7 ) || 7 ),
+        pay_url      => _pay_url( $kv->{basket_pay_url} ),
         ceiling      => _num( $kv->{basket_cache_ceiling},         900 ),
         max_records  => _num( $kv->{basket_max_records},           50000 ),
         rate_visitor => _num( $kv->{basket_rate_per_visitor_hour}, 600 ),

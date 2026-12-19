@@ -213,6 +213,8 @@ sub describe {
                 note => '1 to 7. A basket is held at most 7 days from its first line, however often it is used. `lazysite check` refuses a larger number.' },
             { key => 'basket_cache_ceiling', label => 'Basket: seconds a quotation\'s copy may be served', type => 'text', default => '900',
                 note => '0 serves it until something changes it. Nothing tells lazysite of a change made in Odoo, so this is the longest a staff edit can go unseen.' },
+            { key => 'basket_pay_url', label => 'Basket: the path of the pay page', type => 'text', default => '/pay',
+                note => 'Where the basket component\'s Pay link goes: a path on this site, the payments page\'s own (payments_pay_page). Anything that is not a same-site path is /pay.' },
             { key => 'basket_max_records', label => 'Basket: most baskets held at once', type => 'text', default => '50000',
                 note => 'A visitor key costs nothing to make, so the store has its own ceiling; a new basket past it is refused as full.' },
             { key => 'basket_rate_per_visitor_hour', label => 'Basket: store operations per visitor per hour', type => 'text', default => '600',
@@ -235,7 +237,7 @@ sub describe {
 
         owns => {
             config_keys =>
-                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_binding_match basket_mail_from basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour readcache readcache_ttl_product readcache_ttl_price readcache_ttl_stock readcache_max_mb readcache_max_entries)],
+                [qw(odoo_url odoo_db odoo_login odoo_service_login odoo_service_key_file odoo_timeout odoo_max_kb odoo_allow_writes odoo_ca_file odoo_remember_device odoo_identity_ttl odoo_site_signin odoo_group_map odoo_display_name odoo_packs odoo_pack_dirs odoo_daemon odoo_daemon_workers odoo_fields_stamp_ttl odoo_data_cache odoo_data_cache_max_mb odoo_cache_ttl_fields_unstamped odoo_cache_ttl_stamp_denied odoo_cache_stamp_conf basket_binding_create basket_binding_member_create basket_binding_set basket_binding_member_set basket_binding_read basket_binding_member_read basket_binding_payable basket_binding_price basket_binding_bands basket_binding_match basket_mail_from basket_hold_days basket_cache_ceiling basket_max_records basket_rate_per_visitor_hour basket_rate_per_hour basket_pay_url readcache readcache_ttl_product readcache_ttl_price readcache_ttl_stock readcache_max_mb readcache_max_entries)],
 
             # NO `storage`, deliberately. lazysite/odoo/ holds the connection
             # user's key and plans carrying Odoo's own records; a site package
@@ -476,6 +478,9 @@ sub hooks {
                 check => 'Lazysite::Odoo::Hooks::check_binding', live => 1, read_only => 1 },
             { prefix => 'odoo-identity', resolve => 'Lazysite::Odoo::Hooks::source_identity',
                 per_viewer => 1, live => 1, read_only => 1 },
+            # SM1514: the viewer's own basket, from the cached copy; never calls Odoo.
+            { prefix => 'odoo-basket', resolve => 'Lazysite::Odoo::Hooks::source_basket',
+                per_viewer => 1, live => 1, read_only => 1 },
         ],
         # H-3: a binding is a handler of type odoo, run by a form or the timer.
         handler_types => { odoo => _handler_type() },
@@ -490,7 +495,7 @@ sub hooks {
             { file => 'lazysite-odoo.js', inject_when => 'data-ls-odoo', alias => '/assets/lazysite-odoo.js',
                 attrs => 'Lazysite::Odoo::Name::script_attrs' },
         ],
-        components    => [ { file => 'odoo-signin.tt' } ],
+        components    => [ { file => 'odoo-signin.tt' }, { file => 'odoo-basket.tt' } ],
         template_vars => [
             { name => 'odoo_signin_banner', render => 'Lazysite::Odoo::SiteSignin::banner' },
             { name => 'odoo_display_name', render => 'Lazysite::Odoo::Name::display_name_var' },

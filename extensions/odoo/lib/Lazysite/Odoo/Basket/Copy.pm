@@ -65,6 +65,53 @@ sub _usable {
     return $c;
 }
 
+# SM1514: THE BASKET AS A PAGE MAY DRAW IT - from what is held, never from Odoo, and without a write.
+# cached_view( $lz, key => visitor key [, now, ceiling, ctx => { odoo_session }, session => 0|1] ) -> one of
+#   { ok => 1, state => 'empty' }                                 no key, no record, a hold that ended, or one that is unreadable
+#   { ok => 1, state => 'lines', rev, basket }                    held lines, unpriced (prices are Odoo's; a page never asks)
+#   { ok => 1, state => 'quotation', rev, basket }                the cached copy, while it is usable
+#   { ok => 1, state => 'ended', rev, basket, [match] }           a paid or closed basket: nothing to draw, the match step if offered
+#   { ok => 1, state => 'unknown', rev }                          a quotation with no usable copy (missing, aged out, retired,
+#                                                                 another session's): the page script reads it live
+# The record is read with peek (an expired hold is not unlinked: a render writes nothing), so a held-out
+# record is simply empty here and the next call that may write removes it.
+# A record this code cannot read as a basket (a line that is not a mapping, a revision that is not a number, a
+# state it does not know) is `unknown`, never a dead page: the script reads it live and the endpoint decides.
+sub cached_view {
+    my ( $lz, %o ) = @_;
+    my $out = eval { _cached_view( $lz, %o ) };
+    return ref $out eq 'HASH' ? $out : { ok => 1, state => 'unknown', rev => 0 };
+}
+
+sub _cached_view {
+    my ( $lz, %o ) = @_;
+    my $now = $o{now} // time;
+    my $id  = Lazysite::Odoo::Basket::Store::id_for( $o{key} );
+    return { ok => 1, state => 'empty' } unless defined $id;
+    my ( $rec, $st ) = Lazysite::Odoo::Basket::Store::peek( $lz, $id );
+    return { ok => 1, state => 'empty' } unless $rec;
+    return { ok => 1, state => 'empty' } if Lazysite::Odoo::Basket::Store::held_out( $rec, $now );
+    my $state = $rec->{state} // '';
+    return { ok => 1, state => 'unknown', rev => 0 } unless defined $rec->{rev} && !ref $rec->{rev} && $rec->{rev} =~ /\A[0-9]{1,12}\z/;
+    my $rev = $rec->{rev} + 0;
+    if ( $state eq 'lines' ) {
+        my $sound = ref $rec->{lines} eq 'ARRAY' && !grep { ref $_ ne 'HASH' || !defined $_->{variant} || !defined $_->{quantity} } @{ $rec->{lines} };
+        return { ok => 1, state => 'unknown', rev => $rev } unless $sound;
+        return { ok => 1, state => 'lines', rev => $rev, basket => Lazysite::Odoo::Basket::Lines::shape($rec) };
+    }
+    if ( $state eq 'ended' ) {
+        my $m = Lazysite::Odoo::Basket::Match::status( $rec, $now );
+        return { ok => 1, state => 'ended', rev => $rev, basket => Lazysite::Odoo::Basket::Lines::shape(undef), ( $m ? ( match => $m ) : () ) };
+    }
+    if ( $state eq 'quotation' ) {
+        my $acct = ( $rec->{as} // '' ) eq 'account';
+        return { ok => 1, state => 'unknown', rev => $rev } if $acct && !$o{session};
+        my $c = _usable( $rec, \%o, $now, $lz );
+        return $c ? { ok => 1, state => 'quotation', rev => $rev, basket => $c->{basket} } : { ok => 1, state => 'unknown', rev => $rev };
+    }
+    return { ok => 1, state => 'unknown', rev => $rev }; # `creating`, or a state not known
+}
+
 # The live reads: ( $report, $payable, $failure ) - failure is { kind, code } when either read failed.
 sub _live {
     my ( $rec, $o ) = @_;

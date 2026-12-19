@@ -8,7 +8,7 @@ status: partial
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 7"
 area: performance
-status-note: "PARTIALLY SHIPPED (0.17.14): CANDIDATE. Built on claude/the-basket-before-and-after-a-contact (unreleased, ruling 371): GET and POST ?basket=1 on the Odoo endpoint, LazysiteOdoo.basket drawing the page in place, and the no-script confirm, form post, 303 and plain page. Not built: the odoo-basket page source in the site layout, the load figures (SM1516). Depends on SM1480 and SM1513."
+status-note: "PARTIALLY SHIPPED (0.17.14): CANDIDATE. Shipped in 0.17.14: GET and POST ?basket=1, LazysiteOdoo.basket, and the no-script confirm, form post, 303 and plain page. Built, unreleased: the odoo-basket page source and component (the render makes no Odoo call; the page script's live read can). Not built: the load figures (SM1516). Depends on SM1480 and SM1513."
 ---
 
 # What was seen

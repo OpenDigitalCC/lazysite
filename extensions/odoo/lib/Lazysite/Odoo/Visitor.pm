@@ -19,6 +19,7 @@ package Lazysite::Odoo::Visitor;
 use strict;
 use warnings;
 use Lazysite::Endpoint ();
+use Lazysite::Paths    ();
 
 our $DOCROOT = '';
 our $COOKIE  = 'lzs_odoo_visitor';
@@ -31,6 +32,14 @@ my $ID = 'odoo';
 # cannot be read or made.
 sub secret     { return Lazysite::Endpoint::visitor_secret( $DOCROOT, $ID ) }
 sub random_hex { return Lazysite::Endpoint::random_hex(@_) }
+
+# SM1514: 1 when the secret is already on disk, and it writes nothing. `secret` makes the file when it is
+# missing; a page render must not (a render writes nothing), and with no secret no cookie can verify, so a
+# render that finds none answers as for a visitor with no cookie.
+sub secret_on_disk {
+    return 0 unless defined $DOCROOT && length $DOCROOT;
+    return ( -f ( Lazysite::Paths::lazysite_dir($DOCROOT) . "/$ID/visitor.secret" ) ) ? 1 : 0; # where the kit keeps it
+}
 
 # ( key, cookie ), or () when no CSPRNG or no secret.
 sub mint { return Lazysite::Endpoint::visitor_mint( $DOCROOT, $ID ) }

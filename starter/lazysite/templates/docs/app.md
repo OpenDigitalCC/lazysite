@@ -165,8 +165,8 @@ What the engine accepts, and how it tells
     cannot read: the page is gated.
   - A read list, address profile or draft section in the access store that covers
     the page.
-  - `odoo-identity:` or `db:...(mine)` in the front matter: the page shows the
-    viewer.
+  - `odoo-identity:`, `odoo-basket:` or `db:...(mine)` in the front matter: the
+    page shows the viewer.
   - `nocache: true`, `api: true` or `raw: true`: rendered fresh, or data.
   - A path that is the Odoo endpoint, `/cgi-bin/`, any `lazysite-*.pl`, the
     manager, the sign-in and sign-out paths or `lazysite/`.

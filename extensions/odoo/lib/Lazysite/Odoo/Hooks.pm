@@ -85,6 +85,75 @@ sub source_identity {
     return ( $id || {} );
 }
 
+# `odoo-basket:` - the viewer's own basket, from the copy lazysite holds, for a page to DRAW in the site's
+# layout (SM1514, ruling 371). Declared per_viewer, so core hands it the request's cookie and never caches the
+# page for another viewer: a basket is one person's.
+#
+# IT NEVER CALLS ODOO and never writes. The visitor key is the one in the signed cookie (a request cannot name
+# another), and the record is the one named by a hash of that key. What it answers is what is held:
+#   state  empty      no cookie, no basket, or a hold that ended: no lines, and no token (a render cannot set a
+#                     cookie; the first line is added through the Add link, the endpoint mints the key then)
+#          lines      the held lines, unpriced (prices are Odoo's and a page view does not cost an Odoo call)
+#          quotation  the cached copy: lines, totals, currency, notices, order, can_pay
+#          ended      the basket's quotation was paid, cancelled, expired or is gone in Odoo: no lines; `match`
+#                     carries the guest-match step when one is offered (after payment only)
+#          unknown    a quotation whose copy is missing, aged out or retired: nothing is drawn, the helper script
+#                     (already on the page) reads it live through ?basket=1
+# Always: state, lines, totals, currency, notices, order, can_pay, rev, match, visitor_token (when there is a key),
+# post_url, pay_url and next (the form target, the pay page - `basket_pay_url`, /pay by default - and where a form
+# returns to). A record that cannot be read as a basket is `unknown`. With no visitor secret on disk the answer
+# is the empty one: reading the secret would write it. Core escapes every scalar; a layout does not again.
+sub source_basket {
+    my ( $spec, $ctx ) = @_;
+    require Lazysite::Odoo::Visitor;
+    require Lazysite::Odoo::Session;
+    require Lazysite::Odoo::Basket::Route;
+    require Lazysite::Odoo::Basket::Copy;
+    require Lazysite::Odoo::Basket::Plain;
+    require Lazysite::Paths;
+    no warnings 'once';
+    local $Lazysite::Odoo::DOCROOT          = $ctx->{docroot};
+    local $Lazysite::Odoo::Visitor::DOCROOT = $ctx->{docroot};
+    my $cookie = $ctx->{cookie} // '';
+# a render writes nothing: with no visitor secret on disk no cookie can verify (reading one would mint it)
+    my $key = Lazysite::Odoo::Visitor::secret_on_disk() ? Lazysite::Odoo::Visitor::key_from_cookie($cookie) : undef;
+    my $conf = Lazysite::Odoo::Basket::Route::conf( $ctx->{docroot} );
+    my $s    = Lazysite::Odoo::Basket::Route::settings($conf);
+    my $sid  = defined $key ? Lazysite::Odoo::Session::sid_from_cookie($cookie) : undef;
+    my $v =
+        defined $key && length $key
+        ? Lazysite::Odoo::Basket::Copy::cached_view(
+        Lazysite::Paths::lazysite_dir( $ctx->{docroot} ),
+        key     => $key,
+        ceiling => $s->{ceiling},
+        session => ( $sid ? 1 : 0 ),
+        ctx     => { odoo_session => $sid }
+        )
+        : { ok => 1, state => 'empty' };
+    my $b    = ref $v->{basket} eq 'HASH' ? $v->{basket}                            : {};
+    my $t    = ref $b->{totals} eq 'HASH' ? $b->{totals}                            : {};
+    my $page = defined $ctx->{page} ? Lazysite::Util::sanitise_next( $ctx->{page} ) : '/';
+    return {
+        state    => $v->{state},
+        lines    => [ grep { ref $_ eq 'HASH' } _list( $b->{lines} ) ],
+        units    => ( $b->{units} // '0' ),
+        totals   => { map { $_ => $t->{$_} } qw(untaxed tax delivery total) },
+        currency => $b->{currency},
+        notices  => [ grep { ref $_ eq 'HASH' } _list( $b->{notices} ) ],
+        order    => $b->{order},
+        can_pay  => ( $b->{can_pay} ? 1 : 0 ),
+        rev      => $v->{rev} // 0,
+        match    => ( ref $v->{match} eq 'HASH' ? $v->{match} : {} ),
+        visitor_token => ( defined $key && length $key ? Lazysite::Odoo::Visitor::csrf_token($key) : '' ),
+        post_url => $Lazysite::Odoo::Basket::Plain::POST,
+        pay_url  => $s->{pay_url},
+        next     => $page,
+    };
+}
+
+# A list from a record that may be malformed: an array's items, else nothing.
+sub _list { my ($x) = @_; return ref $x eq 'ARRAY' ? @$x : () }
+
 # At a page's save (Lazysite::Validate): a binding that answers a download
 # (SM1225) would be the page's base64, so the render refuses it and the save
 # says so first. Answers a list of { kind, message }.
