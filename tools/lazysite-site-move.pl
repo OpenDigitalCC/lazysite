@@ -22,11 +22,16 @@
 #       swap fails. What the target held is kept beside it as
 #       NAME.before-import-STAMP (delete it yourself when you are sure).
 #       --domain rewrites the old host in site_name, site_url and domain.
-#   lazysite-site-move.pl rehost --docroot D --from OLD --to NEW [--dry-run]
+#   lazysite-site-move.pl rehost --docroot D [--from OLD] --to NEW [--dry-run]
 #       The same rewrite alone, for a site that changes its domain in place.
+#       Without --from, OLD is the host the site's conf names (site_url's host,
+#       else site_name). `install.pl --restore-full --domain NEW` runs this verb
+#       too (SM1600), so a restored site is renamed as `lazysite-sites move` renames
+#       one: one implementation.
 #
 # Exit 0 done; 1 refused or failed (the message says what and the remedy, and
-# nothing was changed); 2 bad usage. Runs as the site user, never root.
+# nothing was changed); 2 bad usage. Runs as the site user, never root (`install.pl --restore-full`,
+# run as root, runs `rehost` as the owner of the site's conf).
 use strict;
 use warnings;
 use Cwd            ();
@@ -35,6 +40,7 @@ use File::Find     ();
 use File::Path     qw(make_path remove_tree);
 use JSON::PP       ();
 use POSIX          qw(strftime);
+use Fcntl          qw(O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
 
 BEGIN {
     my $bin = File::Basename::dirname( Cwd::abs_path(__FILE__) );
@@ -81,7 +87,7 @@ while (@ARGV) {
 }
 usage(2) unless defined $opt{docroot} && length $opt{docroot};
 refuse("refusing to run as root: the trees would be made root's. Run it as the site's user.")
-    if $> == 0;
+    if $> == 0 || $ENV{LAZYSITE_SITE_MOVE_FAKE_ROOT}; # the variable is a test seam: it only refuses more
 ( my $docroot = $opt{docroot} ) =~ s{/+\z}{};
 
 if    ( $verb eq 'export' ) { do_export() }
@@ -507,22 +513,39 @@ sub set_host {
         push @changed, $k;
     }
     return () unless @changed;
+    # SM1600: the temp file is made new (O_EXCL) and never through a link (O_NOFOLLOW): a
+    # name planted for it is refused, not written through. Mode and group are set on the
+    # handle, from the conf as lstat saw it.
     my $tmp = "$conf.rehost.$$";
-    open my $out, '>:raw', $tmp or refuse("cannot write $tmp: $!");
+    sysopen( my $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600 ) or refuse("cannot write $tmp: $!");
+    binmode $out;
+    my @st = lstat $conf;
     print {$out} @lines;
-    close $out or refuse("cannot write $tmp: $!");
-    my $mode = ( stat $conf )[2];
-    chmod $mode & 07777, $tmp if defined $mode;
+    if (@st) {
+        chmod $st[2] & 07777, $out;
+        chown( -1, $st[5], $out );
+    }
+    close $out or do { unlink $tmp; refuse("cannot write $tmp: $!") };
     rename $tmp, $conf or do { unlink $tmp; refuse("cannot replace $conf: $!") };
     return @changed;
 }
 
 sub do_rehost {
     my ( $from, $to ) = @opt{qw(from to)};
-    usage(2) unless defined $from && defined $to;
-    for ( $from, $to ) { refuse("'$_' is not a host name") unless /^[A-Za-z0-9][A-Za-z0-9.-]*$/ }
+    usage(2) unless defined $to;
     my $conf = trees_of($docroot)->{engine} . '/lazysite.conf';
+    refuse("$conf is a symbolic link; it is not rewritten through a link") if -l $conf;
     refuse("no site conf at $conf") unless -f $conf;
+    $from = host_of_conf($conf)     unless defined $from;
+    if ( !length $from ) {
+        print "changed: nothing (the conf names no host to replace)\n";
+        return;
+    }
+    for ( $from, $to ) { refuse("'$_' is not a host name") unless /^[A-Za-z0-9][A-Za-z0-9.-]*$/ }
+    if ( lc $from eq lc $to ) {
+        print "changed: nothing ($from is already the host)\n";
+        return;
+    }
     if ( $opt{dry} ) {
         my @would = grep { defined conf_value( $conf, $_ ) && conf_value( $conf, $_ ) =~ /\Q$from\E/ } qw(site_name site_url domain);
         printf "would change: %s\n", @would ? join( ', ', @would ) : 'nothing';

@@ -55,15 +55,17 @@ my ($symtest)  = $src =~ /(sub _is_symlink\b.*?\n\})/s;
 # create the docroot's group. Lifted from the source, not stubbed, so this file
 # keeps exercising the real creation path.
 my ($adopt)    = $src =~ /(sub _adopt_site_group\b.*?\n\})/s;
+# SM1609: the helpers that change a mode on a handle come along with it.
+my $nf = join "\n", map { $src =~ /(sub $_\b.*?\n\})/s ? $1 : die "no sub $_" } qw(_nf_is_root _nf_expected _open_nofollow _nf_register_root _nf_say_why _nf_say_unreadable _chmod_nofollow _chown_nofollow);
 ok( defined $adopt, '_adopt_site_group extracted' );
 ok( defined $symguard && defined $symtest, 'the SM268 symlink guards extracted' );
 ok( defined $mkdirs,                       'make_declared_path extracted' );
 
 {
     no warnings 'redefine';
-    eval "use File::Path qw(make_path); use File::Basename qw(dirname);"
-        . " our %INSTALL_DIR_MODE; our \$INSTALL_DOCROOT; our \$SERVING_GID; our \$GROUP_ADOPT_FAILED = 0; our %DIRS_LEFT; our \$SHARED_ENGINE = 0;"
-        . " $resolver $symtest $symguard $adopt $mkdirs $fn 1"
+    eval "use File::Path qw(make_path); use File::Basename qw(dirname basename); use Fcntl qw(O_RDONLY O_NOFOLLOW O_NOCTTY O_NONBLOCK); use Errno (); use Cwd qw(abs_path);"
+        . " our (\$NF_PROC, \$NF_AS_ROOT, \$NF_WHY, %NF_SAID, %NF_ROOT); our %INSTALL_DIR_MODE; our \$INSTALL_DOCROOT; our \$SERVING_GID; our \$GROUP_ADOPT_FAILED = 0; our %DIRS_LEFT; our \$SHARED_ENGINE = 0;"
+        . " $resolver $symtest $symguard $nf $adopt $mkdirs $fn 1"
         or die $@;
 }
 

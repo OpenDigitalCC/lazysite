@@ -802,7 +802,18 @@ The manager **Backups** page offers two typed kinds:
   page (a prerestore safety snapshot is taken first).
 - **Full-system** backups - the whole site including config, accounts and
   themes/layouts. These carry the auth secrets, so they are download-only in the
-  manager and restored by a system user from the shell:
+  manager and restored by a system user from the shell. The shell also takes one:
+  as the site user, `lazysite backups --docroot <docroot> --create-full [--out <dir>]`
+  makes the same archive as the manager's button (by the same code), prints its path,
+  size and sha256, and exits 0. It is written to the site's `lazysite/backups` unless
+  `--out` names another directory, which is made if it is missing and is better kept
+  outside the docroot. The pair is take, then restore:
+
+  ```bash
+  lazysite backups --docroot <docroot> --create-full --out /var/backups/lazysite
+  ```
+
+  and, on the new site:
 
   ```bash
   lazysite backups --docroot <docroot> --cgibin <cgi-bin> \
@@ -826,4 +837,7 @@ The manager **Backups** page offers two typed kinds:
 
   `--domain` rewrites the site's domain on restore - the path for **migrating a
   site to another domain** (build on a temporary domain, then move content, config
-  and accounts to the final one), as well as disaster recovery.
+  and accounts to the final one), as well as disaster recovery. It sets `domain`
+  and renames `site_name` and `site_url` where they name the old host, as
+  `lazysite-sites move` does in the container (the same code), and says what it
+  changed; a value that does not name the old host is left alone.

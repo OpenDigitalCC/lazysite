@@ -4,10 +4,11 @@ title: "SM1609: a full restore regroups a path a site user can swap for a link"
 subtitle: "regroup_extracted checks each path with -l, then calls chown and chmod, which follow links. Run as root, a swap between the two would change a file outside the site."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-20
 raised-by: "the lazysite dev agent, from the independent review of the SM1599 build"
 area: installer
+status-note: "SHIPPED (next release) - every chown and chmod in install.pl on a site-writable tree opens the path no-follow (lstat first, fstat match, /proc path held; refuses as root without /proc) and changes the handle; temp files are O_EXCL|O_NOFOLLOW. Unreadable members are left, named. A swap for a link changes nothing outside the site. Test: tools/1022 (the swap is made in the window)."
 ---
 
 # What happens

@@ -43,7 +43,8 @@ my $MF_GUARD = repo_manifest_guard();
 my $base = tempdir( 'lazysite-fixleft-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
 
 # chmod that drops setgid on any path ending /manager/assets, as an account outside the
-# directory's group would see happen.
+# directory's group would see happen. The installer changes a mode on a handle (SM1609), so
+# a handle is looked up as the path the kernel has it at.
 my $shim = "$base/shim";
 make_path($shim);
 {
@@ -53,7 +54,8 @@ package DropSetgidOnAssets;
 BEGIN {
     *CORE::GLOBAL::chmod = sub {
         my ( $m, @p ) = @_;
-        $m &= ~02000 if grep { m{/manager/assets\z} } @p;
+        my @named = map { ref $_ ? ( readlink( '/proc/self/fd/' . fileno $_ ) // '' ) : $_ } @p;
+        $m &= ~02000 if grep { m{/manager/assets\z} } @named;
         return CORE::chmod( $m, @p );
     };
 }

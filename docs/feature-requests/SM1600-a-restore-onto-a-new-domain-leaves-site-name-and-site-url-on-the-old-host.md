@@ -4,10 +4,11 @@ title: "SM1600: a restore onto a new domain leaves site_name and site_url naming
 subtitle: "`--restore-full ... --domain NEW` appends `domain: NEW` to lazysite.conf and leaves `site_name` and `site_url` naming the old host. `lazysite-sites move` in the container renames them; the restore does not."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, gate 1 (the restore rehearsal) on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: install
+status-note: "SHIPPED (next release) - --restore-full --domain NEW runs the verb lazysite-sites move runs (site-move.pl rehost; as root, after ownership is aligned, as the docroot's owner, uid dropped incl. saved uid): site_name and site_url naming the old host become NEW, others are left, and the restore says what changed. One implementation, both routes. Tests: tools/1020."
 ---
 
 # What happens

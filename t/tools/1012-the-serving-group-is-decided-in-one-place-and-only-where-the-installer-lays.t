@@ -59,12 +59,12 @@ sub inject {
 }
 
 my $inst = slurp("$ROOT/install.pl");
-my $code = join "\n\n", map { sub_text( $inst, $_ ) } qw(_process_in_gid resolve_serving_gid _web_group _default_group_applies _adopt_site_group);
+my $code = join "\n\n", map { sub_text( $inst, $_ ) } qw(_process_in_gid resolve_serving_gid _web_group _default_group_applies _nf_is_root _nf_expected _open_nofollow _nf_register_root _nf_say_why _nf_say_unreadable _adopt_site_group);
 $code = inject( $code, qr/\$\)/,          '$GIDS', 'the process group list' );
 $code = inject( $code, qr/\$>(?=[\s;)])/, '$EUID', 'the effective uid' );
 $code = inject( $code, qr/\( getpwuid \$st\[4\] \)\[3\]/, '$PRIMARY', 'the docroot owner\'s primary group' );
-eval "package InstSeam; use strict; use warnings;\n"
-    . 'our ( $SERVING_GID, $INSTALL_DOCROOT, $GROUP_ADOPT_FAILED, $GIDS, $EUID, $PRIMARY );' . "\n$code\n1;" or die $@;
+eval "package InstSeam; use strict; use warnings; use Fcntl qw(O_RDONLY O_NOFOLLOW O_NONBLOCK O_NOCTTY); use Errno (); use Cwd qw(abs_path); use File::Basename qw(dirname basename);\n"
+    . 'our ( $SERVING_GID, $INSTALL_DOCROOT, $GROUP_ADOPT_FAILED, $GIDS, $EUID, $PRIMARY, $NF_PROC, $NF_AS_ROOT, $NF_WHY, %NF_SAID, %NF_ROOT );' . "\n$code\n1;" or die $@;
 
 my $cli = slurp("$ROOT/tools/lazysite-cli.pl");
 my $ccode = join "\n\n", map { sub_text( $cli, $_ ) } qw(_default_serving_group _install_argv);

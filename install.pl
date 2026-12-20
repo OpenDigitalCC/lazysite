@@ -34,9 +34,11 @@ use File::Temp     qw(tempdir);
 use Digest::SHA    ();
 use JSON::PP       ();
 use POSIX          qw(strftime);
+our ( $REHOST_AS_ROOT, $REHOST_DROP, $REHOST_TOOL ); # seams for t/tools/1020: pretend root; the uid drop
 use Getopt::Long   ();
 use Cwd            qw(abs_path);
-use Fcntl          qw(O_WRONLY O_APPEND O_CREAT O_EXCL);
+use Fcntl qw(O_WRONLY O_APPEND O_CREAT O_EXCL O_RDONLY O_NOFOLLOW O_NONBLOCK O_NOCTTY);
+use Errno ();
 
 my $STAGE_DIR = abs_path( dirname($0) );
 
@@ -517,13 +519,13 @@ sub audit_append {
     my $ts   = POSIX::strftime( '%Y-%m-%dT%H:%M:%SZ', gmtime );
     my $file = "$logdir/audit.log";
     my @s    = stat $file;
-    chmod 0664, $file if @s && !( $s[2] & 0020 ) && $s[4] == $>;
+    _chmod_nofollow( 0664, $file ) if @s && !( $s[2] & 0020 ) && $s[4] == $>;
     my $fh;
-    unless ( sysopen $fh, $file, O_WRONLY | O_APPEND | O_CREAT, 0664 ) {
+    unless ( sysopen $fh, $file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0664 ) {
         warn "audit write failed ($act): cannot append to $file: $!\n";
         return;
     }
-    chmod 0664, $file unless @s;    # umask-proof the create
+    _chmod_nofollow( 0664, $file ) unless @s;    # umask-proof the create
     my $line = "$ts | system | $act | $target |  | ok | install";
     $line .= " | $detail" if length $detail;
     print {$fh} "$line\n" or warn "audit write failed ($act): $!\n";
@@ -581,6 +583,16 @@ sub _write_conf_key {
 
 # Write @$lines over $conf, atomically. Returns ( ok, reason ) like the writer
 # above, which is its first caller; convert_retired_conf_keys is the second.
+# SM1609: a temp file next to a file the site user can write beside: created new (O_EXCL) and
+# never through a link (O_NOFOLLOW), so a name planted for it is refused, not written through.
+# Its mode and owner are then set on the handle.
+sub _tmp_excl {
+    my ($path) = @_;
+    sysopen( my $fh, $path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0600 ) or return undef;
+    binmode $fh;
+    return $fh;
+}
+
 sub _replace_conf {
     my ( $conf, $lines ) = @_;
 
@@ -595,16 +607,16 @@ sub _replace_conf {
     # anything left).
     my @orig_stat = stat $conf;
     my $tmp       = "$conf.tmp.$$";
-    open my $out, '>', $tmp or return ( 0, "Cannot write $tmp: $!" );
+    my $out       = _tmp_excl($tmp) or return ( 0, "Cannot write $tmp: $!" );
     print {$out} @$lines;
-    close $out;
     if (@orig_stat) {
-        chmod $orig_stat[2] & 07777, $tmp;
+        chmod $orig_stat[2] & 07777, $out;    # SM1609: on the handle
         # SM215: as root (a sudo-driven update), preserve the file's OWNER too -
         # not just the group - so an upgrade never leaves a root-owned conf the web
         # user cannot rewrite. Non-root: group only (owner chown would just fail).
-        chown( ( $> == 0 ? $orig_stat[4] : -1 ), $orig_stat[5], $tmp );
+        chown( ( $> == 0 ? $orig_stat[4] : -1 ), $orig_stat[5], $out );
     }
+    close $out;
     unless ( rename $tmp, $conf ) {
         my $why = "Cannot replace $conf: $!";
         unlink $tmp;
@@ -776,7 +788,7 @@ sub cmd_restore_full {
     %ABSENT_EXT = absent_extensions($manifest);
     load_install_dirs( $manifest, \%subs );
     # n977: a docroot this restore had to make takes its declared mode, not the umask's.
-    chmod $main::INSTALL_DIR_MODE{$docroot}, $docroot
+    _chmod_nofollow( $main::INSTALL_DIR_MODE{$docroot}, abs_path($docroot) // $docroot )
         if $made_docroot && defined $main::INSTALL_DIR_MODE{$docroot};
     my $engine = { %$manifest, files => [ grep { is_engine_entry($_) } @{ $manifest->{files} } ] };
     my $plan = compute_plan( $engine, undef, \%subs );
@@ -811,12 +823,12 @@ sub cmd_restore_full {
     my $docroot_was = ( stat $docroot )[2] & 07777;
     my $rc          = safe_tar_extract( $tarball, $docroot );
     die "tar extraction failed (rc=$rc)\n" if $rc != 0;
-    chmod $docroot_was, $docroot if ( ( stat $docroot )[2] & 07777 ) != $docroot_was;
+    _chmod_nofollow( $docroot_was, abs_path($docroot) // $docroot ) if ( ( stat $docroot )[2] & 07777 ) != $docroot_was;
     for my $path ( sort { length $a <=> length $b } keys %main::INSTALL_DIR_MODE ) {
         next if $had{$path} || -l $path || !-d $path;
         next unless index( $path, "$docroot/" ) == 0;
         _adopt_site_group($path);
-        chmod $main::INSTALL_DIR_MODE{$path}, $path;
+        _chmod_nofollow( $main::INSTALL_DIR_MODE{$path}, $path );
     }
     # SM1599: tar gave every member the group of whoever extracted it. Each one takes the
     # serving group, and each directory g+s, whatever the parent folder's group and mode.
@@ -825,12 +837,6 @@ sub cmd_restore_full {
     my $conf = _conf_path($docroot);
     die "Restored tree has no lazysite/lazysite.conf - not a full backup?\n"
         unless -f $conf;
-
-    if ( defined $domain && length $domain ) {
-        my ($set_ok) = _write_conf_key( $conf, 'domain', $domain );
-        warn "Could not set domain in $conf\n" unless $set_ok;
-        info("Set site domain to: $domain");
-    }
 
     # Drop generated HTML caches so pages re-render (new domain, fresh mtimes).
     my $cache = lazysite_dir_for($docroot) . "/cache";
@@ -841,6 +847,16 @@ sub cmd_restore_full {
     # then the group-write bits, store modes and setgid.
     create_runtime_paths( $manifest->{runtime_paths} || [], \%subs, 'fresh' );
     apply_site_modes( $docroot, $manifest, \%subs, 'fresh' );
+
+    if ( defined $domain && length $domain ) {
+    # SM1600: AFTER the ownership is aligned: tar extracts with --no-same-owner, so run as
+    # root the conf is root's until apply_site_modes gives it to the docroot's owner; the
+    # rename runs as that owner (never as root).
+        rehost_restored_site( $docroot, $domain );
+        my ($set_ok) = _write_conf_key( $conf, 'domain', $domain );
+        warn "Could not set domain in $conf\n" unless $set_ok;
+        info("Set site domain to: $domain");
+    }
 
     # The install state must say what is on disk (ruling 206). The backup's state
     # records the backup's version and the hashes of ITS engine files, so a later
@@ -861,11 +877,109 @@ sub cmd_restore_full {
     return run_health_check($o);
 }
 
+# SM1600: ONE IMPLEMENTATION OF THE RENAME. install.pl loads no lib (t/lint/122), so it runs the
+# tool the container's `lazysite-sites move` runs: tools/lazysite-site-move.pl rehost, which
+# rewrites site_name, site_url and domain where each names the host the conf names, and leaves
+# any value that does not. It says what it changed, and so does this. A failure is a warning,
+# as for the domain key: the restore is done and the line names what to run.
+# The tool refuses root. Run as root, this runs it as the owner of the site's conf: the
+# group, groups and uid are dropped to that owner's, and checked, before the tool starts,
+# so it writes nothing a site user could not.
+sub rehost_restored_site {
+    my ( $docroot, $domain ) = @_;
+    my $tool = $REHOST_TOOL || dirname( abs_path($0) ) . '/tools/lazysite-site-move.pl';
+    unless ( -f $tool ) {
+        warn "Could not rename the site: $tool is missing; site_name and site_url are as the backup had them\n";
+        return 0;
+    }
+    my @cmd     = ( $^X, $tool, 'rehost', '--docroot', $docroot, '--to', $domain );
+    my $as_root = defined $REHOST_AS_ROOT ? $REHOST_AS_ROOT : ( $> == 0 );
+    my ( $uid, $gid );
+    if ($as_root) {
+        my @st = lstat _conf_path($docroot);
+        ( $uid, $gid ) = @st ? ( $st[4], $st[5] ) : ();
+        if ( !defined $uid || $uid == 0 ) {
+            warn "Could not rename the site to $domain: lazysite.conf is not owned by a site user (it is root's), "
+                . "and the rename is not run as root. Run as the site user:  $^X $tool rehost --docroot $docroot --to $domain\n";
+            return 0;
+        }
+    }
+    my $pid = open( my $fh, '-|' );
+    unless ( defined $pid ) {
+        warn "Could not run $tool: $!\n";
+        return 0;
+    }
+    if ( !$pid ) {
+        if ($as_root) {
+            my $drop = $REHOST_DROP || \&_drop_to_owner;
+            $drop->( $uid, $gid ) or do { print "could not drop to uid $uid, gid $gid: $!\n"; POSIX::_exit(126) };
+        }
+        open STDERR, '>&', \*STDOUT or POSIX::_exit(127);
+        exec { $cmd[0] } @cmd or POSIX::_exit(127);
+    }
+    my @out = <$fh>;
+    close $fh;
+    my $rc = $?;
+    chomp @out;
+    if ( $rc != 0 ) {
+        warn "Could not rename the site to $domain (site_name and site_url are as the backup had them): "
+            . join( ' ', @out ) . "\n"
+            . "  Run as the site user:  $^X $tool rehost --docroot $docroot --to $domain\n";
+        return 0;
+    }
+    info("  rehost:    $_") for @out;
+    return 1;
+}
+
+# Give up root for UID and GID, and prove it: the groups are only GID, the real and effective
+# ids are the owner's, and root cannot be taken back.
+# The primitives of the drop, in one table so that a test can model a kernel with a saved uid.
+our $DROP_OPS;    # seam: undef, or a table of these
+sub _drop_ops {
+    return $DROP_OPS if $DROP_OPS;
+    return {
+        setgroups => sub { $) = "$_[0] $_[0]"; return 1 },
+        setgid    => sub { return defined POSIX::setgid( $_[0] ) },
+        setuid    => sub { return defined POSIX::setuid( $_[0] ) },
+        regain    => sub { return defined POSIX::setuid(0) },
+        ids       => sub {
+            my ( $egid, @groups ) = split ' ', $);
+            return { ruid => $< + 0, euid => $> + 0, egid => $egid + 0, rgid => ( split ' ', $( )[0] + 0, groups => [ map { $_ + 0 } @groups ] };
+        },
+    };
+}
+
+# Give up root for UID and GID, and prove it. The groups are set to GID alone, then the gid, then
+# setuid(UID), which as root sets the real, effective and SAVED uid (assigning $< and $> leaves
+# the saved uid at root on Linux, so root could be taken back). Then the ids are read, and root
+# is asked for again: it must be refused.
+sub _drop_to_owner {
+    my ( $uid, $gid ) = @_;
+    my $o = _drop_ops();
+    $o->{setgroups}->($gid) or return 0;
+    $o->{setgid}->($gid)    or return 0;
+    $o->{setuid}->($uid)    or return 0;
+    my $id = $o->{ids}->();
+    return 0 unless $id->{ruid} == $uid && $id->{euid} == $uid && $id->{egid} == $gid && $id->{rgid} == $gid;
+    return 0 if grep { $_ != $gid } @{ $id->{groups} };
+    return 0 if $o->{regain}->();    # root came back: the drop did not hold
+    return 1;
+}
+
 # SM1599: every member of the archive, and each directory above it down from the docroot
 # (the extraction made those too), given the serving group; a directory also g+s.
 # Never the docroot itself, never through a link.
+#
+# SM1609: NEVER THROUGH A LINK MEANS THE CHANGE ITSELF, NOT A CHECK BEFORE IT. chown and chmod
+# by path follow a link, and a site user who can write in the docroot can swap a path for one
+# between a -l and the call; as root the change would land on the link's target. Each path is
+# opened with O_NOFOLLOW and the group and mode are set on that handle (_open_nofollow); the
+# handle's path as the kernel resolved it is held to the path named here, so a link in a
+# directory above the path is refused as well.
 sub regroup_extracted {
     my ( $tarball, $docroot ) = @_;
+    my $real_root = abs_path($docroot);
+    return 0 unless defined $real_root;
     my @members = qx(tar tzf \Q$tarball\E 2>/dev/null);
     return 0 if $? != 0;
     chomp @members;
@@ -874,14 +988,16 @@ sub regroup_extracted {
         $m =~ s{\A(?:\./|/)+}{};
         $m =~ s{/+\z}{};
         next unless length $m;
-        my @parts = split m{/}, $m;
+        my @parts = grep { length && $_ ne '.' } split m{/}, $m;
         my $p     = $docroot;
+        my $real  = $real_root;
         for my $part (@parts) {
-            $p .= "/$part";
+            $p    .= "/$part";
+            $real .= "/$part";
             last if -l $p;
             next if $seen{$p}++;
-            if   ( -d $p ) { _lay_dir_group($p) }
-            else           { _adopt_site_group($p) }
+            if ( -d $p ) { _lay_dir_group( $p, $real ) }
+            else         { _adopt_site_group( $p, $real ) }
         }
     }
     return scalar keys %seen;
@@ -1798,14 +1914,14 @@ sub convert_address_profiles_store {
     }
     my @st  = stat $old;
     my $tmp = "$new.tmp.$$";
-    open my $out, '>:raw', $tmp
+    my $out = _tmp_excl($tmp)
         or return ( [], ["ADDRESS PROFILES: cannot write $tmp ($!) - the lists were not converted (SM1345)"], 0 );
     print {$out} JSON::PP->new->canonical->pretty->encode( \%profiles );
-    close $out;
     if (@st) {
-        chmod $st[2] & 07777, $tmp;
-        chown( ( $> == 0 ? $st[4] : -1 ), $st[5], $tmp );
+        chmod $st[2] & 07777, $out;    # SM1609: on the handle
+        chown( ( $> == 0 ? $st[4] : -1 ), $st[5], $out );
     }
+    close $out;
     unless ( rename $tmp, $new ) {
         my $why = $!;
         unlink $tmp;
@@ -1885,11 +2001,11 @@ sub rewrite_template_calls {
         next unless $n;
         my @st  = stat $f;
         my $tmp = "$f.tmp.$$";
-        if ( open my $out, '>:raw', $tmp ) {
+        if ( my $out = _tmp_excl($tmp) ) {
             print {$out} $t;
+            chmod $st[2] & 07777, $out;    # SM1609: on the handle
+            chown( ( $> == 0 ? $st[4] : -1 ), $st[5], $out );
             close $out;
-            chmod $st[2] & 07777, $tmp;
-            chown( ( $> == 0 ? $st[4] : -1 ), $st[5], $tmp );
             if ( rename $tmp, $f ) {
                 ( my $rel = $f ) =~ s{\A\Q$d\E/}{};
                 push @changed, "renamed $n address test call(s) in $rel to visitor.in_profile / "
@@ -2615,7 +2731,7 @@ sub execute_plan {
                 next;
             }
             # n953: a replaced pristine old seed keeps the mode it had.
-            chmod $step->{keep_mode}, $step->{dest} if defined $step->{keep_mode};
+            _chmod_nofollow( $step->{keep_mode}, $step->{dest} ) if defined $step->{keep_mode};
             push @{ $stats{replaced_old} }, $step->{dest} if $step->{old_shipped};
             $state_files{ $step->{dest} } = _sha256_tag( $step->{dest} );
             $a eq 'install' ? $stats{installed}++ : $stats{overwrote}++;
@@ -2766,24 +2882,175 @@ sub _default_group_applies {
 # A directory this run laid or extracted: the group, then g+s explicitly, so that what is
 # made in it later takes the group whatever the parent's mode was. Only a directory the
 # group can write: a closed one (0755) passes nothing on that the CGI could use.
+our ( $NF_PROC, $NF_AS_ROOT, $NF_WHY, %NF_SAID, %NF_ROOT ); # seams for t/tools/1022; the reason a root run refused
+
 sub _lay_dir_group {
-    my ($dir) = @_;
-    return if -l $dir || !-d $dir;
-    _adopt_site_group($dir);
-    my $m = ( lstat $dir )[2] & 07777;
-    chmod( $m | 02000, $dir ) if ( $m & 0020 ) && !( $m & 02000 );
+    my ( $dir, $real ) = @_;
+    my $fh = _open_nofollow( $dir, $real );
+    unless ($fh) {    # a link, gone, or not ours to open: _adopt_site_group says which
+        _adopt_site_group( $dir, $real );
+        my @s = lstat $dir;
+        if ( @s && -d _ && !-l _ ) {
+            my $m = $s[2] & 07777;
+            _chmod_nofollow( $m | 02000, $dir, $real ) if ( $m & 0020 ) && !( $m & 02000 );
+        }
+        return;
+    }
+    return unless -d $fh;
+    _adopt_site_group( $dir, $real, $fh );
+    my $m = ( stat $fh )[2] & 07777;
+    chmod( $m | 02000, $fh ) if ( $m & 0020 ) && !( $m & 02000 );
     return;
 }
 
-sub _adopt_site_group {
+sub _nf_is_root { return defined $NF_AS_ROOT ? $NF_AS_ROOT : ( $> == 0 ) }
+
+# The real path the kernel should give a handle on PATH: the docroot's real path and the rest
+# below it for what lies in the docroot, else the real path of the directory above and the name.
+# A tree this run works in (the docroot, the cgi-bin, the lazysite directory, the private store,
+# the engine) is resolved ONCE, when the run starts (load_install_dirs), to its real path; one not
+# made yet is its nearest existing parent's real path and the name. A link planted later, in or
+# above one of them, then no longer matches what the kernel reports.
+sub _nf_register_root {
+    my ($root) = @_;
+    return unless defined $root && length $root && $root =~ m{\A/};
+    ( my $p = $root ) =~ s{/+}{/}g;
+    $p =~ s{/\z}{} if length $p > 1;
+    return if exists $NF_ROOT{$p};
+    my ( $q, @tail ) = ($p);
+    while ( !-e $q && $q =~ m{/[^/]+\z} ) {
+        $q =~ s{/([^/]+)\z}{};
+        unshift @tail, $1;
+        $q = '/' if $q eq '';
+    }
+    my $r = abs_path($q);
+    return unless defined $r;
+    $r = '' if $r eq '/';
+    $NF_ROOT{$p} = join( '/', $r, @tail );
+    return;
+}
+
+# The real path the kernel should give a handle on PATH: under a registered tree, that tree's
+# real path and the rest. Under none, the real path of the directory above and the name (the
+# weaker answer, for a path outside every tree the run names).
+sub _nf_expected {
     my ($path) = @_;
+    ( my $p = $path ) =~ s{/+}{/}g;
+    $p =~ s{(?:/\.)+(?=/|\z)}{}g;
+    _nf_register_root($INSTALL_DOCROOT) if length $INSTALL_DOCROOT;
+    my ($best) = sort { length $b <=> length $a } grep { $p eq $_ || index( $p, "$_/" ) == 0 } keys %NF_ROOT;
+    return $NF_ROOT{$best} . substr( $p, length $best ) if defined $best;
+    my $parent = abs_path( dirname($p) );
+    return defined $parent ? "$parent/" . basename($p) : undef;
+}
+
+# SM1609: a handle on PATH that cannot have followed a link. The path is lstat'ed first and
+# anything that is not a regular file or a directory (a link, a device, a pipe, a socket) is
+# refused before it is opened; it is then opened with O_NOFOLLOW|O_NONBLOCK|O_NOCTTY, and the
+# handle must be the lstat'ed file (device, inode, type). The handle's place as the kernel
+# resolved it (/proc/self/fd/N) is held to the path expected (REAL, or worked out), so a link in
+# a directory above is refused too. As root with no /proc to read that from, it refuses, and
+# says so ($NF_WHY): the check is not skipped. Undef, with $! set, when refused.
+sub _open_nofollow {
+    my ( $path, $real ) = @_;
+    $NF_WHY = undef;
+    return undef unless defined $path && length $path;
+    my @ls = lstat $path or return undef;
+    unless ( !-l _ && ( -f _ || -d _ ) ) {
+        $! = Errno::ELOOP();
+        return undef;
+    }
+    my $root = _nf_is_root();
+    my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
+    if ( $root && !-d $proc ) {
+        $NF_WHY = "$proc is not readable (is /proc mounted?), so a link above the path cannot be ruled out";
+        $! = Errno::ENOSYS();
+        return undef;
+    }
+    sysopen( my $fh, $path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_NOCTTY ) or return undef;
+    my @st = stat $fh;
+    unless ( @st && $st[0] == $ls[0] && $st[1] == $ls[1] && ( $st[2] & 0170000 ) == ( $ls[2] & 0170000 ) ) {
+        $! = Errno::ELOOP();
+        return undef;
+    }
+    $real //= _nf_expected($path);
+    if ( defined $real && -d $proc ) {
+        my $at = readlink( "$proc/" . fileno $fh );
+        if ( ( defined $at && $at ne $real ) || ( !defined $at && $root ) ) {
+            $! = Errno::ELOOP();
+            return undef;
+        }
+    }
+    return $fh;
+}
+
+# A refusal for want of /proc, said once.
+sub _nf_say_why {
+    my ($path) = @_;
+    return unless defined $NF_WHY && !$NF_SAID{$NF_WHY}++;
+    print {*STDERR} "install.pl: refusing to change the group or mode of $path as root: $NF_WHY\n";
+    return;
+}
+
+# A path that cannot be opened for reading (mode 0, a directory without r) is left as it is, and
+# named once: there is no by-path change to fall back on, since that would follow a link.
+sub _nf_say_unreadable {
+    my ($path) = @_;
+    return if $NF_SAID{"unreadable $path"}++;
+    print {*STDERR} "install.pl: left unchanged (cannot be opened for reading, and a change by path would follow a link): $path\n";
+    return;
+}
+
+# chmod without following a link (SM1609): the handle's, never the path's.
+sub _chmod_nofollow {
+    my ( $mode, $path, $real ) = @_;
+    my $fh = _open_nofollow( $path, $real );
+    unless ($fh) {
+        if ( $!{EACCES} ) { _nf_say_unreadable($path); return 0 }
+        _nf_say_why($path);
+        return 0;
+    }
+    return chmod( $mode, $fh ) ? 1 : 0;
+}
+
+# chown without following a link. ONLY_UID, when given, is the owner the file must have, read from
+# the handle (align_ownership repairs only what root owns).
+sub _chown_nofollow {
+    my ( $uid, $gid, $path, $real, $only_uid ) = @_;
+    my $fh = _open_nofollow( $path, $real );
+    unless ($fh) {
+        if ( $!{EACCES} ) { _nf_say_unreadable($path); return 0 }
+        _nf_say_why($path);
+        return 0;
+    }
+    return 0 if defined $only_uid && ( stat $fh )[4] != $only_uid;
+    return chown( $uid, $gid, $fh ) ? 1 : 0;
+}
+
+sub _adopt_site_group {
+    my ( $path, $real, $fh ) = @_;
     return unless length $INSTALL_DOCROOT && defined $path && length $path;
-    return if -l $path;    # SM268 H5: never act through a link
     my $gid = defined $SERVING_GID ? $SERVING_GID : ( stat $INSTALL_DOCROOT )[5];
     return unless defined $gid;
-    my $cur = ( lstat $path )[5];
+    unless ($fh) {
+        $fh = _open_nofollow( $path, $real );
+        unless ($fh) {
+            # SM268 H5: never act through a link (ELOOP), nor on what is not there.
+            if ( $!{EACCES} ) {
+                my @s = lstat $path;
+                return if @s && $s[5] == $gid;
+                _nf_say_unreadable($path);
+                $GROUP_ADOPT_FAILED++;
+                return;
+            }
+            if ( defined $NF_WHY ) { _nf_say_why($path); $GROUP_ADOPT_FAILED++; return }
+            $GROUP_ADOPT_FAILED++ unless $!{ELOOP} || $!{ENOENT} || $!{ENOTDIR};
+            return;
+        }
+    }
+    my $cur = ( stat $fh )[5];
     return if !defined $cur || $cur == $gid;
-    chown( -1, $gid, $path ) or $GROUP_ADOPT_FAILED++;
+    chown( -1, $gid, $fh ) or $GROUP_ADOPT_FAILED++;
     return;
 }
 
@@ -2792,6 +3059,8 @@ sub load_install_dirs {
     %INSTALL_DIR_MODE    = ();
     %RUNTIME_REPAIR_MODE = ();
     $INSTALL_DOCROOT     = $subs->{DOCROOT} // '';
+    %NF_ROOT             = ();
+    _nf_register_root( $subs->{$_} ) for grep { defined $subs->{$_} } qw(DOCROOT CGIBIN LAZYSITE ENGINE PRIVATE_STORE);
     for my $d ( @{ $manifest->{install_dirs} || [] } ) {
         $INSTALL_DIR_MODE{ resolve_placeholders( $d->{path}, $subs ) } = oct( $d->{mode} );
     }
@@ -2894,8 +3163,8 @@ sub make_declared_path {
         # adversarial review put 2775 on an arbitrary file outside the docroot.
         mkdir $path or die "Cannot create directory $path: $!\n";
         _refuse_symlink( $path, 'set the mode' );
-        _adopt_site_group($path);    # SM933 A2: before the chmod, so setgid sticks
-        chmod $mode, $path;          # mkdir's mode is masked by the umask; this is not
+        _adopt_site_group($path);        # SM933 A2: before the chmod, so setgid sticks
+        _chmod_nofollow( $mode, $path ); # mkdir's mode is masked by the umask; this is not
 
         # SM933 A5: what is actually there, which is not always what was asked.
         $DIRS_LEFT{$path} = sprintf '%04o', ( lstat $path )[2] & 07777;
@@ -3005,7 +3274,7 @@ sub install_file {
     File::Copy::copy( $src, $dest )
         or die "Failed to copy $src -> $dest: $!\n";
     _adopt_site_group($dest) if $new;
-    chmod mode_for($dest), $dest;
+    _chmod_nofollow( mode_for($dest), $dest );
 }
 
 sub mode_for {
@@ -3110,7 +3379,7 @@ sub align_store_modes {
         my ( $p, $mode ) = @$w;
         next if -l $p || !-e $p;
         next if ( ( lstat $p )[2] & 07777 ) == $mode;
-        $n++ if chmod $mode, $p;
+        $n++ if _chmod_nofollow( $mode, $p );
     }
     info("  modes:     set the declared mode on $n path(s)") if $n;
     return $n;
@@ -3149,7 +3418,7 @@ sub link_extension_endpoints {
         else {
             File::Copy::copy( $src, $dst )
                 or die "Could not install $dst: $!\n";
-            chmod 0755, $dst;
+            _chmod_nofollow( 0755, $dst );
             info("  installed: $dst (symlink unsupported)");
         }
     }
@@ -3233,7 +3502,7 @@ sub post_install_steps {
             }
             # 0664, not 0644: the manager's nav editor saves this through the
             # www-data CGI ("Cannot write nav: Permission denied" in the field).
-            chmod 0664, $dst;
+            _chmod_nofollow( 0664, $dst );
             info("  seeded:    lazysite/nav.conf (from nav.conf.example)");
         }
     }
@@ -3274,7 +3543,7 @@ sub post_install_steps {
             # changes) runs as the web-server user and must be able to write the
             # conf. Group-writability only helps with the right group ownership -
             # see align_ownership below for the root-run case.
-            chmod 0664, $conf if -f $conf;
+            _chmod_nofollow( 0664, $conf ) if -f $conf;
         }
     }
 
@@ -3321,7 +3590,7 @@ sub apply_site_modes {
         my $p = resolve_placeholders( $s, $subs );
         next if -l $p || !-f $p;
         my $m = ( stat _ )[2] & 07777;
-        chmod( $m | 0020, $p ) unless $m & 0020;
+        _chmod_nofollow( $m | 0020, $p ) unless $m & 0020;
     }
 
     # --- T-115 (ruling 215): the account and form stores' declared modes ---
@@ -3334,7 +3603,7 @@ sub apply_site_modes {
         my $mode_now = ( stat $laz )[2] & 07777;
         my $want     = $mode_now | 02020;          # g+ws
         if ( $mode_now != $want ) {
-            chmod $want, $laz;
+            _chmod_nofollow( $want, $laz );
         }
     }
 
@@ -3394,7 +3663,7 @@ sub align_ownership {
         next unless -e $p;
         my $cu = ( stat _ )[4];
         next unless defined $cu && $cu == 0;    # ONLY repair root-owned paths
-        chown( $uid, $gid, $p ) and $n++;
+        $n++ if _chown_nofollow( $uid, $gid, $p, undef, 0 ); # SM1609: owner read from the handle
     }
     info("  ownership: repaired $n root-owned path(s) under lazysite/")
         if $n;
@@ -3458,7 +3727,7 @@ sub create_runtime_paths {
             # model declares - it is not the "align everything" ownership pass
             # that caused the 0.6.5 outage, which was chown and is untouched.
             my $on_upgrade = $rp->{on_upgrade} // 'leave';
-            chmod $mode, $path
+            _chmod_nofollow( $mode, $path )
                 if $install_mode eq 'fresh' || $on_upgrade eq 'repair';
             next;
         }
@@ -3481,7 +3750,7 @@ sub create_runtime_paths {
         # the docroot where its setgid bit cannot reach - the one path that was
         # wrong under every docroot mode in the measurement.
         _adopt_site_group($path);
-        chmod $mode, $path;
+        _chmod_nofollow( $mode, $path );
     }
 }
 
@@ -3792,7 +4061,7 @@ sub cmd_restore {
         }
         File::Copy::copy( $src, $dest )
             or die "Could not restore $dest: $!\n";
-        chmod mode_for($dest), $dest;
+        _chmod_nofollow( mode_for($dest), $dest );
         $restored++;
     }
 
@@ -3801,7 +4070,7 @@ sub cmd_restore {
     make_path( dirname($state_path) );
     File::Copy::copy( $state_copy, $state_path )
         or die "Could not write $state_path: $!\n";
-    chmod 0644, $state_path;
+    _chmod_nofollow( 0644, $state_path );
 
     # Invalidate rendered .html cache: content at the pre-upgrade
     # version may reference state that no longer matches.
@@ -4050,7 +4319,7 @@ sub write_state {
         or die "Cannot write state $path: $!\n";
     print $fh $json;
     close $fh;
-    chmod 0644, $path;
+    _chmod_nofollow( 0644, $path );
 }
 
 # A release tarball always carries release-manifest.json - it is generated at

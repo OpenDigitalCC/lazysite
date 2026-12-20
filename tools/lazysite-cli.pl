@@ -165,6 +165,7 @@ Verbs:
         modes and missing directories instead.)
   backups --docroot D [--restore [--backup PATH]]
           [--restore-full FILE [--domain NAME] --cgibin C [--serving-group G]]
+          [--create-full [--out DIR]]
         List the backups taken before each upgrade and reinstall, or
         put one back. --restore alone takes the most recent;
         --backup PATH takes that one. Restoring runs as the SITE
@@ -180,6 +181,16 @@ Verbs:
         DIR/cgi-bin), applies the group and modes as provision does
         (--serving-group names the web server's group), and ends
         with the health check.
+        --create-full takes that full backup: the one the manager's
+        full-backup button takes, by the same code, as the SITE USER.
+        It prints the archive's path, size and sha256 and exits 0
+        (1, with the cause, when it could not be taken). It is written
+        to the site's own lazysite/backups unless --out DIR names
+        another directory, which is made when it does not exist and
+        must be outside the docroot, the lazysite directory and the
+        private store (exit 2 otherwise). The
+        pair: take, then `backups --restore-full FILE` on the new
+        site. The archive carries the auth secrets: keep it so.
   starter --docroot D (--list | --remove-unmodified [--dry-run])
         lazysite's starter pages on this site - the demos, the sample
         contact and members pages and the starter's welcome page, which a
@@ -1078,7 +1089,7 @@ sub cmd_reinstall {
 # (default 3), and this reads and restores what it wrote.
 sub cmd_backups {
     my %o = ( docroot => '', restore => 0, backup => '', restore_full => '', domain => '',
-        cgibin => '', installdir => '', serving_group => '' );
+        cgibin => '', installdir => '', serving_group => '', create_full => 0, out => '' );
     Getopt::Long::GetOptions(
         'docroot=s'       => \$o{docroot},
         'cgibin=s'        => \$o{cgibin},
@@ -1088,6 +1099,8 @@ sub cmd_backups {
         'backup=s'        => \$o{backup},
         'restore-full=s'  => \$o{restore_full},
         'domain=s'        => \$o{domain},
+        'create-full'     => \$o{create_full},
+        'out=s'           => \$o{out},
     ) or usage(2);
 
     _paths_from_installdir( \%o, 'backups' );
@@ -1095,6 +1108,11 @@ sub cmd_backups {
     usage_error('--cgibin, --installdir and --serving-group go with --restore-full, which lays the site')
         if ( length $o{cgibin} || length $o{installdir} || length $o{serving_group} )
         && !length $o{restore_full};
+    usage_error('--out names where --create-full writes, so it needs --create-full')
+        if length $o{out} && !$o{create_full};
+    usage_error('--create-full takes a backup; do not also pass --restore, --backup, --restore-full or --domain')
+        if $o{create_full}
+        && ( $o{restore} || length $o{backup} || length $o{restore_full} || length $o{domain} );
     usage_error('--backup names the tarball to restore, so it needs --restore')
         if length $o{backup} && !$o{restore};
     usage_error('--restore-full takes the tarball itself; do not also pass --restore')
@@ -1108,8 +1126,10 @@ sub cmd_backups {
     # site user cannot then overwrite - the failure `provision` refuses root to
     # avoid. So the refusal is on the writing half only.
     refuse_root('backups --restore') if $o{restore} || length $o{restore_full};
+    refuse_root('backups --create-full') if $o{create_full};
 
     my $docroot = _resolve_docroot( \%o );
+    return _create_full_backup( $docroot, $o{out} ) if $o{create_full};
     my @cmd     = ( $^X, payload_root() . '/install.pl', '--docroot', $docroot );
     if ( length $o{restore_full} ) {
         push @cmd, '--restore-full',  $o{restore_full};
@@ -1126,6 +1146,70 @@ sub cmd_backups {
     push @cmd, $o{restore} ? '--restore' : '--list-backups';
     push @cmd, '--backup', $o{backup} if length $o{backup};
     run_or_fail(@cmd);
+    return 0;
+}
+
+# SM1601: take the full backup that --restore-full reads. Not a second implementation of it:
+# the manager's own action_backup_create('full') (lib/Lazysite/Manager/Backups.pm) is called,
+# so the archive, its name, its staging, its rename and its .sha256 are the manager button's.
+# The only addition is where it may be written (--out). Exit 0 and the path, size and sha256 on
+# stdout; 1 with the cause on stderr.
+# The real path of a path that may not exist yet: the nearest existing ancestor's, then the rest.
+sub _resolved_path {
+    my ($p) = @_;
+    my @tail;
+    while ( !-e $p && $p =~ m{/} && $p ne '/' ) {
+        $p =~ s{/([^/]*)\z}{};
+        unshift @tail, $1;
+        $p = '/' if $p eq '';
+    }
+    my $r = abs_path($p) // $p;
+    return join( '/', $r eq '/' ? '' : $r, @tail );
+}
+
+# --out is refused inside what the archive holds (it would carry itself), not excluded.
+sub _create_full_backup {
+    my ( $docroot, $out ) = @_;
+    fail("--create-full: $docroot is not a directory") unless -d $docroot;
+    my %opt;
+    unshift @INC, payload_root() . '/lib';
+    require Lazysite::Paths;
+    require Lazysite::Private;
+    if ( length $out ) {
+        my $dir = $out =~ m{\A/} ? $out : ( abs_path('.') // '.' ) . "/$out";
+        $dir =~ s{/+\z}{};
+        my $want = _resolved_path($dir);
+        for my $tree ( [ 'the docroot', $docroot ], [ 'the private store', Lazysite::Private::private_root($docroot) ],
+            [ 'the lazysite directory', Lazysite::Paths::lazysite_dir($docroot) ] )
+        {
+            next unless defined $tree->[1] && length $tree->[1];
+            my $t = _resolved_path( $tree->[1] );
+            usage_error("--out $out is inside $tree->[0] ($t); name a directory outside the site")
+                if $want eq $t || index( $want, "$t/" ) == 0;
+        }
+        unless ( -d $dir ) {
+            require File::Path;
+            File::Path::make_path($dir);
+            fail("--create-full: cannot make the directory $dir: $!") unless -d $dir;
+        }
+        $opt{out_dir} = abs_path($dir) // $dir;
+    }
+    require Lazysite::Manager::Backups;
+    {
+        no warnings 'once';
+        $Lazysite::Manager::Backups::DOCROOT      = $docroot;
+        $Lazysite::Manager::Backups::LAZYSITE_DIR = Lazysite::Paths::lazysite_dir($docroot);
+    }
+    my $r = Lazysite::Manager::Backups::action_backup_create( 'full', %opt );
+    unless ( ref $r eq 'HASH' && $r->{ok} && length( $r->{name} // '' ) ) {
+        my $why = ref $r eq 'HASH' ? ( $r->{error} // 'Backup failed' ) : 'Backup failed';
+        $why .= " ($r->{detail})" if ref $r eq 'HASH' && length( $r->{detail} // '' );
+        fail($why);
+    }
+    my $path = ( $opt{out_dir} // Lazysite::Paths::lazysite_dir($docroot) . '/backups' ) . "/$r->{name}";
+    print "backup: $path\n";
+    print "size:   $r->{size} bytes\n";
+    print "sha256: " . ( $r->{sha256} // '' ) . "\n";
     return 0;
 }
 

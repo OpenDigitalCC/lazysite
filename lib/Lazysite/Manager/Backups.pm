@@ -609,10 +609,15 @@ sub _gzip_ok {
     return ( $? == 0 ) ? 1 : 0;
 }
 
+# SM1601: `out_dir` names another directory to write the archive to, so a full backup taken from
+# a shell (`lazysite backups --create-full --out DIR`) need not sit inside the docroot it backs
+# up (SM602); the caller keeps it outside the docroot (the CLI refuses one inside). Everything else is the same: claim, staging, rename, digest. Retention is the
+# manager's own list, so it is not applied to a directory chosen here.
 sub action_backup_create {
     my ( $kind, %opt ) = @_;
     $kind = 'manual' unless defined $kind && $kind =~ /\A(manual|prerestore|full)\z/;
-    my $dir = _dir();
+    my $out_dir = $opt{out_dir};
+    my $dir     = length( $out_dir // '' ) ? $out_dir : _dir();
 
     # SM412: an optional docroot-relative SCOPE. The safety snapshot before a
     # site-package apply used to tar the whole docroot whatever the target - so
@@ -946,7 +951,7 @@ sub action_backup_create {
 
     # After the snapshot exists and carries its digest, never before: expiring an
     # old one to make room for a new one that then fails would lose both.
-    _apply_retention($kind);
+    _apply_retention($kind) unless length( $out_dir // '' );
 
     my @st = stat $out;
     return { ok => 1, name => $name, size => $st[7] // 0, mtime => $st[9] // 0,
