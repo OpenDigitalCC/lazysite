@@ -813,8 +813,14 @@ The manager **Backups** page offers two typed kinds:
   the restore also lays the engine's `cgi-bin` entry points from the release you run it
   from (hence `--cgibin`, or `--installdir <dir>` for `<dir>/public_html` and
   `<dir>/cgi-bin`), gives the tree the group and modes an install gives it
-  (`--serving-group` names the web server's group, as on `provision`), and ends with
-  the health check - the site then serves and passes `lazysite check`. Run it from an
+  (`--serving-group` names the web server's group, as on `provision`; it defaults to
+  `www-data`), and ends with the health check - the site then serves and passes
+  `lazysite check`. The restore gives every path it extracts that group and every
+  directory the setgid bit, whatever the group and mode of the folder above the
+  docroot. What it needs of the site user: the user running it must be **in the
+  serving group**, since a user can give files only to a group it is in. When it is
+  not, the restore stops before extracting anything and prints the one root command
+  that fixes it (`usermod -aG <group> <user>`, then a new login). Run it from an
   unpacked release tarball; without `--cgibin`, or if the entry points cannot be laid,
   it refuses before extracting anything and says what to run.
 

@@ -132,7 +132,12 @@ Verbs:
         what it may). --serving-group names the group the web server
         runs as, which is what the check compares the tree against;
         it defaults to www-data where that group exists. The same is
-        true of the two verbs below.
+        true of the two verbs below. The install gives the serving
+        group to everything it lays and the setgid bit to the
+        directories, whatever the parent folder's group and mode; the
+        site user must therefore be IN that group, and when it is not
+        the verb stops before laying anything and prints the one
+        command, run as root, that fixes it (usermod -aG GROUP USER).
         A new site has the system pages, the /docs manual (the engine
         serves it on every site) and a minimal home page it replaces
         by writing its own. --starter adds lazysite's own starter
@@ -451,6 +456,22 @@ sub _lib_arg {
 # typed does, and this is where the verb becomes the declaration. A caller that
 # forgets it gets a refusal from install.pl naming the three verbs, rather than
 # an install it did not ask for.
+# SM1599: the group a provision or a restore NAMES when none is given: the web server's
+# (www-data), only for a docroot not yet made or in its owner's own primary group (the case that
+# left the tree in the wrong group); a docroot in another group was chosen and is left alone.
+# install.pl applies the same rule to its own default (install.pl _default_group_applies); the
+# verb still names the group so that a site user outside it is refused before anything is laid,
+# which a direct install.pl run with no flag (the tarball route, and every test) must not do.
+sub _default_serving_group {
+    my ($docroot) = @_;
+    my $web = length( $ENV{LAZYSITE_WEB_GROUP} // '' ) ? $ENV{LAZYSITE_WEB_GROUP} : 'www-data';
+    return '' unless defined( ( getgrnam $web )[2] );
+    my @st = stat $docroot;
+    return $web unless @st;
+    my $primary = ( getpwuid $st[4] )[3];
+    return defined $primary && $st[5] == $primary ? $web : '';
+}
+
 sub _install_argv {
     my ( $docroot, $cgibin, %o ) = @_;
     fail('_install_argv: mode is required (provision|upgrade|reinstall)')
@@ -470,8 +491,9 @@ sub _install_argv {
     # right on this platform and wrong on a host serving under another group -
     # and since the verdict now decides the exit status, the verb has to be able
     # to say so. Omitted means the installer's own default, unchanged.
-    push @cmd, '--serving-group', $o{serving_group}
-        if length( $o{serving_group} // '' );
+    my $serving = length( $o{serving_group} // '' ) ? $o{serving_group} : '';
+    $serving = _default_serving_group($docroot) if !length $serving && $o{mode} eq 'provision';
+    push @cmd, '--serving-group', $serving if length $serving;
     # SM939 E2: only provision offers it - after that the install state carries
     # the choice, so an upgrade does not need (or get) a flag to keep it.
     push @cmd, '--no-starter' if $o{no_starter};
@@ -1093,7 +1115,9 @@ sub cmd_backups {
         push @cmd, '--restore-full',  $o{restore_full};
         push @cmd, '--domain',        $o{domain} if length $o{domain};
         push @cmd, '--cgibin',        _cgibin_for( $docroot, $o{cgibin} );
-        push @cmd, '--serving-group', $o{serving_group} if length $o{serving_group};
+        # SM1599: the restore lays a tree too: the group is named, as provision names it.
+        my $serving = length $o{serving_group} ? $o{serving_group} : _default_serving_group($docroot);
+        push @cmd, '--serving-group', $serving if length $serving;
         push @cmd, '--invoked-as',    invoked_as();
         # SM1439: the restore ends on the health check, so 4 (restored, and not
         # serviceable yet) is carried out as the status, as the install verbs do.
@@ -2067,7 +2091,8 @@ sub cmd_demo {
             unless -d $docroot && -d $cgibin;
         print "lazysite: fresh-installing a demo site at $dir\n";
         # SM1285: a demo site is the one that wants the demo pages.
-        run_installer( _install_argv( $docroot, $cgibin, mode => 'provision', starter => 1 ) );
+        my $own = ( split ' ', $( )[0];    # SM1599: the demo group is the user's own
+        run_installer( _install_argv( $docroot, $cgibin, mode => 'provision', starter => 1, serving_group => scalar( getgrgid $own ) // $own ) );
     }
 
     my @serve = ( $^X, "$root/tools/lazysite-server.pl",

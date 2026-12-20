@@ -322,7 +322,13 @@ cmd_rollback_plan() {
 cmd_check() {
     [ $# -eq 1 ] || fail 'check needs NAME'
     listed "$1" || fail "$1 is not in $CONF"
-    exec "$PERL" "$SPAWN" run "$1" -- "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE"
+    # SM1603: the group the site is RUN in (its own, in the container), asked of the spawner:
+    # the same answer install.pl was given as --serving-group.
+    local group
+    group=$("$PERL" "$SPAWN" group "$1") || exit $?
+    [ -n "$group" ] || fail "the group $1 is run in could not be read (lazysite-spawn group $1 said nothing)"
+    exec "$PERL" "$SPAWN" run "$1" -- "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE" --group "$group"
+
 }
 
 cmd_sysop() {

@@ -744,6 +744,11 @@ sub cmd_restore_full {
             . "  repair the archive, then run the restore again.\n";
         return 1;
     }
+    # SM1599: the serving group, and a user outside it refused before anything is laid.
+    if ( defined( my $why = resolve_serving_gid( $o, 1 ) ) ) {
+        print {*STDERR} $why;
+        return 2;
+    }
     my $made_docroot = !-d $docroot;
     make_path($docroot) if $made_docroot;
     $docroot = abs_path($docroot) // $docroot;
@@ -813,6 +818,9 @@ sub cmd_restore_full {
         _adopt_site_group($path);
         chmod $main::INSTALL_DIR_MODE{$path}, $path;
     }
+    # SM1599: tar gave every member the group of whoever extracted it. Each one takes the
+    # serving group, and each directory g+s, whatever the parent folder's group and mode.
+    regroup_extracted( $tarball, $docroot );
 
     my $conf = _conf_path($docroot);
     die "Restored tree has no lazysite/lazysite.conf - not a full backup?\n"
@@ -851,6 +859,32 @@ sub cmd_restore_full {
     audit_full_restore( $docroot, $tarball, $domain );
     info('Full restore complete.');
     return run_health_check($o);
+}
+
+# SM1599: every member of the archive, and each directory above it down from the docroot
+# (the extraction made those too), given the serving group; a directory also g+s.
+# Never the docroot itself, never through a link.
+sub regroup_extracted {
+    my ( $tarball, $docroot ) = @_;
+    my @members = qx(tar tzf \Q$tarball\E 2>/dev/null);
+    return 0 if $? != 0;
+    chomp @members;
+    my %seen;
+    for my $m (@members) {
+        $m =~ s{\A(?:\./|/)+}{};
+        $m =~ s{/+\z}{};
+        next unless length $m;
+        my @parts = split m{/}, $m;
+        my $p     = $docroot;
+        for my $part (@parts) {
+            $p .= "/$part";
+            last if -l $p;
+            next if $seen{$p}++;
+            if   ( -d $p ) { _lay_dir_group($p) }
+            else           { _adopt_site_group($p) }
+        }
+    }
+    return scalar keys %seen;
 }
 
 # The directories --restore-full's mode and ownership steps walk into by name (SM1439):
@@ -1008,6 +1042,13 @@ sub cmd_install {
     }
 
     info("Mode: $mode");
+
+    # SM1599: the serving group, and a user who cannot give files to it refused here,
+    # before anything is laid.
+    if ( defined( my $why = resolve_serving_gid( $o, $mode eq 'fresh' ) ) ) {
+        print {*STDERR} $why;
+        return 2;
+    }
 
     # SM939 E2: the flag, or a choice an earlier run recorded.
     # SM1285 (ruling 33): and a NEW site declines them unless --starter asks.
@@ -2655,11 +2696,90 @@ our $INSTALL_DOCROOT = '';
 our $GROUP_ADOPT_FAILED = 0;
 
 
+# SM1599: THE SERVING GROUP IS THE INSTALLER'S OWN, NOT THE PARENT FOLDER'S.
+#
+# The docroot's group was the group of everything the installer laid, so a docroot
+# that was `site:site` under a parent with no setgid (the package route) laid a whole
+# tree in the site user's group, and the check - which expects the group the web
+# server runs as - failed 21 times; the tarball route passed only because its parent
+# happened to be setgid to that group. The group is now decided here, once:
+#
+#   --serving-group G   named or numeric (a container site's gid has no group entry);
+#   otherwise           www-data, when the group exists and this process can give a
+#                       path to it (root, or a member), else the docroot's group as
+#                       before - a default must not turn every install into a refusal.
+#
+# A non-root process can chgrp only into a group it is in, so a NAMED group the
+# process is not in is refused before anything is laid, with the one root command that
+# fixes it. undef = the old behaviour (the docroot's group).
+our $SERVING_GID;
+
+sub _process_in_gid {
+    my ($gid) = @_;
+    return scalar( grep { $_ == $gid } split ' ', $) ) ? 1 : 0;
+}
+
+# Returns undef, or the refusal text. Sets $SERVING_GID.
+sub resolve_serving_gid {
+    my ( $o, $laying ) = @_;
+    $SERVING_GID = undef;
+    my $g = $o->{serving_group} // '';
+    if ( length $g ) {
+        my $gid = $g =~ /\A[0-9]+\z/ ? $g + 0 : ( getgrnam $g )[2];
+        return "install.pl: --serving-group '$g' is not a group on this host. Nothing was changed.\n"
+            unless defined $gid;
+        $SERVING_GID = $gid;
+        return undef if $> == 0 || _process_in_gid($gid);
+        my $user  = ( getpwuid $> )[0]   // $>;
+        my $gname = ( getgrgid $gid )[0] // $gid;
+        $SERVING_GID = undef;
+        return "install.pl: refusing to lay the site: user '$user' is not in the serving group '$gname'.\n"
+            . "  A site user can give the files it lays only to a group it is in, so the tree would be\n"
+            . "  left in '${user}'s own group and the health check would fail on every store.\n"
+            . "  Nothing was changed. As root, add the user to the group:\n"
+            . "      usermod -aG $gname $user\n"
+            . "  then start a new login for '$user' (a running session keeps its old groups) and run this again.\n";
+    }
+    return undef unless $laying; # only provision and --restore-full default; an upgrade follows its tree
+    my $www = ( getgrnam _web_group() )[2];
+    return undef unless defined $www && _default_group_applies( $o->{docroot} );
+    $SERVING_GID = $www if $> == 0 || _process_in_gid($www);
+    return undef;
+}
+
+# The web server's group: www-data, or LAZYSITE_WEB_GROUP (as the check reads LAZYSITE_WEB_USER).
+sub _web_group {
+    return length( $ENV{LAZYSITE_WEB_GROUP} // '' ) ? $ENV{LAZYSITE_WEB_GROUP} : 'www-data';
+}
+
+# The default group is for a docroot not yet made, or in its owner's own primary group (the
+# case that left the tree in the wrong group). A docroot in any other group was chosen, and
+# its group is kept - for root and for a member alike.
+sub _default_group_applies {
+    my ($docroot) = @_;
+    my @st = stat( $docroot // '' );
+    return 1 unless @st;
+    my $primary = ( getpwuid $st[4] )[3];
+    return defined $primary && $st[5] == $primary ? 1 : 0;
+}
+
+# A directory this run laid or extracted: the group, then g+s explicitly, so that what is
+# made in it later takes the group whatever the parent's mode was. Only a directory the
+# group can write: a closed one (0755) passes nothing on that the CGI could use.
+sub _lay_dir_group {
+    my ($dir) = @_;
+    return if -l $dir || !-d $dir;
+    _adopt_site_group($dir);
+    my $m = ( lstat $dir )[2] & 07777;
+    chmod( $m | 02000, $dir ) if ( $m & 0020 ) && !( $m & 02000 );
+    return;
+}
+
 sub _adopt_site_group {
     my ($path) = @_;
     return unless length $INSTALL_DOCROOT && defined $path && length $path;
     return if -l $path;    # SM268 H5: never act through a link
-    my $gid = ( stat $INSTALL_DOCROOT )[5];
+    my $gid = defined $SERVING_GID ? $SERVING_GID : ( stat $INSTALL_DOCROOT )[5];
     return unless defined $gid;
     my $cur = ( lstat $path )[5];
     return if !defined $cur || $cur == $gid;
@@ -3210,6 +3330,7 @@ sub apply_site_modes {
     # --- SGID on the lazysite/ subtree (not whole docroot) ---
     my $laz = lazysite_dir_for($docroot);
     if ( -d $laz ) {
+        _adopt_site_group($laz) if $mode eq 'fresh';    # SM1599: laid by this run
         my $mode_now = ( stat $laz )[2] & 07777;
         my $want     = $mode_now | 02020;          # g+ws
         if ( $mode_now != $want ) {
@@ -3245,7 +3366,7 @@ sub align_ownership {
     my $uid = ( stat $docroot )[4];
     return unless defined $uid;
     return if $uid == 0;      # a root-owned docroot gives us no better target
-    my $gid = ( getgrnam 'www-data' )[2];
+    my $gid = $SERVING_GID // ( getgrnam 'www-data' )[2];
     $gid = ( stat $docroot )[5] unless defined $gid;
 
     my @paths = ( _conf_path($docroot) );

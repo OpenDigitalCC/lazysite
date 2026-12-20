@@ -257,7 +257,7 @@ sub cgi_in_group {
 }
 
 # --- result collection -------------------------------------------------------
-my ( @results, @chmod_fixes, $chown_needed, $tt_cache_bad, @stale_registries );
+my ( @results, @chmod_fixes, $chown_needed, $tt_cache_bad, @stale_registries, @chown_extra );
 my @store_group_fixes; # SM1461 (D): [ $path, $gid ] a store path to hand to the site's own group
 my ( $git_fix_root, $git_shared_fix );
 my $store_create_needed;    # SM313: the private store to create under --fix
@@ -423,6 +423,7 @@ sub run_checks {
     @stale_registries  = ();
     @store_group_fixes = ();
     $chown_needed      = 0;
+    @chown_extra       = ();
     $tt_cache_bad      = 0;
     $git_fix_root      = '';
     $git_shared_fix    = '';
@@ -659,11 +660,13 @@ sub run_checks {
         next unless -d $path;
         my $gid = ( stat $path )[5];
         if ( !cgi_in_group($gid) ) { # SM1461: the shared group, or one the web user is in
+            my $outside = index( $path, "$LZ/" ) != 0 && $path ne $LZ; # SM1599: the asset mirror is outside $LZ
             report( 'FAIL',
                 "$rel group is " . group_name($path) . ", expected $exp_grp "
                     . "(the group the CGI runs as) - the CGI cannot access it",
-                "chown -R $exp_user:$exp_grp '$LZ'" );
-            $chown_needed = 1;
+                "chown -R $exp_user:$exp_grp '" . ( $outside ? $path : $LZ ) . "'" );
+            if ($outside) { push @chown_extra, $path }
+            else          { $chown_needed = 1 }
         }
     }
 
@@ -1867,7 +1870,7 @@ sub set_owner {
 # findings are things a human decides has nothing for --fix to do.
 sub fix_available {
     return 1 if @stale_registries || $tt_cache_bad || $git_fix_root || $git_shared_fix
-        || $store_create_needed || $store_repair_needed || $chown_needed
+        || $store_create_needed   || $store_repair_needed || $chown_needed || @chown_extra
         || scalar @store_group_fixes;
     for my $f (@chmod_fixes) {
         my ( $mode, $path, $how ) = @{$f};
@@ -2110,6 +2113,31 @@ sub apply_fixes {
             print "skip: repairing the private store needs root - run:\n"
                 . "  chown -R $exp_user:$exp_grp '$s'\n"
                 . "  chmod 2770 '$s'\n";
+        }
+    }
+    # SM1599: paths outside lazysite/ whose group is wrong (the asset mirror): the same
+    # recursive chown, on the path itself.
+    my %extra_seen;
+    for my $extra ( sort grep { !$extra_seen{$_}++ } @chown_extra ) {
+        if ( $> == 0 ) {
+            my $bad = 0;
+            find_noting( '--fix', { no_chdir => 1, wanted => sub {
+                        my @s = lstat $File::Find::name or return;
+                        return if -l _;
+                        set_owner( $exp_uid, $exp_gid, $File::Find::name ) or $bad++;
+            } }, $extra );
+            if ($bad) {
+                print "not fixed: chown -R $exp_user:$exp_grp $extra - $bad change(s) did not take\n";
+                $not_taken += $bad;
+            }
+            else {
+                print "fixed: chown -R $exp_user:$exp_grp $extra\n";
+                $fixed++;
+            }
+        }
+        else {
+            print "skip: ownership fix needs root - run:\n"
+                . "  chown -R $exp_user:$exp_grp '$extra'\n";
         }
     }
     if ($chown_needed) {

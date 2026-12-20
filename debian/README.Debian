@@ -19,7 +19,18 @@ Installing or upgrading this package only refreshes the host payload at
 /usr/share/lazysite. It NEVER touches a site tree. Sites are created and
 upgraded FROM that payload by the `lazysite` CLI, running AS THE SITE
 USER, so every file in the site tree carries the right ownership from
-the start - no chown-after repair pass:
+the start - no chown-after repair pass. The installer gives everything it
+lays the serving group (the web server's group, www-data on Debian, or
+--serving-group) and the setgid bit on the directories, whatever the
+parent folder's group and mode. What it needs of the site user is ONE
+thing: the site user must be IN the serving group, because a user can
+give a file only to a group it is in. Once, as root:
+
+    usermod -aG www-data siteuser
+
+and a new login for siteuser (a running session keeps its old groups).
+Without it `lazysite provision` and `lazysite backups --restore-full` stop
+before laying anything and print that command:
 
     sudo -u siteuser lazysite provision \
         --docroot /home/siteuser/web/example.com/public_html \

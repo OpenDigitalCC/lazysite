@@ -70,6 +70,14 @@ Sections below are per-release notes, newest first. Where an older section says
 
 ## Unreleased (0.17.3)
 
+**`lazysite provision` and `--restore-full` put what they lay in the web server's group, and stop first when the site user is not in it (SM1599).** Upgrades and reinstalls are not affected: they follow the group the existing tree is in, as before, and a running site is not touched. What changes is a NEW site, or a restore, on the package route. The installer now gives every path it lays the serving group (`--serving-group`, default `www-data`) and the setgid bit to the directories, whatever the parent folder's group and mode; before, the tree took the site folder's group and the check failed 21 times. A user can give a file only to a group it is in, so a site user who is not in the serving group now gets exit status 2 from `lazysite provision` or `lazysite backups --restore-full`, before anything is laid, and the message prints the one command. As root, once per site user, then start a new login for that user (a running session keeps its old groups):
+
+```bash
+usermod -aG www-data SITEUSER
+```
+
+A site folder that is already in a group of its own that you chose (setgid, with the web user in it) is left as it is: the verbs, and the installer itself, take `www-data` only for a folder not yet made or in its owner's own primary group, and keep any other group (also when run as root). `lazysite check` now names the directory for a `lazysite-assets` group fault, and `--fix` as root repairs it. In the container, `lazysite-sites check` now expects the site's own group (SM1603), so it no longer reports a failure per store on a healthy site.
+
 **The `submit_feedback` tool and the `feedback` capability are removed (SM1578).** A new extension, AI forms, replaces them (off until you enable it on the Extensions page; see the operator guide). Nothing needs doing for a site to keep working: a group whose settings file still says `feedback: 1` loads as before, the retired key holds nothing, and no group is changed. The reports an earlier release wrote under `lazysite/feedback/` are left where they are and are no longer read by anything; delete the directory when you have no use for them.
 
 **Search results are rendered on the server (SM414).** Nothing to do. A site that edited its starter `search-results` page keeps that page as it is, and so

@@ -328,10 +328,12 @@ subtest 'a refused health check says the failure and its file' => sub {
     my $entry = slurp("$pkg/entrypoint.sh");
     my ($fn) = $entry =~ /^(health_failures\(\) \{[^\n]*\n.*?^\})/ms;
     ok( $fn, 'health_failures is in the entrypoint' ) or return;
+    my ($sg) = $entry =~ /^(serving_group\(\) \{.*?^\})/ms;
+    ok( $sg, 'and so is the group it asks the check for' ) or return;
     like( $entry, qr/health check named a failure: \$\(health_failures "\$name"\)/, 'and the refused status carries it' );
     my $key = '/srv/sites/shop/html-lazysite-private/svc.key';
     spit( "$t/hf.out", "[  ok  ] pages\n[ FAIL ] the Odoo service credential's key file is not usable: odoo_service_key_file '$key' is mode 0644; it must deny group and other (chmod 600)\n         -> chmod 600\n[ warn ] x\n" );
-    spit( "$t/hf.sh", join( "\n", 'PERL=perl ENGINE=/e SITES=/srv/sites', "site_run() { cat '$t/hf.out'; }", $fn, 'health_failures shop', '' ) );
+    spit( "$t/hf.sh", join( "\n", 'PERL=perl ENGINE=/e SITES=/srv/sites', "site_run() { cat '$t/hf.out'; }", 'spawn() { echo 20000; }', $sg, $fn, 'health_failures shop', '' ) );
     my $out = qx(bash \Q$t/hf.sh\E 2>&1);
     like( $out, qr/\[ FAIL \].*odoo_service_key_file '\Q$key\E' is mode 0644/, 'the FAIL line is in the status, naming the file and its mode' );
     unlike( $out, qr/\[  ok  \]|\[ warn \]/, 'and only the failures' );

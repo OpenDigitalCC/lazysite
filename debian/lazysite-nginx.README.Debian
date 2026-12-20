@@ -60,8 +60,14 @@ lazysite@example.com` - the pattern is documented in the
 lazysite-common README.Debian and in the unit file.
 
 Note: the CGI runs as the fcgiwrap user (www-data on Debian) - the same
-identity Apache's mod_cgi gives it, so the provisioned group/setgid
-layout needs no adjustment.
+identity Apache's mod_cgi gives it. The provisioned group/setgid layout
+needs no adjustment once the site user is in that group: `lazysite
+provision` and `lazysite backups --restore-full` give everything they lay
+the web server's group and the setgid bit themselves, whatever the parent
+folder's group and mode, but only into a group the site user is in. Add
+the site user once, as root (`usermod -aG www-data siteuser`, then a new
+login); until then both verbs stop before laying anything and print that
+command.
 
 `lazysite-nginx-vhost remove <domain>` deletes the vhost file only -
 site content is never touched.

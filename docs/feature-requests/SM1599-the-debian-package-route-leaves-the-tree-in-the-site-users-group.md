@@ -4,10 +4,11 @@ title: "SM1599: the Debian package route leaves a provisioned or restored tree i
 subtitle: "On the package route, `lazysite provision` and `lazysite backups --restore-full` both leave every store in the site user's own group. The check fails 21 times, the CGI cannot read the auth secret, and the restored site answers 500. The READMEs say no adjustment is needed. The tarball route passes only because its parent folder was setgid to the serving group, a precondition no document names."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, gate 1 (the restore rehearsal) on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: install
+status-note: "SHIPPED (next release) - provision and --restore-full give everything they lay the serving group and g+s on directories, whatever the parent; a site user outside the group is refused first with the usermod command. lazysite-assets remedy names its path. READMEs and guide updated. Tests: tools/1009, 1010."
 ---
 
 # What happens

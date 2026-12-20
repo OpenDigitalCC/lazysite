@@ -179,9 +179,15 @@ site_run() {    # NAME COMMAND...: the command, as that site's user
     spawn run "$n" -- "$@"
 }
 
-# The group install.pl is told is the site's: its own gid, which is its uid. Only a test
-# says otherwise (it cannot change a file's group), as it names its own nginx and perl.
-serving_group() { printf '%s' "${LAZYSITE_SERVING_GROUP:-$1}"; }
+# The group install.pl is told is the site's, and `lazysite-sites check` expects the same: asked of
+# the spawner, which is the one place that says it (SM1603).
+# An empty answer is a refusal: an empty group would be passed on as "no group named".
+serving_group() {    # NAME
+    local g
+    g=$(spawn group "$1") || return 1
+    [ -n "$g" ] || return 1
+    printf '%s' "$g"
+}
 
 # A site that has been brought to an image is known by a file of ours, outside its folder
 # (this process reads nothing inside one); a site that has not been moved to its own uid
@@ -296,7 +302,12 @@ restore_hint() {    # NAME STATE_VERSION IMAGE_VERSION
 # file a refusal names), so the status is not "a failure" and nothing more.
 health_failures() {    # NAME
     local out
-    out=$(site_run "$1" "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE" 2> /dev/null \
+    local group
+    group=$(serving_group "$1") || {
+        printf '%s' "the site's group could not be read (lazysite-spawn group $1 said nothing)"
+        return 0
+    }
+    out=$(site_run "$1" "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE" --group "$group" 2> /dev/null \
         | grep -F ' FAIL ]' | head -n 3 | tr '\n\t' '  ')
     printf '%s' "${out:-no FAIL line was read back}"
 }
@@ -337,8 +348,13 @@ install_site() {    # NAME DOMAIN
                 ;;
         esac
     fi
+    local sgroup
+    if ! sgroup=$(serving_group "$name"); then
+        status_set "$name" refused "the group the site is run in could not be read (lazysite-spawn group $name said nothing) - run: lazysite-sites restart $name"
+        return 1
+    fi
     local args=(--docroot "$docroot" --cgibin "$ENGINE" --mode "$mode" --engine shared
-        --serving-group "$(serving_group "$uid")")
+        --serving-group "$sgroup")
     if [ "$mode" = provision ]; then
         args+=(--domain "$domain")
     fi

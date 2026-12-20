@@ -14,6 +14,8 @@
 #   init                     make the volume's own files root's, and its directory one a
 #                            site can pass through and nobody can list
 #   uid NAME                 print NAME's uid; allocate one first when it has none
+#   group NAME               print NAME's group (its gid, which is its uid): the one place that
+#                            says what group a site is run in, for the installer and the check
 #   prepare [--bare] NAME    give NAME a uid and a folder that is its own, in modes that
 #                            are its own; print the uid (--bare: the folder alone, with
 #                            none of its trees)
@@ -389,7 +391,17 @@ if ( $verb eq 'uid' ) {
     printf "%d\n", uid_of( $args[0] );
     exit 0;
 }
+# SM1603: the group a site is run in (the installer is told it, the check expects it). Never
+# allocates: a name with no uid is a fault. LAZYSITE_SERVING_GROUP is the test-only override
+# (a test cannot change a file's group), read here and nowhere else.
+if ( $verb eq 'group' ) {
+    fail('group needs NAME') unless @args == 1;
+    my $g = length( $ENV{LAZYSITE_SERVING_GROUP} // '' ) ? $ENV{LAZYSITE_SERVING_GROUP} : uid_known( $args[0] );
+    print "$g\n";
+    exit 0;
+}
 if ( $verb eq 'prepare' ) {
+
     my $bare = @args && $args[0] eq '--bare' ? shift @args : 0;
     fail('prepare needs [--bare] NAME') unless @args == 1;
     printf "%d\n", prepare( $args[0], $bare );
