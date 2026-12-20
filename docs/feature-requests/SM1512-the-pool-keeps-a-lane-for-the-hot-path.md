@@ -8,7 +8,7 @@ status: candidate
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 3"
 area: performance
-status-note: "CANDIDATE, filed 2026-11-28. R1 built on n930 (0.17.11); R3 on n956 (PENDING); R2 on n969, ON by default (low defaults, no swap, check reads the cgroup) on n972 under ruling 365 (PENDING; t/tools/894-896, 903-905); R4 not built; SM1477 first (ruling 332). The order of degradation is still to prove in the lab (SM1516)."
+status-note: "CANDIDATE, filed 2026-11-28. R1 built on n930 (0.17.11); R3 on n956 (PENDING); R2 on n969, ON by default (low defaults, no swap, check reads the cgroup) on n972 under ruling 365 (PENDING; t/tools/894-896, 903-905); R4 is built as SM1477's always-on flag (installers/docker/lazysite-sites cmd_always_on, t/tools/810), not here. The order of degradation is still to prove in the lab (SM1516)."
 ---
 
 # What was seen

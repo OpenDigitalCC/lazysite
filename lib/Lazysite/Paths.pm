@@ -43,7 +43,7 @@ use Exporter 'import';
 
 our @EXPORT_OK = qw(lazysite_dir external_lazysite_dir internal_lazysite_dir site_path
     stray_lazysite canonical_docroot processor_candidates find_processor dev_extension_dirs
-    pool_conf_for docroot_of);
+    pool_conf_for pool_front_door_for docroot_of);
 
 our $DIRNAME = 'lazysite';
 
@@ -346,6 +346,23 @@ sub pool_conf_for {
         return "$dir/$c" if ( Cwd::abs_path($root) // $root ) eq $want;
     }
     return undef;
+}
+
+# SM1515 R1: WHETHER THIS DOCROOT'S POOL RUNS THE ONE-RULE FRONT DOOR (FRONT_DOOR=1 in its
+# conf, true as tools/lazysite-pool.pl reads it: 1, true, yes or on). The front door routes
+# every path itself, so it alone hands any warm endpoint to its parent; the split templates
+# send the pool only the one path they name. 0 when there is no conf or the line is absent.
+sub pool_front_door_for {
+    my ($docroot) = @_;
+    my $conf = pool_conf_for($docroot);
+    return 0 unless defined $conf;
+    open my $fh, '<', $conf or return 0;
+    my $v;
+    while ( my $l = <$fh> ) {
+        $v = $1 if $l =~ /^\s*FRONT_DOOR\s*=\s*"?([^"\s]*)"?/;
+    }
+    close $fh;
+    return ( defined $v && lc($v) =~ /\A(?:1|true|yes|on)\z/ ) ? 1 : 0;
 }
 
 1;

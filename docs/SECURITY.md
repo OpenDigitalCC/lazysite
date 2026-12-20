@@ -103,6 +103,16 @@ Trust boundaries (each is where an attacker's input crosses into trusted code):
     lazysited as the request-path user, listening on a 0600 socket in the site's 0700
     `lazysite/run/`. The one-rule pool hands it the endpoint's requests; it holds
     compiled code and nothing else, and forks a fresh child per request.
+    SM1515 R1: behind the one-rule pool (FRONT_DOOR=1 in its conf) the payments endpoint has a
+    parent of its own (the payments-endpoint service). The split templates route only the Odoo
+    path to the pool, so they start none; a container site starts one only when its
+    operator-laid pool conf holds FRONT_DOOR=1 (the container gives its pool the front door by
+    environment and writes no conf). The parent is the same program on its own 0600 socket. Its webhook door reads
+    its raw signed body in the child exactly as in a CGI (the front door passes the body and the
+    request environment on; the signature is checked over those bytes in the child,
+    t/integration/851); a child serves one request and shares no body, connection or key with
+    another, and the parent holds code only. A paid webhook's hand-off detaches from the child as
+    it does from the CGI.
 15. **An extension's code in a core process** (SM1369 X1, 0.16.6; confirmed by the release
     manager on 2026-11-06, ruling 142) -> the hook loader,
     `Lazysite::Extensions::Hooks::call_hook`, runs a function an enabled extension

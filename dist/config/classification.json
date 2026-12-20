@@ -828,6 +828,16 @@
       "why": "as ../lib"
     },
     {
+      "path": "{DOCROOT}/../extensions/payments/lib/Lazysite/Daemon",
+      "mode": "0755",
+      "why": "as ../lib"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/payments/lib/Lazysite/Daemon/Service",
+      "mode": "0755",
+      "why": "as ../lib - SM1515, the payments extension's daemon service, the endpoint's warm-fork parent"
+    },
+    {
       "path": "{DOCROOT}/../extensions/payments/lib/Lazysite/Payments",
       "mode": "0755",
       "why": "as ../lib - SM1158, the payments extension's provider seam, configuration, secrets and actions"

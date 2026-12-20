@@ -4,11 +4,11 @@ title: "SM1515: the checkout start keeps Stripe warm and off the long path"
 subtitle: "The call that starts a Stripe checkout cannot leave the request, but its preparation can be held warm, its timeout can be short, and the order write and the mail can follow the redirect. Stripe's share is reported on its own."
 brand: plain
 standard-margins: true
-status: partial
+status: shipped
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 8"
 area: performance
-status-note: "PARTIALLY SHIPPED (0.17.14): CANDIDATE, filed 2026-11-28. R2 and R4 built on branch claude/the-payments-path-is-timed-and-watched: payments_provider_timeout (default 20 s) and a Server-Timing phase for the provider call. R1, R3, R5 not built. No Stripe call was measured (no egress). Depends on SM1513 and SM1480; payment side is SM1158 S5-S7."
+status-note: "SHIPPED (PENDING): R1 on the one-rule pool only: lazysite-pay.pl is warm (preload of LWP, TLS, the provider module) with a payments-endpoint service, compile held, no connection shared (t/integration/851); split templates keep fcgiwrap. R2, R4 built earlier. R3 true by construction, R5 built, both pinned (t/integration/849). Not measured: Stripe (SM1516)."
 ---
 
 # What was seen
@@ -53,7 +53,7 @@ R3
 
 R4
 : The checkout start reports its phases in `Server-Timing`: our share (`call`, `render`) and Stripe's share
-  (`call;desc="stripe"`), so the two budgets are read separately.
+  (`provider;desc="stripe"`, as built), so the two budgets are read separately.
 
 R5
 : The checkout start reads price and stock live (SM1513 R3) before it calls Stripe, so a change is shown

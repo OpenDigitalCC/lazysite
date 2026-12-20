@@ -256,8 +256,24 @@ sub hooks {
 # page of the site's own at that path wins.
         site_pages => [ { page => 'pay.md', path => 'Lazysite::Payments::Pages::pay_path' } ],
 
-        # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
-        endpoints => [ { script => 'lazysite-pay.pl' } ],
+   # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
+   # SM1515 R1: it is warm - the pool's front door hands it to its warm-fork parent, the
+   # payments-endpoint service below, when one is listening - and the parent compiles what
+   # the start and the webhook load on the way (the provider module, which loads its
+   # transport at the call, and LWP, TLS and the hashing under it). A child is forked per
+   # request, so no connection is shared: only the compile is held.
+        endpoints => [
+            { script => 'lazysite-pay.pl', warm => 1,
+                preload => [ qw(Lazysite::Payments::Stripe LWP::UserAgent LWP::Protocol::https IO::Socket::SSL
+                        Net::SSLeay HTTP::Request JSON::PP Digest::SHA) ] },
+        ],
+
+# SM1515 R1: the endpoint's warm-fork parent, run by lazysited behind a one-rule pool (the front door; the split templates do not route it)
+# extension's), by the generic launcher.
+        services => [
+            { name => 'payments-endpoint', wanted => 'Lazysite::Daemon::Service::PaymentsEndpoint::wanted',
+                run => 'Lazysite::Daemon::Service::PaymentsEndpoint::run' },
+        ],
 
 # SM1369 X6 (H-6), n962: what `lazysite check` says of the extension - one line, whether the
 # hand-off can run (the Odoo service credential is set). It asks Odoo nothing.
