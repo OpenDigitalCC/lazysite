@@ -15,7 +15,8 @@
 #   - without --pool no parent starts, no socket exists, and the call is answered
 #   - stopping the server stops the parent and removes its socket
 #   - a site whose extension is not enabled gets no parent
-# Every wait is bounded; every process started is stopped by pid or group, the END
+# Every wait is for the event it asserts and is bounded, the bound scaled by
+# TestHelper::time_scale (SM1610: 4 under Devel::Cover); every process started is stopped by pid or group, the END
 # block included.
 use strict;
 use warnings;
@@ -27,7 +28,7 @@ use IO::Select;
 use POSIX ();
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root setup_test_site site_tempdir);
+use TestHelper qw(repo_root setup_test_site site_tempdir time_scale wait_until);
 
 my $root = repo_root();
 ( my $tmp = site_tempdir() ) =~ s{/public_html\z}{};
@@ -41,7 +42,6 @@ END {
 }
 
 sub slurp { open my $fh, '<', $_[0] or return ''; local $/; my $t = <$fh>; close $fh; return $t // '' }
-sub nap   { select( undef, undef, undef, $_[0] ) }
 
 # The engine root: the tree linked, with a copy of the server and the stand-in endpoint.
 my $eroot = "$tmp/engine-root";
@@ -117,11 +117,7 @@ sub start_server {
     }
     push @servers, $pid;
     my $up = 0;
-    for ( 1 .. 300 ) {    # 60 s
-        if ( slurp($out) =~ /Press Ctrl\+C/ ) { $up = 1; last }
-        last if waitpid( $pid, POSIX::WNOHANG() ) == $pid;
-        nap(0.2);
-    }
+    wait_until( sub { $up = 1 if slurp($out) =~ /Press Ctrl\+C/; $up }, 60, $pid );
     my $text = slurp($out);
     my %s = ( pid => $pid, port => $port, doc => $doc, out => $out, up => $up, text => $text );
     if ( $text =~ /pool:\s+pid (\d+), socket (\S+)/ ) { $s{pool_pid} = $1; push @pools, $1 }
@@ -131,9 +127,9 @@ sub start_server {
 
 sub http_get {
     my ( $port, $path ) = @_;
-    my $c = IO::Socket::INET->new( PeerAddr => '127.0.0.1', PeerPort => $port, Proto => 'tcp', Timeout => 10 ) or return ( 0, "connect: $!" );
+    my $c = IO::Socket::INET->new( PeerAddr => '127.0.0.1', PeerPort => $port, Proto => 'tcp', Timeout => 10 * time_scale() ) or return ( 0, "connect: $!" );
     print {$c} "GET $path HTTP/1.0\r\nHost: localhost\r\n\r\n";
-    my ( $buf, $sel, $until ) = ( '', IO::Select->new($c), time + 30 );
+    my ( $buf, $sel, $until ) = ( '', IO::Select->new($c), time + 30 * time_scale() );
     while ( time < $until ) {
         next unless $sel->can_read(1);
         my $r = sysread( $c, my $chunk, 65536 );
@@ -155,11 +151,7 @@ sub fake_call {
 sub stop_server {
     my ($s) = @_;
     kill 'TERM', $s->{pid};
-    for ( 1 .. 300 ) {
-        return 1 if waitpid( $s->{pid}, POSIX::WNOHANG() ) == $s->{pid};
-        nap(0.1);
-    }
-    return 0;
+    return wait_until( sub { waitpid( $s->{pid}, POSIX::WNOHANG() ) == $s->{pid} }, 30 ) ? 1 : 0;
 }
 
 # --- with --pool: a parent starts, and a call is answered by a child of it ---
@@ -168,7 +160,7 @@ sub stop_server {
     ok( $s->{up} && defined $s->{pool_pid}, 'the server with --pool came up' ) or TestHelper::cannot_run( $s->{text} );
     ok( defined $s->{parent_pid}, 'it reports the warm-fork parent it started' ) or TestHelper::cannot_run( $s->{text} );
     like( $s->{sock}, qr{/lazysite/run/fake-endpoint\.sock\z}, 'on the socket the pool\'s worker looks for' );
-    ok( -S $s->{sock}, 'the socket exists' );
+    ok( wait_until( sub { -S $s->{sock} }, 10 ), 'the socket exists' );
     ok( kill( 0, $s->{parent_pid} ), 'and the parent is running' );
     is( ( stat $s->{sock} )[2] & 07777, 0600, 'the socket is the user\'s alone' );
 
@@ -182,12 +174,13 @@ sub stop_server {
 
     # The parent stopped: the call is answered as before, by a program of its own.
     kill 'TERM', $s->{parent_pid};
-    my $gone = 0;
-    for ( 1 .. 100 ) {
-        http_get( $s->{port}, '/hello' );    # the server reaps its children at each accept
-        if ( !kill( 0, $s->{parent_pid} ) ) { $gone = 1; last }
-        nap(0.1);
-    }
+    my $gone = wait_until(
+        sub {
+            http_get( $s->{port}, '/hello' );    # the server reaps its children at each accept
+            return !kill( 0, $s->{parent_pid} );
+        },
+        10
+    );
     ok( $gone, 'the parent is stopped (by its pid)' );
     my ( $st3, $pid3, $ppid3, $raw3 ) = fake_call($s);
     is( $st3, 200, 'with the parent stopped the call is still answered' ) or diag $raw3;
@@ -204,8 +197,7 @@ sub stop_server {
     my $pp = $s->{parent_pid};
     ok( kill( 0, $pp ), 'the parent runs' );
     ok( stop_server($s), 'the server stops' );
-    my $gone = 0;
-    for ( 1 .. 100 ) { if ( !kill( 0, $pp ) ) { $gone = 1; last } nap(0.1) }
+    my $gone = wait_until( sub { !kill( 0, $pp ) }, 10 );
     ok( $gone, 'the parent it started is gone with it' );
     ok( !-e $s->{sock}, 'and its socket is removed' );
 }

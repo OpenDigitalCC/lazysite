@@ -14,6 +14,9 @@
 #   - the service that uses it (Lazysite::Daemon::Service::OdooEndpoint) calls it
 #     and no longer carries a copy of the start, the wait or the stop
 # Every process started is stopped by pid, on every path, the END block included.
+# SM1610: every bound on a wait is scaled by TestHelper::time_scale() (4 under
+# Devel::Cover, where a perl starts several times slower); each wait ends on the
+# event it asserts, never on a pause.
 use strict;
 use warnings;
 use Test::More;
@@ -23,7 +26,7 @@ use Time::HiRes ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
-use TestHelper qw(repo_root site_tempdir);
+use TestHelper qw(repo_root site_tempdir time_scale);
 use Lazysite::WarmFork::Wire   ();
 use Lazysite::WarmFork::Launch ();
 
@@ -60,7 +63,7 @@ sub main {
 PERL
 
 sub answers {
-    my $r = Lazysite::WarmFork::Wire::request( $sock, { REQUEST_METHOD => 'GET' }, '', timeout => 5 );
+    my $r = Lazysite::WarmFork::Wire::request( $sock, { REQUEST_METHOD => 'GET' }, '', timeout => 5 * time_scale() );
     return $r;
 }
 
@@ -78,7 +81,7 @@ my ( $pid, $rd ) = Lazysite::WarmFork::Launch::start( docroot => "$base/docroot"
 ok( $pid, 'start returns the parent\'s pid' ) or TestHelper::cannot_run('the launcher did not start a process');
 push @STARTED, $pid;
 ok( $rd, '...and a reader on its output' );
-ok( Lazysite::WarmFork::Launch::wait_ready( $pid, $rd, undef, wait => 30 ), 'the parent says it is ready' )
+ok( Lazysite::WarmFork::Launch::wait_ready( $pid, $rd, undef, wait => 30 * time_scale() ), 'the parent says it is ready' )
     or TestHelper::cannot_run('the warm-fork parent did not say it was ready');
 ok( -S $sock, 'its socket exists' );
 {
@@ -88,7 +91,7 @@ ok( -S $sock, 'its socket exists' );
     is( $cppid, $pid, 'by a child of the parent the launcher started' );
     isnt( $cpid, $pid, '...which is not the parent itself' );
 }
-is( Lazysite::WarmFork::Launch::stop( $pid, wait => 10 ), 1, 'stop ends the parent on TERM and says so' );
+is( Lazysite::WarmFork::Launch::stop( $pid, wait => 10 * time_scale() ), 1, 'stop ends the parent on TERM and says so' );
 ok( !kill( 0, $pid ), '...and the process is gone' );
 
 # --- a script that is not there ----------------------------------------------------
@@ -97,8 +100,8 @@ ok( !kill( 0, $pid ), '...and the process is gone' );
     ok( $p, 'a start for a missing script still makes the process' );
     push @STARTED, $p if $p;
     my $t0 = Time::HiRes::time();
-    is( Lazysite::WarmFork::Launch::wait_ready( $p, $r, undef, wait => 20 ), 0, 'wait_ready is 0 for a program that ends before it is ready' );
-    cmp_ok( Time::HiRes::time() - $t0, '<', 15, '...promptly, not at the end of the wait' );
+    is( Lazysite::WarmFork::Launch::wait_ready( $p, $r, undef, wait => 20 * time_scale() ), 0, 'wait_ready is 0 for a program that ends before it is ready' );
+    cmp_ok( Time::HiRes::time() - $t0, '<', 15 * time_scale(), '...promptly, not at the end of the wait' );
     waitpid( $p, 0 );    # the caller reaps what ended on its own
     ok( !kill( 0, $p ), '...and no process is left' );
 }
@@ -108,7 +111,7 @@ ok( !kill( 0, $pid ), '...and the process is gone' );
     my ( $p, $r ) = Lazysite::WarmFork::Launch::start( docroot => "$base/docroot", script => $probe, socket => "$base/run/abort.sock",
         args => [ '--check-every', 1, '--settle', 1 ] );
     push @STARTED, $p if $p;
-    is( Lazysite::WarmFork::Launch::wait_ready( $p, $r, sub { 1 }, wait => 20 ), 0, 'an abort that is true ends the wait with 0' );
+    is( Lazysite::WarmFork::Launch::wait_ready( $p, $r, sub { 1 }, wait => 20 * time_scale() ), 0, 'an abort that is true ends the wait with 0' );
     Lazysite::WarmFork::Launch::stop($p);
     ok( !kill( 0, $p ), '...and the parent is stopped by its pid' );
 }

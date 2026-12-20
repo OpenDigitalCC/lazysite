@@ -28,7 +28,7 @@ use Time::HiRes ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
-use TestHelper qw(repo_root env_passthrough);
+use TestHelper qw(repo_root env_passthrough time_scale);
 use OdooTest   qw(oom_or_skip shop_ready bind quiet);
 
 BEGIN { oom_or_skip() }
@@ -39,8 +39,12 @@ use Lazysite::Daemon::Service::Oomd         ();
 use Lazysite::Daemon::Service::OdooEndpoint ();
 
 my $root  = repo_root();
-my $DELAY = 5;    # seconds the test double holds the pass; an answer must come well inside it
-my $FAST  = 3;    # an answer slower than this waited for the prune
+# SM1610: both bounds scale by one factor (TestHelper::time_scale, 4 under
+# Devel::Cover). A fixed 5 s hold was shorter than a covered request, so the prune
+# had finished before the answer arrived and "still running" was never true.
+my $SCALE = time_scale();
+my $DELAY = 5 * $SCALE > 30 ? 30 : 5 * $SCALE;    # seconds the test double holds the pass (the pass accepts at most 30); an answer must come well inside it
+my $FAST  = $DELAY * 0.6;    # an answer slower than this waited for the prune
 
 my $SCRIPT = '/cgi-bin/lazysite-odoo.pl';
 my ( $PLANS, $STAMP, $LOG, $SITE );
@@ -59,12 +63,8 @@ sub lock_held {    # the stamp's flock is held by a running pass
     return flock( $fh, LOCK_EX | LOCK_NB ) ? ( flock( $fh, LOCK_UN ) && 0 ) : 1;
 }
 
-sub wait_free {
-    for ( 1 .. 400 ) {
-        return 1 if -e $STAMP && !lock_held();
-        select( undef, undef, undef, 0.05 );
-    }
-    return 0;
+sub wait_free {    # the prune ends within its hold; 20 s more, scaled by wait_until
+    return wait_until( sub { -e $STAMP && !lock_held() }, 5 + 20 ) ? 1 : 0;
 }
 
 sub reset_stamp { unlink $STAMP }
@@ -189,19 +189,20 @@ subtest 'warm-fork: the answer arrives while the prune is still running' => sub 
         SCRIPT_NAME => $SCRIPT, REDIRECT_URL => $SCRIPT, REQUEST_URI => "$SCRIPT?csrf=1",
         QUERY_STRING => 'csrf=1', LAZYSITE_ODOO_PRUNE_TEST_DELAY => $DELAY );
     my $t0  = Time::HiRes::time();
-    my $res = Lazysite::WarmFork::Wire::request( $sock, \%params, undef, timeout => 30 );
+    my $res = Lazysite::WarmFork::Wire::request( $sock, \%params, undef, timeout => 30 * $SCALE );
     my $took = Time::HiRes::time() - $t0;
     like( $res->{out} // '', qr/\AStatus: 200/, 'the warm-fork child answered' ) or diag $res->{out};
     cmp_ok( $took, '<', $FAST, "the answer took ${took}s, well inside the ${DELAY}s prune" );
     ok( -d "$wplans/$id", 'the expired plan is still there when the answer is in' );
     my $held = do { open my $fh, '<', $wstamp or die "no stamp: $!"; flock( $fh, LOCK_EX | LOCK_NB ) ? 0 : 1 };
     ok( $held, 'and the prune is still running' );
-    my $free;
-    for ( 1 .. 400 ) {
-        open my $fh, '<', $wstamp or last;
-        if ( flock( $fh, LOCK_EX | LOCK_NB ) ) { $free = 1; last }
-        select( undef, undef, undef, 0.05 );
-    }
+    my $free = wait_until(
+        sub {
+            open my $fh, '<', $wstamp or return 0;
+            return flock( $fh, LOCK_EX | LOCK_NB ) ? 1 : 0;
+        },
+        5 + 20
+    );
     ok( $free, 'the prune completes afterwards' );
     ok( !-d "$wplans/$id", 'and removed the expired plan' );
     my $log = do { open my $lf, '<', "$wd/lazysite/logs/odoo-prune.log" or die "no prune log: $!"; local $/; <$lf> };

@@ -4,10 +4,11 @@ title: "SM1610: six tests that wait on a time or a daemon fail under coverage an
 subtitle: "Under Devel::Cover, daemon/13, 15 and 97, integration/850, odoo/62 and odoo/361 fail on every run and again alone; each passes plainly straight after. A group that runs them never finishes its coverage."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-20
 raised-by: "the lazysite testing agent, the coverage run on v0.17.18, lab machine lazysite-dev-1, 20 December 2026"
 area: tests
+status-note: "PARTIAL. Fix in: each of the six waits for its event under TestHelper::wait_until, bound scaled by time_scale (4 under Devel::Cover); daemon/15 checks the pid. Coverage-group proof open: only daemon/15 and 97 ran once under Devel::Cover; 13, integration/850, odoo/62 and odoo/361 have no coverage run, none on 4 vCPU."
 ---
 
 # What happens

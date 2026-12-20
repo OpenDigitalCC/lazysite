@@ -100,7 +100,7 @@ sub oomd_stop {
     my ( $pid, $wait ) = @_;
     return undef unless $pid && kill 0, $pid;
     kill 'TERM', $pid;
-    my $until = Time::HiRes::time() + ( $wait // 40 );
+    my $until = Time::HiRes::time() + ( $wait // 40 ) * TestHelper::time_scale();
     while ( Time::HiRes::time() < $until ) {
         my $k = waitpid( $pid, POSIX::WNOHANG() );
         return $? >> 8 if $k == $pid;
@@ -117,7 +117,7 @@ sub oomd_up {
     require Lazysite::Odoo::Daemon;
     my ($sock) = Lazysite::Odoo::Daemon::socket_for($d);
     require Odoo::Ops::Daemon::Path;
-    return eval { Odoo::Ops::Daemon::Path->health( socket => $sock, timeout => 2 ) };
+    return eval { Odoo::Ops::Daemon::Path->health( socket => $sock, timeout => 2 * TestHelper::time_scale() ) };
 }
 
 # wait_until( CODE, SECONDS, PID ): CODE's true answer, or 0 when SECONDS pass.
@@ -126,16 +126,9 @@ sub oomd_up {
 # that has gone will not bring the thing up, and waiting out the rest of the
 # seconds only delayed the same failure (t/tools/154 starts a daemon from an
 # OOM that cannot start one, and waited the thirty seconds for it).
+# SM1610: SECS is multiplied by TestHelper::time_scale() (4 under Devel::Cover).
 sub wait_until {
-    my ( $code, $secs, $pid ) = @_;
-    my $until = Time::HiRes::time() + ( $secs // 20 );
-    while ( Time::HiRes::time() < $until ) {
-        my $r = $code->();
-        return $r if $r;
-        return 0 if $pid && waitpid( $pid, POSIX::WNOHANG() ) == $pid;
-        Time::HiRes::sleep(0.2);
-    }
-    return 0;
+    return TestHelper::wait_until(@_);    # SM1610: SECS scaled by TestHelper::time_scale
 }
 
 1;

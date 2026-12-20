@@ -30,7 +30,7 @@ use Time::HiRes ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
-use TestHelper                              qw(repo_root site_tempdir);
+use TestHelper                              qw(repo_root site_tempdir time_scale);
 use SocketRead                              ();
 use Lazysite::WarmFork::Wire                ();
 use Lazysite::Daemon::Service::OdooEndpoint ();
@@ -129,22 +129,24 @@ sub start_service {
     return $pid;
 }
 
+# SM1610: waits for the event, bounded by SECS x time_scale() (4 under Devel::Cover).
 sub wait_for {
     my ( $code, $secs ) = @_;
-    my $until = Time::HiRes::time() + ( $secs // 20 );
-    while ( Time::HiRes::time() < $until ) {
-        my $r = $code->();
-        return $r if $r;
-        Time::HiRes::sleep(0.05);
-    }
-    return 0;
+    return TestHelper::wait_until( $code, $secs // 20 );
 }
 
-sub answers { my $r = Lazysite::WarmFork::Wire::request( $sock, { REQUEST_METHOD => 'GET' }, '', timeout => 5 ); return $r->{complete} }
+# A pid that is a number and is running. A parent that did not come up leaves undef
+# here, and `kill 0, undef` dies "Can't kill a non-numeric process ID" (SM1610).
+sub alive {
+    my ($p) = @_;
+    return ( defined $p && $p =~ /\A\d+\z/ && kill( 0, $p ) ) ? 1 : 0;
+}
+
+sub answers { my $r = Lazysite::WarmFork::Wire::request( $sock, { REQUEST_METHOD => 'GET' }, '', timeout => 5 * time_scale() ); return $r->{complete} }
 
 sub ask {
     my ( $p, $body ) = @_;
-    my $r = Lazysite::WarmFork::Wire::request( $sock, { REQUEST_METHOD => 'GET', QUERY_STRING => '', %$p }, $body, timeout => 20 );
+    my $r = Lazysite::WarmFork::Wire::request( $sock, { REQUEST_METHOD => 'GET', QUERY_STRING => '', %$p }, $body, timeout => 20 * time_scale() );
     my ( $head, $json ) = split /\r\n\r\n/, $r->{out} // '', 2;
     return ( ( eval { decode_json( $json // '' ) } || {} ), $r, $head // '' );
 }
@@ -167,7 +169,8 @@ subtest 'each request is a fresh child of the parent, and nothing of the last on
     my %rand = map { $_->{rand} => 1 } @a;
     is( scalar keys %rand, 3, 'each child draws its own random numbers, though the parent drew one first' );
     for my $c (@a) {    # reaped by the parent within its one-second loop
-        ok( wait_for( sub { !kill( 0, $c->{pid} ) }, 5 ), "child $c->{pid} has exited" );
+        like( $c->{pid}, qr/\A\d+\z/, 'the child named its pid' ) or next;
+        ok( wait_for( sub { !alive( $c->{pid} ) }, 5 ), "child $c->{pid} has exited" );
     }
 };
 
@@ -220,8 +223,9 @@ subtest 'the parent is restarted when a file it loaded changes on disk' => sub {
     close $fh;
     my $after = wait_for( sub { my ($a) = ask( {} ); ( $a->{ppid} && $a->{ppid} != $before->{ppid} ) ? $a : 0 }, 20 );
     ok( $after, 'a new parent answers' );
-    ok( !kill( 0, $before->{ppid} ), '...and the old one has gone' );
-    ok( kill( 0,  $svc ), 'the service itself kept running (a restart, not a failure)' );
+    like( $before->{ppid}, qr/\A\d+\z/, 'the parent named its pid before the change' ) or return;
+    ok( wait_for( sub { !alive( $before->{ppid} ) }, 10 ), '...and the old one has gone' );
+    ok( alive($svc), 'the service itself kept running (a restart, not a failure)' );
     my $log = do { open my $l, '<', "$base/service.log"; local $/; <$l> // '' };
     like( $log, qr/restarted for a changed engine/, 'the service says why' );
 };
@@ -230,7 +234,8 @@ subtest 'a parent whose service is gone stops, and takes its socket with it' => 
     my ($a) = ask( {} );
     kill 'KILL', $svc;
     waitpid $svc, 0;
-    ok( wait_for( sub { !kill( 0, $a->{ppid} ) }, 10 ), 'the orphaned parent exits' );
+    like( $a->{ppid}, qr/\A\d+\z/, 'the parent named its pid' ) or return;
+    ok( wait_for( sub { !alive( $a->{ppid} ) }, 10 ), 'the orphaned parent exits' );
     ok( wait_for( sub { !-e $sock },              5 ),  'its socket is removed' );
 };
 
@@ -238,11 +243,12 @@ subtest 'SIGTERM to the service stops the parent' => sub {
     my $s2 = start_service();
     ok( wait_for( \&answers, 30 ), 'started again' );
     my ($a) = ask( {} );
+    like( $a->{ppid}, qr/\A\d+\z/, 'the parent named its pid' ) or do { kill 'KILL', $s2; waitpid $s2, 0; return };
     kill 'TERM', $s2;
     my $rc;
     wait_for( sub { my $k = waitpid( $s2, POSIX::WNOHANG() ); $rc = $? >> 8 if $k == $s2; $k == $s2 }, 20 );
     is( $rc, 0, 'the service exits 0' );
-    ok( !kill( 0, $a->{ppid} ), 'the parent is gone' );
+    ok( !alive( $a->{ppid} ), 'the parent is gone' );
     ok( !-e $sock,              'and so is the socket' );
 };
 

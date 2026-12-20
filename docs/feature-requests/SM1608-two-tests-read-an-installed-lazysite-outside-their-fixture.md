@@ -4,10 +4,11 @@ title: "SM1608: two tests read an installed lazysite outside their fixture"
 subtitle: "t/unit/daemon/05 and t/unit/tools/72 pass on a clean machine and fail on one that carries a lazysite package and site trees."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-20
 raised-by: "the lazysite testing agent, lab machine lazysite-dev-1, 19 December 2026"
 area: tests
+status-note: "SHIPPED (next release) - the code is right and the tests leaked: the extension lookup ends at the packaged directory and the CLI advice names `lazysite` when one is on PATH. daemon/05 points Extensions::PACKAGED at an empty directory and tools/72 sets LAZYSITE_CLI; both hold with a package stand-in."
 ---
 
 # What happens

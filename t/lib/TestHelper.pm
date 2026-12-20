@@ -6,6 +6,8 @@ use File::Temp   qw(tempdir);
 use Fcntl        qw(:flock O_WRONLY O_CREAT);
 use File::Path   qw(make_path);
 use File::Copy   ();
+use POSIX        ();
+use Time::HiRes  ();
 use File::Basename qw(dirname);                   # SM1369 X2: link_engine_extensions
 use Digest::SHA  qw(sha256_hex);
 use Scalar::Util qw(weaken);
@@ -24,6 +26,7 @@ our @EXPORT_OK = qw(
     env_passthrough
     repo_manifest_guard repo_root_lock cannot_run
     run_cmd run_child child_timeout feed_child reap_child
+    time_scale wait_until
     preserve_tracked
     changelog_text ext_lib_modules
     serviceable_docroot
@@ -312,6 +315,48 @@ END {
     printf STDERR "# run_child: %d starts, peak %d in one window, %d pauses (%s)\n",
         $child_starts, $child_peak, $child_pauses, $0
         if ( $ENV{LAZYSITE_TEST_CHILD_STATS} // '' ) eq '1' && $child_starts;
+}
+
+# SM1610: ONE FACTOR FOR EVERY BOUND A TEST PUTS ON A TIME OR A DAEMON. Under
+# Devel::Cover every Perl process starts and runs several times slower (the
+# instrument writes its data first), so a bound that is generous plainly is
+# short there, and a test that waits on a socket, a pid file or a log line fails
+# for the machine's pace and not for the code's. time_scale() is that factor: 4
+# when Devel::Cover is loaded or named in PERL5OPT / HARNESS_PERL_SWITCHES (what
+# tools/coverage.sh sets), else 1. LAZYSITE_TEST_TIME_SCALE overrides it (a
+# positive number), for a slower host or to prove a bound.
+sub time_scale {
+    my $v = $ENV{LAZYSITE_TEST_TIME_SCALE};
+    if ( defined $v && length $v ) {
+        if ( $v =~ /\A\d+(?:\.\d+)?\z/ && $v > 0 ) {
+            if ( $v > 20 ) {    # a typo must not make a hung wait last for ever
+                warn "TestHelper: LAZYSITE_TEST_TIME_SCALE=$v is above 20; using 20\n";
+                return 20;
+            }
+            return $v + 0;
+        }
+        warn "TestHelper: LAZYSITE_TEST_TIME_SCALE='$v' is not a positive number; ignored\n";
+    }
+    my $covered = $INC{'Devel/Cover.pm'}
+        || grep { /Devel::Cover/ } grep { defined } @ENV{qw(PERL5OPT HARNESS_PERL_SWITCHES)};
+    return $covered ? 4 : 1;
+}
+
+# Wait for the EVENT a test asserts: CODE is called until it returns true (that
+# value is returned) or SECS x time_scale() pass (0 is returned, so the caller's
+# assertion fails and names what did not come). An optional PID - the process the
+# event is waited FOR - ends the wait at once, with 0, when it has exited and been
+# reaped here. Never a fixed pause followed by a check.
+sub wait_until {
+    my ( $code, $secs, $pid ) = @_;
+    my $until = Time::HiRes::time() + ( $secs // 20 ) * time_scale();
+    while ( Time::HiRes::time() < $until ) {
+        my $r = $code->();
+        return $r if $r;
+        return 0 if $pid && waitpid( $pid, POSIX::WNOHANG() ) == $pid;
+        Time::HiRes::sleep(0.05);
+    }
+    return 0;
 }
 
 # SM1245: how long a test waits for one child. A test's child is one CGI request

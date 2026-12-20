@@ -28,7 +28,7 @@ use POSIX    ();
 use JSON::PP ();
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
-use TestHelper                   qw(grant_caps add_account repo_root site_tempdir);
+use TestHelper                   qw(grant_caps add_account repo_root site_tempdir wait_until);
 use Lazysite::Daemon::Supervisor ();
 use Lazysite::Daemon::Service::Scheduler ();
 
@@ -92,11 +92,13 @@ subtest 'a forged service record cannot make the supervisor kill another process
     # longer ours, and that is asserted rather than assumed.
     my $ours = Lazysite::Daemon::Supervisor::_cmdline('self');
     my $theirs;
-    for ( 1 .. 200 ) {
-        $theirs = Lazysite::Daemon::Supervisor::_cmdline($victim);
-        last if defined $theirs && $theirs ne $ours;
-        select( undef, undef, undef, 0.1 );
-    }
+    wait_until(
+        sub {
+            $theirs = Lazysite::Daemon::Supervisor::_cmdline($victim);
+            return defined $theirs && $theirs ne $ours;
+        },
+        20
+    );    # bound x TestHelper::time_scale (SM1610)
     isnt( $theirs, $ours, 'the canary: the other process has become something else' ) or return;
     my $ticks = Lazysite::Daemon::Supervisor::_start_ticks($victim);
     ok( defined $ticks, 'the canary: its start time is readable from /proc' ) or return;
@@ -114,7 +116,12 @@ subtest 'a forged service record cannot make the supervisor kill another process
         open STDERR, '>', $log or die $!;
         exit Lazysite::Daemon::Supervisor::run( docroot => $d );
     }
-    sleep 2;
+    # SM1610: WAIT FOR THE LOG LINE, not a fixed 2 s. The supervisor says it
+    # left the process alone when it has read the forged record; under
+    # Devel::Cover that comes seconds late, and a pause shorter than that read
+    # the log before there was one. The bound is scaled, and a supervisor that
+    # never says it fails the `like` below.
+    wait_until( sub { slurp($log) =~ /not a service of this supervisor/ }, 20 );
 
     # Reaped, not `kill 0`: the victim is this test's child, and a killed child
     # is a zombie that `kill 0` still finds.
@@ -161,11 +168,9 @@ PL
     my $pid = fork();
     die "fork: $!" unless defined $pid;
     if ( $pid == 0 ) { exec $^X, $script or POSIX::_exit(127) }
-    my $done = 0;
-    for ( 1 .. 50 ) {
-        if ( waitpid( $pid, POSIX::WNOHANG() ) > 0 ) { $done = 1; last }
-        select( undef, undef, undef, 0.2 );
-    }
+    # SM1610: the bound is 10 s x TestHelper::time_scale (a perl starts several
+    # times slower under Devel::Cover); the event is the script's own exit.
+    my $done = wait_until( sub { waitpid( $pid, POSIX::WNOHANG() ) > 0 }, 10 );
     ok( $done, 'the stop returns within 10 s' ) or do { kill 'KILL', $pid; waitpid $pid, 0 };
     like( slurp($log), qr/still there after KILL/, 'and says which service did not go' );
 };

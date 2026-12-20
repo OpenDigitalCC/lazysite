@@ -317,6 +317,13 @@ subtest 'a job that reports failure is recorded with its reason' => sub {
     print {$w} JSON::PP::encode_json($runs);
     close $w;
     local $0 = "$root/nowhere/lazysited.pl";    # so the sibling lookup misses too
+    # SM1608: and so the LAST lookup misses too. Extensions::locate ends at the
+    # packaged directory (/usr/share/lazysite/extensions, where a package puts the
+    # engine); on a host that carries one, a stats.pl was found there and "no
+    # extension" ran it. The directory is the variable the lookup reads, so the
+    # fixture points it at a directory of its own that holds nothing.
+    require Lazysite::Extensions;
+    local $Lazysite::Extensions::PACKAGED = "$root/no-package/extensions";
     my $r2 = by_job( Lazysite::Daemon::Service::Scheduler::tick( docroot => $root ) );
     is( $r2->{'stats-rollup'}{outcome}, 'error', 'no extension: error' );
     like( $r2->{'stats-rollup'}{reason}, qr/not found/, 'saying it was not found' );

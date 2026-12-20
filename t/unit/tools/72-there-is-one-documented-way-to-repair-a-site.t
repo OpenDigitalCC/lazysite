@@ -95,6 +95,13 @@ SKIP: {
     my $d = File::Temp::tempdir( CLEANUP => 1 );
     mkdir "$d/lazysite";
 
+    # SM1608: the check's advice names the CLI as this host runs it
+    # (Util::cli_spelling): `lazysite` when one is on PATH - which a package puts
+    # at /usr/bin/lazysite - else the CLI beside the tool by path. The fixture
+    # names it (LAZYSITE_CLI, which the CLI and the Hestia updater set), so the
+    # stdout check reads the fixture's engine whatever the host carries.
+    local $ENV{LAZYSITE_CLI} = "$^X $root/tools/lazysite-cli.pl";
+
     my $err = "$d/err";
     my $rc  = system("$^X \Q$fp\E --docroot \Q$d\E >/dev/null 2>\Q$err\E");
     my $e   = do { open my $fh, '<', $err or die $!; local $/; <$fh> // '' };
