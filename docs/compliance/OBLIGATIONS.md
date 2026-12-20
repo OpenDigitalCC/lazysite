@@ -25,7 +25,7 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.19
+reviewed_at_version: 0.17.20
 content_sha:         c8547d3d824105d1
 reviewed_on:         2026-12-20
 next_review:         at the next release, whichever channel
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.20: what a person must confirm
+
+Patch-walked on 2026-12-20 by tools/release-material.pl for 0.17.20, an **edge patch** of 0.17.19, against the
+diff alone (`git diff v0.17.19 HEAD`, 37 files). Runtime files it changes: `UPGRADE.md`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/lib/Lazysite/Odoo/Binding.pm`, `extensions/odoo/lib/Lazysite/Odoo/Daemon.pm`, `extensions/payments.pl`, `extensions/payments/lib/Lazysite/Payments/Actions.pm`, `extensions/payments/lib/Lazysite/Payments/Check.pm`, `extensions/payments/lib/Lazysite/Payments/Config.pm`, `extensions/payments/lib/Lazysite/Payments/Handoff.pm`, `extensions/payments/lib/Lazysite/Payments/Oom.pm`, `install.pl`, `starter/lazysite/templates/docs/card-payments.md`.
+Register entries it carries: 2026-12-18 - SM1590 (0.17.18, PENDING): the installer removes a page an extension now ships only when the installed engine serves it. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.19.
 
 # Walked for 0.17.19: what a person must confirm
 

@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.19"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.20"
 brand: plain
 ---
 
@@ -2417,6 +2417,14 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.20** (2026-12-20, edge) - **A paid basket is confirmed through the
+  service login, and an upgrade keeps the pay page until the engine serves
+  it.** The payments hand-off confirms a paid basket through boom 0.63's
+  shop.confirm_paid as the service login, so a signed-in customer's basket is
+  confirmed too, and service_only_allow is written for the service operations
+  (SM1480). An upgrade removes a site's unedited pay page only once the
+  installed engine answers /pay without it (SM1590). Ruling 348 is remade from
+  the record (SM1158).
 - **0.17.19** (2026-12-20, edge) - **A page can show the visitor's own basket,
   and a container site's pool conf no longer fails the install check.** A new
   odoo-basket page source draws the visitor's own basket in the site's layout
