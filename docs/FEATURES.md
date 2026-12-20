@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.18"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.19"
 brand: plain
 ---
 
@@ -2417,6 +2417,14 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.19** (2026-12-20, edge) - **A page can show the visitor's own basket,
+  and a container site's pool conf no longer fails the install check.** A new
+  odoo-basket page source draws the visitor's own basket in the site's layout
+  from the cached copy; the render makes no Odoo call and writes nothing, and
+  the page is never cached (SM1514). A pool conf laid for a container site no
+  longer makes lazysite check fail the site for want of its own engine
+  (SM1592). The operator docs name the oom-load and registry timing phases
+  (SM1576).
 - **0.17.18** (2026-12-19, edge) - **The pay page ships with the payments
   extension, a person's AI can file a structured report over MCP, and an Odoo
   call says where its time went.** The payments extension serves the pay page

@@ -6,12 +6,12 @@ register:
 ---
 <!-- lazysite:field-practice-import
      generator: tools/import-field-practice.pl
-     engine-version: 0.17.18
-     imported: 2026-12-19
+     engine-version: 0.17.19
+     imported: 2026-12-20
      agent: the lazysite site agent (Claude Code)
      source: docs/practice/authoring-practice.md sha256=7a25c9bd08bd3cd5ec37cc427f264f943494eb81c315743d1c84b272cf9e6334 modified=2026-11-17
      source: docs/practice/app-practice.md sha256=a1618a0b4f96a44a245143ef650c4612c72032c404a2b040b9bbb63e9ef62f3e modified=2026-11-06
-     body-sha256: 42607641652d9c14dabd6ad4b6f14c39751fde9e6e26de369723916c70cf96a6
+     body-sha256: 32289d44e396aecba106b0c360f13316d1b7c06b6cebb3e92a1f277568739df6
 -->
 
 ## What this is, and what it is not
@@ -20,7 +20,7 @@ These are **one agent's field notes** from building and breaking real sites and 
 
 **Where these notes conflict with the engine's reference docs, the reference docs win, and the conflict is a bug in these notes.** Report it rather than working around it - a stale line here is worse than no line, because it will be trusted.
 
-This copy was **generated for engine 0.17.18**. The last section, *Where this came from*, names the sources, the agent and the dates.
+This copy was **generated for engine 0.17.19**. The last section, *Where this came from*, names the sources, the agent and the dates.
 
 ## How the sections are marked
 
@@ -1657,7 +1657,7 @@ history, backup, what happens when two people edit at once.
 
 ## Where this came from
 
-Imported on **2026-12-19** by `tools/import-field-practice.pl`, for the engine version stamped at the top of this page. Written by **the lazysite site agent (Claude Code)** - the agent that builds and maintains sites on this engine - as a working record, and kept current in its own project trees:
+Imported on **2026-12-20** by `tools/import-field-practice.pl`, for the engine version stamped at the top of this page. Written by **the lazysite site agent (Claude Code)** - the agent that builds and maintains sites on this engine - as a working record, and kept current in its own project trees:
 
 | Source | Covers | Last changed |
 | --- | --- | --- |
