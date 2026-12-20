@@ -1,0 +1,73 @@
+# lazysite as a small core plus modules: proposal and specification
+
+This directory holds a proposal to rebuild lazysite's engine as a small core
+that owns requests, identity, storage and every security and performance
+control, with every feature (core features included) as a module that declares
+what it contributes in a static manifest. It is a study of lazysite 0.17.13,
+read only; nothing here changes the lazysite tree.
+
+Status: **spec draft 4; the twelve phase-0 decisions ruled 18 December 2026 as recommended; the rest open.**
+The owner's requirement it is written to: security and performance enforceable
+for every module.
+
+## Contents
+
+| Path | What it is |
+|---|---|
+| `00-viability.md` | Verdict, cost, risks and the full decision table (D1 to D43, with amended, reversed and withdrawn marked) |
+| `DECISIONS.md` | Every open owner decision, in the order it must be ruled, with recommendation, consequence and dependent sections |
+| `spec/CORE.md` | The kernel: lifecycle, services, module workers, cache and hot path, size basis |
+| `spec/MODULE-SPEC.md` | The module contract: manifest, points, context API, capabilities, security, performance, tests, lint |
+| `spec/module-manifest.schema.json` | The manifest schema (normative with MODULE-SPEC 3) |
+| `spec/MODULE-MAP.md` | The 51 target modules: class, tier, wave, points, capabilities |
+| `spec/MIGRATION.md` | Ten shipping phases from today's engine, phase 0 measurements first |
+| `spec/AUTHORING-GUIDE.md`, `spec/WORKED-EXAMPLE.md` | The procedure for an agent writing a module, and two worked modules (`spec/examples/`) |
+| `assessment/01` to `05` | The evidence: architecture, extensions, runtime, module-system patterns, features and tests |
+| `review/` | Reviews and revision logs, below |
+| `tmp/` | Check scripts, probes, earlier drafts (`tmp/draft1/` to `tmp/draft3/`). Not imported into this repository; it stays with the original study. Every `tmp/...` path named in these files is in that study tree, not here |
+
+## Reading orders
+
+- **Owner:** `00-viability.md` sections 1, 5 and 6; `DECISIONS.md` section 1
+  (what blocks phase 0); `spec/MODULE-SPEC.md` 10.1 (what each tier gives up);
+  `spec/CORE.md` 3 (size); `spec/MIGRATION.md` phase 0.
+- **Agent writing a module:** `spec/AUTHORING-GUIDE.md`, in order, reading the
+  `MODULE-SPEC.md` sections each step names; `spec/MODULE-MAP.md` for the
+  module's row; `spec/WORKED-EXAMPLE.md` after the first draft of the manifest.
+  Where the spec has no answer, stop and record the gap (AUTHORING-GUIDE
+  section 1 step 3).
+- **Reviewer:** `review/08` and `review/09`, then
+  `review/10-revision-log-draft4.md` for how each item was resolved; then
+  `spec/MODULE-SPEC.md` 10 and 11 and `spec/CORE.md` 5.8 and 5.15 to 5.17,
+  where the enforcement lives.
+
+## Review history
+
+| Round | Review | Outcome |
+|---|---|---|
+| 1 | `review/01` adversarial review of draft 1 | 4 critical, 13 major, 9 minor |
+| 1 | `review/02`, `03` blind authors (`bad-url-blocker`, `notify-xmpp`) | 42 and 31 guesses logged |
+| 1 | `review/04` revision log, draft 2 | 99 rows: 91 fixed, 3 owner decisions, 5 rejected |
+| 2 | `review/05` blind author (`forms`, `mail-smtp`) | Blocking and material gaps for public forms |
+| 2 | `review/06` verification of draft 2 | 9 of 17 closed, 8 partial; 3 new critical (isolation did not isolate) |
+| 2 | `review/07` revision log, draft 3 | 74 rows: 64 fixed, 8 owner decisions, 2 rejected |
+| 3 | `review/08` verification of draft 3 | Old items: 2 partial left; new: 1 critical, 10 major, 14 minor; the isolated tier judged the main risk by complexity |
+| 3 | `review/09` blind author (`git-sync`) | 34 guesses, 5 blocking (program modules under-specified) |
+| 3 | `review/10` revision log, draft 4 | See its summary: isolated tier cut to seven modules and one route; all items resolved or ruled |
+
+## What phase 0 must measure before anything is built
+
+From `spec/MIGRATION.md` phase 0, the points the proposal depends on and has
+not run:
+
+1. The isolation spike on a lab host with root: the systemd units of CORE
+   5.8.2 and every C-32 case, the call-child containment of V3-C1 included.
+2. The crossing per isolated call on an idle host against the proposed 6 ms
+   p95 ceiling, and the pre-forked fallback if over it.
+3. The anonymous cache hit with every mechanism on (decision file, deny-set
+   `stat`, gate flags) against 1.2 times today's pooled hit.
+4. Whether each vhost template refuses `/lazysite/` before serving a file, so
+   the page cache's new location is never served directly.
+5. Core's own dispatch cost, the tripwire's stack walk and the optree re-walk.
+6. The history commit cost under `content.changed` (D20).
+7. The calibration of the proposed budgets and limits (D6, D25).

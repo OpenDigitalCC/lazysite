@@ -1,0 +1,138 @@
+{
+  "manifest": 1,
+  "id": "contact-relay",
+  "name": "Contact form relay",
+  "summary": "A contact form for public pages that relays each accepted message to one operator-configured HTTPS webhook and stores nothing. Illustrative module for the second worked example: a public POST route with core's visitor token, a core-held key, egress core performs, an outside-service secret and a rate limit.",
+  "version": "1.0.0",
+  "core_api": "^1.0",
+  "class": "bundled",
+  "switchable": true,
+  "default_enabled": false,
+  "namespaces": ["contact-relay"],
+  "entry": "Lazysite::Mod::ContactRelay",
+  "capabilities": [
+    "request.body",
+    "rate.limit",
+    "crypto.own",
+    "secrets.own",
+    "egress.operator",
+    "route.serve",
+    "render.block",
+    "action.serve"
+  ],
+  "config": {
+    "keys": [
+      {
+        "key": "contact_relay_webhook_url",
+        "type": "url",
+        "label": "Webhook URL (https only)",
+        "note": "Each accepted message is sent here as one JSON POST.",
+        "default": "",
+        "validate": "Lazysite::Mod::ContactRelay::Handlers::validate_webhook"
+      },
+      {
+        "key": "contact_relay_token",
+        "type": "password",
+        "label": "Webhook bearer token",
+        "secret": "webhook_token"
+      },
+      {
+        "key": "contact_relay_per_hour",
+        "type": "integer",
+        "label": "Messages accepted per visitor address per hour",
+        "default": 5,
+        "min": 1,
+        "max": 20
+      }
+    ]
+  },
+  "secrets": [
+    { "name": "webhook_token", "description": "Bearer token the webhook receiver expects in the Authorization header." }
+  ],
+  "crypto_keys": [
+    { "name": "ref", "purpose": "Signs the reference a visitor is shown, so an operator can tell a genuine reference from an invented one.", "rotate_days": 365 }
+  ],
+  "egress": {
+    "operator_hosts_from": ["contact_relay_webhook_url"],
+    "ports": [443],
+    "content_chosen": false,
+    "timeout_ms": 5000,
+    "max_calls_per_request": 1
+  },
+  "rate_buckets": [
+    { "name": "contact_relay_sent", "limit": 20, "window_s": 3600, "max_keys": 10000, "limit_key": "contact_relay_per_hour" }
+  ],
+  "contributes": {
+    "routes": [
+      {
+        "path": "/contact-relay/send",
+        "match": "exact",
+        "methods": ["POST"],
+        "handler": "Lazysite::Mod::ContactRelay::Handlers::send",
+        "access": "public",
+        "public_reason": "public_form",
+        "csrf": "visitor_token",
+        "execution": "warm_fork",
+        "max_body_kb": 16,
+        "timeout_s": 10
+      },
+      {
+        "path": "/contact-relay/done",
+        "match": "exact",
+        "methods": ["GET", "HEAD"],
+        "handler": "Lazysite::Mod::ContactRelay::Handlers::done",
+        "access": "public",
+        "public_reason": "public_form",
+        "csrf": "safe_methods_only",
+        "execution": "inline",
+        "max_body_kb": 0,
+        "timeout_s": 5
+      }
+    ],
+    "blocks": [
+      { "name": "contact-relay", "handler": "Lazysite::Mod::ContactRelay::Handlers::block", "bakes": true, "per_viewer": false, "markup": "sanitised" }
+    ],
+    "actions": [
+      {
+        "name": "contact-relay-check",
+        "handler": "Lazysite::Mod::ContactRelay::Handlers::check",
+        "description": "Say whether a reference a visitor quotes was issued by this site, and when.",
+        "gate": ["manage_forms"],
+        "cookie_cap": "manage_forms",
+        "mutates": false,
+        "params": [
+          { "name": "ref", "in": "any", "required": true, "schema": { "type": "string", "maxLength": 80 } }
+        ]
+      }
+    ]
+  },
+  "performance": {
+    "preload": "none",
+    "execution": "warm_fork",
+    "file_scope_state": "none",
+    "budget": {
+      "compile_cpu_ms": 15,
+      "rss_kb": 1024,
+      "cgi_modules_hot": 0,
+      "execs_per_request": 0,
+      "hooks": {
+        "request.route": { "cpu_p95_us": 5000 },
+        "markdown.block": { "cpu_p95_us": 500 },
+        "api.action": { "cpu_p95_us": 1000 }
+      }
+    }
+  },
+  "security": {
+    "handles_credentials": true,
+    "writes_site": false,
+    "threat_notes": "SECURITY.md",
+    "personal_data": [
+      { "data": "A visitor's name, e-mail address and message", "where": "Not stored: relayed to the configured webhook in the request that received it", "retention": "Not stored" },
+      { "data": "A keyed hash of the visitor address", "where": "Core's rate bucket contact_relay_sent", "retention": "One hour (the bucket window)" }
+    ]
+  },
+  "i18n": { "default": "en", "languages": ["en"] },
+  "docs": { "readme": "README.md", "changelog": "CHANGELOG.md", "security": "SECURITY.md" },
+  "tests": { "dir": "t", "conformance": true },
+  "files_sha256": "1021766f6dec4d92554d64d721ea1db2b205bf0c2a30910c33d0cdb603240097"
+}

@@ -1,0 +1,781 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lazysite.io/schema/module-manifest/1.json",
+  "title": "lazysite module manifest (module.json), manifest format 1, core API 1.x, spec draft 3",
+  "$comment": "Normative companion to spec/MODULE-SPEC.md section 3. Status: PROPOSED (awaiting owner ruling D4). The schema checks shape and hard ceilings; cross-field rules (namespace ownership, frozen legacy names, policy allowlists, tier, handler existence, per-point budget keys, point existence for module-defined points) are checked by the registry builder and the conformance suite (MODULE-SPEC sections 3.3 and 14). Every numeric ceiling here is a core policy value, not an author choice (MODULE-SPEC 11.1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest", "id", "name", "summary", "version", "core_api", "class", "namespaces", "capabilities", "performance", "security", "docs", "tests", "files_sha256"],
+  "properties": {
+    "manifest": { "const": 1, "description": "Manifest format version. Only 1 exists." },
+    "id": { "$ref": "#/$defs/module_id" },
+    "name": { "$ref": "#/$defs/one_line", "maxLength": 60 },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 600, "pattern": "^[^\\r\\n]+$" },
+    "version": { "$ref": "#/$defs/semver" },
+    "core_api": { "$ref": "#/$defs/api_range", "description": "Range of the core module API this module is written against, caret form. Write ^1.0 for core API 1.x." },
+    "class": { "enum": ["system", "bundled", "separate"], "description": "system: ships in lazysite-common, always on, not switchable; allowed only for ids in the policy file (MODULE-SPEC 9.2 CAP-5). bundled: ships in lazysite-common, switchable. separate: ships in its own .deb." },
+    "switchable": { "type": "boolean", "default": true, "description": "MUST be false for class system (checked by the registry builder)." },
+    "default_enabled": { "type": "boolean", "default": false, "description": "Enabled on provision, and on the first upgrade that installs the module on an existing site unless an imports[].switch says the site had it off (MODULE-SPEC 4.1)." },
+    "legacy_key": { "type": "string", "pattern": "^extensions/[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.pl$", "description": "The extensions: registry key this module answers to while lazysite.conf still names it that way. Unique on the host and bound to this id in the policy file." },
+    "package": { "type": "string", "pattern": "^[a-z0-9][a-z0-9+.-]+$", "default": "lazysite-common" },
+    "namespaces": {
+      "type": "array", "minItems": 1, "uniqueItems": true,
+      "items": { "$ref": "#/$defs/namespace" },
+      "description": "Name prefixes this module owns (MODULE-SPEC 3.2). The longest matching namespace on the host owns a name (N-4)."
+    },
+    "legacy_names": {
+      "type": "object", "additionalProperties": false,
+      "description": "Frozen published names (ADR 0008) this module takes over although they fall outside its namespaces. Each MUST appear in core's frozen-names list with this module as owner.",
+      "properties": {
+        "actions": { "$ref": "#/$defs/string_list" },
+        "mcp_tools": { "$ref": "#/$defs/string_list" },
+        "config_keys": { "$ref": "#/$defs/string_list" },
+        "storage": { "$ref": "#/$defs/string_list" },
+        "files": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/site_rel_file" }, "description": "Legacy FILES under the site's lazysite/ tree that this module's migrations may read and remove through $ctx->legacy (MODULE-SPEC 12.4). Never readable from a request." },
+        "routes": { "$ref": "#/$defs/string_list" },
+        "log_fields": { "$ref": "#/$defs/string_list" },
+        "front_matter": { "$ref": "#/$defs/string_list" },
+        "user_capabilities": { "$ref": "#/$defs/string_list" },
+        "cli_verbs": { "$ref": "#/$defs/string_list" },
+        "refusal_kinds": { "$ref": "#/$defs/string_list" },
+        "audit_actions": { "$ref": "#/$defs/string_list" },
+        "audit_origins": { "$ref": "#/$defs/string_list" }
+      }
+    },
+    "depends": {
+      "type": "array", "uniqueItems": true,
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "version"],
+        "properties": {
+          "id": { "$ref": "#/$defs/module_id" },
+          "version": { "$ref": "#/$defs/api_range" },
+          "optional": { "type": "boolean", "default": false, "description": "true: this module loads without the other; its contributions to the other's points are inert while the other is off." }
+        }
+      }
+    },
+    "conflicts": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/module_id" } },
+    "auto_install": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/module_id" }, "description": "Glue module: enabled automatically when every listed module is enabled, disabled when any is disabled. Allowed only when the policy file lists this id with exactly this set (CAP-5)." },
+    "deps": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "perl": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["module", "package"],
+            "properties": {
+              "module": { "$ref": "#/$defs/perl_package" },
+              "package": { "type": "string", "pattern": "^[a-z0-9][a-z0-9+.-]+$" },
+              "min": { "type": "string", "pattern": "^[0-9][0-9._]*$" }
+            }
+          }
+        },
+        "bins": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "package", "profile"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]*$" },
+              "package": { "type": "string", "pattern": "^[a-z0-9][a-z0-9+.-]+$" },
+              "profile": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,40}$", "description": "Name of a core exec profile (fixed argv shape, allowed and forbidden flags, cwd, environment) in /usr/share/lazysite/policy/exec-profiles.json (MODULE-SPEC 9.5)." }
+            }
+          }
+        }
+      }
+    },
+    "io_deps": {
+      "type": "array",
+      "description": "Declared dependencies that perform their own I/O (a protocol library opening its own socket). Any entry puts the module in the isolated tier (MODULE-SPEC 10.3); the lint permits a static use or require of the module only then.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["module", "capability", "reason"],
+        "properties": {
+          "module": { "$ref": "#/$defs/perl_package" },
+          "capability": { "$ref": "#/$defs/capability" },
+          "reason": { "$ref": "#/$defs/one_line", "minLength": 10 }
+        }
+      }
+    },
+    "isolation": {
+      "type": "object", "additionalProperties": false, "required": ["egress"],
+      "description": "Required for, and only allowed in, isolated-tier modules: those holding net.socket or process.exec or with an io_deps entry (MODULE-SPEC 10.3, R-17). The tier itself is computed by core, never declared.",
+      "properties": {
+        "egress": { "enum": ["none", "brokered", "direct"], "description": "none: the worker has no network. brokered: no network; outbound HTTP only through core ($ctx->http). direct: the worker (or its program) reaches the network itself, limited by the OS to the addresses resolved from the declared hosts (address only, not port)." },
+        "direct_reason": { "enum": ["library_opens_own_socket", "library_upgrades_tls_on_own_socket", "program_opens_own_socket"], "description": "Required with egress direct. program_opens_own_socket: a deps.bins program whose exec profile has network egress (MODULE-SPEC 9.5)." },
+        "dns": { "enum": ["brokered", "direct"], "default": "brokered", "description": "brokered: the worker has no resolver address; names are resolved through $ctx->net->resolve. direct (only with egress direct, for an io_deps library or a program that resolves names itself): the resolver addresses are added to the worker's allowlist, which makes DNS a channel to any name (MODULE-SPEC 10.3 T-2 residual)." },
+        "max_concurrent": { "type": "integer", "minimum": 1, "maximum": 8, "default": 2, "description": "Calls of this module served at once per site; each call runs in its own forked child of the worker (CORE 5.8.4). Over it a call is refused at once with service_unavailable." }
+      }
+    },
+    "entry": { "type": "string", "pattern": "^Lazysite::Mod::[A-Z][A-Za-z0-9]*$", "description": "The module's root package. Absent for a data-only module." },
+    "capabilities": {
+      "type": "array", "uniqueItems": true,
+      "items": { "$ref": "#/$defs/capability" },
+      "description": "Module capabilities: what the module may contribute (one per point, MODULE-SPEC 6.3 'Contributes with') and what its code may ask of the context object (MODULE-SPEC 8, 9.1). Not user capabilities."
+    },
+    "config": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "keys": { "type": "array", "items": { "$ref": "#/$defs/config_key" } },
+        "actions": {
+          "type": "array",
+          "description": "Buttons on the generic configuration form, each calling one of this module's own actions (MODULE-SPEC 7.5 CF-6).",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["action", "label"],
+            "properties": {
+              "action": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,60}$" },
+              "label": { "$ref": "#/$defs/one_line", "maxLength": 60 }
+            }
+          }
+        }
+      }
+    },
+    "config_reads": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "description": "Core or other modules' config keys this module reads (needs config.read). Secret, password and core trust keys are refused (CF-5)." },
+    "secrets": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "description"],
+        "properties": {
+          "name": { "$ref": "#/$defs/secret_name" },
+          "description": { "$ref": "#/$defs/one_line" }
+        }
+      }
+    },
+    "crypto_keys": {
+      "type": "array",
+      "description": "Keys core holds for this module and uses on its behalf through $ctx->crypto (needs crypto.own). The module never receives key material (MODULE-SPEC 8.6).",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "purpose"],
+        "properties": {
+          "name": { "$ref": "#/$defs/secret_name" },
+          "purpose": { "$ref": "#/$defs/one_line" },
+          "rotate_days": { "type": "integer", "minimum": 1, "maximum": 3650, "description": "Core rotates the key on this period and verifies against the current and the previous key." }
+        }
+      }
+    },
+    "uses_services": {
+      "type": "array",
+      "description": "Services of other modules this module calls with $ctx->service (needs service.call; each id also in depends). The provider's provides_service.methods[].callers must name this module (D-3).",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["id", "methods"],
+        "properties": {
+          "id": { "$ref": "#/$defs/module_id" },
+          "methods": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" } }
+        }
+      }
+    },
+    "imports": {
+      "type": "array",
+      "description": "Declarative one-shot imports core runs in the pre stage of the upgrade that first installs this module on a site (MODULE-SPEC 12.4). No module code runs.",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["file", "format"],
+        "properties": {
+          "file": { "$ref": "#/$defs/site_rel_file" },
+          "format": { "enum": ["keyvalue", "json"] },
+          "keys": { "type": "object", "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$" }, "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,60}$" }, "description": "legacy key -> this module's config key." },
+          "secrets": { "type": "object", "propertyNames": { "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$" }, "additionalProperties": { "$ref": "#/$defs/secret_name" }, "description": "legacy key -> this module's declared secret." },
+          "values": {
+            "type": "object", "propertyNames": { "pattern": "^[a-z][a-z0-9_]{1,60}$" },
+            "additionalProperties": { "type": "object", "minProperties": 1, "additionalProperties": { "type": "string" } },
+            "description": "Value maps per own config key: legacy value -> imported value. A legacy value absent from a key's map is not imported; the key keeps its default and the import records a WARN naming key and value (MODULE-SPEC 12.4 LG-1)."
+          },
+          "switch": {
+            "type": "object", "additionalProperties": false, "required": ["key", "off"],
+            "description": "A legacy on/off key whose off value means the module is recorded disabled on this site.",
+            "properties": { "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "off": { "type": "string", "minLength": 1 } }
+          },
+          "after": { "enum": ["keep", "rename"], "default": "keep", "description": "keep until phase 9 of the migration (rollback), or rename to <file>.imported." }
+        }
+      }
+    },
+    "egress": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "fixed_hosts": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/hostname" } },
+        "operator_hosts_from": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "description": "Own config keys of type host, url, email or jid; the host (or domain part) of each value is an allowed host." },
+        "operator_srv": {
+          "type": "array",
+          "description": "SRV lookups core may make for a key's domain; the targets returned are allowed hosts for this call.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["from_key", "service"],
+            "properties": {
+              "from_key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "service": { "type": "string", "pattern": "^_[a-z0-9-]+\\._(tcp|udp)$" }
+            }
+          }
+        },
+        "ports": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "type": "integer", "minimum": 1, "maximum": 65535 }, "default": [443] },
+        "content_chosen": { "type": "boolean", "default": false },
+        "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 10000, "default": 5000, "description": "Per call, on request paths (routes, actions, warm points)." },
+        "background_timeout_ms": { "type": "integer", "minimum": 1, "maximum": 60000, "default": 30000, "description": "Per call, in jobs, services and background points." },
+        "max_calls_per_request": { "type": "integer", "minimum": 0, "maximum": 5, "default": 0 }
+      }
+    },
+    "rate_buckets": {
+      "type": "array",
+      "description": "Core-owned bounded windowed counters for $ctx->rate (MODULE-SPEC 8.5).",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "limit", "window_s", "max_keys"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$" },
+          "limit": { "type": "integer", "minimum": 1, "maximum": 1000000 },
+          "window_s": { "type": "integer", "minimum": 1, "maximum": 2592000 },
+          "max_keys": { "type": "integer", "minimum": 1, "maximum": 100000 },
+          "limit_key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "An own integer config key whose value is the limit, clamped to limit." },
+          "window_key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "An own integer config key whose value is the window in seconds, clamped to window_s; a change restarts the bucket." }
+        }
+      }
+    },
+    "gates": {
+      "type": "object", "additionalProperties": false,
+      "description": "Core gate state this module may set through $ctx->gates (needs gate.state). Read by the hot path and the decision file as data (CORE 5.5).",
+      "properties": {
+        "flags": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "description", "path_prefix"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$" },
+              "description": { "$ref": "#/$defs/one_line" },
+              "path_prefix": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]*$" } }
+            }
+          }
+        },
+        "address_deny": { "type": "boolean", "default": false, "description": "The module may add and remove addresses in core's address deny-set." }
+      }
+    },
+    "storage": {
+      "type": "array",
+      "items": {
+        "type": "object", "additionalProperties": false, "required": ["name", "path", "kind", "backup"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,30}$" },
+          "path": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*(/[a-z0-9][a-z0-9_.-]*)*/$", "description": "Directory under the site's lazysite/ tree, trailing slash, no '..'." },
+          "kind": { "enum": ["files", "json", "jsonl", "sqlite", "work", "templates"], "description": "templates: Template Toolkit files render may read (themes, layouts); core scans every write (MODULE-SPEC 17.3). work: isolated modules only; a directory outside the site tree owned by the worker, a program's working tree, never backed up (MODULE-SPEC ST-9)." },
+          "backup": { "enum": ["content", "full", "none"] },
+          "rebuildable": { "type": "boolean", "default": false, "description": "Only with backup none: an unreadable file reads as absent, with a WARN, and the next write repairs it (ST-2 exception)." },
+          "site_package": { "type": "boolean", "default": false },
+          "schema_version": { "type": "integer", "minimum": 1, "default": 1 },
+          "purge_on_uninstall": { "type": "boolean", "default": true }
+        }
+      }
+    },
+    "contributes": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "hooks": { "type": "array", "items": { "$ref": "#/$defs/hook" } },
+        "routes": { "type": "array", "items": { "$ref": "#/$defs/route" } },
+        "actions": { "type": "array", "items": { "$ref": "#/$defs/action" } },
+        "mcp_tools": { "type": "array", "items": { "$ref": "#/$defs/mcp_tool" } },
+        "user_capabilities": { "type": "array", "items": { "$ref": "#/$defs/user_capability" } },
+        "refusal_kinds": {
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z][a-z0-9_-]{1,40}$" },
+          "additionalProperties": { "type": "string", "pattern": "^[1-5][0-9][0-9] [A-Za-z][A-Za-z -]*$" }
+        },
+        "manager_pages": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["page", "label", "capability"],
+            "properties": {
+              "page": { "type": "string", "pattern": "^manager/[a-z][a-z0-9-]*\\.md$" },
+              "label": { "$ref": "#/$defs/one_line", "maxLength": 60 },
+              "capability": { "$ref": "#/$defs/user_cap_name" }
+            }
+          }
+        },
+        "system_pages": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "file"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$" },
+              "file": { "type": "string", "pattern": "^templates/system/[a-z0-9][a-z0-9-]*\\.md$" }
+            }
+          }
+        },
+        "assets": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["file"],
+            "properties": {
+              "file": { "type": "string", "pattern": "^assets/[A-Za-z0-9][A-Za-z0-9._-]*\\.(js|css|svg|png|webp|woff2|json)$" },
+              "inject_when": { "type": "string", "pattern": "^data-[a-z][a-z0-9-]*$", "description": "Needs asset.inject (elevated)." },
+              "alias": { "type": "string", "pattern": "^/[A-Za-z0-9._/-]+$" },
+              "attrs": { "$ref": "#/$defs/handler" }
+            }
+          }
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["file"],
+            "properties": { "file": { "type": "string", "pattern": "^templates/components/[a-z0-9][a-z0-9_-]*\\.tt$" } }
+          }
+        },
+        "template_vars": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "handler"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
+              "handler": { "$ref": "#/$defs/handler" },
+              "per_viewer": { "type": "boolean", "default": false },
+              "markup": { "type": "boolean", "default": false, "description": "false: core escapes the value. true: needs render.markup (elevated); core sanitises it (S-8)." }
+            }
+          }
+        },
+        "page_sources": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["prefix", "resolve", "read_only"],
+            "properties": {
+              "prefix": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+              "resolve": { "$ref": "#/$defs/handler" },
+              "check": { "$ref": "#/$defs/handler" },
+              "per_viewer": { "type": "boolean", "default": false },
+              "live": { "type": "boolean", "default": false },
+              "read_only": { "const": true },
+              "timeout_ms": { "type": "integer", "minimum": 1, "maximum": 5000 }
+            }
+          }
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "handler"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{0,30}$" },
+              "handler": { "$ref": "#/$defs/handler" },
+              "bakes": { "type": "boolean", "default": true },
+              "per_viewer": { "type": "boolean", "default": false },
+              "markup": { "enum": ["sanitised", "trusted"], "default": "sanitised", "description": "trusted needs render.markup (elevated)." }
+            }
+          }
+        },
+        "front_matter": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["key", "type", "description"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
+              "type": { "enum": ["string", "boolean", "integer", "list", "map"] },
+              "description": { "$ref": "#/$defs/one_line" }
+            }
+          }
+        },
+        "jobs": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "handler", "every_s", "timeout_s"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,40}$" },
+              "handler": { "$ref": "#/$defs/handler" },
+              "every_s": { "type": "integer", "minimum": 60 },
+              "timeout_s": { "type": "integer", "minimum": 1, "maximum": 3600 }
+            }
+          }
+        },
+        "services": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "wanted", "run"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,40}$" },
+              "wanted": { "$ref": "#/$defs/handler" },
+              "run": { "$ref": "#/$defs/handler" },
+              "reason": { "$ref": "#/$defs/handler" }
+            }
+          }
+        },
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "handler"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,40}$" },
+              "handler": { "$ref": "#/$defs/handler" }
+            }
+          }
+        },
+        "cli": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["verb", "handler", "summary", "runs_as"],
+            "properties": {
+              "verb": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+              "handler": { "$ref": "#/$defs/handler" },
+              "summary": { "$ref": "#/$defs/one_line", "maxLength": 120 },
+              "runs_as": { "enum": ["site_user", "operator"], "description": "operator needs cli.operator (elevated)." }
+            }
+          }
+        },
+        "extends": {
+          "type": "array",
+          "description": "Contributions to a point a module defines (defines_points), for example handlers.type, mail.transport, notify.channel. Needs point.extend plus the definition's required_capability.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["point", "key", "handlers"],
+            "properties": {
+              "point": { "$ref": "#/$defs/point_name" },
+              "key": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,31}$" },
+              "handlers": { "type": "object", "minProperties": 1, "propertyNames": { "pattern": "^[a-z][a-z0-9_]*$" }, "additionalProperties": { "$ref": "#/$defs/handler" } },
+              "data": { "type": "object" }
+            }
+          }
+        },
+        "log_fields": {
+          "type": "array",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "type", "description"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,20}$" },
+              "type": { "enum": ["string", "integer"] },
+              "description": { "$ref": "#/$defs/one_line" }
+            }
+          }
+        },
+        "token_params": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" }, "description": "Query parameter names that carry this module's one-time secrets (claim, verify or unsubscribe keys). Core removes them from every other module's request view and from the access log, as it does its own token parameters (MODULE-SPEC 8.2)." },
+        "timing_phases": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,20}$" } },
+        "deny": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[A-Za-z0-9*._/-]+$" } }
+      }
+    },
+    "defines_points": {
+      "type": "array",
+      "description": "Injection points this module owns and dispatches. Allowed only for class system and bundled modules; entered into the generated catalogue under the module's id.",
+      "items": {
+        "type": "object", "additionalProperties": false,
+        "required": ["point", "kind", "description", "handlers", "required_handlers", "args_schema", "returns", "data_schema", "budget_class", "ceiling_us", "required_capability", "on_error"],
+        "properties": {
+          "point": { "$ref": "#/$defs/point_name" },
+          "kind": { "enum": ["event", "filter", "decide", "keyed", "slot"] },
+          "description": { "$ref": "#/$defs/one_line" },
+          "handlers": { "$ref": "#/$defs/string_list" },
+          "required_handlers": { "$ref": "#/$defs/string_list" },
+          "data_schema": { "type": "object" },
+          "args_schema": { "type": "object" },
+          "returns": { "type": "object", "description": "JSON Schema of each handler's return value, keyed by handler name." },
+          "budget_class": { "enum": ["warm", "cold", "post", "background"] },
+          "ceiling_us": { "type": "integer", "minimum": 1, "maximum": 200000, "description": "CPU p95 ceiling of own work per call, egress waits excluded." },
+          "required_capability": { "$ref": "#/$defs/capability" },
+          "on_error": { "enum": ["skip", "refuse", "fail_call"] }
+        }
+      }
+    },
+    "provides_service": {
+      "type": "object", "additionalProperties": false, "required": ["package", "methods"],
+      "description": "A service other modules reach with $ctx->service('<this id>'). Core hands the caller a proxy that allows only the listed methods to the listed callers, each called as method($ctx_of_provider, \\%args) after args_schema validation.",
+      "properties": {
+        "package": { "type": "string", "pattern": "^Lazysite::Mod::[A-Z][A-Za-z0-9]*(::[A-Z][A-Za-z0-9]*)*$" },
+        "methods": {
+          "type": "array", "minItems": 1,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["name", "description", "args_schema", "returns", "callers", "effects"],
+            "properties": {
+              "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+              "description": { "$ref": "#/$defs/one_line" },
+              "args_schema": { "type": "object" },
+              "returns": { "$ref": "#/$defs/one_line" },
+              "callers": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/module_id" } },
+              "effects": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/capability" }, "description": "The only capabilities of the provider the method may exercise: core enforces it during the call (any other dies capability_denied and is audited). An elevated effect may be called only by callers that hold the same capability (D-3)." }
+            }
+          }
+        }
+      }
+    },
+    "lifecycle": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "install": { "$ref": "#/$defs/handler" },
+        "enable": { "$ref": "#/$defs/handler" },
+        "configured": { "$ref": "#/$defs/handler" },
+        "disable": { "$ref": "#/$defs/handler" },
+        "uninstall": { "$ref": "#/$defs/handler" }
+      }
+    },
+    "performance": {
+      "type": "object", "additionalProperties": false, "required": ["preload", "file_scope_state", "budget"],
+      "properties": {
+        "preload": { "enum": ["none", "pool", "warm_fork_parent"], "description": "Where the module's code is compiled ahead of a request. none: on the first dispatch to one of its handlers. Ignored for isolated-tier modules (their worker compiles at start)." },
+        "execution": { "enum": ["inline", "warm_fork", "relay"], "default": "inline", "description": "Default execution mode for this module's routes (R-10)." },
+        "file_scope_state": { "enum": ["none", "registered"] },
+        "budget": {
+          "type": "object", "additionalProperties": false,
+          "required": ["compile_cpu_ms", "rss_kb", "cgi_modules_hot", "execs_per_request"],
+          "properties": {
+            "compile_cpu_ms": { "type": "integer", "minimum": 0, "maximum": 30 },
+            "rss_kb": { "type": "integer", "minimum": 0, "maximum": 4096 },
+            "cgi_modules_hot": { "type": "integer", "minimum": 0, "maximum": 0, "description": "Perl modules this module adds to an anonymous cache hit under CGI. 0 in core API 1.x: no module code runs on a cache hit (P-1)." },
+            "execs_per_request": { "type": "integer", "minimum": 0, "maximum": 0, "description": "Programs this module adds to a page request (page/pool, page/cgi), as an increase over the core baseline. Always 0 in core API 1.x." },
+            "hooks": {
+              "type": "object",
+              "description": "Per point: the CPU p95 of own work per call, egress waits excluded (MODULE-SPEC 11.1). Keys are points the module contributes to (R-6). Ceilings are per point; a module-defined point's ceiling is its definition's ceiling_us.",
+              "propertyNames": { "$ref": "#/$defs/point_name" },
+              "properties": {
+                "request.gate": { "$ref": "#/$defs/budget_hot" },
+                "request.route": { "$ref": "#/$defs/budget_50ms" },
+                "request.unmatched": { "$ref": "#/$defs/budget_300us" },
+                "request.done": { "$ref": "#/$defs/budget_300us" },
+                "identity.provider": { "$ref": "#/$defs/budget_2ms" },
+                "page.gate": { "$ref": "#/$defs/budget_200us" },
+                "page.source": { "$ref": "#/$defs/budget_2ms" },
+                "markdown.block": { "$ref": "#/$defs/budget_2ms" },
+                "template.var": { "$ref": "#/$defs/budget_2ms" },
+                "render.asset": { "$ref": "#/$defs/budget_200us" },
+                "page.output": { "$ref": "#/$defs/budget_1ms" },
+                "api.action": { "$ref": "#/$defs/budget_50ms" },
+                "mcp.tool": { "$ref": "#/$defs/budget_50ms" },
+                "content.changed": { "$ref": "#/$defs/budget_20ms" }
+              },
+              "additionalProperties": { "$ref": "#/$defs/budget_200ms" }
+            }
+          }
+        }
+      }
+    },
+    "security": {
+      "type": "object", "additionalProperties": false, "required": ["handles_credentials", "writes_site", "threat_notes"],
+      "properties": {
+        "handles_credentials": { "type": "boolean", "description": "true when the module receives, holds or forwards a credential: a user's password or token (auth.flows) or a secret for an outside service (secrets.own). Shown on the Extensions page; adds the credential rows to the review checklist." },
+        "writes_site": { "type": "boolean", "description": "true when the module writes outside its own storage areas through core (content.write, config.write_core, acl.write, users.write, fs.*)." },
+        "threat_notes": { "const": "SECURITY.md" },
+        "personal_data": {
+          "type": "array",
+          "description": "Personal data the module stores (visitor addresses, names, e-mail addresses), where, and for how long. Empty or absent: none. C-20 checks SECURITY.md 'Data held' agrees.",
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["data", "where", "retention"],
+            "properties": {
+              "data": { "$ref": "#/$defs/one_line" },
+              "where": { "$ref": "#/$defs/one_line" },
+              "retention": { "$ref": "#/$defs/one_line" },
+              "retention_job": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,40}$", "description": "The own scheduler.job that enforces a finite retention (C-20 requires one unless retention is 'kept until deleted by an operator')." }
+            }
+          }
+        }
+      }
+    },
+    "i18n": {
+      "type": "object", "additionalProperties": false,
+      "properties": {
+        "default": { "const": "en" },
+        "languages": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z]{2}(-[A-Z]{2})?$" } }
+      }
+    },
+    "docs": {
+      "type": "object", "additionalProperties": false, "required": ["readme", "changelog", "security"],
+      "properties": {
+        "readme": { "const": "README.md" },
+        "changelog": { "const": "CHANGELOG.md" },
+        "security": { "const": "SECURITY.md" },
+        "extra": { "type": "array", "items": { "type": "string", "pattern": "^docs/[A-Za-z0-9._/-]+\\.md$" } }
+      }
+    },
+    "tests": {
+      "type": "object", "additionalProperties": false, "required": ["dir", "conformance"],
+      "properties": {
+        "dir": { "const": "t" },
+        "conformance": { "const": true }
+      }
+    },
+    "files_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Mandatory tree digest (MODULE-SPEC 10.5): SHA-256 over the canonical manifest without this field and every other file of the module, in the order defined there. Written by `lazysite module digest`; checked by validate, the loader and C-01." }
+  },
+  "$defs": {
+    "module_id": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,39}$" },
+    "namespace": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,30}$" },
+    "semver": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "api_range": { "type": "string", "pattern": "^\\^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "perl_package": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(::[A-Za-z_][A-Za-z0-9_]*)*$" },
+    "point_name": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*\\.[a-z][a-z0-9_]*$" },
+    "one_line": { "type": "string", "minLength": 1, "pattern": "^[^\\r\\n]+$" },
+    "secret_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,40}$" },
+    "site_rel_file": { "type": "string", "pattern": "^[a-z][a-z0-9_.-]*(/[a-z0-9][a-z0-9_.-]*)*$", "description": "A file under the site's lazysite/ tree; every segment starts with a letter or digit, so no '..' segment and no dot file." },
+    "hostname": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$" },
+    "budget_hot": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 50 } } },
+    "budget_200us": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 200 } } },
+    "budget_300us": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 300 } } },
+    "budget_1ms": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 1000 } } },
+    "budget_2ms": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 2000 } } },
+    "budget_20ms": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 20000 } } },
+    "budget_50ms": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 50000 } } },
+    "budget_200ms": { "type": "object", "additionalProperties": false, "required": ["cpu_p95_us"], "properties": { "cpu_p95_us": { "type": "integer", "minimum": 1, "maximum": 200000 } } },
+    "handler": {
+      "type": "string",
+      "pattern": "^Lazysite::Mod::[A-Z][A-Za-z0-9]*(::[A-Z][A-Za-z0-9]*)*::[a-z][a-z0-9_]*$",
+      "description": "Fully qualified function in the module's own package tree. The registry builder also refuses import, DESTROY, BEGIN, END and any name not defined in the module's lib/."
+    },
+    "string_list": { "type": "array", "uniqueItems": true, "items": { "type": "string", "minLength": 1 } },
+    "user_cap_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{2,40}$" },
+    "capability": {
+      "enum": [
+        "request.body", "cookies.own", "identity.read", "identity.provide", "auth.flows",
+        "users.read", "users.write", "sessions.manage", "acl.query", "acl.write",
+        "config.read", "config.write", "config.write_core",
+        "storage.own", "storage.sqlite",
+        "content.read", "content.write", "cache.invalidate", "render.template",
+        "secrets.own",
+        "egress.fixed", "egress.operator", "egress.content", "net.socket",
+        "mail.send", "notify.send", "process.exec", "jobs.enqueue",
+        "accesslog.read", "audit.read", "audit.write", "actions.dispatch", "modules.manage",
+        "fs.backup", "fs.docroot", "fs.domains", "crypto.own",
+        "rate.limit", "gate.state", "service.call", "response.offsite_redirect", "daemon.service",
+        "hook.gate", "hook.fallback", "hook.done", "hook.page_gate", "hook.page_output", "hook.content",
+        "route.serve", "action.serve",
+        "render.source", "render.block", "render.var", "render.markup", "asset.serve", "asset.inject",
+        "ui.page", "ui.system_page", "caps.define",
+        "jobs.run", "ops.check", "cli.verb", "cli.operator", "point.extend"
+      ]
+    },
+    "config_key": {
+      "type": "object", "additionalProperties": false, "required": ["key", "type", "label"],
+      "properties": {
+        "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,60}$" },
+        "type": { "enum": ["text", "toggle", "integer", "email", "password", "url", "host", "jid", "list", "records", "choice"] },
+        "label": { "$ref": "#/$defs/one_line", "maxLength": 80 },
+        "note": { "type": "string", "pattern": "^[^\\r\\n]*$" },
+        "default": { "type": ["string", "integer", "boolean", "array"], "description": "toggle: a JSON boolean. list: an array of strings. Applied by $ctx->config->get when the key is absent (CF-2)." },
+        "choices": { "$ref": "#/$defs/string_list" },
+        "on": { "type": "string", "description": "toggle: the literal written to lazysite.conf for true (default 'on')." },
+        "off": { "type": "string", "description": "toggle: the literal written for false (default 'off')." },
+        "min": { "type": "integer" },
+        "max": { "type": "integer" },
+        "pattern": { "type": "string" },
+        "secret": { "$ref": "#/$defs/secret_name", "description": "For type password (required there) and secret records fields: the declared secret the value is stored in. The value never enters lazysite.conf (CF-4)." },
+        "references": { "enum": ["address_profile", "domain", "user", "group"], "description": "The value (or each list item) names an object of this kind; core checks it exists on save and in lazysite check, and its reference checker knows the key." },
+        "validate": { "$ref": "#/$defs/handler" },
+        "scope": { "enum": ["site", "domain"], "default": "site" },
+        "fields": { "type": "array", "items": { "type": "object" }, "description": "For type records (ruling 214): the fields of one record." }
+      }
+    },
+    "when": {
+      "type": "object", "additionalProperties": false, "minProperties": 1,
+      "description": "Conditions the dispatcher evaluates WITHOUT loading module code, from data core already holds. All present conditions must hold.",
+      "properties": {
+        "path_prefix": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]*$" } },
+        "methods": { "type": "array", "uniqueItems": true, "items": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK"] } },
+        "front_matter_has": { "type": "array", "uniqueItems": true, "items": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "description": "Keys this module declares in contributes.front_matter or claims in legacy_names.front_matter (R-15)." },
+        "signed_in": { "type": "boolean" },
+        "storage_nonempty": { "type": "string", "pattern": "^[a-z][a-z0-9_-]{0,30}$", "description": "Name of one of this module's storage entries; the hook is skipped while that area holds no regular file whose name does not start with a dot. One stat of the directory per request (its mtime), counted in the dispatcher budget (MODULE-SPEC 12.1 ST-6)." },
+        "config": {
+          "type": "object", "additionalProperties": false, "required": ["key", "equals"],
+          "properties": { "key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" }, "equals": { "type": ["string", "integer", "boolean"] } }
+        },
+        "state": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,30}$", "description": "A gate flag this module declares in gates.flags; the hook runs only while the flag is set." },
+        "status": { "type": "array", "uniqueItems": true, "minItems": 1, "items": { "type": "integer", "minimum": 100, "maximum": 599 }, "description": "request.done only: the response status." }
+      }
+    },
+    "hook": {
+      "type": "object", "additionalProperties": false, "required": ["point", "handler", "when"],
+      "properties": {
+        "point": { "enum": ["request.gate", "request.unmatched", "request.done", "page.gate", "page.output", "content.changed"] },
+        "handler": { "$ref": "#/$defs/handler" },
+        "before": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/module_id" } },
+        "after": { "type": "array", "uniqueItems": true, "items": { "$ref": "#/$defs/module_id" } },
+        "when": { "$ref": "#/$defs/when" },
+        "fail": { "enum": ["point_default", "closed", "open"], "default": "point_default", "description": "closed: a fault refuses the request (decide points only). open: a fault declines; on a gate point only with a fail_open entry in the policy file (R-16)." }
+      }
+    },
+    "route": {
+      "type": "object", "additionalProperties": false, "required": ["path", "match", "methods", "handler", "access", "csrf"],
+      "anyOf": [
+        { "properties": { "access": { "enum": ["signed_in", "capability"] } } },
+        { "properties": { "methods": { "items": { "enum": ["GET", "HEAD", "OPTIONS", "PROPFIND"] } } } },
+        { "properties": { "csrf": { "enum": ["visitor_token", "signed_body"] } } }
+      ],
+      "$comment": "R-25: a public route that accepts a non-safe method uses csrf visitor_token or signed_body.",
+      "properties": {
+        "path": { "type": "string", "pattern": "^/[A-Za-z0-9._~/-]*$" },
+        "match": { "enum": ["exact", "prefix"] },
+        "methods": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK"] } },
+        "handler": { "$ref": "#/$defs/handler" },
+        "access": { "enum": ["public", "signed_in", "capability"] },
+        "capability": { "$ref": "#/$defs/user_cap_name" },
+        "public_reason": { "enum": ["sign_in_flow", "signed_webhook", "health_probe", "public_form", "public_feed", "protocol_discovery", "unsubscribe_link", "public_asset"], "description": "Closed set (R-8); the reviewer checks the route against the named class." },
+        "csrf": { "enum": ["required", "visitor_token", "signed_body", "safe_methods_only"], "description": "required: core's session CSRF token (signed-in cookie callers). visitor_token: core's visitor token, for access public routes with non-safe methods (RT-3, R-25). signed_body: core verifies signature. safe_methods_only: GET, HEAD, OPTIONS, PROPFIND only." },
+        "visitor_token": {
+          "type": "object", "additionalProperties": false,
+          "description": "With csrf visitor_token: the form id core checks (MODULE-SPEC 7.1 RT-3). The token is valid in its hour bucket and the next; nothing else is configurable.",
+          "properties": {
+            "form": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,60}$", "description": "The form id the token must carry: the module id (default) or <namespace>-<rest>." }
+          }
+        },
+        "path_token": { "type": "boolean", "default": false, "description": "The path below the route carries a one-time secret: core replaces it with '-' in the access log and in every other module's view (request.done, request.unmatched)." },
+        "max_body_key": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "An own integer config key (KB) that lowers max_body_kb at run time; clamped to max_body_kb." },
+        "legacy_shape": { "type": "boolean", "default": false, "description": "With legacy_script: the route answers refusals in today's shape (HTTP 200 with {ok:0,error}) until MIGRATION phase 9." },
+        "signature": {
+          "type": "object", "additionalProperties": false, "required": ["header", "scheme", "secret"],
+          "description": "Required with csrf signed_body: core verifies the signature before the handler runs (RT-3).",
+          "properties": {
+            "header": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9-]{1,60}$" },
+            "scheme": { "enum": ["hmac_sha256_hex", "hmac_sha256_base64", "stripe_v1"] },
+            "secret": { "$ref": "#/$defs/secret_name" },
+            "tolerance_s": { "type": "integer", "minimum": 1, "maximum": 900, "default": 300 }
+          }
+        },
+        "door_channel": { "enum": ["mcp", "dav", "api"], "description": "For door routes that call $ctx->actions->dispatch: the channel core stamps on every dispatched call (F-MIN-7)." },
+        "execution": { "enum": ["inline", "warm_fork", "relay"] },
+        "max_body_kb": { "type": "integer", "minimum": 0, "maximum": 65536, "default": 64 },
+        "timeout_s": { "type": "integer", "minimum": 1, "maximum": 120, "default": 30 },
+        "legacy_script": { "type": "string", "pattern": "^lazysite-[a-z0-9-]+\\.pl$|^[a-z0-9-]+\\.pl$" },
+        "legacy_action": { "type": "string", "pattern": "^[a-z][a-z0-9_-]*$" }
+      }
+    },
+    "param": {
+      "type": "object", "additionalProperties": false, "required": ["name", "in", "required", "schema"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+        "in": { "enum": ["body", "query", "any"], "description": "any: the body value wins when both are present." },
+        "required": { "type": "boolean" },
+        "schema": { "type": "object" },
+        "legacy_name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$", "description": "Today's name of this param; core accepts it on legacy_action calls and maps it to name, until MIGRATION phase 9." }
+      }
+    },
+    "action": {
+      "type": "object", "additionalProperties": false, "required": ["name", "handler", "gate", "mutates", "params", "description"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9-]{1,60}$" },
+        "handler": { "$ref": "#/$defs/handler" },
+        "description": { "$ref": "#/$defs/one_line" },
+        "gate": {
+          "oneOf": [
+            { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/user_cap_name" } },
+            { "const": "ALWAYS" }
+          ]
+        },
+        "always_reason": { "enum": ["own_account_only", "public_read", "session_bootstrap", "health_probe"] },
+        "timeout_s": { "type": "integer", "minimum": 1, "maximum": 120, "default": 30, "description": "The action's hard deadline (MODULE-SPEC AC-7)." },
+        "cookie_cap": { "description": "Absent: the gate's capabilities (AC-1).", "oneOf": [ { "$ref": "#/$defs/user_cap_name" }, { "type": "array", "minItems": 2, "uniqueItems": true, "items": { "$ref": "#/$defs/user_cap_name" }, "description": "Any one of these (today's a|b form)." } ] },
+        "mutates": { "type": "boolean", "description": "true when a call may cause any state change or external effect (a write, a message sent, an outbound call that changes remote state). Core observes effects and refuses an effect in a call to an action declared false (AC-6)." },
+        "destructive": { "type": "boolean", "default": false },
+        "scoped": { "type": "boolean", "default": false },
+        "instance_wide": { "type": "boolean", "default": false, "description": "Reads and writes: a domain-confined caller is refused." },
+        "changes_access": { "type": "boolean", "default": false },
+        "content_write": { "type": "boolean", "default": false },
+        "read_while_off": { "type": "boolean", "default": false },
+        "mcp": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,60}$" },
+        "params": { "type": "array", "items": { "$ref": "#/$defs/param" } },
+        "audit": { "enum": ["auto", "never"], "default": "auto" },
+        "audit_reason": { "enum": ["high_volume_own_account", "audited_by_callee"] }
+      }
+    },
+    "mcp_tool": {
+      "type": "object", "additionalProperties": false, "required": ["name", "handler", "description", "input_schema", "gate", "mutates"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z][a-z0-9_]{1,60}$" },
+        "handler": { "$ref": "#/$defs/handler" },
+        "description": { "$ref": "#/$defs/one_line" },
+        "input_schema": { "type": "object" },
+        "annotations": { "type": "object" },
+        "gate": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "$ref": "#/$defs/user_cap_name" } },
+        "mutates": { "type": "boolean" }
+      }
+    },
+    "user_capability": {
+      "type": "object", "additionalProperties": false, "required": ["name", "section", "label", "title"],
+      "properties": {
+        "name": { "$ref": "#/$defs/user_cap_name" },
+        "section": { "$ref": "#/$defs/one_line" },
+        "label": { "$ref": "#/$defs/one_line" },
+        "title": { "$ref": "#/$defs/one_line" },
+        "grants": { "type": "string" },
+        "unlocks_ui": { "$ref": "#/$defs/string_list" },
+        "top_up_from": { "$ref": "#/$defs/user_cap_name" }
+      }
+    }
+  }
+}

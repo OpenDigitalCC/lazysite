@@ -1,0 +1,100 @@
+{
+  "manifest": 1,
+  "id": "remap",
+  "name": "URL remapper",
+  "summary": "Per-domain prefix redirects for a site that replaced another on the same hostname. Answers only when no route, page, static file or alias did. The destination always comes from the stored rules, never from the request.",
+  "version": "1.0.0",
+  "core_api": "^1.0",
+  "class": "bundled",
+  "switchable": true,
+  "default_enabled": false,
+  "legacy_key": "extensions/remap.pl",
+  "namespaces": ["remap"],
+  "legacy_names": {
+    "log_fields": ["rr"]
+  },
+  "entry": "Lazysite::Mod::Remap",
+  "capabilities": [
+    "storage.own",
+    "identity.read",
+    "acl.query",
+    "accesslog.read",
+    "response.offsite_redirect",
+    "hook.fallback",
+    "action.serve",
+    "ui.page"
+  ],
+  "storage": [
+    {
+      "name": "rules",
+      "path": "remap/",
+      "kind": "files",
+      "backup": "full",
+      "site_package": false,
+      "schema_version": 1,
+      "purge_on_uninstall": true
+    }
+  ],
+  "contributes": {
+    "hooks": [
+      {
+        "point": "request.unmatched",
+        "handler": "Lazysite::Mod::Remap::Handlers::unmatched",
+        "after": ["aliases"],
+        "when": { "methods": ["GET", "HEAD"], "storage_nonempty": "rules" }
+      }
+    ],
+    "actions": [
+      {
+        "name": "remap-list",
+        "handler": "Lazysite::Mod::Remap::Handlers::list",
+        "description": "Every remap rule the caller may see, with how often each was followed and when it was last used, read from the first-party access log.",
+        "gate": ["manage_domains"],
+        "cookie_cap": "manage_domains",
+        "mutates": false,
+        "params": []
+      },
+      {
+        "name": "remap-save",
+        "handler": "Lazysite::Mod::Remap::Handlers::save",
+        "description": "Replace one registered domain's remap rules. An empty list removes them.",
+        "gate": ["manage_domains"],
+        "cookie_cap": "manage_domains",
+        "mutates": true,
+        "params": [
+          { "name": "host", "in": "body", "required": true, "schema": { "type": "string", "maxLength": 253 } },
+          { "name": "rules", "in": "body", "required": true, "schema": { "type": "array", "maxItems": 500 } }
+        ]
+      }
+    ],
+    "manager_pages": [
+      { "page": "manager/remap.md", "label": "URL remapper", "capability": "manage_domains" }
+    ],
+    "log_fields": [
+      { "name": "rr", "type": "string", "description": "The prefix of the remap rule that redirected this request." }
+    ]
+  },
+  "performance": {
+    "preload": "none",
+    "execution": "inline",
+    "file_scope_state": "none",
+    "budget": {
+      "compile_cpu_ms": 15,
+      "rss_kb": 512,
+      "cgi_modules_hot": 0,
+      "execs_per_request": 0,
+      "hooks": {
+        "request.unmatched": { "cpu_p95_us": 300 }
+      }
+    }
+  },
+  "security": {
+    "handles_credentials": false,
+    "writes_site": false,
+    "threat_notes": "SECURITY.md"
+  },
+  "i18n": { "default": "en", "languages": ["en"] },
+  "docs": { "readme": "README.md", "changelog": "CHANGELOG.md", "security": "SECURITY.md" },
+  "tests": { "dir": "t", "conformance": true },
+  "files_sha256": "a6b325b22c1df368b34d26c7bddc7fa2b9020167974751c2154bef1563f86a14"
+}

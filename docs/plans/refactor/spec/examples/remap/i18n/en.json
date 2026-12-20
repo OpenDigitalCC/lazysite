@@ -1,0 +1,13 @@
+{
+  "remap.err.host_required": "remap-save needs a host: the domain whose rules these are.",
+  "remap.err.out_of_scope": "Domain '%{host}' is not a registered domain inside your assigned scope, so you cannot set where its visitors are redirected.",
+  "remap.err.rules_list": "rules must be a list of {prefix, destination, code} - an empty list removes this domain's rules.",
+  "remap.err.rule_object": "each rule must be an object",
+  "remap.err.parse.fields": "line %{line}: expected host, prefix, destination and an optional 301 or 302",
+  "remap.err.parse.host": "line %{line}: '%{value}' is not a host name",
+  "remap.err.parse.prefix": "line %{line}: '%{value}' is not a path prefix starting with /",
+  "remap.err.parse.destination": "line %{line}: '%{value}' is not an http(s) URL or an absolute path on this site",
+  "remap.err.parse.status": "line %{line}: status '%{value}' is not 301 or 302",
+  "remap.err.parse.duplicate": "line %{line}: %{value} is already a rule above",
+  "remap.note.no_log": "No visitor log to count from - the first-party access log is not recording, so these rules have no counts. That is not the same as nobody following them."
+}

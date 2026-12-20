@@ -1,0 +1,17 @@
+{
+  "contact-relay.form.legend": "Send us a message",
+  "contact-relay.form.name": "Your name",
+  "contact-relay.form.email": "Your e-mail address, so we can reply",
+  "contact-relay.form.message": "Message",
+  "contact-relay.form.leave_empty": "Leave this field empty",
+  "contact-relay.form.send": "Send",
+  "contact-relay.outcome.sent": "Thank you. Your message has been passed on.",
+  "contact-relay.outcome.rate": "You have sent several messages in the last hour. Please wait an hour and try again.",
+  "contact-relay.outcome.invalid": "The message could not be sent: a name, a valid e-mail address and a message are needed, each on its own line where the form shows one. Go back and check the form.",
+  "contact-relay.outcome.retry": "The message could not be passed on just now. Please try again in a few minutes.",
+  "contact-relay.outcome.unavailable": "This contact form is not set up yet. Please use another way to reach us.",
+  "contact-relay.outcome.ref": "Your reference is %{ref}.",
+  "contact-relay.outcome.back": "Back to the page you came from",
+  "contact-relay.err.ref_format": "A reference looks like CR- followed by a time, then two groups of 32 hexadecimal characters.",
+  "contact-relay.err.webhook_https": "The webhook URL must start with https:// and name a host; plain http would send visitors' messages unencrypted."
+}
