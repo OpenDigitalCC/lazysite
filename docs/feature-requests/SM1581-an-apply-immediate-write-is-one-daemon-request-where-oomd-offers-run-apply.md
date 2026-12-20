@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-12-15
 raised-by: "the owner, 15 December 2026, on odoo's note of the same day that boom 0.65 ships run-apply (answering lazysite's request of 7 December)"
 area: odoo
-status-note: "SHIPPED (next release) - an apply-immediate write is one run-apply request where oomd lists it (Odoo.pm _run_apply; Daemon.pm offers, kept per oomd pid), else the three requests; keyless writes get a one-use key; idem-phase and idem-unapplied refused. Stand-in tests: t/unit/odoo/421, 422. Real oomd on the HPS lab is the release check."
+status-note: "SHIPPED (0.17.16) - an apply-immediate write is one run-apply request where oomd lists it (Odoo.pm _run_apply; Daemon.pm offers, kept per oomd pid), else the three requests; keyless writes get a one-use key; idem-phase and idem-unapplied refused. Stand-in tests: t/unit/odoo/421, 422. Real oomd: a keyed repeat answers ok and adds nothing (odoo, lazysite 0.17.19, boom 0.66, 20 Dec)."
 ---
 
 # What happens

@@ -1,6 +1,8 @@
 # Owner decisions open on spec draft 4
 
-Status: **the twelve phase-0 decisions in section 1 are ruled (18 December 2026, as recommended); every other decision is open.** The full table with history (amended,
+Status: **the twelve phase-0 decisions in section 1 are ruled (18 December 2026, as recommended); every other decision is open.**
+
+The phase order: phase 1 follows phase 0 (owner, 20 December 2026, 12:24 UTC: "phase 1 follows phase 0"). Whether the next stable decision is at the end of phase 3 is open. The full table with history (amended,
 reversed, withdrawn) is `00-viability.md` section 7; D-numbers are stable and
 never reused. This file lists every decision still to rule, ordered by what
 must be ruled first: those that block phase 0, then phase 1, then the phase
