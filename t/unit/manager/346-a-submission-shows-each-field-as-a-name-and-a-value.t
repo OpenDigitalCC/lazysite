@@ -54,6 +54,7 @@ var document = {
 };
 function walk(n, f) { f(n); n.children.forEach(function (k) { walk(k, f); }); }
 function out(o) { console.log(JSON.stringify(o)); }
+var CAN_DELETE = false, subFile = '', subId = '';    // SM1597: the page's globals, which render reads
 JS
 
 my $drive = <<'JS';

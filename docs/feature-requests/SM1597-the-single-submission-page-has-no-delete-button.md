@@ -4,7 +4,8 @@ title: "SM1597: the single-submission page has no Delete button"
 subtitle: "A notice links to one submission at /manager/submission?file=...&id=..., where the operator reads it. To delete it they must go back to the list and find the row again. The page should offer Delete, as each row of the list does."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - submission.md offers Delete in #sub-actions to manage_forms with read_submissions (manager_caps); it calls form-submission-delete behind the list's mgConfirm and the layout's CSRF token, then says so and goes to the form's list; a failure shows the error. Test: t/unit/manager/1583."
 raised: 2026-12-19
 raised-by: "the owner, from a client site's manager"
 area: manager
