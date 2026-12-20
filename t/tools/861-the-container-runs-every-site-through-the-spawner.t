@@ -89,11 +89,12 @@ subtest 'pool: root, with the identity the pool drops to' => sub {
     is_deeply( [ calls() ], [], 'started as itself - root in the container - with no drop here: the pool binds, then drops' );
 };
 
-subtest 'daemon: root, told the identity it drops to' => sub {
+subtest 'daemon: root, in the site\'s group, told the identity it drops to' => sub {
     unlink $log;
     my ( $rc, $out ) = spawn( 'daemon', 'alpha', '--', 'echo', '--docroot', 'D' );
     is( $out, "--docroot D --user 20000:20000\n", '--user uid:gid is the last argument' );
-    is_deeply( [ calls() ], [], 'started as itself, and drops itself' );
+    is_deeply( [ calls() ], ['setpriv --regid 20000 --groups 20000 -- echo --docroot D --user 20000:20000'],
+        'started as root, in the site\'s group and no other (SM1604: its docroot is root\'s only through it), and drops itself' );
 };
 
 subtest 'front: the web server\'s user, a group-writable umask' => sub {
@@ -231,7 +232,10 @@ subtest 'two sites: two uids, each started through the spawner' => sub {
     ok( ( grep { / -g daemon off;$/ } @nginx ), 'nginx itself' );
     ok( ( grep { / -t -q$/ } @nginx ), 'and `nginx -t`, which makes its temp directories' );
 
-    is_deeply( [ grep { m{lazysite-pool\.pl|lazysited\.pl} } @c ], [], 'the pool and the runtime are not started under a drop: they bind, then drop themselves' );
+    is_deeply( [ grep { m{lazysite-pool\.pl} } @c ], [], 'the pool is not started under a drop: it binds, then drops itself' );
+    my @rt = grep { m{lazysited\.pl} } @c;
+    is_deeply( [ grep { !m{^setpriv --regid 2000[01] --groups 2000[01] -- } } @rt ], [], 'the runtime is started in its site\'s group, and with no change of user: it drops itself' );
+    is( scalar @rt,       2, 'once for each site' );
     is( stop_container(), 0, 'SIGTERM ends the container cleanly' );
     is( $LEAKED, 0, 'and with nothing of it left running' );
 };

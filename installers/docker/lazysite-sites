@@ -23,13 +23,17 @@
 #   sysop NAME USER             the site's first account (a single-use link)
 #   create [--dry-run] NAME DOMAIN BRIEF [ALIAS...]
 #                               add the site, then fill it from a brief (a JSON
-#                               file: layout, theme, owner, pages, data); repeatable
+#                               file: layout, theme, owner, pages, data); repeatable.
+#                               BRIEF - reads the brief from standard input
 #   export [--dry-run] NAME FILE [NEWDOMAIN]
 #                               pack the whole site (pages, history, accounts, data,
-#                               submissions, settings) into FILE. With NEWDOMAIN the
+#                               submissions, settings) into FILE. FILE - writes the
+#                               package to standard output. With NEWDOMAIN the
 #                               site then stops here and its old hosts 301 to it
 #   import [--dry-run] NAME DOMAIN FILE [ALIAS...]
-#                               lay a packed site as NAME and start it on DOMAIN
+#                               lay a packed site as NAME and start it on DOMAIN.
+#                               FILE - reads the package from standard input;
+#                               --dry-run works for a site that does not exist yet
 #   move NAME NEWDOMAIN         the site's main host becomes NEWDOMAIN; the old one 301s to it
 #   redirects                   the hosts that 301, and where to
 #   redirect-remove HOST        stop a host's 301
@@ -74,8 +78,72 @@ site_run() {    # NAME COMMAND...
     "$PERL" "$SPAWN" run "$n" -- "$@"
 }
 
+# SM1602: what arrives or leaves on a pipe (`-`) passes through a directory that only its
+# owner can reach: made by mktemp -d (mode 0700, a name nobody can plant) in /tmp, the
+# container's tmpfs, by the site's own user (root has no DAC_OVERRIDE and reads nothing a
+# site made) or, for the dry run of an import, by the web server's user. The file in it is
+# made new (noclobber) and mode 0600. The directory is removed when the command is done
+# and on every way out (exit, INT, TERM), with whatever the stream had written.
+# LAZYSITE_STAGE_MAX_BYTES bounds what is staged (default 1 GiB: /tmp is memory); a stream
+# over it is refused and removed.
+STAGE_DIR=${LAZYSITE_STAGE_DIR:-/tmp}
+STAGE_MAX=${LAZYSITE_STAGE_MAX_BYTES:-1073741824}
+[[ $STAGE_MAX =~ ^[1-9][0-9]*$ ]] || fail "LAZYSITE_STAGE_MAX_BYTES is '$STAGE_MAX': it must be a positive whole number of bytes"
+STAGED=()    # "OWNER DIR": OWNER is a site name, or - for the web server's user
+STAGE_PID=
+STAGE_NEW=
+
+stage_cleanup() {
+    local e
+    [ -z "$STAGE_PID" ] || kill "$STAGE_PID" 2> /dev/null
+    STAGE_PID=
+    for e in ${STAGED[@]+"${STAGED[@]}"}; do
+        if [ "${e%% *}" = - ]; then
+            "$PERL" "$SPAWN" front -- rm -rf "${e#* }" > /dev/null 2>&1
+        else
+            site_run "${e%% *}" rm -rf "${e#* }" > /dev/null 2>&1
+        fi
+    done
+    STAGED=()
+}
+trap stage_cleanup EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+# A new private directory, in STAGE_NEW.
+stage_mkdir() {    # OWNER BASE PREFIX
+    local d
+    if [ "$1" = - ]; then
+        d=$("$PERL" "$SPAWN" front -- mktemp -d "$2/$3.XXXXXX") || return 1
+    else
+        d=$(site_run "$1" mktemp -d "$2/$3.XXXXXX") || return 1
+    fi
+    [ -n "$d" ] || return 1
+    STAGED+=("$1 $d")
+    STAGE_NEW=$d
+}
+
+# Standard input into DIR/FILE, as OWNER, new and mode 0600, at most STAGE_MAX bytes.
+stage_in() {    # OWNER DIR FILE
+    local rc runner=(site_run "$1")
+    [ "$1" != - ] || runner=("$PERL" "$SPAWN" front --)
+    "${runner[@]}" sh -c 'set -C; umask 077; head -c "$(($2 + 1))" > "$1" || exit 1; [ "$(wc -c < "$1")" -le "$2" ] || exit 3' sh "$2/$3" "$STAGE_MAX" <&0 &
+    STAGE_PID=$!
+    wait "$STAGE_PID"
+    rc=$?
+    STAGE_PID=
+    [ "$rc" -eq 0 ] && return 0
+    "${runner[@]}" rm -f "$2/$3" > /dev/null 2>&1
+    if [ "$rc" -eq 3 ]; then
+        printf 'lazysite-sites: standard input is over LAZYSITE_STAGE_MAX_BYTES (%s bytes): nothing was staged or laid\n' "$STAGE_MAX" >&2
+    else
+        printf 'lazysite-sites: standard input could not be staged (exit %s)\n' "$rc" >&2
+    fi
+    return 1
+}
+
 usage() {
-    sed -n '2,43p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,47p' "$0" | sed 's/^# \{0,1\}//'
     exit "${1:-0}"
 }
 
@@ -211,10 +279,12 @@ cmd_restart() {
     listed "$1" || fail "$1 is not in $CONF"
     # A site whose runtime is down (ruling 218) still has its supervisor: stop
     # that, so the reload starts the site, and its runtime, again.
-    if [ -f "$RUN/runtime/$1" ]; then
+    # SM1604: the same for a runtime that is waiting out a retry delay ($RUN/backoff/NAME):
+    # a new supervisor starts it with the first delay again.
+    if [ -f "$RUN/runtime/$1" ] || [ -f "$RUN/backoff/$1" ]; then
         local pid
         pid=$(cat "$RUN/sites/$1.pid" 2> /dev/null) && kill -TERM "$pid" 2> /dev/null
-        rm -f "$RUN/runtime/$1"
+        rm -f "$RUN/runtime/$1" "$RUN/backoff/$1"
         sleep 1
     fi
     rm -f "$RUN/status/$1"
@@ -353,7 +423,11 @@ cmd_create() {
     shift 3
     valid_name "$name" || fail "'$name' is not a site name (a-z, 0-9 and -, up to 63)"
     check_hosts "$domain" "$@"
-    [ -f "$brief" ] || fail "no brief at $brief"
+    if [ "$brief" = - ]; then
+        [ ! -t 0 ] || fail 'create NAME DOMAIN - reads the brief from standard input: pipe or redirect it'
+    else
+        [ -f "$brief" ] || fail "no brief at $brief"
+    fi
     if ! listed "$name"; then
         if [ "$dry" -eq 1 ]; then
             printf 'dry run: would add %s on %s; the brief is checked against the site once it exists\n' "$name" "$domain"
@@ -362,11 +436,20 @@ cmd_create() {
         cmd_add "$name" "$domain" "$@" || return $?
         added=1
     fi
+    if [ "$brief" = - ]; then
+        # A brief on a pipe has no folder beside it: a page of it is `content`, not `file`.
+        if ! { stage_mkdir "$name" "$STAGE_DIR" "lazysite-$name" && stage_in "$name" "$STAGE_NEW" brief.json; }; then
+            [ "$added" -eq 0 ] || printf 'lazysite-sites: %s was added and the brief could not be read. Run create again, or: lazysite-sites remove %s\n' "$name" "$name" >&2
+            return 1
+        fi
+        brief=$STAGE_NEW/brief.json
+    fi
     local args=(--docroot "$SITES/$name/html" --brief "$brief")
     [ -d "$CATALOGUE" ] && args+=(--catalogue "$CATALOGUE")
     [ "$dry" -eq 1 ] && args+=(--dry-run)
     site_run "$name" "$PERL" "$TOOLS/lazysite-site-create.pl" "${args[@]}"
     rc=$?
+    stage_cleanup
     if [ "$rc" -ne 0 ] && [ "$added" -eq 1 ]; then
         printf 'lazysite-sites: %s was added and the brief was refused. Fix the brief and run create again (it is repeatable), or: lazysite-sites remove %s\n' "$name" "$name" >&2
     fi
@@ -381,8 +464,15 @@ cmd_export() {
     local dry=0
     if [ "${1:-}" = --dry-run ]; then dry=1; shift; fi
     if [ $# -lt 2 ] || [ $# -gt 3 ]; then fail 'export needs NAME FILE [NEWDOMAIN]'; fi
-    local name=$1 file=$2 newdomain=${3:-} rc old domains
+    local name=$1 file=$2 newdomain=${3:-} rc old domains piped=0
     listed "$name" || fail "$name is not in $CONF"
+    if [ "$file" = - ]; then
+        # SM1602: the package goes to standard output, whatever the site's user may write.
+        [ "$dry" -eq 1 ] || [ ! -t 1 ] || fail 'export NAME - writes the package to standard output: redirect it to a file'
+        piped=1
+        stage_mkdir "$name" "$STAGE_DIR" "lazysite-$name" || fail "cannot make a private staging directory in $STAGE_DIR"
+        file=$STAGE_NEW/export.tar.gz
+    fi
     [ -z "$newdomain" ] || check_hosts "$newdomain"
     if [ -n "$newdomain" ] && host_taken "$newdomain"; then fail "$newdomain is already another site's domain, or redirects"; fi
     domains=$(awk -v n="$name" '$1 == n { $1 = ""; print $0 }' "$CONF")
@@ -393,8 +483,19 @@ cmd_export() {
     fi
     # The site is stopped while it is read: a page saved half way would be a half-copy.
     hold_site "$name"
-    site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}"
-    rc=$?
+    if [ "$piped" -eq 1 ]; then
+        # What the tool says goes to standard error: standard output is the package.
+        site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}" >&2
+        rc=$?
+        if [ "$rc" -eq 0 ]; then
+            site_run "$name" cat "$file"
+            rc=$?
+        fi
+        stage_cleanup
+    else
+        site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" export --docroot "$SITES/$name/html" --out "$file" --host "${old%% *}"
+        rc=$?
+    fi
     if [ "$rc" -ne 0 ] || [ -z "$newdomain" ]; then
         release_site "$name"
         return "$rc"
@@ -406,7 +507,28 @@ cmd_export() {
     redirect_add "$newdomain" $old
     rm -f "$RUN/hold/$name"
     poke "$name" > /dev/null
-    printf '%s no longer serves here; %s redirect to %s. Its folder is kept: %s\n' "$name" "${old// /, }" "$newdomain" "$SITES/$name"
+    printf '%s no longer serves here; %s redirect to %s. Its folder is kept: %s\n' "$name" "${old// /, }" "$newdomain" "$SITES/$name" >&"$((piped + 1))"    # standard error when standard output is the package
+}
+
+# SM1602: the dry run of an import is for a site that has no folder and no uid yet, so it
+# cannot be run as the site, and the tool refuses root (the trees would be made root's).
+# It writes nothing, so it is run as the web server's user, the least one the container
+# has, on a copy of the package that only that user and root's group can read.
+import_dry() {    # NAME DOMAIN FILE
+    local name=$1 domain=$2 file=$3 rc dir
+    mkdir -p "$RUN"
+    stage_mkdir - "$RUN" import-dry || return 1
+    dir=$STAGE_NEW
+    if [ "$file" = - ]; then
+        stage_in - "$dir" package.tar.gz || return 1
+    else
+        stage_in - "$dir" package.tar.gz < "$file" || return 1
+        if [ -f "$file.sha256" ]; then stage_in - "$dir" package.tar.gz.sha256 < "$file.sha256" || return 1; fi
+    fi
+    "$PERL" "$SPAWN" front -- "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$dir/package.tar.gz" --domain "$domain" --dry-run
+    rc=$?
+    stage_cleanup
+    return "$rc"
 }
 
 cmd_import() {
@@ -417,7 +539,11 @@ cmd_import() {
     shift 3
     valid_name "$name" || fail "'$name' is not a site name (a-z, 0-9 and -, up to 63)"
     check_hosts "$domain" "$@"
-    [ -f "$file" ] || fail "no package at $file"
+    if [ "$file" = - ]; then
+        [ ! -t 0 ] || fail 'import NAME DOMAIN - reads the package from standard input: pipe or redirect it'
+    else
+        [ -f "$file" ] || fail "no package at $file"
+    fi
     listed "$name" && fail "$name is already in $CONF"
     [ ! -e "$SITES/$name" ] || fail "$SITES/$name exists; a package is laid as a new site"
     local d
@@ -425,14 +551,24 @@ cmd_import() {
         ! host_taken "$d" || fail "$d is already another site's domain, or redirects (lazysite-sites redirects)"
     done
     if [ "$dry" -eq 1 ]; then
-        # Nothing is laid and the site has no folder yet: the package is read, as root.
-        "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" --dry-run
+        import_dry "$name" "$domain" "$file"
         return $?
     fi
-    # The site is given its uid and an empty folder of its own, and the package is laid in
-    # it as that user: what is unpacked is the site's, whatever the package held.
+    # A package on a pipe is staged first, as the site's user (which needs the site's uid, and
+    # only that: no folder), so a stream that cannot be staged leaves no site behind.
+    if [ "$file" = - ]; then
+        "$PERL" "$SPAWN" uid "$name" > /dev/null || return $?
+        stage_mkdir "$name" "$STAGE_DIR" "lazysite-$name" || return 1
+        stage_in "$name" "$STAGE_NEW" package.tar.gz || return 1
+        file=$STAGE_NEW/package.tar.gz
+    fi
+    # The site is given an empty folder of its own, and the package is laid in it as that
+    # user: what is unpacked is the site's, whatever the package held.
     "$PERL" "$SPAWN" prepare --bare "$name" > /dev/null || return $?
-    site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" || return $?
+    local rc=0
+    site_run "$name" "$PERL" "$TOOLS/lazysite-site-move.pl" import --docroot "$SITES/$name/html" --package "$file" --domain "$domain" || rc=$?
+    stage_cleanup
+    [ "$rc" -eq 0 ] || return "$rc"
     cmd_add "$name" "$domain" "$@"
 }
 

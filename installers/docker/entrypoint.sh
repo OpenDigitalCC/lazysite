@@ -95,6 +95,8 @@ SPAWN=${LAZYSITE_SPAWN:-$ENGINE/installers/docker/lazysite-spawn}
 PORT=${LAZYSITE_PORT_INTERNAL:-8080}
 WORKERS=${LAZYSITE_WORKERS:-2}
 DAEMON_RETRY=${LAZYSITE_DAEMON_RETRY:-300}
+DAEMON_FAIL_WAIT=${LAZYSITE_DAEMON_FAIL_WAIT:-5}
+DAEMON_LONG_RUN=${LAZYSITE_DAEMON_LONG_RUN:-60}
 BACKOFF=${LAZYSITE_BACKOFF:-5}
 CRASH_LIMIT=${LAZYSITE_CRASH_LIMIT:-5}
 CRASH_WINDOW=${LAZYSITE_CRASH_WINDOW:-600}
@@ -121,6 +123,18 @@ if [ "$ON_DEMAND" = 1 ]; then POOL_RUN=$RUN/live; else POOL_RUN=$RUN; fi
 TEMPLATE=$ENGINE/installers/nginx/vhost-one-rule-pool.conf.example
 
 log() { printf 'lazysite: %s\n' "$*" >&2; }
+
+# SM1604: the runtime's retry settings are positive whole numbers, or the default is used
+# and the log says so (a delay of 0 would be the loop this setting exists to stop).
+for _v in DAEMON_RETRY:300 DAEMON_FAIL_WAIT:5 DAEMON_LONG_RUN:60; do
+    _n=${_v%%:*}
+    _d=${_v#*:}
+    if [[ ${!_n} =~ ^[1-9][0-9]*$ ]]; then continue; fi
+    log "LAZYSITE_$_n='${!_n}' is not a positive whole number of seconds; using $_d"
+    printf -v "$_n" '%s' "$_d"
+done
+unset _v _n _d
+[ "$DAEMON_FAIL_WAIT" -le "$DAEMON_RETRY" ] || DAEMON_FAIL_WAIT=$DAEMON_RETRY
 
 # SM1547 (items 1 and 3): the container holds no CAP_KILL, so root cannot signal a process of
 # another user (nginx, the waker, a pool or a runtime after it dropped to its site's uid), and
@@ -597,7 +611,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
     local docroot=$SITES/$1/html
     local pool=0 daemon=0 stopping=0 idling=0 resume=0 rc now
     local -a crashes=()
-    rm -f "$RUN/runtime/$name"
+    rm -f "$RUN/runtime/$name" "$RUN/backoff/$name"
     # TERM stops every job this process has started, by the job table and not by $pool and
     # $daemon: a signal that arrives between `&` and the `pool=$!` that follows would find
     # the variable still 0, and the pool and the runtime would outlive this process (n966).
@@ -622,11 +636,22 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
     (
         # shellcheck disable=SC2016
         trap 'site_jobs_signal "$name" TERM; exit 0' TERM INT
+        # SM1604: a runtime that fails soon after it starts is tried again after a delay that
+        # doubles (DAEMON_FAIL_WAIT, 5 s, up to DAEMON_RETRY), so a fault that a retry cannot
+        # mend is not tried every five seconds for ever, per site; one that ran for
+        # DAEMON_LONG_RUN seconds (60) starts the delay again, and so does `lazysite-sites
+        # restart NAME`, which ends this supervisor: RUN/backoff/NAME tells it there is a delay.
+        local wait_s=$DAEMON_FAIL_WAIT began
         while :; do
+            began=$SECONDS
             "${SPAWNER[@]}" daemon "$name" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$docroot" &
             child=$!
             wait "$child"
             rc=$?
+            if [ $((SECONDS - began)) -ge "$DAEMON_LONG_RUN" ]; then
+                wait_s=$DAEMON_FAIL_WAIT
+                rm -f "$RUN/backoff/$name"
+            fi
             # Ruling 218 (SM1417): exit 4 is lazysited refusing because a
             # service state file under the site's daemon/ cannot be told. A
             # restart cannot repair a file, so the runtime stays down - named
@@ -638,7 +663,15 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
                 log "site $name: its runtime (lazysited) refused, exit 4: a state file in $SITES/$name/html-lazysite/daemon cannot be read; it is not restarted - repair the file, then: lazysite-sites restart $name"
                 exit 0
             fi
-            if [ "$rc" -eq 0 ]; then sleep "$DAEMON_RETRY" & else sleep 5 & fi
+            if [ "$rc" -eq 0 ]; then
+                rm -f "$RUN/backoff/$name"
+                sleep "$DAEMON_RETRY" &
+            else
+                mkdir -p "$RUN/backoff" && : > "$RUN/backoff/$name"
+                sleep "$wait_s" &
+                wait_s=$((wait_s * 2))
+                [ "$wait_s" -le "$DAEMON_RETRY" ] || wait_s=$DAEMON_RETRY
+            fi
             child=$!
             wait "$child"
         done

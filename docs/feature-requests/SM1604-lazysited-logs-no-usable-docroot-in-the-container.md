@@ -4,10 +4,11 @@ title: "SM1604: the container's log repeats \"lazysited: no usable docroot\" wit
 subtitle: "The container log printed \"lazysited: no usable docroot (--docroot DIR)\" six times in its first minute with no site listed, and once more after a restore with the site serving."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, gate 1 (the restore rehearsal) on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: install
+status-note: "SHIPPED (next release) - the runtime was started as root in the container's group, which cannot reach a site's 2770 folder (no DAC_OVERRIDE), so lazysited failed its docroot test and the supervisor retried every 5 s. lazysite-spawn daemon now starts it in the site's group. Test: tools/1014."
 ---
 
 # What happens

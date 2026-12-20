@@ -4,10 +4,11 @@ title: "SM1602: the container's restore and move steps: no restore for the volum
 subtitle: "In gate 1 the container came back serving by both restores, but three documented steps failed on the way: the README gives the volume archive command and no restore, `docker compose cp` cannot carry a site package out of or into the container, and `lazysite-sites import --dry-run` refuses on a new site."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, gate 1 (the restore rehearsal) on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: install
+status-note: "SHIPPED (next release) - the README gives the volume restore as the archive's inverse; export NAME - and import NAME DOMAIN - (and create ... -) carry a package or brief on standard output and input; import --dry-run works on a new site (as the web server's user). The full backup is not restorable in the container; the README says so. Tests: tools/1015."
 ---
 
 # What happens

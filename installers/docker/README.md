@@ -16,6 +16,8 @@ Hestia, or a container of its own.
 
 **What you need.** Docker with the `docker compose` command, on a Linux host.
 Docker Desktop on macOS or Windows should work, and the project does not test it.
+Podman is not supported: podman 5.4.2 refused the shipped `compose.yaml` at its
+`/run/lazysite` tmpfs (`unknown mount option "uid=0"`).
 Running the engine directly on a Mac is not supported; this container is the way
 to try lazysite there (`docs/PLATFORMS.md`).
 
@@ -115,9 +117,9 @@ which expires in 24 hours. Then:
 | `restore NAME BACKUP` | puts the site back to a backup the upgrade took (rollback, below) |
 | `rollback-plan` | each site's backups, and the restore commands |
 | `chown-back NAME\|--all` | the rollback to the image before this one: stops the site (held), gives its folder back to `www-data`, and leaves it held (below) |
-| `create [--dry-run] NAME DOMAIN BRIEF [ALIAS...]` | adds the site, then fills it from a brief (below). Repeatable. |
-| `export [--dry-run] NAME FILE [NEWDOMAIN]` | packs the whole site into FILE (below) |
-| `import [--dry-run] NAME DOMAIN FILE [ALIAS...]` | lays a package as the new site NAME and starts it |
+| `create [--dry-run] NAME DOMAIN BRIEF [ALIAS...]` | adds the site, then fills it from a brief (below). Repeatable. `-` for BRIEF reads it from standard input. |
+| `export [--dry-run] NAME FILE [NEWDOMAIN]` | packs the whole site into FILE (below). `-` for FILE writes the package to standard output. |
+| `import [--dry-run] NAME DOMAIN FILE [ALIAS...]` | lays a package as the new site NAME and starts it. `-` for FILE reads it from standard input. `--dry-run` works for a site that does not exist yet. |
 | `move NAME NEWDOMAIN` | the site's main host becomes NEWDOMAIN; the old host answers 301 |
 | `redirects`, `redirect-remove HOST` | the hosts that answer 301, and stopping one |
 
@@ -150,9 +152,11 @@ the tool does not know is refused, so a typo is never ignored:
 ```
 
 ```bash
-docker compose cp cafe.json lazysite:/tmp/cafe.json
-docker compose exec lazysite lazysite-sites create cafe cafe.pre.example.com /tmp/cafe.json
+docker compose exec -T lazysite lazysite-sites create cafe cafe.pre.example.com - < cafe.json
 ```
+
+(`docker compose cp` into this container fails with "container rootfs is marked read-only". A brief goes in
+on standard input, as above, with `-T`.)
 
 `create` adds the site (as `add` does) and applies the brief, then prints what it `made` and
 what it `kept`. Running it again changes nothing: the same name, the active layout, an owner
@@ -162,8 +166,8 @@ refused, naming every one, before anything is written: it never overwrites a pag
 may have edited. The same refusal covers a layout or theme the site lacks, a table the site
 does not declare, a page path outside the site, and a page the validator refuses. A row the
 table refuses undoes the rows this run had added. `owner` makes a sysop account with a
-single-use link, as `sysop` does. `file` is a path inside the brief's folder. `--dry-run`
-lists what would be made.
+single-use link, as `sysop` does. `file` is a path inside the brief's folder, so a brief on standard input has none: its pages are
+`content`. `--dry-run` lists what would be made.
 
 A new site has no layouts installed. A brief that names one needs it copied in: mount a
 read-only folder of layouts (`LAYOUT/layout.json`, `LAYOUT/layout.tt`, `LAYOUT/themes/THEME/`
@@ -178,17 +182,25 @@ A site is one folder, so a move is one package. `export` stops the site while it
 and lets it go again:
 
 ```bash
-docker compose exec lazysite lazysite-sites export --dry-run cafe /tmp/cafe.tar.gz
-docker compose exec lazysite lazysite-sites export cafe /tmp/cafe.tar.gz
+docker compose exec -T lazysite lazysite-sites export --dry-run cafe -
+docker compose exec -T lazysite lazysite-sites export cafe - > cafe.tar.gz
 ```
+
+The package is written to standard output (`-` for FILE), so it lands in a file on the machine
+that runs `docker compose`; what the tool says goes to standard error. Use `-T`, and redirect
+standard output: the command refuses a terminal. The package is staged as the site's own user in a
+private directory in the container's `/tmp` (made by `mktemp -d`, mode 0700), and removed at the end, on an
+interrupt too. `/tmp` is memory: a stream over `LAZYSITE_STAGE_MAX_BYTES` (default 1073741824) is refused
+and removed. (`docker compose cp` does not
+carry it: out of the container it reports a file in `/tmp` as not found, and into it, as read-only.)
 
 The package holds the pages, the content history, the accounts with their secrets, the data
 tables, the form submissions, the private store and the settings; the render cache and the
 backups are left out. It is as secret as the site itself: keep it as you keep the volume.
 The dry run lists the size of each tree and what the site carries. `export` refuses, and
 writes nothing, for a tree that holds a symlink, or an install state that cannot be read
-(`lazysite-sites check NAME` names it). The package is written, and read by `import`, as
-the site's own user: name a path that user can write (`/tmp` is), and one it can read.
+(`lazysite-sites check NAME` names it). A FILE that is a path in the container is written, and read by `import`, as the site's own user:
+name a path that user can write (`/tmp` is), and one it can read.
 
 To a domain of its own, in the same container: `lazysite-sites move cafe cafe.example.com`.
 The site's main host becomes the new one (also in its `site_name` and `site_url`, where they
@@ -201,11 +213,12 @@ A host that redirects cannot be given to another site.
 
 To another host, or to Hestia: `export cafe /tmp/cafe.tar.gz cafe.example.com` writes the package
 and then takes the site out of this container, its hosts answering `301` to the new domain. Its
-folder is kept here. Carry the package across (`docker compose cp`), then lay it:
+folder is kept here. The package is the file `export` wrote to standard output, as above; then lay it:
 
-- on another container: `lazysite-sites import cafe cafe.example.com /tmp/cafe.tar.gz`. The name
-  and host must be new. The site is brought to the image like any other at its first start; a
-  package newer than the image is refused;
+- on another container, in its folder: `docker compose exec -T lazysite lazysite-sites import cafe cafe.example.com - < cafe.tar.gz`.
+  The name and host must be new. `import --dry-run cafe cafe.example.com -` (with `< cafe.tar.gz`, and `-T`) lists what
+  would be laid, for a site that does not exist yet. The site is brought to the image like any
+  other at its first start; a package newer than the image is refused;
 - on Hestia: provision an empty site (`lazysite provision`), run
   `perl tools/lazysite-site-move.pl import --docroot DOCROOT --package FILE --domain cafe.example.com`
   as the site's user, then `lazysite check --docroot DOCROOT --fix`. The import lays the three
@@ -486,6 +499,11 @@ emptied when it passes 8 MiB (it is in memory). Each site's own logs are in `NAM
 again every five minutes (as `lazysited@.timer` does), so switching the
 extension on in the manager is picked up.
 
+A runtime that fails soon after it starts is tried again after a delay that doubles, from
+`LAZYSITE_DAEMON_FAIL_WAIT` (5 seconds) up to `LAZYSITE_DAEMON_RETRY` (300), and starts again from the
+first delay after it has run for `LAZYSITE_DAEMON_LONG_RUN` seconds (60) or `lazysite-sites restart NAME`.
+Each is a positive whole number of seconds; anything else is named in the log and the default is used.
+
 ## Security
 
 Each site runs as its own Unix user: a numeric uid from `uids.conf` (20000 to 59999, the
@@ -540,6 +558,38 @@ in the monthly tier, where Docker is present.
 ## Removing it
 
 `docker compose down` keeps the volume, and every site with it.
-`docker compose down -v` deletes it. Back up first with each site's manager
-backup, or with
-`docker run --rm -v lazysite_lazysite-sites:/v -v "$PWD":/b debian:trixie-slim tar czf /b/sites.tgz -C /v .`.
+`docker compose down -v` deletes it. Back up first with the archive below, or
+with a package per site (`export`, in Moving a site).
+
+## Backing up and restoring the volume
+
+The archive is of the whole volume: every site, `sites.conf`, `uids.conf`, and the
+files that name them. Run it from the folder that holds `compose.yaml`, and keep it
+as you keep the volume (it holds every site's accounts and keys):
+
+```bash
+docker run --rm -v lazysite_lazysite-sites:/v -v "$PWD":/b debian:trixie-slim tar czpf /b/sites.tgz --numeric-owner -C /v .
+```
+
+Restore is the same command read the other way. In the same folder, with `sites.tgz` in it,
+and the container stopped (`docker compose down`, never with `-v`):
+
+```bash
+docker compose create
+docker run --rm -v lazysite_lazysite-sites:/v -v "$PWD":/b debian:trixie-slim tar xzpf /b/sites.tgz --numeric-owner -C /v
+docker compose up -d
+```
+
+`docker compose create` makes the volume when it is not there (a machine that lost it, or a
+new one) and starts nothing. Restore into an empty volume: the archive is laid over what is
+there and does not remove what it does not hold, so to put a volume back to the archive,
+remove it first (`docker volume rm lazysite_lazysite-sites`, which deletes its sites), then
+run the three commands. `--numeric-owner` and `-p` give every file back its uid, gid and mode,
+which are each site's own. Each site starts again at its first request.
+`docker compose exec lazysite lazysite-sites status` lists them.
+
+A site's manager full backup (the download on its Backups page) is not restored inside the
+container: `install.pl --restore-full` lays the engine's entry points into a `cgi-bin` beside the
+docroot (`--cgibin`), and a site here runs the image's shared, read-only engine. The container's
+backups of a site are the package (`export`, above, restored by `import`) and the volume
+archive. `lazysite-sites restore NAME BACKUP` is for the backup an upgrade took (Rollback).

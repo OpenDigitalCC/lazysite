@@ -23,8 +23,9 @@
 #   pool NAME -- CMD...      run CMD as root with USER=uid:gid for lazysite-pool.pl,
 #                            which binds its socket, chowns it to the web server's group
 #                            and drops to the site's user and nothing else
-#   daemon NAME -- CMD...    run CMD as root with --user uid:gid at its end, for
-#                            lazysited.pl, which drops the same way
+#   daemon NAME -- CMD...    run CMD as root, in the site's group (its docroot is root's only
+#                            through it), with --user uid:gid at its end, for lazysited.pl,
+#                            which drops the same way
 #   front -- CMD...         run CMD as the web server's user (nginx, the waker)
 #
 # `pool` and `daemon` are the only ways to start either, and neither starts for a name
@@ -449,7 +450,14 @@ if ( $verb eq 'pool' ) {
 if ( $verb eq 'daemon' ) {
     my ( $name, @cmd ) = site_and_command( $verb, @args );
     my $uid = uid_known($name);
-    exec( { $cmd[0] } @cmd, '--user', "$uid:$uid" ) or fail("cannot run $cmd[0]: $!");
+
+    # Root, in the site's group (SM1604). lazysited tests its docroot before it drops, and
+    # root has no DAC_OVERRIDE: a folder that is the site's, 2770, is root's only through
+    # the group. Started with the container's group alone the test failed, and the
+    # supervisor logged "no usable docroot" at every retry. The group is taken with setgid
+    # and is the site's own; root keeps its uid, and lazysited drops to uid:gid itself.
+    exec( {$SETPRIV} $SETPRIV, '--regid', $uid, '--groups', $uid, '--', @cmd, '--user', "$uid:$uid" )
+        or fail("cannot run $SETPRIV: $!");
 }
 if ( $verb eq 'front' ) {
     fail('front needs -- COMMAND...') unless @args >= 2 && $args[0] eq '--';
