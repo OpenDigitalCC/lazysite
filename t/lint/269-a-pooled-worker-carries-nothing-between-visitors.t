@@ -252,6 +252,7 @@ my %T = (
         '$ENGINE_HOME_MD'        => [ exempt => 'a path derived from the docroot once' ],    # SM1285
         '@TT_DEPS'               => [ reset  => 'process_md' ],
         '$TT_DEP_LIVE'           => [ reset  => 'process_md' ],
+        '$TT_SOURCE_ASKED'       => [ reset  => 'process_md' ],    # SM1598
         '$KEPT_LAPSED'           => [ reset  => 'main' ],    # SM1559
         '@TT_DEP_STAMPS'         => [ reset  => 'reset_request_state' ],    # SM1357
         '$TT_DEP_EXPIRES'        => [ reset  => 'reset_request_state' ],    # SM1356
@@ -278,6 +279,7 @@ my %T = (
         '$_droots_sig'           => [ exempt => 'the key of the cache above' ],
         '$_droots_loaded'        => [ exempt => 'whether the cache above holds anything' ],
         '%_site_vars_cache'      => [ reset  => 'reset_request_state' ],
+        '%_site_vars_deps'       => [ reset  => 'reset_request_state' ],    # SM1598
         '$_site_vars_loaded'     => [ reset  => 'reset_request_state' ],
         '$_site_vars_sig'        => [ reset  => 'reset_request_state' ],
     },
@@ -306,6 +308,7 @@ my %T = (
     },
     'lazysite-processor/extensions.pm' => {
         '%INDEX_MEMO'   => [ exempt => 'the hook index, a function of lazysite/extensions.index.json keyed on the file\'s identity (device, inode, size, mtime): the manager renames a rebuild into place' ],
+        '%SITE_PATH_MEMO' => [ exempt => 'SM1589: an extension\'s site-page path answer, a path for the site (no visitor in it), keyed on the index, lazysite.conf, the version and the files the extension declares it reads, by their identity; not held while any is stamped within a quarter second' ],
         '%ENTRIES_MEMO' => [ exempt => 'the index\'s enabled entries, keyed on the index\'s identity and lazysite.conf\'s' ],
     },
     'lazysite-processor/pipeline.pm' => {

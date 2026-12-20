@@ -281,7 +281,12 @@ when a hook slice removes some, lower the counts there.
   page of the site's own answers, only while the extension is on. The site's own `.md` or
   `.url` at the path wins; core refuses a path the engine owns (a system page, `docs`,
   `assets`, `cgi-bin`, `lazysite`, the manager and sign-in paths, `index`) and one
-  that is not plain segments of letters, digits, hyphens and underscores. The page carries
+  that is not plain segments of letters, digits, hyphens and underscores. `depends: [ 'file' ]` (SM1589)
+  lists the files in the site's `lazysite/` directory the path function reads: with it the
+  worker keeps the answer, per site, until the index, the conf, the version or one of those
+  files changes (device, inode, size, mtime and ctime), and does not keep it while any of them
+  is stamped within a quarter second, or within two seconds when the stamp is a whole second
+  (a file system that keeps no finer time); without it the function is asked on every request. The page carries
   its own `auth:`; the hook adds no gate, and its render is never cached. Two extensions
   that answer one path: the first by id serves. `system_pages` is not this: it is
   reserved for the engine's own pages (SM1490).

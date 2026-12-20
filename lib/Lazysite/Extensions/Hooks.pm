@@ -175,9 +175,14 @@ our %KINDS = (
     # The site's own page at that path wins; core refuses a path the engine owns.
     # The page carries its own `auth:`; the hook adds no gate. Consumer: the
     # processor (lazysite-processor/extensions.pm, _extension_site_page).
+    # SM1589: `depends` (optional) lists the files, plain names in the site's lazysite/
+    # directory, that the path function's answer is read from. Declared, core keeps
+    # the answer for the process and asks the function again only when the index, the
+    # conf, the engine's version or one of those files has changed; not declared, the
+    # function is asked on every request, as before.
     # (`system_pages` below is another thing, the engine's own pages: SM1490.)
     site_pages => { hook => 'H-10', slice => 'SM1587', live => 1, form => 'records', check_values => \&_check_site_pages,
-        functions => [qw(path)], fields => [qw(page)], required => [qw(page path)] },
+        functions => [qw(path)], fields => [qw(page)], lists => [qw(depends)], required => [qw(page path)] },
 
     system_pages      => { hook => 'H-10', slice => 'X5' },
     docs              => { hook => 'H-10', slice => 'X5' },
@@ -872,6 +877,10 @@ sub _check_site_pages {
             unless defined $f && !ref $f && $f =~ /\A[a-z][a-z0-9-]{0,47}\.md\z/;
         push @bad, _err( $id, "hooks.$kind", "site_pages[$i].page '$f' is declared twice" )
             if defined $f && !ref $f && $seen{$f}++;
+        for my $d ( grep { defined && !ref } @{ ref $v->[$i]{depends} eq 'ARRAY' ? $v->[$i]{depends} : [] } ) {
+            push @bad, _err( $id, "hooks.$kind", "site_pages[$i].depends '$d' must be a file name in the site's lazysite directory (letters, digits, dots, hyphens, underscores; no path)" )
+                unless $d =~ /\A[A-Za-z0-9][A-Za-z0-9_.-]*\z/ && $d !~ /\.\./;
+        }
     }
     return @bad;
 }

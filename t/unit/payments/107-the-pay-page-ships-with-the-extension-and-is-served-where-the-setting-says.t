@@ -160,7 +160,7 @@ subtest 'the action is declared, gated and mutating' => sub {
     ok( $a->{mutates} && $a->{instance_wide}, 'mutating and instance-wide' );
     is( $a->{cookie_cap}, 'manage_payments', 'and the browser door asks the same capability' );
     is( $a->{handler}, 'Lazysite::Payments::Pages::copy', 'its handler' );
-    is_deeply( $h->{site_pages}, [ { page => 'pay.md', path => 'Lazysite::Payments::Pages::pay_path' } ], 'the page is declared as a site page' );
+    is_deeply( $h->{site_pages}, [ { page => 'pay.md', path => 'Lazysite::Payments::Pages::pay_path', depends => ['payments.conf'] } ], 'the page is declared as a site page' );
 };
 
 subtest '`lazysite check` names an unservable path and a page that shadows the extension\'s' => sub {

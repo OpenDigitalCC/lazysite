@@ -34,7 +34,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, %LANG_MAP );
+our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, %LANG_MAP, $TT_SOURCE_ASKED );
 
 # --- Include ---
 
@@ -74,6 +74,7 @@ sub convert_fenced_include {
 
 sub _resolve_include {
     my ( $source, $md_path, $modifiers ) = @_;
+    $TT_SOURCE_ASKED = 1;    # SM1598: asked, found or not
 
     # HTML-escape source for error spans
     ( my $source_escaped = $source ) =~ s/&/&amp;/g;

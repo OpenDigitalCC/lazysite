@@ -34,7 +34,7 @@ package main;
 #         before its parts load); Lazysite::I18n and Lazysite::Fetch, through
 #         _lazy_lib, on their cold paths only.
 # READS   $DOCROOT, $LAZYSITE_DIR, $LAYOUT_DIR, $CONF_FILE, $REMOTE_TTL,
-#         %STATIC_CT, %AUTH_CONTEXT; SETS @TT_DEPS, $TT_DEP_LIVE and %ACCESS_REC (the
+#         %STATIC_CT, %AUTH_CONTEXT; SETS @TT_DEPS, $TT_DEP_LIVE, $TT_SOURCE_ASKED and %ACCESS_REC (the
 #         script's, declared `our` there).
 #
 # A PART OF THE PROCESSOR, NOT A MODULE (SM944 S18). It is package main, required
@@ -43,7 +43,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $LAYOUT_DIR, $CONF_FILE, $REMOTE_TTL, $TT_DEP_LIVE, @TT_DEPS, %ACCESS_REC, %STATIC_CT, %AUTH_CONTEXT, $CACHE_BASE );
+our ( $DOCROOT, $LAZYSITE_DIR, $LAYOUT_DIR, $CONF_FILE, $REMOTE_TTL, $TT_DEP_LIVE, $TT_SOURCE_ASKED, @TT_DEPS, %ACCESS_REC, %STATIC_CT, %AUTH_CONTEXT, $CACHE_BASE );
 
 # --- Processing ---
 
@@ -1056,8 +1056,9 @@ sub process_md {
     #
     # One reset per render, at the top, and every recorder downstream of it
     # survives to write_deps - which runs immediately after this returns.
-    @TT_DEPS     = ();
-    $TT_DEP_LIVE = 0;
+    @TT_DEPS            = ();
+    $TT_DEP_LIVE        = 0;
+    $TT_SOURCE_ASKED    = 0;     # SM1598
     @RENDER_READ_FAILED = ();    # SM1559
     $RENDER_KEPT_GOOD   = 0;
 

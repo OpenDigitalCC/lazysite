@@ -4,10 +4,11 @@ title: "SM1598: a page whose tt_page_var holds only plain values is rendered aga
 subtitle: "The front matter's tt_page_var block marks a page as having sources; a render that read none writes no dependency record; and the cache-hit path takes a missing record as unproven. So such a page is never served from cache."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-19
 raised-by: "the lazysite sites agent, from a client site on 0.17.10; the code path read again on main 2e2be335c"
 area: processor
+status-note: "SHIPPED (next release) - a render that asked no source or include now writes an empty dependency record, read as \"no sources\"; so a plain tt_page_var page is served from cache. A source asked and not found, url:, or a ${VAR} still writes none and re-renders. Test: integration/861."
 ---
 
 # What happens

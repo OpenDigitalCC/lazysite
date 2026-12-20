@@ -254,7 +254,8 @@ sub hooks {
 # SM1587: the pay page a staff link opens ships with this extension (pages/pay.md in the payload)
 # and is served, while the extension is on, at the path payments_pay_page names (default /pay). A
 # page of the site's own at that path wins.
-        site_pages => [ { page => 'pay.md', path => 'Lazysite::Payments::Pages::pay_path' } ],
+# SM1589: the path is read from lazysite/payments.conf, which core watches to keep the answer.
+        site_pages => [ { page => 'pay.md', path => 'Lazysite::Payments::Pages::pay_path', depends => ['payments.conf'] } ],
 
    # SM1369 X5 (H-4): the endpoint is held to the request kit by t/lint/351.
    # SM1515 R1: it is warm - the pool's front door hands it to its warm-fork parent, the

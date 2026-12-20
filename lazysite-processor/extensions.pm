@@ -29,7 +29,7 @@ package main;
 #         (SM1369 X5, H-5: a declared warm endpoint, for the front door),
 #         _extension_page, _extension_page_refused and _extension_page_real
 #         (SM1369 X6, H-8: a manager page an extension ships),
-#         _extension_site_page, _site_page_base and _extension_site_page_real
+#         _extension_site_page, _site_page_answer (SM1589), _site_page_base and _extension_site_page_real
 #         (SM1587: a public page an extension ships, at a path its function answers),
 #         _call_extension_hook (the one door to an extension's own code), and
 #         the identity providers' (X4): _identity_providers, _provider_on,
@@ -311,7 +311,7 @@ sub _extension_site_page {
             next unless defined $p->{path} && !ref $p->{path};
             my $md = "$e->{payload}/pages/$p->{page}";
             next if -l $md || !-f $md;
-            my ( $ok, $answer ) = _call_extension_hook( $id, $p->{path}, _hook_context() );
+            my ( $ok, $answer ) = _site_page_answer( $id, $p );
             next unless $ok && defined $answer && !ref $answer;
             my $b = _site_page_base( $answer, $mroot );
             if ( !defined $b ) {
@@ -325,7 +325,60 @@ sub _extension_site_page {
     return undef;
 }
 
-# The page a site path names, as the processor's $base: segments of letters,
+# SM1589: THE PATH FUNCTION'S ANSWER, KEPT FOR AS LONG AS WHAT IT IS READ FROM IS
+# THE SAME. Every request no page answers asks each extension's function for its
+# path, and each ask is a trip through the one door (the conf parsed, the payload
+# found, the module checked) and the function's own read. An extension that
+# declares `depends` - the files in lazysite/ its answer comes from - has the
+# answer held in this process, against a signature of: the index, lazysite.conf,
+# the engine's version and each of those files (device, inode, size, mtime and
+# ctime to the sub-second). Any of them changed, or stamped so recently that one
+# more write could leave the signature as it was (a quarter second for a stamp with
+# a fraction, two seconds for a whole-second one: see the window below, after
+# _conf_snapshot), and the function is asked again. The key carries the docroot. An extension
+# that declares nothing is asked every time, as before: core cannot know what an
+# answer reads unless it is told. The answer is a path for the SITE, from the
+# hook context (docroot, lazysite dir, version) and nothing about the visitor, so
+# no visitor's answer is held for another's. A function that died is not held.
+my %SITE_PATH_MEMO;
+
+sub _site_page_answer {
+    my ( $id, $p ) = @_;
+    my @dep = grep { defined && !ref && /\A[A-Za-z0-9][A-Za-z0-9_.-]*\z/ && !/\.\./ }
+        @{ ref $p->{depends} eq 'ARRAY' ? $p->{depends} : [] };
+    return _call_extension_hook( $id, $p->{path}, _hook_context() ) unless @dep;
+
+    require Time::HiRes;
+    my ( $racy, @part ) = ( 0, _lazysite_version() // '' );
+    for my $f ( "$LAZYSITE_DIR/$INDEX_FILE", "$LAZYSITE_DIR/lazysite.conf", map { "$LAZYSITE_DIR/$_" } @dep ) {
+        my ( $sid, $newest ) = _conf_stat_id($f);
+        if ( defined $sid ) {
+            push @part, $sid;
+
+            # A stamp is racy while one more write could leave the signature as it
+            # was. A stamp with a fraction shows a clock finer than a second, and
+            # the window is the quarter second _conf_snapshot uses; a whole-second
+            # stamp may be a file system that keeps nothing finer (or one stamped
+            # on the second by chance), so it is given two seconds, the window
+            # _conf_snapshot gives a worker without Time::HiRes. A stamp in the
+            # future is racy either way.
+            my $window = $newest == int($newest) ? 2 : 0.25;
+            $racy = 1 if Time::HiRes::time() - $newest < $window;
+        }
+        else { push @part, 'none' }
+    }
+    my $sig = join '|', @part;
+    my $key = "$DOCROOT\0$id\0$p->{path}";    # one site's answer is not another's
+    my $got = $SITE_PATH_MEMO{$key};
+    return ( 1, $got->{answer} ) if $got && !$racy && $got->{sig} eq $sig;
+    delete $SITE_PATH_MEMO{$key};
+    my ( $ok, @out ) = _call_extension_hook( $id, $p->{path}, _hook_context() );
+    $SITE_PATH_MEMO{$key} = { sig => $sig, answer => $out[0] } if $ok && !$racy;
+    return ( $ok, @out );
+}
+
+# The page a site path names, as the processor's $base:
+# segments of letters,
 # digits, hyphens and underscores, no dot, no empty segment, no trailing slash;
 # undef for anything else and for a path the engine owns (a system page, the docs,
 # the assets, the scripts, the engine's tree, the manager, the sign-in path, the

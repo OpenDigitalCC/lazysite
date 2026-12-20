@@ -407,8 +407,9 @@ my $HOST_CACHE_DIR   = "$CACHE_BASE/hosts";    # SM110 phase 2: per-alias-host p
 # request-lifetime state (t/lint/39) because process_md resets it at the start
 # of a render and the recorders are scattered down the file - the full
 # reasoning is beside _tt_dep and write_deps.
-our @TT_DEPS;        # absolute paths this render read
-our $TT_DEP_LIVE;    # a source with no local mtime (url:) was used
+our @TT_DEPS;         # absolute paths this render read
+our $TT_DEP_LIVE;     # a source with no local mtime (url:) was used
+our $TT_SOURCE_ASKED; # SM1598: this render asked a source or an include for something (json:, scan:, db:, url:, an include, a ${VAR}), whether or not it was found
 # SM1559: try_serve_cache found a kept copy lapsed by its ttl alone (it may be
 # served while another request renders). Set per request by try_serve_cache and
 # cleared by main before it asks; no initialiser (lint 39).
@@ -1989,7 +1990,7 @@ sub main {
             # SM311: record what this render read, beside the render itself. Written
             # AFTER process_md, because that is what resolved the sources - a `scan:`
             # glob's matches are not knowable from the front matter alone.
-            write_deps($base);
+            write_deps( $base, _peek_md($md_path)->{tt_deps} );    # SM1598
         }
         log_event( 'INFO', $uri, 'page rendered' ) unless $kept_good;
         # Admin bar added here (post-cache, per-viewer), not inside the cached page.
@@ -2306,6 +2307,7 @@ sub _lazy_lib {
     # remember to reset - the durable fix for "conf change invisible to a
     # persistent worker".
     my %_site_vars_cache;
+    my %_site_vars_deps;    # SM1598: what the site vars read, given back on every call
     my $_site_vars_loaded = 0;
     my $_site_vars_sig    = '';
 
@@ -2313,7 +2315,10 @@ sub _lazy_lib {
         return () unless -f $CONF_FILE;
         my $sig
             = ( ( stat $CONF_FILE )[9] // 0 ) . "\0" . ( _request_host() // '' );
-        return %_site_vars_cache if $_site_vars_loaded && $sig eq $_site_vars_sig;
+        if ( $_site_vars_loaded && $sig eq $_site_vars_sig ) {
+            _tt_dep_state_give(%_site_vars_deps);    # SM1598
+            return %_site_vars_cache;
+        }
         $_site_vars_sig = $sig;
 
         # SM1512 R3: the worker's held read and split of the file (copies, so nothing
@@ -2390,7 +2395,9 @@ sub _lazy_lib {
         $defs{maintenance} = $base_maint
             if defined $base_maint && $base_maint !~ /\A\s*(?:off|disabled|false|no|0)\s*\z/i;
 
-        my %vars = resolve_tt_vars( \%defs );
+        # SM1598: the site vars' own record, kept apart from the render's
+        my %_before = _tt_dep_state_take();
+        my %vars    = resolve_tt_vars( \%defs );
 
         # The active alias host as a TT var ('' on the primary), so layouts
         # can branch per host or mark canonical links. Set AFTER
@@ -2433,6 +2440,10 @@ sub _lazy_lib {
                 : ( do { my %r = resolve_tt_vars( { site_url => $canon_url } ); $r{site_url} } // $canon_url );
         }
 
+        %_site_vars_deps = _tt_dep_state_take();
+        _tt_dep_state_give(%_before);
+        _tt_dep_state_give(%_site_vars_deps);
+
         # SM688: a gated item is a token in the render, never its text (see
         # _nav_gate); the table that resolves the tokens rides with the vars.
         # Named navs go to the hosts that share the default nav.
@@ -2459,6 +2470,7 @@ sub _lazy_lib {
     # iteration under FastCGI (D016). Harmless under CGI.
     sub reset_request_state {
         %_site_vars_cache  = ();
+        %_site_vars_deps   = ();
         $_site_vars_loaded = 0;
         $_site_vars_sig    = '';
         undef $REQUEST_CROOT;        # SM151: recomputed per request in main()

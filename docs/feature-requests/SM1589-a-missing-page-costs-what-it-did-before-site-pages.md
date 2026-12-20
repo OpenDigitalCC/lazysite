@@ -4,10 +4,11 @@ title: "SM1589: a request for a missing page costs what it did before extension 
 subtitle: "Since SM1587, a request that no page of the site answers asks each enabled extension that declares a site page for its path, by calling the extension's path function, before the 404. What that adds to every 404 has not been measured."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-17
 raised-by: "the lazysite dev agent, from the SM1587 build review; the owner asked for it to be filed on 17 December 2026"
 area: performance
+status-note: "SHIPPED (next release) - a 404 ran each site-page extension's path function through the hook door every time (conf parsed, module checked). A site_pages record may now declare depends (files in lazysite/); the worker keeps the answer until the index, conf, version or those files change. Payments declares payments.conf. Test: integration/860."
 ---
 
 # What happens
@@ -31,3 +32,7 @@ The cost of one call, and what it adds to a 404 under the pool and the warm fork
 # Order
 
 After SM1587 lands. Point 2 only if point 1 shows the cost.
+
+# Measured (work, not time)
+
+The bench is not run on the build host; the cost is counted as work in one worker (t/integration/860). Without `depends`, 12 requests for a missing path made 12 trips through the hook door: 12 runs of the path function and 12 reads of `lazysite.conf` (the door parses it on every call), besides the payload checks and the function's own file read. With `depends: [payments.conf]` declared, 12 requests made 0 runs and 0 conf reads once the first answer was held. Time was not measured.

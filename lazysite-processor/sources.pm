@@ -44,7 +44,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $CONF_FILE, $CT_CACHE_DIR, $REQUEST_CROOT, $TT_DEP_LIVE, @TT_DEPS, %ENV_ALLOWLIST, %RENDER_QUERY );
+our ( $DOCROOT, $LAZYSITE_DIR, $CONF_FILE, $CT_CACHE_DIR, $REQUEST_CROOT, $TT_DEP_LIVE, $TT_SOURCE_ASKED, @TT_DEPS, %ENV_ALLOWLIST, %RENDER_QUERY );
 our ( @TT_DEP_STAMPS, $TT_DEP_EXPIRES );    # SM1356/SM1357: see _tt_dep_stamp
 our @RENDER_READ_FAILED;                    # SM1559: see resolve_source and process_md
 
@@ -334,6 +334,43 @@ sub _tt_dep_expires {
     return;
 }
 
+# SM1598: WHAT THE SITE VARS READ BELONGS TO EVERY RENDER THAT USES THEM. The site
+# vars are resolved once per request (the memo in resolve_site_vars), usually
+# before process_md, which starts the render's record afresh - so a source in
+# lazysite.conf (`x: json:/d.json`, `url:...`) would leave the render's record
+# clear on its own call, which hits the memo. resolve_site_vars therefore takes
+# what its resolution recorded (_tt_dep_state_take, which leaves the state clear),
+# keeps it beside the memo, and gives it back to the render on every call
+# (_tt_dep_state_give), the first and the memoised ones alike.
+sub _tt_dep_state_take {
+    my %s = (
+        deps    => [@TT_DEPS],
+        live    => $TT_DEP_LIVE,
+        stamps  => [@TT_DEP_STAMPS],
+        expires => $TT_DEP_EXPIRES,
+        asked   => $TT_SOURCE_ASKED,
+        failed  => [@RENDER_READ_FAILED],
+    );
+    @TT_DEPS            = ();
+    $TT_DEP_LIVE        = 0;
+    @TT_DEP_STAMPS      = ();
+    $TT_DEP_EXPIRES     = undef;
+    $TT_SOURCE_ASKED    = 0;
+    @RENDER_READ_FAILED = ();
+    return %s;
+}
+
+sub _tt_dep_state_give {
+    my (%s) = @_;
+    push @TT_DEPS,       @{ $s{deps}   || [] };
+    push @TT_DEP_STAMPS, @{ $s{stamps} || [] };
+    $TT_DEP_LIVE     = 1 if $s{live};
+    $TT_SOURCE_ASKED = 1 if $s{asked};
+    push @RENDER_READ_FAILED, @{ $s{failed} || [] }; # SM1559: a failed site-var read is the render's
+    _tt_dep_expires( $s{expires} );
+    return;
+}
+
 sub deps_cache_path {
     my ($base) = @_;
     my $key = $base;
@@ -344,14 +381,23 @@ sub deps_cache_path {
 # One path per line; a leading '!' marks the live-source flag. Plain text
 # because it is read on the hot path and JSON would cost a parse to answer a
 # question that is a list of strings.
+# SM1598: $declared is the page's own front matter saying it has a tt_page_var
+# block. A render that read nothing and ASKED for nothing - every value plain, no
+# include, no ${VAR} - writes an EMPTY record, which deps_fresh answers as fresh:
+# the page has no sources, and that is a fact about it, where a missing record is
+# "unproven". A render that asked and found nothing (a json: file that is not
+# there yet, a scan of a folder that does not exist, an include that is missing)
+# keeps writing nothing, so it is re-rendered until what it asked for exists.
 sub write_deps {
-    my ($base) = @_;
+    my ( $base, $declared ) = @_;
     return if _draft_requested();    # SM1030: a draft render writes nothing
     my $path = deps_cache_path($base);
 
     unless ( @TT_DEPS || $TT_DEP_LIVE || @TT_DEP_STAMPS || defined $TT_DEP_EXPIRES ) {
-        unlink $path if -f $path;    # the page stopped declaring sources
-        return;
+        unless ( $declared && !$TT_SOURCE_ASKED ) {
+            unlink $path if -f $path;    # the page stopped declaring sources
+            return;
+        }
     }
 
     make_path($CT_CACHE_DIR) unless -d $CT_CACHE_DIR;
@@ -983,6 +1029,11 @@ sub resolve_tt_vars {
 
     for my $key ( keys %$defs ) {
         my $val = strip_tt_directives( $defs->{$key} );
+
+        # SM1598: every kind but a plain value asks something outside the page, and
+        # a plain value that names a ${VAR} asks the request; asked, found or not,
+        # the render is not one that "read nothing" (write_deps).
+        $TT_SOURCE_ASKED = 1 if $val =~ /\A(?:scan|db|schedule|json|url):/i || $val =~ /\$\{\w+\}/ || _hook_source_for($val);
 
         if ( $val =~ s/^scan:// ) {
             $val =~ s/^\s+|\s+$//g;
