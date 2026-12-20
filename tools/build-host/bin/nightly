@@ -9,14 +9,26 @@
 # main.tar.gz is the archive lazysite pushes to transfer/in under that fixed name.
 # A night is SKIPPED, not queued, when a lazysite run is already going: another nightly, a gate, a coverage
 # run, a deb smoke, an image build or a bench capture holding its lock, or a build container of ours running.
-# The skip is logged and the exit is 0.
+# The skip is logged and the exit is 0. A night is also skipped when:
+#   - main.tar.gz is older than 26 hours (its file mtime): `skip archive is N h old`; the ai-dev step that
+#     refreshes it has stopped, and a stale archive would test the same commit again;
+#   - the time is inside the quiet hours: ~/work/quiet-hours holds one line `HH:MM-HH:MM` (UTC, a window that
+#     passes midnight is allowed); no file, no window: `skip quiet hours`.
+# What a night started is removed when it ends or fails: build-clean runs before the night (a leftover of an earlier
+# run would make the busy check skip every night) and after each job, and on TERM/INT/HUP and at exit. A job
+# that runs out of its own time is removed by name in build-run and cover-run (see their image_run).
 # Each job, and each skip, is one line in ~/work/nightly.log, which `build-log nightly <from> <lines>` reads:
 #   <UTC start> <job> exit=<code> secs=<seconds> run=<the job's run id, or ->
 #   <UTC time> skip <why>
-#   LAZYSITE_BUILD_BIN: the directory holding build-run and cover-run (default: this script's own).
+#   LAZYSITE_BUILD_BIN: the directory holding build-run and cover-run (default: this script's own); build-clean is
+#   always this script's neighbour.
+#   LAZYSITE_TRANSFER_IN: where main.tar.gz is (default /srv/docker-vol/lazysite/transfer/in).
 set -u
 export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/2002/docker.sock}
-BIN=${LAZYSITE_BUILD_BIN:-$(dirname "$(readlink -f "$0")")}
+SELF=$(dirname "$(readlink -f "$0")")
+BIN=${LAZYSITE_BUILD_BIN:-$SELF}
+ARCHIVE=${LAZYSITE_TRANSFER_IN:-/srv/docker-vol/lazysite/transfer/in}/main.tar.gz
+MAX_AGE_HOURS=26
 W=$(readlink -f "$HOME/work")
 LOG=$W/nightly.log
 mkdir -p "$W"
@@ -24,8 +36,58 @@ mkdir -p "$W"
 note() { echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) $*" >> "$LOG"; echo "nightly: $*"; }
 skip() { note "skip $*"; exit 0; }
 
+# clean_up: what no held lock owns is removed, and said in the log.
+clean_up() {
+  local line
+  [[ -x "$SELF/build-clean" ]] || return 0
+  while IFS= read -r line; do
+    case "$line" in removed\ *) note "cleaned: $line" ;; esac
+  done < <("$SELF/build-clean" 2>&1)
+}
+# The signals a timer's stop sends: the night's own containers go before the night does.
+# shellcheck disable=SC2317  # run by the traps below
+on_signal() {
+  trap '' TERM INT HUP
+  if [[ -n "$JOBPID" ]]; then
+    kill "$JOBPID" 2> /dev/null
+    wait "$JOBPID" 2> /dev/null
+  fi
+  clean_up
+  exit 143
+}
+JOBPID=
+trap on_signal TERM INT HUP
+
+# quiet_now: 0 when now (UTC) is inside the window in ~/work/quiet-hours.
+quiet_now() {
+  local line s e now
+  [[ -f "$W/quiet-hours" ]] || return 1
+  line=$(head -n 1 "$W/quiet-hours" | tr -d '[:space:]')
+  if [[ ! "$line" =~ ^([01][0-9]|2[0-3]):([0-5][0-9])-([01][0-9]|2[0-3]):([0-5][0-9])$ ]]; then
+    [[ -z "$line" ]] || note "quiet-hours was not understood ($line is not HH:MM-HH:MM), so there is no window"
+    return 1
+  fi
+  s=$((10#${BASH_REMATCH[1]} * 60 + 10#${BASH_REMATCH[2]}))
+  e=$((10#${BASH_REMATCH[3]} * 60 + 10#${BASH_REMATCH[4]}))
+  now=$(date -u +%H:%M)
+  now=$((10#${now%:*} * 60 + 10#${now#*:}))
+  [[ $s -ne $e ]] || return 1
+  if [[ $s -lt $e ]]; then
+    [[ $now -ge $s && $now -lt $e ]]
+  else
+    [[ $now -ge $s || $now -lt $e ]]
+  fi
+}
+
 exec 9> "$W/nightly.lock"
 flock -n 9 || skip "another nightly is running"
+if quiet_now; then skip "quiet hours"; fi
+if [[ -f "$ARCHIVE" ]]; then
+  age=$(( $(date +%s) - $(stat -c %Y "$ARCHIVE") ))
+  if [[ $age -gt $((MAX_AGE_HOURS * 3600)) ]]; then skip "archive is $((age / 3600)) h old"; fi
+fi
+# Leftovers of an earlier run (a container no lock owns) would make the busy check below skip every night.
+clean_up
 for other in "$W"/gate/gate.lock "$W"/cover/cover.lock "$W"/deb-smoke.lock "$W"/image/image.lock "$W"/bench/bench.lock; do
   [[ -f "$other" ]] || continue
   exec 8< "$other"
@@ -33,7 +95,7 @@ for other in "$W"/gate/gate.lock "$W"/cover/cover.lock "$W"/deb-smoke.lock "$W"/
   flock -u 8
   exec 8<&-
 done
-# build-run holds no lock: a build container of ours running means one is going.
+# A build container of ours still running, after the clean-up above, belongs to a held lock: a run is going.
 if [[ -n "$(docker ps -q --filter name=lazysite-build- 2> /dev/null)" ]]; then
   skip "a build container is running"
 fi
@@ -45,13 +107,20 @@ job() {
   start=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   t0=$(date +%s)
   out=$W/nightly-$name.out
-  "$BIN/$script" "$@" > "$out" 2>&1
+  # a background job the night waits for, so a stop is answered at once; the night's lock (fd 9) is not its
+  "$BIN/$script" "$@" > "$out" 2>&1 9>&- &
+  JOBPID=$!
+  wait "$JOBPID"
   rc=$?
+  JOBPID=
   run=$(sed -n 's/^run: \([0-9]\{8\}T[0-9]\{6\}Z-[0-9a-f]\{7,12\}\).*/\1/p' "$out" | head -n 1)
   echo "$start $name exit=$rc secs=$(( $(date +%s) - t0 )) run=${run:--}" >> "$LOG"
   echo "nightly: $name exit=$rc run=${run:--}"
+  # a failed job, or one that ran out of time, leaves nothing running
+  clean_up
 }
 
 job suite build-run main.tar.gz main 4 soak
 job cover cover-run main.tar.gz main 4 all 10800
+clean_up
 exit 0

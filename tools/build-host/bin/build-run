@@ -36,25 +36,60 @@ mount_args() {
 # Inside the container `build` is uid 1000, which the rootless daemon maps to a sub-uid of lazysite: it can
 # write only what is world-writable, and what it writes is not lazysite's. prepare makes the mounts writable;
 # reclaim hands them back (container root is lazysite).
+# The container is named RECLAIM_NAME-PID-N (the script sets RECLAIM_NAME once it has its run id), so build-clean
+# maps it to its job's lock, and docker gets fd 9 (the job lock) closed, as in image_run.
+RECLAIM_NAME=
+RECLAIM_N=0
 reclaim() {
+  local nm=()
   [[ ${#MOUNTS[@]} -gt 0 ]] || return 0
   mount_args
-  docker run --rm --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1
+  if [[ -n "$RECLAIM_NAME" ]]; then
+    RECLAIM_N=$((RECLAIM_N + 1))
+    nm=(--name "$RECLAIM_NAME-$$-$RECLAIM_N")
+  fi
+  docker run --rm "${nm[@]}" --user 0 "${MARGS[@]}" "$IMAGE" chown -R 0:0 "${MOUNTS[@]}" > /dev/null 2>&1 9>&-
 }
 prepare() {
   chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null || { reclaim; chmod -R a+rwX "${MOUNTS[@]}" 2> /dev/null; }
 }
 # image_run NAME SECS WORKDIR COMMAND...: the command in the build image, as `build`, bounded. No core
 # files: a crash writes one in its working directory, the checkout, and the manifest then refuses the tree.
+# What this script started is removed on every way out (the end, a failure, a timeout, TERM, INT, HUP): `timeout`
+# ends the docker client, which does not always stop the container, so the container is removed by its name.
+# The run is a background job the script waits for, so a signal is answered at once, not after the run; the
+# job lock (fd 9) is closed for it, so a container that outlives a killed script does not keep the lock held.
+LIVE=()
+BG_PID=
+# shellcheck disable=SC2317  # run by the traps below
+drop_live() {
+  local n
+  for n in "${LIVE[@]}"; do docker rm -f "$n" > /dev/null 2>&1; done
+  LIVE=()
+}
+# shellcheck disable=SC2317  # run by the traps below
+on_signal() {
+  trap '' TERM INT HUP
+  [[ -z "$BG_PID" ]] || kill "$BG_PID" 2> /dev/null
+  drop_live
+  exit 143
+}
+trap on_signal TERM INT HUP
+trap drop_live EXIT
 image_run() {
   local name=$1 secs=$2 wd=$3 rc
   shift 3
   mount_args
+  LIVE+=("$name")
   timeout --kill-after=60 "$secs" docker run --rm --init --name "$name" --user build --hostname "$BUILD_HOST" \
     --cpus "$CPUS" --memory "$MEMORY" --memory-swap "$MEMORY" --ulimit core=0 -e HOME=/home/build -w "$wd" \
-    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@"
+    "${MARGS[@]}" -v "$RUN_TMP:/tmp" "$IMAGE" "$@" 9>&- &
+  BG_PID=$!
+  wait "$BG_PID"
   rc=$?
+  BG_PID=
   docker rm -f "$name" > /dev/null 2>&1
+  LIVE=("${LIVE[@]:0:${#LIVE[@]}-1}")
   return $rc
 }
 # ---- end shared ----
@@ -89,11 +124,37 @@ sha=$(git -C "$W/repo" rev-parse --short "refs/heads/$ref")
 id=$(date -u +%Y%m%dT%H%M%SZ)-$sha
 run=$W/runs/$id
 echo "run: $id ($ref at $sha, -j $jobs)"
+# The run's own lock, ~/work/build-run/<id>.lock, held until it ends: build-ps and build-clean read a container
+# named for this id (and the docker smoke's) as this run's while the lock is held, and as a leftover when not.
+# Runs do not exclude each other: each has a lock of its own.
+mkdir -p "$W/build-run"
+LOCKF=$W/build-run/$id.lock
+exec 9> "$LOCKF"
+flock -n 9 || { echo "build-run: the lock of run $id is held" >&2; exit 4; }
+# shellcheck disable=SC2317  # run by the trap below
+# The run's lock file goes only once every container of the run is gone. If a
+# container could not be removed, or docker cannot be read, the file stays and
+# is not held after exit, so build-clean sees the container as a leftover of a
+# finished run and removes it (a missing file would read as unknown and keep it).
+finish_run() {
+  local listed keep=0
+  drop_live
+  # Any container of this run still listed (run, soak, reclaim: each name carries the run id), or docker
+  # not readable, keeps the file.
+  if listed=$(docker ps -a --format '{{.Names}}' 2> /dev/null < /dev/null); then
+    awk -v id="$id" '{ for (i = 1; i <= NF; i++) if ($i ~ /^lazysite-build-/ && index($i, "-" id)) f = 1 } END { exit !f }' <<< "$listed" && keep=1
+  else
+    keep=1
+  fi
+  ((keep)) || rm -f "$LOCKF"
+}
+trap finish_run EXIT
 git -C "$W/repo" worktree add -q --detach "$run/tree" "$sha" || exit 3
 mkdir -p "$run/tmp"
 chmod 1777 "$run/tmp"
 MOUNTS=("$W/repo" "$run")
 RUN_TMP=$run/tmp
+RECLAIM_NAME=lazysite-build-run-$id-reclaim
 cd "$run/tree" || exit 3
 start=$(date +%s)
 # SM1549: the monthly tier (t/tiers/monthly.list: one test file a line, # comments) is skipped by the whole
@@ -125,8 +186,12 @@ reclaim
 smoke_line=''
 if [[ "$tier" != monthly && -f tools/docker-smoke.sh ]]; then
   if command -v docker > /dev/null 2>&1; then
-    timeout --kill-after=120 1800 bash tools/docker-smoke.sh > "$run/smoke.log" 2>&1
+    # A background job, so a TERM reaches it (docker-smoke.sh tears its project down on TERM) at once.
+    timeout --kill-after=120 1800 bash tools/docker-smoke.sh > "$run/smoke.log" 2>&1 9>&- &
+    BG_PID=$!
+    wait "$BG_PID"
     smoke_rc=$?
+    BG_PID=
     { echo "--- tools/docker-smoke.sh (exit $smoke_rc)"; cat "$run/smoke.log"; } >> "$run/suite.log"
     smoke_line=$(tail -n 1 "$run/smoke.log")
     [[ "$smoke_line" == "docker smoke: "* ]] || smoke_line="docker smoke: FAIL no verdict (exit $smoke_rc)"

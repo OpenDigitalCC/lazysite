@@ -1,0 +1,141 @@
+#!/bin/bash
+# build-ps
+# What lazysite has running on aidev-ctr-1, as the user `lazysite`. Read-only; no arguments; exit 0.
+#   container ID NAME created=... status=... job=JOB lock=PATH (held|not held|unknown)
+#       one line per lazysite container (docker ps -a): the names lazysite-build-*, lazysite-deb-* and the docker
+#       smoke's compose projects lzsmoke*. JOB is the job the name says (build-run, cover-run, gate-run,
+#       bench-capture, deb-smoke, docker-smoke or unknown); LOCK is the lock of that job under ~/work, and a
+#       container whose lock is not held is a LEFTOVER, which build-clean removes. `unknown` is a lock that
+#       cannot be read (no file, no /proc/locks): build-clean keeps such a container. The locks are read from
+#       /proc/locks, never probed with flock, so a job starting now is not disturbed.
+#   docker could not be read: WHY
+#       when `docker ps` fails; no container lines follow, and the last line is `unknown (docker could not be read)`.
+#       Still exit 0.
+#   lock PATH held holder=pid N (COMMAND)
+#       each lock under ~/work that is held, with its holder when /proc/locks says (else `holder unknown`)
+#   idle | busy N
+#       the last line: `idle` when no container and no lock is held, else `busy` and the count of both.
+set -u
+export DOCKER_HOST=${DOCKER_HOST:-unix:///run/user/2002/docker.sock}
+# ---- shared by build-ps and build-clean (t/tools/955 holds the copies identical) ----
+W=$(readlink -f "$HOME/work")
+# The locks the build-host scripts take (build-run: one a run, named for its id).
+all_locks() {
+  local l
+  for l in "$W/nightly.lock" "$W/gate/gate.lock" "$W/cover/cover.lock" "$W/deb-smoke.lock" "$W/image/image.lock" \
+    "$W/bench/bench.lock" "$W"/build-run/*.lock; do
+    [[ -f "$l" ]] && echo "$l"
+  done
+  return 0
+}
+# lock_state FILE: 0 when a process holds the flock, 1 when none does, 2 when that cannot be told (no such file, or
+# /proc/locks or the inode unreadable). It only READS /proc/locks, by inode: a probe with flock itself would take the
+# lock for an instant, and a gate-run, cover-run or build-run starting at that instant would fail "lock is held".
+lock_state() {
+  local ino hit
+  [[ -f "$1" && -r /proc/locks ]] || return 2
+  ino=$(stat -Lc %i "$1" 2> /dev/null) || return 2
+  [[ -n "$ino" ]] || return 2
+  hit=$(awk -v i="$ino" '$2 == "FLOCK" { n = split($6, a, ":"); if (a[n] + 0 == i + 0) { print "held"; exit } }' /proc/locks 2> /dev/null) || return 2
+  [[ -z "$hit" ]] || return 0
+  return 1
+}
+# owner NAME: sets JOB and LOCK. LOCK is a file, or `build-run/*` (the docker smoke belongs to any build-run), or
+# `*` (a lazysite name no script here makes: kept while anything at all is held). A `-reclaim...` tail (the chown
+# container of a script, see reclaim) belongs to the same job as the name before it.
+owner() {
+  local id
+  case "$1" in
+    lazysite-build-run-* | lazysite-build-soak-*)
+      id=${1#lazysite-build-run-}
+      id=${id#lazysite-build-soak-}
+      id=${id%%-reclaim*}
+      JOB=build-run LOCK=$W/build-run/$id.lock ;;
+    lazysite-build-cover-* | lazysite-build-unique-*) JOB=cover-run LOCK=$W/cover/cover.lock ;;
+    lazysite-build-gate-* | lazysite-build-passes-* | lazysite-build-test-*) JOB=gate-run LOCK=$W/gate/gate.lock ;;
+    lazysite-build-bench-*) JOB=bench-capture LOCK=$W/bench/bench.lock ;;
+    lazysite-deb-build-* | lazysite-deb-smoke-*) JOB=deb-smoke LOCK=$W/deb-smoke.lock ;;
+    lzsmoke*) JOB=docker-smoke LOCK='build-run/*' ;;
+    *) JOB=unknown LOCK='*' ;;
+  esac
+}
+# owner_state NAME: sets JOB and LOCK as owner does, and STATE to `held` (a lock that owns the container is held),
+# `unknown` (one of them cannot be read, and none is held) or `not held`.
+owner_state() {
+  local l ls=()
+  owner "$1"
+  STATE='not held'
+  [[ -r /proc/locks ]] || { STATE=unknown; return 0; }
+  case "$LOCK" in
+    '*') mapfile -t ls < <(all_locks) ;;
+    'build-run/*') for l in "$W"/build-run/*.lock; do [[ -e "$l" ]] && ls+=("$l"); done ;;
+    *) ls=("$LOCK") ;;
+  esac
+  for l in "${ls[@]}"; do
+    lock_state "$l"
+    case $? in
+      0) STATE=held; return 0 ;;
+      2) STATE=unknown ;;
+    esac
+  done
+  return 0
+}
+# owner_held NAME: 0 when the lock that owns the container is held OR cannot be read (fail closed: a container whose
+# lock state is unknown is kept).
+owner_held() {
+  owner_state "$1"
+  [[ "$STATE" != 'not held' ]]
+}
+# lazysite_containers: tab lines ID, NAME, CREATED, STATUS of every lazysite container, running or not. Exit 1, with
+# docker's first line of complaint on stdout, when docker cannot be read (a dead daemon is not an empty list).
+lazysite_containers() {
+  local out
+  out=$(docker ps -a --filter name=lazysite-build- --filter name=lazysite-deb- --filter name=lzsmoke \
+    --format '{{.ID}}	{{.Names}}	{{.CreatedAt}}	{{.Status}}' 2>&1 < /dev/null) || { printf '%s\n' "${out%%$'\n'*}"; return 1; }
+  printf '%s\n' "$out" | awk -F'\t' '$2 ~ /^(lazysite-build-|lazysite-deb-|lzsmoke)/'
+}
+# ---- end shared ----
+
+# lock_holder FILE: `pid N (COMMAND)` of the process holding the flock, from /proc/locks, or `unknown`.
+lock_holder() {
+  local ino pid cmd
+  ino=$(stat -Lc %i "$1" 2> /dev/null)
+  pid=''
+  [[ -z "$ino" ]] || pid=$(awk -v i="$ino" '$2 == "FLOCK" { n = split($6, a, ":"); if (a[n] + 0 == i + 0) { print $5; exit } }' /proc/locks 2> /dev/null)
+  if [[ -z "$pid" ]]; then echo unknown; return 0; fi
+  # The holder may be outside this process's view of /proc (another pid
+  # namespace, or gone): then say so, and print nothing on stderr.
+  cmd=''
+  [[ -r "/proc/$pid/cmdline" ]] && cmd=$(tr '\0' ' ' 2> /dev/null < "/proc/$pid/cmdline")
+  [[ -n "$cmd" ]] || cmd='not visible here'
+  echo "pid $pid (${cmd% })"
+}
+
+busy=0
+docker_ok=1
+if ! list=$(lazysite_containers); then
+  docker_ok=0
+  echo "docker could not be read: ${list:-no answer}"
+fi
+while IFS=$'\t' read -r id name created status; do
+  [[ -n "$name" ]] || continue
+  owner_state "$name"
+  echo "container $id $name created=$created status=$status job=$JOB lock=${LOCK#"$W"/} ($STATE)"
+  busy=$((busy + 1))
+done <<< "$list"
+mapfile -t LOCKS < <(all_locks)
+for l in "${LOCKS[@]}"; do
+  lock_state "$l"
+  case $? in
+    0) echo "lock ${l#"$W"/} held holder=$(lock_holder "$l")"; busy=$((busy + 1)) ;;
+    2) echo "lock ${l#"$W"/} unknown"; busy=$((busy + 1)) ;;
+  esac
+done
+if [[ $docker_ok -eq 0 ]]; then
+  echo "unknown (docker could not be read)"
+elif [[ $busy -eq 0 ]]; then
+  echo idle
+else
+  echo "busy $busy"
+fi
+exit 0

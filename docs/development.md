@@ -224,6 +224,7 @@ tests as the non-root user `build` (uid 1000). The agent entry is `lazysite-run 
 | `gate-run`, `cover-run`, `bench-capture` | in the image |
 | `deb-smoke ARCHIVE REF` | the debs in the image; then a fresh `debian:13` container, `docker run --rm`, root inside |
 | `build-log`, `image-build` | on the host |
+| `build-ps`, `build-clean` | on the host; they read and remove containers, and run nothing in the image |
 | `nightly` | on the host; it starts `build-run` and `cover-run`, which run in the image |
 
 The image is `lazysite-build:current` (`LAZYSITE_BUILD_IMAGE`); the bound is 6 CPUs and 12g
@@ -240,8 +241,13 @@ after the other:
 `main.tar.gz` is a bundle archive of `main` that lazysite pushes to `transfer/in` under that fixed name. The
 release gate is not part of the night, since it gates one commit for one version and channel.
 
-A night is skipped, not queued, when a lazysite run is already going on the machine:
+A night is skipped, not queued, when:
 
+- `main.tar.gz` is older than 26 hours (its file time): `skip archive is N h old`. The step on ai-dev that refreshes
+  the archive has stopped, and a stale archive tests the same commit every night;
+- the time is inside the window in `~/work/quiet-hours`: one line `HH:MM-HH:MM` in UTC (a window may pass midnight);
+  no file, no window: `skip quiet hours`; a line that is not `HH:MM-HH:MM` is no window, and `nightly.log` says
+  `quiet-hours was not understood`;
 - another nightly, a gate, a coverage run, a deb smoke, an image build or a bench capture holds its lock; or
 - a build container of ours is running.
 
@@ -256,6 +262,33 @@ A skip exits 0. Each job, and each skip, is one line in `~/work/nightly.log`, re
 
 A failed suite does not stop the coverage job. Each job's own output is kept as `~/work/nightly-suite.out` and
 `~/work/nightly-cover.out`, and its run is read with `build-log RUN`.
+
+**What a night leaves.** Nothing, unless docker itself fails. The nightly runs `build-clean` before the night (a leftover of an earlier run
+would make the busy check skip every night), after each job, and when it is stopped by TERM, INT or HUP; a removal
+is a `cleaned: removed ...` line in `nightly.log`. `build-run` and `cover-run` (and the other scripts of this
+table) remove their container by name on every way out, since a `timeout` ends the docker client and not always
+the container, and on a TERM, INT or HUP. A SIGKILL is the one end they cannot answer: the container of a
+killed job stays until the next `build-clean` or nightly removes it, and the lock is free by then, so `gate-run`
+refuses to start (exit 4) while a `lazysite-build-gate-*` container of an earlier run is still here; run
+`build-clean` first. If `build-run` cannot remove one of its containers at its end (docker failing), it
+leaves its lock file in place, not held, so the next `build-clean` removes that container as a leftover.
+
+**See and clean up.** `build-ps` (no arguments, read-only, exit 0) prints one line per lazysite container
+(`lazysite-build-*`, `lazysite-deb-*` and the docker smoke's `lzsmoke*`) as `container ID NAME created=... status=...
+job=JOB lock=PATH (held|not held|unknown)`; then each lock under `~/work` that is held, with its holder; then `idle`,
+or `busy N` (the containers and held locks counted). The locks are read from `/proc/locks`, never probed with
+`flock`, so a job that starts as `build-ps` runs is not refused; a lock whose state cannot be read is `unknown`. When
+`docker ps` fails it prints `docker could not be read: ...` and ends `unknown (docker could not be read)`, still
+exit 0. `build-clean [--dry-run]` removes each container whose job's
+lock is not held and prints what it removed; a container whose lock is held, or unknown, is never touched, and
+it deletes no lock file (a delete between `build-run` creating its lock and taking it would leave a live run
+locking a file nobody can find). A container the daemon already removed (they run with `--rm`) counts as removed.
+When docker cannot be read it exits 1 and removes nothing. The locks are
+`nightly.lock`, `gate/gate.lock` (gate-run and test-files), `cover/cover.lock`, `deb-smoke.lock`,
+`image/image.lock`, `bench/bench.lock` and, one a run, `build-run/ID.lock`. A container named for no script here
+is kept while any lock is held. The `chown` container each script starts to hand its files back is named
+`lazysite-build-gate-reclaim-ID-PID-N` (and the like for the other jobs), so it maps to its job's lock too. The dispatcher's script list (`scripts.conf`/`machines.conf`) is HPS's; it
+needs `build-ps` and `build-clean` beside `build-log` before they can be called through `lazysite-run`.
 
 **Rebuild the image:** push a bundle archive of the branch with `tools/build-host/` to the host's `transfer/in`
 and run `image-build ARCHIVE REF`. It builds on that daemon, tags `lazysite-build:SHA12` and `:current`, keeps

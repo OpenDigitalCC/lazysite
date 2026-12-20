@@ -115,6 +115,63 @@ subtest 'LAZYSITE_BUILD_IMAGE, _CPUS and _MEMORY change the run line' => sub {
     like( $line, qr/ other:tag nice /,                        'the image' );
 };
 
+subtest 'the run container is removed by name after every end, and the run holds a lock of its own meanwhile' => sub {
+    for my $c ( [ 'a pass', 0 ], [ 'a failure', 1 ], [ 'a timeout (timeout exits 124)', 124 ], [ 'a kill (timeout exits 137)', 137 ] ) {
+        my ( $what, $prc ) = @$c;
+        my $r = rig(%SMOKE);
+        spit( "$r->{stub}/rc.prove", "$prc\n" );
+        spit( "$r->{stub}/side.prove", "ls \"$r->{work}/build-run\" > \"$r->{stub}/locks-during\"\n" );
+        my ( $rc, $out ) = run_script( $r, 'build-run', 'x.tar.gz', 'claude/x', 2, 'soak' );
+        is( $rc, $prc, "$what: the prove exit is the exit" );
+        my ($id) = $out =~ /^run: (\S+)/m;
+        my @rm = map { $_->[-1] } grep { $_->[1] eq 'rm' } @{ calls($r) };
+        is_deeply( [ grep { /^lazysite-build-run-/ } @rm ], ["lazysite-build-run-$id"], "$what: docker rm -f of the run container" );
+        is_deeply( [ grep { /^lazysite-build-soak-/ } @rm ], ["lazysite-build-soak-$id"], "$what: and of the soak container" );
+        is( slurp("$r->{stub}/locks-during"), "$id.lock\n", "$what: the run's lock existed while it ran" );
+        ok( !glob("$r->{work}/build-run/*.lock"), "$what: and is gone after" );
+    }
+};
+
+subtest 'when docker cannot be read at the end, the lock file stays, not held, for build-clean' => sub {
+    my $r = rig(%SMOKE);
+    spit( "$r->{stub}/rc.prove", "0\n" );
+    spit( "$r->{stub}/ps-fails", '' );
+    my ( $rc, $out ) = run_script( $r, 'build-run', 'x.tar.gz', 'claude/x', 2, 'soak' );
+    is( $rc, 0, 'the run itself passes' );
+    my ($id) = $out =~ /^run: (\S+)/m;
+    ok( defined $id, 'the run named its id' );
+    ok( -e "$r->{work}/build-run/$id.lock", 'the lock file is kept, so the container is a leftover of a finished run, not unknown' );
+};
+
+subtest 'a TERM to build-run removes the container and the lock, and exits 143 without waiting for the suite' => sub {
+    my $r = rig(%SMOKE);
+    spit( "$r->{stub}/side.prove", "exec sleep 8\n" );
+    my $out = "$r->{dir}/term.out";
+    my $pid = fork() // die "fork: $!";
+    if ( !$pid ) {
+        %ENV = ( %ENV, HOME => $r->{home}, STUB_DIR => $r->{stub}, PATH => "$r->{dir}/bin:$ENV{PATH}", LAZYSITE_TRANSFER_IN => $r->{in} );
+        open STDOUT, '>', $out or die;
+        open STDERR, '>&', \*STDOUT or die;
+        exec 'bash', "$root/tools/build-host/bin/build-run", 'x.tar.gz', 'claude/x', 2 or die "exec: $!";
+    }
+    my $up = 0;
+    for ( 1 .. 100 ) {    # bounded: 20 s
+        if ( grep { join( ' ', @$_ ) =~ /\bprove\b/ } @{ calls($r) } ) { $up = 1; last }
+        select undef, undef, undef, 0.2;
+    }
+    ok( $up, 'the suite container was started' ) or do { kill 'KILL', $pid; waitpid $pid, 0; return };
+    my ($id) = slurp($out) =~ /^run: (\S+)/m;
+    ok( -e "$r->{work}/build-run/$id.lock", 'the lock is held' );
+    my $t0 = time;
+    kill 'TERM', $pid;
+    waitpid $pid, 0;
+    is( $? >> 8, 143, 'exit 143' );
+    cmp_ok( time - $t0, '<', 6, 'at once, not when the suite ends' );
+    is_deeply( [ grep { /^lazysite-build-run-/ } map { $_->[-1] } grep { $_->[1] eq 'rm' } @{ calls($r) } ],
+        ["lazysite-build-run-$id"], 'the container was removed by name' );
+    ok( !-e "$r->{work}/build-run/$id.lock", 'and the lock file' );
+};
+
 subtest 'the six scripts carry one shared block' => sub {
     my %block;
     for my $s (qw(build-run gate-run cover-run bench-capture deb-smoke test-files)) {

@@ -6,7 +6,12 @@ package BuildHostRig;
 #
 #   out.KIND   what the container prints            rc.KIND   its exit code (default 0)
 #   side.KIND  a shell script run in the container's -w directory (what the container would have written)
-#   ps         what `docker ps -q` prints            digest    what `docker inspect` prints
+#   ps         what `docker ps -q` prints
+#   ps-fails   (a file) `docker ps` fails as with a dead daemon
+#   stop-removes (a file) `docker stop NAME` drops the container, as --rm does; `docker rm -f` of a name not listed
+#              fails with docker's "No such container" (it always does)
+#   fd9        one line a `docker run`: `open NAME` or `closed NAME`, whether the script's fd 9 reached the docker child
+#   containers what `docker ps -a --format` prints, a tab line each: ID, NAME, CREATED, STATUS; `docker rm -f NAME` drops its line            digest    what `docker inspect` prints
 #
 # KIND is read from the command run in the container: prove, soak, gate, cover, unique, bench, passes,
 # versions, debbuild (tools/build-deb.sh), debsmoke (the clean container), chown (the reclaim), or build / push for the image build.
@@ -59,7 +64,43 @@ print {$c} join( "\x1f", map { s/\n/\\n/gr } 'docker', @a ), "\n";
 close $c;
 my $sub = $a[0] // '';
 sub slurp { open my $f, '<', $_[0] or return ''; local $/; my $t = <$f>; close $f; $t }
-if ( $sub eq 'ps' )      { print slurp("$stub/ps");     exit 0 }
+if ( $sub eq 'ps' ) {
+    if ( -e "$stub/ps-fails" ) {    # a dead daemon: `docker ps` fails with the client's own words
+        print {*STDERR} "Cannot connect to the Docker daemon at unix:///run/user/2002/docker.sock. Is the docker daemon running?\n";
+        exit 1;
+    }
+    # `ps --format ...` lists the containers file (one tab line a container: ID, NAME, CREATED, STATUS); `ps -q` the ps file
+    print slurp( ( grep { /^--format/ } @a ) ? "$stub/containers" : "$stub/ps" );
+    exit 0;
+}
+if ( $sub eq 'rm' ) {    # `rm -f NAME` drops the container from the list; a name not in it is docker's "No such container"
+    my $name = $a[-1];
+    my @all  = split /^/, slurp("$stub/containers");
+    my @keep = grep { ( split /\t/ )[1] ne $name } @all;
+    if ( @keep == @all ) {
+        print {*STDERR} "Error response from daemon: No such container: $name\n";
+        exit 1;
+    }
+    open my $o, '>', "$stub/containers" or die;
+    print {$o} @keep;
+    close $o;
+    exit 0;
+}
+if ( $sub eq 'stop' ) {    # with $stub/stop-removes the container, started --rm, is gone once stopped
+    if ( -e "$stub/stop-removes" ) {
+        my @keep = grep { ( split /\t/ )[1] ne $a[-1] } split /^/, slurp("$stub/containers");
+        open my $o, '>', "$stub/containers" or die;
+        print {$o} @keep;
+        close $o;
+    }
+    exit 0;
+}
+if ( $sub eq 'run' ) {    # is the job lock (fd 9 of the script) open in this docker child?
+    open my $fd, '>>', "$stub/fd9" or die;
+    my ($n) = map { $a[ $_ + 1 ] } grep { $a[$_] eq '--name' } 0 .. $#a - 1;
+    print {$fd} ( -e "/proc/$$/fd/9" ? 'open' : 'closed' ), ' ', ( $n // '-' ), "\n";
+    close $fd;
+}
 if ( $sub eq 'inspect' ) { print slurp("$stub/digest"); exit 0 }
 my $kind;
 if ( $sub eq 'build' ) { $kind = 'build' }
