@@ -16,7 +16,7 @@ The rollout's findings ended with:
 
 > [32] orphaned (on the lazysite template, no registered site) - its site was deleted and its web domain was not; change the domain's web template in Hestia (v-change-web-domain-tpl USER DOMAIN default) or delete the domain (v-delete-web-domain USER DOMAIN). This rollout changes neither
 
-The 32 include lazysite.io, sites.lazysite.io, opendigital.cc and ctrl-exec.com. "No registered site" is read from the package's registry; a domain whose site was installed another way (a per-site tarball engine, ruling 203, or anything installed before the debs took Hestia over in 0.17.12) has no entry there and is reported as deleted. How these 32 are installed is not yet confirmed (asked of the sites agent).
+The 32 include lazysite.io, sites.lazysite.io, opendigital.cc and ctrl-exec.com. "No registered site" is read from the package's registry; a domain whose site was installed another way (a per-site tarball engine, ruling 203, or anything installed before the debs took Hestia over in 0.17.12) has no entry there and is reported as deleted. Confirmed on the host by the sites agent (20 December): `/etc/lazysite/sites.d/` held one entry, edge itself, written by this rollout. The updater calls a template domain orphaned when the registry is readable, has at least one entry and does not name it, so all 32 others were reported deleted; from outside, 24 of the 32 answered with a lazysite engine version (the other eight were not tested).
 
 The rollout rightly leaves them alone. The fault is the text: it states a cause it has not checked, and an operator who follows it deletes a serving domain.
 
