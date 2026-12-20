@@ -4,7 +4,8 @@ title: "SM1607: a refused or unfinished coverage run exits 0 without --check"
 subtitle: "When `.coverage.lock` is held, `tools/coverage.sh` prints \"refusing to share cover_db\" and exits 0. A group whose tests failed, with \"did not finish\" in its report, also exits 0."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - a refusal (lock, heavy lock, cover_db still written) exits 5; a suite that did not pass exits 3 with or without --check (it fell off the end as 0 without). The codes are in coverage.sh --help and docs/development.md. Test: tools/1607 (real scripts, stand-in prove and cover)."
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, the coverage run on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: tooling

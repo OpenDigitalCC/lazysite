@@ -3,6 +3,8 @@
 #
 #   perl tools/coverage-groups.pl --list            GROUP<TAB>PREFIX...
 #   perl tools/coverage-groups.pl --files GROUP     the GATED files of the group that exist
+#   perl tools/coverage-groups.pl --code GROUP      every .pl/.pm file of the group, gated or not (SM1606: a nothing-gated
+#                                                   group's numbers are reported for these)
 #   perl tools/coverage-groups.pl --tests GROUP     the .t files the area map selects for it
 #   perl tools/coverage-groups.pl --floor GROUP     the group's floor lines, flat, as coverage.sh reads them
 #   perl tools/coverage-groups.pl --digest GROUP    "DIGEST GROUP" (or `all`: one digest over every group's)
@@ -275,6 +277,7 @@ sub run {
     $cmd //= '';
     if ( $cmd eq '--list' ) { print join( "\t", @$_ ), "\n" for @GROUPS; return 0 }
     if ( $cmd eq '--files' ) { print "$_\n" for gated_files( $arg // die "--files GROUP\n" ); return 0 }
+    if ( $cmd eq '--code' ) { print "$_\n" for code_files( $arg // die "--code GROUP\n" ); return 0 }
     if ( $cmd eq '--tests' ) { print "$_\n" for tests_for( $arg // die "--tests GROUP\n" ); return 0 }
     if ( $cmd eq '--floor' ) { print "$_\n" for floor_lines( $arg // die "--floor GROUP\n" ); return 0 }
     if ( $cmd eq '--digest' ) { $arg // die "--digest GROUP|all\n"; print digest($arg), " $arg\n"; return 0 }
@@ -284,7 +287,7 @@ sub run {
         print join( "\t", @$_ ), "\n" for group_state($store);
         return 0;
     }
-    print STDERR "usage: coverage-groups.pl --list | --files G | --tests G | --floor G | --digest G|all | --state [STORE] | --stamp FILE SECS\n";
+    print STDERR "usage: coverage-groups.pl --list | --files G | --code G | --tests G | --floor G | --digest G|all | --state [STORE] | --stamp FILE SECS\n";
     return 2;
 }
 

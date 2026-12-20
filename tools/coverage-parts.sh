@@ -42,6 +42,18 @@
 # A combined record (digest of every group's digest) goes to
 # $LAZYSITE_COVER_RECORD or dist/config/coverage-last.json, so a receipt still
 # carries one record and build still commits it.
+# EXIT CODES (also tools/coverage.sh --help and docs/development.md):
+#   0 every group matched or measured, no floored file below its floor
+#   1 a floored file is below its floor ("COVERAGE BELOW FLOOR")
+#   2 a bad argument
+#   3 "not now" (the host guard, a skip), or a group's suite did not pass under instrumentation
+#   4 no groups, no record left, or the report step failed
+#   5 REFUSED: another driver run holds the run lock, or coverage.sh finds its coverage lock held or cover_db
+#     still being written, or the heavy-lock file cannot be opened (a held heavy lock is waited for, not refused)
+#   6 killed (memory/signal)
+# A group with no floored file (SM1606) is measured and reported, and never fails on its number. If its
+# instrumented suite does not finish it is reported "NOT MEASURED" with no numbers recorded, the run goes on,
+# and the exit reflects the floored groups and refusals (5) and kills (6) only.
 set -u
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
@@ -52,21 +64,26 @@ LIST=0
 ONE=""
 STORE="${LAZYSITE_COVER_STORE:-}"
 CHECK=0
+# SM1605: the arguments as given, kept before the loop shifts them off, so the re-run
+# under nice below receives them.
+ORIG_ARGS=("$@")
 while [ $# -gt 0 ]; do
     case "$1" in
         --all) ALL=1 ;;
         --groups) LIST=1 ;;
         --check) CHECK=1 ;;
         --group)
+            [ $# -ge 2 ] || { echo "coverage-parts: --group needs a group name (see tools/coverage.sh --help)" >&2; exit 2; }
             ONE="$2"
             shift
             ;;
         --store)
+            [ $# -ge 2 ] || { echo "coverage-parts: --store needs a directory (see tools/coverage.sh --help)" >&2; exit 2; }
             STORE="$2"
             shift
             ;;
         *)
-            echo "coverage-parts: unknown argument '$1'" >&2
+            echo "coverage-parts: unknown argument '$1' (see tools/coverage.sh --help)" >&2
             exit 2
             ;;
     esac
@@ -93,15 +110,15 @@ if [ "${LAZYSITE_HEAVY_HELD:-}" != 1 ]; then
         command -v nice >/dev/null 2>&1 && _gentle="nice -n 19"
         command -v ionice >/dev/null 2>&1 && _gentle="$_gentle ionice -c3"
         # shellcheck disable=SC2086
-        [ -n "$_gentle" ] && exec $_gentle bash "$0" "$@"
+        [ -n "$_gentle" ] && exec $_gentle bash "$0" ${ORIG_ARGS[@]+"${ORIG_ARGS[@]}"}
     fi
     exec 8>>"$STORE/.run.lock"
     if ! flock -n 8; then
         echo "coverage: another coverage run is in progress ($STORE/.run.lock: $(cat "$STORE/.run.lock.holder" 2>/dev/null || echo unknown)); refusing a second run." >&2
-        exit 2
+        exit 5
     fi
     printf 'pid %s, since %s\n' "$$" "$(date '+%F %T')" >"$STORE/.run.lock.holder"
-    heavy_lock "$ROOT" "coverage.sh" wait || exit 2
+    heavy_lock "$ROOT" "coverage.sh" wait || exit 5
     PF_RC=0
     PF_MSG=$(bash "$ROOT/tools/preflight.sh" HEAVY) || PF_RC=$?
     if [ "$PF_RC" -eq 3 ]; then
@@ -114,6 +131,8 @@ MEASURED=0
 TIMES=""
 REUSED=0
 NOTHING=0
+NOTHING_MEASURED=""
+NOTHING_UNMEASURED=""
 FAIL=""
 RC=0
 SCRATCH="${TMPDIR:-/tmp}/coverage-parts-$$"
@@ -122,11 +141,26 @@ trap 'rm -rf "$SCRATCH"' EXIT
 
 while IFS="$(printf '\t')" read -r name digest state note; do
     [ -n "$ONE" ] && [ "$name" != "$ONE" ] && continue
+    UNFILE=""
     case "$state" in
         nothing-gated)
-            echo "coverage: group $name: nothing gated ($note)"
+            # SM1606: no floored file, so nothing can fail - but the group is still measured and its
+            # numbers reported, so a floor can be set from a gate run. A recorded pass is reused.
             NOTHING=$((NOTHING + 1))
-            continue
+            perl "$GROUPS_PL" --tests "$name" >"$SCRATCH/$name.tests"
+            if [ ! -s "$SCRATCH/$name.tests" ]; then
+                echo "coverage: group $name: nothing gated ($note); no tests selected for it, so not measured"
+                continue
+            fi
+            if [ "$ALL" != 1 ] && grep -q '"result"[[:space:]]*:[[:space:]]*"pass"' "$STORE/$name/$digest.json" 2>/dev/null; then
+                NUMS=$(perl -MJSON::PP -e 'local $/; open my $f, "<", $ARGV[0] or exit; my $j = eval { JSON::PP->new->decode(<$f>) } or exit; print $j->{unfloored} // ""' "$STORE/$name/$digest.json" 2>/dev/null)
+                echo "coverage: group $name: nothing gated, REUSED - digest ${digest:0:12} matched a recorded pass; numbers as recorded: $NUMS"
+                REUSED=$((REUSED + 1))
+                continue
+            fi
+            echo "coverage: group $name: nothing gated - MEASURING and reporting it, with no floor to fail ($note)"
+            perl "$GROUPS_PL" --code "$name" >"$SCRATCH/$name.code"
+            UNFILE="$SCRATCH/$name.code"
             ;;
         pass)
             if [ "$ALL" != 1 ]; then
@@ -136,7 +170,7 @@ while IFS="$(printf '\t')" read -r name digest state note; do
             fi
             ;;
     esac
-    echo "coverage: group $name: MEASURING - digest ${digest:0:12} ($note)"
+    [ -z "$UNFILE" ] && echo "coverage: group $name: MEASURING - digest ${digest:0:12} ($note)"
     G0=$(date +%s)
     G0=$(date +%s)
     perl "$GROUPS_PL" --tests "$name" >"$SCRATCH/$name.tests"
@@ -156,14 +190,29 @@ while IFS="$(printf '\t')" read -r name digest state note; do
         LAZYSITE_COVER_TESTS="$SCRATCH/$name.tests" \
         LAZYSITE_COVER_FILES="$SCRATCH/$name.files" \
         LAZYSITE_COVER_FLOOR_FILE="$SCRATCH/$name.floor" \
+        LAZYSITE_COVER_UNFLOORED="$UNFILE" \
         LAZYSITE_COVER_SUITE_LOG="${LAZYSITE_COVER_SUITE_LOG:-$ROOT/cover_db}-$name-suite.log" \
         LAZYSITE_COVER_FORCE=1 LAZYSITE_HEAVY_HELD=1 \
         bash "${LAZYSITE_COVER_RUNNER:-$ROOT/tools/coverage.sh}" --check 8>&- || GRC=$?
+    # SM1606: a group with no floor cannot stop the run or fail it on a suite that did not finish: it is
+    # reported NOT MEASURED, no numbers are recorded, and the run goes on. A refusal (5) or a kill (6) is the
+    # host's and still stops it.
+    if [ "$GRC" -ne 0 ] && [ -n "$UNFILE" ] && [ "$GRC" -ne 5 ] && [ "$GRC" -ne 6 ]; then
+        echo "coverage: group $name: NOT MEASURED (suite did not finish, exit $GRC); nothing gated, so the run goes on and no numbers are recorded" >&2
+        rm -f "$STORE/$name/$digest.json"
+        NOTHING_UNMEASURED="${NOTHING_UNMEASURED:+$NOTHING_UNMEASURED, }$name (exit $GRC)"
+        continue
+    fi
     if [ "$GRC" -ne 0 ]; then
         echo "coverage: group $name: FAILED (coverage.sh exit $GRC); no pass recorded for ${digest:0:12}" >&2
         FAIL="$name"
         RC=$GRC
         break
+    fi
+    if [ ! -f "$STORE/$name/$digest.json" ] && [ -n "$UNFILE" ]; then
+        echo "coverage: group $name: NOT MEASURED (left no record); nothing gated, so the run goes on" >&2
+        NOTHING_UNMEASURED="${NOTHING_UNMEASURED:+$NOTHING_UNMEASURED, }$name (no record)"
+        continue
     fi
     if [ ! -f "$STORE/$name/$digest.json" ]; then
         echo "coverage: group $name: passed but left no record at $STORE/$name/$digest.json" >&2
@@ -182,6 +231,7 @@ while IFS="$(printf '\t')" read -r name digest state note; do
         echo "coverage: group $name: took ${GSECS}s, over an hour - split it (or give it more parts) in %SPLIT of tools/coverage-groups.pl (SM1449 R2)" >&2
     fi
     MEASURED=$((MEASURED + 1))
+    [ -n "$UNFILE" ] && NOTHING_MEASURED="${NOTHING_MEASURED:+$NOTHING_MEASURED, }$name"
     TIMES="${TIMES:+$TIMES, }$name ${GSECS}s"
 done < <(perl "$GROUPS_PL" --state "$STORE")
 
@@ -196,13 +246,16 @@ fi
 
 if [ -n "$FAIL" ]; then
     [ -n "$TIMES" ] && TIMES=" ($TIMES)"
+    [ -n "$NOTHING_UNMEASURED" ] && echo "coverage: nothing-gated groups NOT MEASURED (their suite did not finish): $NOTHING_UNMEASURED" >&2
     echo "coverage: GROUPS: $MEASURED measured$TIMES, $REUSED reused, $NOTHING nothing gated; STOPPED at $FAIL after $(( $(date +%s) - ${G0:-$(date +%s)} ))s" >&2
     exit "$RC"
 fi
 [ -n "$TIMES" ] && TIMES=" ($TIMES)"
 echo "coverage: GROUPS: $MEASURED measured$TIMES, $REUSED reused, $NOTHING nothing gated"
+[ -n "$NOTHING_MEASURED" ] && echo "coverage: nothing-gated groups measured and reported, no floor (their numbers are above): $NOTHING_MEASURED"
+[ -n "$NOTHING_UNMEASURED" ] && echo "coverage: nothing-gated groups NOT MEASURED (their suite did not finish; no numbers, no floor to fail): $NOTHING_UNMEASURED" >&2
 [ -n "$ONE" ] && exit 0
-if [ "$MEASURED" -eq 0 ]; then
+if [ "$MEASURED" -eq 0 ] && [ -z "$NOTHING_UNMEASURED" ]; then
     echo "coverage: SKIPPED - every group matched a recorded pass" >&2
 fi
 echo "coverage: all measured production CGIs and their parts at or above their floors (every group matched or measured)"

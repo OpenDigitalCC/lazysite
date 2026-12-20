@@ -4,7 +4,8 @@ title: "SM1606: a coverage group with no floored file is never measured, so the 
 subtitle: "`coverage-groups.pl --state` reports `daemon`, `odoo`, `payments` and `lib` as nothing-gated, and `coverage-parts.sh` passes over a nothing-gated group without measuring it. The stable gate's coverage stage gives no number for the code most at risk."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
+status-note: "PARTIAL (next release) - built: a group with no floored file is measured, never failed on its number, and reported with each file's stmt/branch numbers (kept in its pass record, reused with it); only a floored file can fail. Remaining: the owner sets floors for daemon, odoo, payments and lib from the 0.17.18 run (item 3). Test: tools/1606."
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, the coverage run on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: tooling

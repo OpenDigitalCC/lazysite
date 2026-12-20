@@ -16,6 +16,40 @@
 set -e
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
+
+# SM1607: THE EXIT CODES, in the usage text and in docs/development.md. A caller reads them;
+# a refusal or an unfinished suite is never 0.
+case "${1:-}" in
+    -h | --help)
+        cat <<'USAGE'
+usage: tools/coverage.sh [--check] [--all] [--group G] [--groups] [--store DIR]
+
+  (none)        run the instrumented suite and print the report
+  --check       also fail below a floored file's floor
+  --all         measure every group, matched to a recorded pass or not
+  --group G     one group (or part, processor-1) only; --check applies to it
+  --groups      list the groups and their state; run nothing
+  --store DIR   where recorded passes are kept
+
+exit codes:
+  0  measured (or every group matched a recorded pass); with --check no floored file is below its floor
+  1  a floored file is below its floor (--check only; "COVERAGE BELOW FLOOR")
+  2  a bad argument
+  3  the instrumented suite did not pass, with or without --check: the numbers describe a run that
+     did not finish; or the host guard said "not now" ("coverage: SKIPPED (not now)", a skip)
+  4  no groups, a pass that left no record, or the report step failed
+  5  REFUSED: the coverage lock (.coverage.lock) is held by another run, the driver's run lock is held,
+     cover_db is still being written to after its removal, or the heavy-lock file cannot be opened
+     (a held heavy lock is waited for, not refused)
+  6  killed (memory or signal) in the report step
+
+A group with no floored file is measured and its numbers are reported; it cannot fail the run on its
+number. Only a floored file can exit 1. If such a group's suite does not finish, the driver reports
+"NOT MEASURED" for it, records nothing and goes on; run directly (--group G) the same group exits 3.
+USAGE
+        exit 0
+        ;;
+esac
 DB="${LAZYSITE_COVER_DB:-$ROOT/cover_db}"
 
 # Where the instrumented suite's own output goes. Kept, not discarded: see the
@@ -60,7 +94,7 @@ if command -v flock >/dev/null 2>&1; then
                 echo "  held by pid ${_p#/proc/}: $(tr '\0' ' ' < "$_p/cmdline" 2>/dev/null | cut -c1-100)" >&2
             fi
         done
-        exit 2
+        exit 5
     fi
 fi
 
@@ -71,7 +105,7 @@ fi
 . "$ROOT/tools/heavy-lock.sh"
 if [ "${LAZYSITE_HEAVY_HELD:-}" != 1 ] && [ "${LAZYSITE_COVER_DECIDE_ONLY:-}" != "1" ] \
     && [ "${LAZYSITE_COVER_REPORT_ONLY:-}" != "1" ]; then
-    heavy_lock "$ROOT" "coverage.sh" wait || exit 2
+    heavy_lock "$ROOT" "coverage.sh" wait || exit 5
     PF_RC=0
     PF_MSG=$(bash "$ROOT/tools/preflight.sh" HEAVY) || PF_RC=$?
     if [ "$PF_RC" -eq 3 ]; then
@@ -103,7 +137,7 @@ if [ -e "$DB" ] && [ "${LAZYSITE_COVER_REPORT_ONLY:-}" != "1" ]; then
     echo "coverage: $DB survived removal - something is still writing to it." >&2
     echo "  Look for an orphaned test run:  ps -eo pid,ppid,cmd | awk '\$2==1'" >&2
     echo "  Kill it by PID, confirm the file count stops changing, then re-run." >&2
-    exit 2
+    exit 5
 fi
 
 # SM280: SHARDED, and the shape of the run is why it is safe.
@@ -397,6 +431,14 @@ if [ -z "$report" ]; then
 fi
 printf '%s\n' "$report" | grep -vE '^Run:[[:space:]]' || true
 
+# SM1607: A SUITE THAT DID NOT FINISH IS NOT A MEASURED RUN, with or without --check. Without it
+# this fell off the end and exited 0, and a caller (a script, an agent, the nightly) kept numbers
+# that describe nothing. --check keeps its own refusal below (also 3); it adds the floor check.
+if [ "${1:-}" != "--check" ] && [ "${SUITE_RC:-1}" -ne 0 ]; then
+    echo "coverage: exit 3 - the suite did not pass under instrumentation; nothing here is a measurement." >&2
+    exit 3
+fi
+
 if [ "$1" = "--check" ]; then
     # REFUSE TO GIVE A COVERAGE VERDICT ABOUT A SUITE THAT DID NOT PASS.
     #
@@ -452,11 +494,11 @@ if [ "$1" = "--check" ]; then
         # report's subroutine tables share filename-ish tokens otherwise);
         # take the best-covered entry when several match.
         set -- $(printf '%s\n' "$report" | awk -v f="$f" '
-            BEGIN { p=f; gsub(/\./,"\\.",p); re="/" p "$" }
+            BEGIN { best=-1; p=f; gsub(/\./,"\\.",p); re="/" p "$" }
             ($1==f || $1 ~ re) && $2 ~ /^[0-9.]+$/ && $3 ~ /^([0-9.]+|n\/a)$/ {
-                if ($2+0 > best) { best=$2+0; b=$3 }
+                if ($2+0 > best) { best=$2+0; bs=$2; b=$3 }
             }
-            END { if (best) print best, b }')
+            END { if (best >= 0) print ((best == 0 ? bs : best) " " b) }')
         pct=${1:-}; brn=${2:-}
         if [ -z "$pct" ]; then
             # A gated CGI with NO measurement is a gate FAILURE, not a skip -
@@ -502,6 +544,29 @@ if [ "$1" = "--check" ]; then
         printf "  %-38s stmt %5s%%  bran %5s%%  (floors %s%%/%s%%)  %s\n" \
             "$f" "$pct" "$brn" "$sfl" "$bfl" "$st"
     done
+    # SM1606: A GROUP WITH NO FLOORED FILE IS MEASURED AND REPORTED, NEVER FAILED. The driver names the
+    # group's code files in LAZYSITE_COVER_UNFLOORED; each gets its numbers here, so a floor can be set
+    # from them. Nothing below can raise $fail: only a floored file above can.
+    UNFLOORED=""
+    if [ -n "${LAZYSITE_COVER_UNFLOORED:-}" ] && [ -f "$LAZYSITE_COVER_UNFLOORED" ]; then
+        echo "coverage: NOTHING-GATED group ${LAZYSITE_COVER_GROUP:-?}: no file is floored; measured numbers, for setting floors:"
+        while IFS= read -r uf; do
+            [ -n "$uf" ] || continue
+            set -- $(printf '%s\n' "$report" | awk -v f="$uf" '
+                BEGIN { best=-1; p=f; gsub(/\./,"\\.",p); re="/" p "$" }
+                ($1==f || $1 ~ re) && $2 ~ /^[0-9.]+$/ && $3 ~ /^([0-9.]+|n\/a)$/ {
+                    if ($2+0 > best) { best=$2+0; bs=$2; b=$3 }
+                }
+                END { if (best >= 0) print ((best == 0 ? bs : best) " " b) }')
+            if [ -z "${1:-}" ]; then
+                printf "  %-48s NOT MEASURED by this group's tests (no floor)\n" "$uf"
+                UNFLOORED="$UNFLOORED$uf not measured; "
+            else
+                printf "  %-48s stmt %5s%%  bran %5s%%  (no floor)\n" "$uf" "$1" "${2:-}"
+                UNFLOORED="$UNFLOORED$uf stmt $1%, bran ${2:-}%; "
+            fi
+        done < "$LAZYSITE_COVER_UNFLOORED"
+    fi
     if [ "$fail" = 1 ]; then
         echo "COVERAGE BELOW FLOOR" >&2
         exit 1
@@ -516,8 +581,8 @@ if [ "$1" = "--check" ]; then
     # (SM896): that path reports on a DB somebody pointed it at, which is not a
     # gate run of this tree, so it cannot be allowed to excuse one.
     if [ -n "${COVER_DIGEST:-}" ] && [ "${LAZYSITE_COVER_REPORT_ONLY:-}" != "1" ]; then
-        printf '{\n  "inputs_digest": "%s",\n  "result": "pass",\n  "group": "%s",\n  "status": "%s",\n  "movement": "%s",\n  "floor": "%s",\n  "branch_floor": "%s",\n  "host": "%s",\n  "captured": "%s"\n}\n' \
-            "$COVER_DIGEST" "${LAZYSITE_COVER_GROUP:-whole}" "$([ "$PRE_REBASELINE" = 1 ] && echo pre-rebaseline || echo baselined)" "$MOVED" \
+        printf '{\n  "inputs_digest": "%s",\n  "result": "pass",\n  "group": "%s",\n  "status": "%s",\n  "movement": "%s",\n  "unfloored": "%s",\n  "floor": "%s",\n  "branch_floor": "%s",\n  "host": "%s",\n  "captured": "%s"\n}\n' \
+            "$COVER_DIGEST" "${LAZYSITE_COVER_GROUP:-whole}" "$([ "$PRE_REBASELINE" = 1 ] && echo pre-rebaseline || echo baselined)" "$MOVED" "${UNFLOORED:-}" \
             "$floor" "$branch_floor" "$(hostname)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
             > "$COVER_RECORD"
         echo "coverage: recorded against digest $COVER_DIGEST" >&2

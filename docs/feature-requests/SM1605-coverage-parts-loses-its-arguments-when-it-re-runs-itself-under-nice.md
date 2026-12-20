@@ -4,7 +4,8 @@ title: "SM1605: tools/coverage-parts.sh loses its arguments when it re-runs itse
 subtitle: "Outside the gate, `coverage-parts.sh` re-runs itself under `nice` with `\"$@\"` after its argument loop has shifted every argument away. `tools/coverage.sh --group daemon --check` then measures every group."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - coverage-parts.sh now keeps its arguments before its option loop shifts them off and hands those to the re-run under nice, so --group and --check survive; a one-group run measures one group. Test: tools/1605 (stand-in nice and ionice, no gate environment)."
 raised: 2026-12-19
 raised-by: "the lazysite testing agent, the coverage run on 0.17.17, lab machine lazysite-dev-1, 19 December 2026"
 area: tooling

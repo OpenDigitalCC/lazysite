@@ -15,7 +15,7 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_cmd);
 use RecorderCopy qw(copy_recorder);
 
-our @EXPORT_OK = qw(rig parts groups digest spit slurp);
+our @EXPORT_OK = qw(rig parts groups digest spit slurp real_rig real_cov);
 
 my $ROOT = repo_root();
 
@@ -66,5 +66,43 @@ sub parts {
 
 sub groups { my ( $d, @a ) = @_; my $o = run_cmd( $^X, "$d/tools/coverage-groups.pl", @a ); chomp $o; return $o }
 sub digest { my ( $d, $g ) = @_; return ( groups( $d, '--digest', $g ) =~ /^([0-9a-f]{64})/ )[0] }
+
+# SM1606/SM1607: the rig with the REAL tools/coverage.sh in place of the stub, and stand-in
+# `prove` and `cover` (in $d/bin) so nothing is instrumented. The fake prove exits with
+# $FAKE_PROVE_RC; the fake cover prints the table in $d/cover-report.txt.
+sub real_rig {
+    my $d = rig();
+    copy( "$ROOT/tools/coverage.sh", "$d/tools/coverage.sh" ) or die "coverage.sh: $!";
+    copy( "$ROOT/tools/test-file-limit.sh", "$d/tools/test-file-limit.sh" ) or die "test-file-limit.sh: $!";
+    chmod 0755, "$d/tools/coverage.sh", "$d/tools/test-file-limit.sh";
+    make_path("$d/bin");
+    spit( "$d/bin/prove", "#!/bin/sh\nexit \${FAKE_PROVE_RC:-0}\n" );
+    spit( "$d/bin/cover", "#!/bin/sh\ncat \"$d/cover-report.txt\"\n" );
+    chmod 0755, "$d/bin/prove", "$d/bin/cover";
+    spit( "$d/cover-report.txt",
+              "---------------------------- ------ ------ ------ ------ ------ ------ ------\n"
+            . "File                           stmt   bran   cond    sub    pod   time  total\n"
+            . "---------------------------- ------ ------ ------ ------ ------ ------ ------\n"
+            . "lib/Lazysite/Daemon/Thing.pm   12.5    0.0    n/a   50.0    n/a  100.0   11.0\n"
+            . "lazysite-processor.pl          10.0   10.0    n/a   50.0    n/a  100.0   11.0\n"
+            . "---------------------------- ------ ------ ------ ------ ------ ------ ------\n" );
+    return $d;
+}
+
+# Run the real coverage.sh in a rig, outside any coverage run of ours, as the gate does
+# (heavy lock held). Returns ( exit, output ).
+sub real_cov {
+    my ( $d, $env, @args ) = @_;
+    my $line = join ' ', map { quotemeta } @args;
+    delete local @ENV{ grep { /^LAZYSITE_COVER_/ } keys %ENV };
+    local $ENV{PERL5OPT}              = '';
+    local $ENV{HARNESS_PERL_SWITCHES} = '';
+    local $ENV{LAZYSITE_HEAVY_HELD}   = 1;
+    local $ENV{PATH}                  = "$d/bin:$ENV{PATH}";
+    local $ENV{LAZYSITE_COVER_SUITE_LOG} = "$d/suite.log";
+    local @ENV{ keys %{ $env || {} } } = values %{ $env || {} };
+    my $o = run_cmd( 'sh', '-c', "cd " . quotemeta($d) . " && sh tools/coverage.sh $line 2>&1" );
+    return ( $? >> 8, $o );
+}
 
 1;

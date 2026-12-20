@@ -116,7 +116,7 @@ open my $lk, '>>', "$store/.run.lock" or die;
 flock( $lk, LOCK_EX | LOCK_NB ) or die 'cannot take the run lock';
 unlink $log;
 ( $rc, $o ) = parts( '--check', '--all' );
-is( $rc, 2, 'a second start while a run holds the run lock exits 2' );
+is( $rc, 5, 'a second start while a run holds the run lock is refused with 5' );
 like( $o, qr/another coverage run is in progress/, 'and says so' );
 unlike( slurp($log), qr/^run /m, 'and ran no group' );
 close $lk;

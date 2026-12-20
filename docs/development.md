@@ -382,6 +382,39 @@ the digest reads. `LAZYSITE_COVER_FORCE=1` measures anyway. The digest
 when its code, read with PPI, can start no process, load no file and call no sub
 that does.
 
+**A group with no floored file is still measured.** A group none of whose files is floored
+(`daemon`, `odoo`, `payments`, `lib`, `data`) is measured like the others, and the report names it
+with each of its files' statement and branch numbers, so a floor can be set from a gate run. It
+cannot fail the run on a number: only a floored file can. A recorded pass is reused, with the numbers
+it recorded; a nothing-gated group with no tests selected is said and not run. If such a group's
+instrumented suite does not finish (or `cover` fails), the driver prints `GROUP: NOT MEASURED (suite did not
+finish, exit N)`, records no numbers for it, carries on, and names it in the summary; the driver's exit
+reflects the floored groups, refusals (5) and kills (6) only. `tools/coverage.sh --group G` run directly on
+such a group still exits 3. Measuring these groups adds time to the coverage stage, paid only when a group's digest changes. The
+testing agent's run on v0.17.18 (lazysite-dev-1, 4 vCPU, `LAZYSITE_COVER_JOBS=4`, 20 December 2026) took: daemon
+23 files 240 s; lib 114 files 1,279 s; payments 99 files 3,834 s; odoo 247 files 17,657 s (4 h 54 min); `data`
+was not timed. Those four are about 6 h 24 min together, at 4 jobs; at the 2 jobs ai-dev allows, expect more.
+The same run did not finish daemon, lib and odoo under instrumentation (timing-sensitive tests that pass
+plainly), which is the case this paragraph's NOT MEASURED line is for.
+
+### Coverage exit codes
+
+`tools/coverage.sh` and the driver `tools/coverage-parts.sh` (`tools/coverage.sh --help` prints the
+same table) exit:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | measured, or every group matched a recorded pass; with `--check`, no floored file is below its floor |
+| 1 | a floored file is below its floor (`--check`; `COVERAGE BELOW FLOOR`) |
+| 2 | a bad argument |
+| 3 | the instrumented suite did not pass, with or without `--check` (the numbers describe a run that did not finish); or the host guard said "not now" (`coverage: SKIPPED (not now)`, a skip) |
+| 4 | no groups, a pass that left no record, or the report step failed |
+| 5 | refused: the coverage lock (`.coverage.lock`) is held by another run, the driver's run lock is held, `cover_db` is still being written to after its removal, or the heavy-lock file cannot be opened (a held heavy lock is waited for, not refused) |
+| 6 | killed (memory or signal) in the report step |
+
+A caller reads a non-zero code as "not measured". `--check` adds only the floor comparison (code 1);
+an unfinished suite and a refusal fail with or without it.
+
 ### Build
 
 `tools/release.sh build X --notes FILE`. The notes file is a header block ended
