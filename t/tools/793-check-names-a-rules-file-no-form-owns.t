@@ -37,7 +37,7 @@ like( $clean, qr/every form rules file and empty submissions file has a register
 unlike( $clean, qr/belong to no registered form/, 'no warning' );
 
 # The orphans.
-spit( "$d/lazysite/forms/zz77-form.rules", '{}' );
+spit( "$d/lazysite/forms/zz77-form.rules", '{"page":"gone.md"}' );    # SM1613: a recorded page that is gone
 spit( "$d/lazysite/forms/submissions/zz77-form.jsonl", '' );
 my $r = orphan_lines();
 like( $r, qr/\[ warn \] 2 form file\(s\) belong to no registered form/, 'both orphans are counted' ) or diag($r);

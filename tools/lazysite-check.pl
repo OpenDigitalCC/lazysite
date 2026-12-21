@@ -3384,6 +3384,78 @@ sub report_unconverted_delivery {
     return;
 }
 
+# SM1613: WHETHER A RULES FILE'S FORM IS ON A PAGE. A form with no delivery
+# target has no NAME.conf, yet its page still renders the form and the render
+# keeps NAME.rules current. The render records `page` in the file (the source it
+# rendered, relative to the content root it was read from) and `page_root` (that
+# root relative to the docroot; absent for the docroot itself), so the answer is
+# one read of the rules file and one read of that page's source: no page is
+# rendered, and nothing is walked. A page counts when it still has a `:::form`
+# block and a `form: NAME` key. Answers:
+#   ( 'page', DISPLAY )  the recorded page still holds the block;
+#   ( 'gone' )           a page is recorded and it is missing or lost the block;
+#   ( 'norecord' )       no page is recorded (a file written before SM1613).
+sub _rules_file_page {
+    my ( $path, $name ) = @_;
+    open my $fh, '<', $path or return ('norecord');
+    local $/;
+    my $raw = <$fh>;
+    close $fh;
+    my $doc = eval { JSON::PP::decode_json( $raw // '' ) };
+    return ('norecord') unless ref $doc eq 'HASH';
+    my ( $page, $root ) = ( $doc->{page}, $doc->{page_root} );
+    return ('norecord') unless defined $page && !ref $page && length $page;
+    $root = '' unless defined $root && !ref $root;
+    for my $p ( $page, $root ) {
+        return ('gone') if $p =~ m{\A/} || $p =~ m{(?:\A|/)\.\.(?:/|\z)} || $p =~ /\0/;
+    }
+    my $display = length $root ? "$root/$page" : $page;
+    return ('gone') unless _page_holds_form( "$DOC/$display", $name );
+    return ( 'page', $display );
+}
+
+sub _page_holds_form {
+    my ( $src, $name ) = @_;
+    return 0 unless -f $src && -r _;
+    open my $ph, '<:utf8', $src or return 0;
+    my $text = do { local $/; <$ph> } // '';
+    close $ph;
+    return 0 unless $text =~ /^:::[ \t]*form[ \t]*$/m;
+    return $text =~ /^form:[ \t]*["']?\Q$name\E["']?[ \t]*$/m ? 1 : 0;
+}
+
+# SM1613: A FILE THAT RECORDS NO PAGE: look for the form. A bounded walk of the
+# site's .md sources (the content roots are inside the docroot, so they are
+# walked too; lazysite/ and dot directories are not), stopping at the first page
+# that holds `form: NAME` and a `:::form` block. At most 5000 files are opened.
+sub _find_form_page {
+    my ($name) = @_;
+    my @dirs   = ($DOC);
+    my $opened = 0;
+    while ( defined( my $dir = shift @dirs ) ) {
+        opendir my $dh, $dir or next;
+        my @e = sort readdir $dh;
+        closedir $dh;
+        for my $e (@e) {
+            next if $e =~ /\A\./;
+            my $p = "$dir/$e";
+            next if -l $p;
+            if ( -d $p ) {
+                next if $p eq $LZ;
+                push @dirs, $p;
+            }
+            elsif ( $e =~ /\.md\z/ && -f _ ) {
+                return if ++$opened > 5000;
+                if ( _page_holds_form( $p, $name ) ) {
+                    my $rel = substr( $p, length($DOC) + 1 );
+                    return $rel;
+                }
+            }
+        }
+    }
+    return;
+}
+
 # SM1509 R3, SM1523 R2-R3: FILES A FORM DELETE LEFT BEHIND. A form is registered by
 # lazysite/forms/NAME.conf. A NAME.rules (the render-derived validation sidecar,
 # SM934) or a 0-byte submissions/NAME.jsonl with no NAME.conf belongs to no form:
@@ -3395,10 +3467,22 @@ sub report_unconverted_delivery {
 sub report_orphan_form_files {
     my $forms = "$LZ/forms";
     my @orphans;
+    my ( @on_page, @no_record );
     if ( opendir my $dh, $forms ) {
         for my $f ( sort readdir $dh ) {
             next unless $f =~ /\A(.+)\.rules\z/;
             next if -e "$forms/$1.conf";
+            my $nm = $1;
+            my ( $st, $pg ) = _rules_file_page( "$forms/$f", $nm );
+            if ( $st eq 'page' ) {
+                push @on_page, "$forms/$f (page $pg)";
+                next;
+            }
+            if ( $st eq 'norecord' ) {
+                my $found = _find_form_page($nm);
+                push @no_record, "$forms/$f" . ( defined $found ? " (on page $found)" : ' (no page found)' );
+                next;
+            }
             push @orphans, "$forms/$f";
         }
         closedir $dh;
@@ -3470,7 +3554,36 @@ sub report_orphan_form_files {
             'remove each, as the site user: ' . join( '; ', @cmd ) );
     }
     else {
-        report( 'OK', 'every form rules file and empty submissions file has a registered form' );
+        report( 'OK',
+            ( @on_page || @no_record )
+            ? 'no form rules file or empty submissions file is left by a form delete'
+            : 'every form rules file and empty submissions file has a registered form' );
+    }
+
+    # SM1613: a rules file whose form block is on a live page. The form has no
+    # delivery target, so it has no NAME.conf; the page's render owns the file and
+    # rewrites it when the form changes. Removing it changes nothing.
+    if (@on_page) {
+        my @show = @on_page;
+        my $more = @show > 8 ? ' (and ' . ( @show - 8 ) . ' more)' : '';
+        splice @show, 8 if @show > 8;
+        report( 'INFO',
+            scalar(@on_page) . ' form rules file(s) belong to a form block on a page, a form with no delivery target: '
+                . join( ', ', @show ) . $more
+                . ' - kept current by the page, not left by a form delete; leave them' );
+    }
+
+    # SM1613: a file that records no page was written before this release. It is
+    # not called a leftover and no rm is offered: the next view of its page
+    # rewrites it with the page. The search says where the form is, if anywhere.
+    if (@no_record) {
+        my @show = @no_record;
+        my $more = @show > 8 ? ' (and ' . ( @show - 8 ) . ' more)' : '';
+        splice @show, 8 if @show > 8;
+        report( 'INFO',
+            scalar(@no_record) . ' form rules file(s) record no page (written before this release): '
+                . join( ', ', @show ) . $more
+                . ' - each is rewritten with its page the next time that page is viewed; delete one only if no page holds form NAME' );
     }
     return;
 }

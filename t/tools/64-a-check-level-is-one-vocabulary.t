@@ -17,9 +17,9 @@ my $src = do { local $/; <$fh> };
 close $fh;
 
 subtest 'every report() call uses the uppercase vocabulary' => sub {
-    my @bad = $src =~ /report\(\s*'((?!OK\b|WARN\b|FAIL\b)[A-Za-z]+)'/g;
+    my @bad = $src =~ /report\(\s*'((?!OK\b|WARN\b|FAIL\b|INFO\b)[A-Za-z]+)'/g;
     is_deeply( [ sort keys %{ { map { $_ => 1 } @bad } } ], [],
-        'no call site passes a level outside OK/WARN/FAIL' )
+        'no call site passes a level outside OK/WARN/FAIL/INFO (INFO is a note, SM1472)' )
         or diag( "levels found: @bad - the summary counts eq 'OK', so any "
             . 'other spelling is dropped from the tally and the exit code' );
 };

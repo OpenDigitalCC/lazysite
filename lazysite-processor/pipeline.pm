@@ -1094,6 +1094,8 @@ sub process_md {
     }
     # raw: true - Markdown pipeline runs, no layout
     elsif ( $meta->{raw} && $meta->{raw} =~ /^true$/i ) {
+        # SM1613: the rules file records the page it was rendered from.
+        $meta->{_form_src} = $md_path;
         my ( $lifted, $restore ) = lift_fenced_code($body);    # P6
         my $converted_form = convert_fenced_form( $lifted, $meta );
         my $converted_comp = convert_fenced_components( $converted_form, $layout_dir, $md_path, $meta );
@@ -1107,6 +1109,8 @@ sub process_md {
     }
     # Normal mode - full pipeline with layout
     else {
+        # SM1613: the rules file records the page it was rendered from.
+        $meta->{_form_src} = $md_path;
         my ( $lifted, $restore ) = lift_fenced_code($body);    # P6
         my $converted_form = convert_fenced_form( $lifted, $meta );
         my $converted_comp = convert_fenced_components( $converted_form, $layout_dir, $md_path, $meta );

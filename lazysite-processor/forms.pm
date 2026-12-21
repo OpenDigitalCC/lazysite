@@ -23,7 +23,7 @@ package main;
 # CALLS   convert_md, _tt_inert, _esc_html, _lazysite_version, _draft_requested,
 #         log_event, _cannot_read (the script and its parts); make_path, encode_json (imported by the
 #         script's `use`, before its parts load).
-# READS   $LAZYSITE_DIR, %RENDER_QUERY, $FORM_TS_PLACEHOLDER,
+# READS   $LAZYSITE_DIR, $DOCROOT, $REQUEST_CROOT, %RENDER_QUERY, $FORM_TS_PLACEHOLDER,
 #         $FORM_TK_PLACEHOLDER (the script's, declared `our` there; the two
 #         placeholders are set in the script's BEGIN, which runs after this
 #         part loads and before any sub here is called).
@@ -34,7 +34,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $FORM_TS_PLACEHOLDER, $FORM_TK_PLACEHOLDER, $LAZYSITE_DIR, %RENDER_QUERY );
+our ( $FORM_TS_PLACEHOLDER, $FORM_TK_PLACEHOLDER, $LAZYSITE_DIR, $DOCROOT, $REQUEST_CROOT, %RENDER_QUERY );
 
 # --- Forms ---
 
@@ -182,31 +182,68 @@ sub convert_fenced_form {
 # uncompilable pattern: absent means absent. The alternative - refuse everything
 # until a page is rendered - would take working forms off live sites on upgrade.
 #
-# DERIVED, NEVER AUTHORED. It is rewritten on every render of the block, so an
+# DERIVED, NEVER AUTHORED. It is rewritten when the form changes, so an
 # edit here is lost; the header in the file says so, because a file in
 # `lazysite/forms/` otherwise looks exactly like one an operator maintains.
 #
 # Failure is silent BY DESIGN: a form that cannot write its sidecar must still
 # render. A page that would not display because its validation metadata could not
 # be saved is a worse failure than the one this closes.
+# SM1613: where the page being rendered lives (process_md sets
+# $meta->{_form_src}): its path relative to the content root it was read from
+# (REQUEST_CROOT, the docroot for a site with no content_root), and that root
+# relative to the docroot (empty for the docroot). The rules file records both so
+# the check can find the page again. Undef when the source is under neither.
+sub _form_page_rel {
+    my ($meta) = @_;
+    my $src = $meta->{_form_src};
+    return unless defined $src && length $src && defined $DOCROOT && length $DOCROOT;
+    ( my $doc = $DOCROOT ) =~ s{/+\z}{};
+    my $croot = defined $REQUEST_CROOT && length $REQUEST_CROOT ? $REQUEST_CROOT : $doc;
+    $croot =~ s{/+\z}{};
+    return unless index( $src, "$doc/" ) == 0;
+    if ( $croot ne $doc && index( $croot, "$doc/" ) == 0 && index( $src, "$croot/" ) == 0 ) {
+        return ( substr( $src, length($croot) + 1 ), substr( $croot, length($doc) + 1 ) );
+    }
+    return ( substr( $src, length($doc) + 1 ), '' );
+}
+
+# SM1613: A VIEW IS NOT A WRITE. The file is derived at render, but a render that
+# derives the bytes already on disk writes nothing: it reads the file, compares,
+# and returns. A page view (and a crawl) of an unchanged form leaves the file's
+# inode and mtime alone, so a read-only or busy docroot is not touched, and the
+# mtime says when the rules last CHANGED. When the content does differ, the
+# write is the same atomic temp-and-rename as before, chmod 0640 included.
+#
+# The file records `page`: the docroot-relative source the block was rendered
+# from, which is what lets `lazysite check` tell a rules file whose form is on a
+# page (a form with no delivery target has no .conf) from one a delete left.
 sub _write_form_rules {
-    my ( $form_name, $rules ) = @_;
+    my ( $form_name, $rules, $page, $page_root ) = @_;
     return if _draft_requested();    # SM1030: a draft render writes nothing
     return unless defined $form_name && $form_name =~ /\A[A-Za-z0-9_-]+\z/;
     my $dir = "$LAZYSITE_DIR/forms";
     return unless -d $dir && -w $dir;
     my $path = "$dir/$form_name.rules";
     my $tmp  = "$path.$$";
-    my $json = eval {
-        encode_json( {
-                note => 'DERIVED at render by lazysite-processor.pl (SM934)'
-                    . ' - rewritten on every render, do not edit',
-                form    => $form_name,
-                version => 1,
-                fields  => $rules,
-        } );
-    };
+    my %doc  = (
+        note => 'DERIVED at render by lazysite-processor.pl (SM934)'
+            . ' - rewritten when the form changes, do not edit',
+        form    => $form_name,
+        version => 1,
+        fields  => $rules,
+    );
+    $doc{page}      = $page      if defined $page      && length $page;
+    $doc{page_root} = $page_root if defined $page_root && length $page_root;
+    my $json = eval { JSON::PP->new->utf8->canonical->encode( \%doc ) };
     return unless defined $json;
+    if ( open my $cur, '<', $path ) {
+        binmode $cur;
+        local $/;
+        my $have = <$cur>;
+        close $cur;
+        return if defined $have && $have eq $json;    # unchanged: no write
+    }
     open my $fh, '>', $tmp or return;
     binmode $fh;
     my $ok = print {$fh} $json;
@@ -952,7 +989,7 @@ sub _render_form {
     }
 
     $close_section->();
-    _write_form_rules( $form_name, \@server_rules );    # SM934 FV1
+    _write_form_rules( $form_name, \@server_rules, _form_page_rel($meta) );    # SM934 FV1
 
     # Drop steps that ended up with no fields (e.g. a leading delimiter).
     @steps = grep { @{ $_->{fields} } } @steps;
