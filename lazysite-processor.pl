@@ -971,13 +971,16 @@ sub handle_manager_path {
     }
 
     # SM1620 (ruled 21 December 2026, "Manager only on main with redirect"): the
-    # manager lives at the instance's main address. A domain with a content root
-    # of its own holds none of the manager's pages (they are in the docroot), so
-    # it answers a redirect to the main address's own /manager path in place of the
-    # site's 404. Before the sign-in judgement: the person has no session here.
+    # manager lives at the instance's main address. Every declared alias domain
+    # answers a redirect to the main address's own /manager path (one with a content
+    # root of its own held none of the manager's pages and answered the site's 404).
+    # Before the sign-in judgement: the person has no session here. GET and HEAD
+    # are sent on with 302; any other method with 308, so its method and body are
+    # not turned into a GET.
     if ( my $to = _manager_home_url( $uri, \%sv ) ) {
         binmode( STDOUT, ':utf8' );
-        print "Status: 302 Found\r\n";
+        my $m = uc( $ENV{REQUEST_METHOD} // 'GET' );
+        print( ( $m eq 'GET' || $m eq 'HEAD' ) ? "Status: 302 Found\r\n" : "Status: 308 Permanent Redirect\r\n" );
         print "$_\r\n" for _security_headers();
         print "Content-Type: text/html; charset=utf-8\r\n";
         print "Location: $to\r\n\r\n";
@@ -1060,17 +1063,18 @@ sub handle_manager_path {
 # main() decoded it, judged by sanitise_uri (no traversal, no NUL, no quote) and
 # percent-encoded again here so nothing in it can end a header line; the query
 # string is kept with every control or non-ASCII byte encoded. "Another domain"
-# is a declared alias host whose content root is set: a domain without one serves
-# the manager from the docroot as the main address does, and is left as it was.
+# is every declared alias host (alias_host set), whatever its content root: the
+# ruling is manager only on main. The main address and an undeclared host have no
+# alias_host and are left as they were.
 sub _manager_home_url {
     my ( $uri, $sv ) = @_;
-    return undef unless length( $sv->{alias_host} // '' ) && length( $sv->{content_root} // '' );
+    return undef unless length( $sv->{alias_host} // '' );
     return undef unless defined sanitise_uri($uri);
 
     my ($defs) = _conf_parsed( $CONF_FILE, ':utf8' );
     return undef unless $defs;
     my ( $origin, $host ) = ( $defs->{site_url} // '' )
-        =~ m{ \A ( https?:// ( [A-Za-z0-9] (?: [A-Za-z0-9.-]* [A-Za-z0-9] )? ) (?: : \d{1,5} )? ) (?: / \S* )? \z }xi;
+        =~ m{ \A ( https?:// ( [A-Za-z0-9] (?: [A-Za-z0-9.-]* [A-Za-z0-9] )? ) (?: : \d{1,5} )? ) (?: / \S* )? \z }xia;
     return undef unless defined $origin;
     return undef if lc $host eq _request_host();    # the same address would loop
 

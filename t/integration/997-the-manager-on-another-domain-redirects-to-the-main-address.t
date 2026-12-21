@@ -1,9 +1,10 @@
 #!/usr/bin/perl
 # SM1620 (ruled 21 December 2026, "Manager only on main with redirect"): /manager
-# and /manager/... at a domain that has a content root of its own answer a 302 to
-# the same path and query at the main address - the base site_url of lazysite.conf,
-# never the request's Host. The main address, a domain with no content root and an
-# instance with no usable site_url answer as they did.
+# and /manager/... at every declared alias domain, with a content root of its own or
+# without, answer a redirect to the same path and query at the main address - the
+# origin of the base site_url of lazysite.conf, never the request's Host. GET and
+# HEAD get 302, any other method 308. The main address, an undeclared host, a
+# disabled manager and an instance with no usable site_url answer as they did.
 use strict;
 use warnings;
 use Test::More;
@@ -13,9 +14,11 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root run_processor site_tempdir);
 
 my $root = repo_root();
+my $MAIN = 'https://main.example.test';
 
+# %o: site_url (undef = none), manager ('enabled'), base_croot, manager_path.
 sub build {
-    my ($site_url) = @_;
+    my (%o) = @_;
     my $docroot = site_tempdir();
     system( 'cp', '-r', "$root/starter/.", $docroot ) == 0 or die 'copy starter';
     make_path("$docroot/lazysite/cache");
@@ -26,8 +29,10 @@ sub build {
     print {$pf} "---\ntitle: Blog\n---\n\nHello\n";
     close $pf;
     open my $cf, '>>', "$docroot/lazysite/lazysite.conf" or die $!;
-    print {$cf} "\nmanager: enabled\n";
-    print {$cf} "site_url: $site_url\n" if defined $site_url;
+    print {$cf} "\nmanager: " . ( $o{manager} // 'enabled' ) . "\n";
+    print {$cf} "site_url: $o{site_url}\n"         if defined $o{site_url};
+    print {$cf} "content_root: $o{base_croot}\n"   if defined $o{base_croot};
+    print {$cf} "manager_path: $o{manager_path}\n" if defined $o{manager_path};
     print {$cf} "alias_hosts: blog.example.test, plain.example.test\n";
     print {$cf} "alias.blog.example.test.content_root: sites/blog\n";
     print {$cf} "alias.blog.example.test.site_url: https://blog.example.test\n";
@@ -35,69 +40,124 @@ sub build {
     return $docroot;
 }
 
-sub status_of { my ($r) = @_; my ($s) = $r =~ /Status:\s*(\d+)/; return $s // 200 }
+sub status_of { my ($r) = @_; my ($s) = $r =~ /Status:\s*(\d+)/;      return $s // 200 }
 sub loc_of    { my ($r) = @_; my ($l) = $r =~ /^Location:\s*(\S*)/mi; return $l }
 
 sub get {
-    my ( $docroot, $host, $uri, $qs ) = @_;
-    return run_processor( $docroot, $uri, HTTP_HOST => $host, QUERY_STRING => $qs // '' );
+    my ( $docroot, $host, $uri, %e ) = @_;
+    return run_processor( $docroot, $uri, HTTP_HOST => $host, QUERY_STRING => '', %e );
 }
 
-my $d = build('https://main.example.test');
+my $d = build( site_url => $MAIN );
 
-for my $case ( [ '/manager/', '', 'https://main.example.test/manager/' ],
-    [ '/manager', '', 'https://main.example.test/manager' ],
-    [ '/manager/users', 'x=1', 'https://main.example.test/manager/users?x=1' ],
-    [ '/manager/a b', '', 'https://main.example.test/manager/a%20b' ], )
-{
-    my ( $uri, $qs, $want ) = @$case;
-    my $out = get( $d, 'blog.example.test', $uri, $qs );
-    is( status_of($out), 302, "$uri at the domain with its own content root answers a redirect" )
-        or diag( substr( $out, 0, 300 ) );
-    is( loc_of($out), $want, '...to the same path and query at the main address' );
+# An alias with a content root of its own, and one with none: both redirected.
+for my $host ( 'blog.example.test', 'plain.example.test' ) {
+    for my $case (
+        [ '/manager/',      '',                      "$MAIN/manager/" ],
+        [ '/manager',       '',                      "$MAIN/manager" ],
+        [ '/manager/users', 'x=1',                   "$MAIN/manager/users?x=1" ],
+        [ '/manager/a b',   '',                      "$MAIN/manager/a%20b" ],
+        [ '/manager/u',     'a=%41&b=' . "\xc3\xa9", "$MAIN/manager/u?a=%41&b=%C3%A9" ],
+        )
+    {
+        my ( $uri, $qs, $want ) = @$case;
+        my $out = get( $d, $host, $uri, QUERY_STRING => $qs );
+        is( status_of($out), 302, "$host $uri: a redirect" ) or diag( substr( $out, 0, 300 ) );
+        is( loc_of($out), $want, '...to the same path and query at the main address' );
+    }
 }
 
-# The path arrives decoded; a decoded CR LF never reaches the header.
+# The query from REQUEST_URI when no REDIRECT_URL is set.
 {
-    my $out = run_processor( $d, "/manager/x\r\nSet-Cookie: a=b",
-        HTTP_HOST => 'blog.example.test', QUERY_STRING => "y=1\r\nX: z" );
+    my $out = get( $d, 'plain.example.test', undef,
+        REDIRECT_URL => undef, REQUEST_URI => '/manager/users?x=1&y=%C3%A9' );
+    is( status_of($out), 302, 'REQUEST_URI form: a redirect' ) or diag( substr( $out, 0, 300 ) );
+    is( loc_of($out), "$MAIN/manager/users?x=1&y=%C3%A9", '...with the query from REQUEST_URI' );
+}
+
+# A line break in the path or query is encoded, never a header.
+{
+    my $out = get( $d, 'blog.example.test', "/manager/x\r\nSet-Cookie: a=b", QUERY_STRING => "y=1\r\nX: z" );
     my ($head) = split /\r?\n\r?\n/, $out, 2;
+    is( loc_of($out), "$MAIN/manager/x%0D%0ASet-Cookie%3A%20a%3Db?y=1%0D%0AX:%20z",
+        'CR LF in the path and the query is percent-encoded in Location' );
     unlike( $head, qr/^Set-Cookie:/mi, 'a line break in the path starts no header' );
-    unlike( $head, qr/^X: z/m, '...nor one in the query' );
+    unlike( $head, qr/^X: z/m,         '...nor one in the query' );
+}
+
+# GET and HEAD 302; another method 308.
+is( status_of( get( $d, 'blog.example.test', '/manager/', REQUEST_METHOD => 'HEAD' ) ), 302, 'HEAD: 302' );
+for my $m (qw(POST PUT DELETE)) {
+    my $out = get( $d, 'blog.example.test', '/manager/api', REQUEST_METHOD => $m );
+    is( status_of($out), 308, "$m: 308, so the method and body are kept" );
+    is( loc_of($out),    "$MAIN/manager/api", '...to the same target' );
 }
 
 # The host is the configured one, whatever the request names.
 for my $h ( 'evil.example.test', 'blog.example.test:8080@evil.example.test' ) {
-    local $ENV{HTTP_X_FORWARDED_HOST} = $h;
+    local $ENV{HTTP_X_FORWARDED_HOST}  = $h;
     local $ENV{HTTP_X_FORWARDED_PROTO} = 'http';
-    my $out = get( $d, 'blog.example.test', '/manager/', '' );
-    is( loc_of($out), 'https://main.example.test/manager/', "a forwarded host header ($h) does not change the target" );
+    my $out = get( $d, 'blog.example.test', '/manager/' );
+    is( loc_of($out), "$MAIN/manager/", "a forwarded host header ($h) does not change the target" );
 }
 {
-    my $out = get( $d, 'evil.example.test', '/manager/', '' );
+    my $out = get( $d, 'evil.example.test', '/manager/' );
     like( loc_of($out) // '', qr{\A/login}, 'an undeclared Host is not redirected to anything named by it' );
     unlike( $out, qr/evil\.example\.test/, '...and its name appears nowhere in the answer' );
 }
 
-# The main address and a domain with no content root answer as before: the sign-in.
-for my $host ( 'main.example.test', 'plain.example.test' ) {
-    my $out = get( $d, $host, '/manager/', '' );
-    is( status_of($out), 302, "$host: the manager answers" );
+# The main address answers as before: the sign-in.
+{
+    my $out = get( $d, 'main.example.test', '/manager/' );
+    is( status_of($out), 302, 'the main address: the manager answers' );
     like( loc_of($out) // '', qr{\A/login\?next=%2Fmanager%2F\z}, '...with the sign-in, not a redirect away' );
 }
 
-# No site_url, or one that is not an absolute http(s) URL: today's answer.
-for my $su ( undef, '${REQUEST_SCHEME}://${SERVER_NAME}', 'main.example.test', 'ftp://main.example.test' ) {
-    my $d2  = build($su);
-    my $out = get( $d2, 'blog.example.test', '/manager/', '' );
-    like( loc_of($out) // '', qr{\A/login}, 'site_url ' . ( $su // '(unset)' ) . ': no redirect to a manager address' );
+# A path sanitise_uri rejects is not redirected.
+{
+    my $out = get( $d, 'blog.example.test', '/manager/../x' );
+    unlike( loc_of($out) // '', qr/main\.example\.test/, 'a path with .. gives no redirect to the main address' );
 }
 
-# A site_url naming the domain itself is no target (it would loop).
+# A manager disabled at the site is refused, not redirected.
 {
-    my $d3  = build('https://blog.example.test');
-    my $out = get( $d3, 'blog.example.test', '/manager/', '' );
-    like( loc_of($out) // '', qr{\A/login}, 'a site_url that is this very domain redirects nowhere' );
+    my $d2  = build( site_url => $MAIN, manager => 'disabled' );
+    my $out = get( $d2, 'blog.example.test', '/manager/' );
+    is( status_of($out), 403, 'manager disabled: 403' );
+    ok( !defined loc_of($out), '...and no redirect' );
+}
+
+# An alias that inherits a base content root is redirected as every alias is.
+{
+    my $d2  = build( site_url => $MAIN, base_croot => 'sites/blog' );
+    my $out = get( $d2, 'plain.example.test', '/manager/' );
+    is( loc_of($out), "$MAIN/manager/", 'an alias inheriting the base content_root is redirected' );
+}
+
+# A custom manager_path.
+{
+    my $d2  = build( site_url => $MAIN, manager_path => '/admin' );
+    my $out = get( $d2, 'blog.example.test', '/admin/x' );
+    is( loc_of($out), "$MAIN/admin/x", 'a custom manager_path is redirected at its own path' );
+}
+
+# The shape of site_url: origin only, port kept; userinfo and IDN give none.
+for my $case (
+    [ "$MAIN/some/path/",                'https://main.example.test/manager/' ],
+    [ 'https://main.example.test:8443/', 'https://main.example.test:8443/manager/' ],
+    [ 'http://main.example.test',        'http://main.example.test/manager/' ],
+    )
+{
+    my ( $su, $want ) = @$case;
+    my $out = get( build( site_url => $su ), 'blog.example.test', '/manager/' );
+    is( loc_of($out), $want, "site_url $su: the origin only, port kept" );
+}
+for my $su ( 'https://user:pw@main.example.test', "https://m\xc3\xbcnchen.example.test",
+    undef, '${REQUEST_SCHEME}://${SERVER_NAME}', 'main.example.test', 'ftp://main.example.test',
+    'https://blog.example.test' )
+{
+    my $out = get( build( site_url => $su ), 'blog.example.test', '/manager/' );
+    like( loc_of($out) // '', qr{\A/login}, 'site_url ' . ( $su // '(unset)' ) . ': no redirect' );
 }
 
 done_testing();

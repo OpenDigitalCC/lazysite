@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: manager
-status-note: "SHIPPED (next release) - ruled 21 Dec 2026: manager only on main, with a redirect. /manager at a domain with its own content root answers 302 to the same path and query at the main site_url (config only, never Host). No content root, or no usable site_url: as before. Test: t/integration/997."
+status-note: "SHIPPED (next release) - ruled 21 Dec 2026: manager only on main, with a redirect. /manager at any declared alias domain answers 302 (308 for a method other than GET/HEAD) to the same path and query at the main site_url (config only, never Host). Main, undeclared hosts, no usable site_url, a rejected path: as before. Test: t/integration/997."
 ---
 
 # What happens
@@ -27,7 +27,7 @@ No existing filing in docs/feature-requests names this behaviour or says it is i
 
 # Decision
 
-Owner ruling, 21 December 2026: "Manager only on main with redirect". On a multi-domain instance a request for the manager path at a domain that has a content root of its own answers a 302 to the same path and query at the instance's manager address, which is the origin of the base `site_url` of `lazysite.conf` (the main address). The target is never taken from the request's Host or any header, and the path is the request's own, as the processor decodes and checks it. A domain with no content root of its own already serves the manager from the docroot and is unchanged. With no `site_url`, or one that is not a literal absolute http(s) URL (a `${...}` value is not), there is no redirect and the answer is today's. `lazysite check` has no natural place for this and was left alone.
+Owner ruling, 21 December 2026: "Manager only on main with redirect". On a multi-domain instance a request for the manager path at any declared alias domain, with a content root of its own or without, answers a redirect to the same path and query at the instance's manager address, the origin of the base `site_url` of `lazysite.conf` (the main address; its port is kept, a path is dropped). GET and HEAD get 302; any other method gets 308, so its method and body are kept. The target is never taken from the request's Host or any header, and the path is the request's own, as the processor decodes and checks it and then percent-encodes again. The main address and an undeclared host are unchanged, and so is a disabled manager (403). There is no redirect, and the answer is today's, when `site_url` is unset or is not a literal absolute http(s) URL (a `${...}` value, userinfo or a non-ASCII host is not), when it names the request's own host, or when `sanitise_uri` rejects the path. `lazysite check` has no natural place for this and was left alone.
 
 # Order
 
