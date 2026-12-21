@@ -4,10 +4,11 @@ title: "SM1621: the installer's root writes still follow a link a site user plan
 subtitle: "Copies and writes in install.pl open their destination by path. Run as root, a link a site user planted first sends the write to a file outside the site."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-20
 raised-by: "the lazysite dev agent, from the review of SM1609"
 area: installer
+status-note: "SHIPPED (next release) - every content write in install.pl (install_file, the cgi-bin copy fallback, the nav.conf and lazysite.conf seeds, restore and its state file, write_state, write_text) goes through _put_nofollow: checked directory, O_EXCL|O_NOFOLLOW temp, rename. A link at or above the destination is refused and named; the run goes on. Test: tools/1040."
 ---
 
 # What happens

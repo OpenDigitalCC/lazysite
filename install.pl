@@ -3034,6 +3034,85 @@ sub _chown_nofollow {
     return chown( $uid, $gid, $fh ) ? 1 : 0;
 }
 
+# SM1621: put content at DEST without following a link. The directory is opened with
+# _open_nofollow (so it is not a link and none lies above it), and the file is made under a new
+# name (O_EXCL|O_NOFOLLOW, _tmp_excl) inside that directory and renamed over DEST, so a link at
+# DEST is never written through: rename replaces the name, not its target. The names are taken
+# through the held directory handle (/proc/self/fd/N) where /proc is there, so a directory swapped
+# for a link after the check is not followed either. The content is the file SRC, or TEXT. An
+# existing DEST keeps its owner, group and mode (as the in-place write it replaces did). Returns
+# ( 1 ), or ( 0, why, refused ): REFUSED is set when a link is why, and nothing was written.
+sub _put_nofollow {
+    my ( $dest, $src, $text ) = @_;
+    my ( $dir, $name ) = ( dirname($dest), basename($dest) );
+    my $dh = _open_nofollow($dir);
+    unless ($dh) {
+        my $err = $!;
+        return ( 0, "$dir is a link, has a link above it, or cannot be ruled out as one" . ( defined $NF_WHY ? " ($NF_WHY)" : '' ), 1 )
+            if $err == Errno::ELOOP() || $err == Errno::ENOSYS();
+        $! = $err;
+        return ( 0, "cannot open $dir: $!", 0 );
+    }
+    my $proc = defined $NF_PROC ? $NF_PROC               : '/proc/self/fd';
+    my $at   = -d $proc         ? "$proc/" . fileno($dh) : $dir;
+    my @old  = lstat "$at/$name";
+    if (@old) {
+        return ( 0, "$dest is a link",             1 ) if -l _;
+        return ( 0, "$dest is not a regular file", 1 ) unless -f _;
+        unless ( -w _ ) { $! = Errno::EACCES(); return ( 0, "cannot write $dest: $!", 0 ) }
+    }
+    my $tmp = "$at/$name.tmp.$$";
+    my $out = _tmp_excl($tmp);
+    unless ($out) {
+        my $err = $!;
+        return ( 0, "cannot create $dest.tmp.$$ ($!): a name planted for it is refused", 1 )
+            if $err == Errno::EEXIST() || $err == Errno::ELOOP();
+        $! = $err;
+        return ( 0, "cannot write $dest.tmp.$$: $!", 0 );
+    }
+    my $ok = 1;
+    if ( defined $src ) {
+        if ( open my $in, '<:raw', $src ) {
+            my $buf;
+            while ( my $n = read $in, $buf, 65536 ) { print {$out} $buf or $ok = 0 }
+            $ok = 0 unless defined $buf;
+            close $in;
+        }
+        else { $ok = 0 }
+    }
+    else { print {$out} $text or $ok = 0 }
+    if ( $ok && @old ) {
+        chmod $old[2] & 07777, $out;
+        chown( ( $> == 0 ? $old[4] : -1 ), $old[5], $out );
+    }
+    $ok = 0 unless close $out;
+    my $err = $!;
+    unless ( $ok && rename( $tmp, "$at/$name" ) ) {
+        $err = $! if $ok;
+        unlink $tmp;
+        $! = $err;
+        return ( 0, "cannot write $dest: $!", 0 );
+    }
+    return (1);
+}
+
+# The caller's face of it: write DEST from SRC or TEXT. A refusal for a link is named on STDERR
+# and returns 0 (the write is skipped, the run goes on); any other failure dies as the write did.
+sub _put_or_refuse {
+    my ( $dest, $src, $text )    = @_;
+    my ( $ok,   $why, $refused ) = _put_nofollow( $dest, $src, $text );
+    return 1 if $ok;
+    die "Cannot write $dest: $why\n" unless $refused;
+    _say_put_refused( $dest, $why );
+    return 0;
+}
+
+sub _say_put_refused {
+    my ( $dest, $why ) = @_;
+    print {*STDERR} "install.pl: refusing to write $dest, which a site user could point elsewhere: $why. Left as it is; remove the link and run again.\n";
+    return;
+}
+
 sub _adopt_site_group {
     my ( $path, $real, $fh ) = @_;
     return unless length $INSTALL_DOCROOT && defined $path && length $path;
@@ -3278,8 +3357,11 @@ sub install_file {
             . "  tools/ and lib/ as root), then re-run the install.\n";
     }
     my $new = !-e $dest;    # SM933 A2: regroup only what this copy CREATES
-    File::Copy::copy( $src, $dest )
-        or die "Failed to copy $src -> $dest: $!\n";
+    my ( $put, $why, $refused ) = _put_nofollow( $dest, $src );
+    unless ($put) {
+        _say_put_refused( $dest, $why ) if $refused;
+        die "Failed to copy $src -> $dest: $why\n";
+    }
     _adopt_site_group($dest) if $new;
     _chmod_nofollow( mode_for($dest), $dest );
 }
@@ -3401,6 +3483,11 @@ sub link_extension_endpoints {
     my ( $cgibin, $subs ) = @_;
     my $extension_dir = resolve_placeholders( '{DOCROOT}/../extensions', $subs );
 
+    unless ( $SHARED_ENGINE || !defined $cgibin || !length $cgibin || _open_nofollow($cgibin) || !( $!{ELOOP} || $!{ENOSYS} ) ) {
+        _say_put_refused( $cgibin, "$cgibin is a link, has a link above it, or cannot be ruled out as one" );
+        return;
+    }
+
     # --- cgi-bin symlinks for extension endpoints ---
     #
     # form-handler and payment-demo need /cgi-bin/<name>.pl presence
@@ -3423,8 +3510,8 @@ sub link_extension_endpoints {
             info("  linked:    $dst -> $src");
         }
         else {
-            File::Copy::copy( $src, $dst )
-                or die "Could not install $dst: $!\n";
+            # SM1621: not through a link planted at DST (or above it) since the unlink.
+            _put_or_refuse( $dst, $src ) or next;
             _chmod_nofollow( 0755, $dst );
             info("  installed: $dst (symlink unsupported)");
         }
@@ -3496,9 +3583,7 @@ sub post_install_steps {
     if ( $mode eq 'fresh' ) {
         my $src = "$STAGE_DIR/starter/nav.conf.example";
         my $dst = lazysite_dir_for($docroot) . "/nav.conf";
-        if ( -f $src && !-f $dst ) {
-            File::Copy::copy( $src, $dst )
-                or die "Could not seed nav.conf: $!\n";
+        if ( -f $src && !-f $dst && _put_or_refuse( $dst, $src ) ) {
             # SM1285: a site without the starter pages gets no menu entry for
             # one - the example links the demo, contact and members pages.
             if (%STARTER_SKIPPED_URL) {
@@ -3541,9 +3626,8 @@ sub post_install_steps {
             else {
                 my $src = "$STAGE_DIR/starter/lazysite.conf.example";
                 if ( -f $src ) {
-                    File::Copy::copy( $src, $conf )
-                        or die "Could not seed lazysite.conf: $!\n";
-                    info("  seeded:    lazysite/lazysite.conf (from example)");
+                    _put_or_refuse( $conf, $src )
+                        and info("  seeded:    lazysite/lazysite.conf (from example)");
                 }
             }
             # 0664, not 0644: the manager (config-set, extension enable, channel
@@ -4135,12 +4219,7 @@ sub cmd_restore {
             next;
         }
         make_path( dirname($dest) );
-        if ( -e $dest ) {
-            unlink $dest
-                or warn "  warn: could not remove existing $dest: $!\n";
-        }
-        File::Copy::copy( $src, $dest )
-            or die "Could not restore $dest: $!\n";
+        _put_or_refuse( $dest, $src ) or next;
         _chmod_nofollow( mode_for($dest), $dest );
         $restored++;
     }
@@ -4148,9 +4227,7 @@ sub cmd_restore {
     # Rewrite .install-state.json from the backup.
     my $state_path = state_path( $o->{docroot} );
     make_path( dirname($state_path) );
-    File::Copy::copy( $state_copy, $state_path )
-        or die "Could not write $state_path: $!\n";
-    _chmod_nofollow( 0644, $state_path );
+    _put_or_refuse( $state_path, $state_copy ) and _chmod_nofollow( 0644, $state_path );
 
     # Invalidate rendered .html cache: content at the pre-upgrade
     # version may reference state that no longer matches.
@@ -4395,10 +4472,7 @@ sub write_state {
     make_path( dirname($path) );
     my $json = JSON::PP->new->utf8(1)->pretty(1)->indent_length(2)
         ->canonical(1)->encode($data);
-    open my $fh, '>:raw', $path
-        or die "Cannot write state $path: $!\n";
-    print $fh $json;
-    close $fh;
+    _put_or_refuse( $path, undef, $json ) or return;
     _chmod_nofollow( 0644, $path );
 }
 
@@ -4590,9 +4664,7 @@ sub sha256_of {
 sub write_text {
     my ( $path, $text ) = @_;
     make_path( dirname($path) );
-    open my $fh, '>:raw', $path or die "Cannot write $path: $!\n";
-    print $fh $text;
-    close $fh;
+    return _put_or_refuse( $path, undef, $text );    # SM1621
 }
 
 sub info {

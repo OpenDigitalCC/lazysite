@@ -8925,3 +8925,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1621 (PENDING): the installer's content writes go through a checked directory and never through a link at the destination or above it
+
+Assessment drafted by the developer agent (SM1621); awaiting the release manager's confirmation. A change to `install.pl`, which the installer runs as root on a host install, on trees the site user can write in. It follows SM1609, which closed the `chown` and `chmod` and named these writes as open.
+
+what changed
+: SM1621. `_put_nofollow` (`install.pl`, after `_chown_nofollow`) puts content at a destination: it opens the directory with `_open_nofollow` (SM1609's: lstat, `O_NOFOLLOW`, handle matched to the lstat, `/proc/self/fd` path held to the path expected), refuses a destination that is a link or not a regular file, makes the content under `DEST.tmp.PID` in that directory with `_tmp_excl` (`O_EXCL|O_NOFOLLOW`, 0600), gives it an existing destination's mode, owner (as root) and group on the handle, and renames it over the destination. The temp name and the rename go through `/proc/self/fd/N/` of the held directory where `/proc` is there, so a directory swapped for a link after the check is not followed. A refusal is named on STDERR and the write is skipped (`_put_or_refuse`); `install_file` fails that file, which `execute_plan` already treats as an unwritable one (content files warned and left, code files stop the run). Callers moved to it: `install_file`, the cgi-bin copy fallback, the nav.conf and lazysite.conf seeds, `cmd_restore` (each file and the state file; the unlink before the copy is gone), `write_state`, `write_text`. `link_extension_endpoints` refuses a cgi-bin that is a link or lies under one before its by-path `unlink` and `symlink`. `File::Copy::copy` is no longer called in `install.pl`.
+
+threat delta
+: Narrows what a site user could do to a root install: a link planted at a destination the installer writes (`lazysite/nav.conf`, a restored page, the state file), in the window after its own check, or in a directory above, no longer takes root's write to the link's target. What a normal install writes is the same files with the same content and modes; a replaced file is a new inode with the old owner, group and mode.
+
+controls
+: `t/tools/1040` (the helper and `install_file` taken from `install.pl`: a link at the destination, dangling or to a file or directory; a link above it; a link planted after `install_file`'s check; a directory swapped for a link between the check and the rename, the file landing in the directory that was opened; a planted temp name; a directory in the way; no-link writes unchanged. The real installer with links in place at nav.conf, lazysite.conf and the state file on a fresh install, both conf routes, and at a restored file and the state file on a restore: the outside file is not written or created, the refusal is named, the run completes), with SM1609's `t/tools/1022`, `34` and `96`.
+
+residual risk
+: A directory outside every tree the run registers gets `_open_nofollow`'s weaker check (the real path of its parent and the name). Without `/proc` and not root the held-handle path is not used and the rename goes by path. As root with no `/proc` the write is refused and says why. The cgi-bin refresh's `unlink` and `symlink` go by path after the one directory check (a swap of cgi-bin after that check is not covered); the copy fallback beside them is covered. A file replaced by rename is a new inode: a hard link a site user made to it elsewhere no longer follows the write (that is the safer side). The copy fallback in the cgi-bin refresh is proved through the helper and a source check, not by a run that makes `symlink` fail.
+
+ADR 0007 trigger
+: Does not fire: no new external interface, authentication method, dependency or restricted data. A root operation on a tree an unprivileged user writes is touched, so the release manager's confirmation is needed.
+
+verdict
+: awaiting the release manager's confirmation.
