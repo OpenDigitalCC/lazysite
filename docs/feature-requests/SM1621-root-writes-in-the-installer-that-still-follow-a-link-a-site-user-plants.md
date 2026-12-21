@@ -44,8 +44,10 @@ After SM1609 ships; the temp file and handle helpers it adds (`_tmp_excl`, `_ope
 The writes in the table are covered, with the directories they make and the restore-full cache removal. These other by-path operations remain, by function and line in `install.pl` as of this build:
 
 - SM1609's temp-and-rename writers, whose rename and unlink go by path: `_replace_conf` (620-622), the address-profile conversion (1925-1930) and the template-call rewrite (2009-2015).
-- Orphan and cache unlinks: the orphaned manager assets (3619, 3628), the cached render and host renders beside a removed page (4056, 4062), the failed-backup file (3989) and the retention sweep (4299-4302).
-- Relinks: `extensions_rename` (2289, 2324-2325).
-- Directory creation in `make_declared_path` (3330) and the runtime paths (3917); `mkdir` of the log directory and the log file (514, 524).
-- `link_extension_endpoints`: its `unlink` and `rename` of the temporary link, after the one check of the cgi-bin directory (3586-3591).
+- The page aside and back renames of the moved-page step (1611, 1633, 1669) and the sha-side file's rename (4032-4034).
+- Orphan and cache unlinks: the orphaned manager assets (3620, 3629), `remove_page_file`'s unlink (4046) and its cached renders (4057, 4063), the `File::Find` cache sweep in `invalidate_rendered_html` (2689-2694), the failed-backup file (3990) and the retention sweep (4300).
+- Relinks: `extensions_rename` (2289, 2324).
+- Directory creation: `make_declared_path`'s modelled `mkdir` (3327) and the runtime paths' `mkdir` (3918); `mkdir` of the log directory and the log file (514, 524).
+- Archive handling: `safe_tar_extract` (3367) and `regroup_extracted` (979), which act on what the archive holds.
+- `link_extension_endpoints`: its `unlink` and `rename` of the temporary link, after the one check of the cgi-bin directory (3587-3592).
 - `_nf_expected`: a path under no registered root is held only to the real path of its directory and its name.

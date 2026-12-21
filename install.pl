@@ -413,7 +413,7 @@ if ( defined $opt{site_url} ) {
 # auth secrets, so this deliberately lives in the installer, not the manager UI.
 if ( defined $opt{restore_full} ) {
     _usage_error('--restore-full requires --docroot') unless $opt{docroot};
-    exit _exit_status( cmd_restore_full( \%opt ) );
+    exit cmd_restore_full( \%opt );
 }
 
 # --verify: is the INSTALLED code actually this version? (the deploy-gap detector)
@@ -433,7 +433,7 @@ _usage_error('--cgibin is required')  unless $opt{cgibin};
 $opt{docroot} = abs_path( $opt{docroot} ) // $opt{docroot};
 $opt{cgibin}  = abs_path( $opt{cgibin} )  // $opt{cgibin};
 
-exit _exit_status( cmd_install( \%opt ) );
+exit cmd_install( \%opt );
 
 # =========================================================
 # ---------- install / upgrade command ----------
@@ -3198,13 +3198,6 @@ sub _make_path_nofollow {
     return 0;
 }
 
-# SM1621: a run that could not save its install state does not exit 0.
-sub _exit_status {
-    my ($rc) = @_;
-    return $rc if $rc;
-    return $main::STATE_UNSAVED ? 1 : 0;
-}
-
 sub _adopt_site_group {
     my ( $path, $real, $fh ) = @_;
     return unless length $INSTALL_DOCROOT && defined $path && length $path;
@@ -3433,8 +3426,10 @@ sub install_file {
     my ( $src, $dest ) = @_;
     my $dir = dirname($dest);
     _refuse_symlink( $dest, 'write' );
-    if ( !-d $dir && !eval { make_declared_path($dir); 1 } ) {
+    my $made;
+    if ( !-d $dir && !eval { $made = make_declared_path($dir); 1 } ) {
         my $err = $@;
+        die "Refused to write $dest: $err" if $err =~ /^Refus(?:ing|ed)\b/;
         # An undeclared directory is a packaging fault, not a permissions one -
         # pass it through rather than burying it under the Hestia hint, which
         # would send the reader to re-apply a web template that cannot fix it.
@@ -3448,6 +3443,7 @@ sub install_file {
             . "  re-apply the lazysite-app web template (it pre-creates extensions/,\n"
             . "  tools/ and lib/ as root), then re-run the install.\n";
     }
+    die "Refused to write $dest: its directory $dir was refused (a link, or under one)\n" if defined $made && !$made;
     my $new = !-e $dest;    # SM933 A2: regroup only what this copy CREATES
     my ( $put, $why, $refused ) = _put_nofollow( $dest, $src );
     unless ($put) {
@@ -4563,8 +4559,7 @@ sub write_state {
     my $json = JSON::PP->new->utf8(1)->pretty(1)->indent_length(2)
         ->canonical(1)->encode($data);
     unless ( _put_or_refuse( $path, undef, $json ) ) {
-        $main::STATE_UNSAVED = 1;
-        print {*STDERR} "install.pl: the install state was NOT saved: $path was refused (a link). The next run will not know this one happened; remove the link and run again.\n";
+        print {*STDERR} "install.pl: the install state was NOT saved: $path was refused (a link). The exit status is unchanged. The next run reads these files as edited and keeps them; remove the link and run again.\n";
         return;
     }
     _chmod_nofollow( 0644, $path );

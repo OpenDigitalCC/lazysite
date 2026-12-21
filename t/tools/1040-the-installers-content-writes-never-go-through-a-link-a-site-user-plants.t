@@ -67,12 +67,14 @@ sub sub_text {
 my $inst = slurp("$ROOT/install.pl");
 my $code = join "\n\n", map { sub_text( $inst, $_ ) }
     qw(_nf_is_root _nf_register_root _nf_expected _open_nofollow _nf_say_why _nf_say_unreadable
-    _tmp_excl _remove_tree_nofollow _mkdir_nofollow _make_path_nofollow _put_nofollow _put_or_refuse _say_put_refused write_text install_file _is_symlink _adopt_site_group _chmod_nofollow);
+    _tmp_excl execute_plan make_declared_path _remove_tree_nofollow _mkdir_nofollow _make_path_nofollow _put_nofollow _put_or_refuse _say_put_refused write_text install_file _is_symlink _adopt_site_group _chmod_nofollow);
 eval "package InstSeam; use strict; use warnings;\n"
     . "use Fcntl qw(O_RDONLY O_WRONLY O_CREAT O_EXCL O_NOFOLLOW O_NONBLOCK O_NOCTTY); use Errno (); use Cwd qw(abs_path); use File::Basename qw(dirname basename); use File::Path qw(make_path remove_tree);\n"
     . 'our ( $SERVING_GID, $INSTALL_DOCROOT, $GROUP_ADOPT_FAILED, $NF_PROC, $NF_AS_ROOT, $NF_WHY, %NF_SAID, %NF_ROOT, $WINDOW );' . "\n"
     . "sub mode_for { return 0644 }\n"
-    . "sub _refuse_symlink { \$WINDOW->() if \$WINDOW; undef \$WINDOW; return }\n" # the check install_file makes first: the window opens after it
+    . "sub _refuse_symlink { if (\$WINDOW) { \$WINDOW->(); undef \$WINDOW; return } die qq{Refusing to write through a symlink: \$_[0]\n} if _is_symlink(\$_[0]); return }\n"
+    . "sub _sha256_tag { return 'sha256:written' }\n"
+    . 'our ( %INSTALL_DIR_MODE, %opt, %DIRS_LEFT );' . "\n" # the check install_file makes first: the window opens after it
     . "$code\n1;" or die $@;
 
 my $t   = site_tempdir() =~ s{/site/public_html\z}{}r;
@@ -186,6 +188,28 @@ subtest 'a directory below a planted link is not made: nothing is created outsid
     rmdir "$out/dir/a";
 };
 
+# ---- the plan: a link is "refused", not "not writable", and no sha is recorded ----
+subtest 'execute_plan reports a refused link as refused and records no sha for it' => sub {
+    fresh_outside();
+    put( "$doc/plan.src", "SHIPPED\n" );
+    make_path("$doc/pd");
+    symlink $OUTFILE,   "$doc/pd/linked.md" or die $!;
+    symlink "$out/dir", "$doc/pd/linkdir"   or die $!;
+    my @plan = (
+        { action => 'install', source => "$doc/plan.src", dest => "$doc/pd/linked.md", sha256 => 'abc', bucket => 'content' },
+        { action => 'install', source => "$doc/plan.src", dest => "$doc/pd/linkdir/sub/f.md", sha256 => 'abc', bucket => 'content' },
+        { action => 'install', source => "$doc/plan.src", dest => "$doc/pd/fine.md", sha256 => 'abc', bucket => 'content' },
+    );
+    my ( $err, $died, $files, $stats, $warn ) = said( sub { InstSeam::execute_plan( \@plan ) } );
+    is( $died, '', 'the plan runs to the end' );
+    is_deeply( [ grep { /^refused: a link, left as-is: / } @$warn ], [ "refused: a link, left as-is: $doc/pd/linked.md", "refused: a link, left as-is: $doc/pd/linkdir/sub/f.md" ], 'a link at the destination and a link in a parent directory are both "refused: a link"' ) or diag explain $warn;
+    is_deeply( [ grep { /not writable/ } @$warn ], [], 'neither is "not writable"' );
+    ok( !exists $files->{"$doc/pd/linked.md"} && !exists $files->{"$doc/pd/linkdir/sub/f.md"}, 'no sha is recorded for either' ) or diag explain $files;
+    is( $files->{"$doc/pd/fine.md"}, 'sha256:written', 'the file with no link is installed and recorded' );
+    is( slurp($OUTFILE), "outside\n", 'the file the link pointed at is untouched' );
+    is_deeply( [ glob("$out/dir/*") ], [], 'and nothing was made in the directory the other pointed at' );
+};
+
 # ---- the cache removal of --restore-full ----
 subtest 'the cache is removed only through a directory that is not a link and has none above it' => sub {
     fresh_outside();
@@ -200,6 +224,18 @@ subtest 'the cache is removed only through a directory that is not a link and ha
     ( $err, $died, $r ) = said( sub { InstSeam::_remove_tree_nofollow("$doc/cachelink") } );
     ok( !$r && $err =~ /refusing to remove/, 'a cache that is itself a link: refused' );
     is( slurp("$out/dir/cache/keep.html"), "precious\n", 'and its target is untouched' );
+    # a link inside the cache is unlinked, not followed: what it points at survives
+    make_path( "$out/dir/cache", "$out/other/deep" );
+    put( "$out/other/f1",      "outside one\n" );
+    put( "$out/other/deep/f2", "outside two\n" );
+    make_path("$doc/ic/sub/sub2");
+    put( "$doc/ic/own", "mine\n" );
+    symlink "$out/other",      "$doc/ic/inner"           or die $!;
+    symlink "$out/other/deep", "$doc/ic/sub/sub2/deeper" or die $!;
+    ok( InstSeam::_remove_tree_nofollow("$doc/ic"), 'a cache holding links is removed' );
+    ok( !-e "$doc/ic" && !-l "$doc/ic/inner",       'with the links in it' );
+    is( slurp("$out/other/f1"), "outside one\n", 'a file below a link in the cache survives' );
+    is( slurp("$out/other/deep/f2"), "outside two\n", 'and one below a link two levels down' );
     make_path("$doc/c/sub");
     put( "$doc/c/sub/f", "x\n" );
     ok( InstSeam::_remove_tree_nofollow("$doc/c"), 'a real cache is removed' );
@@ -279,6 +315,14 @@ sub plant_site {
     return ( "$t/$leaf/public_html", "$t/$leaf/cgi-bin" );
 }
 
+# the exit status an install of this tree gives with no link planted (the health check's, as before SM1621)
+my $BASE_RC;
+{
+    my ( $db, $cb ) = plant_site('siteBase');
+    my ( $o, $rc ) = run( '--mode', 'provision', '--starter', '--docroot', $db, '--cgibin', $cb, '--domain', 'x.example.com' );
+    $BASE_RC = $rc;
+}
+
 for my $with_domain ( 1, 0 ) {
     my $leaf = $with_domain ? 'siteA' : 'siteB';
     subtest "a fresh install (" . ( $with_domain ? 'write_text conf' : 'seeded conf' ) . ") with links at nav.conf, lazysite.conf and the state file" => sub {
@@ -293,7 +337,7 @@ for my $with_domain ( 1, 0 ) {
         like( $o, qr{refusing to write \Q$d/lazysite/.install-state.json\E}, 'the state write names the link it refused' ) or diag $o;
         unlike( $o, qr{Cannot write|Could not seed|Could not install}, 'no step dies for it' ) or diag $o;
         like( $o, qr{install state was NOT saved: \Q$d/lazysite/.install-state.json\E}, 'the state refusal says the state was not saved' ) or diag $o;
-        isnt( $rc, 0, 'and the run exits non-zero, having done the other steps' );
+        like( $o, qr{The exit status is unchanged}, 'the warning says the exit status is unchanged' );
         unlike( $o, qr{wrote:\s+lazysite/lazysite\.conf}, 'a refused lazysite.conf is not reported as written' ) if $with_domain;
         unlike( $o, qr{seeded:\s+lazysite/(?:nav|lazysite)\.conf}, 'nor is a refused seed reported as seeded' );
         for my $f (qw(nav-target conf-target state-target)) {
@@ -304,6 +348,16 @@ for my $with_domain ( 1, 0 ) {
         like( $o, qr{Install summary}, 'and the install reached its summary' ) or diag $o;
     };
 }
+
+subtest 'a refused state write alone warns and leaves the install exit status as it was' => sub {
+    fresh_outside();
+    my ( $d, $cg ) = plant_site('siteG');
+    symlink "$out/state-target", "$d/lazysite/.install-state.json" or die $!;
+    my ( $o, $rc ) = run( '--mode', 'provision', '--starter', '--docroot', $d, '--cgibin', $cg, '--domain', 'x.example.com' );
+    like( $o, qr{install state was NOT saved: \Q$d/lazysite/.install-state.json\E.*The exit status is unchanged}, 'the warning names the state file and says the exit status is unchanged' ) or diag $o;
+    is( $rc, $BASE_RC, 'the exit status is the one an install with no link gives' ) or diag $o;
+    ok( !-e "$out/state-target", 'nothing was written through the link' );
+};
 
 subtest 'a restore with links at a restored file, at the state file, and a directory above another' => sub {
     fresh_outside();
@@ -358,6 +412,11 @@ subtest '--restore-full with lazysite a link in the docroot leaves the outside c
     my $r = TestHelper::run_child( [ $^X, "$ROOT/tools/lazysite-cli.pl", 'backups', '--docroot', $da, '--create-full', '--out', "$t/off" ], stderr => 'merge' );
     my ($tb) = glob("$t/off/lazysite-full-*.tar.gz");
     ok( defined $tb, 'a full backup is taken' ) or diag $r->{out};
+    my ( $db0, $cb0 ) = ( "$t/siteF/public_html", "$t/siteF/cgi-bin" );
+    make_path( $db0, $cb0 );
+    chmod 0775, $db0;
+    my ( $o0, $rc0 ) = run( '--restore-full', $tb, '--docroot', $db0, '--cgibin', $cb0 );
+    my $BASE_RC_FULL = $rc0;
     my ( $db, $cb ) = ( "$t/siteE/public_html", "$t/siteE/cgi-bin" );
     make_path( $db, $cb, "$out/laz/cache" );
     chmod 0775, $db;
@@ -367,6 +426,7 @@ subtest '--restore-full with lazysite a link in the docroot leaves the outside c
     is( slurp("$out/laz/cache/keep.html"), "precious\n", 'the cache the link led to is untouched' ) or diag $o;
     is_deeply( [ sort map { s{.*/}{}r } glob("$out/laz/*") ], ['cache'], 'and nothing else was written through the link' ) or diag $o;
     like( $o, qr{refusing to}, 'a refusal is named' ) or diag $o;
+    is( $rc, $BASE_RC_FULL, 'the exit status is the restore-full\'s own (the health check\'s), not changed by a refused state write' );
 };
 
 # ---- the code: no write in the named subs goes by path ----
