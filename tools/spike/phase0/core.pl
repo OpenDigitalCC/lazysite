@@ -739,12 +739,13 @@ sub main {
         return 0;
     }
     if ( $cmd eq 'connect' ) {
+        $SIG{PIPE} = 'IGNORE'; # the worker may close first: EPIPE must not kill the client silently
         socket( my $s, AF_UNIX, SOCK_STREAM, 0 ) or die "socket: $!\n";
         if ( !connect( $s, pack_sockaddr_un( $a[0] ) ) ) { print 'CONNECT err=', errname(), "\n"; return 0; }
         if ( !( $a[1] // '' ) ) { print "CONNECT ok\n"; return 0; }
-        send_json( $s, { t => 'call', id => 'x', token => 'x', point => 'spike.probe', handler => 'probe', key => 'op', args => { op => 'nop' }, deadline_ms => 2000 } );
-        my $f = read_json( $s, 3 );
-        print $f ? "CONNECT served t=$f->{t}\n" : "CONNECT refused-by-worker why=$P0Wire::why\n";
+        my $sent = eval { send_json( $s, { t => 'call', id => 'x', token => 'x', point => 'spike.probe', handler => 'probe', key => 'op', args => { op => 'nop' }, deadline_ms => 2000 } ); 1 };
+        my $f = $sent ? eval { read_json( $s, 3 ) } : undef;
+        print $f ? "CONNECT served t=$f->{t}\n" : "CONNECT refused-by-worker why=" . ( $P0Wire::why // ( $sent ? "eof" : "send failed" ) ) . "\n";
         return 0;
     }
     if ( $cmd eq 'suite' ) {

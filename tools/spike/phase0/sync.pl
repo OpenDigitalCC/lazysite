@@ -253,6 +253,7 @@ MemoryDenyWriteExecute=yes
 RestrictNamespaces=yes
 SystemCallFilter=@system-service
 SystemCallFilter=~@privileged @resources @mount @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete
+SystemCallFilter=setrlimit prlimit64
 SystemCallArchitectures=native
 KillMode=control-group
 HARDEN
