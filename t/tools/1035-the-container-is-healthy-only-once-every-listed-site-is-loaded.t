@@ -11,7 +11,8 @@
 # The real entrypoint runs with stubs for what needs a container: an nginx that holds each
 # reload while a gate file exists (a slow reload), and a curl that answers the health probe as
 # the default block would (the generation of the configuration nginx last loaded, 204 only
-# with the ready file). A real nginx runs the same block in t/tools/396.
+# with the ready file). A real nginx runs the same block in t/tools/396: that is where nginx's own `-f` on
+# the ready file is covered; the stubs here only stand in for it.
 #   - the health location is the conditional one, and the generation is in the block;
 #   - with the reload held, every listed site's block is written and the container is still
 #     not ready; when the reload runs it is ready;

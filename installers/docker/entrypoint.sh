@@ -466,7 +466,8 @@ vhost_default() {
     # SM1623: health is 503 until $RUN/ready exists (written by ready_check, after nginx has
     # loaded the blocks of every listed site). The generation header is on every answer.
     printf 'server {\n    listen %s default_server;\n    server_name _;\n    add_header X-Lazysite-Site-State none always;\n    add_header X-Lazysite-Generation %s always;\n    location = /lazysite-health { if (!-f %s/ready) { return 503; } return 204; }\n    location / { return 404; }\n    access_log %s;\n    error_log stderr;\n}\n' \
-        "$PORT" "$READY_GEN" "$RUN" "$ACCESS_LOG" > "$NGINX_DIR/00-default.conf"
+        "$PORT" "$READY_GEN" "$RUN" "$ACCESS_LOG" > "$NGINX_DIR/00-default.conf.tmp" \
+        && mv "$NGINX_DIR/00-default.conf.tmp" "$NGINX_DIR/00-default.conf"
 }
 
 # Ruling 206: a configuration nginx will not load is a fault, never a silence.
@@ -1081,7 +1082,7 @@ reconcile() {
 ready_check() {
     [ "$READY" -eq 0 ] && [ "$READY_WANT" -gt 0 ] || return 0
     local hdr gen
-    hdr=$("$CURL" -s -m 2 -o /dev/null -D - "$(probe_url)lazysite-health" 2> /dev/null) || return 0
+    hdr=$("$CURL" -s -m 1 -o /dev/null -D - "$(probe_url)lazysite-health" 2> /dev/null) || return 0
     gen=$(printf '%s\n' "$hdr" | tr -d '\r' | sed -n 's/^[Xx]-[Ll]azysite-[Gg]eneration: *//p' | head -n 1)
     case "$gen" in '' | *[!0-9]*) return 0 ;; esac
     [ "$gen" -ge "$READY_WANT" ] || return 0

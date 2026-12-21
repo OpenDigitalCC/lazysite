@@ -488,10 +488,12 @@ write for the web server's group, which the waker and nginx need
 (`uid=0,gid=19000,mode=2770`).
 
 The container reports healthy only once nginx has loaded a server block for every site in
-`sites.conf`: until then /lazysite-health answers 503 (inside the image's start period, so it
+`sites.conf`: until then /lazysite-health answers 503 (inside the image's 120 s start period it
 counts against nothing), so a load balancer or monitor that trusts it never sends traffic to a
 listed site that would answer 404. A site that fails to start is refused with its own 503 block, is
-named in the log, and does not hold health back.
+named in the log, and does not hold health back. If nginx never accepts the configuration, the
+container stays unhealthy, where it used to report healthy and answer 404. At very large site counts
+a first pass longer than the image's 120 s start period counts against the health check's retries.
 
 Once ready, the container is unhealthy, and exits, only when nginx or its supervisor is
 down. One bad site never marks it unhealthy: watch `lazysite-sites status`
