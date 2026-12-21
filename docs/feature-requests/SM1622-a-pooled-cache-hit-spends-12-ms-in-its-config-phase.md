@@ -4,7 +4,8 @@ title: "SM1622: a pooled cache hit spends 12 ms in its config phase"
 subtitle: "On the phase-0 bench machine a pooled anonymous cache hit costs 14.5 ms, 12.1 ms of it in the Server-Timing phase config, with no extension enabled. The repo's own CGI bench puts the machine at about 3.9 times the reference host, which would make the hit about 1.6 ms."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - the store-fault gate decoded groups-settings.json on every request (9.6 of the 10.8 ms config); the worker now holds the verdict by the file's identity (_conf_json_kind). Probe, 50 requests: config 10.76 to 1.12 ms, hit 12.32 to 2.60. t/integration/852."
 raised: 2026-12-21
 raised-by: "lazysite developer agent, refactor phase 0 measurements on aidev-lzp0-bench, 21 December 2026"
 area: performance

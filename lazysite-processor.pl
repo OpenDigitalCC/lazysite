@@ -2640,6 +2640,28 @@ sub read_file {
     # for a caller that memoises something derived from it.
     sub _conf_sig { my $id = _conf_stat_id( $_[0] ); return defined $id ? $id : -1 }
 
+    # SM1622: WHAT A JSON FILE DECODES TO, HELD WITH ITS TEXT. A word: the ref type of
+    # the decoded value ('HASH', 'ARRAY'), 'plain' for a scalar, 'none' when the text
+    # does not decode (or is null); undef when the file cannot be read, so a caller
+    # keeps its own open and its own errno for that. Every anonymous request asked this
+    # of groups-settings.json (the store-fault gate) and decoded the whole file with the
+    # pure-Perl JSON::PP each time: 9.6 of the 10.8 ms of a pooled cache hit's `config`
+    # phase. Now it is decoded once per identity of the file, under the same key and the
+    # same racy rule as the text; only the word is held, never the structure, so nothing
+    # a request could edit is shared.
+    our $JSON_DECODES;    # how many decodes this worker has done (the tests count them)
+
+    sub _conf_json_kind {
+        my ( $path, $layer ) = @_;
+        my $s = _conf_snapshot( $path, $layer ) or return undef;
+        if ( !defined $s->{jkind} ) {
+            $JSON_DECODES++;
+            my $v = eval { JSON::PP::decode_json( $s->{text} ) };
+            $s->{jkind} = defined $v ? ( ref $v || 'plain' ) : 'none';
+        }
+        return $s->{jkind};
+    }
+
     # Tests only: forget what is held, as a fresh worker.
     sub _conf_forget { %SNAP = (); return }
 }

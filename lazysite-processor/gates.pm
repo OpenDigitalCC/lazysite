@@ -178,6 +178,13 @@ sub _store_fault_text {
 # object). Opened here, not -f first (SM770: the open decides).
 sub _group_store_fault {
     my $f = "$LAZYSITE_DIR/auth/groups-settings.json";
+
+    # SM1622: the worker's held verdict on the file, keyed by its identity, so a
+    # request does not decode it again while it is unchanged (_conf_json_kind). A
+    # file the hold cannot read falls to the open below, which names why.
+    my $kind = _conf_json_kind( $f, ':raw' );
+    return $kind eq 'HASH' ? '' : 'groups-settings.json does not decode as a JSON object'
+        if defined $kind;
     open my $fh, '<:raw', $f or return $!{ENOENT} ? '' : "groups-settings.json cannot be read ($!)";
     local $/;
     my $gs = eval { JSON::PP::decode_json(<$fh>) };
