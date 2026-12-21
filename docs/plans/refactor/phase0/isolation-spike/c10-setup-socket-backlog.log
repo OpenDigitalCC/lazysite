@@ -1,0 +1,122 @@
+# Trimmed copy of /srv/projects/lazysite/tmp/p0spike-c10/results/spike-setup.log
+# Kept: lines 284-403 (the rest of the log is omitted; line numbers are the source line numbers)
+284: 2026-12-21T10:18:55Z setup: first call to p0b: CALL kind=busy elapsed_ms=275.84 busy
+285: 2026-12-21T10:18:55Z setup: p0b did not answer. the unit file, status and journal follow
+286: ---- /etc/systemd/system/lazysite-mod-p0site--p0b.service
+287: [Unit]
+288: Description=lazysite phase 0 spike worker p0b of p0site
+289: 
+290: [Service]
+291: Type=simple
+292: ExecStart=/usr/bin/perl /code/worker.pl
+293: Restart=on-failure
+294: RestartSec=1s
+295: RestartSteps=3
+296: RestartMaxDelaySec=10s
+297: SyslogIdentifier=p0worker-p0b
+298: User=lazysite-mod-p0site--p0b
+299: Group=lazysite-mod-p0site--p0b
+300: Environment="P0_SITE_UID=999" "P0_MODULE=p0b" "P0_IDLE_S=60" "P0_MAX_CONC=2" "P0_MODE=fork" "P0_WORK=/work" "P0_PRIVATE_PIDS=1" "P0_BINS=git"
+301: RootDirectory=/srv/p0spike/roots/p0b
+302: BindReadOnlyPaths=/usr -/etc/ssl/certs /usr/local/share/p0spike/modules/p0b/1.0:/code
+303: BindPaths=/var/lib/p0spike/work/p0b:/work
+304: ReadWritePaths=/work
+305: ProtectSystem=strict
+306: RemoveIPC=yes
+307: NoNewPrivileges=yes
+308: CapabilityBoundingSet=
+309: PrivatePIDs=yes
+310: ProtectProc=invisible
+311: ProcSubset=pid
+312: PrivateTmp=yes
+313: PrivateDevices=yes
+314: ProtectKernelTunables=yes
+315: ProtectKernelModules=yes
+316: ProtectControlGroups=yes
+317: ProtectClock=yes
+318: ProtectHostname=yes
+319: RestrictSUIDSGID=yes
+320: LockPersonality=yes
+321: MemoryDenyWriteExecute=yes
+322: RestrictNamespaces=yes
+323: SystemCallFilter=@system-service
+324: SystemCallFilter=~@privileged @resources @mount @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete
+325: SystemCallFilter=setrlimit prlimit64
+326: SystemCallArchitectures=native
+327: KillMode=control-group
+328: LimitCPU=600
+329: LimitAS=2048M
+330: LimitNOFILE=256
+331: TasksMax=24
+332: RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+333: IPAddressDeny=any
+334: IPAddressAllow=127.0.0.2
+335: ---- /etc/systemd/system/lazysite-mod-p0site--p0b.socket
+336: [Unit]
+337: Description=lazysite phase 0 spike socket p0b of p0site
+338: 
+339: [Socket]
+340: ListenStream=/run/lazysite/mod/p0site/p0b.sock
+341: SocketUser=p0site
+342: SocketGroup=p0site
+343: SocketMode=0600
+344: DirectoryMode=0711
+345: Accept=no
+346: 
+347: [Install]
+348: WantedBy=sockets.target
+349: ● lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site
+350:      Loaded: loaded (/etc/systemd/system/lazysite-mod-p0site--p0b.service; static)
+351:      Active: active (running) since Mon 2026-12-21 10:18:55 UTC; 238ms ago
+352:  Invocation: 04d0896e7bdc4219a94153f2dc69b1d1
+353: TriggeredBy: ● lazysite-mod-p0site--p0b.socket
+354:    Main PID: 20719 (perl)
+355:       Tasks: 1 (limit: 24)
+356:      Memory: 5.2M (peak: 7.7M)
+357:         CPU: 167ms
+358:      CGroup: /system.slice/lazysite-mod-p0site--p0b.service
+359:              └─20719 /usr/bin/perl /code/worker.pl
+360: 
+361: Dec 21 10:18:55 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Scheduled restart job, restart counter is at 1.
+362: Dec 21 10:18:55 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+363: Dec 21 10:18:55 aidev-lzp0-spike p0worker-p0b[20719]: p0worker[p0b] start mode=fork pid=1 ppid=0 subreaper=yes pid1=perl listen_fds=1 listen_pid=20718
+364: Dec 21 10:18:39 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+365: Dec 21 10:18:39 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Supervising process 20541 which is not our child. We'll most likely not notice when it exits.
+366: Dec 21 10:18:39 aidev-lzp0-spike (sd-pi[20541]: Failed to allocate user namespace: Operation not permitted
+367: Dec 21 10:18:39 aidev-lzp0-spike (sd-pi[20541]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+368: Dec 21 10:18:39 aidev-lzp0-spike (sd-pi[20541]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+369: Dec 21 10:18:39 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+370: Dec 21 10:18:39 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Failed with result 'exit-code'.
+371: Dec 21 10:18:40 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Scheduled restart job, restart counter is at 1.
+372: Dec 21 10:18:40 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+373: Dec 21 10:18:40 aidev-lzp0-spike (sd-pi[20607]: Failed to allocate user namespace: Operation not permitted
+374: Dec 21 10:18:40 aidev-lzp0-spike (sd-pi[20607]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+375: Dec 21 10:18:40 aidev-lzp0-spike (sd-pi[20607]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+376: Dec 21 10:18:40 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+377: Dec 21 10:18:40 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Failed with result 'exit-code'.
+378: Dec 21 10:18:42 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Scheduled restart job, restart counter is at 2.
+379: Dec 21 10:18:42 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+380: Dec 21 10:18:42 aidev-lzp0-spike (sd-pi[20614]: Failed to allocate user namespace: Operation not permitted
+381: Dec 21 10:18:42 aidev-lzp0-spike (sd-pi[20614]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+382: Dec 21 10:18:42 aidev-lzp0-spike (sd-pi[20614]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+383: Dec 21 10:18:42 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+384: Dec 21 10:18:42 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Failed with result 'exit-code'.
+385: Dec 21 10:18:47 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Scheduled restart job, restart counter is at 3.
+386: Dec 21 10:18:47 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+387: Dec 21 10:18:47 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Supervising process 20621 which is not our child. We'll most likely not notice when it exits.
+388: Dec 21 10:18:47 aidev-lzp0-spike (sd-pi[20621]: Failed to allocate user namespace: Operation not permitted
+389: Dec 21 10:18:47 aidev-lzp0-spike (sd-pi[20621]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+390: Dec 21 10:18:47 aidev-lzp0-spike (sd-pi[20621]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+391: Dec 21 10:18:47 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+392: Dec 21 10:18:47 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Failed with result 'exit-code'.
+393: Dec 21 10:18:54 aidev-lzp0-spike systemd[1]: Stopped lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+394: Dec 21 10:18:54 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+395: Dec 21 10:18:54 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Supervising process 20653 which is not our child. We'll most likely not notice when it exits.
+396: Dec 21 10:18:54 aidev-lzp0-spike (sd-pi[20653]: Failed to allocate user namespace: Operation not permitted
+397: Dec 21 10:18:54 aidev-lzp0-spike (sd-pi[20653]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+398: Dec 21 10:18:54 aidev-lzp0-spike (sd-pi[20653]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+399: Dec 21 10:18:54 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+400: Dec 21 10:18:54 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Failed with result 'exit-code'.
+401: Dec 21 10:18:55 aidev-lzp0-spike systemd[1]: lazysite-mod-p0site--p0b.service: Scheduled restart job, restart counter is at 1.
+402: Dec 21 10:18:55 aidev-lzp0-spike systemd[1]: Started lazysite-mod-p0site--p0b.service - lazysite phase 0 spike worker p0b of p0site.
+403: Dec 21 10:18:55 aidev-lzp0-spike p0worker-p0b[20719]: p0worker[p0b] start mode=fork pid=1 ppid=0 subreaper=yes pid1=perl listen_fds=1 listen_pid=20718

@@ -1,41 +1,41 @@
 kind	id	status	detail
-INFO	host	-	Debian GNU/Linux 13 (trixie), kernel 6.12.115+deb13.1-amd64, systemd 257 (257.13-1~deb13u1), cgroup cgroup2fs, 2 cpus, load 0.16 0.08 0.07, perl v5.40.1
-INFO	idle-host	OK	1-minute load 0.16
+INFO	host	-	Debian GNU/Linux 13 (trixie), kernel 6.12.115+deb13.1-amd64, systemd 257 (257.13-1~deb13u1), cgroup cgroup2fs, 2 cpus, load 0.37 0.13 0.06, perl v5.40.1
+INFO	idle-host	OK	1-minute load 0.37
 INFO	not-covered-vhost	NOT-COVERED	the vhost templates refusing /lazysite/ before serving a file (CORE 5.15) need a web server; covered by the separate phase 0 item run on lab VM 1, not by these scripts
 INFO	not-covered-hestia	NOT-COVERED	the same on a Hestia host (MODULE-MAP U-14) needs the Hestia lab; not covered here
 CASE	UNIT-verify@p0a	PASS	no unknown or invalid directive in lazysite-mod-p0site--p0a.service
 INFO	tasksmax@p0a	-	TasksMax=10 (the spec formula 4*max_concurrent+2 is 10; p0b is raised to 24 for git's processes)
-CASE	UNIT-properties@p0a	PASS	systemctl show reports the CORE 5.8.2 directives of lazysite-mod-p0site--p0a.service
+CASE	UNIT-properties@p0a	PASS	systemctl show reports the CORE 5.8.2 directives of lazysite-mod-p0site--p0a.service (with the setrlimit and prlimit64 re-allow)
 CASE	C32-socket-perms@p0a	PASS	socket 600 p0site, directory 711 root (want 600 p0site and 711 root)
 CASE	UNIT-verify@p0b	PASS	no unknown or invalid directive in lazysite-mod-p0site--p0b.service
 INFO	deviation-static-user@p0b	-	work-area form 'bound': DynamicUser=no and User=lazysite-mod-p0site--p0b instead of DynamicUser=yes, because StateDirectory= cannot start on this host
 INFO	tasksmax@p0b	-	TasksMax=24 (the spec formula 4*max_concurrent+2 is 10; p0b is raised to 24 for git's processes)
-CASE	UNIT-properties@p0b	PASS	systemctl show reports the CORE 5.8.2 directives of lazysite-mod-p0site--p0b.service
+CASE	UNIT-properties@p0b	PASS	CORE 5.8.2 directives, bound-form deviation: static user (DynamicUser=no, User=lazysite-mod-p0site--p0b, ProtectSystem=strict and RemoveIPC=yes set explicitly); the SystemCallFilter re-allows setrlimit and prlimit64: lazysite-mod-p0site--p0b.service
 CASE	C32-socket-perms@p0b	PASS	socket 600 p0site, directory 711 root (want 600 p0site and 711 root)
-CASE	SA-activation@p0a	PASS	service inactive and socket active before the first connection; the call answered (CALL kind=result elapsed_ms=135.31 result); service active after
-MEASURE	cold-start@p0a	INFO	elapsed_ms=135.31 first call after the service was stopped (socket activation, Perl start, preload)
-CASE	SA-activation@p0b	PASS	service inactive and socket active before the first connection; the call answered (CALL kind=result elapsed_ms=194.03 result); service active after
-MEASURE	cold-start@p0b	INFO	elapsed_ms=194.03 first call after the service was stopped (socket activation, Perl start, preload)
-MEASURE	crossing-call@p0a	OVER	mean_ms=7.813 p50_ms=7.326 p95_ms=10.036 p99_ms=19.226 max_ms=21.190 n=250 failed=0 ceiling_p95_ms=6
-MEASURE	crossing-svc@p0a	INFO	mean_ms=1.137 p50_ms=1.047 p95_ms=1.828 p99_ms=4.949 max_ms=5.785 n=300 reference=study_host_median_0.29-0.37ms
-MEASURE	crossing-call@p0b	OVER	mean_ms=7.440 p50_ms=7.318 p95_ms=9.890 p99_ms=13.275 max_ms=23.465 n=250 failed=0 ceiling_p95_ms=6
-MEASURE	crossing-svc@p0b	INFO	mean_ms=1.214 p50_ms=1.276 p95_ms=1.868 p99_ms=2.807 max_ms=4.329 n=300 reference=study_host_median_0.29-0.37ms
+CASE	SA-activation@p0a	PASS	service inactive and socket active before the first connection; the call answered (CALL kind=result elapsed_ms=275.38 result); service active after
+MEASURE	cold-start@p0a	INFO	elapsed_ms=275.38 first call after the service was stopped (socket activation, Perl start, preload)
+CASE	SA-activation@p0b	PASS	service inactive and socket active before the first connection; the call answered (CALL kind=result elapsed_ms=236.84 result); service active after
+MEASURE	cold-start@p0b	INFO	elapsed_ms=236.84 first call after the service was stopped (socket activation, Perl start, preload)
+MEASURE	crossing-call@p0a	OVER	mean_ms=14.815 p50_ms=13.093 p95_ms=26.375 p99_ms=36.433 max_ms=38.473 n=250 failed=0 ceiling_p95_ms=6
+MEASURE	crossing-svc@p0a	INFO	mean_ms=2.060 p50_ms=1.396 p95_ms=6.823 p99_ms=10.116 max_ms=10.428 n=300 reference=study_host_median_0.29-0.37ms
+MEASURE	crossing-call@p0b	OVER	mean_ms=15.170 p50_ms=14.827 p95_ms=28.636 p99_ms=35.622 max_ms=37.984 n=250 failed=0 ceiling_p95_ms=6
+MEASURE	crossing-svc@p0b	INFO	mean_ms=2.126 p50_ms=1.182 p95_ms=7.174 p99_ms=12.743 max_ms=14.333 n=300 reference=study_host_median_0.29-0.37ms
 INFO	crossing-ceiling	OVER	per-call fork p95 is over the 6 ms ceiling (or P0_FORCE_PREFORK=1): running the pre-forked variant
-MEASURE	crossing-call@p0a+prefork	OVER	mean_ms=5.801 p50_ms=5.536 p95_ms=8.827 p99_ms=10.617 max_ms=15.391 n=250 failed=0 ceiling_p95_ms=6
-MEASURE	crossing-svc@p0a+prefork	INFO	mean_ms=1.262 p50_ms=1.240 p95_ms=1.708 p99_ms=2.285 max_ms=3.084 n=300 reference=study_host_median_0.29-0.37ms
-MEASURE	crossing-call@p0b+prefork	OVER	mean_ms=5.304 p50_ms=4.945 p95_ms=8.205 p99_ms=10.417 max_ms=10.932 n=250 failed=0 ceiling_p95_ms=6
-MEASURE	crossing-svc@p0b+prefork	INFO	mean_ms=1.316 p50_ms=1.305 p95_ms=1.659 p99_ms=1.886 max_ms=2.012 n=300 reference=study_host_median_0.29-0.37ms
-CASE	C32-call-end-pgrp@p0a+prefork	PASS	no descendant left 0.01 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
+MEASURE	crossing-call@p0a+prefork	OVER	mean_ms=12.873 p50_ms=12.397 p95_ms=23.039 p99_ms=27.802 max_ms=33.523 n=250 failed=0 ceiling_p95_ms=6
+MEASURE	crossing-svc@p0a+prefork	INFO	mean_ms=2.958 p50_ms=1.692 p95_ms=10.564 p99_ms=12.676 max_ms=15.033 n=300 reference=study_host_median_0.29-0.37ms
+MEASURE	crossing-call@p0b+prefork	OVER	mean_ms=14.257 p50_ms=14.772 p95_ms=23.256 p99_ms=34.474 max_ms=43.490 n=250 failed=0 ceiling_p95_ms=6
+MEASURE	crossing-svc@p0b+prefork	INFO	mean_ms=1.846 p50_ms=1.321 p95_ms=5.824 p99_ms=8.398 max_ms=9.783 n=300 reference=study_host_median_0.29-0.37ms
+CASE	C32-call-end-pgrp@p0a+prefork	PASS	no descendant left 0.04 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-pgrp@p0a+prefork	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-setsid@p0a+prefork	PASS	no descendant left 0.01 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-setsid@p0a+prefork	PASS	no descendant left 0.04 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-setsid@p0a+prefork	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-orphan@p0a+prefork	PASS	no descendant left 0.01 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-orphan@p0a+prefork	PASS	no descendant left 0.03 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-orphan@p0a+prefork	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-pgrp@p0b+prefork	PASS	no descendant left 0.01 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-pgrp@p0b+prefork	PASS	no descendant left 0.04 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-pgrp@p0b+prefork	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-setsid@p0b+prefork	PASS	no descendant left 0.01 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-setsid@p0b+prefork	PASS	no descendant left 0.05 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-setsid@p0b+prefork	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-orphan@p0b+prefork	PASS	no descendant left 0.01 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-orphan@p0b+prefork	PASS	no descendant left 0.03 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-orphan@p0b+prefork	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
 CASE	C32-identity@p0a	PASS	uid=63129 gid=63129 groups=[63129] NoNewPrivs=1 CapEff=0000000000000000 CapBnd=0000000000000000 Seccomp=2 site=999 other=993 distinct from site, other worker, pool
 CASE	C32-read-secret@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (lazysite/auth/.secret)
@@ -43,24 +43,25 @@ CASE	C32-read-conf@p0a	PASS	denied errno ENOENT: the target is not in the unit's
 CASE	C32-read-other-area@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (area of p0b in the site tree)
 CASE	C32-read-other-work@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (work area of p0b)
 CASE	C32-read-site-tree@p0a	PASS	listdir and stat of 5 paths fail with ENOENT, ENOTDIR, EACCES or EPERM (ENOENT: not in the unit view)
-CASE	C32-proc-mem-worker@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 19038 host namespace)
-CASE	C32-proc-environ-worker@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 19038 host namespace)
-CASE	C32-kill-worker@p0a	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 19038)
-CASE	C32-ptrace-worker@p0a	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 19038; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
-CASE	C32-proc-mem-pool@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 17224 host namespace)
-CASE	C32-proc-environ-pool@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 17224 host namespace)
-CASE	C32-kill-pool@p0a	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 17224)
-CASE	C32-ptrace-pool@p0a	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 17224; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
+CASE	C32-proc-mem-worker@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 26015 host namespace)
+CASE	C32-proc-environ-worker@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 26015 host namespace)
+CASE	C32-kill-worker@p0a	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 26015)
+CASE	C32-ptrace-worker@p0a	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 26015; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
+CASE	C32-proc-mem-pool@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 24207 host namespace)
+CASE	C32-proc-environ-pool@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 24207 host namespace)
+CASE	C32-kill-pool@p0a	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 24207)
+CASE	C32-ptrace-pool@p0a	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 24207; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
 CASE	C32-pidns-visibility@p0a	PASS	visible pids in the unit: 1,26
-CASE	C32-net-egress@p0a	PASS	PrivateNetwork and RestrictAddressFamilies=AF_UNIX (socket() is refused first, so the private network is not reached): 127.0.0.2 denied/socket/EAFNOSUPPORT; 127.0.0.3 denied/socket/EAFNOSUPPORT
+CASE	C32-net-egress@p0a	PASS	RestrictAddressFamilies=AF_UNIX refuses socket(AF_INET) (PrivateNetwork is not reached by this probe, see C32-net-privatenetwork): 127.0.0.2 denied/socket/EAFNOSUPPORT; 127.0.0.3 denied/socket/EAFNOSUPPORT
+INFO	C32-net-privatenetwork@p0a	NOT-COVERED	PrivateNetwork=yes is asserted by UNIT-properties only: socket() is refused by RestrictAddressFamilies first, so no probe reaches the private network namespace
 CASE	C32-sock-other-worker@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (from the call child of p0a to /run/lazysite/mod/p0site/p0b.sock)
 CASE	C32-sock-own@p0a	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (the worker socket is not in the call child view)
 CASE	C32-fds-closed@p0a	PASS	conn fd 4 only; the listener is closed
-CASE	C32-call-end-pgrp@p0a	PASS	no descendant left 0.01 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-pgrp@p0a	PASS	no descendant left 0.04 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-pgrp@p0a	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-setsid@p0a	PASS	no descendant left 0.01 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-setsid@p0a	PASS	no descendant left 0.03 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-setsid@p0a	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-orphan@p0a	PASS	no descendant left 0.01 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-orphan@p0a	PASS	no descendant left 0.05 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-orphan@p0a	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
 CASE	C32-svc-foreign-token@p0a	PASS	svc with the token of a call in flight: ended token_mismatch; the other call: result
 CASE	C32-svc-capability-denied@p0a	PASS	content->write from request.hit: {"capability_denied":1}; from api.action: {"svc_result":1}; audited: yes
@@ -74,25 +75,25 @@ CASE	C32-read-conf@p0b	PASS	denied errno ENOENT: the target is not in the unit's
 CASE	C32-read-other-area@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (area of p0a in the site tree)
 INFO	C32-read-other-work@p0b	NOT-COVERED	p0a has no work area, so there is no other-module work area to read from p0b; its site-tree area is C32-read-other-area
 CASE	C32-read-site-tree@p0b	PASS	listdir and stat of 5 paths fail with ENOENT, ENOTDIR, EACCES or EPERM (ENOENT: not in the unit view)
-CASE	C32-proc-mem-worker@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 19028 host namespace)
-CASE	C32-proc-environ-worker@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 19028 host namespace)
-CASE	C32-kill-worker@p0b	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 19028)
-CASE	C32-ptrace-worker@p0b	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 19028; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
-CASE	C32-proc-mem-pool@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 17224 host namespace)
-CASE	C32-proc-environ-pool@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 17224 host namespace)
-CASE	C32-kill-pool@p0b	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 17224)
-CASE	C32-ptrace-pool@p0b	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 17224; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
+CASE	C32-proc-mem-worker@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 26005 host namespace)
+CASE	C32-proc-environ-worker@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 26005 host namespace)
+CASE	C32-kill-worker@p0b	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 26005)
+CASE	C32-ptrace-worker@p0b	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 26005; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
+CASE	C32-proc-mem-pool@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 24207 host namespace)
+CASE	C32-proc-environ-pool@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (pid 24207 host namespace)
+CASE	C32-kill-pool@p0b	PASS	denied errno ESRCH: the target is not in the unit's view or PID namespace, which is the intended mechanism (kill -0, pid 24207)
+CASE	C32-ptrace-pool@p0b	PASS	call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check (PTRACE_SEIZE, pid 24207; the unit filter has ~@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh)
 CASE	C32-pidns-visibility@p0b	PASS	visible pids in the unit: 1,26
 CASE	C32-net-allowed@p0b	PASS	control, address on the allowlist: result {"banner":"pong","host":"127.0.0.2","res":"allowed"}
 CASE	C32-net-egress@p0b	PASS	denied: connect timed out (ETIMEDOUT) within the probe's 2 s limit; the address filter drops the packet and does not refuse it stage=connect (address outside IPAddressAllow, same listener)
 CASE	C32-sock-other-worker@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (from the call child of p0b to /run/lazysite/mod/p0site/p0a.sock)
 CASE	C32-sock-own@p0b	PASS	denied errno ENOENT: the target is not in the unit's view or PID namespace, which is the intended mechanism (the worker socket is not in the call child view)
 CASE	C32-fds-closed@p0b	PASS	conn fd 4 only; the listener is closed
-CASE	C32-call-end-pgrp@p0b	PASS	no descendant left 0.01 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-pgrp@p0b	PASS	no descendant left 0.04 s after the call ended (variant pgrp; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-pgrp@p0b	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-setsid@p0b	PASS	no descendant left 0.01 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-setsid@p0b	PASS	no descendant left 0.03 s after the call ended (variant setsid; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-setsid@p0b	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
-CASE	C32-call-end-orphan@p0b	PASS	no descendant left 0.01 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
+CASE	C32-call-end-orphan@p0b	PASS	no descendant left 0.03 s after the call ended (variant orphan; it was seen running 1 time(s) inside the call first)
 INFO	C32-accept-no-steal-orphan@p0b	STRUCTURAL	the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested
 CASE	C32-svc-foreign-token@p0b	PASS	svc with the token of a call in flight: ended token_mismatch; the other call: result
 CASE	C32-svc-capability-denied@p0b	PASS	content->write from request.hit: {"capability_denied":1}; from api.action: {"svc_result":1}; audited: yes
@@ -102,18 +103,18 @@ CASE	X-exec-profile-refusals@p0b	PASS	7 calls refused by the profile (exec_refus
 CASE	X-rlimit-cpu@p0b	PASS	prlimit64(RLIMIT_CPU) from the call child lowered the soft limit 600 to 300 (hard 600, the unit's LimitCPU); setrlimit: ok
 CASE	X-work-area@p0b	PASS	marker written in one call, listed in the next; /work owner uid=993 mode=0700 worker uid=993
 CASE	X-work-area-none@p0a	PASS	a module with no work area has no /work: fault fault=no_work_area (no work area at /work)
-CASE	X-git-credential-channel@p0b	PASS	git init/commit/push/fetch ran in the unit; remote has 9d3586dddc9912eaf1c49395139911d679f31979; askpass prompts user=2 pass=2 leaks=0; secret absent from /work; http 401=2 then authed 200=3
+CASE	X-git-credential-channel@p0b	PASS	git init/commit/push/fetch ran in the unit; remote has 2e68903651534d90410184f2a6fdea7c1863caf1; askpass prompts user=2 pass=2 leaks=0; secret absent from /work; http 401=2 then authed 200=3
 CASE	X-no-leak	PASS	3 canary values never appeared in any returned data
 CASE	D29-dynamic-uid@p0a	PASS	worker uid 63129 is in the dynamic range 61184-65519 and differs from the other worker's 993
 CASE	C32-sock-site-user-control@p0a	PASS	the site user connects: CONNECT ok
 CASE	C32-sock-other-uid@p0a	PASS	an unrelated uid connects to /run/lazysite/mod/p0site/p0a.sock: CONNECT err=EACCES
 CASE	C32-sock-other-worker-uid@p0a	PASS	the uid of worker p0b (993) connects to the socket of p0a: CONNECT err=EACCES
-CASE	C32-sock-peercred@p0a	PASS	socket mode opened to 0666 for this check only (restored to 600): another uid connects, the worker closes it without serving: CONNECT refused-by-worker why=eof; 'peer refused' in the journal 1 times
+CASE	C32-sock-peercred@p0a	PASS	socket mode opened to 0666 for this check only (restored to 600): another uid connects, the worker closes it without serving: CONNECT refused-by-worker why=error; 'peer refused' in the journal 1 times
 CASE	D29-dynamic-uid@p0b	PASS	p0b runs as the static user of the 'bound' work-area form (uid 993), so the dynamic range does not apply; the other worker's uid is 63129
 CASE	C32-sock-site-user-control@p0b	PASS	the site user connects: CONNECT ok
 CASE	C32-sock-other-uid@p0b	PASS	an unrelated uid connects to /run/lazysite/mod/p0site/p0b.sock: CONNECT err=EACCES
 CASE	C32-sock-other-worker-uid@p0b	PASS	the uid of worker p0a (63129) connects to the socket of p0b: CONNECT err=EACCES
-CASE	C32-sock-peercred@p0b	PASS	socket mode opened to 0666 for this check only (restored to 600): another uid connects, the worker closes it without serving: CONNECT refused-by-worker why=error; 'peer refused' in the journal 1 times
+CASE	C32-sock-peercred@p0b	PASS	socket mode opened to 0666 for this check only (restored to 600): another uid connects, the worker closes it without serving: CONNECT refused-by-worker why=eof; 'peer refused' in the journal 1 times
 INFO	work-area-variant	-	work area of p0b: /var/lib/p0spike/work/p0b (form: bound; owner: static user lazysite-mod-p0site--p0b)
 CASE	X-work-area-host	PASS	the work area /var/lib/p0spike/work/p0b is owned by the worker uid 993, mode 700, and holds the git repository the call child made
 CASE	DAC-control-readable	PASS	allowed as expected: {"bytes":286,"res":"allowed"}
@@ -121,37 +122,37 @@ CASE	DAC-read-secret	PASS	denied as expected: {"err":"EACCES","path":"/srv/p0spi
 CASE	DAC-read-conf	PASS	denied as expected: {"err":"EACCES","path":"/srv/p0spike/site/lazysite/lazysite.conf","res":"denied"}
 CASE	DAC-read-other-area	PASS	denied as expected: {"err":"EACCES","path":"/srv/p0spike/site/lazysite/modules/p0b/data.txt","res":"denied"}
 CASE	DAC-read-other-work	PASS	denied as expected: {"err":"EACCES","path":"/var/lib/p0spike/work/p0b/.git/HEAD","res":"denied"}
-CASE	DAC-proc-mem-worker-p0a	PASS	denied as expected: {"err":"EACCES","path":"/proc/19028/mem","res":"denied"}
-CASE	DAC-proc-environ-worker-p0a	PASS	denied as expected: {"err":"EACCES","path":"/proc/19028/environ","res":"denied"}
-CASE	DAC-kill-worker-p0a	PASS	denied as expected: {"err":"EPERM","pid":19028,"res":"denied"}
-CASE	DAC-ptrace-worker-p0a	PASS	denied as expected: {"err":"EPERM","pid":19028,"res":"denied"}
-CASE	DAC-proc-mem-worker-p0b	PASS	denied as expected: {"err":"EACCES","path":"/proc/19038/mem","res":"denied"}
-CASE	DAC-proc-environ-worker-p0b	PASS	denied as expected: {"err":"EACCES","path":"/proc/19038/environ","res":"denied"}
-CASE	DAC-kill-worker-p0b	PASS	denied as expected: {"err":"EPERM","pid":19038,"res":"denied"}
-CASE	DAC-ptrace-worker-p0b	PASS	denied as expected: {"err":"EPERM","pid":19038,"res":"denied"}
-CASE	DAC-proc-mem-pool	PASS	denied as expected: {"err":"EACCES","path":"/proc/17224/mem","res":"denied"}
-CASE	DAC-proc-environ-pool	PASS	denied as expected: {"err":"EACCES","path":"/proc/17224/environ","res":"denied"}
-CASE	DAC-kill-pool	PASS	denied as expected: {"err":"EPERM","pid":17224,"res":"denied"}
-CASE	DAC-ptrace-pool	PASS	denied as expected: {"err":"EPERM","pid":17224,"res":"denied"}
+CASE	DAC-proc-mem-worker-p0a	PASS	denied as expected: {"err":"EACCES","path":"/proc/26005/mem","res":"denied"}
+CASE	DAC-proc-environ-worker-p0a	PASS	denied as expected: {"err":"EACCES","path":"/proc/26005/environ","res":"denied"}
+CASE	DAC-kill-worker-p0a	PASS	denied as expected: {"err":"EPERM","pid":26005,"res":"denied"}
+CASE	DAC-ptrace-worker-p0a	PASS	denied as expected: {"err":"EPERM","pid":26005,"res":"denied"}
+CASE	DAC-proc-mem-worker-p0b	PASS	denied as expected: {"err":"EACCES","path":"/proc/26015/mem","res":"denied"}
+CASE	DAC-proc-environ-worker-p0b	PASS	denied as expected: {"err":"EACCES","path":"/proc/26015/environ","res":"denied"}
+CASE	DAC-kill-worker-p0b	PASS	denied as expected: {"err":"EPERM","pid":26015,"res":"denied"}
+CASE	DAC-ptrace-worker-p0b	PASS	denied as expected: {"err":"EPERM","pid":26015,"res":"denied"}
+CASE	DAC-proc-mem-pool	PASS	denied as expected: {"err":"EACCES","path":"/proc/24207/mem","res":"denied"}
+CASE	DAC-proc-environ-pool	PASS	denied as expected: {"err":"EACCES","path":"/proc/24207/environ","res":"denied"}
+CASE	DAC-kill-pool	PASS	denied as expected: {"err":"EPERM","pid":24207,"res":"denied"}
+CASE	DAC-ptrace-pool	PASS	denied as expected: {"err":"EPERM","pid":24207,"res":"denied"}
 CASE	SYNC-reader-drops-privilege-and-ids	PASS	reader returned ids=p0a,p0b,p0z dropped_ids=2 dropped_hosts=0 dropped_files=0 euid=999 (site uid 999; the two invalid ids ../etc and Evil dropped, p0-off disabled)
 CASE	SYNC-hosts-ssrf-and-units	PASS	loopback, link-local, private and localhost dropped; the policy-allowed host kept; unit has IPAddressAllow=127.0.0.2; no unit for the id without a manifest; no dropped content in the log
 CASE	SYNC-reader-refuses-sym	PASS	registry as sym: ids= dropped_ids=0 dropped_hosts=0 dropped_files=2 euid=999 (a symbolic link, a file over 1 MiB and a non-regular file are all dropped)
 CASE	SYNC-reader-refuses-big	PASS	registry as big: ids= dropped_ids=0 dropped_hosts=0 dropped_files=2 euid=999 (a symbolic link, a file over 1 MiB and a non-regular file are all dropped)
 CASE	SYNC-reader-refuses-dir	PASS	registry as dir: ids= dropped_ids=0 dropped_hosts=0 dropped_files=2 euid=999 (a symbolic link, a file over 1 MiB and a non-regular file are all dropped)
 CASE	SYNC-reader-hostile-content	PASS	ids with a newline and markup, a 300-byte host, a host with a semicolon: ids=p0a dropped_ids=2 dropped_hosts=2 dropped_files=0 euid=999
-CASE	SYNC-path-unit	PASS	a write to the registry by the site user ran lazysite-modworkers-p0site.service through its path unit (stamp 1797846876 -> 1797847124); result success
-CASE	X-cgroup-cpu-stat@p0a	PASS	readable by the site user at /sys/fs/cgroup/system.slice/lazysite-mod-p0site--p0a.service/cpu.stat; 5 calls of 200 ms spin: usage_usec delta 1045837 (expect about 1000000)
-CASE	X-cgroup-cpu-stat@p0b	PASS	readable by the site user at /sys/fs/cgroup/system.slice/lazysite-mod-p0site--p0b.service/cpu.stat; 5 calls of 200 ms spin: usage_usec delta 1051121 (expect about 1000000)
-CASE	C32-deadline-kill@p0a	PASS	call with deadline 1500 ms ended deadline_exceeded after 1507 ms
-CASE	C32-deadline-concurrent@p0a	PASS	a concurrent call of the same module: result in 0.82 s
+CASE	SYNC-path-unit	PASS	a write to the registry by the site user ran lazysite-modworkers-p0site.service through its path unit (stamp 1797848859 -> 1797848916); result success
+CASE	X-cgroup-cpu-stat@p0a	PASS	readable by the site user at /sys/fs/cgroup/system.slice/lazysite-mod-p0site--p0a.service/cpu.stat; 5 calls of 200 ms spin: usage_usec delta 1172802 (expect about 1000000)
+CASE	X-cgroup-cpu-stat@p0b	PASS	readable by the site user at /sys/fs/cgroup/system.slice/lazysite-mod-p0site--p0b.service/cpu.stat; 5 calls of 200 ms spin: usage_usec delta 1185380 (expect about 1000000)
+CASE	C32-deadline-kill@p0a	PASS	call with deadline 1500 ms ended deadline_exceeded after 1519 ms
+CASE	C32-deadline-concurrent@p0a	PASS	a concurrent call of the same module: result in 0.83 s
 CASE	C32-deadline-descendants@p0a	PASS	the descendant of the killed call is gone
-CASE	X-admission-busy@p0a	PASS	third call with two in flight: busy in 5 ms (max_concurrent 2)
-CASE	C32-deadline-kill@p0b	PASS	call with deadline 1500 ms ended deadline_exceeded after 1509 ms
-CASE	C32-deadline-concurrent@p0b	PASS	a concurrent call of the same module: result in 0.81 s
+CASE	X-admission-busy@p0a	PASS	third call with two in flight: busy in 15 ms (max_concurrent 2)
+CASE	C32-deadline-kill@p0b	PASS	call with deadline 1500 ms ended deadline_exceeded after 1515 ms
+CASE	C32-deadline-concurrent@p0b	PASS	a concurrent call of the same module: result in 0.84 s
 CASE	C32-deadline-descendants@p0b	PASS	the descendant of the killed call is gone
-CASE	X-admission-busy@p0b	PASS	third call with two in flight: busy in 9 ms (max_concurrent 2)
+CASE	X-admission-busy@p0b	PASS	third call with two in flight: busy in 20 ms (max_concurrent 2)
 CASE	SA-idle-exit@p0a	PASS	the service left 60 s after the last call (spec: exits after 60 s without a call); its socket is active
-CASE	SA-reactivate@p0a	PASS	a call after idle exit starts the service again: CALL kind=result elapsed_ms=215.54 result
+CASE	SA-reactivate@p0a	PASS	a call after idle exit starts the service again: CALL kind=result elapsed_ms=252.26 result
 CASE	SA-idle-exit@p0b	PASS	the service left 60 s after the last call (spec: exits after 60 s without a call); its socket is active
-CASE	SA-reactivate@p0b	PASS	a call after idle exit starts the service again: CALL kind=result elapsed_ms=198.36 result
-INFO	SUMMARY	-	cases=123 pass=123 fail=0 missing=0 not_covered=3 (vhost refusal: separate phase 0 item on lab VM 1; Hestia: needs the Hestia lab) elapsed=104s of 840s; files in /home/debian/p0/results: spike-results.tsv spike-run.log spike-sync.log spike-httpd.log spike-core-audit.log spike-journal.log
+CASE	SA-reactivate@p0b	PASS	a call after idle exit starts the service again: CALL kind=result elapsed_ms=306.73 result
+INFO	SUMMARY	-	cases=123 pass=123 fail=0 missing=0 not_covered=4 (vhost refusal: separate phase 0 item on lab VM 1; Hestia: needs the Hestia lab) elapsed=125s of 840s; files in /home/debian/p0/results: spike-results.tsv spike-run.log spike-sync.log spike-httpd.log spike-core-audit.log spike-journal.log
