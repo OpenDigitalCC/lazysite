@@ -1571,7 +1571,7 @@ var GIT = { enabled: false };
 var BRIEFS = { read: false, append: false, extension: true };
 function loadBriefCaps() {
   return fetch(API + '?action=whoami')
-    .then(function(r) { return window.mgJson ? window.mgJson(r) : r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok) return;
       var c = d.capabilities || {};

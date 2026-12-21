@@ -25,7 +25,7 @@ use strict;
 use warnings;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(extract_function try_extract page_source layout_js);
+our @EXPORT_OK = qw(extract_function try_extract page_source layout_js fake_response_js);
 
 # The page's source, front matter stripped. Dies if it is not there, because a
 # test naming a page that does not exist is a broken test, not a skip.
@@ -83,12 +83,36 @@ sub layout_js {
     my $src = page_source($path);
     my @js  = ('var window = (typeof window === "undefined") ? {} : window;');
     for my $name (@names) {
-        my ($def) = $src =~ /(window\.\Q$name\E = function\([^)]*\).*?\n    };)/s;
+        my ($def) = $src =~ /(window\.\Q$name\E = function\s*\([^)]*\).*?\n    };)/s;
         die "PageScript: the manager layout defines no window.$name\n"
             unless defined $def;
+        # SM1616: mgJson calls mgJsonFailure, a function of the same closure.
+        if ( $name eq 'mgJson' ) {
+            my ($fail) = $src =~ /(function mgJsonFailure\(.*?\n    \})/s;
+            die "PageScript: the manager layout defines no mgJsonFailure\n" unless defined $fail;
+            push @js, $fail, 'window.mgJsonFailure = mgJsonFailure;';
+        }
         push @js, $def, "var $name = window.$name;";
     }
     return join "\n", @js;
+}
+
+# SM1616: a fake fetch answer that carries what the real helper (mgJson) reads: ok, status,
+# redirected, headers.get, text() and json(). `mgFakeResp(value[, status])` answers JSON;
+# `mgFakeText(text, type, status)` answers a body as given. Use it in a harness's fetch stub in
+# place of a bare `{ json: ... }`, so a page that reads its answer through window.mgJson runs
+# the real helper (layout_js('mgJson')) rather than a stand-in that could drift.
+sub fake_response_js {
+    return <<'JS';
+function mgFakeText(text, type, status) {
+  status = status || 200;
+  return { ok: status >= 200 && status < 300, status: status, statusText: '', redirected: false,
+    headers: { get: function (k) { return /^content-type$/i.test(k) ? type : null; } },
+    text: function () { return Promise.resolve(text); },
+    json: function () { return Promise.resolve(JSON.parse(text)); } };
+}
+function mgFakeResp(value, status) { return mgFakeText(JSON.stringify(value), 'application/json', status); }
+JS
 }
 
 1;

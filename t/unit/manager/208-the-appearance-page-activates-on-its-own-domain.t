@@ -29,13 +29,14 @@ my $js  = join "\n", map { PageScript::extract_function( $src, $_, 'appearance.m
 
 my $dir = tempdir( CLEANUP => 1 );
 open my $o, '>', "$dir/run.js" or die $!;
+print {$o} PageScript::layout_js('mgJson') . PageScript::fake_response_js();
 print {$o} <<"JS";
 var API = '/api';
 var ACTS_ON = null;
 var sent = [], said = [], asked = [], note = { hidden: true, textContent: '' };
 var answer = null;
 var document = { getElementById: function () { return note; } };
-function fetch(url) { sent.push(url); return Promise.resolve({ json: function () { return { ok: 1 }; } }); }
+function fetch(url) { sent.push(url); return Promise.resolve(mgFakeResp({ ok: 1 })); }
 function mgPrompt(msg, value) { asked.push(msg + ' [' + value + ']'); return Promise.resolve(answer); }
 function mgConfirm(msg) { asked.push(msg); return Promise.resolve(true); }
 function showStatus(msg, err) { said.push((err ? 'ERR ' : '') + msg); }

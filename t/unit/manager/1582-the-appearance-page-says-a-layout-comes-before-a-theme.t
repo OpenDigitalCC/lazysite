@@ -41,7 +41,8 @@ my $harness = do {
     local $/;
     <$h>;
 };
-$harness =~ s{/\*FUNCTIONS\*/}{$js} or die 'no FUNCTIONS marker in the harness';
+my $mgjs = PageScript::layout_js('mgJson') . PageScript::fake_response_js();
+$harness =~ s{/\*FUNCTIONS\*/}{$mgjs\n$js} or die 'no FUNCTIONS marker in the harness';
 
 my $dir = tempdir( CLEANUP => 1 );
 open my $o, '>', "$dir/run.js" or die $!;

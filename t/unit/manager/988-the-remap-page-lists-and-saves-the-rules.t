@@ -76,7 +76,7 @@ function fetch(url, opt) {
   var action = /action=([a-z-]+)/.exec(url)[1];
   sent.push({ action: action, method: (opt && opt.method) || 'GET', body: (opt && opt.body) || null });
   var o = routes[action];
-  return Promise.resolve({ json: function () { return Promise.resolve(o); } });
+  return Promise.resolve(mgFakeResp(o));
 }
 function tick() { return new Promise(function (r) { setTimeout(r, 10); }); }
 function out(o) { console.log(JSON.stringify(o)); }
@@ -143,7 +143,7 @@ JS
 
     my $dir = File::Temp->newdir;
     open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-    print {$fh} $dom, $defs, "\n", $drive;
+    print {$fh} $dom, PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $defs, "\n", $drive;
     close $fh;
     my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
     my @lines = split /\n/, $run->{out};

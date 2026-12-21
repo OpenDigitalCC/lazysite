@@ -249,7 +249,7 @@ JS
     subtest 'newest first, and each row opens its own page' => sub {
         my $defs = join "\n", map { extract_function( $subs, $_, 'submissions.md' ) }
             qw(subsNode subsMessage setSubsBody showSubmissionTable);
-        my $r = $run->( <<'DOM' . $defs . <<'JS' );
+        my $r = $run->( <<'DOM' . PageScript::layout_js('mgJson') . PageScript::fake_response_js() . $defs . <<'JS' );
 function Node(tag) { this.tag = tag; this.children = []; this.handlers = {}; this._text = null; }
 Node.prototype.appendChild = function (c) {
   if (c.tag === '#fragment') { c.children.forEach(function (k) { this.children.push(k); }, this); }
@@ -280,9 +280,9 @@ DOM
 var URLS = [];
 var fetch = function (u) {
   URLS.push(u);
-  return Promise.resolve({ json: function () { return Promise.resolve({ ok: 1, total: 2, shown: 2,
+  return Promise.resolve(mgFakeResp({ ok: 1, total: 2, shown: 2,
     file: 'lazysite/forms/submissions/contact.jsonl', columns: ['name'],
-    rows: [ { _id: 'aaaaaaaaaaaaaaaa', name: 'older' }, { _id: 'bbbbbbbbbbbbbbbb', name: 'newer' } ] }); } });
+    rows: [ { _id: 'aaaaaaaaaaaaaaaa', name: 'older' }, { _id: 'bbbbbbbbbbbbbbbb', name: 'newer' } ] }));
 };
 showSubmissionTable('', 'contact');
 setTimeout(function () {

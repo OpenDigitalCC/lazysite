@@ -73,7 +73,7 @@ function openHistoryOverview(cursor) { // cursor: the next page's, from "Show mo
   // always fine. Carried across with the code, because the fault it guards
   // against is a property of the fetch, not of the page it sat on.
   fetch(API + '?action=git-history-summary&limit=' + HIST_PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''))
-    .then(function(r) { return (window.mgJson ? window.mgJson(r) : r.json()); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var b = document.getElementById('extension-modal-body');
       if (!b) return;
@@ -344,7 +344,7 @@ function loadConfig(extension) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: extension._script })
   })
-  .then(function(r) { return window.mgJson ? window.mgJson(r) : r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(data) {
     // The modal may have been closed while the request was in flight; writing
     // into a detached node would silently do nothing, so check it is still ours.

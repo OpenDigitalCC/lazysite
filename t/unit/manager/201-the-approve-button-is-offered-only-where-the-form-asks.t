@@ -76,7 +76,7 @@ var DATA = { ok: 1, total: 3, shown: 3,
 if (MODE === 'declared') DATA.account_email = 'email';
 var fetch = function (url, o) {
   if (o && o.method === 'POST') POSTS.push({ url: url, body: o.body });
-  return Promise.resolve({ json: function () { return Promise.resolve(DATA); } });
+  return Promise.resolve(mgFakeResp(DATA));
 };
 showSubmissionTable('lazysite/forms/submissions/register.jsonl', 'register');
 setTimeout(function () {
@@ -102,7 +102,7 @@ setTimeout(function () {
 JS
 
 open my $o, '>', "$dir/t.js" or die $!;
-print {$o} $dom, $defs, "\n", $drive;
+print {$o} $dom, PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $defs, "\n", $drive;
 close $o;
 
 sub run_mode {

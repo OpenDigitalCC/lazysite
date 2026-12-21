@@ -113,9 +113,9 @@ var location = { assign: function (u) { GONE.push(u); } };
 function setTimeout(f) { f(); }
 var fetch = function (url, o) {
   POSTS.push({ url: url, method: o && o.method, body: o && o.body, ctype: o && o.headers && o.headers['Content-Type'] });
-  return { then: function (f) { var v = f({ json: function () { return REPLY; } });
-    return { then: function (g) { g(v); return { catch: function () {} }; } }; } };
+  return Promise.resolve(mgFakeResp(REPLY));
 };
+function tick() { return new Promise(function (r) { setImmediate(r); }); }
 function out(o) { console.log(JSON.stringify(o)); }
 var DATA = { file: 'lazysite/forms/submissions/contact.jsonl', fields: ['name'], record: { _form: 'contact', name: 'x' } };
 function reset() { els['sub-actions'] = new El('div'); els['sub-body'] = new El('div'); ASKED = []; POSTS = []; WARNED = []; GONE = []; }
@@ -123,6 +123,7 @@ function actions() { return els['sub-actions'].children.map(function (c) { retur
 JS
 
 my $drive = <<'JS';
+(async function () {
 var R = {};
 CAN_DELETE = false; reset(); render(DATA);
 R.without = actions();
@@ -137,19 +138,22 @@ CONFIRM_ANSWER = true; REPLY = { ok: false, error: 'Row not found' };
 reset(); render(DATA); btn = els['sub-actions'].children[1];
 var before = els['sub-body'].children.length;
 btn.handlers.click();
+for (var i = 0; i < 6; i++) await tick();
 R.failed = { warned: WARNED, gone: GONE.length, bodyKept: els['sub-body'].children.length === before,
              buttons: els['sub-actions'].children.length };
 
 REPLY = { ok: true };
 reset(); render(DATA); btn = els['sub-actions'].children[1];
 btn.handlers.click();
+for (var j = 0; j < 6; j++) await tick();
 R.done = { asked: ASKED, posts: POSTS, gone: GONE, body: els['sub-body'].textContent || els['sub-body'].children.map(function (c) { return c.textContent; }).join(''),
            status: els['status'].textContent, buttons: els['sub-actions'].children.length };
 out(R);
+})();
 JS
 
 my $dir = File::Temp->newdir;
-spit( "$dir/t.js", $dom . "\n" . $fns . "\nvar CAN_DELETE = false;\n" . $drive );
+spit( "$dir/t.js", $dom . "\n" . PageScript::layout_js('mgJson') . PageScript::fake_response_js() . "\n" . $fns . "\nvar CAN_DELETE = false;\n" . $drive );
 my $raw = `\Q$node\E \Q$dir/t.js\E 2>&1`;
 my $r   = eval { decode_json($raw) };
 ok( $r, 'the page code runs in node' ) or diag $raw;
@@ -224,11 +228,11 @@ var fetch = function (url, o) {
     POSTS.push({ url: url, body: o.body });
     return new Promise(function (res) { RESOLVE = res; });
   }
-  return Promise.resolve({ json: function () { return Promise.resolve(
-    { ok: true, file: PAGE_FILE, fields: ['name'], record: { _form: 'contact', name: 'x' } }); } });
+  return Promise.resolve(mgFakeResp(
+    { ok: true, file: PAGE_FILE, fields: ['name'], record: { _form: 'contact', name: 'x' } }));
 };
 function tick() { return new Promise(function (r) { setImmediate(r); }); }
-function reply(v) { RESOLVE({ json: function () { return Promise.resolve(v); } }); }
+function reply(v) { RESOLVE(mgFakeResp(v)); }
 JS
     my $driver = <<'JS';
 (async function () {
@@ -252,7 +256,7 @@ JS
   console.log(JSON.stringify(R));
 })();
 JS
-    spit( "$dir/page.js", "var SERVER_FLAG = '" . ( $flag // '' ) . "';\n" . $prelude . "\n" . ( $script // '' ) . "\n" . $driver );
+    spit( "$dir/page.js", "var SERVER_FLAG = '" . ( $flag // '' ) . "';\n" . PageScript::layout_js('mgJson') . PageScript::fake_response_js() . $prelude . "\n" . ( $script // '' ) . "\n" . $driver );
     my $pr = `\Q$node\E \Q$dir/page.js\E 2>&1`;
     my $pj = eval { decode_json($pr) };
     ok( $pj, 'the rendered page runs in node' ) or diag $pr;

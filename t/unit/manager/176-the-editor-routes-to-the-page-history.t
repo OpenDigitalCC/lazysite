@@ -30,7 +30,7 @@ my $dir   = tempdir( CLEANUP => 1 );
 sub run_js {
     my ($js) = @_;
     open my $o, '>', "$dir/t.js" or die $!;
-    print {$o} $js;
+    print {$o} PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $js;
     close $o;
     my $out = `\Q$node\E \Q$dir/t.js\E 2>&1`;
     chomp $out;
@@ -51,7 +51,7 @@ var backFolder = filePath ? filePath.replace(/\\/?[^\\/]*\$/, '') : '';
 var asked = 0, inserted = '';
 var view = { insertAdjacentHTML: function (w, h) { inserted = h; } };
 var document = { getElementById: function (id) { return id === 'ed-view-link' ? view : null; } };
-function fetch() { asked++; return Promise.resolve({ json: function () { return { ok: 1, enabled: $enabled }; } }); }
+function fetch() { asked++; return Promise.resolve(mgFakeResp({ ok: 1, enabled: $enabled })); }
 $esc
 $offer
 edOfferHistory();

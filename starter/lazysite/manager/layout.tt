@@ -306,7 +306,7 @@
   (function(){
     var MGR_API = '/cgi-bin/lazysite-manager-api.pl';
     var tokenPromise = fetch(MGR_API + '?action=csrf-token', { credentials: 'same-origin' })
-      .then(function(r){ return r.json(); })
+      .then(function(r){ return window.mgJson(r); })
       .then(function(d){ window.LAZYSITE_CSRF = (d && d.token) || ''; return window.LAZYSITE_CSRF; })
       .catch(function(){ window.LAZYSITE_CSRF = ''; return ''; });
     window.lazysiteCsrfReady = function(){ return tokenPromise; };
@@ -361,7 +361,7 @@
       var status = r.status, snip = ( body || '' ).replace(/\s+/g, ' ').slice(0, 120);
       var msg;
       if ( status === 401 || ( r.redirected && /html/i.test(ct) )
-           || /type=["']?password/i.test(body || '') ) {
+           || ( ( status === 200 || r.redirected ) && /type=["']?password/i.test(body || '') ) ) {
         msg = 'Your session has expired or you are signed out. Refresh the page and sign in again.';
       } else if ( status === 502 || status === 503 || status === 504 ) {
         msg = 'The server answered with an error page (' + status + '): the request took too long '
@@ -385,8 +385,9 @@
     window.mgJson = function (r) {
       var ct = ( r.headers && r.headers.get('content-type') ) || '';
       return r.text().then(function (body) {
-        if ( ct.indexOf('json') !== -1 || /^\s*[\[{]/.test(body || '') ) {
-          try { return JSON.parse(body); } catch (x) { /* not JSON after all: say so below */ }
+        var text = ( body || '' ).replace(/^﻿/, '');
+        if ( text.trim() !== '' && !/html/i.test(ct) ) {
+          try { return JSON.parse(text); } catch (x) { /* not JSON after all: say so below */ }
         }
         throw mgJsonFailure(r, ct, body);
       });
@@ -468,7 +469,7 @@
     // gone; the badge below is the one indicator, and `notices` still answers
     // unread_by_type for any caller that asks.
     function load(){
-      fetch(API + '?action=notices').then(function(r){return r.json();}).then(function(d){
+      fetch(API + '?action=notices').then(function(r){return window.mgJson(r);}).then(function(d){
         if (!d || !d.ok) {
           // No 'notifications' capability: remove the bell entirely.
           if (d && d.kind === 'forbidden') {
@@ -489,7 +490,7 @@
       // page. t/unit/manager/204.
       return fetch(API + '?action=notices-seen' + (qs || ''),
                    { method: 'POST', credentials: 'same-origin', keepalive: true })
-        .then(function(r){ return r.json(); });
+        .then(function(r){ return window.mgJson(r); });
     }
     function render(){
       var panel = document.getElementById('mg-notif-panel'); if (!panel) return;

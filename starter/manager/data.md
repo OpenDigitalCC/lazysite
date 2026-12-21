@@ -987,7 +987,7 @@ function loadTableAcl(table, card) {
   if (!body) return;
   body.innerHTML = 'Loading&hellip;';
   fetch(API + '?action=data-table-acl-get&table=' + encodeURIComponent(table))
-    .then(function(r) { return window.mgJson ? window.mgJson(r) : r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { body.innerHTML = '<div class="mg-perms-hint">' + escHtml(d.error || 'Could not read the rule') + '</div>'; return; }
       renderTableAcl(table, card, d.acl || {}, d.path || '');
@@ -1070,7 +1070,7 @@ function saveTableAcl(btn, table) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(clearing ? {} : { owner: owner, read: got.read, write: got.write })
   })
-    .then(function(r) { return window.mgJson ? window.mgJson(r) : r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Could not save the rule', true); return; }
       showStatus(clearing
@@ -1401,7 +1401,7 @@ function deleteRow(index) {
 // button only for someone who can finish what it starts.
 function loadDataCaps() {
   return fetch(API + '?action=whoami')
-    .then(function(r) { return window.mgJson ? window.mgJson(r) : r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (d && d.ok) CAN_ACL = !!(d.capabilities || {}).manage_content;
     })
@@ -1413,7 +1413,7 @@ function loadDataCaps() {
 // edits the rights already on the rule.
 function loadDataPrincipals() {
   return fetch(API + '?action=principals')
-    .then(function(r) { return window.mgJson ? window.mgJson(r) : r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (d && d.ok && window.mgSetPrincipals) mgSetPrincipals(d.users, d.groups);
     })

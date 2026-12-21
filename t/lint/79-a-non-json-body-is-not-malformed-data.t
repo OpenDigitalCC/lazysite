@@ -54,7 +54,7 @@ subtest 'the shared parser exists and checks before it parses' => sub {
             . 'alone still misreads.' );
     like( $fn, qr/r\.text\(\)/, 'reading the body as TEXT' )
         or diag( 'Calling r.json() on it is exactly the mistake being fixed.' );
-    like( $fn, qr/try \{ return JSON\.parse\(body\); \}/, 'the parse is guarded' );
+    like( $fn, qr/try \{ return JSON\.parse\(text\); \}/, 'the parse is guarded' );
     unlike( $fn, qr/return r\.json\(\)/, 'and no bare r.json() is left in the helper' );
     like( $fn, qr/throw mgJsonFailure\(r,/, 'a non-JSON answer raises the failure message' );
     my ($fail) = $lt =~ /function mgJsonFailure\(r, ct, body\) \{(.*?)\n    \}\n/s;

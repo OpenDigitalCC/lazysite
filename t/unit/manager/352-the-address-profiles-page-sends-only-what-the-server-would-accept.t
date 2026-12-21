@@ -108,14 +108,14 @@ my $drive = <<'JS';
   els['entry-rows'].children = [];
   addRow('10.0.0.0/8', 'lan');
   addRow('', '');
-  reply = function () { return Promise.resolve({ json: function () { return Promise.resolve({ ok: 1 }); } }); };
+  reply = function () { return Promise.resolve(mgFakeResp({ ok: 1 })); };
   saveProfile();
   out({ step: 'refused', sent: sent.length, warned: warned.slice() });
   els['profile-name'].value = 'lan';
   saveProfile();
   await new Promise(function (r) { setTimeout(r, 10); });
   out({ step: 'posted', sent: sent.length, url: sent[0] && sent[0].url, body: sent[0] && JSON.parse(sent[0].body) });
-  reply = function () { return Promise.resolve({ json: function () { return Promise.resolve({ ok: 0, error: 'Only the operator changes address profiles.' }); } }); };
+  reply = function () { return Promise.resolve(mgFakeResp({ ok: 0, error: 'Only the operator changes address profiles.' })); };
   warned = [];
   saveProfile();
   await new Promise(function (r) { setTimeout(r, 10); });
@@ -124,7 +124,7 @@ my $drive = <<'JS';
 JS
 
 open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-print {$fh} $dom, $fns, "\n", $drive;
+print {$fh} $dom, PageScript::layout_js('mgJson'), PageScript::fake_response_js(), $fns, "\n", $drive;
 close $fh;
 my @lines = split /\n/, `\Q$node\E \Q$dir/t.js\E 2>&1`;
 require JSON::PP;

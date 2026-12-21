@@ -49,7 +49,7 @@ function confirm(m) { asked.push(m); return answer; }
 var API = '/api';
 function fetch(url, opt) { sent.push({ url: url, body: JSON.parse(opt.body) }); return reply(); }
 function loadProfiles() { loaded++; }
-function answerWith(o) { reply = function () { return Promise.resolve({ json: function () { return Promise.resolve(o); } }); }; }
+function answerWith(o) { reply = function () { return Promise.resolve(mgFakeResp(o)); }; }
 function out(o) { console.log(JSON.stringify(o)); }
 function tick() { return new Promise(function (r) { setTimeout(r, 10); }); }
 var canEdit = true, editing = '', inUse = '';
@@ -76,7 +76,7 @@ my $drive = <<'JS';
 JS
 
 open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-print {$fh} $dom, $fns, "\n", $drive;
+print {$fh} $dom, PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $fns, "\n", $drive;
 close $fh;
 my @lines = split /\n/, `\Q$node\E \Q$dir/t.js\E 2>&1`;
 require JSON::PP;

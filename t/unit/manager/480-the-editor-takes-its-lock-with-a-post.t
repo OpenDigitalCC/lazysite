@@ -38,7 +38,7 @@ my $dir = tempdir( CLEANUP => 1 );
 sub run_js {
     my ($js) = @_;
     open my $o, '>', "$dir/t.js" or die $!;
-    print {$o} $js;
+    print {$o} PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $js;
     close $o;
     my $out = `\Q$node\E \Q$dir/t.js\E 2>&1`;
     chomp $out;
@@ -59,7 +59,7 @@ function setInterval(fn) { fn(); return 1; }
 function fetch(u, init) {
   init = init || {};
   SENT.push({ url: String(u), method: String(init.method || 'GET').toUpperCase() });
-  return Promise.resolve({ json: function () { return { ok: 1, locked: 0 }; } });
+  return Promise.resolve(mgFakeResp({ ok: 1, locked: 0 }));
 }
 JS
 

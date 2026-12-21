@@ -32,6 +32,11 @@ const cases = {
   expired_401:    resp(401, 'text/html', '<html>Unauthorized</html>'),
   json_no_ctype:  resp(200, '', '{"ok":1}'),
   json_bad_body:  resp(200, 'application/json', '<html>oops</html>'),
+  scalar_noct:    resp(200, "", "true"),
+  scalar_text:    resp(200, "text/plain", "5"),
+  bom_json:       resp(200, "application/json", "\uFEFF{\"ok\":1}"),
+  empty_204:      resp(204, "", ""),
+  html_500_pw:    resp(500, "text/html", "<form><input type=\"password\"></form>"),
 };
 
 (async function () {

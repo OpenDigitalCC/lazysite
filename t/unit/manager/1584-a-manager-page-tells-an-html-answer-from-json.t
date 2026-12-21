@@ -6,6 +6,7 @@
 use strict;
 use warnings;
 use Test::More;
+use JSON::PP ();
 use File::Temp qw(tempdir);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
@@ -38,6 +39,13 @@ ok( scalar keys %r, 'the harness ran' ) or diag($raw);
 is( $r{json_ok}{value}{n}, 3, 'a JSON success is returned as before' );
 is( $r{json_error}{value}{error}, 'no', 'a JSON error body is returned as before, for the page to show' );
 is( $r{json_no_ctype}{value}{ok}, 1, 'a JSON body without a content type is still read (guarded parse)' );
+
+is( $r{scalar_noct}{value}, JSON::PP::true, 'a scalar body with no content type is still read' );
+is( $r{scalar_text}{value}, 5, 'a scalar body as text/plain is still read' );
+is( $r{bom_json}{value}{ok}, 1, 'a BOM-prefixed JSON body is read' );
+like( $r{empty_204}{error} // '', qr/empty answer \(204\)/, 'a 204 with no body says the answer was empty' );
+like( $r{html_500_pw}{error} // '', qr/error page \(500\)/, 'a 500 page with a password field names the status' );
+unlike( $r{html_500_pw}{error} // '', qr/sign in/, 'and does not say to sign in' );
 
 like( $r{html_504}{error} // '', qr/\(504\)/, 'an HTML 504 names the status' );
 like( $r{html_504}{error} // '', qr/took too long.*may still be running/s,

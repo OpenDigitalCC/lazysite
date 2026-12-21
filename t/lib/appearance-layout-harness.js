@@ -15,7 +15,7 @@ var confirmAnswer = true;
 function fetch(url, opts) {
   posts.push({ url: url, method: (opts || {}).method || 'GET', body: (opts || {}).body });
   var d = script.shift() || { ok: 0, error: 'no answer scripted' };
-  return Promise.resolve({ json: function () { return d; } });
+  return Promise.resolve(mgFakeResp(d));
 }
 function FileReader() {}
 FileReader.prototype.readAsArrayBuffer = function () { this.onload({ target: { result: 'ZIPBYTES' } }); };

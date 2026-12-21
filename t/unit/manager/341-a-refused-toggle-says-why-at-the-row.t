@@ -73,7 +73,7 @@ var API = '/api', reloaded = 0;
 function loadExtensionRegistry() { reloaded++; }
 var reply;
 function fetch() { return reply(); }
-function ok(v) { return Promise.resolve({ json: function () { return Promise.resolve(v); } }); }
+function ok(v) { return Promise.resolve(mgFakeResp(v)); }
 function refusal() { var n = main.querySelector('.mg-extension-refusal'); return n ? n.textContent : null; }
 function out(o) { console.log(JSON.stringify(o)); }
 JS
@@ -104,7 +104,7 @@ my $drive = <<'JS';
 JS
 
 open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-print {$fh} $dom, $fns, "\n", $drive;
+print {$fh} $dom, PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $fns, "\n", $drive;
 close $fh;
 my @lines = split /\n/, `\Q$node\E \Q$dir/t.js\E 2>&1`;
 require JSON::PP;

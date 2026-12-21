@@ -63,13 +63,14 @@ ok( $fn, 'the loader is present' ) or do { done_testing(); exit };
 sub render {
     my ($json) = @_;
     open my $js, '>', "$dir/a.js" or die $!;
+    print {$js} PageScript::layout_js('mgJson') . PageScript::fake_response_js();
     print {$js} <<"JS";
 function escHtml(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){
   return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
 var API='/api', currentDir='/blog/';
 var body={ innerHTML:'', parentNode:{} };
 document = { getElementById: function(){ return body; } };
-fetch = function(){ return Promise.resolve({ json: function(){ return $json; } }); };
+fetch = function(){ return Promise.resolve(mgFakeResp($json)); };
 $fn
 loadAliasesInto();
 setTimeout(function(){ console.log(JSON.stringify({html: body.innerHTML})); }, 10);

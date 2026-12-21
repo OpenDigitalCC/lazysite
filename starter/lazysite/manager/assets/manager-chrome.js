@@ -26,7 +26,7 @@
     var el = document.getElementById('mg-version');
     if (!el) { return; }
     fetch('/cgi-bin/lazysite-manager-api.pl?action=version')
-      .then(function (r) { return r.json(); })
+      .then(function (r) { return window.mgJson(r); })
       .then(function (d) {
         if (d && d.version) { el.textContent = 'lazysite v' + d.version; }
       })
@@ -54,7 +54,7 @@
     var q = API + '?action=start-page' + (username ? '&username=' + encodeURIComponent(username) : '');
     container.innerHTML = '<span class="mg-status">Loading&hellip;</span>';
     fetch(q, { credentials: 'same-origin' })
-      .then(function (r) { return r.json(); })
+      .then(function (r) { return window.mgJson(r); })
       .then(function (d) {
         if (!d || !d.ok) { container.innerHTML = '<span class="mg-status">' + esc(d && d.error || 'Could not load the start page.') + '</span>'; return; }
         var cur = d.current || '';
@@ -103,7 +103,7 @@
           fetch(API + '?action=start-page-set', { method: 'POST', credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },   // the layout's fetch wrapper adds X-CSRF-Token
             body: JSON.stringify(body) })
-            .then(function (r) { return r.json(); })
+            .then(function (r) { return window.mgJson(r); })
             .then(function (r) { msg.textContent = r && r.ok ? 'Saved. It applies at the next sign-in.' : (r && r.error || 'Failed.'); })
             .catch(function (e) { msg.textContent = 'Error: ' + e.message; });
         });

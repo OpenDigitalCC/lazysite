@@ -120,7 +120,7 @@ var API = '/api', sent = [], replies = {};
 function fetch(url) {
   var a = url.replace(/^.*action=/, '');
   sent.push(a);
-  return Promise.resolve({ json: function () { return Promise.resolve(JSON.parse(JSON.stringify(replies[a]))); } });
+  return Promise.resolve(mgFakeResp(JSON.parse(JSON.stringify(replies[a]))));
 }
 function tick() { return new Promise(function (r) { setTimeout(r, 10); }); }
 function out(o) { console.log(JSON.stringify(o)); }
@@ -146,7 +146,7 @@ JS
 JS
     my $dir = File::Temp->newdir;
     open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-    print {$fh} $dom, $fns, "\n", $drive;
+    print {$fh} $dom, PageScript::layout_js(q~mgJson~), PageScript::fake_response_js(), $fns, "\n", $drive;
     close $fh;
     my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
     my @lines = split /\n/, $run->{out};

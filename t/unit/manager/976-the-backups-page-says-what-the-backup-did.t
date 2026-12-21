@@ -58,7 +58,7 @@ var window = { confirm: confirm };
 var queue = [], BACKUP_POLL_MS = 5, BACKUP_POLL_CAP_MS = 60000;
 function fetch(url, opt) {
   sent.push({ url: url, body: (opt && opt.body) || null });
-  if (queue.length && /backup-list/.test(url)) { var o = queue.shift(); return Promise.resolve({ status: 200, json: function () { return Promise.resolve(o); } }); }
+  if (queue.length && /backup-list/.test(url)) { var o = queue.shift(); return Promise.resolve(mgFakeResp(o)); }
   return reply();
 }
 function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
@@ -134,7 +134,7 @@ JS
 
 my $dir = File::Temp->newdir;
 open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-print {$fh} $dom, $fns, "\n", $drive;
+print {$fh} $dom, PageScript::layout_js('mgJson'), PageScript::fake_response_js(), $fns, "\n", $drive;
 close $fh;
 my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
 my @lines = split /\n/, $run->{out};

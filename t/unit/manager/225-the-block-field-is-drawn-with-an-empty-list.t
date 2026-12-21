@@ -15,6 +15,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use JSON::PP   qw(decode_json);
 use TestHelper qw(repo_root site_tempdir);
+use PageScript ();
 
 my $page = repo_root() . '/starter/manager/extension-config.md';
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
@@ -33,6 +34,7 @@ my $dir = site_tempdir();
 sub drawn {
     my ($answer) = @_;
     open my $js, '>', "$dir/t.js" or die "$dir/t.js: $!";
+    print {$js} PageScript::layout_js('mgJson') . PageScript::fake_response_js();
     print {$js} <<"JS";
 var API = '/cgi-bin/lazysite-manager-api.pl';
 var body = { innerHTML: '', textContent: '' };
@@ -43,7 +45,7 @@ function esc(x) { return String(x == null ? '' : x)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 function fetch(url) {
     if (url.indexOf('action=bad-url-blocks') < 0) throw new Error('asked ' + url);
-    return Promise.resolve({ json: function () { return $answer; } });
+    return Promise.resolve(mgFakeResp($answer));
 }
 
 $fn

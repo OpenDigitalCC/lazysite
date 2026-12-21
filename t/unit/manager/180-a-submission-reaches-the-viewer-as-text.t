@@ -73,7 +73,7 @@ var DATA = { ok: 1, total: 1, shown: 1,
   columns: ['name', P, '_quarantined', '_spam_reason'],
   rows: [ { _id: "id'" + P, name: P, _quarantined: true, _spam_reason: P } ] };
 DATA.rows[0][P] = 'in a column whose NAME is the payload';
-var fetch = function () { return Promise.resolve({ json: function () { return Promise.resolve(DATA); } }); };
+var fetch = function () { return Promise.resolve(mgFakeResp(DATA)); };
 showSubmissionTable('lazysite/forms/submissions/x.jsonl', 'form' + P);
 setTimeout(function () {
   var tags = {}, texts = [], titles = [], values = [];
@@ -92,7 +92,7 @@ setTimeout(function () {
 JS
 
 open my $o, '>', "$dir/t.js" or die $!;
-print {$o} $dom, $defs, "\n", $drive;
+print {$o} $dom, PageScript::layout_js('mgJson') . PageScript::fake_response_js(), $defs, "\n", $drive;
 close $o;
 my $raw = `\Q$node\E \Q$dir/t.js\E 2>&1`;
 my $r   = eval { decode_json($raw) } or TestHelper::cannot_run("the viewer did not run: $raw");

@@ -22,6 +22,7 @@ use JSON::PP   ();
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
+use PageScript ();
 
 my $root  = repo_root();
 my $pagef = "$root/starter/manager/stats.md";
@@ -46,14 +47,16 @@ my $dir = tempdir( CLEANUP => 1 );
 sub run_card {
     my ($reply) = @_;
     my $json = JSON::PP->new->encode($reply);
+    my $mg   = PageScript::layout_js('mgJson') . PageScript::fake_response_js();
     my $js   = <<"JS";
+$mg
 var API = '/cgi-bin/lazysite-manager-api.pl';
 var els = { 'accounts-card': { hidden: true }, 'accounts-body': { innerHTML: '' } };
 var document = { getElementById: function (id) { return els[id]; }, createElement: function () {
   var o = { set textContent(v) { this._t = v; }, get innerHTML() {
     return String(this._t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); } }; return o; } };
 var asked = [];
-function fetch(u) { asked.push(u); return Promise.resolve({ json: function () { return Promise.resolve($json); } }); }
+function fetch(u) { asked.push(u); return Promise.resolve(mgFakeResp($json)); }
 $sesc
 $num
 $fn
