@@ -312,9 +312,9 @@ sub suite_module {
     my $secret = "$LZ/auth/.secret";
     my $conf   = "$LZ/lazysite.conf";
     my $oarea  = "$LZ/modules/$o/data.txt";
-    my $owork  = "/var/lib/private/lazysite-mod-$SITE--$o/.p0marker";
-    my $opid   = $f->{$o}{pid};
-    my $ppid   = $f->{pool}{pid};
+    my $owork = ( slurp1("/var/lib/p0spike/work-dir-$o") // "/var/lib/private/lazysite-mod-$SITE--$o\n" ) =~ s{\s+\z}{}r . '/.p0marker';
+    my $opid = $f->{$o}{pid};
+    my $ppid = $f->{pool}{pid};
 
 # identity: its own uid, not the site user's, not another worker's, no groups, no new privileges
     my ( $r, $v ) = probe_value( $m, { op => 'id' } );

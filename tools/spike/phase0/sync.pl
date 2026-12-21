@@ -194,6 +194,12 @@ sub resolve_host {
 
 sub unit_base { my ( $site, $id ) = @_; return "lazysite-mod-$site--$id"; }
 
+sub work_variant {
+    my $v = $ENV{P0_WORK_VARIANT} // slurp("$STATE/work-variant") // 'state';
+    chomp $v;
+    return $v eq 'prebound' ? 'prebound' : 'state';
+}
+
 sub service_text {
     my ( $site, $id, $mf, $uid, $ips ) = @_;
     my $base = unit_base( $site, $id );
@@ -216,8 +222,19 @@ sub service_text {
     $t .= "RootDirectory=$ROOTS/$id\n";
     $t .= 'BindReadOnlyPaths=' . join( ' ', @bind ) . "\n";
     if ( $mf->{work} ) {
-        $t .= "StateDirectory=$base\nStateDirectoryMode=0700\n";
-        $t .= "BindPaths=/var/lib/private/$base:/work\n";
+        if ( work_variant() eq 'prebound' ) {
+
+# Fallback found on the lab (systemd 257.13): StateDirectory= with DynamicUser= under
+# RootDirectory= fails at NAMESPACE (EPERM on /var/lib/<unit>). A root-made directory is
+# bound at /work instead and handed to the dynamic uid by a privileged (+) pre-start
+# command, which runs outside the sandbox; the user name of a dynamic user is the unit name.
+            $t .= "ExecStartPre=+/usr/bin/chown $base $STATE/work/$id\n";
+            $t .= "BindPaths=$STATE/work/$id:/work\nReadWritePaths=/work\n";
+        }
+        else {
+            $t .= "StateDirectory=$base\nStateDirectoryMode=0700\n";
+            $t .= "BindPaths=/var/lib/private/$base:/work\n";
+        }
     }
     $t .= <<'HARDEN';
 NoNewPrivileges=yes
@@ -337,6 +354,17 @@ sub do_sync {
             }
         }
         my $base = unit_base( $site, $id );
+        if ( $mf->{work} ) {
+            my $prebound = work_variant() eq 'prebound';
+            if ($prebound) {
+                mkdir "$STATE/work";
+                mkdir "$STATE/work/$id", 0700;
+                chmod 0700, "$STATE/work/$id";
+            }
+            if ( open( my $wf, '>', "$STATE/work-dir-$id" ) ) { print {$wf} $prebound ? "$STATE/work/$id\n" : "/var/lib/private/$base\n"; close $wf; }
+            if ( defined $ENV{P0_WORK_VARIANT} && open( my $vf, '>', "$STATE/work-variant" ) ) { print {$vf} "$ENV{P0_WORK_VARIANT}\n"; close $vf; }
+            slog( 'WORK id=' . $id . ' variant=' . work_variant() );
+        }
         mkdir "$ROOTS/$id" unless -d "$ROOTS/$id";
         my $c1 = write_atomic( "$UNITDIR/$base.service", service_text( $site, $id, $mf, $uid, \@ips ) );
         my $c2 = write_atomic( "$UNITDIR/$base.socket", socket_text( $site, $id, $user, ( getgrgid($gid) )[0] ) );

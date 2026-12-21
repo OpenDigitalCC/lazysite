@@ -257,7 +257,8 @@ for m in $P0_MODS; do
     case "$out" in *refused-by-worker*) [ "$refused" -ge 1 ] && ok=PASS ;; esac
     emit CASE "C32-sock-peercred@$m" "$ok" "socket mode opened to 0666 for this check only (restored to $(stat -c %a "$sp")): another uid connects, the worker closes it without serving: $out; 'peer refused' in the journal $refused times"
 done
-wdir="/var/lib/private/lazysite-mod-$P0_SITE--p0b"
+wdir="$(cat "$P0_STATE/work-dir-p0b" 2>/dev/null)"
+emit INFO work-area-variant - "work area of p0b: $wdir ($(cat "$P0_STATE/work-variant" 2>/dev/null || echo 'state: StateDirectory= bound at /work, as CORE 5.8.2 says'))"
 wuid="$(worker_uid p0b)"
 if [ "$(stat -c '%u %a' "$wdir" 2>/dev/null)" = "$wuid 700" ] && [ -d "$wdir/.git" ]; then
     emit CASE X-work-area-host PASS "the work area $wdir is owned by the worker uid $wuid, mode 700, and holds the git repository the call child made"

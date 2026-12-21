@@ -210,8 +210,9 @@ cat "$P0_STATE/sync.log" >>"$P0_LOGFILE"
 systemctl start "lazysite-modworkers-$P0_SITE.path"
 
 # ---- smoke
-fail=0
-for m in $P0_MODS; do
+# One module: wait for its socket, call it once, and on failure write the unit text, status and journal.
+smoke_one() {
+    local m="$1" out
     for _ in 1 2 3 4 5 6 7 8 9 10; do
         [ "$(p0_prop "$(p0_sock "$m")" ActiveState)" = active ] && break
         sleep 1
@@ -220,14 +221,32 @@ for m in $P0_MODS; do
     out="$(timeout 30 setpriv --reuid="$P0_SITE_USER" --regid="$P0_SITE_USER" --init-groups env P0_ROOT="$P0_ROOT" P0_SITE="$P0_SITE" perl "$P0_PKG/core.pl" call "$m" '{"op":"nop"}' 2>&1)"
     p0_log "setup: first call to $m: $out"
     case "$out" in
-    "CALL kind=result"*) ;;
-    *)
-        fail=1
-        p0_log "setup: $m did not answer. unit status follows"
-        systemctl status "$(p0_svc "$m")" --no-pager -l >>"$P0_LOGFILE" 2>&1
-        journalctl -u "$(p0_svc "$m")" -n 40 --no-pager >>"$P0_LOGFILE" 2>&1
-        ;;
+    "CALL kind=result"*) return 0 ;;
     esac
+    p0_log "setup: $m did not answer. the unit file, status and journal follow"
+    {
+        printf '%s\n' "---- $P0_UNITDIR/$(p0_svc "$m")"
+        cat "$P0_UNITDIR/$(p0_svc "$m")"
+        printf '%s\n' "---- $P0_UNITDIR/$(p0_sock "$m")"
+        cat "$P0_UNITDIR/$(p0_sock "$m")"
+    } >>"$P0_LOGFILE" 2>&1
+    systemctl status "$(p0_svc "$m")" --no-pager -l >>"$P0_LOGFILE" 2>&1
+    journalctl -u "$(p0_svc "$m")" -n 40 --no-pager >>"$P0_LOGFILE" 2>&1
+    return 1
+}
+fail=0
+for m in $P0_MODS; do
+    if ! smoke_one "$m"; then
+        if [ "$m" = p0b ] && [ ! -s "$P0_STATE/work-variant" ]; then
+            p0_log "setup: FINDING: p0b does not start with StateDirectory= and DynamicUser= under RootDirectory=; trying the fallback (a root-made directory bound at /work, chowned by a privileged ExecStartPre)"
+            systemctl stop "$(p0_svc p0b)" 2>/dev/null
+            systemctl reset-failed "$(p0_svc p0b)" 2>/dev/null
+            P0_WORK_VARIANT=prebound perl "$P0_PKG/sync.pl" --sync "$P0_SITE" --site-root "$S" --force >>"$P0_LOGFILE" 2>&1
+            smoke_one p0b || fail=1
+        else
+            fail=1
+        fi
+    fi
 done
 if ! (exec 3<>/dev/tcp/127.0.0.2/18080) 2>/dev/null; then
     fail=1

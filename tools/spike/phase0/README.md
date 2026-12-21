@@ -103,3 +103,8 @@ Rows with status `NOT-COVERED` are counted in the summary. The vhost templates r
 ## Exit status and the expected-case list
 
 `run.sh` exits 1 when any case FAILs. `data/expected-cases.txt` lists the case ids it must find; a missing one (a crashed, timed-out or skipped step) is a `MISSING-<id>` FAIL. `p0b` has `TasksMax=24` rather than the spec formula's 10, because one `git push` needs the call child, git, git-remote-http, the askpass helper and pack-objects; `p0a` keeps 10.
+
+## Findings from the first lab run (aidev-lzp0-spike, Debian 13, systemd 257.13, kernel 6.12)
+
+- `DynamicUser=yes` with `RootDirectory=` and `StateDirectory=` (CORE 5.8.2: "a `work` area ... `StateDirectory=` bound at `/work`") does not start: every spawn fails at the NAMESPACE step with EPERM on `/var/lib/<unit>` (the state directory's symlink in the root), status 226. The same unit without a work area (p0a) starts in 186 ms. The cause is not confirmed: the `systemd.exec(5)` text on the host does not describe this combination, and a user-namespace or mount-point-creation failure inside the root directory is a hypothesis only.
+- setup.sh therefore tries the spec form first and, if the work-area module does not answer, rewrites its unit with the smallest change: a root-made directory `/var/lib/p0spike/work/<id>` (mode 0700) bound at `/work` with `BindPaths=`, handed to the dynamic uid by `ExecStartPre=+/usr/bin/chown <unit-name>` (a `+` command runs outside the sandbox; a dynamic user's name is the unit name). The variant used is in `/var/lib/p0spike/work-variant` and in the results (`INFO work-area-variant`). If the fallback is what works, CORE 5.8.2 needs that correction in phase 1: it drops `StateDirectory=` for the work area and adds the pre-start chown.
