@@ -174,6 +174,10 @@ subtest '--patch is refused unless the base passed, and off stable and edge' => 
 };
 
 subtest 'tools/gate-main.sh --patch is refused off stable and edge, before it does anything' => sub {
+    # SM1595: refused before it locks; the state is its own all the same (t/lint/1033).
+    local $ENV{LAZYSITE_GATE_TEST} = 1;
+    local $ENV{LAZYSITE_GATE_STATE_ROOT} = tempdir( CLEANUP => 1 );
+    local $ENV{LAZYSITE_HEAVY_LOCK}      = "$ENV{LAZYSITE_GATE_STATE_ROOT}/heavy.lock";
     my $out = run_cmd( 'bash', "$root/tools/gate-main.sh", '--version', '9.9.9', '--beta', '--patch' );
     is( $? >> 8, 2, 'a beta gate-main --patch is refused' );
     is( $out, "gate-main: --patch is for a stable (--final) or an edge gate; the beta channel runs the whole suite.\n", 'in one line' );

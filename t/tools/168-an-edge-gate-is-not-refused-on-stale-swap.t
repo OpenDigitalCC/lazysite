@@ -33,7 +33,13 @@ sub gate {
     local $ENV{LAZYSITE_PF_MEMINFO}     = "$tmp/meminfo";
     local $ENV{LAZYSITE_PF_MIN_DISK_KB} = 999_999_999_999;
     local $ENV{LAZYSITE_STAGE_DIR}      = "$tmp/stage";
-    my $cmd = join ' ', map {"\Q$_\E"} 'bash', "$root/tools/gate-main.sh",
+ # SM1595: the gate's lock, its receipts and the heavy lock are this test's own, never the
+ # real gate's (t/lint/1033).
+    local $ENV{LAZYSITE_GATE_TEST}       = 1;
+    local $ENV{LAZYSITE_GATE_STATE_ROOT} = "$tmp/state";
+    local $ENV{LAZYSITE_HEAVY_LOCK}      = "$tmp/heavy.lock";
+    delete local $ENV{LAZYSITE_HEAVY_HELD};
+    my $cmd = join ' ', map { "\Q$_\E" } 'bash', "$root/tools/gate-main.sh",
         '--version', '9.9.9', '--stage-dir', "$tmp/stage", @args;
     my $out = `$cmd 2>&1`;
     return ( $? >> 8, $out );

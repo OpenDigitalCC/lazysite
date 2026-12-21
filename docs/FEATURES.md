@@ -1011,7 +1011,9 @@ when it writes. Lazysite holds no Odoo model name, field name or RPC shape -
   as the connection user's; otherwise it runs as the connection user.
 - **The call record** (`lazysite/odoo/calls.jsonl`) is one line per call with
   fixed fields - never a value, a report or a key - and one `odoo-call` audit
-  line. Odoo's fault text is logged and never returned.
+  line. Its `phase` names the request: `plan`, `apply`, `confirm`, `resume`, `run`, and
+  `run-apply` for a write sent to oomd as the one request (SM1593; the three-request
+  path records `apply`). Odoo's fault text is logged and never returned.
 - **A binding may run as the service login** (`credential: service`, the
   connection's `odoo_service_login` and its key file) for the operations that are
   the site's own and no person's: `shop.abandoned` (scheduled only),

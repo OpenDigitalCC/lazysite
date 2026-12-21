@@ -1568,7 +1568,7 @@ needs it (a guest's later calls name it); lazysite keeps nothing.
 
 One line per call in `lazysite/odoo/calls.jsonl`, with fixed fields only: when,
 the call id, the actor, the visitor hash, the IP, the Odoo login, the binding,
-the operation, the mode, the phase (`run`, `plan`, `apply`), the outcome, the
+the operation, the mode, the phase (`run`, `plan`, `apply`, and `run-apply` for an `apply: immediate` write sent to oomd as one request), the outcome, the
 refusal kind, the duration, and, for a call that carried an `Idempotency-Key`, the
 key OOM holds (`idem`) and whether the answer was a repeat (`repeat`), and, for a
 call that carried request secrets, how many (`secrets`). Never a parameter value, a secret, a report or a key.

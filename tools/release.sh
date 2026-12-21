@@ -135,6 +135,13 @@ set -e
 # The repository this script belongs to - the one it gates, builds and tags.
 ORIGIN=$(cd "$(dirname "$0")/.." && pwd)
 
+# SM1595: receipts are plain text; a state root moved by the environment would let a hand-written
+# one through build. release.sh never reads LAZYSITE_GATE_STATE_ROOT: it refuses a run that has it.
+if [ -n "${LAZYSITE_GATE_STATE_ROOT:-}" ]; then
+    echo "release: LAZYSITE_GATE_STATE_ROOT is set; release.sh reads its state from the repository only. Unset it." >&2
+    exit 2
+fi
+
 # SM328: where the gate runs, taken from the environment rather than hard-coded.
 #
 # This was /tmp/lazysite-release-$$. On a host whose /tmp is a tmpfs the gate

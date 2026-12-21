@@ -1125,6 +1125,9 @@ our $CAP_WINDOW      = 3600;
 # `in-process` - for the call record's `via` and SM1144's `call` phase, whose
 # Server-Timing description says which. Undef until a call reaches the engine.
 our $LAST_VIA;
+# SM1593: set when a write was sent to oomd as the one `run-apply` request, so the call record
+# says so (phase `run-apply`) and not `apply`, the three-request path's last request.
+our $LAST_RUN_APPLY;
 sub last_via  { return $LAST_VIA }
 sub reset_via { $LAST_VIA = undef; return }
 
@@ -1581,6 +1584,7 @@ sub _idem_error {
 sub call {
     my ( $b, $input, %ctx ) = @_;
     $LAST_VIA = undef;    # SM1164: until a call reaches the engine it took no path
+    $LAST_RUN_APPLY = undef;
 
     # B: a sign-in is what a session binding runs on, and ONLY that: a connection
     # binding handed one anyway ignores it, so what runs as the connection user
@@ -1750,7 +1754,7 @@ sub call {
     $res        = Lazysite::Odoo::ReadCache::finish( $rc, $res ) if $rc;
     $rec{cache} = $rc->{state} if $rc && $rc->{state} =~ /\A(?:miss|skip)\z/;
     my $out = _finish( \%rec, $res, $err, $t0,
-        $class->writes ? ( $b->{apply} eq 'immediate' ? 'apply' : 'plan' ) : _is_immediate($class) ? 'apply' : 'run' );
+        $class->writes ? ( $b->{apply} eq 'immediate' ? ( $LAST_RUN_APPLY ? 'run-apply' : 'apply' ) : 'plan' ) : _is_immediate($class) ? 'apply' : 'run' );
     # SM1395: an anonymous binding's immediate apply is spent as it answers - the
     # parameters leave its records now (a confirm's and a resume's leave with the
     # blobs, below).
@@ -2676,6 +2680,7 @@ sub _run {
         log_event( 'WARN', 'odoo', 'the Odoo daemon is not answering; this call runs in-process',
             binding => $b->{id}, operation => $b->{operation} );
     }
+    $LAST_RUN_APPLY = undef;
     $LAST_VIA = 'in-process';
     $class    = _real_class($class);    # SM1180: a stored declaration cannot run anything
     my $ctx = context( $conn, actor => _actor_label(%$c),
@@ -2781,6 +2786,7 @@ sub _run_daemon {
         my $e = $@;
         die $e unless _unknown_run_apply($e);
         Lazysite::Odoo::Daemon::not_offered( $DOCROOT, 'run-apply' ); # the record was wrong: nothing was planned
+        $LAST_RUN_APPLY = undef;
     }
     _phase('plan') if $class->writes;
     my $r = $cl->run( $b->{operation}, $params, %req, %ik );
@@ -2877,6 +2883,7 @@ sub _run_apply {
     my $key = $idem // ( 'lz1-r' . ( Lazysite::Odoo::Visitor::random_hex(16)
                 or die Odoo::Error->new( kind => 'config', message => 'no CSPRNG for a request key' ) ) );
     _phase('run-apply');
+    $LAST_RUN_APPLY = 1;
     my $ar = $cl->call( { phase => 'run-apply', op => $b->{operation}, params => $params, %$req,
             note => "apply: immediate on the binding $b->{id}", idem => $key } );
     _phase('call');

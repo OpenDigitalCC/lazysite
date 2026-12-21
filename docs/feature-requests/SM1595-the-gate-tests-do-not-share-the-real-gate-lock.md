@@ -4,10 +4,11 @@ title: "SM1595: the gate's own tests do not share the real gate's lock"
 subtitle: "t/tools/168 runs tools/gate-main.sh from a worktree, and gate-main takes its lock under the main checkout's tmp/release-gate (it finds the checkout through git-common-dir), so a test run while a real gate is gating fails."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-18
 raised-by: "the lazysite dev agent, from the SM1592 test run of 18 December 2026"
 area: tooling
+status-note: "SHIPPED (next release) - gate-main.sh and gate-remote.sh honour LAZYSITE_GATE_STATE_ROOT and LAZYSITE_HEAVY_LOCK for a test only (LAZYSITE_GATE_TEST=1, path under the temp dir; else exit 2); release.sh refuses the state root. t/tools/168, 681 set their own. t/lint/1033 fails a test naming a real lock or running the real gate script without them; t/tools/1032 proves the refusals."
 ---
 
 # What happens

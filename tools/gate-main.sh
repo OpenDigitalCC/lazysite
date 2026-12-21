@@ -26,7 +26,9 @@
 # DETACHED, as release.sh's own steps are: `setsid -w ... </dev/null`, so
 # nothing in the gate can reach a terminal or prompt for a password, and this
 # script calls no sudo, systemctl or pkexec (t/lint/208). One run at a time: a
-# second is refused while the first holds tmp/release-gate/.gate-main.lock.
+# second is refused while the first holds tmp/release-gate/.gate-main.lock. LAZYSITE_GATE_STATE_ROOT=DIR
+# (SM1595, tests only: with LAZYSITE_GATE_TEST=1 and DIR under the temp dir, else refused) puts
+# tmp/release-gate under DIR in place of the main checkout. LAZYSITE_HEAVY_LOCK is bound the same way.
 # The whole gate's output is in tmp/release-gate/VERSION/gate-main.log.
 #
 # SM1454 (a small patch is cheap to release):
@@ -66,6 +68,23 @@ refuse() {
     local line
     for line in "$@"; do echo "gate-main: $line" >&2; done
     exit 2
+}
+
+# SM1595: LAZYSITE_GATE_STATE_ROOT and LAZYSITE_HEAVY_LOCK move the gate's lock, receipts and heavy
+# lock, so two real gates could lock different files. They are honoured for a TEST only: it says so
+# (LAZYSITE_GATE_TEST=1) and the path is under the system temp dir, resolved, with no `..`.
+# Anything else is refused, exit 2.
+gate_test_path() {
+    local name=$1 val=${!1:-} base p
+    [ -n "$val" ] || return 0
+    case "$val" in *..*) refuse "$name=$val has a '..'; a test's path is plain." ;; esac
+    [ "${LAZYSITE_GATE_TEST:-}" = 1 ] || refuse "$name is set and LAZYSITE_GATE_TEST is not 1: only a test may move the gate's lock; unset $name."
+    base=$(realpath -m "${TMPDIR:-/tmp}") || refuse "cannot resolve the temp dir."
+    p=$(realpath -m "$val") || refuse "cannot resolve $name."
+    case "$p" in
+        "$base"/*) ;;
+        *) refuse "$name=$val is not under $base; a test's lock lives under the temp dir." ;;
+    esac
 }
 
 need_value() { [ $# -ge 2 ] || refuse "$1 needs a value"; }
@@ -155,6 +174,11 @@ burned "$VERSION"
 # switches branches in the main checkout - leaves its receipt where build looks.
 STATE_ROOT=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || STATE_ROOT="$ROOT/.git"
 STATE_ROOT=$(dirname "$STATE_ROOT")
+# SM1595: a TEST may point the gate at a state root of its own (see the top of this file). A real gate
+# never honours it: both variables need LAZYSITE_GATE_TEST=1 and a path under the system temp dir.
+gate_test_path LAZYSITE_GATE_STATE_ROOT
+gate_test_path LAZYSITE_HEAVY_LOCK
+STATE_ROOT=${LAZYSITE_GATE_STATE_ROOT:-$STATE_ROOT}
 GATE_DIR="$STATE_ROOT/tmp/release-gate"
 RECEIPT_DIR="$GATE_DIR/$VERSION"
 RECEIPT="$RECEIPT_DIR/receipt"
@@ -209,6 +233,8 @@ LOG="$RECEIPT_DIR/gate-main.log"
 echo "gate-main: gating ${SHA:0:12} ($REF) as $VERSION, $CHANNEL; output in $LOG"
 START=$(date +%s)
 RC=0
+# SM1595: a test-state gate never runs release.sh, which would write the real receipts.
+[ -z "${LAZYSITE_GATE_STATE_ROOT:-}" ] || refuse "LAZYSITE_GATE_STATE_ROOT is set: a test gate stops before release.sh."
 # 9>&- : the lock is this script's, not the gate's - a process the gate leaves
 # behind must not hold it for ever.
 setsid -w bash "$ROOT/tools/release.sh" gate "$VERSION" --commit "$SHA" \

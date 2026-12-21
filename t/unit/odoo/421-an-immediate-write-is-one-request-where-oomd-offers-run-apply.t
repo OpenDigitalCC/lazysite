@@ -320,6 +320,27 @@ subtest 'the one request is the person\'s label with a note naming the binding, 
     is( $run->{approval}{by}, 'account:sam', 'oomd\'s approval is by the person' ) or diag explain $run;
 };
 
+# SM1593: the call record says which path a write took.
+subtest 'the call record says run-apply for the one request and apply for the three' => sub {
+    my $last = sub { return Lazysite::Odoo::read_calls()->[0] };
+    stand();
+    call_b( 'make_now', { name => 'RecOne' } );
+    is( $last->()->{phase}, 'run-apply', 'a one-request write is recorded as run-apply' );
+    is( $last->()->{via},   'daemon',    'through oomd' );
+    stand( phases => [] );
+    call_b( 'make_now', { name => 'RecThree' } );
+    is( $last->()->{phase}, 'apply', 'the three requests keep apply for the last one' );
+    stand( unknown_phase => 1 );
+    call_b( 'make_now', { name => 'RecOld' } );
+    is( $last->()->{phase}, 'apply', 'an old daemon\'s fall-back to three requests is recorded as apply' );
+    stand( transport => 1 );
+    call_b( 'make_now', { name => 'RecLost' } );
+    is( $last->()->{phase}, 'run-apply', 'a one-request write that failed is still recorded as run-apply' );
+    stand();
+    call_b( 'make_later', { name => 'RecPlan' } );
+    is( $last->()->{phase}, 'plan', 'a plan alone is still plan' );
+};
+
 subtest 'the access log\'s phases for a one-request write name run-apply and none of plan, approve, apply' => sub {
     stand();
     Lazysite::Timing::begin();
@@ -353,6 +374,7 @@ subtest 'the real oomd (boom 0.65) lists run-apply and answers one request, with
     is( partners(), $n0 + 1, 'one new record in the fake Odoo' );
     my $m = meta_of( $r->{plan} );
     is( $m->{run_apply}, 1, 'the record is marked as a run-apply write' );
+    is( Lazysite::Odoo::read_calls()->[0]{phase}, 'run-apply', 'and the call record says run-apply' );
     my $run = slurp_json("$d/lazysite/odoo/runs/$m->{run_id}/run.json");
     is( $run->{approval}{by}, 'account:sam', 'the real oomd\'s approval is by the person' ) or diag explain $run;
     my $again = call_b( 'make_now', { name => 'RealRunApply' }, idem_key => 'real-run-apply-0008-i' );

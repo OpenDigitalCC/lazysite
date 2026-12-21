@@ -4,10 +4,11 @@ title: "SM1593: the Odoo call record says run-apply when a write went as one req
 subtitle: "An immediate write through oomd's run-apply phase is recorded in calls.jsonl with phase apply, as the three-request path is, so the record cannot tell the two apart."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-18
 raised-by: "odoo, from the SM1581 check against a real oomd (boom 0.65, lazysite 0.17.16, lab18) on 18 December 2026"
 area: odoo
+status-note: "SHIPPED (next release) - a write sent as the one run-apply request is recorded in calls.jsonl with phase run-apply; the three requests, and a fall-back from an old oomd, keep apply. No reader of the field depended on apply. Tests: t/unit/odoo/421 (stand-in, old daemon, real boom 0.65 oomd). FEATURES names the phase."
 ---
 
 # What happens

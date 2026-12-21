@@ -38,6 +38,23 @@ refuse() {
   exit 2
 }
 
+# SM1595: LAZYSITE_GATE_STATE_ROOT and LAZYSITE_HEAVY_LOCK move the gate's lock, receipts and heavy
+# lock, so two real gates could lock different files. They are honoured for a TEST only: it says so
+# (LAZYSITE_GATE_TEST=1) and the path is under the system temp dir, resolved, with no `..`.
+# Anything else is refused, exit 2.
+gate_test_path() {
+  local name=$1 val=${!1:-} base p
+  [ -n "$val" ] || return 0
+  case "$val" in *..*) refuse "$name=$val has a '..'; a test's path is plain." ;; esac
+  [ "${LAZYSITE_GATE_TEST:-}" = 1 ] || refuse "$name is set and LAZYSITE_GATE_TEST is not 1: only a test may move the gate's lock; unset $name."
+  base=$(realpath -m "${TMPDIR:-/tmp}") || refuse "cannot resolve the temp dir."
+  p=$(realpath -m "$val") || refuse "cannot resolve $name."
+  case "$p" in
+    "$base"/*) ;;
+    *) refuse "$name=$val is not under $base; a test's lock lives under the temp dir." ;;
+  esac
+}
+
 VERSION=""
 COMMIT_REF=main
 CHANNEL=edge
@@ -85,6 +102,9 @@ done
 # The state is in the main checkout, wherever the code runs from (Q14b), as release.sh has it.
 COMMON=$(git -C "$ROOT" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || refuse "$ROOT is not in a git repository"
 STATE=$(dirname "$COMMON")
+# SM1595: a test may move the gate's state (see gate_test_path); a real gate never honours it.
+gate_test_path LAZYSITE_GATE_STATE_ROOT
+STATE=${LAZYSITE_GATE_STATE_ROOT:-$STATE}
 GATE_DIR="$STATE/tmp/release-gate"
 RECEIPT_DIR="$GATE_DIR/$VERSION"
 STAGE="$STATE/tmp/gate-remote"
