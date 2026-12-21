@@ -4,11 +4,11 @@ title: "SM1625: a container restart backs up every site again, though each is al
 subtitle: "In the 387-site scale run on 0.17.18 each first start of a site after a container start wrote a 1,140 kB pre-upgrade backup on a site already at that version, and the backups were 99% of the volume's growth. The control that a start which changes nothing writes nothing does not yet hold."
 brand: plain
 standard-margins: true
-status: shipped
+status: partial
 raised: 2026-12-21
 raised-by: "the lazysite testing agent, gate 2 part A scale run, lab machine lazysite-dev-1, 21 December 2026"
 area: container
-status-note: "SHIPPED (next release) - an install.pl reinstall whose plan writes no file (each file already as shipped, nothing removed) writes no backup and says so; one that restores an edited shipped file, and an upgrade, still writes one. Retention and the container default are unchanged; bounding backups is still open. Test: tools/1614."
+status-note: "PARTIALLY SHIPPED (next release): a reinstall that would change nothing writes no backup and says so; an upgrade, and a reinstall that restores a file or has a conversion to run, still writes one. Remaining: acceptance point 3, bounding old backups (retention, container default, size or age limit). Test: tools/1614."
 ---
 
 # What was observed
@@ -60,3 +60,12 @@ What that gives, from the code and not measured: at the default a site holds at 
 - Old pre-upgrade backups are bounded. The options are: the default `backup_retention` of 3 stays as it is; a lower default for the container; a size or age limit on `backups/` per site; or a limit for the whole sites volume. The filing does not choose among them.
 
 A test or a measured run shows each: a restart with the listed sites at the image's version leaves `backups/` as it was, and an upgrade leaves one new backup.
+
+# Built
+
+An install.pl `--mode reinstall` takes no backup when its plan writes no file: no install or remove step, and every overwrite step's file already has the shipped bytes. It also asks the steps that run after the plan: the handler contract's dry run, the retired `lazysite.conf` keys, `address-lists.json`, and the once-steps not yet recorded in the state. If any might act, the backup is taken. The output says `Backup: skipped - ...` when it is not. Upgrades back up as before. Test: t/tools/1614, run as the tarball route and as the container's `--engine shared` call.
+
+Known and accepted:
+
+- A preserve step (an edited seed or page left as it is) rewrites the state's baseline for that file, and the backup is not taken for it; the file itself is not touched.
+- A mode repair of a file whose bytes are already as shipped is not backed up.

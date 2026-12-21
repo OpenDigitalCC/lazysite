@@ -1267,7 +1267,7 @@ sub cmd_install {
     my $backup_path;
     if ( $mode ne 'fresh' ) {
         # SM1625: a reinstall that would write no file has nothing to protect.
-        my $unchanged = reinstall_changes_nothing( $mode, $plan );
+        my $unchanged = reinstall_changes_nothing( $mode, $plan, $state, $o, \%subs );
         if ($unchanged) {
             info("Backup: skipped - $unchanged");
         }
@@ -3775,7 +3775,7 @@ sub create_runtime_paths {
 # nothing; 'install', 'remove', and an 'overwrite' whose destination differs from the shipped
 # bytes (or is a symlink) do.
 sub reinstall_changes_nothing {
-    my ( $mode, $plan ) = @_;
+    my ( $mode, $plan, $state, $o, $subs ) = @_;
     return '' unless $mode eq 'reinstall';
     for my $step (@$plan) {
         my $a = $step->{action};
@@ -3786,8 +3786,54 @@ sub reinstall_changes_nothing {
         my $have = eval { sha256_of($dest) };
         return '' unless defined $have && $have eq $step->{sha256};
     }
-    return 'the reinstall would write no file (every file it lays is already as shipped), '
-        . 'so a backup would hold only what is already installed.';
+
+    # The steps after the plan can rewrite site files too: they must have nothing to do.
+    return '' if post_plan_steps_may_act( $state, $o, $subs );
+    return 'the reinstall would write no file (every file it lays is already as shipped) and no '
+        . 'conversion has work to do, so a backup would hold only what is already installed.';
+}
+
+# SM1625: WOULD A STEP AFTER THE PLAN TOUCH A SITE FILE? True when it might (the backup is then
+# taken). The handler conversion has a dry run, which is asked. The retired conf keys are looked
+# for in the conf. The once-steps have no way to tell in advance what they will find, so a site
+# whose state does not yet record one is treated as having work for it: the run records it, and
+# the next reinstall is not held back. The address lists file is the old store the conversion reads.
+sub post_plan_steps_may_act {
+    my ( $state, $o, $subs ) = @_;
+    my %once = map { $_ => 1 } ( ref( $state->{once} ) eq 'ARRAY' ? @{ $state->{once} } : () );
+    for my $name (qw(extensions-rename login-rate-limit-on address-profiles-converted)) {
+        return 1 unless $once{$name};
+    }
+    return 1 if -e lazysite_dir_for( $o->{docroot} ) . '/auth/address-lists.json';
+
+    my $conf = _conf_path( $o->{docroot} );
+    if ( -f $conf ) {
+        open my $fh, '<', $conf or return 1;
+        while (<$fh>) {
+            return 1 if /^\s*(?:manager_upload_blocked_paths|db_render_raw)\s*:/;
+        }
+        close $fh;
+    }
+
+    my $tool = resolve_placeholders( '{ENGINE}/tools/lazysite-handlers.pl', $subs );
+    return 0 unless -f $tool;
+    my $pid = open my $rd, '-|';
+    return 1 unless defined $pid;
+    if ( !$pid ) {
+        if ( $> == 0 ) {
+            my @st = stat $o->{docroot};
+            if ( @st && $st[4] != 0 ) {
+                POSIX::setgid( $st[5] );
+                POSIX::setuid( $st[4] );
+            }
+        }
+        open STDERR, q{>&}, \*STDOUT or POSIX::_exit(127);
+        exec( $^X, $tool, 'convert', '--dry-run', '--docroot', $o->{docroot} ) or POSIX::_exit(127);
+    }
+    my $out = do { local $/; <$rd> };
+    close $rd;
+    return 1 if $?;
+    return ( ( $out // '' ) =~ /\Ahandlers: nothing to convert\s*\z/ ) ? 0 : 1;
 }
 
 sub create_backup {
