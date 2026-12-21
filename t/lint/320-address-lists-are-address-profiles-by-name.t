@@ -53,6 +53,7 @@ my @HISTORY = (
     qr{\Adocs/(?:feature-requests|review|releases|adr)/},
     # The refactor study's assessment: a dated record of the tree and of other products, history like docs/review/.
     qr{\Adocs/plans/refactor/assessment/},
+    qr{\Adocs/plans/refactor/phase0/},    # its tables name test files
     qr{\Adocs/decision-register\.md\z},
     qr{\Adocs/SECURITY\.md\z},    # the register's entries for 0.15.10 and later
     qr{\Asecurity/},
