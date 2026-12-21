@@ -31,6 +31,10 @@ for u in "$P0_SITE_USER" "$P0_OTHER_USER" "$P0_GIT_USER" "lazysite-mod-$P0_SITE-
         p0_log "teardown: LEFT user $u"
         left=1
     fi
+    if getent group "$u" >/dev/null 2>&1; then
+        p0_log "teardown: LEFT group $u"
+        left=1
+    fi
 done
 for f in "$P0_UNITDIR"/lazysite-mod-"$P0_SITE"--* "$P0_UNITDIR"/lazysite-modworkers-"$P0_SITE".* "$P0_UNITDIR/lazysite@$P0_SITE.service" "$P0_UNITDIR/p0spike-net.service"; do
     if [ -e "$f" ]; then

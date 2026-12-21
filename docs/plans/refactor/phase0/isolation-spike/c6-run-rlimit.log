@@ -1,0 +1,7 @@
+# Trimmed copy of /srv/projects/lazysite/tmp/p0spike-c6/results/spike-run.log
+# Kept: lines matching rlimit|failing cases|SUMMARY (the rest of the log is omitted; line numbers are the source line numbers)
+80:CASE X-rlimit-cpu@p0a FAIL prlimit64 refused err=EPERM: the per-call RLIMIT_CPU of CORE 5.8.4 cannot be set from the call child
+112:CASE X-rlimit-cpu@p0b FAIL prlimit64 refused err=EPERM: the per-call RLIMIT_CPU of CORE 5.8.4 cannot be set from the call child
+172:INFO SUMMARY - cases=123 pass=114 fail=9 missing=4 not_covered=3 (vhost refusal: separate phase 0 item on lab VM 1; Hestia: needs the Hestia lab) elapsed=45s of 840s; files in /home/debian/p0/results: spike-results.tsv spike-run.log spike-sync.log spike-httpd.log spike-core-audit.log spike-journal.log
+173:2026-12-21T09:32:58Z run: failing cases: UNIT-properties@p0b X-rlimit-cpu@p0a C32-net-egress@p0b X-rlimit-cpu@p0b X-git-credential-channel@p0b MISSING-SA-idle-exit@p0a MISSING-SA-idle-exit@p0b MISSING-SA-reactivate@p0a MISSING-SA-reactivate@p0b 
+175:2026-12-21T09:32:58Z run: failing cases: UNIT-properties@p0b X-rlimit-cpu@p0a C32-net-egress@p0b X-rlimit-cpu@p0b X-git-credential-channel@p0b MISSING-SA-idle-exit@p0a MISSING-SA-idle-exit@p0b MISSING-SA-reactivate@p0a MISSING-SA-reactivate@p0b 

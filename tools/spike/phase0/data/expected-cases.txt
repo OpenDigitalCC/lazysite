@@ -1,6 +1,8 @@
 # Case ids run.sh expects to find as CASE rows (kind CASE, any status). One per line;
 # `@*` stands for @p0a and @p0b. A missing id is reported as a FAIL, so a crashed or
 # skipped step cannot pass by saying nothing.
+# An id ending in +prefork is expected only when run.sh logged crossing-ceiling OVER (the
+# pre-forked stage ran).
 UNIT-verify@*
 UNIT-properties@*
 C32-socket-perms@*
@@ -28,6 +30,9 @@ C32-fds-closed@*
 C32-call-end-pgrp@*
 C32-call-end-setsid@*
 C32-call-end-orphan@*
+C32-call-end-pgrp@*+prefork
+C32-call-end-setsid@*+prefork
+C32-call-end-orphan@*+prefork
 C32-svc-foreign-token@*
 C32-svc-capability-denied@*
 X-svc-limit-64@*

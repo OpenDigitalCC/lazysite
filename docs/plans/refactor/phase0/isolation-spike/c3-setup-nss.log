@@ -1,0 +1,35 @@
+# Trimmed copy of /srv/projects/lazysite/tmp/p0spike-c3/results/spike-setup.log
+# Kept: lines matching chown|FINDING|trying work-area|prebound|setup: (the rest of the log is omitted; line numbers are the source line numbers)
+1:2026-12-21T09:09:09Z setup: start (source /home/debian/p0/work/src/tools/spike/phase0)
+2:2026-12-21T09:09:09Z setup: Debian GNU/Linux 13 (trixie), kernel 6.12.115+deb13.1-amd64, systemd 257 (257.13-1~deb13u1), cgroup fs cgroup2fs, cpus 2, arch x86_64
+7:2026-12-21T09:09:12Z setup: users
+8:2026-12-21T09:09:12Z setup: site user p0site uid 999, other user uid 995, git user uid 994
+9:2026-12-21T09:09:12Z setup: package tree /usr/local/share/p0spike
+10:2026-12-21T09:09:13Z setup: fake site /srv/p0spike/site
+11:2026-12-21T09:09:13Z setup: bare repository and credentials
+12:2026-12-21T09:09:13Z setup: pool stand-in and remote units
+13:2026-12-21T09:09:13Z setup: sync step (reader drops to uid 999)
+14:2026-12-21T09:09:15Z setup: lazysite-mod-p0site--p0a.socket is active, lazysite-mod-p0site--p0a.service is inactive (socket activation: the service starts on the first call)
+15:2026-12-21T09:09:15Z setup: first call to p0a: CALL kind=result elapsed_ms=181.98 result
+16:2026-12-21T09:09:15Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is inactive (socket activation: the service starts on the first call)
+17:2026-12-21T09:09:29Z setup: first call to p0b: CALL kind=timeout elapsed_ms=14015.36 timeout
+18:2026-12-21T09:09:29Z setup: p0b did not answer. the unit file, status and journal follow
+19:2026-12-21T09:09:29Z setup: FINDING: p0b does not start with StateDirectory= and DynamicUser= under RootDirectory=; trying the fallback (a root-made directory bound at /work, chowned by a privileged ExecStartPre)
+20:2026-12-21T09:09:30Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is activating (socket activation: the service starts on the first call)
+21:2026-12-21T09:09:44Z setup: first call to p0b: CALL kind=timeout elapsed_ms=14015.82 timeout
+22:2026-12-21T09:09:44Z setup: p0b did not answer. the unit file, status and journal follow
+31:2026-12-21T09:09:15Z setup: lazysite-mod-p0site--p0a.socket is active, lazysite-mod-p0site--p0a.service is inactive (socket activation: the service starts on the first call)
+32:2026-12-21T09:09:15Z setup: first call to p0a: CALL kind=result elapsed_ms=181.98 result
+33:2026-12-21T09:09:15Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is inactive (socket activation: the service starts on the first call)
+34:2026-12-21T09:09:29Z setup: first call to p0b: CALL kind=timeout elapsed_ms=14015.36 timeout
+35:2026-12-21T09:09:29Z setup: p0b did not answer. the unit file, status and journal follow
+145:2026-12-21T09:09:29Z setup: FINDING: p0b does not start with StateDirectory= and DynamicUser= under RootDirectory=; trying the fallback (a root-made directory bound at /work, chowned by a privileged ExecStartPre)
+153:sync: WORK id=p0b variant=prebound
+157:2026-12-21T09:09:30Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is activating (socket activation: the service starts on the first call)
+158:2026-12-21T09:09:44Z setup: first call to p0b: CALL kind=timeout elapsed_ms=14015.82 timeout
+159:2026-12-21T09:09:44Z setup: p0b did not answer. the unit file, status and journal follow
+176:ExecStartPre=+/usr/bin/chown lazysite-mod-p0site--p0b /var/lib/p0spike/work/p0b
+225:    Process: 9472 ExecStartPre=/usr/bin/chown lazysite-mod-p0site--p0b /var/lib/p0spike/work/p0b (code=exited, status=1/FAILURE)
+252:Dec 21 09:09:30 aidev-lzp0-spike p0worker-p0b[9464]: chown: invalid user: ‘lazysite-mod-p0site--p0b’
+258:Dec 21 09:09:33 aidev-lzp0-spike p0worker-p0b[9468]: chown: invalid user: ‘lazysite-mod-p0site--p0b’
+264:Dec 21 09:09:37 aidev-lzp0-spike p0worker-p0b[9472]: chown: invalid user: ‘lazysite-mod-p0site--p0b’

@@ -173,8 +173,20 @@ for m in $P0_MODS; do
         got="$(p0_prop "$svc" IPAddressDeny)"
         case "$got" in *0.0.0.0/0*) ;; *) bad="$bad IPAddressDeny('$got')" ;; esac
     fi
+    got="$(p0_prop "$svc" ProtectSystem)"
+    if grep -q '^static' "$P0_STATE/work-owner-$m" 2>/dev/null; then
+        if [ "$got" != strict ]; then bad="$bad ProtectSystem(wanted strict got '$got')"; fi
+        got="$(p0_prop "$svc" RemoveIPC)"
+        if [ "$got" != yes ]; then bad="$bad RemoveIPC(wanted yes got '$got')"; fi
+    fi
+    got="$(p0_prop "$svc" SystemCallFilter)"
+    case "$got" in *setrlimit*prlimit64* | *prlimit64*setrlimit*) ;; *) bad="$bad SystemCallFilter(setrlimit and prlimit64 not re-allowed: '$got')" ;; esac
     if [ -z "$bad" ]; then
-        emit CASE "UNIT-properties@$m" PASS "systemctl show reports the CORE 5.8.2 directives of $svc"
+        if grep -q '^static' "$P0_STATE/work-owner-$m" 2>/dev/null; then
+            emit CASE "UNIT-properties@$m" PASS "CORE 5.8.2 directives, bound-form deviation: static user (DynamicUser=no, User=$(p0_prop "$svc" User), ProtectSystem=strict and RemoveIPC=yes set explicitly); the SystemCallFilter re-allows setrlimit and prlimit64: $svc"
+        else
+            emit CASE "UNIT-properties@$m" PASS "systemctl show reports the CORE 5.8.2 directives of $svc (with the setrlimit and prlimit64 re-allow)"
+        fi
     else
         emit CASE "UNIT-properties@$m" FAIL "differences:$bad"
     fi
@@ -245,7 +257,7 @@ for m in $P0_MODS; do
     uid="$(worker_uid "$m")"
     ouid="$(worker_uid "$o")"
     if [ "$m" = p0b ] && grep -q '^static' "$P0_STATE/work-owner-p0b" 2>/dev/null; then
-        emit CASE "D29-dynamic-uid@$m" "$([ "$uid" != "$ouid" ] && echo PASS || echo FAIL)" "p0b runs as the static user of the 'bound' work-area form (uid $uid), so the dynamic range does not apply; the other worker's uid is $ouid"
+        emit CASE "D29-dynamic-uid@$m" "$(case "$uid" in '' | *[!0-9]*) echo FAIL ;; *) [ "$uid" != "$ouid" ] && echo PASS || echo FAIL ;; esac)" "p0b runs as the static user of the 'bound' work-area form (uid $uid), so the dynamic range does not apply; the other worker's uid is $ouid"
     elif [ -n "$uid" ] && [ "$uid" -ge 61184 ] && [ "$uid" -le 65519 ] && [ "$uid" != "$ouid" ]; then
         emit CASE "D29-dynamic-uid@$m" PASS "worker uid $uid is in the dynamic range 61184-65519 and differs from the other worker's $ouid"
     else
@@ -422,6 +434,7 @@ journalctl --no-pager -u "lazysite-mod-$P0_SITE--*" -u "lazysite-modworkers-$P0_
 missing=0
 while IFS= read -r want; do
     case "$want" in '' | '#'*) continue ;; esac
+    case "$want" in *+prefork) grep -qP '^INFO\tcrossing-ceiling\tOVER\t' "$TSV" || continue ;; esac
     ids="$want"
     case "$want" in *'@*') ids="${want/\@\*/@p0a} ${want/\@\*/@p0b}" ;; esac
     for id in $ids; do

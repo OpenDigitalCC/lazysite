@@ -228,7 +228,10 @@ sub service_text {
     $t .= "RootDirectory=$ROOTS/$id\n";
     $t .= 'BindReadOnlyPaths=' . join( ' ', @bind ) . "\n";
     if ( $mf->{work} ) {
-        if ( $wv eq 'bound' ) { $t .= "BindPaths=$STATE/work/$id:/work\n"; }
+        if ( $wv eq 'bound' ) {
+            # a static User= does not imply what DynamicUser=yes does; set it explicitly
+            $t .= "BindPaths=$STATE/work/$id:/work\nReadWritePaths=/work\nProtectSystem=strict\nRemoveIPC=yes\n";
+        }
         else {
             $t .= "StateDirectory=$base\nStateDirectoryMode=0700\n";
             $t .= "BindPaths=/var/lib/private/$base:/work\n";

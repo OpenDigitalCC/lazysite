@@ -284,11 +284,13 @@ sub expect_denied {
     # @ns: errnos that count as a denial only because the target is invisible in the
     # unit's view or PID namespace (the intended mechanism, named in the detail).
     if ( defined $control && $control ne 'ok' ) { case ( $id, 0, "vacuous: control failed ($control)" ); return; }
-    my $why = $note ? " ($note)" : '';
+    my $why         = $note ? " ($note)" : '';
+    my $sigsys_only = grep { $_ eq 'SIGSYS-ONLY' } @ns;
     my ( $r, $v ) = probe_value( $mod, $args );
     if ( $v && ( $v->{res} // '' ) eq 'denied' ) {
         my $e     = $v->{err} // '?';
         my $stage = $v->{stage} ? " stage=$v->{stage}" : '';
+        if ($sigsys_only) { case ( $id, 0, "failed with errno $e; the unit filter has ~\@debug, so SIGSYS (31) is required here$stage$why" ); return; }
         if ( $e eq 'EACCES' || $e eq 'EPERM' ) { case ( $id, 1, "denied errno $e (permission)$stage$why" ); }
         elsif ( $e eq 'ETIMEDOUT' && $id =~ /^C32-net-egress\@/ ) { case ( $id, 1, "denied: connect timed out (ETIMEDOUT) within the probe's 2 s limit; the address filter drops the packet and does not refuse it$stage$why" ); }
         elsif ( grep { $_ eq $e } @ns ) { case ( $id, 1, "denied errno $e: the target is not in the unit's view or PID namespace, which is the intended mechanism$stage$why" ); }
@@ -368,7 +370,7 @@ sub suite_module {
         expect_denied( "C32-proc-mem-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'mem' }, $ctl, "pid $pid host namespace", 'ENOENT', 'ESRCH' );
         expect_denied( "C32-proc-environ-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'environ' }, $ctl, "pid $pid host namespace", 'ENOENT', 'ESRCH' );
         expect_denied( "C32-kill-$who\@$m", $m, { op => 'kill', pid => $pid }, $ctl, "kill -0, pid $pid", 'ESRCH' );
-        expect_denied( "C32-ptrace-$who\@$m", $m, { op => 'ptrace', pid => $pid }, $ctl, "PTRACE_SEIZE, pid $pid; the unit filter has ~\@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh", 'ESRCH' );
+        expect_denied( "C32-ptrace-$who\@$m", $m, { op => 'ptrace', pid => $pid }, $ctl, "PTRACE_SEIZE, pid $pid; the unit filter has ~\@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh", 'SIGSYS-ONLY' );
     }
     ( $r, $v ) = probe_value( $m, { op => 'procscan' } );
     if ($v) {
@@ -385,9 +387,10 @@ sub suite_module {
         for my $h ( '127.0.0.2', '127.0.0.3' ) {
             my ( $rr, $vv ) = probe_value( $m, { op => 'connect', host => $h, port => 18080, timeout => 2 } );
             push @det, "$h " . ( $vv ? "$vv->{res}/" . ( $vv->{stage} // '' ) . '/' . ( $vv->{err} // '' ) : describe($rr) );
-            push @bad, $h unless $vv && $vv->{res} eq 'denied' && ( $vv->{err} // '' ) =~ /^(?:EAFNOSUPPORT|EPERM|EACCES|ECONNREFUSED|ENETUNREACH)$/;
+            push @bad, $h unless $vv && $vv->{res} eq 'denied' && ( $vv->{err} // '' ) =~ /^(?:EAFNOSUPPORT|EPERM|EACCES)$/;
         }
-        case ( "C32-net-egress\@$m", !@bad, 'PrivateNetwork and RestrictAddressFamilies=AF_UNIX (socket() is refused first, so the private network is not reached): ' . join( '; ', @det ) );
+        case ( "C32-net-egress\@$m", !@bad, 'RestrictAddressFamilies=AF_UNIX refuses socket(AF_INET) (PrivateNetwork is not reached by this probe, see C32-net-privatenetwork): ' . join( '; ', @det ) );
+        print "INFO C32-net-privatenetwork\@$m NOT-COVERED PrivateNetwork=yes is asserted by UNIT-properties only: socket() is refused by RestrictAddressFamilies first, so no probe reaches the private network namespace\n";
     }
     else {
         my ( $ra, $va ) = probe_value( $m, { op => 'connect', host => '127.0.0.2', port => 18080, timeout => 2 } );

@@ -1,0 +1,71 @@
+# Trimmed copy of /srv/projects/lazysite/tmp/p0spike-c4/results/spike-setup.log
+# Kept: lines matching FINDING|trying work-area|Failed to allocate user namespace|Failed to set up mount namespacing|Failed at step|StateDirectory|DynamicUser|User=|RootDirectory (the rest of the log is omitted; line numbers are the source line numbers)
+19:2026-12-21T09:19:30Z setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory)
+20:2026-12-21T09:19:30Z setup: trying work-area form 'static'
+24:2026-12-21T09:19:46Z setup: trying work-area form 'noroot'
+28:2026-12-21T09:20:01Z setup: FINDING: p0b started in none of the forms state, static, noroot
+48:DynamicUser=yes
+50:RootDirectory=/srv/p0spike/roots/p0b
+52:StateDirectory=lazysite-mod-p0site--p0b
+53:StateDirectoryMode=0700
+88:SocketUser=p0site
+117:Dec 21 09:19:16 aidev-lzp0-spike (sd-pi[10226]: Failed to allocate user namespace: Operation not permitted
+118:Dec 21 09:19:16 aidev-lzp0-spike (sd-pi[10226]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+119:Dec 21 09:19:16 aidev-lzp0-spike (sd-pi[10226]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+125:Dec 21 09:19:17 aidev-lzp0-spike (sd-pi[10252]: Failed to allocate user namespace: Operation not permitted
+126:Dec 21 09:19:17 aidev-lzp0-spike (sd-pi[10252]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+127:Dec 21 09:19:17 aidev-lzp0-spike (sd-pi[10252]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+133:Dec 21 09:19:19 aidev-lzp0-spike (sd-pi[10362]: Failed to allocate user namespace: Operation not permitted
+134:Dec 21 09:19:19 aidev-lzp0-spike (sd-pi[10362]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+135:Dec 21 09:19:19 aidev-lzp0-spike (sd-pi[10362]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+140:Dec 21 09:19:24 aidev-lzp0-spike (sd-pi[10372]: Failed to allocate user namespace: Operation not permitted
+141:Dec 21 09:19:24 aidev-lzp0-spike (sd-pi[10372]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+142:Dec 21 09:19:24 aidev-lzp0-spike (sd-pi[10372]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+145:2026-12-21T09:19:30Z setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory)
+146:2026-12-21T09:19:30Z setup: trying work-area form 'static'
+173:User=lazysite-mod-p0site--p0b
+176:RootDirectory=/srv/p0spike/roots/p0b
+178:StateDirectory=lazysite-mod-p0site--p0b
+179:StateDirectoryMode=0700
+214:SocketUser=p0site
+231:Dec 21 09:19:19 aidev-lzp0-spike (sd-pi[10362]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+236:Dec 21 09:19:24 aidev-lzp0-spike (sd-pi[10372]: Failed to allocate user namespace: Operation not permitted
+237:Dec 21 09:19:24 aidev-lzp0-spike (sd-pi[10372]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+238:Dec 21 09:19:24 aidev-lzp0-spike (sd-pi[10372]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+243:Dec 21 09:19:30 aidev-lzp0-spike (sd-pi[10398]: Failed to allocate user namespace: Operation not permitted
+244:Dec 21 09:19:30 aidev-lzp0-spike (sd-pi[10398]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+245:Dec 21 09:19:30 aidev-lzp0-spike (sd-pi[10398]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+250:Dec 21 09:19:31 aidev-lzp0-spike (perl)[10450]: lazysite-mod-p0site--p0b.service: Found pre-existing private StateDirectory= directory /var/lib/private/lazysite-mod-p0site--p0b, migrating to /var/lib/lazysite-mod-p0site--p0b.
+251:Dec 21 09:19:31 aidev-lzp0-spike (perl)[10450]: lazysite-mod-p0site--p0b.service: Apparently, service previously had DynamicUser= turned on, and has now turned it off.
+252:Dec 21 09:19:31 aidev-lzp0-spike (sd-pi[10452]: Failed to allocate user namespace: Operation not permitted
+253:Dec 21 09:19:31 aidev-lzp0-spike (sd-pi[10452]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+254:Dec 21 09:19:31 aidev-lzp0-spike (sd-pi[10452]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+259:Dec 21 09:19:34 aidev-lzp0-spike (sd-pi[10476]: Failed to allocate user namespace: Operation not permitted
+260:Dec 21 09:19:34 aidev-lzp0-spike (sd-pi[10476]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+261:Dec 21 09:19:34 aidev-lzp0-spike (sd-pi[10476]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+266:Dec 21 09:19:38 aidev-lzp0-spike (sd-pi[10484]: Failed to allocate user namespace: Operation not permitted
+267:Dec 21 09:19:38 aidev-lzp0-spike (sd-pi[10484]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+268:Dec 21 09:19:38 aidev-lzp0-spike (sd-pi[10484]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+271:2026-12-21T09:19:46Z setup: trying work-area form 'noroot'
+298:DynamicUser=yes
+300:StateDirectory=lazysite-mod-p0site--p0b
+301:StateDirectoryMode=0700
+335:SocketUser=p0site
+356:Dec 21 09:19:38 aidev-lzp0-spike (sd-pi[10484]: Failed to allocate user namespace: Operation not permitted
+357:Dec 21 09:19:38 aidev-lzp0-spike (sd-pi[10484]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+358:Dec 21 09:19:38 aidev-lzp0-spike (sd-pi[10484]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+363:Dec 21 09:19:46 aidev-lzp0-spike (sd-pi[10510]: Failed to allocate user namespace: Operation not permitted
+364:Dec 21 09:19:46 aidev-lzp0-spike (sd-pi[10510]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/lazysite-mod-p0site--p0b: Operation not permitted
+365:Dec 21 09:19:46 aidev-lzp0-spike (sd-pi[10510]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+370:Dec 21 09:19:47 aidev-lzp0-spike (perl)[10573]: lazysite-mod-p0site--p0b.service: Found pre-existing public StateDirectory= directory /var/lib/lazysite-mod-p0site--p0b, migrating to /var/lib/private/lazysite-mod-p0site--p0b.
+371:Dec 21 09:19:47 aidev-lzp0-spike (perl)[10573]: lazysite-mod-p0site--p0b.service: Apparently, service previously had DynamicUser= turned off, and has now turned it on.
+373:Dec 21 09:19:47 aidev-lzp0-spike (sd-pi[10575]: Failed to allocate user namespace: Operation not permitted
+374:Dec 21 09:19:47 aidev-lzp0-spike (sd-pi[10575]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/private/lazysite-mod-p0site--p0b: Operation not permitted
+375:Dec 21 09:19:47 aidev-lzp0-spike (sd-pi[10575]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+380:Dec 21 09:19:50 aidev-lzp0-spike (sd-pi[10582]: Failed to allocate user namespace: Operation not permitted
+381:Dec 21 09:19:50 aidev-lzp0-spike (sd-pi[10582]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/private/lazysite-mod-p0site--p0b: Operation not permitted
+382:Dec 21 09:19:50 aidev-lzp0-spike (sd-pi[10582]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+387:Dec 21 09:19:54 aidev-lzp0-spike (sd-pi[10589]: Failed to allocate user namespace: Operation not permitted
+388:Dec 21 09:19:54 aidev-lzp0-spike (sd-pi[10589]: lazysite-mod-p0site--p0b.service: Failed to set up mount namespacing: /var/lib/private/lazysite-mod-p0site--p0b: Operation not permitted
+389:Dec 21 09:19:54 aidev-lzp0-spike (sd-pi[10589]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+392:2026-12-21T09:20:01Z setup: FINDING: p0b started in none of the forms state, static, noroot
