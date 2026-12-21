@@ -20,11 +20,10 @@ use strict;
 use warnings;
 use Test::More;
 use File::Path qw(make_path);
-use File::Temp qw(tempdir);
 use JSON::PP   qw(decode_json);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper    qw(repo_manifest_guard serviceable_docroot);
+use TestHelper    qw(repo_manifest_guard serviceable_docroot site_tempdir);
 use PreRenameSite qw(new_site);
 use PayloadStage  qw(make_stage make_writable);
 
@@ -58,7 +57,7 @@ sub run_site {
         @engine    = ( '--engine', 'shared', '--health-check-by-caller' );
     }
     else {
-        my $dir = tempdir( 'lazysite-sm1625-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+        my $dir = site_tempdir() =~ s{/site/public_html\z}{}r;
         serviceable_docroot("$dir/site");
         make_path("$dir/cgi-bin");
         $docroot   = "$dir/site";

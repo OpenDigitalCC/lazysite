@@ -3797,8 +3797,10 @@ sub reinstall_changes_nothing {
 # taken). The handler conversion has a dry run, which is asked. The retired conf keys are looked
 # for in the conf. The once-steps have no way to tell in advance what they will find, so a site
 # whose state does not yet record one is treated as having work for it: the run records it, and
-# the next reinstall is not held back. The address lists file is the old store the conversion reads.
+# the next reinstall is not held back. The old address store (SM1343), auth/address-lists.json,
+# is what the conversion reads.
 sub post_plan_steps_may_act {
+    local $_;
     my ( $state, $o, $subs ) = @_;
     my %once = map { $_ => 1 } ( ref( $state->{once} ) eq 'ARRAY' ? @{ $state->{once} } : () );
     for my $name (qw(extensions-rename login-rate-limit-on address-profiles-converted)) {
