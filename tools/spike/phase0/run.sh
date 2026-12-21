@@ -237,7 +237,7 @@ for m in $P0_MODS; do
     uid="$(worker_uid "$m")"
     ouid="$(worker_uid "$o")"
     if [ "$m" = p0b ] && grep -q '^static' "$P0_STATE/work-owner-p0b" 2>/dev/null; then
-        emit CASE "D29-dynamic-uid@$m" "$([ "$uid" != "$ouid" ] && echo PASS || echo FAIL)" "p0b runs as the static user of the 'static' work-area form (uid $uid), so the dynamic range does not apply; the other worker's uid is $ouid"
+        emit CASE "D29-dynamic-uid@$m" "$([ "$uid" != "$ouid" ] && echo PASS || echo FAIL)" "p0b runs as the static user of the 'bound' work-area form (uid $uid), so the dynamic range does not apply; the other worker's uid is $ouid"
     elif [ -n "$uid" ] && [ "$uid" -ge 61184 ] && [ "$uid" -le 65519 ] && [ "$uid" != "$ouid" ]; then
         emit CASE "D29-dynamic-uid@$m" PASS "worker uid $uid is in the dynamic range 61184-65519 and differs from the other worker's $ouid"
     else
@@ -262,6 +262,9 @@ done
 wdir="$(cat "$P0_STATE/work-dir-p0b" 2>/dev/null)"
 emit INFO work-area-variant - "work area of p0b: $wdir (form: $(cat "$P0_STATE/work-variant" 2>/dev/null || echo 'state, the CORE 5.8.2 form'); owner: $(cat "$P0_STATE/work-owner-p0b" 2>/dev/null))"
 wuid="$(worker_uid p0b)"
+if grep -q '^static' "$P0_STATE/work-owner-p0b" 2>/dev/null; then
+    wuid="$(id -u "lazysite-mod-$P0_SITE--p0b" 2>/dev/null)"
+fi
 if [ "$(stat -c '%u %a' "$wdir" 2>/dev/null)" = "$wuid 700" ] && [ -d "$wdir/.git" ]; then
     emit CASE X-work-area-host PASS "the work area $wdir is owned by the worker uid $wuid, mode 700, and holds the git repository the call child made"
 else

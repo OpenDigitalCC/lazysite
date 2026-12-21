@@ -238,13 +238,19 @@ fail=0
 for m in $P0_MODS; do
     if ! smoke_one "$m"; then
         if [ "$m" = p0b ]; then
-            p0_log "setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory)"
+            p0_log "setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory, RestrictNamespaces)"
             started=''
-            for variant in static noroot; do
+            for variant in nsopen bound; do
                 systemctl stop "$(p0_svc p0b)" 2>/dev/null
                 systemctl reset-failed "$(p0_svc p0b)" 2>/dev/null
-                if [ "$variant" = static ] && ! id -u "lazysite-mod-$P0_SITE--p0b" >/dev/null 2>&1; then
-                    must useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "lazysite-mod-$P0_SITE--p0b"
+                if [ "$variant" = bound ]; then
+                    bu="lazysite-mod-$P0_SITE--p0b"
+                    if ! id -u "$bu" >/dev/null 2>&1; then
+                        must useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "$bu"
+                    fi
+                    must mkdir -p "$P0_STATE/work/p0b"
+                    must chown "$bu" "$P0_STATE/work/p0b"
+                    must chmod 0700 "$P0_STATE/work/p0b"
                 fi
                 p0_log "setup: trying work-area form '$variant'"
                 P0_WORK_VARIANT="$variant" perl "$P0_PKG/sync.pl" --sync "$P0_SITE" --site-root "$S" --force >>"$P0_LOGFILE" 2>&1
@@ -254,9 +260,9 @@ for m in $P0_MODS; do
                 fi
             done
             if [ -n "$started" ]; then
-                p0_log "setup: FINDING: p0b started in the '$started' form (state = DynamicUser+RootDirectory+StateDirectory failed; static = a system user instead of DynamicUser; noroot = DynamicUser without RootDirectory)"
+                p0_log "setup: FINDING: p0b started in the '$started' form (state = the spec form with StateDirectory=; nsopen = state without RestrictNamespaces=yes; bound = static user, no StateDirectory, work directory bound at /work)"
             else
-                p0_log "setup: FINDING: p0b started in none of the forms state, static, noroot"
+                p0_log "setup: FINDING: p0b started in none of the forms state, nsopen, bound"
                 fail=1
             fi
         else
