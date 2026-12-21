@@ -131,20 +131,21 @@ sub run_cgi {
     { local $/; my $e = <$err>; }
     waitpid $pid, 0;
     my $wall = ( now() - $t0 ) * 1000;
-    my ( $cpu, $hwm ) = ( 0, 0 );
+    my ( $cpu, $hwm, $inc ) = ( 0, 0, 0 );
     my $lines = 0;
     if ( open my $f, '<', $rssf ) {
         while (<$f>) {
-            my ( undef, $c, $h ) = split ' ';
+            my ( undef, $c, $h, undef, $ic ) = split ' ';
             next unless defined $h && $c >= 0;
             $cpu += $c;
-            $hwm = $h if $h > $hwm;
+            $hwm = $h  if $h > $hwm;
+            $inc = $ic if defined $ic && $ic > $inc;
             $lines++;
         }
         close $f;
     }
     unlink $rssf;
-    return { status => parse_status($o), wall_ms => $wall, cpu_ms => $lines ? $cpu * 1000 : undef, rss_kb => $lines ? $hwm : undef };
+    return { status => parse_status($o), wall_ms => $wall, cpu_ms => $lines ? $cpu * 1000 : undef, rss_kb => $lines ? $hwm : undef, inc => $inc };
 }
 
 # --- a minimal FastCGI client -----------------------------------------------------------
@@ -244,52 +245,121 @@ sub mem_kb {
 my $have_fcgi = eval { require FCGI; require FCGI::ProcManager; 1 } ? 1 : 0;
 my $pool_why = $have_fcgi ? '' : 'FCGI or FCGI::ProcManager is not installed (Debian: libfcgi-perl libfcgi-procmanager-perl); the pool surfaces are skipped';
 
+# The pool's workers: the launcher binds its socket first and execs the processor, whose
+# FCGI::ProcManager forks the workers a moment later, so poll for them (a first run found none).
+sub workers_of {
+    my ($pool) = @_;
+    for ( 1 .. 150 ) {
+        my @w = InstallRig::children_of( $pool->{pid} );
+        return @w if @w;
+        last unless kill 0, $pool->{pid};
+        select( undef, undef, undef, 0.1 );    ## no critic (ProhibitSleepViaSelect)
+    }
+    return ();
+}
+
+# What the log keeps when a pool fails: the launcher's command line, its state and the last 40 lines of its stderr.
+sub pool_diag {
+    my ( $pool, $why ) = @_;
+    my $cmd = '';
+    if ( $pool && $pool->{pid} && open my $c, '<', "/proc/$pool->{pid}/cmdline" ) {
+        local $/;
+        $cmd = join ' ', split /\0/, ( <$c> // '' );
+        close $c;
+    }
+    my $state = '';
+    if ( $pool && $pool->{pid} && open my $s, '<', "/proc/$pool->{pid}/status" ) {
+        while (<$s>) { $state = $1 if /^State:\s*(.+)/ }
+        close $s;
+    }
+    my @tail;
+    if ( open my $e, '<', "$tmp/pool.err" ) { @tail = <$e>; close $e; @tail = @tail[ -40 .. -1 ] if @tail > 40 }
+    my $launch = "env DOCROOT=$docroot CGIBIN=$cgibin WORKERS=1 FRONT_DOOR=1 SOCKET=$tmp/pool.sock $^X $tmp/engine/tools/lazysite-pool.pl --instance bench --socket $tmp/pool.sock --run-dir $tmp";
+    print "POOL DIAG: $why\n  launcher command line: $launch\n  launcher process: pid "
+        . ( $pool && $pool->{pid} ? $pool->{pid} : 'none (gone)' ) . ", cmdline [$cmd], state [$state]\n"
+        . "  last " . scalar(@tail) . " lines of stderr ($tmp/pool.err):\n"
+        . join( '', map { "    $_" } @tail ) . "\n";
+    my $short = join ' | ', map { s/\s+\z//r } grep { /\S/ } @tail[ ( @tail > 3 ? $#tail - 2 : 0 ) .. $#tail ];
+    return "$why; launcher [$cmd] state [$state]; stderr tail: $short";
+}
+
 sub with_pool {
     my ($code) = @_;
     my $sock = "$tmp/pool.sock";
     unlink $sock;
+    unlink "$tmp/pool.err";
     my $pool = InstallRig::start_pool(
         root => $ROOT, tmp => $tmp, docroot => $docroot, cgibin => $cgibin, sock => $sock,
         engine => "$tmp/engine", workers => 1, max_requests => 1_000_000, errlog => "$tmp/pool.err",
     );
-    return undef unless $pool;
+    die pool_diag( undef, 'the pool did not start (no socket within 5 s, or the launcher exited)' ) . "\n" unless $pool;
     my @r   = eval { $code->( $pool, $sock ) };
     my $err = $@;
+    if ( $err =~ /no pool worker found/ ) { $err = pool_diag( $pool, 'no pool worker found' ) . "\n" }
     InstallRig::stop_pool($pool);
     unlink $sock;
     die $err if $err;
     return \@r;
 }
 
-my @UNIT = ( unit => 'ms' );
-for my $name (@ORDER) {
-    my $s = $SURF{$name};
-    if ( ( $s->{needs} // '' ) eq 'sqlite' && !$E->{sqlite} ) {
-        status_row( "surface.$name", 'skipped', 'DBI, DBD::SQLite or YAML::PP is not installed' );
-        next;
+# ---- the CGI page's CPU, split (perl start, compile, the rest) ----------------------------
+sub child_ms { # mean CPU of a child run (10 ms ticks, so the mean over reps is what counts)
+    my ( $reps, $env, @cmd ) = @_;
+    local %ENV = %{$env};
+    my @c0 = times;
+    for ( 1 .. $reps ) {
+        my $err = Symbol::gensym();
+        my $pid = IPC::Open3::open3( my $in, my $out, $err, @cmd );
+        close $in;
+        { local $/; my $o = <$out>; my $e = <$err>; }
+        waitpid $pid, 0;
     }
-    # ---- CGI
+    my @c1 = times;
+    return ( $c1[2] + $c1[3] - $c0[2] - $c0[3] ) * 1000 / $reps;
+}
+
+sub cgi_breakdown {
+    my ( $s, $full_mean, $inc ) = @_;
+    my %env     = ( %{ $s->{env} }, PATH => $ENV{PATH} );
+    my $start   = child_ms( 40, { PATH => $ENV{PATH} }, $^X, '-e', '1' );
+    my $compile = child_ms( 10, \%env, $^X, '-c', "$cgibin/$s->{script}" );
+    row( item => 'surface.page.cgi.breakdown', status => 'info', n => 1, mean => $full_mean, unit => 'ms',
+        note => sprintf( 'GET / by CGI, mean CPU %.0f ms = perl start %.1f ms (perl -e 1, mean of 40) + compile of the processor and its modules %.0f ms (perl -c, mean of 10, includes the start) + the rest %.0f ms (render, runtime requires, I/O); %d modules in %%INC at exit; children-time ticks are 10 ms so each part is a mean',
+            $full_mean, $start, $compile, $full_mean - $compile, $inc ) );
+    return;
+}
+
+sub do_cgi {
+    my ( $name, $s ) = @_;
     my $w     = $opt{warmup};
     my $first = run_cgi($s);
     if ( $first->{status} >= 400 ) {
         status_row( "surface.$name.cgi", 'failed', "answered $first->{status}; not measured" );
+        return;
     }
-    else {
-        run_cgi($s) for 2 .. $w;
-        my @res = map { run_cgi($s) } 1 .. $opt{n};
-        my $note = "$s->{uri}; status $first->{status}; CPU is the process CPU clock to the end of the process";
-        row( item => "surface.$name.cgi.cpu", stats => stats( map { $_->{cpu_ms} } @res ), unit => 'ms', warmup => $w,
-            reps => $opt{n}, note => $note . '; first (cold-cache) request cpu_ms=' . sprintf( '%.1f', $first->{cpu_ms} // -1 ) );
-        row( item => "surface.$name.cgi.rss_peak", stats => stats( map { $_->{rss_kb} } @res ), unit => 'kB', warmup => $w,
-            reps => $opt{n}, note => 'VmHWM at process end' );
-        row( item => "surface.$name.cgi.wall", stats => stats( map { $_->{wall_ms} } @res ), unit => 'ms', warmup => $w,
-            reps => $opt{n}, note => 'client wall time including process start' );
+    run_cgi($s) for 2 .. $w;
+    my @res = map { run_cgi($s) } 1 .. $opt{n};
+    my $note = "$s->{uri}; status $first->{status}; CPU is the process CPU clock to the end of the process";
+    my $st = stats( map { $_->{cpu_ms} } @res );
+    row( item => "surface.$name.cgi.cpu", stats => $st, unit => 'ms', warmup => $w,
+        reps => $opt{n}, note => $note . '; first (cold-cache) request cpu_ms=' . sprintf( '%.1f', $first->{cpu_ms} // -1 ) );
+    row( item => "surface.$name.cgi.rss_peak", stats => stats( map { $_->{rss_kb} } @res ), unit => 'kB', warmup => $w,
+        reps => $opt{n}, note => 'VmHWM at process end' );
+    row( item => "surface.$name.cgi.wall", stats => stats( map { $_->{wall_ms} } @res ), unit => 'ms', warmup => $w,
+        reps => $opt{n}, note => 'client wall time including process start' );
+    if ( $name eq 'page' && defined $st->{mean} ) {
+        eval { cgi_breakdown( $s, $st->{mean}, $res[-1]{inc} // 0 ); 1 }
+            or status_row( 'surface.page.cgi.breakdown', 'failed', "$@" );
     }
-    # ---- pool
-    if ( !$have_fcgi ) { status_row( "surface.$name.pool", 'skipped', $pool_why ); next }
+    return;
+}
+
+sub do_pool {
+    my ( $name, $s ) = @_;
+    my $w   = $opt{warmup};
     my $res = with_pool( sub {
             my ( $pool, $sock ) = @_;
-            my @w = InstallRig::children_of( $pool->{pid} );
+            my @w = workers_of($pool);
             die "no pool worker found\n" unless @w;
             my $idle = mem_kb( $w[0] );
             my $f    = run_pool( $s, $sock );
@@ -311,9 +381,8 @@ for my $name (@ORDER) {
             return { cpu => \@cpu, wall => \@wall, kids => $kids, idle => $idle, first => $first_mem,
                 after => mem_kb( $w[0] ), master => mem_kb( $pool->{pid} ), status => $f->{status} };
     } );
-    if ( !$res ) { status_row( "surface.$name.pool", 'failed', 'the pool did not start' ); next }
     my $r = $res->[0];
-    if ( $r->{failed} ) { status_row( "surface.$name.pool", 'failed', "$r->{failed}; not measured" ); next }
+    if ( $r->{failed} ) { status_row( "surface.$name.pool", 'failed', "$r->{failed}; not measured" ); return }
     row( item => "surface.$name.pool.cpu_worker", stats => stats( @{ $r->{cpu} } ), unit => 'ms', warmup => $w, reps => $opt{n},
         note => 'worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children' );
     row( item => "surface.$name.pool.cpu_children", n => $opt{n}, mean => $r->{kids}, unit => 'ms', warmup => $w, reps => $opt{n},
@@ -327,17 +396,14 @@ for my $name (@ORDER) {
     }
     row( item => "surface.$name.pool.rss_master", n => 1, mean => $r->{master}{rss}, p50 => $r->{master}{rss},
         p95 => $r->{master}{rss}, unit => 'kB', note => 'the pool master after the batch; Pss=' . ( $r->{master}{pss} // '?' ) . ' kB' );
+    return;
 }
 
-# ---- today's pooled cache hit (the baseline of the 1.2x ceiling of CORE 5.15) -------------
-if ( !$have_fcgi || ( %only && !$only{'page-ref'} ) ) {
-    status_row( 'cache_hit.pool', 'skipped', $have_fcgi ? 'page-ref not selected' : $pool_why );
-}
-else {
+sub do_hit {
     my $s   = $SURF{'page-ref'};
     my $res = with_pool( sub {
             my ( $pool, $sock ) = @_;
-            my @w = InstallRig::children_of( $pool->{pid} );
+            my @w = workers_of($pool);
             die "no pool worker found\n" unless @w;
             my $miss_t0 = schedstat_ns( $w[0] ) // 0;
             my $f       = run_pool( $s, $sock );
@@ -353,17 +419,33 @@ else {
             }
             return { cpu => \@cpu, wall => \@wall, miss => $miss, cached => ( -e "$docroot/p0-ref.html" ? 1 : 0 ) };
     } );
-    if ( !$res || $res->[0]{failed} ) {
-        status_row( 'cache_hit.pool', 'failed', $res ? $res->[0]{failed} : 'the pool did not start' );
+    my $r = $res->[0];
+    if ( $r->{failed} ) { status_row( 'cache_hit.pool', 'failed', $r->{failed} ); return }
+    my $st = stats( @{ $r->{cpu} } );
+    row( item => 'cache_hit.pool.cpu', stats => $st, unit => 'ms', warmup => 21, reps => $opt{hit_n},
+        note => sprintf( 'GET /p0-ref, anonymous, one worker; first (miss) request cpu %.2f ms; cache file beside the page: %s; 1.2x ceiling on p95 = %.3f ms',
+            $r->{miss}, $r->{cached} ? 'yes' : 'NOT FOUND (the figure may not be a hit)', 1.2 * $st->{p95} ) );
+    row( item => 'cache_hit.pool.wall', stats => stats( @{ $r->{wall} } ), unit => 'ms', warmup => 21, reps => $opt{hit_n},
+        note => 'client wall time, unix socket' );
+    return;
+}
+
+for my $name (@ORDER) {
+    my $s = $SURF{$name};
+    if ( ( $s->{needs} // '' ) eq 'sqlite' && !$E->{sqlite} ) {
+        status_row( "surface.$name", 'skipped', 'DBI, DBD::SQLite or YAML::PP is not installed' );
+        next;
     }
-    else {
-        my $r  = $res->[0];
-        my $st = stats( @{ $r->{cpu} } );
-        row( item => 'cache_hit.pool.cpu', stats => $st, unit => 'ms', warmup => 21, reps => $opt{hit_n},
-            note => sprintf( 'GET /p0-ref, anonymous, one worker; first (miss) request cpu %.2f ms; cache file beside the page: %s; 1.2x ceiling on p95 = %.3f ms',
-                $r->{miss}, $r->{cached} ? 'yes' : 'NOT FOUND (the figure may not be a hit)', 1.2 * $st->{p95} ) );
-        row( item => 'cache_hit.pool.wall', stats => stats( @{ $r->{wall} } ), unit => 'ms', warmup => 21, reps => $opt{hit_n},
-            note => 'client wall time, unix socket' );
-    }
+    eval { do_cgi( $name, $s ); 1 } or status_row( "surface.$name.cgi", 'failed', "$@" =~ s/\s+\z//r );
+    if ( !$have_fcgi ) { status_row( "surface.$name.pool", 'skipped', $pool_why ); next }
+    eval { do_pool( $name, $s ); 1 } or status_row( "surface.$name.pool", 'failed', "$@" =~ s/\s+\z//r );
+}
+
+# ---- today's pooled cache hit (the baseline of the 1.2x ceiling of CORE 5.15) -------------
+if ( !$have_fcgi || ( %only && !$only{'page-ref'} ) ) {
+    status_row( 'cache_hit.pool', 'skipped', $have_fcgi ? 'page-ref not selected' : $pool_why );
+}
+else {
+    eval { do_hit(); 1 } or status_row( 'cache_hit.pool', 'failed', "$@" =~ s/\s+\z//r );
 }
 exit 0;

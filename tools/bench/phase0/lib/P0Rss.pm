@@ -1,7 +1,7 @@
 package P0Rss;
 
 # Loaded into a CGI request's perl through PERL5OPT (-MP0Rss): when the process ends it appends
-# one line "pid cpu_seconds vmhwm_kb vmrss_kb" to the file named by P0_RSS_OUT. cpu_seconds is the
+# one line "pid cpu_seconds vmhwm_kb vmrss_kb inc_count" to the file named by P0_RSS_OUT. cpu_seconds is the
 # process CPU clock (user plus system, nanosecond resolution, from the process's start); vmhwm_kb
 # is the peak resident size. A request that runs several perl processes (the auth wrapper, a
 # relay) writes one line each, because PERL5OPT travels with the environment; the caller sums
@@ -23,7 +23,7 @@ END {
             close $st;
         }
         if ( open my $fh, '>>', $out ) {
-            print {$fh} "$$ $cpu $hwm $rss\n";
+            print {$fh} "$$ $cpu $hwm $rss " . scalar( keys %INC ) . "\n";
             close $fh;
         }
     }

@@ -80,6 +80,10 @@ if ( $opt{dry} ) {
     exit 0;
 }
 print "p0-install: install.pl provisioned the site (exit $rc)\n";
+if ( $rc == 4 ) {
+    print "p0-install: exit 4 is install.pl's own code for 'installed, and the health check finds the site not yet serviceable' (install.pl, the comment 'EXIT 4, NOT 1'): the files are laid. Surfaces that fail are reported as failed rows. The health check lines:\n";
+    print "    $_\n" for grep { /WARN|FAIL|\[\d+\]|not serviceable/i } split /\n/, $out;
+}
 
 # 3. The site's config: the measured surfaces on, the extensions the engine ships enabled.
 my $LZ      = Lazysite::Paths::lazysite_dir($docroot);
