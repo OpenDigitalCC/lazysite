@@ -1,0 +1,85 @@
+# path	reason no request was extracted
+t/integration/06-deny-consistency.t	names a CGI program but no request environment was found before the call
+t/integration/110-a-pooled-worker-rereads-the-acl-store.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/122-a-pdf-is-made-only-of-pages-the-caller-may-read.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/123-a-streamed-download-ends-at-its-length-and-is-audited.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/125-an-access-key-the-engine-cannot-read-refuses-the-page.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/130-auth-groups-means-signed-in-and-auth-manager-stays-in-the-manager.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/15-fcgi-runtime.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/170-the-odoo-endpoint-guards-a-public-write.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/171-the-odoo-tools-over-mcp.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/186-an-undecodable-acl-store-governs-every-path.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/187-a-broken-session-store-refuses-sign-in-and-sessions.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/195-a-notifications-holder-reaches-only-notify-handlers.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/239-the-rule-store-is-decoded-once-per-change.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/243-a-removed-accounts-cookie-opens-no-door.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/259-every-cgi-finds-the-engine-lib-wherever-cgi-bin-is.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/261-a-static-range-reaches-the-visitor-through-apache.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/262-a-short-put-through-apache-leaves-nothing.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/28-service-killswitches.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/288-a-pooled-worker-forgets-the-last-visitor.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/289-the-form-handler-route-reaches-the-form-handler.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/292-a-held-identity-ends-with-its-request.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/293-a-signed-in-page-is-rendered-in-the-worker.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/294-a-held-value-strips-every-client-identity-header.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/295-the-manager-api-is-one-program-in-the-pool.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/296-the-dev-server-runs-the-self-verifying-surfaces-direct.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/297-in-the-pool-the-proxy-wins-over-a-forged-sentinel.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/312-in-the-pool-the-held-identity-is-the-account-recorded.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/315-a-site-in-maintenance-sends-its-visitors-to-the-page.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/316-a-pooled-worker-holds-the-maintenance-gate.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/321-site-admins-get-through-maintenance.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/325-the-odoo-endpoint-runs-warm-forked-and-shares-nothing.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/326-a-split-templates-odoo-call-reaches-the-parent-through-the-pool.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/33-no-filesystem-paths-to-partners.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/330-a-report-is-a-download-for-the-group-that-may-have-it.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/378-a-declared-type-s-capability-opens-the-handler-door.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/40-domain-rewrites-acl-apache.t	names a CGI program but no request environment was found before the call
+t/integration/42-hestia-proxy-gates-statics.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/43-acl-self-probe.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/440-an-unreadable-group-file-refuses-sign-in-and-sessions.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/441-an-invalid-session-or-password-setting-refuses.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/45-the-proxy-template-reaches-the-right-vhost.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/458-the-pool-runs-the-sites-own-engine.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/478-the-data-endpoint-holds-its-identity-as-a-value.t	names a CGI program but no request environment was found before the call
+t/integration/49-front-door-one-rule-apache.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/499-a-front-door-answer-records-its-status-as-a-number.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/50-front-door-under-the-pool.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/58-the-acl-probe-says-which-cause.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/59-preview-as-the-public-sees-it.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/59-the-engine-sees-static-requests.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/61-an-extension-serves-the-action-it-declares.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/63-a-form-writes-a-row.t	names a CGI program but no request environment was found before the call
+t/integration/732-the-bad-url-guard-counts-a-probe-behind-apache.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/75-the-two-snapshot-paths-agree.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/76-a-form-lands-in-a-data-table.t	names a CGI program but no request environment was found before the call
+t/integration/807-the-webhook-applies-a-signed-delivery-once-and-refuses-the-rest.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/808-a-visitor-starts-a-payment-for-the-fixed-order-and-no-other.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/809-two-starts-by-one-payer-take-turns.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/81-the-front-end-hands-source-to-the-engine.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/810-a-page-is-revalidated-and-compressed-once-through-a-real-server.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/818-the-doors-answer-the-same-in-process-and-through-the-tool.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/820-a-pooled-sites-log-line-names-the-page.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/823-a-file-the-pool-creates-is-not-world-readable.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/825-the-pool-keeps-the-site-user-and-the-socket-group.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/828-a-pooled-site-with-the-odoo-site-signin-runs-the-write.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/829-a-pool-with-dev-extension-dirs-given-as-params-signs-in.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/830-a-pool-stops-in-bounded-time.t	names a CGI program but no request environment was found before the call
+t/integration/831-a-warm-forked-odoo-endpoint-runs-an-authenticated-write.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/832-a-held-write-through-a-pool-answers-its-hold.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/833-a-pooled-front-door-names-its-surface-and-caps-its-relays.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/834-form-mail-under-a-pool-defaults-to-loopback-smtp.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/835-a-visitor-pays-for-the-quotation-odoo-says-is-payable.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/836-an-oversize-upload-gets-the-json-refusal-through-a-pool.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/837-a-cgi-upload-over-the-limit-has-its-body-read-before-the-refusal.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/838-a-pooled-worker-holds-the-parsed-conf.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/839-a-relay-runs-at-the-pools-nice-value-and-the-hot-path-does-not.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/845-a-static-named-by-its-hash-is-kept-a-year-on-every-serving-path.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/846-an-api-batch-of-two-runs-when-the-endpoint-is-the-program.t	a request helper or fixture function the extractor does not model; the request is built inside it
+t/integration/848-a-relayed-cgi-keeps-the-pools-library-path-and-no-request-sets-it.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/849-a-payment-for-a-quotation-on-record-takes-its-order-from-the-record.t	names no CGI program; drives a tool, a unit in process or the file system
+t/integration/850-the-dev-server-pool-answers-a-warm-endpoint-warm.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/851-the-payments-endpoint-runs-warm-forked-and-carries-a-signed-body-byte-for-byte.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/integration/96-a-moved-engine-tree-keeps-the-acl-guard.t	HTTP harness: the request is made over a socket by the harness helper, not by a literal call
+t/journey/06-a-site-from-before-the-rename-upgrades-in-place.t	names no CGI program; drives a tool, a unit in process or the file system
+t/smoke/02-every-shipped-program-answers-when-run-as-deployed.t	a request helper or fixture function the extractor does not model; the request is built inside it

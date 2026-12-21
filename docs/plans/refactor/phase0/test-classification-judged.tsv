@@ -1,0 +1,24 @@
+# path<TAB>class<TAB>reason. Hand-judged rows; classify-tests.pl applies these over its mechanical result.
+# Each file below had no signal the script matches (no spawn, no Lazysite::, no recognised source read), read by eye 21 Dec 2026.
+t/tools/563-check-messages-quote-an-apostrophe-plainly.t	white-box	reads tools/lazysite-check.pl and lazysite-cli.pl source line by line
+t/tools/745-a-user-row-with-many-groups-keeps-its-edit-button.t	white-box	reads the shipped manager CSS text
+t/tools/799-the-hestia-scripts-keep-the-stores-directories-off-others.t	white-box	reads installers/hestia script text for chmod lines
+t/tools/94-provision-gives-what-it-creates-the-docroot-group.t	black-box	runs install.pl as a child (multi-line backticks) and inspects the files it wrote
+t/unit/auth/01-password-hashing.t	white-box	exercises Digest::SHA only, no lazysite surface at all; deletion candidate, no black-box replacement needed
+t/unit/data/12-only-the-adapter-knows-the-engine.t	white-box	greps lib/Lazysite/Data source for engine-specific text
+t/unit/extensions/26-the-stats-page-shows-what-it-records.t	white-box	reads the shipped starter page source text
+t/unit/extensions/28-the-stats-page-opens-one-block-at-a-time.t	white-box	reads starter page and CSS source text, isolates a JS function
+t/unit/extensions/44-a-gated-part-is-refused-and-an-authorised-one-is-not.t	white-box	loads extensions/pandoc.pl in process with do and calls main::convert
+t/unit/manager/100-one-rights-editor-serves-both-pages.t	white-box	reads manager layout and page source text
+t/unit/manager/111-the-mobile-nav-is-a-drawer.t	white-box	reads manager layout.tt and CSS source text
+t/unit/manager/147-the-rows-panel-opens-where-you-are-looking.t	white-box	reads manager data.md and CSS source text
+t/unit/manager/177-access-sits-above-the-content-box.t	white-box	reads the editor page source and compares element offsets
+t/unit/manager/218-a-config-write-needs-an-account.t	white-box	loads lazysite-manager-api.pl in process (LOAD_ONLY) and calls main::action_config_set
+t/unit/manager/219-a-page-pdf-needs-an-account.t	white-box	loads lazysite-manager-api.pl in process and calls its action subs
+t/unit/manager/221-the-audit-trail-needs-an-account.t	white-box	loads lazysite-manager-api.pl in process and calls its action subs
+t/unit/manager/26-unsaved-changes-guard.t	white-box	reads manager layout and page source text
+t/unit/processor/25-manager-nav-extensions.t	white-box	renders the shipped layout.tt in process through Template
+t/unit/processor/28-domains-nav.t	white-box	renders the shipped layout.tt in process through Template
+t/unit/processor/47-data-tables-nav.t	white-box	renders the shipped layout.tt in process through Template
+t/unit/tools/91-the-soak-judges-answers-windows-and-leftovers.t	white-box	uses tools/lib/SoakCheck.pm in process
+t/tools/861-the-container-runs-every-site-through-the-spawner.t	black-box	drives the spawner and container scripts as children; the slurp copies a fixture, it asserts nothing on source text
