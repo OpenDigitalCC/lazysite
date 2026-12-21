@@ -29,7 +29,7 @@ use PreRenameSite qw(slurp spit);
 use ContainerStubs ();
 use File::Copy qw(copy);
 
-$SIG{ALRM} = sub { die "t/tools/1614: over its 300 s deadline\n" };
+$SIG{ALRM} = sub { die "t/tools/1035: over its 300 s deadline\n" };
 alarm 300;
 
 my $root = repo_root();
