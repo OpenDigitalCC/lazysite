@@ -882,8 +882,10 @@ reconcile_idle() {    # NAME DOMAIN [ALIAS...]
         && site_installed "$name"; then
         return 0
     fi
+    # The cache goes before the block is written and comes back only once the block is in
+    # place: an interrupted write never leaves a line that matches a block it does not describe.
+    rm -f "$RUN/lines/$name"
     if ! vhost_serve "$@"; then
-        rm -f "$RUN/lines/$name"
         vhost_refuse "$@"
         return 0
     fi

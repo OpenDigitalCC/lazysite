@@ -14,9 +14,11 @@
 #   - after `lazysite-sites add`, no call names an existing site's domains, and each
 #     existing site's block is byte-identical with the same inode and mtime, and its
 #     status file is untouched;
-#   - the new site's block is written, the site serves, and nginx was reloaded once or
-#     twice for the add (a constant, not a count per site);
-#   - a changed line in sites.conf still rewrites that one site's block and no other.
+#   - the new site's block is written, the site serves, and nginx was reloaded at most twice for the add (a constant, not a count per site);
+#   - a changed line in sites.conf still rewrites that one site's block and no other;
+#   - and every condition the skip rests on, when it fails (a deleted block, a missing guard,
+#     a pinned site, a site waiting to wake, a lost install state, a removal and re-add, a
+#     stale run/lines after a restart), takes the full path: the block is written again.
 #
 # Every wait is bounded, the test has a deadline, and END stops everything it started.
 use strict;
@@ -132,7 +134,7 @@ chmod 0755, "$t/bin/sed";
 my $sites = "$t/sites";
 my $run   = "$t/run";
 make_path($sites);
-my @NAMES = qw(alpha beta delta epsilon zeta);
+my @NAMES = qw(alpha beta delta epsilon zeta eta theta iota);
 spit( "$sites/sites.conf", join( '', map { "$_ $_.example.test\n" } @NAMES ) );
 for my $n (@NAMES) {    # installed already, as sites are when the container starts
     make_path("$sites/$n/html-lazysite");
@@ -280,7 +282,10 @@ for my $n (@NAMES) {
 }
 my $dr = reloads() - $reloads0;
 cmp_ok( $dr, '>=', 1, "nginx was reloaded for the add ($dr)" );
-cmp_ok( $dr, '<=', 2, 'by one reload (two at most, when the file change is noticed as well as the signal)' );
+# One reconcile makes one reload, and the add makes one (the SIGHUP and the file change set the
+# same flag). Two are possible, and no more: the loop may notice the appended line and begin a
+# reconcile before the SIGHUP, which then arrives mid-reconcile and asks for a second.
+cmp_ok( $dr, '<=', 2, 'by at most two reloads, none for each existing site' );
 
 # ===================================================================== a changed line still takes effect
 unlink "$t/vhost-writes.log";
@@ -294,12 +299,83 @@ is( writes_for('beta.example.test'),  1, 'once' );
 is( writes_for('alpha.example.test'), 0, 'and no other existing site block' );
 is( block_state('alpha'), $before{alpha}, 'alpha is still byte-identical' );
 
+# ===================================================================== what the skip must not hide
+# Each of these leaves the supervisor with a site whose block, guard or start is not what
+# the cache says; the block must be written again (the full path), whatever the cache holds.
+sub touch_conf {    # a reconcile is asked for by the file's change, as the loop notices it
+    sleep 0.1;
+    utime undef, undef, "$sites/sites.conf" or die "utime: $!";
+}
+
+sub rewritten {     # the site's block was written again within 20 s
+    my ($n) = @_;
+    return wait_for( "$n block to be written again", 20, sub { writes_for("$n.example.test") >= 1 } );
+}
+
+for my $n (@NAMES) { ok( -e "$run/lines/$n", "run/lines/$n holds the line its block was made from" ) }
+
+# A deleted block file.
+unlink "$t/vhost-writes.log";
+unlink "$t/nginx.d/alpha.conf";
+touch_conf();
+ok( rewritten('alpha') && -f "$t/nginx.d/alpha.conf", 'a deleted block file is written again' );
+
+# A missing guard.
+unlink "$t/vhost-writes.log";
+unlink "$run/guard/beta";
+touch_conf();
+ok( rewritten('beta') && wait_for( 'the guard', 10, sub { -e "$run/guard/beta" } ), 'a missing guard is made again, with the block written again' );
+
+# A pinned site (always on).
+unlink "$t/vhost-writes.log";
 {
+    my ( $prc, $pout ) = sites_cmd( 'always-on', 'delta', 'on' );
+    is( $prc, 0, 'always-on delta on exits 0' ) or diag $pout;
+}
+ok( rewritten('delta') && wait_state( 'delta', 'serving' ), 'a pinned site is written again, and started' );
+
+# A site waiting to wake. A start is already under way for it (starting/epsilon), so the
+# supervisor's scan leaves the wake file where it is, and only the reconcile looks at it: no
+# race between the two, and the start itself is not what this asks about.
+unlink "$t/vhost-writes.log";
+spit( "$run/starting/epsilon", '' );
+spit( "$run/wake/epsilon",     '' );
+touch_conf();
+ok( rewritten('epsilon'), 'a site waiting to wake is written again' );
+
+# An install state that has disappeared.
+unlink "$t/vhost-writes.log";
+unlink "$sites/zeta/html-lazysite/.install-state.json";
+touch_conf();
+ok( rewritten('zeta') && wait_for( 'zeta installed again', 20, sub { -f "$sites/zeta/html-lazysite/.install-state.json" } ),
+    'a site whose install state is gone is written again, and installed again' );
+
+# A removal and a re-add of the same line.
+{
+    my ( $rrc, $rout ) = sites_cmd( 'remove', 'eta' );
+    is( $rrc, 0, 'remove eta exits 0' ) or diag $rout;
+    ok( wait_for( 'eta cache gone', 10, sub { !-e "$run/lines/eta" && !-e "$t/nginx.d/eta.conf" } ), 'a removed site loses its block and its cache line' );
+    unlink "$t/vhost-writes.log";
+    my ( $arc, $aout ) = sites_cmd( 'add', 'eta', 'eta.example.test' );
+    is( $arc, 0, 're-adding the same line exits 0' ) or diag $aout;
+    ok( rewritten('eta') && -e "$run/lines/eta", 'the re-added site has its block written, and its cache line made again' );
+}
+
+# A stale run/lines from a previous run: the first reconcile after a supervisor restart
+# writes every block again (the status files are gone, so no site is idle yet).
+{
+    my @listed = ( @NAMES, 'newsite' );
+    my @cached = grep { -e "$run/lines/$_" } @listed;
+    is( scalar(@cached), scalar(@listed), 'every listed site has a cache line before the restart' );
     my $e = $ENTRY;
     kill 'TERM', $e;
     my $gone = wait_for( 'the entrypoint to stop', 40, sub { waitpid( $e, POSIX::WNOHANG() ) == $e } );
     ok( $gone, 'SIGTERM stops the container' );
     $ENTRY = undef if $gone;
+    unlink "$t/vhost-writes.log";
+    start_container();
+    ok( wait_for( 'every block written again', 60, sub { !grep { writes_for("$_.example.test") < 1 } @listed } ),
+        'the first reconcile after a restart writes every block again, though run/lines is still there' );
 }
 
 done_testing;

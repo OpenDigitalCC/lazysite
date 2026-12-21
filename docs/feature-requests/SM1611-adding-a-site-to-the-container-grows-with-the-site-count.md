@@ -8,7 +8,7 @@ status: partial
 raised: 2026-12-20
 raised-by: "the lazysite testing agent, gate 2 part A scale run, lab machine lazysite-dev-1, 20 December 2026"
 area: container
-status-note: "PARTIALLY SHIPPED (next release): the reconcile an add triggers no longer rewrites every idle site's server block, nor forks cat, cut or basename per listed site; an add does its own site's work and one nginx reload (t/tools/1034, counted calls, 5 sites). Not done: the timing at 10 and 100 sites (item 1) and the scale run's numbers again (item 3), the testing agent's."
+status-note: "PARTIALLY SHIPPED (next release): the reconcile an add triggers no longer rewrites every idle site's server block, nor forks cat, cut or basename per listed site; an add does its own site's work and at most two nginx reloads (t/tools/1034, counted calls, 8 sites). Not done: the timing at 10 and 100 sites (item 1) and the scale run's numbers again (item 3), the testing agent's."
 ---
 
 # What happens
