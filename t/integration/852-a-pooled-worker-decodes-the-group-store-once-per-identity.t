@@ -139,6 +139,27 @@ subtest 'a store replaced, removed or made unreadable is seen' => sub {
     rename "$GS.new", $GS or die "rename: $!";
     like( alice('/who'), qr/Status: 503/, 'a store replaced by rename (a new inode) is seen' );
 
+    # The inode case: a same-size replacement renamed over the store, both given the same old
+    # mtime and settled. The valid object becomes the same-length non-object. (The ctime of
+    # a renamed-in file is its own, so this does not isolate the inode; 838 pins the key.)
+    {
+        my $good = '{"members":{"ui":0}}';
+        my $bad  = '["members",{"ui":0}]';
+        my $old  = int( Time::HiRes::time() ) - 200 + 0.1;
+        put( $GS, $good );
+        Time::HiRes::utime( $old, $old, $GS ) or die "utime: $!";
+        settle();
+        like( alice('/who'), qr/Status: 200/, 'the same-size case: the object is served' );
+        my ( undef, $ino ) = stat $GS;
+        put( "$GS.new", $bad );
+        Time::HiRes::utime( $old, $old, "$GS.new" ) or die "utime: $!";
+        rename "$GS.new", $GS or die "rename: $!";
+        settle();
+        isnt( ( stat $GS )[1], $ino, 'the replacement has another inode' );
+        is( ( stat $GS )[7], length $good, 'at the same size' );
+        like( alice('/who'), qr/Status: 503/, 'the same-size, same-mtime replacement by rename is seen' );
+    }
+
     unlink $GS or die "unlink: $!";
     like( alice('/who'), qr/Status: 200/, 'a removed store is a site with no groups: no fault' );
     my $at = decodes();

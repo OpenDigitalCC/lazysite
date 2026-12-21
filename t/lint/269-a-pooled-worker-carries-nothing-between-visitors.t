@@ -237,7 +237,7 @@ my %T = (
         '$CONF_FILE'             => [ exempt => 'the path of this site\'s lazysite.conf, derived from the docroot once' ],
         '%SNAP'                  => [ exempt => 'SM1512 R3: the worker\'s held read of lazysite.conf, the site\'s own file and the same for every visitor, keyed by its device, inode, size, mtime and ctime and dropped when the file is gone or unreadable (t/integration/838)' ],
         '$CONF_PARSES'           => [ exempt => 'SM1512 R3: a count of the reads of lazysite.conf this worker has made, for the tests; it holds nothing about a request' ],
-        '$JSON_DECODES'         => [ exempt => 'SM1622: a count of the decodes of groups-settings.json this worker has made, for the tests; it holds nothing about a request (the verdict itself lives on the held snapshot, t/integration/852)' ],
+        '$JSON_DECODES'          => [ exempt => 'SM1622: a count of the decodes of groups-settings.json this worker has made, for the tests; it holds nothing about a request (the verdict itself lives on the held snapshot, t/integration/852)' ],
         '$HIRES'                 => [ exempt => 'SM1512 R3: whether Time::HiRes::stat is available to this process, a property of the install' ],
         '$LAYOUT_DIR'            => [ exempt => 'a path derived from the docroot once' ],
         '$REGISTRY_DIR'          => [ exempt => 'a path derived from the docroot once' ],

@@ -2647,8 +2647,10 @@ sub read_file {
     # of groups-settings.json (the store-fault gate) and decoded the whole file with the
     # pure-Perl JSON::PP each time: 9.6 of the 10.8 ms of a pooled cache hit's `config`
     # phase. Now it is decoded once per identity of the file, under the same key and the
-    # same racy rule as the text; only the word is held, never the structure, so nothing
-    # a request could edit is shared.
+    # same racy rule as the text. The file's TEXT is held on the snapshot, as
+    # lazysite.conf's is (the same for every visitor, never handed out); the verdict is
+    # derived from it once per snapshot, and the decoded structure is not kept, so
+    # nothing a request could edit is shared.
     our $JSON_DECODES;    # how many decodes this worker has done (the tests count them)
 
     sub _conf_json_kind {
