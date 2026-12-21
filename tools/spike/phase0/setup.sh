@@ -237,12 +237,28 @@ smoke_one() {
 fail=0
 for m in $P0_MODS; do
     if ! smoke_one "$m"; then
-        if [ "$m" = p0b ] && [ ! -s "$P0_STATE/work-variant" ]; then
-            p0_log "setup: FINDING: p0b does not start with StateDirectory= and DynamicUser= under RootDirectory=; trying the fallback (a root-made directory bound at /work, chowned by a privileged ExecStartPre)"
-            systemctl stop "$(p0_svc p0b)" 2>/dev/null
-            systemctl reset-failed "$(p0_svc p0b)" 2>/dev/null
-            P0_WORK_VARIANT=prebound perl "$P0_PKG/sync.pl" --sync "$P0_SITE" --site-root "$S" --force >>"$P0_LOGFILE" 2>&1
-            smoke_one p0b || fail=1
+        if [ "$m" = p0b ]; then
+            p0_log "setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory)"
+            started=''
+            for variant in static noroot; do
+                systemctl stop "$(p0_svc p0b)" 2>/dev/null
+                systemctl reset-failed "$(p0_svc p0b)" 2>/dev/null
+                if [ "$variant" = static ] && ! id -u "lazysite-mod-$P0_SITE--p0b" >/dev/null 2>&1; then
+                    must useradd --system --user-group --no-create-home --shell /usr/sbin/nologin "lazysite-mod-$P0_SITE--p0b"
+                fi
+                p0_log "setup: trying work-area form '$variant'"
+                P0_WORK_VARIANT="$variant" perl "$P0_PKG/sync.pl" --sync "$P0_SITE" --site-root "$S" --force >>"$P0_LOGFILE" 2>&1
+                if smoke_one p0b; then
+                    started="$variant"
+                    break
+                fi
+            done
+            if [ -n "$started" ]; then
+                p0_log "setup: FINDING: p0b started in the '$started' form (state = DynamicUser+RootDirectory+StateDirectory failed; static = a system user instead of DynamicUser; noroot = DynamicUser without RootDirectory)"
+            else
+                p0_log "setup: FINDING: p0b started in none of the forms state, static, noroot"
+                fail=1
+            fi
         else
             fail=1
         fi

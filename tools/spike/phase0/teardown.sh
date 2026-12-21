@@ -26,7 +26,7 @@ for p in "$P0_ROOT" "$P0_PKG" "$P0_STATE" "$P0_ETC" "$P0_SOCKDIR"; do
         left=1
     fi
 done
-for u in "$P0_SITE_USER" "$P0_OTHER_USER" "$P0_GIT_USER"; do
+for u in "$P0_SITE_USER" "$P0_OTHER_USER" "$P0_GIT_USER" "lazysite-mod-$P0_SITE--p0b"; do
     if id -u "$u" >/dev/null 2>&1; then
         p0_log "teardown: LEFT user $u"
         left=1

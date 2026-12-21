@@ -194,10 +194,14 @@ sub resolve_host {
 
 sub unit_base { my ( $site, $id ) = @_; return "lazysite-mod-$site--$id"; }
 
+# The work-area forms, tried in this order by setup.sh (lab finding: 'state' fails with
+# EPERM at NAMESPACE on systemd 257.13): state = DynamicUser + RootDirectory + StateDirectory (CORE
+# 5.8.2); static = a system user named for the unit instead of DynamicUser; noroot = state without
+# RootDirectory. Each answers which of DynamicUser or RootDirectory triggers the failure.
 sub work_variant {
     my $v = $ENV{P0_WORK_VARIANT} // slurp("$STATE/work-variant") // 'state';
     chomp $v;
-    return $v eq 'prebound' ? 'prebound' : 'state';
+    return $v =~ /^(?:static|noroot)$/ ? $v : 'state';
 }
 
 sub service_text {
@@ -213,28 +217,21 @@ sub service_text {
     my $code  = "$PKG/modules/$id/$mf->{version}";
     my @bind  = ( '/usr', '-/etc/ssl/certs', "$code:/code" );
     for my $d ( '/lib', '/lib64' ) { push @bind, $d if -d $d && !-l $d; }
-    my @env = ( "P0_SITE_UID=$uid", "P0_MODULE=$id", 'P0_IDLE_S=60', "P0_MAX_CONC=$maxc", 'P0_MODE=fork', 'P0_WORK=/work', 'P0_PRIVATE_PIDS=1', 'P0_BINS=' . join( ',', @{ $mf->{bins} || [] } ) );
+    my $wv     = $mf->{work} ? work_variant() : 'state';
+    my $noroot = $wv eq 'noroot';
+    my @env = ( "P0_SITE_UID=$uid", "P0_MODULE=$id", 'P0_IDLE_S=60', "P0_MAX_CONC=$maxc", 'P0_MODE=fork', 'P0_WORK=' . ( $noroot ? "/var/lib/$base" : '/work' ), 'P0_PRIVATE_PIDS=1', 'P0_BINS=' . join( ',', @{ $mf->{bins} || [] } ) );
     my $t = "[Unit]\nDescription=lazysite phase 0 spike worker $id of $site\n\n[Service]\nType=simple\n";
-    $t .= "ExecStart=/usr/bin/perl /code/worker.pl\n";
+    $t .= 'ExecStart=/usr/bin/perl ' . ( $noroot ? "$code/worker.pl" : '/code/worker.pl' ) . "\n";
     $t .= "Restart=on-failure\nRestartSec=1s\nRestartSteps=3\nRestartMaxDelaySec=10s\nSyslogIdentifier=p0worker-$id\n";
-    $t .= "DynamicUser=yes\n";
+    $t .= $wv eq 'static' ? "User=$base\nGroup=$base\n" : "DynamicUser=yes\n";
     $t .= 'Environment="' . join( '" "', @env ) . "\"\n";
-    $t .= "RootDirectory=$ROOTS/$id\n";
-    $t .= 'BindReadOnlyPaths=' . join( ' ', @bind ) . "\n";
+    if ( !$noroot ) {
+        $t .= "RootDirectory=$ROOTS/$id\n";
+        $t .= 'BindReadOnlyPaths=' . join( ' ', @bind ) . "\n";
+    }
     if ( $mf->{work} ) {
-        if ( work_variant() eq 'prebound' ) {
-
-# Fallback found on the lab (systemd 257.13): StateDirectory= with DynamicUser= under
-# RootDirectory= fails at NAMESPACE (EPERM on /var/lib/<unit>). A root-made directory is
-# bound at /work instead and handed to the dynamic uid by a privileged (+) pre-start
-# command, which runs outside the sandbox; the user name of a dynamic user is the unit name.
-            $t .= "ExecStartPre=+/usr/bin/chown $base $STATE/work/$id\n";
-            $t .= "BindPaths=$STATE/work/$id:/work\nReadWritePaths=/work\n";
-        }
-        else {
-            $t .= "StateDirectory=$base\nStateDirectoryMode=0700\n";
-            $t .= "BindPaths=/var/lib/private/$base:/work\n";
-        }
+        $t .= "StateDirectory=$base\nStateDirectoryMode=0700\n";
+        $t .= 'BindPaths=' . ( $wv eq 'static' ? "/var/lib/$base" : "/var/lib/private/$base" ) . ":/work\n" unless $noroot;
     }
     $t .= <<'HARDEN';
 NoNewPrivileges=yes
@@ -355,13 +352,9 @@ sub do_sync {
         }
         my $base = unit_base( $site, $id );
         if ( $mf->{work} ) {
-            my $prebound = work_variant() eq 'prebound';
-            if ($prebound) {
-                mkdir "$STATE/work";
-                mkdir "$STATE/work/$id", 0700;
-                chmod 0700, "$STATE/work/$id";
-            }
-            if ( open( my $wf, '>', "$STATE/work-dir-$id" ) ) { print {$wf} $prebound ? "$STATE/work/$id\n" : "/var/lib/private/$base\n"; close $wf; }
+            my $wv = work_variant();
+            if ( open( my $wf, '>', "$STATE/work-dir-$id" ) ) { print {$wf} $wv eq 'static' ? "/var/lib/$base\n" : "/var/lib/private/$base\n"; close $wf; }
+            if ( open( my $of, '>', "$STATE/work-owner-$id" ) ) { print {$of} $wv eq 'static' ? "static user $base\n" : "dynamic user\n"; close $of; }
             if ( defined $ENV{P0_WORK_VARIANT} && open( my $vf, '>', "$STATE/work-variant" ) ) { print {$vf} "$ENV{P0_WORK_VARIANT}\n"; close $vf; }
             slog( 'WORK id=' . $id . ' variant=' . work_variant() );
         }

@@ -86,7 +86,7 @@ p0_teardown() {
     rmdir /run/lazysite/mod /run/lazysite 2>/dev/null
     rm -rf /var/lib/private/lazysite-mod-"$P0_SITE"--* /var/lib/lazysite-mod-"$P0_SITE"--* 2>/dev/null
     p0_log "teardown: removing users"
-    for u in "$P0_SITE_USER" "$P0_OTHER_USER" "$P0_GIT_USER"; do
+    for u in "$P0_SITE_USER" "$P0_OTHER_USER" "$P0_GIT_USER" "lazysite-mod-$P0_SITE--p0b"; do
         if id -u "$u" >/dev/null 2>&1; then
             userdel "$u" 2>/dev/null || p0_log "teardown: userdel $u failed (processes left?)"
         fi
