@@ -147,6 +147,9 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
 my @files;
 {
     for my $l ( split /\n/, run_child( [ 'git', '-C', $root, 'ls-files' ], stderr => 'inherit' )->{out} ) {
+        # tools/spike/ is the phase-0 lab harness: its worker wire kinds
+        # (CORE 5.8) never reach an HTTP surface. Phase 1's real worker
+        # kinds land under lib/ and are checked here like any other.
         next if $l     =~ m{^(?:t/|tmp/|tools/spike/)};
         next unless $l =~ /\.(?:pl|pm)$/;
         push @files, $l;
