@@ -2,7 +2,7 @@
 #
 # THE ONE PLACE. The pool launcher (tools/lazysite-pool.pl), both deploys
 # (installers/hestia/lazysite-hestia-deploy.sh and tools/lazysite-hestia-domain.pl) and
-# `lazysite check` (tools/lazysite-check.pl) read these four lines from the file beside them;
+# `lazysite check` (tools/lazysite-check.pl) read their lines from the file beside them;
 # none of them has a copy. A key a pool conf leaves unset or empty takes the value here; the
 # value `off` in a pool conf turns that limit off for that site.
 #
@@ -12,9 +12,13 @@
 # RELAY_NICE=           0 to 19: the nice value of the child a relayed request runs in
 # MEMORY_HIGH_PERCENT=  MemoryHigh= is this percentage of the memory limit, so the kernel reclaims
 #                       the pool's cache before the hard limit is reached
+# THROTTLE_MIN_SECONDS= SM1614: `lazysite check` judges the pool's CPU throttling only once the pool
+#                       has been up this many seconds; under it the line says the pool is too new to
+#                       judge (the counters start with the pool, and a rollout's first minutes are busy)
 #
 # Low on purpose: a project that finds one a problem asks for a raise, so the values come from data.
 CPU_QUOTA=100%
 MEMORY_MAX=768M
 RELAY_NICE=10
 MEMORY_HIGH_PERCENT=90
+THROTTLE_MIN_SECONDS=300

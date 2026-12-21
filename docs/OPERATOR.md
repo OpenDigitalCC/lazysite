@@ -366,15 +366,30 @@ the high mark, and a pool that still reaches the hard limit is killed and restar
 `Restart=always` (after `RestartSec=2`), never pushed into swap or disk I/O.
 
 **What the site says when it meets a limit.** On a systemd host `lazysite check` reads the pool's cgroup
-(`/sys/fs/cgroup/system.slice/lazysite@<domain>.service`: `cpu.stat`, `memory.events`, `memory.peak`) and puts
-it on the `pool limits:` line. Counters are since the pool last started, and are read, never reset.
+(`cpu.stat`, `memory.events`, `memory.peak` in the unit's cgroup directory) and puts it on the `pool limits:`
+line. Counters are since the pool last started, and are read, never reset.
+
+To read the counters yourself, ask systemd where the unit's cgroup is; the path differs by host (on a Hestia
+host the instances sit under `system-lazysite.slice`), so none is fixed here:
+
+    systemctl show -p ControlGroup lazysite@DOMAIN.service
+
+The answer (`ControlGroup=/system.slice/...`) is under `/sys/fs/cgroup`: read `cpu.stat` and `memory.events`
+in that directory.
+
+**A pool that has only just started.** The counters start with the pool, and every rollout restarts it and
+clears the rendered pages, so its first minutes are busy and say nothing of its normal load. The check judges
+CPU throttling only once the pool has been up `THROTTLE_MIN_SECONDS` (default `300`, five minutes; set in
+`tools/pool-limits.defaults`, the one place). Under it the line says `no memory limit met; CPU throttling not judged yet: the pool is too new to judge it
+(up 42s, judged after THROTTLE_MIN_SECONDS=300 ...)`: information, not a warning. Memory kills and
+the hard limit are still reported at any age. Run the check again after the time has passed.
 
 | The line says | Meaning | What to do |
 |---|---|---|
 | ok, `the pool has met no limit (throttled in 3 of 9120 periods, peak memory 301M)` | nothing was hit | nothing |
 | WARN, `the kernel killed the pool N times ... (memory.events kill counter): raise MEMORY_MAX` | the pool reached its memory limit and was killed | raise `MEMORY_MAX` in the pool conf, deploy again |
 | WARN, `the pool reached its hard memory limit N times (max): raise MEMORY_MAX` | the same limit was hit without a kill yet | as above |
-| WARN, `the pool was CPU-throttled in N of M periods (over the 5% threshold): raise CPU_QUOTA` | CPU was held back in more than 5% of the scheduler's periods | raise `CPU_QUOTA` in the pool conf, deploy again |
+| WARN, `the pool was CPU-throttled in N of M periods (over the 5% threshold): raise CPU_QUOTA` | CPU was held back in more than 5% of the scheduler's periods, in a pool up at least `THROTTLE_MIN_SECONDS` | raise `CPU_QUOTA` in the pool conf, deploy again |
 | ok, `the pool's cgroup numbers were not readable` | no cgroup files at that path (the pool is stopped, or the host has no cgroup v2) | start the pool; nothing is claimed either way |
 
 `memory.high` events are shown as information, not warned: reclaiming from the high mark is what it is for.

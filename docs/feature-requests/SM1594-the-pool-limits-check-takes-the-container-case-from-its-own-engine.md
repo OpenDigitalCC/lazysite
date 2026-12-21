@@ -4,10 +4,11 @@ title: "SM1594: the pool-limits check takes the container case only from the eng
 subtitle: "report_pool_limits decides that a site is a container site from a SHARED-ENGINE marker in --cgibin or the docroot's sibling cgi-bin; the launcher reads the marker only in its own tree, as report_pool_engine now does (SM1592)."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-18
 raised-by: "the lazysite dev agent, from the independent review of SM1592"
 area: install
+status-note: "SHIPPED (next release) - the check's container case is the engine tree it runs from, as the launcher reads it: one helper (own_shared_engine) serves report_pool_limits and report_pool_engine. A marker in the site's cgi-bin or --cgibin no longer makes a limits line. Test: tools/1030."
 ---
 
 # What happens

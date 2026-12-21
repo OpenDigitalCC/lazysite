@@ -124,14 +124,28 @@ conf('CPU_QUOTA=150');
 
 # --- the container: no pool conf, an engine marked SHARED-ENGINE, the settings in the environment ---
 unlink "$pools/mine.example.conf";
-open my $m, '>', "$engine/SHARED-ENGINE" or die $!;
+# SM1594: the marker counts only in the engine tree the check runs from (as the launcher reads its
+# own), so the container is a marked copy of that tree, not a marker in --cgibin.
+my $marked = tempdir( CLEANUP => 1 );
+make_path("$marked/tools");
+for my $n (qw(lazysite-check.pl pool-limits.defaults)) {
+    open my $in,  '<', "$root/tools/$n"      or die "$n: $!";
+    open my $out, '>', "$marked/tools/$n"    or die "$n: $!";
+    local $/;
+    print {$out} scalar <$in>;
+    close $out or die $!;
+    close $in;
+}
+open my $m, '>', "$marked/SHARED-ENGINE" or die $!;
 close $m;
+symlink( "$root/lib", "$marked/lib" ) or die "symlink lib: $!";
 sub container {
     my (%env) = @_;
     local $ENV{LAZYSITE_POOLS_DIR} = $pools;
     local @ENV{qw(LAZYSITE_CPU_QUOTA LAZYSITE_MEMORY_MAX LAZYSITE_RELAY_NICE)} = ( '', '', '' );
     local @ENV{ keys %env } = values %env;
-    return run_cmd( $^X, $script, '--docroot', $doc, '--cgibin', $engine );
+    local $ENV{PERL5LIB} = "$root/lib";
+    return run_cmd( $^X, "$marked/tools/lazysite-check.pl", '--docroot', $doc );
 }
 $out = container();
 like( $out, qr/pool limits: RELAY_NICE=10 \(default\)$/m, 'the container with nothing set: only RELAY_NICE, the default' );

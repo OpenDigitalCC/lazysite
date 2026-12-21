@@ -4,10 +4,11 @@ title: "SM1614: the pool-limits check warns of CPU throttling a minute after the
 subtitle: "Every rollout restarts the pool and clears rendered pages, so the first minute is busy; the check then reads that minute as a throttled pool. docs/OPERATOR.md gives a fixed cgroup path; on a Hestia host the instances sit under system-lazysite.slice."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-20
 raised-by: "the sites agent, edge on 0.17.20, 20 December 2026"
 area: installer
+status-note: "SHIPPED (next release) - CPU throttling is judged only once the pool has been up THROTTLE_MIN_SECONDS (tools/pool-limits.defaults, default 300); under it the line says the pool is too new to judge, not a warning. OPERATOR.md gives systemctl show -p ControlGroup, no fixed path. Test: tools/1031."
 ---
 
 # What happens

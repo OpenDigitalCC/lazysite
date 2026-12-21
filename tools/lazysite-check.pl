@@ -4651,6 +4651,28 @@ sub report_pool_mail {
 # CPU_QUOTA). The counters are only read, never reset.
 sub pool_throttle_percent { return 5 }
 
+# SM1614: THE MINIMUM TIME A POOL MUST HAVE RUN BEFORE ITS CPU THROTTLING IS JUDGED. The counters
+# start with the pool, and every rollout restarts it and clears the rendered pages, so the first
+# minutes are busy and say nothing of the pool's normal load. Under this many seconds the check
+# says the pool is too new to judge (information, not a warning). ONE setting, THROTTLE_MIN_SECONDS
+# in tools/pool-limits.defaults (default 300); a missing or non-numeric one is this default.
+sub pool_throttle_min_default { return 300 }
+
+sub pool_throttle_min_seconds {
+    my ($defs) = pool_limit_defaults();
+    my $v = $defs->{THROTTLE_MIN_SECONDS};
+    return ( defined $v && $v =~ /\A[0-9]{1,6}\z/ ) ? $v + 0 : pool_throttle_min_default();
+}
+
+# Seconds the system has been up (/proc/uptime; LAZYSITE_PROC_UPTIME names another file, for tests).
+sub pool_uptime_seconds {
+    my $file = length( $ENV{LAZYSITE_PROC_UPTIME} // '' ) ? $ENV{LAZYSITE_PROC_UPTIME} : '/proc/uptime';
+    open my $fh, '<', $file or return;
+    my $l = <$fh>;
+    close $fh;
+    return ( defined $l && $l =~ /\A\s*([0-9]+(?:\.[0-9]+)?)/ ) ? $1 + 0 : undef;
+}
+
 sub pool_limit_problem {
     my ( $cpu, $mem, $nice ) = @_;
     return "CPU_QUOTA=$cpu is not a percentage such as 150% (or off)" if length $cpu && $cpu ne 'off' && $cpu !~ /\A[1-9][0-9]{0,4}%\z/;
@@ -4724,18 +4746,26 @@ sub pool_cgroup_readings {
     return \%r;
 }
 
-# What systemd says about the pool's unit: { cgroup, restarts, result, status }, or undef when
+# What systemd says about the pool's unit: { cgroup, age (seconds active, or undef), restarts, result, status }, or undef when
 # systemctl is not on PATH, answers nothing or does not know the unit. A restart makes a new
 # cgroup, so a kill that restarted the unit is gone from memory.events; NRestarts and Result stay.
 sub pool_systemd_readings {
     my ($inst) = @_;
     return unless defined $inst && $inst =~ /\A[A-Za-z0-9._-]+\z/;
     return unless grep { -x "$_/systemctl" } split /:/, ( $ENV{PATH} // '' );
-    my $out = `systemctl show -p LoadState -p ControlGroup -p NRestarts -p Result -p ExecMainStatus lazysite\@$inst.service 2>/dev/null`;
+    my $out = `systemctl show -p LoadState -p ControlGroup -p NRestarts -p Result -p ExecMainStatus -p ActiveEnterTimestampMonotonic lazysite\@$inst.service 2>/dev/null`;
     return unless defined $out && length $out;
     my %kv = $out =~ /^([A-Za-z]+)=(.*)$/mg;
     return unless ( $kv{LoadState} // '' ) eq 'loaded';
-    return { cgroup => $kv{ControlGroup} // '', restarts => ( ( $kv{NRestarts} // '' ) =~ /\A(\d+)\z/ ? $1 : 0 ), result => $kv{Result} // '', status => $kv{ExecMainStatus} // '' };
+# SM1614: how long the unit has been active: the uptime less the monotonic stamp of when it
+# entered the active state (microseconds). Unknown (undef) when systemd gives no stamp.
+    my $age;
+    if ( ( $kv{ActiveEnterTimestampMonotonic} // '' ) =~ /\A([1-9][0-9]*)\z/ ) {
+        my $up = pool_uptime_seconds();
+        $age = $up - $1 / 1e6 if defined $up;
+        $age = 0              if defined $age && $age < 0;
+    }
+    return { cgroup => $kv{ControlGroup} // '', age => $age, restarts => ( ( $kv{NRestarts} // '' ) =~ /\A(\d+)\z/ ? $1 : 0 ), result => $kv{Result} // '', status => $kv{ExecMainStatus} // '' };
 }
 
 # From systemd's readings: a list of warnings (a restart, or an oom-kill result).
@@ -4754,7 +4784,7 @@ sub pool_systemd_warnings {
 
 # From the readings: ( \@warnings, $summary ).
 sub pool_cgroup_verdict {
-    my ($r) = @_;
+    my ( $r,    $age ) = @_;
     my ( @warn, @info );
     my ( $s,    $e ) = ( $r->{stat}, $r->{events} );
     if ($e) {
@@ -4767,7 +4797,11 @@ sub pool_cgroup_verdict {
     }
     if ($s) {
         my ( $per, $thr, $us ) = map { $s->{$_} // 0 } qw(nr_periods nr_throttled throttled_usec);
-        if ( $per > 0 && $thr * 100 > pool_throttle_percent() * $per ) {
+        my $min = pool_throttle_min_seconds();
+        if ( $per > 0 && defined $age && $age < $min ) { # SM1614: too new to judge, not a warning
+            push @info, sprintf( 'CPU throttling not judged yet: the pool is too new to judge it (up %ds, judged after THROTTLE_MIN_SECONDS=%d; so far throttled in %d of %d periods)', $age, $min, $thr, $per );
+        }
+        elsif ( $per > 0 && $thr * 100 > pool_throttle_percent() * $per ) {
             push @warn, sprintf( 'the pool was CPU-throttled in %d of %d periods (%.0f%%, over the %d%% threshold; throttled_usec %d): raise CPU_QUOTA', $thr, $per, $thr * 100 / $per, pool_throttle_percent(), $us );
         }
         elsif ( $per > 0 ) { push @info, "throttled in $thr of $per periods" }
@@ -4792,6 +4826,17 @@ sub pool_limits_dropin_values {
     return \%got;
 }
 
+# SM1594 (SM1592): THE ONE RULE FOR "IS THIS A SHARED-ENGINE (CONTAINER) SITE". The pool launcher
+# (tools/lazysite-pool.pl) reads the marker only in its own tree, dirname(dirname(abs_path($0))),
+# as a regular file (a symlink does not count). This is the same rule for the check: the engine
+# tree this tool runs from. Neither --cgibin, CGIBIN= nor the site's own cgi-bin decides it, so a
+# site cannot plant it. Returns that tree's path when it is marked, else undef.
+sub own_shared_engine {
+    require File::Basename;
+    my $eng = File::Basename::dirname( File::Basename::dirname( abs_path($0) // $0 ) );
+    return ( -f "$eng/SHARED-ENGINE" && !-l "$eng/SHARED-ENGINE" ) ? $eng : undef;
+}
+
 sub report_pool_limits {
     my $p = find_pool_conf();
     my ( $cpu, $mem, $nice, $where, $container );
@@ -4799,12 +4844,12 @@ sub report_pool_limits {
         ( $cpu, $mem, $nice ) = map { $p->{$_} // '' } qw(cpu_quota memory_max relay_nice);
         $where = "the pool conf $p->{file}";
     }
-    elsif ( -f "$CGI/SHARED-ENGINE" && !-l "$CGI/SHARED-ENGINE" ) {
+    elsif ( defined own_shared_engine() ) { # SM1594: the engine this tool runs from, never the site's cgi-bin
         ( $cpu, $mem, $nice ) = map { $ENV{$_} // '' } qw(LAZYSITE_CPU_QUOTA LAZYSITE_MEMORY_MAX LAZYSITE_RELAY_NICE);
         s/\A\s+|\s+\z//g for ( $cpu, $mem, $nice );
         ( $where, $container ) = ( "the container's LAZYSITE_CPU_QUOTA, LAZYSITE_MEMORY_MAX and LAZYSITE_RELAY_NICE", 1 );
     }
-    else { return }    # no pool: nothing here applies
+    else { return }                         # no pool: nothing here applies
 
     if ( my $bad = pool_limit_problem( $cpu, $mem, $nice ) ) {
         return report( 'FAIL', "pool limits: $bad (in $where)",
@@ -4868,7 +4913,7 @@ sub report_pool_limits {
         $msg .= "; the pool's cgroup numbers were not readable ($cg->{dir}), so whether it has met a limit is not known";
     }
     else {
-        my ( $warn, $info ) = $cg->{readable} ? pool_cgroup_verdict($cg) : ( [], "cgroup numbers not readable at $cg->{dir}" );
+        my ( $warn, $info ) = $cg->{readable} ? pool_cgroup_verdict( $cg, $sd ? $sd->{age} : undef ) : ( [], "cgroup numbers not readable at $cg->{dir}" );
         unshift @$warn, @sdwarn;
         if (@$warn) {
             $level = 'WARN';
@@ -4877,6 +4922,7 @@ sub report_pool_limits {
                 . "A limit was met: raise the key named above in the pool conf $p->{file} and deploy the site again (lazysite-hestia-domain deploy USER DOMAIN, "
                 . 'or lazysite-hestia-deploy.sh USER DOMAIN from the tarball), or ask for the raise. The counters are since the pool last started and are not reset by this check.';
         }
+        elsif ( length $info && $info =~ /^CPU throttling not judged yet/ ) { $msg .= "; no memory limit met; $info" }
         elsif ( length $info ) { $msg .= "; the pool has met no limit ($info)" }
         else                   { $msg .= '; the pool has met no limit' }
     }
@@ -4907,8 +4953,8 @@ sub report_pool_engine {
     # symlink does not count, as in the launcher. The shared engine itself must be
     # whole: its processor and its lib.
     {
-        my $eng = File::Basename::dirname( File::Basename::dirname( abs_path($0) // $0 ) );
-        last unless -f "$eng/SHARED-ENGINE" && !-l "$eng/SHARED-ENGINE";
+        my $eng = own_shared_engine();
+        last unless defined $eng;
         my @gone;
         push @gone, "$eng/lazysite-processor.pl" unless -f "$eng/lazysite-processor.pl";
         push @gone, "$eng/lib/"                  unless -d "$eng/lib/Lazysite";
