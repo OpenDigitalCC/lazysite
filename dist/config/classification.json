@@ -354,6 +354,7 @@
     "^tools/lazysite-compliance\\.pl$",
     "^tools/bump-version\\.pl$",
     "^tools/bench\\.pl$",
+    "^tools/bench/phase0/",
     "^tools/bench-surfaces\\.(?:pl|sh)$",
     "^tools/soak\\.(?:pl|sh)$",
     "^tools/lib/(?:InstallRig|SoakCheck)\\.pm$",
