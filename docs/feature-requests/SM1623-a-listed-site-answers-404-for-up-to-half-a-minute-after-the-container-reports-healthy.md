@@ -4,10 +4,11 @@ title: "SM1623: a listed site answers 404 for up to half a minute after the cont
 subtitle: "In the 387-site scale run on 0.17.18 the health location answered 204 within a second of the container coming up, and listed sites answered 404 for up to 28 s after that. The control that a passing health check means the listed sites are routed does not yet hold."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-21
 raised-by: "the lazysite testing agent, gate 2 part A scale run, lab machine lazysite-dev-1, 21 December 2026"
 area: container
+status-note: "SHIPPED (next release) - the health location answers 503 until /run/lazysite/ready exists; the supervisor writes it once nginx reports a configuration generation written after every listed site's block (header X-Lazysite-Generation), and clears a stale one at start. A failing site is named and does not hold health. Test: tools/1614."
 ---
 
 # What was observed

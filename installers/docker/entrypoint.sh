@@ -110,6 +110,15 @@ RELOAD_WANTED=0
 RELOAD_LOGGED=0
 RELOAD_SINCE=0
 NGINX_READY_PID=0
+# SM1623: the container is healthy only when nginx has loaded a block for every listed site.
+# Each reconcile writes a generation number into the default server block (an
+# X-Lazysite-Generation header) before it asks nginx to reload; the health location answers 503
+# until $RUN/ready exists; ready_check writes that file once nginx itself reports a generation
+# at least that of the first reconcile. READY_GEN counts the blocks written, READY_WANT is the
+# generation that first covers every listed site, READY is 1 once the file is written.
+READY_GEN=0
+READY_WANT=0
+READY=0
 ON_DEMAND=${LAZYSITE_ON_DEMAND:-1}
 IDLE_SECONDS=${LAZYSITE_IDLE_SECONDS:-900}
 MAX_STARTS=${LAZYSITE_MAX_STARTS:-4}
@@ -454,8 +463,10 @@ vhost_redirects() {
 }
 
 vhost_default() {
-    printf 'server {\n    listen %s default_server;\n    server_name _;\n    add_header X-Lazysite-Site-State none always;\n    location = /lazysite-health { return 204; }\n    location / { return 404; }\n    access_log %s;\n    error_log stderr;\n}\n' \
-        "$PORT" "$ACCESS_LOG" > "$NGINX_DIR/00-default.conf"
+    # SM1623: health is 503 until $RUN/ready exists (written by ready_check, after nginx has
+    # loaded the blocks of every listed site). The generation header is on every answer.
+    printf 'server {\n    listen %s default_server;\n    server_name _;\n    add_header X-Lazysite-Site-State none always;\n    add_header X-Lazysite-Generation %s always;\n    location = /lazysite-health { if (!-f %s/ready) { return 503; } return 204; }\n    location / { return 404; }\n    access_log %s;\n    error_log stderr;\n}\n' \
+        "$PORT" "$READY_GEN" "$RUN" "$ACCESS_LOG" > "$NGINX_DIR/00-default.conf"
 }
 
 # Ruling 206: a configuration nginx will not load is a fault, never a silence.
@@ -887,6 +898,7 @@ reconcile_idle() {    # NAME DOMAIN [ALIAS...]
     rm -f "$RUN/lines/$name"
     if ! vhost_serve "$@"; then
         vhost_refuse "$@"
+        status_set "$name" refused "its server block could not be written - it answers 503 while the others serve"
         return 0
     fi
     printf '%s\n' "$line" > "$RUN/lines/$name"
@@ -1028,6 +1040,9 @@ reconcile() {
             echo $! > "$RUN/sites/$name.pid"
         else
             vhost_refuse "$name" $domains
+            # SM1623: a refusal is named in the log; install_site names its own.
+            [ "$(cut -f1 "$STATUS/$name" 2> /dev/null)" = refused ] \
+                || status_set "$name" refused "its server block could not be written - it answers 503 while the others serve"
         fi
     done < <(read_sites)
     for f in "$RUN"/sites/*.pid; do
@@ -1048,9 +1063,31 @@ reconcile() {
         rm -f "$RUN/guard/$name" "$RUN/wake/$name" "$RUN/idle/$name" "$RUN/installed/$name" \
             "$RUN/starting/$name" "$RUN/activity/$name.log"
     done
+    # SM1623: the generation nginx will report once it has loaded every block written above.
+    READY_GEN=$((READY_GEN + 1))
+    vhost_default
     nginx_reload
+    [ "$READY_WANT" -gt 0 ] || READY_WANT=$READY_GEN
     [ "$ON_DEMAND" = 1 ] && scan
     return 0
+}
+
+# SM1623: ready once nginx itself reports (in the header of its health answer) a generation at
+# least that of the first reconcile: every listed site's block was written before that
+# generation, and nginx loads a configuration whole. Not blocking: the main loop asks again
+# each pass until it is. A site that failed to reconcile has its refusal block and is named in
+# the log, so it does not hold this back; a configuration nginx refuses is never reported, so
+# the container stays not ready (its log says why) until a reload is accepted.
+ready_check() {
+    [ "$READY" -eq 0 ] && [ "$READY_WANT" -gt 0 ] || return 0
+    local hdr gen
+    hdr=$("$CURL" -s -m 2 -o /dev/null -D - "$(probe_url)lazysite-health" 2> /dev/null) || return 0
+    gen=$(printf '%s\n' "$hdr" | tr -d '\r' | sed -n 's/^[Xx]-[Ll]azysite-[Gg]eneration: *//p' | head -n 1)
+    case "$gen" in '' | *[!0-9]*) return 0 ;; esac
+    [ "$gen" -ge "$READY_WANT" ] || return 0
+    : > "$RUN/ready"
+    READY=1
+    log "ready: every listed site's server block is written and loaded by nginx (generation $gen)"
 }
 
 STOPPING=0
@@ -1097,7 +1134,8 @@ prepare_run() {
             return 1
         fi
     done
-    rm -f "$RUN"/sites/*.pid "$STATUS"/* "$RUN"/runtime/* "$RUN/nginx-config"
+    # SM1623: a ready marker left by an earlier run says nothing about this one.
+    rm -f "$RUN"/sites/*.pid "$STATUS"/* "$RUN"/runtime/* "$RUN/nginx-config" "$RUN/ready"
     # The access log: made here as root's and the web server's group's (umask 007, the
     # directory's group), so nginx writes it through the group and nothing else can.
     if ! : > "$ACCESS_LOG" 2> /dev/null; then
@@ -1207,6 +1245,7 @@ run_all() {
         if [ $((loops % 60)) -eq 0 ]; then log_trim; fi
         [ "$STOPPING" -eq 1 ] && break
         nginx_signal
+        ready_check
         if ! alive "$NGINX_PID"; then
             wait "$NGINX_PID"
             rc=$?

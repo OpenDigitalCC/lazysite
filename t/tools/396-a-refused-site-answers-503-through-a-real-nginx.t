@@ -126,9 +126,9 @@ sub get {
     return ( $code // '' ) =~ /\A(\d{3})\z/ ? $1 + 0 : 0;
 }
 sub until_status {
-    my ( $host, $want ) = @_;
+    my ( $host, $want, $path ) = @_;
     my $got = 0;
-    for ( 1 .. 150 ) { $got = get($host); return $got if $got == $want; select undef, undef, undef, 0.1 }
+    for ( 1 .. 150 ) { $got = get( $host, $path ); return $got if $got == $want; select undef, undef, undef, 0.1 }
     return $got;
 }
 sub sites_cmd {
@@ -148,7 +148,7 @@ is( until_status( 'alpha.example.test', 503 ), 503, 'a refused site answers 503 
 # integration run, 0.17.12). A missing alias still ends here as 404.
 is( until_status( 'www.alpha.example.test', 503 ), 503, 'and so does its alias' );
 is( get('nobody.example.test'),        404, 'an unknown host answers 404' );
-is( get( '127.0.0.1', '/lazysite-health' ), 204, 'the health location answers 204' );
+is( until_status( '127.0.0.1', 204, '/lazysite-health' ), 204, 'the health location answers 204 once every block is loaded (SM1623)' );
 ok( !-e "$run/nginx-config", 'nginx loaded every block: nothing is named' );
 
 # ---- ruling 208 Q-E: `serving` only once the site is live ----------------------------

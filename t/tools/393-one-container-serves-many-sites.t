@@ -150,7 +150,7 @@ like( $vh, qr/server_name alpha\.example\.test www\.alpha\.example\.test;/, 'alp
 like( $vh, qr{fastcgi_pass unix:\Q$run\E/alpha\.sock;},                    'alpha: to its own pool\'s socket' );
 like( $vh, qr{root \Q$sites\E/alpha/html;},                                'alpha: on its own docroot' );
 unlike( $vh, qr/__[A-Z]+__/, 'alpha: no placeholder left' );
-like( slurp("$t/nginx.d/00-default.conf"), qr{location = /lazysite-health \{ return 204; \}}, 'the health location' );
+like( slurp("$t/nginx.d/00-default.conf"), qr{location = /lazysite-health \{ if \(!-f \Q$run\E/ready\) \{ return 503; \} return 204; \}}, 'the health location answers 204 only once the ready marker exists (SM1623)' );
 my $pool = slurp("$t/pool-beta.out") // '';
 like( $pool, qr{DOCROOT=\Q$sites\E/beta/html USER=20001:20001 FRONT_DOOR=1 CGIBIN=\Q$image\E WORKERS=2},
     'beta: its own pool, one-rule mode, the image as its cgi-bin, as its own uid:gid' );

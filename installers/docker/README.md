@@ -487,7 +487,13 @@ The container refuses to start when it cannot write its run directory,
 write for the web server's group, which the waker and nginx need
 (`uid=0,gid=19000,mode=2770`).
 
-The container is unhealthy, and exits, only when nginx or its supervisor is
+The container reports healthy only once nginx has loaded a server block for every site in
+`sites.conf`: until then /lazysite-health answers 503 (inside the image's start period, so it
+counts against nothing), so a load balancer or monitor that trusts it never sends traffic to a
+listed site that would answer 404. A site that fails to start is refused with its own 503 block, is
+named in the log, and does not hold health back.
+
+Once ready, the container is unhealthy, and exits, only when nginx or its supervisor is
 down. One bad site never marks it unhealthy: watch `lazysite-sites status`
 (exit 1) for that. nginx's error log goes to the container's stderr, and its access log
 is a file under `/tmp/nginx/log` that the supervisor, which is root, carries to the container's stdout

@@ -115,8 +115,9 @@ WORKDIR /srv/sites
 # TLS is the operator's proxy's job (ruling 205): this listens on plain 8080.
 EXPOSE 8080
 
-# Healthy while nginx answers; a site that is not serving is named by
-# `lazysite-sites status`, never by this (ruling 208).
+# Healthy while nginx answers AND has loaded a server block for every listed site (SM1623: the
+# health location answers 503 until the supervisor's ready file exists). A site that is not
+# serving is named by `lazysite-sites status`, never by this (ruling 208).
 HEALTHCHECK --interval=30s --timeout=5s --start-period=120s --retries=3 \
     CMD curl -fsS -o /dev/null http://127.0.0.1:8080/lazysite-health || exit 1
 
