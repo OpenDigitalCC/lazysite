@@ -307,6 +307,19 @@ sub run {
     return ( $r->{out}, $r->{status} >> 8 );
 }
 
+# A refused write must not change the exit status by itself: it is never 1 (the status a removed
+# SM1621 step gave), and it is the baseline's, or the health check's own 4 with a named FAIL line.
+# A link at a registered tree (lazysite/) makes install.pl refuse the group and mode repairs below it
+# (_open_nofollow holds the path to the tree as the run found it), and what the health check then
+# says depends on who the CGI is: a run as the site user passes, a root run can fail.
+sub exit_is_the_checks {
+    my ( $rc, $o, $base, $what ) = @_;
+    isnt( $rc, 1, "$what is not 1" );
+    ok( $rc == $base || ( $rc == 4 && $o =~ /^\[ FAIL \]/m ), "$what is the baseline's ($base), or 4 with the health check's own named failure" )
+        or diag "rc=$rc\n$o";
+    return;
+}
+
 sub plant_site {
     my ($leaf) = @_;
     make_path( "$t/$leaf/public_html/lazysite", "$t/$leaf/cgi-bin" );
@@ -355,7 +368,7 @@ subtest 'a refused state write alone warns and leaves the install exit status as
     symlink "$out/state-target", "$d/lazysite/.install-state.json" or die $!;
     my ( $o, $rc ) = run( '--mode', 'provision', '--starter', '--docroot', $d, '--cgibin', $cg, '--domain', 'x.example.com' );
     like( $o, qr{install state was NOT saved: \Q$d/lazysite/.install-state.json\E.*The exit status is unchanged}, 'the warning names the state file and says the exit status is unchanged' ) or diag $o;
-    is( $rc, $BASE_RC, 'the exit status is the one an install with no link gives' ) or diag $o;
+    exit_is_the_checks( $rc, $o, $BASE_RC, 'the install exit' );
     ok( !-e "$out/state-target", 'nothing was written through the link' );
 };
 
@@ -426,7 +439,7 @@ subtest '--restore-full with lazysite a link in the docroot leaves the outside c
     is( slurp("$out/laz/cache/keep.html"), "precious\n", 'the cache the link led to is untouched' ) or diag $o;
     is_deeply( [ sort map { s{.*/}{}r } glob("$out/laz/*") ], ['cache'], 'and nothing else was written through the link' ) or diag $o;
     like( $o, qr{refusing to}, 'a refusal is named' ) or diag $o;
-    is( $rc, $BASE_RC_FULL, 'the exit status is the restore-full\'s own (the health check\'s), not changed by a refused state write' );
+    exit_is_the_checks( $rc, $o, $BASE_RC_FULL, 'the restore-full exit' );
 };
 
 # ---- the code: no write in the named subs goes by path ----

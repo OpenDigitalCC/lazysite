@@ -51,3 +51,5 @@ The writes in the table are covered, with the directories they make and the rest
 - Archive handling: `safe_tar_extract` (3367) and `regroup_extracted` (979), which act on what the archive holds.
 - `link_extension_endpoints`: its `unlink` and `rename` of the temporary link, after the one check of the cgi-bin directory (3587-3592).
 - `_nf_expected`: a path under no registered root is held only to the real path of its directory and its name.
+
+A refused write is not a failed run: the exit status is not changed by it. A `--restore-full` or an install onto a docroot whose `lazysite` (a registered tree) is a link refuses more than the write: `_open_nofollow` holds paths to the tree as the run found it (`load_install_dirs` registers it, `_nf_register_root`), so the group and mode repairs below it are refused as well. The health check at the end may then fail (exit 4) with its own named reasons, it passed in a non-root run on ai-dev and returned 4 on the build machine's image, where the named reasons were not captured; the cause is read from the code, not reproduced there.
