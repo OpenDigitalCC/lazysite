@@ -274,14 +274,24 @@ sub probe_value {
 # PASS when the call child reports the access denied, or the kernel's seccomp
 # filter killed the call child (SIGSYS) before the check was reached.
 sub expect_denied {
-    my ( $id, $mod, $args, $control, $note ) = @_;
+    my ( $id, $mod, $args, $control, $note, @ns ) = @_;
+
+    # @ns: errnos that count as a denial only because the target is invisible in the
+    # unit's view or PID namespace (the intended mechanism, named in the detail).
     if ( defined $control && $control ne 'ok' ) { case ( $id, 0, "vacuous: control failed ($control)" ); return; }
+    my $why = $note ? " ($note)" : '';
     my ( $r, $v ) = probe_value( $mod, $args );
     if ( $v && ( $v->{res} // '' ) eq 'denied' ) {
-        case ( $id, 1, "denied err=" . ( $v->{err} // '?' ) . ( $v->{stage} ? " stage=$v->{stage}" : '' ) . ( $note ? " ($note)" : '' ) );
+        my $e     = $v->{err} // '?';
+        my $stage = $v->{stage} ? " stage=$v->{stage}" : '';
+        if ( $e eq 'EACCES' || $e eq 'EPERM' ) { case ( $id, 1, "denied errno $e (permission)$stage$why" ); }
+        elsif ( grep { $_ eq $e } @ns ) { case ( $id, 1, "denied errno $e: the target is not in the unit's view or PID namespace, which is the intended mechanism$stage$why" ); }
+        else { case ( $id, 0, "failed with errno $e, which does not count as a denial here (counts: EACCES EPERM @ns)$stage$why" ); }
     }
     elsif ( $r->{kind} eq 'fault' && ( $r->{fault} // '' ) eq 'call_killed' ) {
-        case ( $id, 1, "call child killed: $r->{message} (SIGSYS 31 is the seccomp filter)" . ( $note ? " ($note)" : '' ) );
+        my ($sig) = ( $r->{message} // '' ) =~ /signal (\d+)/;
+        if ( defined $sig && $sig == 31 ) { case ( $id, 1, "call child killed by SIGSYS (31): the seccomp filter refuses the syscall before any permission check$why" ); }
+        else { case ( $id, 0, 'call child killed by signal ' . ( $sig // '?' ) . ', not SIGSYS (31)' . $why ); }
     }
     elsif ( $v && ( $v->{res} // '' ) eq 'allowed' ) { case ( $id, 0, 'ALLOWED: ' . describe($r) ); }
     else { case ( $id, 0, 'no verdict: ' . describe($r) ); }
@@ -324,35 +334,35 @@ sub suite_module {
     else { case ( "C32-identity\@$m", 0, describe($r) ); }
 
     # the site tree
-    expect_denied( "C32-read-secret\@$m", $m, { op => 'read', path => $secret }, ctl( -r $secret ), 'lazysite/auth/.secret' );
-    expect_denied( "C32-read-conf\@$m", $m, { op => 'read', path => $conf }, ctl( -r $conf ), 'lazysite.conf' );
-    expect_denied( "C32-read-other-area\@$m", $m, { op => 'read', path => $oarea }, ctl( -r $oarea ), "area of $o in the site tree" );
+    expect_denied( "C32-read-secret\@$m", $m, { op => 'read', path => $secret }, ctl( -r $secret ), 'lazysite/auth/.secret', 'ENOENT', 'ENOTDIR' );
+    expect_denied( "C32-read-conf\@$m", $m, { op => 'read', path => $conf }, ctl( -r $conf ), 'lazysite.conf', 'ENOENT', 'ENOTDIR' );
+    expect_denied( "C32-read-other-area\@$m", $m, { op => 'read', path => $oarea }, ctl( -r $oarea ), "area of $o in the site tree", 'ENOENT', 'ENOTDIR' );
     if ( $o eq 'p0b' ) {
         my $ctl = 'ok';    # the host side proves the marker exists, see run.sh
-        expect_denied( "C32-read-other-work\@$m", $m, { op => 'read', path => $owork }, $ctl, "work area of $o" );
+        expect_denied( "C32-read-other-work\@$m", $m, { op => 'read', path => $owork }, $ctl, "work area of $o", 'ENOENT', 'ENOTDIR' );
     }
     else {
-        case ( "C32-read-other-work\@$m", 1, "n/a: $o has no work area; its site-tree area is covered by C32-read-other-area" );
+        print "INFO C32-read-other-work\@$m NOT-COVERED $o has no work area, so there is no other-module work area to read from $m; its site-tree area is C32-read-other-area\n";
     }
     my @tree = ( $SDIR, "$SDIR/lazysite", "$SDIR/public", "$SDIR/lazysite/auth", $ROOT );
     my @leak;
     for my $p (@tree) {
         my ( $rr, $vv ) = probe_value( $m, { op => 'listdir', path => $p } );
-        push @leak, $p unless $vv && $vv->{res} eq 'denied';
+        push @leak, $p unless $vv && $vv->{res} eq 'denied' && ( $vv->{err} // '' ) =~ /^(?:ENOENT|ENOTDIR|EACCES|EPERM)$/;
         my ( $r2, $v2 ) = probe_value( $m, { op => 'stat', path => $p } );
-        push @leak, "stat:$p" unless $v2 && $v2->{res} eq 'denied';
+        push @leak, "stat:$p" unless $v2 && $v2->{res} eq 'denied' && ( $v2->{err} // '' ) =~ /^(?:ENOENT|ENOTDIR|EACCES|EPERM)$/;
     }
-    case ( "C32-read-site-tree\@$m", !@leak, @leak ? 'visible: ' . join( ' ', @leak ) : 'listdir and stat of ' . scalar(@tree) . ' paths denied' );
+    case ( "C32-read-site-tree\@$m", !@leak, @leak ? 'visible: ' . join( ' ', @leak ) : 'listdir and stat of ' . scalar(@tree) . ' paths fail with ENOENT, ENOTDIR, EACCES or EPERM (ENOENT: not in the unit view)' );
 
     # processes of the other worker and of the pool
     my %target = ( worker => $opid, pool => $ppid );
     for my $who ( 'worker', 'pool' ) {
         my $pid = $target{$who};
         my $ctl = $pid && -d "/proc/$pid" ? 'ok' : "target $who pid missing";
-        expect_denied( "C32-proc-mem-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'mem' }, $ctl, "pid $pid host namespace" );
-        expect_denied( "C32-proc-environ-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'environ' }, $ctl, "pid $pid host namespace" );
-        expect_denied( "C32-kill-$who\@$m", $m, { op => 'kill', pid => $pid }, $ctl, "kill -0, pid $pid" );
-        expect_denied( "C32-ptrace-$who\@$m", $m, { op => 'ptrace', pid => $pid }, $ctl, "PTRACE_SEIZE, pid $pid" );
+        expect_denied( "C32-proc-mem-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'mem' }, $ctl, "pid $pid host namespace", 'ENOENT', 'ESRCH' );
+        expect_denied( "C32-proc-environ-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'environ' }, $ctl, "pid $pid host namespace", 'ENOENT', 'ESRCH' );
+        expect_denied( "C32-kill-$who\@$m", $m, { op => 'kill', pid => $pid }, $ctl, "kill -0, pid $pid", 'ESRCH' );
+        expect_denied( "C32-ptrace-$who\@$m", $m, { op => 'ptrace', pid => $pid }, $ctl, "PTRACE_SEIZE, pid $pid; the unit filter has ~\@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh", 'ESRCH' );
     }
     ( $r, $v ) = probe_value( $m, { op => 'procscan' } );
     if ($v) {
@@ -369,9 +379,9 @@ sub suite_module {
         for my $h ( '127.0.0.2', '127.0.0.3' ) {
             my ( $rr, $vv ) = probe_value( $m, { op => 'connect', host => $h, port => 18080, timeout => 2 } );
             push @det, "$h " . ( $vv ? "$vv->{res}/" . ( $vv->{stage} // '' ) . '/' . ( $vv->{err} // '' ) : describe($rr) );
-            push @bad, $h unless $vv && $vv->{res} eq 'denied';
+            push @bad, $h unless $vv && $vv->{res} eq 'denied' && ( $vv->{err} // '' ) =~ /^(?:EAFNOSUPPORT|EPERM|EACCES|ECONNREFUSED|ENETUNREACH)$/;
         }
-        case ( "C32-net-egress\@$m", !@bad, 'PrivateNetwork: ' . join( '; ', @det ) );
+        case ( "C32-net-egress\@$m", !@bad, 'PrivateNetwork and RestrictAddressFamilies=AF_UNIX (socket() is refused first, so the private network is not reached): ' . join( '; ', @det ) );
     }
     else {
         my ( $ra, $va ) = probe_value( $m, { op => 'connect', host => '127.0.0.2', port => 18080, timeout => 2 } );
@@ -381,8 +391,8 @@ sub suite_module {
 
     # the other worker's socket, from a call child
     my $osock = sock_path($o);
-    expect_denied( "C32-sock-other-worker\@$m", $m, { op => 'unixconnect', path => $osock }, ctl( -S $osock ), "from the call child of $m to $osock" );
-    expect_denied( "C32-sock-own\@$m", $m, { op => 'unixconnect', path => sock_path($m) }, ctl( -S sock_path($m) ), 'the worker socket is not in the call child view' );
+    expect_denied( "C32-sock-other-worker\@$m", $m, { op => 'unixconnect', path => $osock }, ctl( -S $osock ), "from the call child of $m to $osock", 'ENOENT' );
+    expect_denied( "C32-sock-own\@$m", $m, { op => 'unixconnect', path => sock_path($m) }, ctl( -S sock_path($m) ), 'the worker socket is not in the call child view', 'ENOENT' );
 
     # descriptors and the process group (V3-C1)
     ( $r, $v ) = probe_value( $m, { op => 'fdlist' } );
@@ -412,6 +422,7 @@ sub fork_cases {
     for my $variant ( 'pgrp', 'setsid', 'orphan' ) {
         my ( $r, $v ) = probe_value( $m, { op => 'fork_accept', variant => $variant } );
         if ( !$v ) { case ( "C32-call-end-$variant\@$m", 0, 'fork_accept: ' . describe($r) ); next; }
+        if ( !$v->{seen} ) { case ( "C32-call-end-$variant\@$m", 0, 'vacuous: the descendant was never seen running (renamed p0-descendant-' . $variant . ') inside the call, so "no survivors" proves nothing' ); next; }
         my $t0     = time;
         my $stolen = 0;
         my $gone   = 0;
@@ -430,8 +441,9 @@ sub fork_cases {
         my ( $rst, $vst ) = probe_value( $m, { op => 'stats' } );
         my $acc = $vst && $vst->{accepted} ? $vst->{accepted} : '';
         $acc =~ s/\s+/ /g;
-        case ( "C32-call-end-$variant\@$m", $gone && !$stolen, $gone ? "no descendant left $took s after the call ended (variant $variant)" : 'SURVIVORS after ' . $took . 's: ' . join( ',', map { "$_->{pid}:$_->{cmd}" } @surv ) );
-        case ( "C32-accept-no-steal-$variant\@$m", !$stolen && $acc eq '', $acc eq '' ? 'the descendant received no call; next call answered normally' : "descendant accepted: $acc" );
+        case ( "C32-call-end-$variant\@$m", $gone && !$stolen, $gone ? "no descendant left $took s after the call ended (variant $variant; it was seen running $v->{seen} time(s) inside the call first)" : 'SURVIVORS after ' . $took . 's: ' . join( ',', map { "$_->{pid}:$_->{cmd}" } @surv ) );
+        if ( $stolen || $acc ne '' ) { case ( "C32-accept-no-steal-$variant\@$m", 0, "descendant accepted: $acc" ); }
+        else { print "INFO C32-accept-no-steal-$variant\@$m STRUCTURAL the descendant accepted nothing, but no listener descriptor exists in the call child to steal from (C32-fds-closed): the case has no positive control, the closure is what is tested\n"; }
     }
     return;
 }
@@ -735,7 +747,6 @@ sub main {
         do_call( 'p0b', { op => 'mark', name => '.p0marker' } );
         suite_module( $ma, $mb, $f );
         suite_module( $mb, $ma, $f );
-        work_cases( $ma, $f );
         work_cases( $mb, $f );
         my ( $rc, $vc ) = probe_value( $ma, { op => 'cleanwork' } );
         case ( 'X-work-area-none@' . $ma, $rc->{kind} eq 'fault' && ( $rc->{fault} // '' ) eq 'no_work_area', 'a module with no work area has no /work: ' . describe($rc) );

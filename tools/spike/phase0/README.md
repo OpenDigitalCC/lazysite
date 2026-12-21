@@ -10,9 +10,9 @@ Run on a lab VM with systemd 257 and cgroup v2 (aidev-lzp0-spike, Debian 13),
 as root. Never on the shared development host: these scripts create users,
 start units and bind loopback listeners.
 
-Needs nothing beyond Debian's base: perl (core modules only: `JSON::PP`,
-`Socket`, `Time::HiRes`, `MIME::Base64`, `IO::Socket::INET`, `POSIX`), `git`,
-systemd, and util-linux `setpriv`. No CPAN module; the descriptor hand-over of
+Required packages (setup.sh checks them and stops with one line naming every missing one): `perl` with its
+core modules `JSON::PP`, `Time::HiRes` and `MIME::Base64` (plus `Socket`, `IO::Socket::INET`, `POSIX`), `git`,
+systemd, and util-linux (`setpriv`). No CPAN module; the descriptor hand-over of
 the pre-forked variant uses `syscall(sendmsg/recvmsg)` instead of
 `Socket::MsgHdr`.
 
@@ -66,10 +66,12 @@ the file, the allowed address connects) keep a case from passing for the wrong r
 | `C32-net-egress`, `C32-net-allowed` | a connection outside the policy fails (`PrivateNetwork`: any address; `IPAddressAllow`: an address on the same listener but not on the list); the allowlisted address works |
 | `C32-sock-other-worker`, `C32-sock-own` | the worker socket is not reachable from a call child |
 | `C32-sock-other-uid`, `C32-sock-other-worker-uid` | a connection to the worker socket from an unrelated uid and from the other worker's uid is refused |
+| `C32-ptrace-*` | `ptrace` of them fails. The unit's filter removes `@debug`, so a call child is killed by SIGSYS (31) before the kernel's permission check; the case requires SIGSYS. The permission check itself (EPERM for another uid) is `DAC-ptrace-*` in run.sh, from a unit without the filter |
+| `C32-read-*`, `C32-proc-*`, `C32-kill-*`, `C32-sock-other-worker` | EACCES and EPERM count as denial; ENOENT and ESRCH count only where the target is invisible in the unit's root directory or PID namespace, and the detail says so |
 | `C32-sock-peercred` | with the socket mode opened, the worker still closes a peer that is not the site user (`SO_PEERCRED`) |
 | `C32-socket-perms` | socket `0600` owned by the site user in a `root` `0711` directory |
 | `C32-fds-closed` | the call child holds no descriptor but its connection (the listener is closed) |
-| `C32-call-end-{pgrp,setsid,orphan}`, `C32-accept-no-steal-*` | a call child that forks, calls `accept` on every descriptor and changes process group or session or orphans itself: it receives no call and no process of the call survives its end (V3-C1) |
+| `C32-call-end-{pgrp,setsid,orphan}`, `C32-accept-no-steal-*` (reported INFO STRUCTURAL: no listener descriptor exists to steal, so it has no positive control; `C32-fds-closed` is the test) | a call child that forks, calls `accept` on every descriptor and changes process group or session or orphans itself: it receives no call and no process of the call survives its end (V3-C1) |
 | `C32-svc-foreign-token` | a `svc` frame with another call's token ends the call; the other call is unharmed |
 | `C32-svc-capability-denied` | an elevated `svc` outside the allowlist's call kinds dies `capability_denied` and is audited; inside it, it works |
 | `C32-descriptor-set-cookie` | a response descriptor with `Set-Cookie` in `headers` is refused |
@@ -96,7 +98,8 @@ both measurements and the fork cases with `P0_MODE=prefork` (ids end `+prefork`)
 
 ## What it does not test
 
-The vhost templates refusing `/lazysite/` before serving a file (CORE 5.15) and
-the same on a Hestia host (MODULE-MAP U-14) need a web server and a Hestia host.
-The stand-in modules are not lazysite modules: they run probe operations, so
-what is measured is the isolation and the crossing, not module code.
+Rows with status `NOT-COVERED` are counted in the summary. The vhost templates refusing `/lazysite/` before serving a file (CORE 5.15) are covered by the separate phase 0 item run on lab VM 1; the same on a Hestia host (MODULE-MAP U-14) needs the Hestia lab. `C32-read-other-work@p0b` is not covered either (`p0a` has no work area). The stand-in modules are not lazysite modules: they run probe operations, so what is measured is the isolation and the crossing, not module code.
+
+## Exit status and the expected-case list
+
+`run.sh` exits 1 when any case FAILs. `data/expected-cases.txt` lists the case ids it must find; a missing one (a crashed, timed-out or skipped step) is a `MISSING-<id>` FAIL. `p0b` has `TasksMax=24` rather than the spec formula's 10, because one `git push` needs the call child, git, git-remote-http, the askpass helper and pack-objects; `p0a` keeps 10.

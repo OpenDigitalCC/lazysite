@@ -189,14 +189,18 @@ sub unit_base { my ( $site, $id ) = @_; return "lazysite-mod-$site--$id"; }
 
 sub service_text {
     my ( $site, $id, $mf, $uid, $ips ) = @_;
-    my $base  = unit_base( $site, $id );
-    my $lim   = $mf->{limits};
-    my $maxc  = $lim->{max_concurrent};
-    my $tasks = 4 * $maxc + 2;
+    my $base = unit_base( $site, $id );
+    my $lim  = $mf->{limits};
+    my $maxc = $lim->{max_concurrent};
+# CORE 5.8.2: four per max_concurrent slot plus two. A manifest may raise it (tasks_max) for
+# a module that runs programs: one git push is the call child, git, git-remote-http, the
+# askpass helper and pack-objects or index-pack, and a spike must not fail on a count the
+# spec only estimates. run.sh reports the value it finds.
+    my $tasks = $lim->{tasks_max} // ( 4 * $maxc + 2 );
     my $code  = "$PKG/modules/$id/$mf->{version}";
     my @bind  = ( '/usr', '-/etc/ssl/certs', "$code:/code" );
     for my $d ( '/lib', '/lib64' ) { push @bind, $d if -d $d && !-l $d; }
-    my @env = ( "P0_SITE_UID=$uid", "P0_MODULE=$id", 'P0_IDLE_S=60', "P0_MAX_CONC=$maxc", 'P0_MODE=fork', 'P0_WORK=/work', 'P0_BINS=' . join( ',', @{ $mf->{bins} || [] } ) );
+    my @env = ( "P0_SITE_UID=$uid", "P0_MODULE=$id", 'P0_IDLE_S=60', "P0_MAX_CONC=$maxc", 'P0_MODE=fork', 'P0_WORK=/work', 'P0_PRIVATE_PIDS=1', 'P0_BINS=' . join( ',', @{ $mf->{bins} || [] } ) );
     my $t = "[Unit]\nDescription=lazysite phase 0 spike worker $id of $site\n\n[Service]\nType=simple\n";
     $t .= "ExecStart=/usr/bin/perl /code/worker.pl\n";
     $t .= "Restart=on-failure\nRestartSec=1s\nRestartSteps=3\nRestartMaxDelaySec=10s\nSyslogIdentifier=p0worker-$id\n";

@@ -8,5 +8,5 @@
   "host_keys": ["p0b_hosts"],
   "bins": ["git"],
   "work": true,
-  "limits": { "cpu_s": 600, "as_mb": 2048, "nofile": 256, "max_concurrent": 2 }
+  "limits": { "cpu_s": 600, "as_mb": 2048, "nofile": 256, "max_concurrent": 2, "tasks_max": 24 }
 }

@@ -73,9 +73,14 @@ p0_teardown() {
     rm -f "$P0_UNITDIR/lazysite-modworkers-$P0_SITE.path" "$P0_UNITDIR/lazysite-modworkers-$P0_SITE.service"
     rm -f "$P0_UNITDIR/lazysite@$P0_SITE.service" "$P0_UNITDIR/p0spike-net.service"
     systemctl daemon-reload 2>/dev/null
-    systemctl reset-failed 2>/dev/null
+    systemctl reset-failed "lazysite@$P0_SITE.service" p0spike-net.service "lazysite-modworkers-$P0_SITE.service" "lazysite-modworkers-$P0_SITE.path" 2>/dev/null
+    systemctl reset-failed "lazysite-mod-$P0_SITE--p0a.service" "lazysite-mod-$P0_SITE--p0b.service" "lazysite-mod-$P0_SITE--p0a.socket" "lazysite-mod-$P0_SITE--p0b.socket" 2>/dev/null
     p0_log "teardown: removing directories"
-    rm -rf "$P0_ROOT" "$P0_PKG" "$P0_STATE" "$P0_ETC" /run/lazysite
+    rm -rf "$P0_ROOT" "$P0_PKG" "$P0_STATE" "$P0_ETC"
+    # only what the spike made under /run/lazysite; the directories go only if empty
+    rm -rf "$P0_SOCKDIR"
+    rm -f "/run/lazysite/sync-$P0_SITE.lock" "/run/lazysite/sync-$P0_SITE.stamp"
+    rmdir /run/lazysite/mod /run/lazysite 2>/dev/null
     rm -rf /var/lib/private/lazysite-mod-"$P0_SITE"--* /var/lib/lazysite-mod-"$P0_SITE"--* 2>/dev/null
     p0_log "teardown: removing users"
     for u in "$P0_SITE_USER" "$P0_OTHER_USER" "$P0_GIT_USER"; do
@@ -111,6 +116,10 @@ p0_self_test() {
             rc=1
         fi
     done
+    if [ ! -f "$P0_HERE/data/expected-cases.txt" ]; then
+        printf "MISSING data/expected-cases.txt\n"
+        rc=1
+    fi
     for f in exec-profiles.json policy.json manifest-p0a.json manifest-p0b.json; do
         if [ ! -f "$P0_HERE/data/$f" ]; then
             printf 'MISSING data/%s\n' "$f"

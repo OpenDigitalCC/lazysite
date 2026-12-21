@@ -42,12 +42,14 @@ p0_log "setup: $(. /etc/os-release && echo "$PRETTY_NAME"), kernel $(uname -r), 
 if [ "$(stat -fc %T /sys/fs/cgroup)" != cgroup2fs ]; then
     p0_die "cgroup v2 is required (CORE 5.8.2 reads the unit's cpu.stat)"
 fi
+missing=''
 for c in setpriv git perl systemd-run sha256sum useradd; do
-    command -v "$c" >/dev/null 2>&1 || p0_die "missing command $c"
+    command -v "$c" >/dev/null 2>&1 || missing="$missing $c(command)"
 done
-for m in JSON::PP Socket Time::HiRes MIME::Base64 IO::Socket::INET POSIX; do
-    perl -M"$m" -e1 2>/dev/null || p0_die "missing perl module $m (base perl is expected to have it)"
+for m in JSON::PP Time::HiRes MIME::Base64 Socket IO::Socket::INET POSIX; do
+    perl -M"$m" -e1 2>/dev/null || missing="$missing $m(perl-modules: JSON::PP, Time::HiRes, MIME::Base64 are in the perl package)"
 done
+[ -z "$missing" ] || p0_die "missing packages or modules (install perl, perl-modules-5.40, git, util-linux, systemd on the bench):$missing"
 
 p0_teardown
 
@@ -138,7 +140,11 @@ chmod 0644 "$P0_STATE/httpd.log"
 # ---- the empty root directories of the worker views (mount points only)
 for m in $P0_MODS; do
     R="$P0_ROOT/roots/$m"
-    must install -d -m 0755 "$R" "$R/proc" "$R/sys" "$R/dev" "$R/tmp" "$R/var" "$R/var/tmp" "$R/run" "$R/usr" "$R/etc" "$R/etc/ssl" "$R/etc/ssl/certs" "$R/var/lib" "$R/var/lib/private" "$R/work" "$R/code"
+    must install -d -m 0755 "$R" "$R/proc" "$R/sys" "$R/dev" "$R/tmp" "$R/var" "$R/var/tmp" "$R/run" "$R/usr" "$R/etc" "$R/etc/ssl" "$R/etc/ssl/certs" "$R/var/lib" "$R/var/lib/private" "$R/code"
+    # a work directory only where the manifest grants a work area (MODULE-SPEC ST-9)
+    if grep -q '"work": true' "$P0_HERE/data/manifest-$m.json"; then
+        must install -d -m 0755 "$R/work"
+    fi
     for l in bin sbin lib lib64; do
         if [ -L "/$l" ]; then
             ln -s "usr/$l" "$R/$l"

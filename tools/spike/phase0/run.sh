@@ -31,7 +31,16 @@ NFAIL=0
 P0_SUFFIX=''
 P0_TMP="/tmp/p0run-$$"
 mkdir -p "$P0_TMP"
-trap 'rm -rf "$P0_TMP"' EXIT
+NNC=0
+restore_socks() {
+    local m
+    for m in $P0_MODS; do
+        [ -S "$(p0_sockpath "$m")" ] && chmod 0600 "$(p0_sockpath "$m")"
+    done
+    return 0
+}
+trap 'restore_socks; rm -rf "$P0_TMP"' EXIT
+trap 'exit 130' INT TERM
 
 remaining() { echo $((BUDGET - (SECONDS - START))); }
 
@@ -44,6 +53,7 @@ emit() {
     printf '%s\t%s\t%s\t%s\n' "$kind" "$id" "$status" "$detail" >>"$TSV"
     printf '%s %s %s %s\n' "$kind" "$id" "$status" "$detail"
     printf '%s %s %s %s\n' "$kind" "$id" "$status" "$detail" >>"$P0_LOGFILE"
+    if [ "$status" = NOT-COVERED ]; then NNC=$((NNC + 1)); fi
     if [ "$kind" = CASE ]; then
         if [ "$status" = PASS ]; then NPASS=$((NPASS + 1)); else NFAIL=$((NFAIL + 1)); fi
     fi
@@ -121,7 +131,8 @@ if perl -e 'exit($ARGV[0] > 0.5 ? 0 : 1)' "$load1"; then
 else
     emit INFO idle-host OK "1-minute load $load1"
 fi
-emit INFO not-covered - "vhost templates refusing /lazysite/ before serving a file (CORE 5.15) and the same on a Hestia host (MODULE-MAP U-14) need nginx or Apache and a Hestia host; these scripts do not test them"
+emit INFO not-covered-vhost NOT-COVERED "the vhost templates refusing /lazysite/ before serving a file (CORE 5.15) need a web server; covered by the separate phase 0 item run on lab VM 1, not by these scripts"
+emit INFO not-covered-hestia NOT-COVERED "the same on a Hestia host (MODULE-MAP U-14) needs the Hestia lab; not covered here"
 
 # ---------------------------------------------------------------- the units as systemd read them
 
@@ -137,10 +148,14 @@ for m in $P0_MODS; do
     for kv in NoNewPrivileges=yes PrivatePIDs=yes ProtectProc=invisible ProcSubset=pid PrivateTmp=yes PrivateDevices=yes \
         ProtectKernelTunables=yes ProtectKernelModules=yes ProtectControlGroups=yes ProtectClock=yes ProtectHostname=yes \
         RestrictSUIDSGID=yes LockPersonality=yes MemoryDenyWriteExecute=yes RestrictNamespaces=yes \
-        SystemCallArchitectures=native KillMode=control-group DynamicUser=yes TasksMax=10 CapabilityBoundingSet=; do
+        SystemCallArchitectures=native KillMode=control-group DynamicUser=yes CapabilityBoundingSet=; do
         got="$(p0_prop "$svc" "${kv%%=*}")"
         if [ "$got" != "${kv#*=}" ]; then bad="$bad ${kv%%=*}(wanted ${kv#*=} got '$got')"; fi
     done
+    got="$(p0_prop "$svc" TasksMax)"
+    if [ "$m" = p0a ]; then want=10; else want=24; fi
+    if [ "$got" != "$want" ]; then bad="$bad TasksMax(wanted $want got '$got')"; fi
+    emit INFO "tasksmax@$m" - "TasksMax=$got (the spec formula 4*max_concurrent+2 is 10; p0b is raised to 24 for git's processes)"
     if [ "$m" = p0a ]; then
         got="$(p0_prop "$svc" PrivateNetwork)"
         if [ "$got" != yes ]; then bad="$bad PrivateNetwork($got)"; fi
@@ -200,8 +215,10 @@ if need 120 crossing; then
             systemctl daemon-reload
             for m in $P0_MODS; do systemctl restart "$(p0_svc "$m")"; done
         fi
-    else
+    elif [ "$(grep -cP '^MEASURE\tcrossing-call@' "$TSV")" -ge 2 ]; then
         emit INFO crossing-ceiling OK "per-call fork p95 is within the 6 ms ceiling on both modules; the pre-forked variant was not needed (set P0_FORCE_PREFORK=1 to measure it anyway)"
+    else
+        emit CASE crossing-measurement FAIL "no crossing measurement row exists for both modules"
     fi
 fi
 
@@ -230,10 +247,12 @@ for m in $P0_MODS; do
     emit CASE "C32-sock-other-uid@$m" "$([ "$out" = 'CONNECT err=EACCES' ] && echo PASS || echo FAIL)" "an unrelated uid connects to $sp: $out"
     out="$(p0_as_user "$ouid" timeout 10 perl "$P0_PKG/core.pl" connect "$sp" 2>&1)"
     emit CASE "C32-sock-other-worker-uid@$m" "$([ "$out" = 'CONNECT err=EACCES' ] && echo PASS || echo FAIL)" "the uid of worker $o ($ouid) connects to the socket of $m: $out"
+    JSINCE="$(date '+%Y-%m-%d %H:%M:%S')"
+    sleep 1
     chmod 0666 "$sp"
     out="$(p0_as_user "$P0_OTHER_USER" timeout 10 perl "$P0_PKG/core.pl" connect "$sp" call 2>&1)"
     chmod 0600 "$sp"
-    refused="$(journalctl -u "$(p0_svc "$m")" -n 40 --no-pager 2>/dev/null | grep -c 'peer refused')"
+    refused="$(journalctl -u "$(p0_svc "$m")" --since "$JSINCE" --no-pager 2>/dev/null | grep -c "peer refused uid=$(id -u "$P0_OTHER_USER")")"
     ok=FAIL
     case "$out" in *refused-by-worker*) [ "$refused" -ge 1 ] && ok=PASS ;; esac
     emit CASE "C32-sock-peercred@$m" "$ok" "socket mode opened to 0666 for this check only (restored to $(stat -c %a "$sp")): another uid connects, the worker closes it without serving: $out; 'peer refused' in the journal $refused times"
@@ -384,8 +403,21 @@ cp "$P0_STATE/sync.log" "$P0_RESULTS/spike-sync.log" 2>/dev/null
 cp "$P0_STATE/httpd.log" "$P0_RESULTS/spike-httpd.log" 2>/dev/null
 cp "$P0_ROOT/audit/core-audit.log" "$P0_RESULTS/spike-core-audit.log" 2>/dev/null
 journalctl --no-pager -u "lazysite-mod-$P0_SITE--*" -u "lazysite-modworkers-$P0_SITE.service" -u p0spike-net.service >"$P0_RESULTS/spike-journal.log" 2>&1
-emit INFO SUMMARY - "cases=$((NPASS + NFAIL)) pass=$NPASS fail=$NFAIL elapsed=$((SECONDS - START))s of ${BUDGET}s; files in $P0_RESULTS: spike-results.tsv spike-run.log spike-sync.log spike-httpd.log spike-core-audit.log spike-journal.log"
+missing=0
+while IFS= read -r want; do
+    case "$want" in '' | '#'*) continue ;; esac
+    ids="$want"
+    case "$want" in *'@*') ids="${want/\@\*/@p0a} ${want/\@\*/@p0b}" ;; esac
+    for id in $ids; do
+        if ! grep -qP "^CASE\t\Q$id\E\t" "$TSV"; then
+            emit CASE "MISSING-$id" FAIL "expected case $id produced no row (the step crashed, timed out or was skipped)"
+            missing=$((missing + 1))
+        fi
+    done
+done <"$P0_HERE/data/expected-cases.txt"
+emit INFO SUMMARY - "cases=$((NPASS + NFAIL)) pass=$NPASS fail=$NFAIL missing=$missing not_covered=$NNC (vhost refusal: separate phase 0 item on lab VM 1; Hestia: needs the Hestia lab) elapsed=$((SECONDS - START))s of ${BUDGET}s; files in $P0_RESULTS: spike-results.tsv spike-run.log spike-sync.log spike-httpd.log spike-core-audit.log spike-journal.log"
 if [ "$NFAIL" != 0 ]; then
     p0_log "run: failing cases: $(grep -P '^CASE\t.*\tFAIL\t' "$TSV" | cut -f2 | tr '\n' ' ')"
+    exit 1
 fi
 exit 0

@@ -234,6 +234,14 @@ sub peer_closed {
 # Kill every process of the unit's PID namespace other than this parent, the
 # namespace's own init, and the groups of live calls and idle children.
 sub sweep {
+# Only in a private PID namespace (the unit's PrivatePIDs=yes sets P0_PRIVATE_PIDS and pid 1 is
+# not the host's init); anywhere else a sweep would kill host processes.
+    my $init = _slurp('/proc/1/comm') // '';
+    chomp $init;
+    if ( !$ENV{P0_PRIVATE_PIDS} || $init =~ /^(?:systemd|init)$/ ) {
+        logmsg("sweep refused: not a private PID namespace (pid 1 is '$init')") if !$STATS{sweep_refused}++;
+        return 0;
+    }
     my %live = map { ( $_->{pgid} => 1 ) } values %CALL;
     $live{ $_->{pid} } = 1 for @IDLE;
     $live{ getpgrp() } = 1;
@@ -571,7 +579,8 @@ sub op_fork_accept {
         POSIX::_exit(0);
     }
     sleep(0.15);    # let the descendant reach its own group
-    return { forked => $pid, variant => $variant };
+    my @seen = grep { $_->{cmd} =~ /^p0-descendant-\Q$variant\E/ } _proc_list();
+    return { forked => $pid, variant => $variant, seen => scalar @seen };
 }
 
 sub op_fork_sleep {

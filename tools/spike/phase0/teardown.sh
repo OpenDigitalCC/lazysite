@@ -20,7 +20,7 @@ export P0_LOGFILE
 p0_require_root
 p0_teardown
 left=0
-for p in "$P0_ROOT" "$P0_PKG" "$P0_STATE" "$P0_ETC" /run/lazysite; do
+for p in "$P0_ROOT" "$P0_PKG" "$P0_STATE" "$P0_ETC" "$P0_SOCKDIR"; do
     if [ -e "$p" ]; then
         p0_log "teardown: LEFT $p"
         left=1
