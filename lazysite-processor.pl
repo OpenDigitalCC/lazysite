@@ -970,6 +970,20 @@ sub handle_manager_path {
         return 1;
     }
 
+    # SM1620 (ruled 21 December 2026, "Manager only on main with redirect"): the
+    # manager lives at the instance's main address. A domain with a content root
+    # of its own holds none of the manager's pages (they are in the docroot), so
+    # it answers a redirect to the main address's own /manager path in place of the
+    # site's 404. Before the sign-in judgement: the person has no session here.
+    if ( my $to = _manager_home_url( $uri, \%sv ) ) {
+        binmode( STDOUT, ':utf8' );
+        print "Status: 302 Found\r\n";
+        print "$_\r\n" for _security_headers();
+        print "Content-Type: text/html; charset=utf-8\r\n";
+        print "Location: $to\r\n\r\n";
+        return 1;
+    }
+
     # SM1140 (slice C of SM1134, ruled): lazysite.conf `manager_addresses:` /
     # `manager_addresses_deny:` limit the manager for everyone, whatever their groups
     # (the manager API judges the same rule). A refused visitor gets the one ruled
@@ -1036,6 +1050,39 @@ sub handle_manager_path {
         return 1;
     }
     return 0;
+}
+
+# SM1620: where the manager is, for a request at a domain that cannot serve it, or
+# undef when this request is not that case. THE TARGET HOST IS ONLY THE CONFIGURED
+# ONE: the origin of the base `site_url:` of lazysite.conf (the main address),
+# read literally - never the Host header, never a per-domain site_url override,
+# never a `${...}` request-derived value. The path is the request's own, decoded as
+# main() decoded it, judged by sanitise_uri (no traversal, no NUL, no quote) and
+# percent-encoded again here so nothing in it can end a header line; the query
+# string is kept with every control or non-ASCII byte encoded. "Another domain"
+# is a declared alias host whose content root is set: a domain without one serves
+# the manager from the docroot as the main address does, and is left as it was.
+sub _manager_home_url {
+    my ( $uri, $sv ) = @_;
+    return undef unless length( $sv->{alias_host} // '' ) && length( $sv->{content_root} // '' );
+    return undef unless defined sanitise_uri($uri);
+
+    my ($defs) = _conf_parsed( $CONF_FILE, ':utf8' );
+    return undef unless $defs;
+    my ( $origin, $host ) = ( $defs->{site_url} // '' )
+        =~ m{ \A ( https?:// ( [A-Za-z0-9] (?: [A-Za-z0-9.-]* [A-Za-z0-9] )? ) (?: : \d{1,5} )? ) (?: / \S* )? \z }xi;
+    return undef unless defined $origin;
+    return undef if lc $host eq _request_host();    # the same address would loop
+
+    my $path = join '/', map { uri_encode($_) } split m{/}, $uri, -1;
+
+    my $qs = '';
+    my $ru = $ENV{REQUEST_URI} // '';
+    if    ( !length( $ENV{REDIRECT_URL} // '' ) && $ru =~ /\?(.*)\z/s ) { $qs = $1 }
+    elsif ( defined $ENV{QUERY_STRING} ) { $qs = $ENV{QUERY_STRING} }
+    $qs =~ s/([^\x21-\x7e])/sprintf( '%%%02X', ord $1 )/ge;
+
+    return $origin . $path . ( length $qs ? "?$qs" : '' );
 }
 
 # Attempt to serve a cached .html. Returns truthy if the request
