@@ -48,7 +48,7 @@ if ( $want{hook} ) {
     make_path($edoc);
     my $elz = Lazysite::Paths::lazysite_dir($edoc);
     make_path($elz);
-    open my $ef, '>', "$elz/extensions.index.json" or die $!;
+    open my $ef, '>', "$elz/" . do { require Lazysite::Extensions::Hooks; $Lazysite::Extensions::Hooks::INDEX_FILE } or die $!;
     print {$ef} '{"format":1,"extensions":{},"declared":{}}';
     close $ef;
     open my $ec, '>', "$elz/lazysite.conf" or die $!;

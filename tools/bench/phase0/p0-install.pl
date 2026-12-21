@@ -147,7 +147,7 @@ my $payload = 'bench:' . int( time() ) . ':';
 ( $rc, $out ) = run( $^X, "-I$site/lib", '-MLazysite::Manager::Extensions', '-e',
     'exit Lazysite::Manager::Extensions::rebuild_hook_index_main(@ARGV)', $docroot );
 print "p0-install: hook index rebuilt (exit $rc)\n";
-my $index = "$LZ/$Lazysite::Extensions::Hooks::INDEX_FILE";
+my $index = "$LZ/" . do { no warnings "once"; $Lazysite::Extensions::Hooks::INDEX_FILE };
 
 # 6. A reference page for the cache-hit and history measurements: about 4 KB of Markdown with a
 # list, a table, code and links, as a content page is.
