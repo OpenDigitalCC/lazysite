@@ -413,7 +413,7 @@ if ( defined $opt{site_url} ) {
 # auth secrets, so this deliberately lives in the installer, not the manager UI.
 if ( defined $opt{restore_full} ) {
     _usage_error('--restore-full requires --docroot') unless $opt{docroot};
-    exit cmd_restore_full( \%opt );
+    exit _exit_status( cmd_restore_full( \%opt ) );
 }
 
 # --verify: is the INSTALLED code actually this version? (the deploy-gap detector)
@@ -433,7 +433,7 @@ _usage_error('--cgibin is required')  unless $opt{cgibin};
 $opt{docroot} = abs_path( $opt{docroot} ) // $opt{docroot};
 $opt{cgibin}  = abs_path( $opt{cgibin} )  // $opt{cgibin};
 
-exit cmd_install( \%opt );
+exit _exit_status( cmd_install( \%opt ) );
 
 # =========================================================
 # ---------- install / upgrade command ----------
@@ -762,9 +762,9 @@ sub cmd_restore_full {
         return 2;
     }
     my $made_docroot = !-d $docroot;
-    make_path($docroot) if $made_docroot;
+    _make_path_nofollow($docroot) or die "Refusing to create $docroot\n" if $made_docroot;
     $docroot = abs_path($docroot) // $docroot;
-    make_path( $o->{cgibin} ) unless -d $o->{cgibin};
+    _make_path_nofollow( $o->{cgibin} ) or die "Refusing to create $o->{cgibin}\n" unless -d $o->{cgibin};
     $o->{docroot} = $docroot;
     $o->{cgibin}  = abs_path( $o->{cgibin} ) // $o->{cgibin};
     $retry =~ s/CGIBIN/$o->{cgibin}/;
@@ -840,7 +840,7 @@ sub cmd_restore_full {
 
     # Drop generated HTML caches so pages re-render (new domain, fresh mtimes).
     my $cache = lazysite_dir_for($docroot) . "/cache";
-    File::Path::remove_tree($cache) if -d $cache;
+    _remove_tree_nofollow($cache) if -d $cache;
 
     # The tar carries no modes (--no-same-permissions) and leaves out the caches
     # and backups, so the tree gets what an install gives it: the runtime paths,
@@ -1275,7 +1275,7 @@ sub cmd_install {
             my $backup_dir = lazysite_dir_for( $o->{docroot} ) . "/backups";
             # Normally already created above from the model. Retained for a payload
             # whose manifest predates the declaration, which must install as before.
-            make_path($backup_dir) unless -d $backup_dir;
+            _make_path_nofollow($backup_dir) or die "Refusing to create $backup_dir\n" unless -d $backup_dir;
             $backup_path = create_backup(
                 $state, $backup_dir, $state_path, $manifest->{version},
             );
@@ -2279,7 +2279,7 @@ sub extensions_rename {
         unless $old =~ m{/\Q$od\E\z} && $new =~ m{/extensions\z};
 
     if ( -d $old && !-l $old ) {
-        if ( !-d $new && !make_path($new) ) {
+        if ( !-d $new && !_make_path_nofollow($new) ) {
             push @warn, "EXTENSIONS: could not create $new ($!) - the files in $old were "
                 . 'not moved, and nothing reads them now. Create it (on Hestia, as root) and '
                 . 'run the upgrade again';
@@ -2730,6 +2730,10 @@ sub execute_plan {
                 # are not: a page the owner (or a webdav partner) wrote may not
                 # be writable by the installer - warn, leave it, carry on.
                 die "$err\n" if ( $step->{bucket} // '' ) eq 'code';
+                if ( $err =~ /^Refus(?:ing|ed)\b/ ) {
+                    push @warnings, "refused: a link, left as-is: $step->{dest}";
+                    next;
+                }
                 push @warnings, "skipped (not writable, left as-is): $step->{dest}";
                 # Record the SHIPPED sha as the baseline so a future upgrade
                 # treats it as edited-vs-shipped and keeps preserving it.
@@ -3070,25 +3074,32 @@ sub _put_nofollow {
         $! = $err;
         return ( 0, "cannot write $dest.tmp.$$: $!", 0 );
     }
-    my $ok = 1;
+    my ( $ok, $err ) = ( 1, 0 );
     if ( defined $src ) {
         if ( open my $in, '<:raw', $src ) {
             my $buf;
-            while ( my $n = read $in, $buf, 65536 ) { print {$out} $buf or $ok = 0 }
-            $ok = 0 unless defined $buf;
+            while (1) {
+                my $n = read $in, $buf, 65536;
+                unless ( defined $n ) { ( $ok, $err ) = ( 0, $! + 0 ); last }
+                last unless $n;
+                unless ( print {$out} $buf ) { ( $ok, $err ) = ( 0, $! + 0 ); last }
+            }
             close $in;
         }
-        else { $ok = 0 }
+        else { ( $ok, $err ) = ( 0, $! + 0 ) }
     }
-    else { print {$out} $text or $ok = 0 }
+    elsif ( !print {$out} $text ) {
+        ( $ok, $err ) = ( 0, $! + 0 );
+    }
     if ( $ok && @old ) {
         chmod $old[2] & 07777, $out;
         chown( ( $> == 0 ? $old[4] : -1 ), $old[5], $out );
     }
-    $ok = 0 unless close $out;
-    my $err = $!;
-    unless ( $ok && rename( $tmp, "$at/$name" ) ) {
-        $err = $! if $ok;
+    if ( !close($out) && $ok ) { ( $ok, $err ) = ( 0, $! + 0 ) }
+    if ( $ok && !rename( $tmp, "$at/$name" ) ) {
+        ( $ok, $err ) = ( 0, $! + 0 );
+    }
+    unless ($ok) {
         unlink $tmp;
         $! = $err;
         return ( 0, "cannot write $dest: $!", 0 );
@@ -3099,8 +3110,9 @@ sub _put_nofollow {
 # The caller's face of it: write DEST from SRC or TEXT. A refusal for a link is named on STDERR
 # and returns 0 (the write is skipped, the run goes on); any other failure dies as the write did.
 sub _put_or_refuse {
-    my ( $dest, $src, $text )    = @_;
-    my ( $ok,   $why, $refused ) = _put_nofollow( $dest, $src, $text );
+    my ( $dest, $src, $text ) = @_;
+    _make_path_nofollow( dirname($dest) ) or return 0;
+    my ( $ok, $why, $refused ) = _put_nofollow( $dest, $src, $text );
     return 1 if $ok;
     die "Cannot write $dest: $why\n" unless $refused;
     _say_put_refused( $dest, $why );
@@ -3108,9 +3120,89 @@ sub _put_or_refuse {
 }
 
 sub _say_put_refused {
-    my ( $dest, $why ) = @_;
-    print {*STDERR} "install.pl: refusing to write $dest, which a site user could point elsewhere: $why. Left as it is; remove the link and run again.\n";
+    my ( $dest, $why, $verb ) = @_;
+    $verb //= 'write';
+    print {*STDERR} "install.pl: refusing to $verb $dest, which a site user could point elsewhere: $why. Left as it is; remove the link and run again.\n";
     return;
+}
+
+# SM1621: make DIR and the directories above it that are missing, never through a link. The nearest
+# directory that exists is opened with _open_nofollow (a link, or a link above it, is refused and
+# named); each missing one is made through the handle of the one above (/proc/self/fd/N, where
+# there is /proc) and opened the same way before the next. Nothing is made past a refusal. A
+# directory that already exists whole is checked the same way. Returns ( 1 ), or ( 0, why, refused ).
+sub _mkdir_nofollow {
+    my ($dir) = @_;
+    my @missing;
+    my $anc = $dir;
+    while ( length $anc && !-e $anc && !-l $anc ) {
+        push @missing, $anc;
+        my $up = dirname($anc);
+        last if $up eq $anc;
+        $anc = $up;
+    }
+    my $fh = _open_nofollow($anc);
+    unless ($fh) {
+        my $err = $!;
+        return ( 0, "$anc is a link, has a link above it, or cannot be ruled out as one" . ( defined $NF_WHY ? " ($NF_WHY)" : '' ), 1 )
+            if $err == Errno::ELOOP() || $err == Errno::ENOSYS();
+        return (1) unless @missing;
+        $! = $err;
+        return ( 0, "cannot open $anc: $!", 0 );
+    }
+    my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
+    my $cur  = $anc;
+    for my $m ( reverse @missing ) {
+        my $at = -d $proc ? "$proc/" . fileno($fh) : $cur;
+        unless ( mkdir( "$at/" . basename($m) ) || $!{EEXIST} ) {
+            my $err = $!;
+            return ( 0, "cannot create $m: $err", 0 );
+        }
+        $fh = _open_nofollow($m)
+            or return ( 0, "$m is a link, or lies under one, or changed while it was made", 1 );
+        $cur = $m;
+    }
+    return (1);
+}
+
+# SM1621: remove DIR and what is in it, only if DIR is not a link and has none above it: it is opened
+# with _open_nofollow, and its contents are removed through that handle. Returns 1, or 0 (named on
+# STDERR) when a link is why it was left.
+sub _remove_tree_nofollow {
+    my ($dir) = @_;
+    my $fh = _open_nofollow($dir);
+    unless ($fh) {
+        _say_put_refused( $dir, "$dir is a link, has a link above it, or cannot be ruled out as one", 'remove' )
+            if $!{ELOOP} || $!{ENOSYS};
+        return 0;
+    }
+    my $proc = defined $NF_PROC ? $NF_PROC               : '/proc/self/fd';
+    my $at   = -d $proc         ? "$proc/" . fileno($fh) : $dir;
+    if ( opendir my $dh, "$at/" ) {
+        my @names = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
+        closedir $dh;
+        File::Path::remove_tree("$at/$_") for @names;
+    }
+    rmdir $dir;
+    return 1;
+}
+
+# The caller's face of it: 1 when DIR is there, 0 (named on STDERR) when a link is why it is refused;
+# any other failure dies as make_path did.
+sub _make_path_nofollow {
+    my ($dir) = @_;
+    my ( $ok, $why, $refused ) = _mkdir_nofollow($dir);
+    return 1 if $ok;
+    die "Cannot create $dir: $why\n" unless $refused;
+    _say_put_refused( $dir, $why, 'create' );
+    return 0;
+}
+
+# SM1621: a run that could not save its install state does not exit 0.
+sub _exit_status {
+    my ($rc) = @_;
+    return $rc if $rc;
+    return $main::STATE_UNSAVED ? 1 : 0;
 }
 
 sub _adopt_site_group {
@@ -3199,7 +3291,7 @@ sub make_declared_path {
     return 1 if -d $dir;
 
     # No model (older payload): historical behaviour, unchanged.
-    return make_path($dir) ? 1 : 0 unless %INSTALL_DIR_MODE;
+    return _make_path_nofollow($dir) ? 1 : 0 unless %INSTALL_DIR_MODE;
 
     my @missing;
     my $d = $dir;
@@ -3360,7 +3452,7 @@ sub install_file {
     my ( $put, $why, $refused ) = _put_nofollow( $dest, $src );
     unless ($put) {
         _say_put_refused( $dest, $why ) if $refused;
-        die "Failed to copy $src -> $dest: $why\n";
+        die( $refused ? "Refused to write $dest: $why\n" : "Failed to copy $src -> $dest: $why\n" );
     }
     _adopt_site_group($dest) if $new;
     _chmod_nofollow( mode_for($dest), $dest );
@@ -3502,15 +3594,13 @@ sub link_extension_endpoints {
         my $src = "$extension_dir/$extension.pl";
         my $dst = "$cgibin/$extension.pl";
         next unless -f $src;
-        if ( -e $dst || -l $dst ) {
-            # Already present from earlier install; refresh.
-            unlink $dst;
-        }
-        if ( symlink( $src, $dst ) ) {
+        my $new_link = "$dst.lnk.$$";
+        unlink $new_link;
+        if ( symlink( $src, $new_link ) && rename( $new_link, $dst ) ) {
             info("  linked:    $dst -> $src");
         }
         else {
-            # SM1621: not through a link planted at DST (or above it) since the unlink.
+            unlink $new_link;
             _put_or_refuse( $dst, $src ) or next;
             _chmod_nofollow( 0755, $dst );
             info("  installed: $dst (symlink unsupported)");
@@ -3620,8 +3710,8 @@ sub post_install_steps {
                         # 'manual' site alone; set 'auto' to opt in to cron-driven
                         # upgrades. 'manual' matches the absent-key default.
                         . "update_policy: manual\n"
-                );
-                info("  wrote:     lazysite/lazysite.conf (from --domain)");
+                    )
+                    and info("  wrote:     lazysite/lazysite.conf (from --domain)");
             }
             else {
                 my $src = "$STAGE_DIR/starter/lazysite.conf.example";
@@ -4210,7 +4300,7 @@ sub cmd_restore {
     my $backup_state = load_state($state_copy);
     my $files        = $backup_state->{files} || {};
 
-    my $restored = 0;
+    my ( $restored, $refused ) = ( 0, 0 );
     for my $dest ( sort keys %$files ) {
         ( my $rel = $dest ) =~ s{^/+}{};
         my $src = "$tmp/$rel";
@@ -4218,16 +4308,17 @@ sub cmd_restore {
             warn "  skip (missing in backup): $dest\n";
             next;
         }
-        make_path( dirname($dest) );
-        _put_or_refuse( $dest, $src ) or next;
+        _put_or_refuse( $dest, $src ) or ( $refused++, next );
         _chmod_nofollow( mode_for($dest), $dest );
         $restored++;
     }
 
     # Rewrite .install-state.json from the backup.
     my $state_path = state_path( $o->{docroot} );
-    make_path( dirname($state_path) );
-    _put_or_refuse( $state_path, $state_copy ) and _chmod_nofollow( 0644, $state_path );
+    if ( _put_or_refuse( $state_path, $state_copy ) ) {
+        _chmod_nofollow( 0644, $state_path );
+    }
+    else { $refused++ }
 
     # Invalidate rendered .html cache: content at the pre-upgrade
     # version may reference state that no longer matches.
@@ -4236,13 +4327,13 @@ sub cmd_restore {
         if $dropped;
 
     info("");
-    info("Restore complete.");
+    info( $refused ? "Restore complete, $refused file(s) refused (named above)." : 'Restore complete.' );
     info("  Version:  $backup_state->{version}");
     info("  Files:    $restored restored");
     info("  Runtime:  untouched (auth, logs, locks, etc.)");
     info("");
 
-    return 0;
+    return $refused ? 1 : 0;
 }
 
 # =========================================================
@@ -4469,10 +4560,13 @@ sub write_state {
         ( $NO_STARTER     ? ( starter => 'none' )       : () ),    # SM939 E2: remembered
         ( $SHARED_ENGINE  ? ( engine  => 'shared' )     : () ),    # SM1361: remembered
     };
-    make_path( dirname($path) );
     my $json = JSON::PP->new->utf8(1)->pretty(1)->indent_length(2)
         ->canonical(1)->encode($data);
-    _put_or_refuse( $path, undef, $json ) or return;
+    unless ( _put_or_refuse( $path, undef, $json ) ) {
+        $main::STATE_UNSAVED = 1;
+        print {*STDERR} "install.pl: the install state was NOT saved: $path was refused (a link). The next run will not know this one happened; remove the link and run again.\n";
+        return;
+    }
     _chmod_nofollow( 0644, $path );
 }
 
@@ -4663,7 +4757,6 @@ sub sha256_of {
 
 sub write_text {
     my ( $path, $text ) = @_;
-    make_path( dirname($path) );
     return _put_or_refuse( $path, undef, $text );    # SM1621
 }
 

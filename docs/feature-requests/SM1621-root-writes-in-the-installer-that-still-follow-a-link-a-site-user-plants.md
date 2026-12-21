@@ -4,11 +4,11 @@ title: "SM1621: the installer's root writes still follow a link a site user plan
 subtitle: "Copies and writes in install.pl open their destination by path. Run as root, a link a site user planted first sends the write to a file outside the site."
 brand: plain
 standard-margins: true
-status: shipped
+status: partial
 raised: 2026-12-20
 raised-by: "the lazysite dev agent, from the review of SM1609"
 area: installer
-status-note: "SHIPPED (next release) - every content write in install.pl (install_file, the cgi-bin copy fallback, the nav.conf and lazysite.conf seeds, restore and its state file, write_state, write_text) goes through _put_nofollow: checked directory, O_EXCL|O_NOFOLLOW temp, rename. A link at or above the destination is refused and named; the run goes on. Test: tools/1040."
+status-note: "PARTIALLY SHIPPED (next release): content writes (install_file, cgi-bin copy, nav/lazysite.conf seeds, restore and state, write_state, write_text), their parent directories and the restore-full cache removal are no-follow (tools/1040). Remain: the temp-and-rename writers, orphan/cache unlinks, relinks, declared mkdir, logs, the cgi-bin unlink/symlink, the weak check outside registered roots."
 ---
 
 # What happens
@@ -38,3 +38,14 @@ A site user owns a directory the installer writes in (the docroot, `lazysite/`, 
 # Order
 
 After SM1609 ships; the temp file and handle helpers it adds (`_tmp_excl`, `_open_nofollow`) are the base.
+
+# Still open after the first build
+
+The writes in the table are covered, with the directories they make and the restore-full cache removal. These other by-path operations remain, by function and line in `install.pl` as of this build:
+
+- SM1609's temp-and-rename writers, whose rename and unlink go by path: `_replace_conf` (620-622), the address-profile conversion (1925-1930) and the template-call rewrite (2009-2015).
+- Orphan and cache unlinks: the orphaned manager assets (3619, 3628), the cached render and host renders beside a removed page (4056, 4062), the failed-backup file (3989) and the retention sweep (4299-4302).
+- Relinks: `extensions_rename` (2289, 2324-2325).
+- Directory creation in `make_declared_path` (3330) and the runtime paths (3917); `mkdir` of the log directory and the log file (514, 524).
+- `link_extension_endpoints`: its `unlink` and `rename` of the temporary link, after the one check of the cgi-bin directory (3586-3591).
+- `_nf_expected`: a path under no registered root is held only to the real path of its directory and its name.
