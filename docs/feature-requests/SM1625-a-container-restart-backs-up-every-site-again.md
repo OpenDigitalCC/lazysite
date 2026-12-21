@@ -4,10 +4,11 @@ title: "SM1625: a container restart backs up every site again, though each is al
 subtitle: "In the 387-site scale run on 0.17.18 each first start of a site after a container start wrote a 1,140 kB pre-upgrade backup on a site already at that version, and the backups were 99% of the volume's growth. The control that a start which changes nothing writes nothing does not yet hold."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-21
 raised-by: "the lazysite testing agent, gate 2 part A scale run, lab machine lazysite-dev-1, 21 December 2026"
 area: container
+status-note: "SHIPPED (next release) - an install.pl reinstall whose plan writes no file (each file already as shipped, nothing removed) writes no backup and says so; one that restores an edited shipped file, and an upgrade, still writes one. Retention and the container default are unchanged; bounding backups is still open. Test: tools/1614."
 ---
 
 # What was observed

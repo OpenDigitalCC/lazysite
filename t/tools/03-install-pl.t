@@ -115,6 +115,16 @@ sub wait_for_a_new_backup_name {
     return;
 }
 
+# SM1625: a reinstall that would write no file takes no backup. The subtests below that need
+# one edit a shipped code file first, so the reinstall restores it and has something to protect.
+sub edit_engine_file {
+    my ($cgibin) = @_;
+    open my $fh, '>>', "$cgibin/lazysite-processor.pl" or die "edit_engine_file: $!";
+    print {$fh} "# edited by the test\n";
+    close $fh;
+    return;
+}
+
 sub run_install {
     my @args = @_;
     # SM767: `prove -l` lends every child PERL5LIB=lib; production runs the
@@ -361,6 +371,7 @@ subtest 'upgrade: unedited orphan removed; edited orphan preserved' => sub {
 
 subtest 'backup created, extracts, contains state file' => sub {
     my ( $docroot, $cgibin ) = installed_docroot();
+    edit_engine_file($cgibin);
     run_install( '--docroot', $docroot, '--cgibin', $cgibin );
 
     my @backups = glob("$docroot/lazysite/backups/lazysite-backup-*.tar.gz");
@@ -402,6 +413,7 @@ subtest 'backup_retention: 3 keeps 3 most recent' => sub {
     close $fh;
 
     for my $i ( 1 .. 4 ) {
+        edit_engine_file($cgibin);
         run_install( '--docroot', $docroot, '--cgibin', $cgibin );
         # Force distinct timestamps so backup filenames don't collide
         wait_for_a_new_backup_name($docroot) if $i < 4;
@@ -418,6 +430,7 @@ subtest 'backup_retention: 0 keeps all' => sub {
     close $fh;
 
     for my $i ( 1 .. 3 ) {
+        edit_engine_file($cgibin);
         run_install( '--docroot', $docroot, '--cgibin', $cgibin );
         wait_for_a_new_backup_name($docroot) if $i < 3;
     }
@@ -442,6 +455,7 @@ subtest 'restore most recent backup: files return to prior state' => sub {
     my $operator_content = slurp($seed);
 
     # Reinstall - preserves the seed, creates backup of this state
+    edit_engine_file($cgibin);
     run_install( '--docroot', $docroot, '--cgibin', $cgibin );
 
     # Vandalise
@@ -467,6 +481,7 @@ subtest 'restore --backup PATH: named tarball restored' => sub {
     open my $e, '>', $seed or die $!;
     print $e "# mark A\n";
     close $e;
+    edit_engine_file($cgibin);
     run_install( '--docroot', $docroot, '--cgibin', $cgibin );
 
     my @backups      = glob("$docroot/lazysite/backups/lazysite-backup-*.tar.gz");
@@ -477,6 +492,7 @@ subtest 'restore --backup PATH: named tarball restored' => sub {
     print $e2 "# mark B\n";
     close $e2;
     wait_for_a_new_backup_name($docroot);
+    edit_engine_file($cgibin);
     run_install( '--docroot', $docroot, '--cgibin', $cgibin );
 
     # Restore the first (older) backup explicitly
@@ -493,6 +509,7 @@ subtest 'restore --backup PATH: named tarball restored' => sub {
 
 subtest '--list-backups shows expected output' => sub {
     my ( $docroot, $cgibin ) = installed_docroot();
+    edit_engine_file($cgibin);
     run_install( '--docroot', $docroot, '--cgibin', $cgibin );
 
     my ( $rc, $out ) = run_install( '--docroot', $docroot, '--list-backups' );

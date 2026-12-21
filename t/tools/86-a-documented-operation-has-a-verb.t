@@ -157,7 +157,12 @@ subtest 'backups: listed, and put back' => sub {
         or diag( 'An empty list printed as nothing at all is indistinguishable '
             . 'from a command that failed silently.' );
 
-    # A reinstall takes one, which is what gives the restore something to find.
+    # A reinstall takes one when it has a file to put back (SM1625), which is what gives the restore
+    # something to find: a shipped code file is edited first.
+    my $edited = "$cgi/lazysite-processor.pl";
+    open my $ef, '>>', $edited or die "$edited: $!";
+    print {$ef} "# edited by the test\n";
+    close $ef;
     my ( $rc2, $out2 ) = cli( 'reinstall', '--docroot', $d, '--cgibin', $cgi );
     is( $rc2, 0, 'reinstall exits 0' ) or diag($out2);
 

@@ -1266,14 +1266,21 @@ sub cmd_install {
     # ---- backup (upgrade or reinstall only) ----
     my $backup_path;
     if ( $mode ne 'fresh' ) {
-        my $backup_dir = lazysite_dir_for( $o->{docroot} ) . "/backups";
-        # Normally already created above from the model. Retained for a payload
-        # whose manifest predates the declaration, which must install as before.
-        make_path($backup_dir) unless -d $backup_dir;
-        $backup_path = create_backup(
-            $state, $backup_dir, $state_path, $manifest->{version},
-        );
-        info("Backup: $backup_path");
+        # SM1625: a reinstall that would write no file has nothing to protect.
+        my $unchanged = reinstall_changes_nothing( $mode, $plan );
+        if ($unchanged) {
+            info("Backup: skipped - $unchanged");
+        }
+        else {
+            my $backup_dir = lazysite_dir_for( $o->{docroot} ) . "/backups";
+            # Normally already created above from the model. Retained for a payload
+            # whose manifest predates the declaration, which must install as before.
+            make_path($backup_dir) unless -d $backup_dir;
+            $backup_path = create_backup(
+                $state, $backup_dir, $state_path, $manifest->{version},
+            );
+            info("Backup: $backup_path");
+        }
     }
 
     # ---- execute plan ----
@@ -3757,6 +3764,31 @@ sub create_runtime_paths {
 # =========================================================
 # ---------- backup / restore ----------
 # =========================================================
+
+# SM1625: DOES THIS REINSTALL WRITE NOTHING? The pre-upgrade backup holds the recorded files as they
+# are before the run lays over them. A same-version reinstall whose plan writes no file (every file
+# it would lay is already on disk with the shipped bytes, and nothing is removed) leaves that state
+# exactly as it was, so a backup would only copy what the image already carries - and a container
+# that reinstalls every site at every start (ruling 205) would write one per site per start.
+# Returns the reason to say so (a true value) or '' when the backup is still taken. An upgrade is
+# never skipped. 'preserve' (an edited file left as it is), 'orphan_warn' and 'already_gone' write
+# nothing; 'install', 'remove', and an 'overwrite' whose destination differs from the shipped
+# bytes (or is a symlink) do.
+sub reinstall_changes_nothing {
+    my ( $mode, $plan ) = @_;
+    return '' unless $mode eq 'reinstall';
+    for my $step (@$plan) {
+        my $a = $step->{action};
+        return '' if $a eq 'install' || $a eq 'remove';
+        next unless $a eq 'overwrite';
+        my $dest = $step->{dest};
+        return '' if -l $dest || !-f $dest || !defined $step->{sha256};
+        my $have = eval { sha256_of($dest) };
+        return '' unless defined $have && $have eq $step->{sha256};
+    }
+    return 'the reinstall would write no file (every file it lays is already as shipped), '
+        . 'so a backup would hold only what is already installed.';
+}
 
 sub create_backup {
     my ( $state, $backup_dir, $state_path, $new_version ) = @_;
