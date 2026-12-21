@@ -781,7 +781,8 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
 
 site_running() {    # NAME
     local pid
-    pid=$(cat "$RUN/sites/$1.pid" 2> /dev/null) || return 1
+    # SM1611: a builtin read, not a `cat` process for every listed site on every reconcile.
+    read -r pid 2> /dev/null < "$RUN/sites/$1.pid" || return 1
     alive "$pid"
 }
 
@@ -864,13 +865,29 @@ site_domains() {    # NAME
 # block is made, its socket is held for the waker, and it is `idle` - unless it
 # must start now (always on, restarted, or never installed).
 reconcile_idle() {    # NAME DOMAIN [ALIAS...]
-    local name=$1 st
-    st=$(cut -f1 "$STATUS/$name" 2> /dev/null)
+    local name=$1 st line cached=
+    # SM1611: builtin reads, not a `cut` process for every listed site on every reconcile.
+    IFS=$'\t' read -r st _ 2> /dev/null < "$STATUS/$name" || st=
     case "$st" in refused | crashed) return 0 ;; esac
+    # SM1611: a site that is idle, listed as it was when its block was last written, with
+    # that block and its guard in place, has nothing to redo: its block would be written
+    # again byte for byte, and adding one site made the supervisor rewrite every other
+    # idle site's block (a sed, a grep and a mv each). The line is what the block is made
+    # from (the template and the settings are fixed for the run); a changed line, a site
+    # that is not idle, or a missing file takes the full path below.
+    line="$*"
+    read -r cached 2> /dev/null < "$RUN/lines/$name" || cached=
+    if [ "$st" = idle ] && [ "$cached" = "$line" ] && [ -f "$NGINX_DIR/$name.conf" ] \
+        && [ -e "$RUN/guard/$name" ] && [ ! -e "$RUN/pinned/$name" ] && [ ! -e "$RUN/wake/$name" ] \
+        && site_installed "$name"; then
+        return 0
+    fi
     if ! vhost_serve "$@"; then
+        rm -f "$RUN/lines/$name"
         vhost_refuse "$@"
         return 0
     fi
+    printf '%s\n' "$line" > "$RUN/lines/$name"
     : > "$RUN/guard/$name"
     if [ -e "$RUN/pinned/$name" ] || [ -e "$RUN/wake/$name" ] || ! site_installed "$name"; then
         : > "$RUN/wake/$name"
@@ -978,7 +995,7 @@ scan() {
 # Bring the running set to what sites.conf lists. A site held for a restore
 # (lazysite-sites restore) is left stopped until the hold is lifted.
 reconcile() {
-    mkdir -p "$RUN/sites" "$RUN/hold" "$STATUS" "$NGINX_DIR"
+    mkdir -p "$RUN/sites" "$RUN/hold" "$RUN/lines" "$STATUS" "$NGINX_DIR"
     : > "$RUN/reconciled"
     local name domains listed=" " f
     if [ "$ON_DEMAND" = 1 ]; then
@@ -1013,18 +1030,19 @@ reconcile() {
     done < <(read_sites)
     for f in "$RUN"/sites/*.pid; do
         [ -f "$f" ] || continue
-        name=$(basename "$f" .pid)
+        name=${f##*/}
+        name=${name%.pid}
         case "$listed" in *" $name "*) continue ;; esac
         site_stop "$name"
-        rm -f "$NGINX_DIR/$name.conf" "$STATUS/$name"
+        rm -f "$NGINX_DIR/$name.conf" "$STATUS/$name" "$RUN/lines/$name"
         log "site $name: removed (its folder is left in $SITES)"
     done
     vhost_redirects
     for f in "$STATUS"/*; do
         [ -f "$f" ] || continue
-        name=$(basename "$f")
+        name=${f##*/}
         case "$listed" in *" $name "*) continue ;; esac
-        rm -f "$f" "$NGINX_DIR/$name.conf"
+        rm -f "$f" "$NGINX_DIR/$name.conf" "$RUN/lines/$name"
         rm -f "$RUN/guard/$name" "$RUN/wake/$name" "$RUN/idle/$name" "$RUN/installed/$name" \
             "$RUN/starting/$name" "$RUN/activity/$name.log"
     done

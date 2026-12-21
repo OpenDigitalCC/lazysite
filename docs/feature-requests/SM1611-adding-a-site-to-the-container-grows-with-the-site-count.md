@@ -4,10 +4,11 @@ title: "SM1611: adding a site to the container takes about 0.1 s longer for ever
 subtitle: "In the 1000-site scale run on 0.17.18, `lazysite-sites add` took 8.84 s for the 10th site and 16.13 s for the 80th. On a straight line the 1000th takes about 108 s and 1000 adds about 16 hours."
 brand: plain
 standard-margins: true
-status: candidate
+status: partial
 raised: 2026-12-20
 raised-by: "the lazysite testing agent, gate 2 part A scale run, lab machine lazysite-dev-1, 20 December 2026"
 area: container
+status-note: "PARTIALLY SHIPPED (next release): the reconcile an add triggers no longer rewrites every idle site's server block, nor forks cat, cut or basename per listed site; an add does its own site's work and one nginx reload (t/tools/1034, counted calls, 5 sites). Not done: the timing at 10 and 100 sites (item 1) and the scale run's numbers again (item 3), the testing agent's."
 ---
 
 # What happens
