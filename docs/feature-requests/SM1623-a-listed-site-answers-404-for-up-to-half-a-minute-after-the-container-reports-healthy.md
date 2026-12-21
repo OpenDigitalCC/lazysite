@@ -53,3 +53,14 @@ One of these two holds, and the filing does not choose between them:
 - A listed site that is not yet routed gets the idle-start path (a start and a 200 on its first request) and never a 404.
 
 A test or a measured run shows it: after a restart with the listed sites under load, no request to a listed site answers 404 at or after the first 204 from health.
+
+# 21 December: the gap at a second count
+
+The testing agent measured the gap at a second count, with every site idle: `docker compose restart`, then from the moment health answered, 20 requests a second over the first 100 hosts for 90 s with a 1 s timeout. The gap is health to the last 404. For 100 sites, `sites.conf` was cut to its first 100 lines with the container stopped and put back after.
+
+| Sites listed | Restart returned after | Health to the last 404 | 404 a second in the gap |
+| --- | --- | --- | --- |
+| 387 | 4.3 s | 22.2 s | 20 of 20 |
+| 100 | 3.0 s | 4.9 s | 20 of 20 |
+
+That is 0.057 s a site at 387 and 0.049 s a site at 100. Every request in the gap answered 404. This answers open question 2: the gap grows with the count. At that slope 1000 sites would be near a minute; that is an extrapolation, not a measurement. Open questions 1 and 3 stand. Evidence: `/srv/projects/lazysite/testing/tmp/scale/result-0.17.18-extra/scale/extra/`.

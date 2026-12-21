@@ -82,3 +82,18 @@ The run predates the fix for SM1604 (`lazysited` logs no usable docroot in the c
 # Acceptance
 
 A re-run after SM1604 and SM1611 land meets the budgets filed on 19 December at 387 sites and then at 1000, or each missed budget has its own filing with a cause. The re-run uses the corrected harness (warm-up after the first 200, a driver that holds 50 requests a second).
+
+# 21 December: causes found
+
+The testing agent's follow-up measurements on the same 387 sites (note of 21 December 2026, 11:22 UTC) name a cause for items 1 and 2 of "Not yet identified".
+
+CPU by command, item 1
+: With 150 sites running, `lazysited.pl` was started and exited 6,779 times in a 300 s sample, each logging `lazysited: no usable docroot (--docroot DIR)`: 22.6 a second, about 9 a minute for each running site. The supervisor's reaped children account for 956 CPU-seconds, 0.14 s a run; the machine was busy 884 s and idle 107 s (the two counts overlap, and the sample has 238 s of steal). That loop is SM1604, fixed on an offered branch that has not landed. The CPU-saturation lines of the table are still to be re-measured after SM1604 lands.
+
+The testing agent's caveat about the sample
+: No requests were arriving. The steady load had ended about 70 s before the sample began, because the `lazysite-sites status` call made before it took about seven minutes on the loaded machine and the driver ran out of its 560 s. `perl-fcgi`, `nginx` and the driver are absent from the table for that reason. The table is the cost of 150 running sites with no visitor, which is the loop alone; it does not give the split between serving and the loop. The agent offers a third sample with the load held through it (25 minutes).
+
+Disk growth, item 2
+: The growth of 1,025,320 kB is 99% backups: each first start of a site after a container start writes a 1,140 kB pre-upgrade backup on a site already at that version, 890 backups at 387 sites. That is SM1625.
+
+Items 3 and 4 are still not identified. Evidence: `/srv/projects/lazysite/testing/tmp/scale/result-0.17.18-extra2/scale/extra2/` (the CPU sample and the container log of its five minutes) and `/srv/projects/lazysite/testing/tmp/scale/result-0.17.18-extra/scale/extra/`.
