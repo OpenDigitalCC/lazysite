@@ -1,0 +1,38 @@
+{
+  "git": {
+    "path": "/usr/bin/git",
+    "subcommands": {
+      "init": { "opts": ["-q"], "operands_max": 0 },
+      "config": { "opts": ["--local"], "operands_max": 2, "operand_re": "^[A-Za-z0-9._@:-]{1,80}$" },
+      "remote": { "operands_max": 3, "operand_re": "^(add|origin|http://127\\.0\\.0\\.2:18081/p0\\.git)$" },
+      "add": { "operands_max": 1, "operand_re": "^\\.$" },
+      "commit": { "opts": ["-q"], "opt_value": { "-m": "^[ -~]{1,200}$" }, "operands_max": 0 },
+      "status": { "opts": ["--porcelain", "-z"], "operands_max": 0 },
+      "log": { "opts": ["--oneline", "--no-renames", "-z"], "operands_max": 0 },
+      "rev-parse": { "opts": ["--verify"], "operands_max": 1, "operand_re": "^(HEAD|refs/heads/[a-z0-9-]+)$" },
+      "push": { "operands_max": 2, "operand_re": "^(origin|HEAD:refs/heads/[a-z0-9-]+)$" },
+      "fetch": { "operands_max": 1, "operand_re": "^origin$" }
+    },
+    "refuse": ["-c", "--config-env", "--upload-pack", "--receive-pack", "--exec", "--git-dir", "--work-tree"],
+    "config_refused": ["core.sshcommand", "core.hookspath", "core.fsmonitor", "credential."],
+    "remote_url": "^http://127\\.0\\.0\\.2:18081/p0\\.git$",
+    "always": [],
+    "env": {
+      "HOME": "/work",
+      "PATH": "/usr/bin:/bin",
+      "GIT_CONFIG_NOSYSTEM": "1",
+      "GIT_CONFIG_GLOBAL": "/dev/null",
+      "GIT_TERMINAL_PROMPT": "0",
+      "GIT_ASKPASS": "/usr/local/share/p0spike/libexec/askpass-fd"
+    },
+    "git_config": [
+      ["core.hooksPath", "/dev/null"],
+      ["core.fsmonitor", "false"],
+      ["protocol.allow", "never"],
+      ["protocol.http.allow", "always"]
+    ],
+    "network": "egress",
+    "credential": { "fd": 3, "username_key": "git_username" },
+    "timeout_s_max": 60
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "p0b",
+  "version": "1.0",
+  "tier": "isolated",
+  "capabilities": ["net.socket", "process.exec"],
+  "egress": "direct",
+  "dns": "none",
+  "host_keys": ["p0b_hosts"],
+  "bins": ["git"],
+  "work": true,
+  "limits": { "cpu_s": 600, "as_mb": 2048, "nofile": 256, "max_concurrent": 2 }
+}

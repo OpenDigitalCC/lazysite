@@ -1,0 +1,12 @@
+{
+  "id": "p0a",
+  "version": "1.0",
+  "tier": "isolated",
+  "capabilities": ["net.socket"],
+  "egress": "none",
+  "dns": "none",
+  "host_keys": [],
+  "bins": [],
+  "work": false,
+  "limits": { "cpu_s": 600, "as_mb": 2048, "nofile": 256, "max_concurrent": 2 }
+}
