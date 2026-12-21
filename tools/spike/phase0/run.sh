@@ -436,7 +436,7 @@ while IFS= read -r want; do
     case "$want" in '' | '#'*) continue ;; esac
     case "$want" in *+prefork) grep -qP '^INFO\tcrossing-ceiling\tOVER\t' "$TSV" || continue ;; esac
     ids="$want"
-    case "$want" in *'@*') ids="${want/\@\*/@p0a} ${want/\@\*/@p0b}" ;; esac
+    case "$want" in *'@*'*) ids="${want/\@\*/@p0a} ${want/\@\*/@p0b}" ;; esac
     for id in $ids; do
         if ! grep -qP "^CASE\t\Q$id\E\t" "$TSV"; then
             emit CASE "MISSING-$id" FAIL "expected case $id produced no row (the step crashed, timed out or was skipped)"
