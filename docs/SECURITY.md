@@ -8787,3 +8787,141 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1515 (0.17.21, PENDING): the payments endpoint runs behind a warm-fork parent of its own under the one-rule pool
+
+Assessment drafted by the developer agent (SM1515); awaiting the release manager's confirmation. Release 0.17.21 adds the second warm-fork parent a site can run; the endpoint, its signature check and its hand-off are as before.
+
+what changed
+: `extensions/payments.pl` (`hooks`) declares `lazysite-pay.pl` warm with a preload list (the provider module, LWP, TLS, HTTP::Request, JSON::PP, Digest::SHA) and a `payments-endpoint` service, `Lazysite::Daemon::Service::PaymentsEndpoint` (new, `extensions/payments/lib/Lazysite/Daemon/Service/PaymentsEndpoint.pm`). `wanted` (line 77) starts a parent only when `Lazysite::Paths::pool_front_door_for` (new, `lib/Lazysite/Paths.pm`) finds `FRONT_DOOR=1` (1, true, yes or on) in the docroot's pool conf, the payments extension is enabled, `lazysite-pay.pl` is found and the socket path fits. `run` (line 100) makes the socket's directory mode 0700 and runs the generic `Lazysite::WarmFork::Launch` start, wait and stop, restarting the parent when it exits 75 (a changed engine file). The parent forks a fresh child per request. A split-template site, a plain-CGI site and a container site with no operator-laid `FRONT_DOOR=1` conf start none: the endpoint runs as a CGI as before. `lazysite-processor/front-door.pm` (`_front_warm`) and `lib/Lazysite/WarmFork.pm` are not changed in this release.
+
+threat delta
+: A new long-running process per site where the gate holds, run by lazysited as lazysited's own user (the request-path user), and a new socket for it. `lib/Lazysite/WarmFork.pm` lines 157-161 create a socket under `umask 077` and `chmod 0600`; the service makes its directory 0700, so its clients are the pool's workers of the same user. The webhook's raw signed body, which the endpoint verifies with the provider's signature, now crosses the warm wire (`_front_warm`: `Lazysite::WarmFork::Wire::request` with the request environment and the body) instead of a CGI's standard input. The code that verifies it is in the child, `lazysite-pay.pl`, and is not changed in this release. A child serves one request and shares no body, connection or key with another; the parent holds compiled code and no configuration reads (the service's header says it starts in a fresh perl; `t/lint/272` holds that). No new network listener: the socket is a local Unix socket. No new secret, and no new credential on the wire.
+
+controls
+: The gate (`wanted`) reads only; with any condition missing no process exists. `t/integration/851` carries signed deliveries byte for byte through the warm wire (CRLF, UTF-8, tabs, a 100 KB body, a trailing newline verify in the child; a body ending in a NUL holds its signature and is refused as malformed, not as bad-signature; one changed bit is refused as bad-signature), through a pool worker's real front door, and refuses a body shorter than its Content-Length with 400; it also holds that a paid webhook's hand-off detaches from the child (a session of its own, alive after the child exits, exactly one hand-off, the answer sent once). `t/integration/807` and `808` answer the same through the warm wire. `t/integration/849` holds that the start only reads from Odoo, queues no mail and refuses a stock shortfall with the provider never called. `t/lint/272` holds that a parent holds code and not configuration reads; `t/lint/351` holds the endpoint to the request kit.
+
+residual risk
+: The parent is a second process of the site's runtime user that holds the provider's TLS stack in memory: a memory-corruption defect in a preloaded module would be in a long-lived process, though each request runs in a fork of it. A same-user process on the host can connect to the 0600 socket as the pool's workers do; the permission is the control, as for the Odoo parent. A pool conf that a site user can write can set `FRONT_DOOR=1` and so start the parent (the same conf already starts the pool); `wanted` is a start condition, not an authorisation. A container site gets the parent only with an operator-laid conf; the entrypoint writes none. The order of degradation under load (parent down, socket gone) is not proved in the lab (SM1516), so what a webhook sees while the parent restarts for an engine change is read from the code (`_front_warm` returns undef when the socket is absent, and the caller then runs the CGI), not measured.
+
+ADR 0007 trigger
+: Does not fire: no new external interface (a local Unix socket), no new authentication method, no new dependency with authentication logic (the preload names modules the endpoint already loads), no new processing of restricted data. A new process and socket, a signed body on a new path; the release manager's to confirm.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1609 (0.17.21, PENDING): the installer's changes of group and mode on a site-writable tree are made on a handle opened without following links; the serving group and setgid are laid by the installer (with SM1599, SM1600, SM1601)
+
+Assessment drafted by the developer agent (SM1609); awaiting the release manager's confirmation. A change to `install.pl`, which the installer runs as root on a host install and as the site user on others, on a tree the site user can write in. Entered with the changes it carries: SM1599 (the serving group), SM1600 (the restore's rename) and SM1601 (`--create-full`).
+
+what changed
+: SM1609. Every `chown` and `chmod` in `install.pl` on such a tree goes through `_chmod_nofollow` or `_chown_nofollow` (`install.pl`, after `_open_nofollow`), which make the change on a handle. `_open_nofollow` lstats the path and refuses anything but a regular file or a directory, opens it `O_RDONLY|O_NOFOLLOW|O_NONBLOCK|O_NOCTTY`, requires the handle's device, inode and type to match the lstat, and requires `readlink /proc/self/fd/N` to equal the path expected (`_nf_expected`: the real path of the tree the path lies under, resolved once at the start in `load_install_dirs` through `_nf_register_root`). As root with no `/proc` it refuses and says so. A member that cannot be opened for reading (mode 0) is left unchanged and named once; there is no by-path fallback. Temp files beside a site-writable file are made by `_tmp_excl` (`O_EXCL|O_NOFOLLOW`, mode 0600) with mode and group set on the handle (`_replace_conf`, `convert_address_profiles_store`, `rewrite_template_calls`, `tools/lazysite-site-move.pl` `set_host`); `audit_append` opens `O_NOFOLLOW`.
+: SM1599. `resolve_serving_gid` decides the group once (`--serving-group`, a name or number; otherwise `www-data`, or `LAZYSITE_WEB_GROUP`, for a docroot not yet made or in its owner's primary group, where this process can give files to it). `regroup_extracted` gives each archive member and the directories above it that group; `_lay_dir_group` adds `g+s` to a directory the group can write. A non-root user outside the named group is refused before anything is laid, with the root command `usermod -aG GROUP USER` (`cmd_install`, `cmd_restore_full`). `tools/lazysite-cli.pl` (`_default_serving_group`) names the group for `provision` and `backups --restore-full`.
+: SM1600. `install.pl --restore-full --domain NEW` runs `tools/lazysite-site-move.pl rehost` (`rehost_restored_site`) after ownership is aligned. As root it runs it as the owner of the site's `lazysite.conf` (refused when that owner is root): `_drop_to_owner` sets groups to the gid alone, `setgid`, `setuid` (real, effective and saved), reads the ids, and asks for root again, which must be refused, else exit 126. `rehost` refuses root and a conf that is a symlink.
+: SM1601. `lazysite backups --create-full [--out DIR]` (`tools/lazysite-cli.pl` `_create_full_backup`) calls the manager's own `action_backup_create('full', out_dir => ...)` (`lib/Lazysite/Manager/Backups.pm`) as the site user (`refuse_root`), prints path, size and sha256, and refuses an `--out` that resolves inside the docroot, the private store or the lazysite directory (exit 2). Retention is not applied to an `--out` directory.
+
+threat delta
+: SM1609 narrows what a site user could do to a root install: before, `chmod` and `chown` by path followed a link a site user swapped in between a check and the call, and as root the change landed on the link's target. Now the change is on the handle and a link in or above the path is refused. SM1599 changes the group and mode root lays: the serving group and `g+s` on directories (the setgid bit passes the group on to what the site makes later) on everything an install or a full restore lays, whatever the parent folder's mode; this widens group access only where the group could already write (`_lay_dir_group` adds `g+s` only when the directory's mode has group-write). SM1600 adds a root path that setuids and runs a Perl tool as a site user. SM1601 adds a command that writes the full backup, which carries the auth secrets, to a directory chosen by the site user; it runs as that user and writes nothing a site user could not.
+
+controls
+: `t/tools/1022` (a full restore changes group and mode on the handle, never through a link: a link swapped in, a link in a directory above, a mode-0 member named and left, no `/proc` as root refused with the reason named once, a pipe refused before it is opened); `t/tools/1009` (provision and restore under a non-setgid parent, 0 check failures) and `1010` (a user outside the group refused before anything is laid); `t/tools/1012` (the group decided in one place, only where the installer lays); `t/tools/1020` (the rename: the call order and the drop modelled against a saved uid, the probe that root is refused, `rehost` refusing root; the real root run was proved on the lab, not in the suite); `t/tools/1021` (the full backup is the manager's, and each `--out` refusal); `t/tools/34` and `96` updated for the handle helpers.
+
+residual risk
+: SM1621 lists the root writes that still follow a link: copies and opens of a destination, and parent-directory links; this entry does not claim them closed, only the chown and chmod. The handle check holds the path to the real path of a tree resolved once at the start; a link made in a registered tree after that is refused, one made before the start of the run is the tree as the run found it. A path outside every registered tree gets the weaker check (the real path of its directory and the name). The drop's proof that root is gone is a test against a model of the kernel's saved uid plus a lab run: the suite does not run a real root. Setgid directories pass the group to what the site makes later, as intended. `--create-full` leaves a secret-bearing archive where the site user puts it; the guide says to keep it so.
+
+ADR 0007 trigger
+: Does not fire: no new external interface, authentication method, dependency or restricted data. Privilege and file ownership and mode are touched (a root operation on a tree an unprivileged user writes), so the release manager's confirmation is needed.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1604 (0.17.21, PENDING): the container starts each site's runtime in the site's group, and moves packages and briefs over standard streams (with SM1602, SM1603)
+
+Assessment drafted by the developer agent (SM1604); awaiting the release manager's confirmation. A change to the container's own scripts (`installers/docker/lazysite-spawn`, `lazysite-sites`, `entrypoint.sh`), which run as root in the container.
+
+what changed
+: SM1604. `lazysite-spawn daemon NAME -- CMD` now runs the command as root with `setpriv --regid UID --groups UID` (the site's own group alone) and `--user UID:UID` at its end, where it ran with the container's group, so `lazysited` can test a docroot that is the site's 2770 folder (the container has no `DAC_OVERRIDE`). The command is still started as root and drops to the site's uid itself. `entrypoint.sh` retries a runtime that fails at once with a delay that doubles from `LAZYSITE_DAEMON_FAIL_WAIT` (5 s) up to `LAZYSITE_DAEMON_RETRY`, writes `RUN/backoff/NAME` while it waits, and removes it on a restart or a 60 s run; a setting that is not a positive whole number is replaced with its default and logged.
+: SM1602. `lazysite-sites export NAME -` writes the package to standard output, and `import NAME DOMAIN -` and `create NAME DOMAIN -` read the package or brief from standard input. A stream passes through a directory made by `mktemp -d` (mode 0700) in `/tmp`, by the site's own user (`stage_mkdir`, `stage_in`: the file is made new with `set -C`, `umask 077`, and at most `LAZYSITE_STAGE_MAX_BYTES`, default 1 GiB, are read), removed on every way out (`stage_cleanup` on EXIT, INT and TERM). `import --dry-run` (`import_dry`) now runs as the web server's user through `lazysite-spawn front`, on a copy of the package staged for that user, for a site that has no folder or uid yet; it was run as root.
+: SM1603. `lazysite-spawn group NAME` prints the site's group (its gid, from the allocation; never allocates); `entrypoint.sh` (`serving_group`, `install_site`, `health_failures`) and `lazysite-sites check` pass it to `install.pl --serving-group` and to `lazysite-check.pl --group`.
+
+threat delta
+: The runtime's supplementary groups change from the container's group to the site's own: the process that tests the docroot gains the site's group (it could read the folder only through that group, and had been failing) and loses the container's group, so what is group-readable to the container's group is no longer reachable to it. No new capability, no new socket. A streamed package or brief is data from the operator's shell, laid as the site user (`site_run`), as a package from a file was; the staging directory is owned by the site's user (or the web server's user for a dry run) and not readable by another site. `import --dry-run` no longer runs the unpacking tool as root: the web server's user is the least-privileged user the container has, and the tool refuses root (`lazysite-site-move.pl`). The stream is held in `/tmp`, the container's tmpfs, so a large stream occupies memory up to the bound.
+
+controls
+: `t/tools/1014` (a healthy container logs no runtime docroot error; the delay doubles, is capped, restarts after `lazysite-sites restart` and after a long run, and a bad setting is replaced and logged; the daemon verb's command is checked through a stand-in `setpriv`); `t/tools/1015` (the README's restore and move steps run: export to standard output, import and create from standard input, the dry run of an import for a site with no folder, as the web server's user, the staging directory made by `mktemp`, mode 0700, and removed on exit and on a TERM, the dry run run as the web server's user, and the refusal of a stream over `LAZYSITE_STAGE_MAX_BYTES`); `t/tools/1011` (the container check expects the site's own group: 0 failures on a healthy site); 
+
+residual risk
+: The `setpriv` call is exercised in the suite through a stand-in (`LAZYSITE_SETPRIV`, `t/tools/1014`), so the suite does not show the real group change; nothing in this change shows it was run in a container with the real `setpriv`. `LAZYSITE_SERVING_GROUP` still overrides the group the spawner reports, for tests: it is read in `lazysite-spawn` only, and an operator who sets it in the container's environment changes the group install.pl and the check use. A staged stream that is interrupted by SIGKILL leaves its 0700 directory in `/tmp`: the cleanup is a trap, which SIGKILL does not run. The export package carries the auth secrets and goes to the operator's standard output; the README says to treat it so. A site that fails at once is retried at up to `LAZYSITE_DAEMON_RETRY` seconds apart, not never: a persistent fault stays a log line, not an alert.
+
+ADR 0007 trigger
+: Does not fire: no new external interface, authentication method, dependency or restricted data. Privilege (supplementary groups of a root-started process) and a stream of secrets through standard streams are touched; the release manager's to confirm.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1622 (0.17.21, PENDING): a pooled worker holds the group store's text on its conf snapshot
+
+Assessment drafted by the developer agent (SM1622); awaiting the release manager's confirmation. A change to the request path: `lazysite-processor.pl` (`_conf_json_kind`) and `lazysite-processor/gates.pm` (`_group_store_fault`), which every request of a pooled worker runs.
+
+what changed
+: `_group_store_fault` asked whether `lazysite/auth/groups-settings.json` is a JSON object by opening it and decoding it on every request. It now asks `_conf_json_kind` first, which reads the file through the same `_conf_snapshot` the worker already uses for `lazysite.conf`: the snapshot holds the file's text, keyed by device, inode, size, mtime and ctime (to nine decimals), and is read again while the file is stamped within the last quarter second (a whole second where the worker has no Time::HiRes). The verdict (`HASH`, `ARRAY`, `plain` or `none`) is derived once per snapshot and kept on it; the decoded structure is not kept. A file the hold cannot read (`_conf_snapshot` returns undef) falls to the old open, which names why.
+
+threat delta
+: The worker's memory now holds the text of the group store (`groups-settings.json`: group names and what each group may do, and its address rules) between requests, as it already holds `lazysite.conf`. The text is held per worker process, never handed to a caller (`_conf_json_kind` returns a word), and is the same for every visitor. A stale verdict could let a request run on the store gate's earlier answer. The verdict is the gate that refuses a site whose group store is not a JSON object (`_store_fault_gate` in `main`); it does not decide what a group may do: `Lazysite::Auth::Identity` (line 401) and the other readers open the file themselves, and `_group_store_fault` returns an empty string or a fault text. So a stale `HASH` would let a request proceed that the file's current content would refuse, and a stale fault would refuse one the file now allows; neither reads or grants a capability.
+
+controls
+: The key is the file's identity: a rewrite that changes the size, mtime or ctime, an atomic rename over the file (a new inode) and a removal all change it. The racy rule re-reads a file stamped in the last quarter second, so a second write of the same size inside one clock tick is not missed. `t/integration/852` holds that the file is decoded once across N requests, that an edit at the same size and mtime is seen, a rename over, a removed store and an unreadable one give the same refusals as before, and that the `config` phase is reported; `t/lint/269` lists the new counter (pooled worker state).
+
+residual risk
+: A change that leaves the device, inode, size, mtime and ctime as they were is not seen until the worker restarts; ctime cannot be set by a user, so this needs a stepped system clock or root. The window after a rewrite is the clock's tick: a file whose stamp is older than a quarter second is trusted. A worker holds the text until the file changes or the worker exits; a memory read of a pooled worker would show the group store, which the worker's own user already reads from the file.
+
+ADR 0007 trigger
+: Does not fire: no new interface, authentication method, dependency or restricted data; the held text is a file the worker's user already reads. Authorization data held in a long-lived process is touched, so the release manager's to confirm.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1613 (0.17.21, PENDING): the render writes forms/NAME.rules only when it changes, and records the page it was rendered from
+
+Assessment drafted by the developer agent (SM1613); awaiting the release manager's confirmation. A change to the render (`lazysite-processor/forms.pm`, `_write_form_rules`; `pipeline.pm`, `process_md`), which every view of a page with a form runs.
+
+what changed
+: `_write_form_rules` now builds the rules document with `JSON::PP->new->utf8->canonical`, adds `page` (the source relative to the content root it was read from) and `page_root` (that root relative to the docroot, absent for the docroot) from `_form_page_rel`, and reads the file at the path: when its bytes equal the document it returns and writes nothing. When they differ it writes as before (temp file, 0640, rename). `process_md` sets `_form_src` to the source path in both the raw and the normal branches. `tools/lazysite-check.pl` reads the recorded page (`_page_holds_form`) and, for a rules file with none (`_find_form_page`), walks the site's `.md` sources, at most 5000 files, skipping links and dot directories and `lazysite/`; it prints the finding and an `rm` line only for a rules file whose recorded page is gone, lost the block or has an unsafe path, as before.
+
+threat delta
+: A view of an unchanged form no longer writes to the docroot, which removes a write on every request (including an anonymous crawl) from the render. The rules file gains two string fields that a site-writable file now carries into the check. `extensions/form-handler.pl` (`_form_rules`, line 881, and the validation at 1528) reads only `fields` and ignores the rest. The check uses `page` only to open a file inside the docroot; a path with `..` or an absolute path counts as unsafe and is not opened (the `unsafe path` class), and nothing is deleted by the check without the operator running the printed `rm`. The derived bytes change on upgrade (key order), so each rules file is rewritten once, on the first view of its form.
+
+controls
+: `t/unit/forms/1613` (written once, not on an unchanged view: inode and mtime stay; rewritten when the form changes; mode 0640; the recorded page and root for a docroot page and a `content_root` page) and `t/tools/1613` (the check tells a live form's rules file from a leftover: each class, the unsafe path, the bounded search, no `rm` for a live one); `t/tools/793` updated for an orphan that records a gone page.
+
+residual risk
+: A rules file edited by hand is rewritten at the next view only if it differs from the derived bytes, which is the case for any edit; one that equals them is the derived file. A rules file the web user cannot rewrite (owned by another user) stays as it was, as before. A forged `page` in a site-written rules file can make the check call a leftover a live form (an INFO and no `rm`), never the reverse: the form's validation does not read it. A very large site's search for a page is bounded at 5000 files and stops there.
+
+ADR 0007 trigger
+: Does not fire: no new interface, authentication method, dependency or restricted data. A file the render writes changes its content and write rule; the release manager's to confirm.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-21 - SM1589 (0.17.21, PENDING): the cache's dependency records - an extension's page-path answer held with `depends`, and an empty record for a page that asks for nothing (with SM1598)
+
+Assessment drafted by the developer agent (SM1589); awaiting the release manager's confirmation. A change to the request path and the render cache (`lazysite-processor/extensions.pm`, `lazysite-processor/sources.pm`, `lazysite-processor.pl`), which every request that reaches them runs.
+
+what changed
+: SM1589. `_site_page_answer` (`extensions.pm`) holds an extension's `site_pages` path answer in the worker, per docroot, extension and path function, when the record declares `depends` (a list of plain file names in `lazysite/`; `Lazysite::Extensions::Hooks::_check_site_pages` refuses a name with a slash, a leading dot or `..`). The answer is kept against a signature of the version, the hook index, `lazysite.conf` and each declared file (device, inode, size, mtime and ctime to nine decimals) and is not kept, or not used, while any of them is stamped within a quarter second (two seconds for a whole-second stamp). A record with no `depends` is asked every request, as before. A function that died is not held. The payments extension declares `payments.conf` (`extensions/payments.pl`).
+: SM1598. `write_deps` (`sources.pm`) wrote no record for a render that read nothing, and the cache-hit path took a missing record as unproven, so a page whose `tt_page_var` values were all plain was rendered on every request. A render that read nothing and asked nothing now writes an empty record, which `deps_fresh` already answers as fresh. `$TT_SOURCE_ASKED` (set by `resolve_tt_vars` for `scan:`, `db:`, `schedule:`, `json:`, `url:`, an extension's source or a `${VAR}`, and by `_resolve_include` for an include) keeps a render that asked and found nothing from getting one. What the site vars read (`lazysite.conf`) is kept beside their memo and given back to every render that uses them (`_tt_dep_state_take`, `_tt_dep_state_give`), including a failed read, so a site var whose source is down still keeps the good copy of a page.
+
+threat delta
+: No new input, file or process. SM1589 holds, in the worker, a path string the extension's function computed from the site's own files and a context that carries no visitor (docroot, lazysite directory, version); one site's answer is not another's (the key carries the docroot). SM1598 lets a page whose values are all plain be served from its cached copy where it had been rendered each time.
+
+controls
+: Staleness, SM1589. The held answer is replaced when the version, the index, `lazysite.conf` or a declared file changes by any of device, inode, size, mtime or ctime; ctime cannot be set by a user, so a write that keeps the others still moves it; a stamp in the last quarter second (two seconds for a whole-second one) is never kept. An extension's enable or disable is in `lazysite.conf` and so in the signature. `t/integration/860` counts the function runs and conf reads, tests the coarse stamps and two docroots. Staleness, SM1598. An empty record says only that the page declares no sources, so the cached HTML is as fresh as the page file itself, which the cache path already compares; a render that is gated, payment-gated, per-viewer, preview or draft is `$protected` and never reaches `write_deps`, so its HTML is not cached and no record is written. `t/integration/861` counts the renders and holds each source guard (json, scan, db, schedule, url, an extension source, an include, a `${VAR}`) and the site-level sources.
+
+residual risk
+: A stale page cannot be served by either change for longer than these bounds say, with two exceptions. First, an edit to an extension's payload code (the path function itself) is not seen until the worker restarts: the signature does not include it (the commit's own open point). The path function may depend on more than the files it declares: an extension that declares too few `depends` has a stale answer, and core cannot know; payments declares its one file. A stale answer is a path for a page that itself carries its own `auth:`, so a stale path never lifts a gate, but it can leave a page served at an old path or unserved at a new one until the signature changes. Second, a file system whose times are coarser than two seconds is not covered by the window. An empty record is as stale as the page's own cache entry: a plain value changes only by editing the page, which moves the page's mtime.
+
+ADR 0007 trigger
+: Does not fire: no new interface, authentication method, dependency or restricted data. A cache's freshness rule changes; the release manager's to confirm.
+
+verdict
+: awaiting the release manager's confirmation.
