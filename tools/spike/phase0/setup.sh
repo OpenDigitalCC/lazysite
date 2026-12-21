@@ -218,7 +218,10 @@ smoke_one() {
         sleep 1
     done
     p0_log "setup: $(p0_sock "$m") is $(p0_prop "$(p0_sock "$m")" ActiveState), $(p0_svc "$m") is $(p0_prop "$(p0_svc "$m")" ActiveState) (socket activation: the service starts on the first call)"
-    out="$(timeout 30 setpriv --reuid="$P0_SITE_USER" --regid="$P0_SITE_USER" --init-groups env P0_ROOT="$P0_ROOT" P0_SITE="$P0_SITE" perl "$P0_PKG/core.pl" call "$m" '{"op":"nop"}' 2>&1)"
+    for _ in 1 2 3; do
+        out="$(timeout 30 setpriv --reuid="$P0_SITE_USER" --regid="$P0_SITE_USER" --init-groups env P0_ROOT="$P0_ROOT" P0_SITE="$P0_SITE" perl "$P0_PKG/core.pl" call "$m" '{"op":"nop"}' 2>&1)"
+        case "$out" in "CALL kind=busy"*) sleep 1 ;; *) break ;; esac
+    done
     p0_log "setup: first call to $m: $out"
     case "$out" in
     "CALL kind=result"*) return 0 ;;
@@ -241,8 +244,10 @@ for m in $P0_MODS; do
             p0_log "setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory, RestrictNamespaces)"
             started=''
             for variant in nsopen bound; do
-                systemctl stop "$(p0_svc p0b)" 2>/dev/null
-                systemctl reset-failed "$(p0_svc p0b)" 2>/dev/null
+                # stop the socket too: it keeps the backlog of the timed-out smoke calls, which
+                # the next worker would accept first and fill max_concurrent
+                systemctl stop "$(p0_sock p0b)" "$(p0_svc p0b)" 2>/dev/null
+                systemctl reset-failed "$(p0_sock p0b)" "$(p0_svc p0b)" 2>/dev/null
                 if [ "$variant" = bound ]; then
                     bu="lazysite-mod-$P0_SITE--p0b"
                     if ! id -u "$bu" >/dev/null 2>&1; then
@@ -254,6 +259,7 @@ for m in $P0_MODS; do
                 fi
                 p0_log "setup: trying work-area form '$variant'"
                 P0_WORK_VARIANT="$variant" perl "$P0_PKG/sync.pl" --sync "$P0_SITE" --site-root "$S" --force >>"$P0_LOGFILE" 2>&1
+                systemctl start "$(p0_sock p0b)" >>"$P0_LOGFILE" 2>&1
                 if smoke_one p0b; then
                     started="$variant"
                     break
