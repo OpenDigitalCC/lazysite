@@ -133,7 +133,7 @@ function fmtDate(epoch) {
 // shows the server's refusal in its place, never "Loading..." for ever.
 function askList(action) {
   return fetch(API + '?action=' + action, { credentials: 'same-origin' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .catch(function(e) { return { ok: 0, error: 'Failed to load backups: ' + e.message }; });
 }
 
@@ -219,7 +219,7 @@ function deleteUnfinished(name, btn) {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: name })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (btn) btn.disabled = false;
       if (!d.ok) { showStatus(d.error || 'Delete failed', true); return; }
       showStatus('Deleted ' + name + '.');
@@ -325,7 +325,7 @@ function restoreBackup(name, btn, replace) {
     fetch(API + '?action=backup-restore&name=' + encodeURIComponent(name)
               + (replace ? '&replace=1' : ''),
           { method: 'POST', credentials: 'same-origin' })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (btn) btn.disabled = false;
         if (!d.ok) { showStatus(d.error, true); return; }
@@ -410,7 +410,7 @@ function pollBackup(name, okMsg, outId, began) {
     return;
   }
   fetch(API + '?action=backup-list', { credentials: 'same-origin' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { again(); return; }
       var find = function(l) { return (l || []).filter(function(b) { return b.name === name; })[0]; };
@@ -506,7 +506,7 @@ function exportPrimarySite(btn) {
   if (btn) btn.disabled = true;
   showStatus('Packaging this site…');
   fetch(API + '?action=site-export-primary', { method: 'POST', credentials: 'same-origin' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (btn) btn.disabled = false;
       if (!d.ok) { showStatus(d.error || 'Export failed', true); return; }
@@ -525,7 +525,7 @@ function uploadPackage(input) {
   // No explicit Content-Type: the browser sets the multipart boundary; the CSRF
   // wrapper still adds X-CSRF-Token.
   fetch(API + '?action=site-backup-upload', { method: 'POST', credentials: 'same-origin', body: fd })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       input.value = '';
       if (!d.ok) { showStatus(d.error || 'Upload failed', true); return; }
@@ -546,8 +546,8 @@ function showApply(name, panelId) {
   panel.innerHTML = '<span class="mg-muted">Loading&hellip;</span>';
   panel._pkg = name;
   Promise.all([
-    fetch(API + '?action=site-backup-inspect&name=' + encodeURIComponent(name), { credentials: 'same-origin' }).then(function(r) { return r.json(); }),
-    fetch(API + '?action=domains-list', { credentials: 'same-origin' }).then(function(r) { return r.json(); })
+    fetch(API + '?action=site-backup-inspect&name=' + encodeURIComponent(name), { credentials: 'same-origin' }).then(function(r) { return window.mgJson(r); }),
+    fetch(API + '?action=domains-list', { credentials: 'same-origin' }).then(function(r) { return window.mgJson(r); })
   ]).then(function(res) {
     var info = res[0], dl = res[1];
     if (!info.ok) { panel.innerHTML = '<span class="mg-warn">' + escHtml(info.error || 'Cannot read package') + '</span>'; return; }
@@ -611,9 +611,9 @@ function refreshApplyPreview(panelId) {
   Promise.all([
     fetch(API + '?action=site-backup-inspect&name=' + encodeURIComponent(name)
           + '&host=' + encodeURIComponent(host), { credentials: 'same-origin' })
-      .then(function(r) { return r.json(); }),
+      .then(function(r) { return window.mgJson(r); }),
     fetch(API + '?action=domain-check&host=' + encodeURIComponent(host),
-          { credentials: 'same-origin' }).then(function(r) { return r.json(); })
+          { credentials: 'same-origin' }).then(function(r) { return window.mgJson(r); })
       .catch(function() { return { ok: false }; })
   ]).then(function(res) {
     var info = res[0], chk = res[1];
@@ -739,7 +739,7 @@ function doApply(name, selId, clnId, btn) {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: name, host: host, clean: clean, keep_presentation: keep })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (btn) btn.disabled = false;
       if (!d.ok) { showStatus(d.error || 'Apply failed', true); return; }
       showStatus('Applied ' + name + (host ? ' to ' + host : ' to the primary site') + '.');
@@ -765,7 +765,7 @@ function deletePackage(name, btn) {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ name: name })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (btn) btn.disabled = false;
       if (!d.ok) { showStatus(d.error || 'Delete failed', true); return; }
       showStatus('Deleted ' + name + '.');

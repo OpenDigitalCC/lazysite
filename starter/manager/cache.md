@@ -58,7 +58,7 @@ function formatAge(seconds) {
 function loadCache() {
   showStatus('');
   fetch(API + '?action=cache-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (!data.ok) { showStatus(data.error, true); return; }
       renderCache(data.cached || []);
@@ -111,7 +111,7 @@ function deleteCached(path, host) {
   var url = API + '?action=cache-invalidate&path=' + encodeURIComponent(path);
   if (host) url += '&host=' + encodeURIComponent(host);
   fetch(url, { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (!data.ok) { showStatus(data.error, true); return; }
       showStatus('Deleted the cached copy of ' + path + (host ? ' (' + host + ')' : ''));
@@ -124,7 +124,7 @@ function clearAll() {
   mgConfirm('Delete every cached copy? Each page renders afresh on its next request.', { ok: 'Delete all' }).then(function(__ok) {
     if (!__ok) return;
     fetch(API + '?action=cache-invalidate&path=*', { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (!data.ok) { showStatus(data.error, true); return; }
       showStatus('Deleted ' + (data.count || 0) + ' cached copies.');

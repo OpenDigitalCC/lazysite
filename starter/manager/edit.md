@@ -396,7 +396,7 @@ function acquireLock() {
   // every editor open was refused its lock that way and, from 0.15.5, showed
   // the refusal as the lock label.
   fetch(API + '?action=lock&path=' + encodeURIComponent(filePath), { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       var dot = document.getElementById('ed-lock-dot');
       var lbl = document.getElementById('ed-lock-label');
@@ -428,7 +428,7 @@ function takeOverLock() {
   mgConfirm('Take over this file? Any unsaved edits in the other session may be lost.', { danger: true, ok: 'Take over' }).then(function(__ok) {
     if (!__ok) return;
     fetch(API + '?action=unlock&path=' + encodeURIComponent(filePath), { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (d.ok) { acquireLock(); }
       else { mgToast(d.error || 'Could not clear the lock (it may be a live WebDAV lock).', 'error'); }
@@ -548,7 +548,7 @@ function enableDataEdit() {
 function checkHtmlCacheThenLoad() {
   var mdPath = filePath.replace(/\.html$/i, '.md');
   fetch(API + '?action=read&path=' + encodeURIComponent(mdPath))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (data.ok) {
         readOnly = true;
@@ -605,8 +605,8 @@ function loadEditorPerms() {
   var dir = filePath.replace(/\/?[^\/]*$/, '');
 
   Promise.all([
-    fetch(API + '?action=list&path=' + encodeURIComponent(dir || '/')).then(function (r) { return r.json(); }),
-    fetch(API + '?action=principals').then(function (r) { return r.json(); })
+    fetch(API + '?action=list&path=' + encodeURIComponent(dir || '/')).then(function (r) { return window.mgJson(r); }),
+    fetch(API + '?action=principals').then(function (r) { return window.mgJson(r); })
       .catch(function () { return { ok: false }; })
   ]).then(function (res) {
     var list = res[0], pr = res[1];
@@ -690,7 +690,7 @@ function edSavePerms() {
   fetch(API + '?action=' + action + '&path=' + encodeURIComponent(filePath), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(payload)
-  }).then(function (r) { return r.json(); }).then(function (d) {
+  }).then(function (r) { return window.mgJson(r); }).then(function (d) {
     if (!d || !d.ok) { showStatus((d && d.error) || 'Could not save access', true); return; }
     showStatus(action === 'acl-remove' ? 'Access rule removed.' : 'Access saved.');
   }).catch(function (e) { showStatus('Could not save access: ' + e.message, true); });
@@ -909,7 +909,7 @@ function edShowCamera(data) {
 
 function loadContent() {
   fetch(API + '?action=read&path=' + encodeURIComponent(filePath))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (data.binary) {
         renderBinaryPanel(filePath);
@@ -950,7 +950,7 @@ function savePage() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content: content, mtime: fileMtime })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(data) {
     if (data.ok) {
       if (typeof mgClearWarning === 'function') mgClearWarning();
@@ -1118,7 +1118,7 @@ document.addEventListener('keydown', function(e) {
 function edOfferHistory() {
   if (!filePath || isNew) return;
   fetch(API + '?action=git-status')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok || !d.enabled) return;
       var view = document.getElementById('ed-view-link');
@@ -1138,7 +1138,7 @@ function edOfferHistory() {
 var edUndo = null;
 function edPost(qs) {
   return fetch(API + '?' + qs, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-    .then(function(r) { return r.json(); });
+    .then(function(r) { return window.mgJson(r); });
 }
 function edEditorUrl(p) { return '/manager/edit?path=' + encodeURIComponent(p); }
 function edSetupCopyButtons() {
@@ -1209,7 +1209,7 @@ function edPreviewCopy() {
   var status = document.getElementById('ed-preview-status');
   status.textContent = 'Loading...';
   fetch(API + '?action=preview&path=' + encodeURIComponent(filePath))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { status.textContent = d.error || 'Preview failed'; return; }
       frame.removeAttribute('src');

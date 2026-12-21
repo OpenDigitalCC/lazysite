@@ -349,16 +349,46 @@
     // rather than mis-attributing it. Offered rather than imposed: the pages
     // adopt it where a wrong diagnosis costs something, and nothing breaks
     // where they have not.
+    // SM1616: ONE HELPER FOR A JSON ANSWER, AND THE WORDS WHEN IT IS NOT JSON.
+    //
+    // A page that did `r.json()` on a proxy's 502/504 page, a sign-in page or an
+    // empty body showed the parser's own text ("JSON.parse: unexpected character
+    // at line 1 column 1"), which names no cause. mgJson() decides from the
+    // content type and the status, falls back to a guarded parse of the body, and
+    // otherwise raises an Error whose message says what happened and what to do.
+    // A JSON body is returned whatever the status: the pages read its `error`.
+    function mgJsonFailure(r, ct, body) {
+      var status = r.status, snip = ( body || '' ).replace(/\s+/g, ' ').slice(0, 120);
+      var msg;
+      if ( status === 401 || ( r.redirected && /html/i.test(ct) )
+           || /type=["']?password/i.test(body || '') ) {
+        msg = 'Your session has expired or you are signed out. Refresh the page and sign in again.';
+      } else if ( status === 502 || status === 503 || status === 504 ) {
+        msg = 'The server answered with an error page (' + status + '): the request took too long '
+            + 'or the server could not be reached. Try again; if it persists, check the server log. '
+            + 'If this request changed something, it may still be running: check before sending it again.';
+      } else if ( !r.ok ) {
+        msg = 'The server answered with an error page (' + status + '). Try again; if it persists, '
+            + 'check the server log.';
+      } else if ( !snip ) {
+        msg = 'The server sent an empty answer (' + status + '). Try again; if it persists, '
+            + 'check the server log.';
+      } else {
+        msg = 'The server answered with a page that is not data (' + status + '). Try again; if it '
+            + 'persists, check the server log.';
+      }
+      var e = new Error(msg);
+      e.mgStatus = status;
+      return e;
+    }
+    window.mgJsonFailure = mgJsonFailure;
     window.mgJson = function (r) {
       var ct = ( r.headers && r.headers.get('content-type') ) || '';
-      if ( r.ok && ct.indexOf('json') !== -1 ) return r.json();
       return r.text().then(function (body) {
-        var snip = ( body || '' ).replace(/\s+/g, ' ').slice(0, 120);
-        var what = r.ok ? 'the server answered with ' + ( ct || 'no content type' )
-                        : 'the server answered ' + r.status + ' ' + ( r.statusText || '' );
-        var e = new Error( what + ( snip ? ' - ' + snip : '' ) );
-        e.mgStatus = r.status;
-        throw e;
+        if ( ct.indexOf('json') !== -1 || /^\s*[\[{]/.test(body || '') ) {
+          try { return JSON.parse(body); } catch (x) { /* not JSON after all: say so below */ }
+        }
+        throw mgJsonFailure(r, ct, body);
       });
     };
 

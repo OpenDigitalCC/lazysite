@@ -102,7 +102,7 @@ function val(id) { return (document.getElementById(id).value || '').replace(/^\s
 function get(params) {
   var q = Object.keys(params).filter(function (k) { return params[k] !== ''; })
     .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
-  return fetch(API + '?' + q).then(function (r) { return r.json(); });
+  return fetch(API + '?' + q).then(function (r) { return window.mgJson(r); });
 }
 function fail(el, d) { el.innerHTML = '<p class="mg-muted">' + esc((d && d.error) || 'Unavailable.') + '</p>'; }
 
@@ -187,7 +187,7 @@ document.getElementById('pay-l-make').addEventListener('click', function () {
   if (val('pay-l-website')) body.website = val('pay-l-website');
   el.textContent = 'Asking Odoo...';
   fetch(API + '?action=payments-link', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok) el.innerHTML = '<p>The link for ' + esc(d.order) + ':</p><p><input type="text" readonly size="80" value="' + esc(d.url) + '"></p>';
       else fail(el, d);
@@ -198,7 +198,7 @@ document.getElementById('pay-p-copy').addEventListener('click', function () {
   var el = document.getElementById('pay-page');
   el.textContent = 'Copying...';
   fetch(API + '?action=payments-pay-page-copy', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok) el.innerHTML = '<p>' + esc(d.message) + '</p>';
       else fail(el, d);

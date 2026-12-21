@@ -87,7 +87,7 @@ function escHtml(s) {
 
 function loadSessions() {
   fetch(API + '?action=sessions-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(renderSessions)
     .catch(function(e) {
       var box = document.getElementById('session-list');
@@ -145,7 +145,7 @@ function revokeSession(sid, user, current) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sid: sid })
     })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Sign-out failed', true); return; }
         if (current) { setTimeout(function() { location.href = '/login'; }, 800); return; }
@@ -169,7 +169,7 @@ function reauthSelected() {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ sid: sid, reauth: true })
       })
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return window.mgJson(r); })
         .then(function(d) { if (!d.ok) failed++; })
         .catch(function() { failed++; })
         .then(function() {
@@ -190,7 +190,7 @@ function revokeUser(user) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: user })
     })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Sign-out failed', true); return; }
         showStatus('"' + user + '" signed out everywhere.');
@@ -204,7 +204,7 @@ function rotateAuthSecret() {
   mgConfirm('This will sign every user (including you) out immediately. Every cookie currently in circulation will stop working. Proceed?', { danger: true, ok: 'Sign everyone out' }).then(function(__ok) {
     if (!__ok) return;
     fetch(API + '?action=rotate-auth-secret', { method: 'POST' })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Rotation failed', true); return; }
         if (typeof mgShowWarning === 'function') mgShowWarning(d.message || 'All sessions invalidated.', false);
@@ -217,7 +217,7 @@ function rotateAuthSecret() {
 // --- SM145: active access keys (AI / API / WebDAV credentials) ---
 function loadKeys() {
   fetch(API + '?action=keys-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(renderKeys)
     .catch(function(e) {
       var box = document.getElementById('key-list');
@@ -356,7 +356,7 @@ function setTokenTtl(user, value) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ action: 'settings-set', username: user, key: 'token_ttl', value: value })
   })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Could not set the token lifetime', true); loadKeys(); return; }
       showStatus(value
@@ -376,7 +376,7 @@ function revokeKey(user) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ username: user })
     })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Revoke failed', true); return; }
         showStatus('Key for "' + user + '" revoked.');

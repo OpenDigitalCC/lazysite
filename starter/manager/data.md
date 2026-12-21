@@ -210,7 +210,7 @@ function cell(v) {
 function loadTables() {
   showStatus('');
   fetch(API + '?action=data-tables')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       var list = document.getElementById('table-list');
       if (!data.ok) {
@@ -338,7 +338,7 @@ function loadRows(table, page) {
   PAGE.page = page || 0;
   fetch(API + '?action=data-rows&table=' + encodeURIComponent(table)
         + '&limit=' + PAGE.size + '&offset=' + (PAGE.page * PAGE.size))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       var panel = document.getElementById('rows-panel');
       var tbl   = document.getElementById('rows-table');
@@ -366,7 +366,7 @@ function loadRows(table, page) {
          so the editor and the column list are both driven by the same
          declaration. */
       return fetch(API + '?action=data-table&table=' + encodeURIComponent(table))
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return window.mgJson(r); })
         .then(function(desc) {
           CURRENT.desc = desc.ok ? desc : null;
           renderRows(rows, CURRENT.desc);
@@ -610,7 +610,7 @@ function saveRow() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ row: collectRow() })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(d) {
     if (!d.ok) {
       /* The server names the field. Say exactly what it said - its message
@@ -1096,13 +1096,13 @@ function openDescriptor(table) {
   document.getElementById('plan-panel').style.display = 'none';
   showModal('descriptor-panel', closeDescriptor);
   fetch(API + '?action=data-table-source&table=' + encodeURIComponent(table))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { setDescError(d.error || 'could not read the descriptor'); return; }
       document.getElementById('descriptor-text').value = d.descriptor;
       /* U-4: the parsed shape drives the form; the text stays as stored. */
       return fetch(API + '?action=data-table&table=' + encodeURIComponent(table))
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return window.mgJson(r); })
         .then(function(shape) {
           if (!shape.ok) { descTab('yaml'); setDescError(shape.error || 'the descriptor does not load - edit the YAML'); return; }
           buildDescForm(shape);
@@ -1135,7 +1135,7 @@ function saveDescriptor() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ descriptor: document.getElementById('descriptor-text').value })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(d) {
     if (!d.ok) {
       /* THE SERVER'S SENTENCE, and the field it named. It already says the
@@ -1175,7 +1175,7 @@ function planMigration() {
   DESC.lost = [];
 
   fetch(API + '?action=data-migrate-plan&table=' + encodeURIComponent(DESC.table))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { body.textContent = d.error || 'could not plan'; return; }
       /* SM502 U-6: the contract, stated where the deciding happens. */
@@ -1256,7 +1256,7 @@ function createStoredTable() {
   fetch(API + '?action=data-migrate&table=' + encodeURIComponent(DESC.table), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(d) {
     if (!d.ok) { setDescError(d.error || 'the table could not be created'); return; }
     DESC.isNew = false;
@@ -1272,7 +1272,7 @@ function runMigrate() {
   fetch(API + '?action=data-migrate&table=' + encodeURIComponent(DESC.table), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(d) {
     if (!d.ok) { document.getElementById('plan-error').textContent = d.error || 'migration refused'; return; }
     showStatus('Migrated.');
@@ -1296,7 +1296,7 @@ function runRebuild() {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ table: DESC.table, confirm_lost: confirm_lost })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(d) {
     if (!d.ok) { document.getElementById('plan-error').textContent = d.error || 'rebuild refused'; return; }
     showStatus('Rebuilt. Safety export: ' + (d.safety_export || 'written'));
@@ -1314,7 +1314,7 @@ function sendImport(apply) {
   return fetch(API + '?action=data-import&table=' + encodeURIComponent(CURRENT.table) + (apply ? '&apply=1' : ''), {
     method: 'POST',
     body: fd
-  }).then(function(r) { return r.json(); });
+  }).then(function(r) { return window.mgJson(r); });
 }
 
 function planImport() {
@@ -1385,7 +1385,7 @@ function deleteRow(index) {
     headers: { 'Content-Type': 'application/json' },
     body: '{}'
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(d) {
     if (!d.ok) { showStatus(d.error || 'Could not delete the row.', true); return; }
     showStatus('Row ' + String(k) + ' deleted.');
@@ -1430,7 +1430,7 @@ var WIZ = null;
 function postJson(action, body) {
   return fetch(API + '?action=' + action, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {})
-  }).then(function(r) { return r.json(); });
+  }).then(function(r) { return window.mgJson(r); });
 }
 function switchRow(index, box) {
   var row = CURRENT.rows[index];
@@ -1445,7 +1445,7 @@ function switchRow(index, box) {
 }
 function loadRowChanges() {
   fetch(API + '?action=data-row-changes&table=' + encodeURIComponent(CURRENT.table) + '&limit=50')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Could not read the history.', true); return; }
       var body = '';
@@ -1508,7 +1508,7 @@ function loadWizardButtons(table) {
   var holder = document.getElementById('wizard-buttons');
   holder.innerHTML = '';
   fetch(API + '?action=data-wizards')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) return;
       WIZARDS = (d.wizards || []).filter(function(w) { return w.table === table && w.ok !== false; });

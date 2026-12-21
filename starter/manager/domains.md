@@ -141,7 +141,7 @@ function splitAppearance(v) {
 function loadThemes() {
   // themes-list-all returns every installed theme with the layout it belongs to.
   return fetch(API + '?action=themes-list-all', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok) return;
       var seen = {};
@@ -228,7 +228,7 @@ var PICK_KEYS = { allowed_groups: 'groups', locked_users: 'users', locked_groups
 var PRINCIPALS = { users: [], groups: [] };
 function loadPrincipals() {
   return fetch(API + '?action=principals', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok) {
         PRINCIPALS.users = d.users || [];
@@ -297,7 +297,7 @@ function post(action, obj) {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(obj || {})
-  }).then(function (r) { return r.json(); });
+  }).then(function (r) { return window.mgJson(r); });
 }
 
 
@@ -639,7 +639,7 @@ function aliasOptionsHtml() {
 function loadFolderChoices() {
   var sel = crParentSelect(); if (!sel) return;
   fetch(API + '?action=list&path=/', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       var dirs = ((d && d.entries) || []).filter(function (e) {
         // lazysite/ is the system area and is never a content root.
@@ -675,7 +675,7 @@ function showTlsNotice(host) {
   if (window.mgShowWarning) mgShowWarning(msg, false);
   fetch(API + '?action=domain-check&host=' + encodeURIComponent(host),
         { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok) { return; }
       var bad = (d.checks || []).filter(function (c) { return c.pass === 0; });
@@ -813,7 +813,7 @@ function previewDomain(host) {
   frame.srcdoc = '<p style="font:14px system-ui;padding:1rem;color:var(--mg-text-muted)">Rendering&hellip;</p>';
   ov.style.display = 'flex';
   fetch(API + '?action=domain-preview&host=' + encodeURIComponent(host), { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok) { frame.srcdoc = d.html || '<p style="padding:1rem">(empty page)</p>'; }
       else { frame.srcdoc = '<p style="font:14px system-ui;padding:1rem;color:var(--mg-danger)">' + (d && d.error ? d.error : 'Preview failed') + '</p>'; }
@@ -831,7 +831,7 @@ function checkDomain(host) {
   body.innerHTML = '<p style="color:var(--mg-text-muted)">Checking ' + esc(host) + '&hellip;</p>';
   ov.style.display = 'flex';
   fetch(API + '?action=domain-check&host=' + encodeURIComponent(host), { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) { renderCheck(host, d); })
     .catch(function (e) { body.innerHTML = '<p style="color:var(--mg-danger)">Check failed: ' + esc(e.message) + '</p>'; });
 }
@@ -860,10 +860,10 @@ function renderCheck(host, d) {
 function browserProbe(host) {
   var el = document.getElementById('browser-probe');
   fetch('/.well-known/lazysite-instance.json', { cache: 'no-store' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (mine) {
       return fetch('https://' + host + '/.well-known/lazysite-instance.json', { cache: 'no-store' })
-        .then(function (r) { return r.json(); })
+        .then(function (r) { return window.mgJson(r); })
         .then(function (remote) {
           if (remote && remote.instance && mine && remote.instance === mine.instance) {
             el.innerHTML = '<span style="color:var(--mg-success)">&#10004;</span> Your browser reaches this domain over HTTPS and it serves this instance.';
@@ -1144,7 +1144,7 @@ function cloneFrom(host) {
 
 function loadDomains() {
   fetch(API + '?action=domains-list', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       var listEl = document.getElementById('domains-list');
       if (!d || !d.ok) { listEl.innerHTML = '<div class="mg-status">Could not load domains.</div>'; return; }
@@ -1261,7 +1261,7 @@ function loadDomains() {
 // a proxy/NAT and can't self-discover its public address.
 function loadCanonicalIp() {
   return fetch(API + '?action=config-read', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok && d.config) { document.getElementById('f-canonical-ip').value = d.config.canonical_ip || ''; }
     })
@@ -1295,7 +1295,7 @@ function coverageBar(root) {
 function loadLangStatus() {
   var box = document.getElementById('lang-coverage');
   return fetch(API + '?action=lang-status', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok || !d.members || d.members < 2) { box.style.display = 'none'; return; }
       var s = d.source || {};

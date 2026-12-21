@@ -166,7 +166,7 @@ function apiCall(body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).then(function(r) { return r.json(); });
+  }).then(function(r) { return window.mgJson(r); });
 }
 
 function loadGroups() {
@@ -178,7 +178,7 @@ function loadGroups() {
     .catch(function() { return {}; });
   // SM1140: the address profiles, for the operator's chooser; a failure just offers none.
   var al = fetch(API + '?action=address-profiles', { credentials: 'same-origin' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       addressProfiles = (d.ok && d.profiles) ? d.profiles : [];
       showProxyWarning(d.ok ? d.proxy_warning : '');    // SM1192
@@ -194,7 +194,7 @@ function loadGroups() {
   // this page need not restate it; the grant SENTENCES ride with it for the
   // same reason - they are the part that must be right, and a copy here would
   // drift from the one in Capabilities.pm the moment either changed.
-  var cs = fetch(API + '?action=channel-services').then(function(r) { return r.json(); })
+  var cs = fetch(API + '?action=channel-services').then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (d.ok && d.grants) CAP_GRANTS = d.grants;
       if (d.ok && d.sections) CAP_SECTIONS = d.sections;
@@ -206,7 +206,7 @@ function loadGroups() {
   // SM103: recent-change markers - a change to a group's settings/capabilities
   // audits under the group name (a membership change audits as user@group and
   // shows on that user's row instead), so a dot by the group name catches it.
-  var rc = fetch(API + '?action=recent-changes').then(function(r) { return r.json(); })
+  var rc = fetch(API + '?action=recent-changes').then(function(r) { return window.mgJson(r); })
     .then(function(d) { return (d.ok && d.changes) ? d.changes : {}; })
     .catch(function() { return {}; });
   Promise.all([gp, up, cs, rc, al]).then(function(res) {
@@ -928,7 +928,7 @@ function offerExtensionFor(cap) {
     return fetch(API + '?action=extension-enable', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ script: owner.script })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus('The ' + name + ' extension was not enabled: ' + (d.error || 'unknown'), true); return; }
       owner.enabled = true;
       showStatus('The ' + name + ' extension is enabled; ' + cap + ' now takes effect.');
@@ -1092,7 +1092,7 @@ function deleteGroup(group) {
     fetch(API + '?action=group-delete', { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ group: group }) })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Failed.', true); return; }
         showStatus('Group "' + group + '" deleted.');

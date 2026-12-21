@@ -61,7 +61,7 @@ function row(name, meta) {
 
 function loadImports() {
   fetch(API + '?action=accounts-import-list', { credentials: 'same-origin' })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       var list = document.getElementById('imports');
       list.textContent = '';
@@ -94,7 +94,7 @@ function removeImport(id) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ id: id })
   })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok) { fail(d.error || 'The import was not removed.'); return; }
       if (current === id) { current = ''; document.getElementById('plan-card').hidden = true; }
@@ -105,7 +105,7 @@ function removeImport(id) {
 
 function review(id) {
   fetch(API + '?action=accounts-import-plan&id=' + encodeURIComponent(id), { credentials: 'same-origin' })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok) { fail(d.error || 'Could not plan the import.'); return; }
       current = d.id;
@@ -156,7 +156,7 @@ document.getElementById('apply-btn').addEventListener('click', function() {
     body: JSON.stringify({ id: current, confirm: current, mail: document.getElementById('apply-mail').checked,
       updates: ticked })
   })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok && !(d.created || []).length) { fail(d.error || 'The import was not applied.'); return; }
       if (typeof mgClearWarning === 'function') mgClearWarning();

@@ -158,7 +158,7 @@ function post(action, body) {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).then(function(r) { return r.json(); });
+  }).then(function(r) { return window.mgJson(r); });
 }
 
 function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
@@ -187,7 +187,7 @@ function cleanEditor(key) { mgDirtyGuard.clear(key); }
 
 function loadChoices() {
   fetch(API + '?action=data-tables')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok || !d.tables) return;
       TABLES = d.tables.map(function(t) { return (typeof t === 'string') ? t : (t.table || t.name); })
@@ -195,7 +195,7 @@ function loadChoices() {
     })
     .catch(function() { /* stays null: unknown, not empty */ });
   fetch(API + '?action=connector-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok || !d.connectors) return;
       CONNECTORS = d.connectors.map(function(c) { return c.id; }).sort();
@@ -205,7 +205,7 @@ function loadChoices() {
 
 function load() {
   fetch(API + '?action=handler-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }
       HANDLERS = d.handlers || [];
@@ -219,7 +219,7 @@ function load() {
     })
     .catch(function(e) { showStatus('Failed to load handlers: ' + e.message, true); });
   fetch(API + '?action=schedule-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       // SM1010 R5: an account holding only Notifications reaches the handlers
       // and not the schedule; that is the grant, not a fault to announce.
@@ -641,7 +641,7 @@ function wordsOf(text) {
 
 function loadSpam() {
   fetch(API + '?action=spam-keywords-read')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok || !d.site) return;    // not Forms, or unreadable: the card stays hidden
       SPAM_SITE = d.site;
@@ -898,7 +898,7 @@ var OUTBOX = { entries: [], held: [] };
 
 function loadOutbox() {
   fetch(API + '?action=notify-outbox-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var card = document.getElementById('outbox-card');
       // Not a holder of Notifications: the grant, not a fault to announce.
@@ -971,7 +971,7 @@ function retryOutbox(id) {
 BUILD['outbox-list'] = function(key) {
   var id = key.replace(/^o-/, '');
   fetch(API + '?action=notify-outbox-list&id=' + encodeURIComponent(id))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var box = document.getElementById('rc-' + key);
       if (!box) return;

@@ -173,7 +173,7 @@ function renderProfiles(d) {
 
 function loadProfiles() {
   fetch(API + '?action=address-profiles', { credentials: 'same-origin' })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok) {
         var box = document.getElementById('profiles');
@@ -196,7 +196,7 @@ function saveProfile() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(b.body)
   })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok) { fail(d.error || 'The profile was not saved.'); return; }
       if (typeof mgClearWarning === 'function') mgClearWarning();
@@ -234,7 +234,7 @@ function sendDelete(name) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok && d.kind === 'in-use') { showInUse(name, d.error || 'The profile is still in use.'); return; }
       if (!d.ok) { fail(d.error || 'The profile was not deleted.'); return; }

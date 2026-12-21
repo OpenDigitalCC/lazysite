@@ -46,23 +46,20 @@ subtest 'the shared parser exists and checks before it parses' => sub {
         or diag( 'One place, so a fix cannot be half-applied - the reason '
             . 'SM445 was fixed here rather than in 96 call sites.' );
 
-    # THE CONDITION, not the presence of the words. An earlier version matched
-    # /content-type/ anywhere in the function, so removing the check from the
-    # `if` while leaving the variable that reads the header still passed - the
-    # string was there and the test was satisfied by it.
-    # `[^)]*` was wrong here: the condition contains parentheses of its own
-    # (a method call), so it matched nothing and every assertion under it
-    # failed for the wrong reason.
-    my ($cond) = $fn =~ /\n\s*if \((.+)\) return r\.json\(\);/;
-    ok( defined $cond, 'the parse is guarded by a findable condition' );
-    like( $cond, qr/r\.ok/, 'the guard checks the status' );
-    like( $cond, qr/\bct\b/, 'and the content type' )
-        or diag( "the guard was: " . ( $cond // '(none)' ) . "\n"
-            . 'A 200 returning an HTML error page is the case a status check '
+    # SM1616: the body is read as TEXT and parsed under a guard, so a non-JSON
+    # answer reaches mgJsonFailure (which names the status) and never the
+    # parser's own message.
+    like( $fn, qr/\bct\b/, 'the content type is consulted' )
+        or diag( 'A 200 returning an HTML error page is the case a status check '
             . 'alone still misreads.' );
-    like( $fn, qr/r\.status/, 'and the failure names the status' );
-    like( $fn, qr/r\.text\(\)/, 'reading the body as TEXT to report it' )
+    like( $fn, qr/r\.text\(\)/, 'reading the body as TEXT' )
         or diag( 'Calling r.json() on it is exactly the mistake being fixed.' );
+    like( $fn, qr/try \{ return JSON\.parse\(body\); \}/, 'the parse is guarded' );
+    unlike( $fn, qr/return r\.json\(\)/, 'and no bare r.json() is left in the helper' );
+    like( $fn, qr/throw mgJsonFailure\(r,/, 'a non-JSON answer raises the failure message' );
+    my ($fail) = $lt =~ /function mgJsonFailure\(r, ct, body\) \{(.*?)\n    \}\n/s;
+    ok( defined $fail, 'mgJsonFailure is defined' ) or return;
+    like( $fail, qr/status/, 'and the failure names the status' );
 };
 
 subtest 'the overview uses it, and no longer blames the data' => sub {

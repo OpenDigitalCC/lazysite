@@ -183,7 +183,7 @@ function loadAudit() {
           + (from ? ('&start=' + encodeURIComponent(from)) : '')
           + (to ? ('&end=' + encodeURIComponent(to)) : '')
           + (view ? ('&view=' + encodeURIComponent(view)) : '');
-  fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+  fetch(url).then(function (r) { return window.mgJson(r); }).then(function (d) {
     var el = document.getElementById('audit-table');
     if (!d.ok) { el.textContent = d.error || 'Failed to load.'; return; }
     populateAuditFilters(d);

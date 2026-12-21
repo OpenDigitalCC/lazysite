@@ -112,7 +112,7 @@ function deleteSubmission(filePath, rowId, formName, listDir, btn) {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ file: filePath, id: rowId })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { again(); showStatus(d.error || 'Delete failed', true); return; }
       show('Submission deleted. Returning to the list.');
       document.getElementById('sub-actions').textContent = '';
@@ -133,7 +133,7 @@ function deleteSubmission(filePath, rowId, formName, listDir, btn) {
   if (!file || !id) { show('This page shows one submission, and the link that opened it did not say which.'); return; }
   fetch(API + '?action=form-submission&file=' + encodeURIComponent(file) + '&id=' + encodeURIComponent(id),
         { credentials: 'same-origin' })
-    .then(function(res) { return res.json(); })
+    .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (!d.ok) { show(d.error || 'Could not read the submission.'); return; }
       render(d);

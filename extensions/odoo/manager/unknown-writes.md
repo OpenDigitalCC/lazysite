@@ -47,7 +47,7 @@ function odooSaid(named, plain) {
 function loadUnknownRuns() {
   var el = document.getElementById('odoo-unknown-body');
   if (!el) return;
-  fetch(API + '?action=odoo-unknown-runs').then(function (r) { return r.json(); }).then(function (d) {
+  fetch(API + '?action=odoo-unknown-runs').then(function (r) { return window.mgJson(r); }).then(function (d) {
     if (!d || !d.ok) { el.innerHTML = '<p class="mg-muted">' + esc((d && d.error) || 'Unavailable.') + '</p>'; return; }
     window._unknownRuns = d.runs || [];
     if (d.display_name !== undefined) window._odooName = String(d.display_name || '');
@@ -80,7 +80,7 @@ function resumeRun(body, done) {
   fetch(API + '?action=odoo-resume', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok) showStatus(done);
       else if (d && d.kind === 'unknown-outcome') showStatus(odooSaid('{name} cannot be asked about a change of this run. Say whether it was made.', 'A change of this run cannot be read back. Say whether it was made.'), true);
@@ -114,7 +114,7 @@ function dismissRun(i) {
     fetch(API + '?action=odoo-dismiss', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ run: run.run })
     })
-      .then(function (r) { return r.json(); })
+      .then(function (r) { return window.mgJson(r); })
       .then(function (d) {
         if (!d || !d.ok) { showStatus((d && d.error) || 'The run was not dismissed', true); return; }
         showStatus('Closed: the run is dismissed.');

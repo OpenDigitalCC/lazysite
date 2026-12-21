@@ -97,11 +97,11 @@ function modesOf(c) {
 // ordinary and must not stop the page working.
 function loadChoices() {
   fetch(API + '?action=users&sub=groups')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) { if (d && d.ok && d.groups) { GROUPS = Object.keys(d.groups).sort(); } })
     .catch(function() { /* stays null: unknown, not empty */ });
   fetch(API + '?action=data-tables')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok || !d.tables) return;
       TABLES = d.tables.map(function(t) { return (typeof t === 'string') ? t : (t.table || t.name); })
@@ -112,7 +112,7 @@ function loadChoices() {
 
 function loadConnectors() {
   fetch(API + '?action=connector-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }
       CONNECTORS = d.connectors || [];
@@ -365,7 +365,7 @@ function post(action, body) {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).then(function(r) { return r.json(); });
+  }).then(function(r) { return window.mgJson(r); });
 }
 
 function val(id) { var e = document.getElementById(id); return e ? e.value : ''; }
@@ -458,7 +458,7 @@ function loadCalls(id) {
   // showing somebody else's history. A filter that silently matches
   // everything is worse than one that errors.
   fetch(API + '?action=connector-calls&connector=' + encodeURIComponent(id))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var el = document.getElementById('calls-' + id);
       if (!el) return;

@@ -66,12 +66,12 @@ var current = null;
 function get(params) {
   var q = Object.keys(params).filter(function (k) { return params[k] !== '' && params[k] !== undefined; })
     .map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
-  return fetch(API + '?' + q).then(function (r) { return r.json(); });
+  return fetch(API + '?' + q).then(function (r) { return window.mgJson(r); });
 }
 
 function post(action, body) {
   return fetch(API + '?action=' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
-    .then(function (r) { return r.json(); });
+    .then(function (r) { return window.mgJson(r); });
 }
 
 function say(text, bad) {

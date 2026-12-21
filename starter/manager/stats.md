@@ -65,7 +65,7 @@ function fmtNum(n) { return (+n || 0).toLocaleString(); }
 function loadStats() {
   var body = document.getElementById('stats-body');
   body.textContent = 'Scanning the access log…';
-  fetch(API + '?action=extension-list').then(function (r) { return r.json(); }).then(function (d) {
+  fetch(API + '?action=extension-list').then(function (r) { return window.mgJson(r); }).then(function (d) {
     if (!d.ok) { body.textContent = d.error || 'Failed to load extensions.'; return; }
     var p = (d.extensions || []).filter(function (x) { return x.id === 'stats'; })[0];
     if (!p) { body.innerHTML = 'The Visitor Stats extension is not installed.'; return; }
@@ -80,7 +80,7 @@ function loadStats() {
     fetch(API + '?action=extension-action&extension=stats', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ script: statsScript, action_id: 'refresh' })
-    }).then(function (r) { return r.json(); }).then(renderStats)
+    }).then(function (r) { return window.mgJson(r); }).then(renderStats)
       .catch(function (e) { body.textContent = 'Error: ' + e.message; });
   }).catch(function (e) { body.textContent = 'Error: ' + e.message; });
 }
@@ -416,7 +416,7 @@ function loadMonthly() {
   var el = document.getElementById('mom-block');
   if (!el) return;
   fetch(API + '?action=analyse_visitors&index=1')
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok || !d.months || !d.months.length) return;
       var m = d.months.slice(-12);
@@ -656,7 +656,7 @@ function loadTrails(day) {
   fetch(API + '?action=extension-action&extension=stats', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: statsScript, action_id: 'trails', params: { choice: day } })
-  }).then(function (r) { return r.json(); }).then(renderTrails)
+  }).then(function (r) { return window.mgJson(r); }).then(renderTrails)
     .catch(function (e) { body.textContent = 'Error: ' + e.message; });
 }
 
@@ -724,7 +724,7 @@ function loadAccounts() {
   var body = document.getElementById('accounts-body');
   if (!card || !body) return;
   fetch(API + '?action=analyse_visitors&window=30&by_account=1')
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok || !d.by_account) return;
       var rows = d.by_account.accounts || [];

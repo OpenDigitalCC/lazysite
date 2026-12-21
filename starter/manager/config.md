@@ -250,7 +250,7 @@ var serviceOn = {};
 // page must not treat it as an error: no counts is a quieter, truthful state
 // than a count of zero, which would read as "nothing depends on this".
 function loadCapabilityHolders() {
-  fetch(API + '?action=channel-services').then(function(r) { return r.json(); })
+  fetch(API + '?action=channel-services').then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       channelForKey = (d && d.ok && d.channel_for_key) || {};
       serviceOn     = (d && d.ok && d.services)        || {};
@@ -259,7 +259,7 @@ function loadCapabilityHolders() {
       return fetch(API + '?action=users', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'capability-holders' })
-      }).then(function(r) { return r.json(); });
+      }).then(function(r) { return window.mgJson(r); });
     })
     .then(function(d) {
       if (d && d.ok && d.holders) { capHolders = d.holders; refreshServiceCounts(); }
@@ -333,10 +333,10 @@ function loadSiteSettings() {
   // the layouts-available list in parallel so the layout dropdown renders with
   // real options on first paint; the theme dropdown follows once the layout is known.
   var readPromise = fetch(API + '?action=config-read')
-    .then(function(r) { return r.json(); });
+    .then(function(r) { return window.mgJson(r); });
 
   var layoutsPromise = fetch(API + '?action=layouts-available')
-    .then(function(r) { return r.json(); });
+    .then(function(r) { return window.mgJson(r); });
 
   Promise.all([readPromise, layoutsPromise])
     .then(function(results) {
@@ -389,7 +389,7 @@ function refreshThemeDropdown(layoutValue, preferredTheme) {
 
   fetch(API + '?action=themes-for-layout&layout='
         + encodeURIComponent(layoutValue))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       var themes = (data && data.ok && data.themes) ? data.themes : [];
       if (!themes.length) {
@@ -727,7 +727,7 @@ function saveSiteSettings_go(values) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ key: k, value: v })
     })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) { return { key: k, ok: !!d.ok, error: d.error }; });
   }
   Object.keys(values).forEach(function(k) {

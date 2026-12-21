@@ -148,8 +148,8 @@ function escHtml(s) {
 function loadAll() {
   showStatus('');
   Promise.all([
-    fetch(API + '?action=themes-list-all').then(function(r){ return r.json(); }),
-    fetch(API + '?action=layouts-available').then(function(r){ return r.json(); })
+    fetch(API + '?action=themes-list-all').then(function(r){ return window.mgJson(r); }),
+    fetch(API + '?action=layouts-available').then(function(r){ return window.mgJson(r); })
   ]).then(function(res) {
     var ta = res[0] || {}, la = res[1] || {};
     ACTIVE_LAYOUT = ta.active_layout || '';
@@ -349,7 +349,7 @@ function renderBackupsPanel(backups) {
 
 function deleteBackup(path) {
   fetch(API + '?action=artifact-backups-delete&path=' + encodeURIComponent(path), { method: 'POST' })
-    .then(function(r){ return r.json(); })
+    .then(function(r){ return window.mgJson(r); })
     .then(function(d){
       if (d.ok) { showStatus('Backup deleted.'); loadAll(); }
       else { showStatus(d.error || 'Delete failed.', true); }
@@ -361,7 +361,7 @@ function purgeAllBackups() {
     + '(the active layout and theme are never touched).', { ok: 'Delete all' }).then(function(ok) {
     if (!ok) return;
     fetch(API + '?action=artifact-backups-delete', { method: 'POST' })
-      .then(function(r){ return r.json(); })
+      .then(function(r){ return window.mgJson(r); })
       .then(function(d){
         if (d.ok) { showStatus('Removed ' + d.deleted + ' backup(s).'); loadAll(); }
         else { showStatus(d.error || 'Delete failed.', true); }
@@ -379,7 +379,7 @@ function activateLayout(name) {
       // SM920: `layout=`, the one spelling this action takes now. It was `path=`,
       // which took precedence over `layout=` and silently won when both were sent.
       return fetch(API + activateQuery('layout', name, host), { method: 'POST' })
-        .then(function(r){ return r.json(); }).then(function(d) {
+        .then(function(r){ return window.mgJson(r); }).then(function(d) {
           if (!d.ok) { showStatus(d.error, true); return; }
           showStatus('Layout "' + name + '" activated' + (host ? ' on ' + host : '') + '.'); loadAll();
         });
@@ -395,7 +395,7 @@ function deleteLayout(name, themeCount) {
     { danger: true, ok: 'Delete' }).then(function(ok) {
     if (!ok) return;
     fetch(API + '?action=layout-delete&path=' + encodeURIComponent(name), { method: 'POST' })
-      .then(function(r){ return r.json(); }).then(function(d) {
+      .then(function(r){ return window.mgJson(r); }).then(function(d) {
         if (!d.ok) { showStatus(d.error, true); return; }
         var n = (d.themes_removed || []).length;
         showStatus('Deleted layout "' + name + '"'
@@ -411,7 +411,7 @@ function activateThemeOnly(name) {
     if (host === null) return;
     // SM920: `theme=`, the one spelling this action takes now.
     return fetch(API + activateQuery('theme', name, host), { method: 'POST' })
-      .then(function(r){ return r.json(); }).then(function(d) {
+      .then(function(r){ return window.mgJson(r); }).then(function(d) {
         if (!d.ok) { showStatus(d.error, true); return; }
         showStatus('Theme "' + name + '" activated' + (host ? ' on ' + host : '') + '.'); loadAll();
       });
@@ -425,7 +425,7 @@ function deactivateTheme() {
     // because it is what a mistyped parameter looks like. SM920: the empty
     // parameter is `theme=` now, since `path=` is retired for this action.
     fetch(API + '?action=theme-activate&theme=&deactivate=1', { method: 'POST' })
-      .then(function(r){ return r.json(); }).then(function(d) {
+      .then(function(r){ return window.mgJson(r); }).then(function(d) {
         if (!d.ok) { showStatus(d.error, true); return; }
         showStatus('Theme deactivated.'); loadAll();
       }).catch(function(e){ showStatus('Error: ' + e.message, true); });
@@ -438,7 +438,7 @@ function copyTheme(name) {
     fetch(API + '?action=theme-copy&path=' + encodeURIComponent(name), { method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ new_name: dest }) })
-      .then(function(r){ return r.json(); }).then(function(d) {
+      .then(function(r){ return window.mgJson(r); }).then(function(d) {
         if (!d.ok) { showStatus(d.error, true); return; }
         showStatus('Theme "' + name + '" copied as "' + d.name + '". Edit the copy, then activate it.'); loadAll();
       }).catch(function(e){ showStatus('Error: ' + e.message, true); });
@@ -450,7 +450,7 @@ function deleteTheme(name, layout) {
     if (!ok) return;
     // SM1385: by its path, so the layout is the one the row is under.
     fetch(API + '?action=theme-delete&path=' + encodeURIComponent('lazysite/layouts/' + layout + '/themes/' + name), { method: 'POST' })
-      .then(function(r){ return r.json(); }).then(function(d) {
+      .then(function(r){ return window.mgJson(r); }).then(function(d) {
         if (!d.ok) { showStatus(d.error, true); return; }
         showStatus('Theme deleted.'); loadAll();
       }).catch(function(e){ showStatus('Error: ' + e.message, true); });
@@ -460,7 +460,7 @@ function deleteTheme(name, layout) {
 function previewTheme(name, layout) {
   fetch(API + '?action=preview-grant&layout=' + encodeURIComponent(layout)
             + '&theme=' + encodeURIComponent(name), { method: 'POST' })
-    .then(function(r){ return r.json(); }).then(function(d) {
+    .then(function(r){ return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }
       showStatus('Previewing "' + name + '" - opening the site in a new tab.');
       syncStopPreview(); window.open('/', '_blank');
@@ -469,7 +469,7 @@ function previewTheme(name, layout) {
 
 function clearPreview() {
   fetch(API + '?action=preview-clear', { method: 'POST' })
-    .then(function(r){ return r.json(); }).then(function(d) {
+    .then(function(r){ return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }
       showStatus('Preview cleared.'); syncStopPreview();
     }).catch(function(e){ showStatus('Error: ' + e.message, true); });
@@ -486,7 +486,7 @@ function syncStopPreview() {
 // the same bytes, once a missing layout is installed.
 function postThemeZip(name, bytes) {
   return fetch(API + '?action=theme-upload&filename=' + encodeURIComponent(name),
-    { method: 'POST', body: bytes }).then(function(r){ return r.json(); });
+    { method: 'POST', body: bytes }).then(function(r){ return window.mgJson(r); });
 }
 
 function themeUploaded(d, name) {
@@ -507,7 +507,7 @@ function installMissingLayouts(names) {
     return fetch(API + '?action=layout-install', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ layout: names[i] })
-    }).then(function(r){ return r.json(); }).then(function(d) {
+    }).then(function(r){ return window.mgJson(r); }).then(function(d) {
       if (!d.ok) return { done: done, failed: d };
       done.push(names[i]);
       return next(i + 1);
@@ -575,7 +575,7 @@ function uploadTheme() {
 
 // --- Layouts repo setting ---
 function loadLayoutsRepo() {
-  fetch(API + '?action=layouts-repo-get').then(function(r){ return r.json(); })
+  fetch(API + '?action=layouts-repo-get').then(function(r){ return window.mgJson(r); })
     .then(function(d) {
       var input = document.getElementById('layouts-repo-input');
       if (input && d && d.ok && d.value) input.value = d.value;
@@ -595,7 +595,7 @@ function saveLayoutsRepo() {
   fetch(API + '?action=layouts-repo-set', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ value: value })
-  }).then(function(r){ return r.json(); }).then(function(d) {
+  }).then(function(r){ return window.mgJson(r); }).then(function(d) {
     if (!d.ok) { showStatus(d.error || 'Save failed.', true); return; }
     clearRepoDirty();
     showStatus(value ? ('Layouts repo saved: ' + value) : 'Layouts repo cleared.');
@@ -606,7 +606,7 @@ function saveLayoutsRepo() {
 function loadCatalogue() {
   var box = document.getElementById('catalogue');
   box.innerHTML = '<span class="mg-empty">Loading catalogue...</span>';
-  fetch(API + '?action=layouts-manifest').then(function(r){ return r.json(); })
+  fetch(API + '?action=layouts-manifest').then(function(r){ return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { box.innerHTML = ''; showStatus(d.error || 'Could not load catalogue.', true); return; }
       renderCatalogue(d.layouts || []);
@@ -664,7 +664,7 @@ function installLayout(layout, theme, update) {
     fetch(API + '?action=layout-install', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ layout: layout, theme: theme, update: update ? true : false })
-    }).then(function(r){ return r.json(); }).then(function(d) {
+    }).then(function(r){ return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Install failed.', true); return; }
       var n = (d.themes_installed || []).length;
       var msg = 'Installed ' + layout + ' with ' + n + ' theme' + (n === 1 ? '' : 's');

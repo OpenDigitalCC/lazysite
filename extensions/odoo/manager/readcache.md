@@ -48,7 +48,7 @@ function purgeCache(what) {
     fetch(API + '?action=odoo-readcache-purge', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ what: what })
     })
-      .then(function (r) { return r.json(); })
+      .then(function (r) { return window.mgJson(r); })
       .then(function (d) {
         if (d && d.ok) showStatus('Purged: ' + (d.purged || []).join(', ') + '.');
         else showStatus((d && d.error) || 'The cache was not purged', true);
@@ -58,7 +58,7 @@ function purgeCache(what) {
 }
 
 function loadStockMap() {
-  fetch(API + '?action=odoo-readcache-stock-map').then(function (r) { return r.json(); }).then(function (d) {
+  fetch(API + '?action=odoo-readcache-stock-map').then(function (r) { return window.mgJson(r); }).then(function (d) {
     var src = document.getElementById('stockmap-source');
     if (!d || !d.ok) { src.textContent = (d && d.error) || 'Unavailable.'; return; }
     src.textContent = d.source === 'saved' ? 'This site’s saved map.' : 'No map is saved: this is the built-in default (not-available at or below ' + d.builtin.not_available_max + ', low at or below ' + d.builtin.low_max + ').';
@@ -73,7 +73,7 @@ function saveStockMap() {
   fetch(API + '?action=odoo-readcache-stock-map-set', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ map: map })
   })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (d && d.ok) { showStatus('Saved. Statuses are worked out under the new map from now on.'); loadStockMap(); }
       else showStatus((d && d.error) || 'The map was not saved', true);

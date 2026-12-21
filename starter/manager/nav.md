@@ -153,7 +153,7 @@ function removeNav() {
     if (!ok) return;
     fetch(API + '?action=nav-save', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items: [], name: navName }) })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (data) {
       if (!data.ok) { showStatus(data.error || 'Remove failed', true); return; }
       navName = ''; clearNavDirty(); showStatus('Nav removed.'); loadNav();
@@ -175,7 +175,7 @@ function toggleAdd() {
 // Domains page).
 function loadNavDomains() {
   return fetch(API + '?action=domains-list', { credentials: 'same-origin' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok) return;
       var rows = (d.domains || []).filter(function (r) { return !r.alias_of; });
@@ -203,7 +203,7 @@ function onDomainChange() {
 
 function loadNav() {
   fetch(API + '?' + navQuery('action=nav-read'))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       // SM976: a manager confined to its own domains does not reach the
       // default site. The refusal lists the domains it does reach; open the
@@ -443,7 +443,7 @@ function saveNav() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ items: items, host: navHost, name: navName })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(data) {
     if (data.ok) {
       clearNavDirty();
@@ -462,7 +462,7 @@ function saveNav() {
 // SM097: back the URL field with a datalist of the site's existing page URLs so
 // the operator picks a real target. Free text stays allowed (external/anchors).
 function loadPageUrls() {
-  fetch(API + '?action=pages').then(function (r) { return r.json(); }).then(function (d) {
+  fetch(API + '?action=pages').then(function (r) { return window.mgJson(r); }).then(function (d) {
     if (!d || !d.ok || !d.urls) return;
     var dl = document.getElementById('page-urls');
     if (!dl) return;

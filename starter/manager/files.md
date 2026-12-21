@@ -110,7 +110,7 @@ function showStatus(msg, isError) {
 // SM077: fetch the assignable principals once (best-effort) for the pickers.
 function loadPrincipals() {
   return fetch(API + '?action=principals')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok) return;
       PRINCIPALS = { users: d.users || [], groups: d.groups || [] };
@@ -139,12 +139,12 @@ function loadDir(dir) {
   if (sa) { sa.checked = false; sa.indeterminate = false; }
   // SM103: recent-change markers - fetch what changed lately, then render.
   fetch(API + '?action=recent-changes')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(rc) { recentChanges = (rc && rc.ok && rc.changes) || {}; },
           function() { recentChanges = {}; })
     .then(function() {
       return fetch(API + '?action=list&path=' + encodeURIComponent(currentDir))
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return window.mgJson(r); })
         .then(function(data) {
           if (!data.ok) {
             // A REFUSAL IS RENDERED WHERE THE FILES WOULD BE. Showing the
@@ -451,7 +451,7 @@ function viewBrief(btn) {
   var row  = card.previousElementSibling;
   var path = row.getAttribute('data-path');
   fetch(API + '?action=brief-read&path=' + encodeURIComponent(path))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Could not read the brief', true); return; }
       var current = d.exists ? d.brief : '(no brief yet)';
@@ -477,7 +477,7 @@ function viewBrief(btn) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ entry: entry })
       })
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return window.mgJson(r); })
         .then(function(d2) {
           if (!d2.ok) { showStatus(d2.error || 'Could not append', true); return; }
           showStatus('Brief entry added for ' + path);
@@ -876,7 +876,7 @@ function protectSection(btn, path) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ read: who, write: who, draft: draft })
     })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Could not protect the section', true); return; }
       showStatus(draft ? 'Section hidden.' : 'Section restricted.');
@@ -969,7 +969,7 @@ function savePerms(btn) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
   })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Could not save permissions', true); return; }
       showStatus('Permissions updated.' + (d.warnings && d.warnings.length ? ' ' + d.warnings.join(' ') : ''));
@@ -985,7 +985,7 @@ function moveFile(btn) {
   mgPrompt('New path for this file:', path).then(function(dest) {
     if (!dest || dest === path) return;
     fetch(API + '?action=move&path=' + encodeURIComponent(path) + '&to=' + encodeURIComponent(dest), { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Move failed', true); return; }
       showStatus('Moved to ' + dest + '.');
@@ -1004,7 +1004,7 @@ function duplicateFile(btn) {
   mgPrompt('Duplicate to:', suggested).then(function(dest) {
     if (!dest || dest === path) return;
     fetch(API + '?action=copy&path=' + encodeURIComponent(path) + '&to=' + encodeURIComponent(dest), { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Duplicate failed', true); return; }
       showStatus('Duplicated to ' + dest + '.');
@@ -1023,7 +1023,7 @@ function migrateToLocal(btn) {
   mgConfirm('Fetch "' + name + '" and save it as a local page? The remote content is downloaded once and the .url is replaced by a local .md you own.', { ok: 'Migrate' }).then(function(ok) {
     if (!ok) return;
     fetch(API + '?action=migrate-to-local&path=' + encodeURIComponent(path), { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Migrate failed', true); return; }
       showStatus('Migrated to ' + d.to + '.');
@@ -1043,7 +1043,7 @@ function deleteOneFile(btn) {
   mgConfirm('Delete "' + name + '"? This cannot be undone.', { danger: true, ok: 'Delete' }).then(function(ok) {
     if (!ok) return;
     fetch(API + '?action=delete&path=' + encodeURIComponent(path), { method: 'POST' })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Delete failed', true); return; }
         showStatus('Deleted ' + name + '.');
@@ -1101,7 +1101,7 @@ function newFile() {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ content: '---\ntitle: New Page\n---\n\nNew page content.\n', mtime: null })
   })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (!data.ok) { showStatus(data.error, true); return; }
       showStatus('File created.');
@@ -1116,7 +1116,7 @@ function newFolder() {
     if (!name) return;
     var path = joinPath(currentDir, name).replace(/\/+$/, '');
     fetch(API + '?action=mkdir&path=' + encodeURIComponent(path), { method: 'POST' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       if (!data.ok) { showStatus(data.error, true); return; }
       showStatus('Folder created.');
@@ -1146,7 +1146,7 @@ function deleteSelected() {
       return;
     }
     fetch(API + '?action=delete&path=' + encodeURIComponent(paths[i]), { method: 'POST' })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(data) {
         if (!data.ok) errors.push(paths[i] + ': ' + (data.error || 'unknown'));
         step(i + 1);
@@ -1298,7 +1298,7 @@ function handleSkipped(skipped, dir, files) {
   fd.append('overwrite', '1');
   for (var k = 0; k < toRetry.length; k++) fd.append('file', toRetry[k], toRetry[k].name);
   fetch(API + '?action=file-upload&path=' + encodeURIComponent(dir), { method: 'POST', body: fd })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function() { if (typeof mgClearWarning === 'function') mgClearWarning(); loadDir(dir); })
     .catch(function(e) { showStatus('Overwrite error: ' + e.message, true); });
   });
@@ -1367,7 +1367,7 @@ function loadProtectedSections() {
   // well as rules inside it - /intranet governs /intranet/team, and dropping
   // that would answer "is this protected?" with silence when the answer is yes.
   fetch(API + '?action=protected-sections&path=' + encodeURIComponent(currentDir))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var rows = (d && d.ok && d.sections) || [];
       PROTECTED_BY_PREFIX = {};
@@ -1407,7 +1407,7 @@ function publishSection(prefix, draftOnly) {
     var opts = { method: 'POST', headers: { 'Content-Type': 'application/json' } };
     if (q.body) opts.body = JSON.stringify(q.body);
     fetch(API + '?action=' + q.action + '&path=' + encodeURIComponent(prefix), opts)
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Failed', true); return; }
         showStatus(draftOnly ? 'Section published.' : 'Protection removed.');
@@ -1431,7 +1431,7 @@ function sectionHistory(prefix, on) {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ history: on })
     })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Failed', true); return; }
         showStatus((on ? 'History is kept for this folder.' : 'History is no longer kept for this folder.')
@@ -1510,7 +1510,7 @@ function loadAliasesInto() {
   body.innerHTML = '<p class="mg-muted">Loading&hellip;</p>';
 
   fetch(API + '?action=aliases-list&path=' + encodeURIComponent(currentDir))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!body.parentNode) return;              // closed while in flight
       if (!d.ok) {
@@ -1592,7 +1592,7 @@ function loadBriefCaps() {
 }
 function loadGitStatus() {
   return fetch(API + '?action=git-status')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (d && d.ok) GIT.enabled = !!d.enabled;
       // SM461/SM664: the site-level History overview is no longer on this page.
@@ -1627,7 +1627,7 @@ function toggleHistory(btn) {
   // reply's `next_cursor` for the older ones); the panel keeps what it has loaded.
   panel._versions = [];
   fetch(API + '?action=git-history&limit=' + HISTORY_PAGE + '&path=' + encodeURIComponent(path))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { panel.innerHTML = '<p class="mg-muted">' + escHtml(d.error || 'No history available') + '</p>'; return; }
       panel._versions = d.versions || [];
@@ -1646,7 +1646,7 @@ function moreHistory(btn) {
   btn.disabled = true;
   fetch(API + '?action=git-history&limit=' + HISTORY_PAGE + '&cursor=' + encodeURIComponent(panel._next || '')
         + '&path=' + encodeURIComponent(path))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) { btn.disabled = false; showStatus(d.error || 'Could not load older versions', true); return; }
       panel._versions = (panel._versions || []).concat(d.versions || []);
@@ -1744,7 +1744,7 @@ function showVersion(btn, mode) {
   var path = panel.getAttribute('data-path');
   var sha = btn.getAttribute('data-sha');
   fetch(API + '?action=git-show&path=' + encodeURIComponent(path) + '&sha=' + encodeURIComponent(sha))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var out = panel.querySelector('.mg-git-view');
       if (!out) return;
@@ -1774,7 +1774,7 @@ function restoreVersion(btn) {
   mgConfirm(msg, { ok: 'Restore' }).then(function(ok) {
     if (!ok) return;
     fetch(API + '?action=git-restore&path=' + encodeURIComponent(path) + '&sha=' + encodeURIComponent(sha), { method: 'POST' })
-      .then(function(r) { return r.json(); })
+      .then(function(r) { return window.mgJson(r); })
       .then(function(d) {
         if (!d.ok) { showStatus(d.error || 'Restore failed', true); return; }
         showStatus('Restored ' + path + ' to ' + sha.slice(0, 7) + '.');

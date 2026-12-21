@@ -204,7 +204,7 @@ function pickHost() {
 // name come from domains-list, so a domain with no rules yet can be given some.
 function loadRemap() {
   fetch(API + '?action=remap-list', { credentials: 'same-origin' })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok) { showEmpty(refusal(d, 'Listing the redirect rules')); return; }
       RULES = d.rules || [];
@@ -219,7 +219,7 @@ function loadRemap() {
         : '';
       errs.hidden = !bad.length;
       return fetch(API + '?action=domains-list', { credentials: 'same-origin' })
-        .then(function(r) { return r.json(); })
+        .then(function(r) { return window.mgJson(r); })
         .then(function(dd) {
           var seen = {}, hosts = [];
           var rows = (dd && dd.ok && dd.domains) ? dd.domains : [];
@@ -261,7 +261,7 @@ function saveRules(btn) {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ host: host, rules: rules })
-  }).then(function(r) { return r.json(); }).then(function(d) {
+  }).then(function(r) { return window.mgJson(r); }).then(function(d) {
     if (btn) btn.disabled = false;
     if (!d || !d.ok) { outcome(refusal(d, 'Saving the rules for ' + host), true); return; }
     outcome('Saved ' + d.rules + (d.rules === 1 ? ' rule' : ' rules') + ' for ' + host + '.', false);

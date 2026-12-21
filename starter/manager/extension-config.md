@@ -191,10 +191,10 @@ function loadExtensions() {
   // card links an extension's page only for one who may open it. The listing
   // itself is cached and knows no caller. A whoami that fails links none.
   var caps = fetch(API + '?action=whoami')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) { window._callerCaps = (d && d.ok && d.capabilities) || {}; })
     .catch(function() { window._callerCaps = {}; });
-  Promise.all([fetch(API + '?action=extension-list').then(function(r) { return r.json(); }), caps])
+  Promise.all([fetch(API + '?action=extension-list').then(function(r) { return window.mgJson(r); }), caps])
     .then(function(both) {
       var data = both[0];
       if (!data.ok) {
@@ -539,7 +539,7 @@ function saveConfig(e, extensionId, script) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: script, values: values })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(data) {
     if (data.ok) {
       mgClearWarning();
@@ -572,7 +572,7 @@ function runActionGated(extensionId, ai, needs) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: p._script })
   })
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       var v = (d.ok && d.values && d.values[needs] != null) ? String(d.values[needs]).trim() : '';
       var st = document.getElementById('status-' + extensionId);
@@ -596,7 +596,7 @@ function runAction_go(extension, action, params) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: extension._script, action_id: action.id, params: params || {} })
   })
-  .then(function(r) { return r.json(); })
+  .then(function(r) { return window.mgJson(r); })
   .then(function(data) {
     // SM927: BEFORE the ok/not-ok split, because a staged action's steps matter
     // MOST when it failed - "authenticated, then the room refused" and "nothing
@@ -835,7 +835,7 @@ function toggleBlocked(btn) {
 function loadBlocked() {
   var el = document.getElementById('blocked-body');
   if (!el) return;
-  fetch(API + '?action=bad-url-blocks').then(function (r) { return r.json(); }).then(function (d) {
+  fetch(API + '?action=bad-url-blocks').then(function (r) { return window.mgJson(r); }).then(function (d) {
     if (!d || !d.ok) { el.innerHTML = '<p class="mg-muted">' + esc((d && d.error) || 'Unavailable.') + '</p>'; return; }
     var ips = Object.keys(d.blocks || {});
     // RULED 2026-10-11 "Always show the field": the operator blocks an address
@@ -875,7 +875,7 @@ function addBlock() {
   fetch(API + '?action=bad-url-block&ip=' + encodeURIComponent(ip), {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}'
   })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok) { showStatus((d && d.error) || 'Could not block', true); return; }
       showStatus(d.added ? 'Blocked ' + ip + '.' : ip + ' was already blocked.');
@@ -887,7 +887,7 @@ function addBlock() {
 
 function unblockIp(ip) {
   fetch(API + '?action=bad-url-unblock&ip=' + encodeURIComponent(ip), { method: 'POST' })
-    .then(function (r) { return r.json(); })
+    .then(function (r) { return window.mgJson(r); })
     .then(function (d) {
       if (!d || !d.ok) { showStatus((d && d.error) || 'Unblock failed', true); return; }
       showStatus('Unblocked ' + ip + '.');

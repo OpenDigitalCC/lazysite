@@ -89,7 +89,7 @@ function setSubsForms(node) {
 // that has kept anything.
 function loadForms(want) {
   fetch(API + '?action=form-list')
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d.ok) {
         setSubsForms(subsMessage(d.error || 'Could not list the forms.'));
@@ -123,7 +123,7 @@ function loadForms(want) {
 // the Extension Config page now redirects to.
 function loadStore(dirPath) {
   fetch(API + '?action=list&path=' + encodeURIComponent(dirPath))
-    .then(function(r) { return r.json(); })
+    .then(function(r) { return window.mgJson(r); })
     .then(function(data) {
       var files = (data.ok && data.entries ? data.entries : []).filter(function(f) {
         return f.type === 'file' && /\.jsonl$/.test(f.name || '');
@@ -165,7 +165,7 @@ function showSubmissionTable(filePath, formName, cursor, redraw) {
   var q = filePath ? 'file=' + encodeURIComponent(filePath) : 'form=' + encodeURIComponent(formName);
   q += '&limit=' + SUBS_PAGE + (cursor ? '&cursor=' + encodeURIComponent(cursor) : '');
   var got = (redraw && subsAcc) ? Promise.resolve(null)
-    : fetch(API + '?action=form-submissions&' + q).then(function(r) { return r.json(); });
+    : fetch(API + '?action=form-submissions&' + q).then(function(r) { return window.mgJson(r); });
   got.then(function(d) {
       if (d) {
         if (!d.ok) { setSubsBody(subsMessage(d.error || 'Could not read submissions'), 'Submissions'); return; }
@@ -317,7 +317,7 @@ function confirmSubmissionRow(filePath, rowId, formName) {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ file: filePath, id: rowId })
-  }).then(function(r) { return r.json(); }).then(function(d) {
+  }).then(function(r) { return window.mgJson(r); }).then(function(d) {
     if (!d.ok) { showStatus(d.error || 'Confirm failed', true); return; }
     showStatus('Submission confirmed - moved out of quarantine.');
     showSubmissionTable(filePath, formName);
@@ -334,7 +334,7 @@ function approveSubmissionRow(filePath, rowId, formName, address) {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ file: filePath, id: rowId })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Approve failed', true); return; }
       var msg = 'Account "' + d.user + '" created for ' + d.email
               + ((d.group && d.group.length) ? ', in ' + d.group.map(mgGroupLabel).join(', ') : ', in no group')
@@ -361,7 +361,7 @@ function deleteSubmissionRow(filePath, rowId, formName) {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ file: filePath, id: rowId })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Delete failed', true); return; }
       showSubmissionTable(filePath, formName);   // reload the table in place
     }).catch(function(e) { showStatus('Delete error: ' + e.message, true); });
@@ -391,7 +391,7 @@ function bulkDeleteSubmissions() {
       method: 'POST', credentials: 'same-origin',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ file: filePath, ids: ids })
-    }).then(function(r) { return r.json(); }).then(function(d) {
+    }).then(function(r) { return window.mgJson(r); }).then(function(d) {
       if (!d.ok) { showStatus(d.error || 'Bulk delete failed', true); return; }
       showStatus(d.deleted + ' submission' + (d.deleted === 1 ? '' : 's') + ' deleted.');
       showSubmissionTable(filePath, formName);   // reload in place

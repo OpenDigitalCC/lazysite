@@ -68,7 +68,7 @@ function clearRowRefusal(input) {
 }
 
 function loadExtensionRegistry() {
-  fetch(API + '?action=extension-list').then(function (r) { return r.json(); }).then(function (data) {
+  fetch(API + '?action=extension-list').then(function (r) { return window.mgJson(r); }).then(function (data) {
     var container = document.getElementById('extension-registry');
     if (!data.ok) { warn(data.error || 'Failed to load extensions'); container.textContent = ''; return; }
     warn('');
@@ -129,7 +129,7 @@ function toggleExtension(input, script, name) {
   fetch(API + '?action=' + action, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: script })
-  }).then(function (r) { return r.json(); }).then(function (data) {
+  }).then(function (r) { return window.mgJson(r); }).then(function (data) {
     input.disabled = false;
     if (!data.ok) {
       input.checked = !input.checked;

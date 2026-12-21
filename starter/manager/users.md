@@ -139,7 +139,7 @@ function apiCall(body) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body)
-  }).then(function(r) { return r.json(); });
+  }).then(function(r) { return window.mgJson(r); });
 }
 
 // Load users + their settings + groups in ONE request (users-page), then render.
@@ -192,14 +192,14 @@ function loadUsers(cursor) {
   // Fires in parallel; resolves well before a grid is opened on demand.
   // SM1369 X2 (H-7): and the labels of the capabilities the site's extensions
   // declare, which PERM_LABELS (core's list, t/lint/19) does not carry.
-  fetch(API + '?action=channel-services').then(function(r) { return r.json(); })
+  fetch(API + '?action=channel-services').then(function(r) { return window.mgJson(r); })
     .then(function(d) { channelServices = (d.ok && d.services) || {}; CAP_LABELS = (d.ok && d.labels) || {}; },
           function() { channelServices = {}; });
   // recent-changes is a TOP-LEVEL api action (as the Files page calls it) -
   // not a users sub-action; tunnelling it through action=users made the
   // sub-dispatcher reject it (field report: audit noise
   // "user-recent-changes ... Unknown action: recent-changes").
-  fetch(API + '?action=recent-changes').then(function(r) { return r.json(); }).then(
+  fetch(API + '?action=recent-changes').then(function(r) { return window.mgJson(r); }).then(
     function(rc) { recentChanges = (rc && rc.ok && rc.changes) || {}; },
     function()   { recentChanges = {}; }
   ).then(function() {

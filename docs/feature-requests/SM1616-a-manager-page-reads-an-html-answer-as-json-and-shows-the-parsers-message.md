@@ -4,7 +4,8 @@ title: "SM1616: a manager page that gets an HTML answer shows the parser's messa
 subtitle: "When the web server answers 504 as an HTML page, every manager page that calls r.json() shows `JSON.parse: unexpected character at line 1 column 1`. It was seen on Visitor statistics, the account import and the Users page in one day, and tells the operator nothing."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - the manager layout's mgJson reads text, guards the parse and raises a plain message naming the status for a 502/504, an error page, an empty body or a sign-in page; 183 page calls (shipped and extension pages) use it; backups' package download and files' upload keep their own checks. Tests: t/unit/manager/1584, lint 1034."
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: manager
