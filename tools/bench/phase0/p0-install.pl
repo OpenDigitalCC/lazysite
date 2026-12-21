@@ -34,6 +34,8 @@ die "p0-install: $ROOT is not a lazysite checkout (no install.pl)\n" unless -f "
 unshift @INC, "$ROOT/lib", "$ROOT/tools/lib";
 require InstallRig;
 require Lazysite::Paths;
+require Lazysite::Extensions;
+require Lazysite::Extensions::Hooks;
 
 sub run {
     my (@cmd) = @_;
@@ -96,7 +98,7 @@ if ( $rc == 4 ) {
 
 # 3. The site's config: the measured surfaces on, the extensions the engine ships enabled.
 my $LZ      = Lazysite::Paths::lazysite_dir($docroot);
-my $ext_dir = "$site/extensions";
+my $ext_dir = Lazysite::Extensions::extensions_dir($site);
 opendir my $dh, $ext_dir or die "p0-install: $ext_dir: $!\n";
 my $have_sqlite = eval { require DBI; require DBD::SQLite; require YAML::PP; 1 } ? 1 : 0;
 my @ext = sort grep { /\A[A-Za-z0-9_-][A-Za-z0-9_.-]*\.pl\z/ && $_ ne q(app-offline.pl) && ( $have_sqlite || $_ ne q(data.pl) ) } readdir $dh;
@@ -145,7 +147,7 @@ my $payload = 'bench:' . int( time() ) . ':';
 ( $rc, $out ) = run( $^X, "-I$site/lib", '-MLazysite::Manager::Extensions', '-e',
     'exit Lazysite::Manager::Extensions::rebuild_hook_index_main(@ARGV)', $docroot );
 print "p0-install: hook index rebuilt (exit $rc)\n";
-my $index = "$LZ/extensions.index.json";
+my $index = "$LZ/$Lazysite::Extensions::Hooks::INDEX_FILE";
 
 # 6. A reference page for the cache-hit and history measurements: about 4 KB of Markdown with a
 # list, a table, code and links, as a content page is.

@@ -382,7 +382,7 @@ if ( $want{differential} ) {
 if ( $want{optree} ) {
     my $root  = $opt{root};
     my @files = ("$root/lib/Lazysite/Remap.pm");
-    File::Find::find( { no_chdir => 1, wanted => sub { push @files, $File::Find::name if /\.pm\z/ && $File::Find::name =~ m{/extensions/[^/]+/lib/} } }, "$root/extensions" )
+    File::Find::find( { no_chdir => 1, wanted => sub { push @files, $File::Find::name if /\.pm\z/ && $File::Find::name =~ m{/extensions/[^/]+/lib/} } }, do { require Lazysite::Extensions; Lazysite::Extensions::extensions_dir($root) } )
         if -d "$root/extensions";
     @files = grep { -f } sort @files;
     @files = @files[ 0 .. 2 ]  if $ST && @files > 3;
