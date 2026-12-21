@@ -54,6 +54,9 @@ p0_as_user() {
 
 p0_prop() { systemctl show -p "$2" --value "$1" 2>/dev/null; }
 
+# The engine tree of a site, asked of Lazysite::Paths (installed beside the spike by setup.sh).
+p0_lz() { perl -I"$P0_PKG/lib" -MLazysite::Paths=lazysite_dir -e 'print lazysite_dir($ARGV[0])' "$1"; }
+
 # Everything setup made, in reverse order. Idempotent; silent when nothing exists.
 p0_teardown() {
     local f u

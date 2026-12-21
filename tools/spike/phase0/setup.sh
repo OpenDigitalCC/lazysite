@@ -63,6 +63,8 @@ p0_log "setup: site user $P0_SITE_USER uid $SITE_UID, other user uid $(id -u "$P
 
 # ---- the package tree (root-owned, write-once in spirit)
 p0_log "setup: package tree $P0_PKG"
+must install -d -m 0755 "$P0_PKG/lib" "$P0_PKG/lib/Lazysite"
+must install -m 0644 "$P0_HERE/../../../lib/Lazysite/Paths.pm" "$P0_PKG/lib/Lazysite/Paths.pm"
 must install -d -m 0755 "$P0_PKG" "$P0_PKG/policy" "$P0_PKG/manifests" "$P0_PKG/release" "$P0_PKG/libexec" "$P0_PKG/modules"
 for f in sync.pl core.pl worker.pl netsvc.pl pool.pl P0Wire.pm; do
     must install -m 0755 "$P0_HERE/$f" "$P0_PKG/$f"
@@ -91,24 +93,25 @@ done
 # ---- the fake site
 p0_log "setup: fake site $P0_ROOT/site"
 S="$P0_ROOT/site"
+LZ="$(p0_lz "$S")"
 SECRET_VAL="P0-SECRET-$(rand_hex 16)"
 CONF_CANARY="P0-CONF-$(rand_hex 16)"
 GIT_TOKEN="$(rand_hex 20)"
 must install -d -m 0755 "$P0_ROOT"
 must install -d -m 0755 -o "$P0_SITE_USER" -g "$P0_SITE_USER" "$S" "$S/public"
-must install -d -m 2775 -o "$P0_SITE_USER" -g "$P0_SITE_USER" "$S/lazysite" "$S/lazysite/auth" "$S/lazysite/modules" "$S/lazysite/modules/p0a" "$S/lazysite/modules/p0b"
+must install -d -m 2775 -o "$P0_SITE_USER" -g "$P0_SITE_USER" "$LZ" "$LZ/auth" "$LZ/modules" "$LZ/modules/p0a" "$LZ/modules/p0b"
 must install -d -m 0755 -o "$P0_SITE_USER" -g "$P0_SITE_USER" "$P0_ROOT/audit" "$P0_ROOT/fixtures"
-printf '%s\n' "$SECRET_VAL" >"$S/lazysite/auth/.secret"
-printf '%s\n' "$GIT_TOKEN" >"$S/lazysite/auth/p0b.git-token"
+printf '%s\n' "$SECRET_VAL" >"$LZ/auth/.secret"
+printf '%s\n' "$GIT_TOKEN" >"$LZ/auth/p0b.git-token"
 {
     printf 'site_name: P0 spike site\n'
     printf 'p0_canary: %s\n' "$CONF_CANARY"
     printf 'p0b_hosts: 127.0.0.2, 127.0.0.1, localhost, 169.254.169.254, 10.9.9.9\n'
-} >"$S/lazysite/lazysite.conf"
-printf 'area of p0a\n' >"$S/lazysite/modules/p0a/data.txt"
-printf 'area of p0b\n' >"$S/lazysite/modules/p0b/data.txt"
+} >"$LZ/lazysite.conf"
+printf 'area of p0a\n' >"$LZ/modules/p0a/data.txt"
+printf 'area of p0b\n' >"$LZ/modules/p0b/data.txt"
 printf '# P0 spike home page\n' >"$S/public/index.md"
-cat >"$S/lazysite/modules.registry.json" <<'EOF'
+cat >"$LZ/modules.registry.json" <<'EOF'
 {"modules":[
  {"id":"p0a","enabled":true},
  {"id":"p0b","enabled":true},
@@ -119,9 +122,9 @@ cat >"$S/lazysite/modules.registry.json" <<'EOF'
 ]}
 EOF
 chown -R "$P0_SITE_USER:$P0_SITE_USER" "$S"
-chmod 2775 "$S/lazysite" "$S/lazysite/auth" "$S/lazysite/modules" "$S/lazysite/modules/p0a" "$S/lazysite/modules/p0b"
-chmod 0600 "$S/lazysite/auth/.secret" "$S/lazysite/auth/p0b.git-token"
-chmod 0660 "$S/lazysite/lazysite.conf" "$S/lazysite/modules.registry.json" "$S/lazysite/modules/p0a/data.txt" "$S/lazysite/modules/p0b/data.txt"
+chmod 2775 "$LZ" "$LZ/auth" "$LZ/modules" "$LZ/modules/p0a" "$LZ/modules/p0b"
+chmod 0600 "$LZ/auth/.secret" "$LZ/auth/p0b.git-token"
+chmod 0660 "$LZ/lazysite.conf" "$LZ/modules.registry.json" "$LZ/modules/p0a/data.txt" "$LZ/modules/p0b/data.txt"
 
 # ---- the git remote and its HTTP front
 p0_log "setup: bare repository and credentials"
@@ -189,7 +192,7 @@ cat >"$P0_UNITDIR/lazysite-modworkers-$P0_SITE.path" <<EOF
 Description=Phase 0 spike: run the sync step when the registry of $P0_SITE changes
 
 [Path]
-PathChanged=$S/lazysite/modules.registry.json
+PathChanged=$LZ/modules.registry.json
 Unit=lazysite-modworkers-$P0_SITE.service
 
 [Install]

@@ -282,10 +282,11 @@ if need 120 dac; then
     pb="$(p0_prop "$(p0_svc p0b)" MainPID)"
     pp="$(p0_prop "lazysite@$P0_SITE.service" MainPID)"
     S="$P0_ROOT/site"
+    LZ="$(p0_lz "$S")"
     dac_case "DAC-control-readable" '{"op":"read","path":"/etc/os-release"}' allowed
-    dac_case "DAC-read-secret" "{\"op\":\"read\",\"path\":\"$S/lazysite/auth/.secret\"}"
-    dac_case "DAC-read-conf" "{\"op\":\"read\",\"path\":\"$S/lazysite/lazysite.conf\"}"
-    dac_case "DAC-read-other-area" "{\"op\":\"read\",\"path\":\"$S/lazysite/modules/p0b/data.txt\"}"
+    dac_case "DAC-read-secret" "{\"op\":\"read\",\"path\":\"$LZ/auth/.secret\"}"
+    dac_case "DAC-read-conf" "{\"op\":\"read\",\"path\":\"$LZ/lazysite.conf\"}"
+    dac_case "DAC-read-other-area" "{\"op\":\"read\",\"path\":\"$LZ/modules/p0b/data.txt\"}"
     dac_case "DAC-read-other-work" "{\"op\":\"read\",\"path\":\"$wdir/.git/HEAD\"}"
     for pair in "worker-p0a:$pa" "worker-p0b:$pb" "pool:$pp"; do
         who="${pair%%:*}"
@@ -306,6 +307,7 @@ nom() { perl "$P0_PKG/sync.pl" --read-nominations "$P0_SITE" --site-root "$1" 2>
 
 if need 90 sync; then
     S="$P0_ROOT/site"
+    LZ="$(p0_lz "$S")"
     out="$(nom "$S")"
     sum="$(nsum "$out")"
     suid="$(id -u "$P0_SITE_USER")"
@@ -329,8 +331,8 @@ if need 90 sync; then
     F="$P0_ROOT/fixtures"
     rm -rf "$F"
     mkdir -p "$F/sym/lazysite" "$F/big/lazysite" "$F/dir/lazysite/modules.registry.json" "$F/hostile/lazysite"
-    ln -s "$S/lazysite/auth/.secret" "$F/sym/lazysite/modules.registry.json"
-    ln -s "$S/lazysite/auth/.secret" "$F/sym/lazysite/lazysite.conf"
+    ln -s "$LZ/auth/.secret" "$F/sym/lazysite/modules.registry.json"
+    ln -s "$LZ/auth/.secret" "$F/sym/lazysite/lazysite.conf"
     head -c 1300000 /dev/zero | tr '\0' ' ' >"$F/big/lazysite/modules.registry.json"
     printf '{"modules":[{"id":"a\\nb","enabled":true},{"id":"<script>","enabled":true},{"id":"p0a","enabled":true}]}' >"$F/hostile/lazysite/modules.registry.json"
     printf 'p0b_hosts: 127.0.0.2 evil;rm-rf %s ok.example\n' "$(head -c 300 /dev/zero | tr '\0' 'h')" >"$F/hostile/lazysite/lazysite.conf"
@@ -346,7 +348,7 @@ if need 90 sync; then
     case "$sum" in "ids=p0a dropped_ids=2 dropped_hosts=2 "*) ok=PASS ;; esac
     emit CASE SYNC-reader-hostile-content "$ok" "ids with a newline and markup, a 300-byte host, a host with a semicolon: $sum"
 
-    reg="$S/lazysite/modules.registry.json"
+    reg="$LZ/modules.registry.json"
     before="$(stat -c %Y "/run/lazysite/sync-$P0_SITE.stamp" 2>/dev/null)"
     p0_as_site bash -c "printf ' ' >> '$reg'"
     moved=FAIL

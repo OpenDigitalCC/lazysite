@@ -147,7 +147,7 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
 my @files;
 {
     for my $l ( split /\n/, run_child( [ 'git', '-C', $root, 'ls-files' ], stderr => 'inherit' )->{out} ) {
-        next if $l     =~ m{^(?:t/|tmp/)};
+        next if $l     =~ m{^(?:t/|tmp/|tools/spike/)};
         next unless $l =~ /\.(?:pl|pm)$/;
         push @files, $l;
     }

@@ -23,7 +23,13 @@ use POSIX ();
 use Fcntl qw(O_RDONLY O_NOFOLLOW LOCK_EX);
 use Socket qw(AF_INET AF_INET6 SOCK_STREAM getaddrinfo getnameinfo NI_NUMERICHOST NI_NUMERICSERV unpack_sockaddr_in unpack_sockaddr_in6);
 use Time::HiRes qw(time sleep);
-use JSON::PP    ();
+BEGIN {
+    my ($d) = $0 =~ m{^(.*)/[^/]*$};
+    $d = '.' unless defined $d && length $d;
+    unshift @INC, "$d/lib", "$d/../../../lib";
+}
+use Lazysite::Paths qw(lazysite_dir);
+use JSON::PP        ();
 
 my $JSON    = JSON::PP->new->utf8->canonical;
 my $PKG     = $ENV{P0_PKG}     // '/usr/local/share/p0spike';
@@ -64,8 +70,9 @@ sub load_json {
 
 sub reader_child {
     my ($root) = @_;
+    my $lz     = lazysite_dir($root);
     my %out = ( uid => $< + 0, euid => $> + 0, ids => [], hosts => {}, dropped => { ids => 0, hosts => 0, files => 0 } );
-    my $reg      = read_untrusted( "$root/lazysite/modules.registry.json", \%out );
+    my $reg      = read_untrusted( "$lz/modules.registry.json", \%out );
     my $reg_data = defined $reg ? eval { $JSON->decode($reg) } : undef;
     if ( ref $reg_data eq 'HASH' && ref $reg_data->{modules} eq 'ARRAY' ) {
         for my $e ( @{ $reg_data->{modules} } ) {
@@ -75,7 +82,7 @@ sub reader_child {
             else                                            { $out{dropped}{ids}++; }
         }
     }
-    my $conf = read_untrusted( "$root/lazysite/lazysite.conf", \%out );
+    my $conf = read_untrusted( "$lz/lazysite.conf", \%out );
     if ( defined $conf ) {
         for my $line ( split /\n/, $conf ) {
             next unless $line =~ /^([^:\s]+):\s*(.*)$/;

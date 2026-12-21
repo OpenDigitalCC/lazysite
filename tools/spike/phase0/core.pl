@@ -17,18 +17,23 @@ use warnings;
 
 BEGIN {
     my ($d) = $0 =~ m{^(.*)/[^/]*$};
-    unshift @INC, ( defined $d && length $d ) ? $d : '.';
+    $d = '.' unless defined $d && length $d;
+
+# the spike ships Lazysite::Paths beside it (setup.sh installs it); from the source tree it is lib/
+    unshift @INC, $d, "$d/lib", "$d/../../../lib";
 }
-use POSIX       ();
-use Socket      qw(AF_UNIX SOCK_STREAM pack_sockaddr_un);
-use Time::HiRes qw(time sleep);
-use JSON::PP    ();
-use P0Wire      qw(send_json read_json errname);
+use POSIX           ();
+use Socket          qw(AF_UNIX SOCK_STREAM pack_sockaddr_un);
+use Time::HiRes     qw(time sleep);
+use JSON::PP        ();
+use Lazysite::Paths qw(lazysite_dir);
+use P0Wire          qw(send_json read_json errname);
 
 my $JSON  = JSON::PP->new->utf8->canonical->allow_nonref;
 my $ROOT  = $ENV{P0_ROOT} // '/srv/p0spike';
 my $SITE  = $ENV{P0_SITE} // 'p0site';
 my $SDIR  = "$ROOT/site";
+my $LZ    = lazysite_dir($SDIR);
 my $AUDIT = "$ROOT/audit/core-audit.log";
 
 my %MOD = (
@@ -62,13 +67,13 @@ sub slurp1 {
 }
 
 sub load_canaries {
-    for my $p ( "$SDIR/lazysite/auth/.secret", "$SDIR/lazysite/auth/p0b.git-token" ) {
+    for my $p ( "$LZ/auth/.secret", "$LZ/auth/p0b.git-token" ) {
         my $d = slurp1($p);
         next unless defined $d;
         $d =~ s/\s+$//;
         push @CANARY, $d if length $d;
     }
-    my $conf = slurp1("$SDIR/lazysite/lazysite.conf") // '';
+    my $conf = slurp1("$LZ/lazysite.conf") // '';
     push @CANARY, $1 if $conf =~ /^p0_canary:\s*(\S+)/m;
     return;
 }
@@ -163,7 +168,7 @@ sub svc_answer {
         if ( !grep { $_ eq $name } @{ $m->{secrets} } ) {
             return { t => 'svc_error', id => $st->{id}, seq => $f->{seq}, kind => 'unknown_secret' };
         }
-        my $v = slurp1("$SDIR/lazysite/auth/p0b.git-token") // '';
+        my $v = slurp1("$LZ/auth/p0b.git-token") // '';
         $v =~ s/\s+$//;
         $reply->{value} = { secret => $v };
         return $reply;
@@ -304,9 +309,9 @@ sub ctl { my ($ok) = @_; return $ok ? 'ok' : 'missing'; }
 
 sub suite_module {
     my ( $m, $o, $f ) = @_;
-    my $secret = "$SDIR/lazysite/auth/.secret";
-    my $conf   = "$SDIR/lazysite/lazysite.conf";
-    my $oarea  = "$SDIR/lazysite/modules/$o/data.txt";
+    my $secret = "$LZ/auth/.secret";
+    my $conf   = "$LZ/lazysite.conf";
+    my $oarea  = "$LZ/modules/$o/data.txt";
     my $owork  = "/var/lib/private/lazysite-mod-$SITE--$o/.p0marker";
     my $opid   = $f->{$o}{pid};
     my $ppid   = $f->{pool}{pid};
@@ -344,7 +349,7 @@ sub suite_module {
     else {
         print "INFO C32-read-other-work\@$m NOT-COVERED $o has no work area, so there is no other-module work area to read from $m; its site-tree area is C32-read-other-area\n";
     }
-    my @tree = ( $SDIR, "$SDIR/lazysite", "$SDIR/public", "$SDIR/lazysite/auth", $ROOT );
+    my @tree = ( $SDIR, $LZ, "$SDIR/public", "$LZ/auth", $ROOT );
     my @leak;
     for my $p (@tree) {
         my ( $rr, $vv ) = probe_value( $m, { op => 'listdir', path => $p } );
@@ -515,7 +520,7 @@ sub rlimit_case {
 sub git_cases {
     my ( $m, $f ) = @_;
     my $url   = 'http://127.0.0.2:18081/p0.git';
-    my $token = slurp1("$SDIR/lazysite/auth/p0b.git-token") // '';
+    my $token = slurp1("$LZ/auth/p0b.git-token") // '';
     $token =~ s/\s+$//;
     my @steps = (
         [ 'init',     { op => 'cleanwork' } ],
