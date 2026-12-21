@@ -85,6 +85,15 @@ if ( $rc == 4 ) {
     print "    $_\n" for grep { /WARN|FAIL|\[\d+\]|not serviceable/i } split /\n/, $out;
 }
 
+# 2b. The docroot mode the installer expects (lazysite-check FAILs a docroot that is not group-writable: "the CGI
+# cannot save anything"). Every request here runs as this user, who owns the docroot, so the page cache and the history
+# commit write regardless; the mode is set anyway, by the site's own checker, so the health check is clean.
+{
+    my ( $crc, $cout ) = run( $^X, "$site/tools/lazysite-check.pl", '--docroot', $docroot, '--fix' );
+    printf "p0-install: lazysite-check --fix exit %d; docroot mode now %04o\n", $crc, ( stat $docroot )[2] & 07777;
+    print "    $_\n" for grep { /FAIL/ } split /\n/, $cout;
+}
+
 # 3. The site's config: the measured surfaces on, the extensions the engine ships enabled.
 my $LZ      = Lazysite::Paths::lazysite_dir($docroot);
 my $ext_dir = "$site/extensions";

@@ -25,13 +25,14 @@ use POSIX          ();
 use Symbol         ();
 use P0             qw(now stats row status_row);
 
-my %opt = ( env => '', out => '', n => 30, warmup => 3, hit_n => 300, surfaces => '', self_test => 0 );
+my %opt = ( env => '', out => '', n => 30, warmup => 3, hit_n => 300, surfaces => '', self_test => 0, suffix => '' );
 Getopt::Long::GetOptions(
     'env=s' => \$opt{env}, 'out=s' => \$opt{out}, 'n=i' => \$opt{n}, 'warmup=i' => \$opt{warmup},
-    'hit-n=i' => \$opt{hit_n}, 'surfaces=s' => \$opt{surfaces}, 'self-test' => \$opt{self_test},
+    'hit-n=i' => \$opt{hit_n}, 'surfaces=s' => \$opt{surfaces}, 'suffix=s' => \$opt{suffix}, 'self-test' => \$opt{self_test},
 ) or die "usage: p0-surfaces.pl --env FILE --out DIR [--n N] [--self-test]\n";
 
 P0::init( out => $opt{out}, self_test => $opt{self_test} );
+P0::set_suffix( $opt{suffix} );
 
 my $HERE = $FindBin::Bin;
 my $ROOT = "$HERE/../../..";    # the checkout this script is in
@@ -86,12 +87,19 @@ my %SURF = (
     'dav' => { script => 'lazysite-dav.pl', uri => '/dav/',
         env => { %base, REQUEST_METHOD => 'PROPFIND', PATH_INFO => '/', SCRIPT_NAME => '/dav', REQUEST_URI => '/dav/',
             HTTP_AUTHORIZATION => $E->{dav}, HTTP_DEPTH => '0', LAZYSITE_DAV_FAIL_DELAY => 0 } },
-    'data' => { script => 'lazysite-data.pl', uri => '/cgi-bin/lazysite-data.pl?table=notes', needs => 'sqlite',
-        env => { %base, QUERY_STRING => 'table=notes', REQUEST_URI => '/cgi-bin/lazysite-data.pl?table=notes',
+    'data' => { script => 'lazysite-data.pl', uri => '/cgi-bin/lazysite-data.pl?csrf=1', needs => 'sqlite',
+        env => { %base, QUERY_STRING => 'csrf=1', REQUEST_URI => '/cgi-bin/lazysite-data.pl?csrf=1',
             HTTP_COOKIE => $E->{cookie} } },
     'odoo' => { script => 'lazysite-odoo.pl', wrapped => 1, uri => '/cgi-bin/lazysite-odoo.pl?csrf=1',
         env => { %base, QUERY_STRING => 'csrf=1', REQUEST_URI => '/cgi-bin/lazysite-odoo.pl?csrf=1' } },
 );
+# Why a pooled request to these costs a child process (read from the source, not inferred): the one-rule front door
+# routes /cgi-bin/lazysite-*.pl to surface "cgi" (lazysite-processor/front-door.pm:162-169) and /dav to the DAV CGI (:183-185);
+# _front_door hands any surface that is not a page it can render in the worker to _front_relay (:898), which forks and
+# execs a fresh perl on the CGI program (_front_relay_run, :589). The manager API is relayed on its own branch (:895)
+# because it "cannot run in the worker: it is a top-level script that answers by exit" (:850-852).
+my $RELAY_NOTE = 'RELAYED to a fresh perl child, so the pooled cost is the child\'s: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only';
+my %RELAYED = map { $_ => 1 } qw(manager-api control-api mcp dav data);
 my @ORDER = qw(page page-ref page-signed-in manager-page manager-api control-api mcp dav data odoo);
 my %only = map { ( $_ => 1 ) } grep { length } split /,/, $opt{surfaces};
 @ORDER = grep { !%only || $only{$_} } @ORDER;
@@ -384,11 +392,11 @@ sub do_pool {
     my $r = $res->[0];
     if ( $r->{failed} ) { status_row( "surface.$name.pool", 'failed', "$r->{failed}; not measured" ); return }
     row( item => "surface.$name.pool.cpu_worker", stats => stats( @{ $r->{cpu} } ), unit => 'ms', warmup => $w, reps => $opt{n},
-        note => 'worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children' );
+        note => 'worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children' . ( $RELAYED{$name} ? "; $RELAY_NOTE" : q() ) );
     row( item => "surface.$name.pool.cpu_children", n => $opt{n}, mean => $r->{kids}, unit => 'ms', warmup => $w, reps => $opt{n},
-        note => 'children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick' );
+        note => 'children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick' . ( $RELAYED{$name} ? "; $RELAY_NOTE" : q() ) );
     row( item => "surface.$name.pool.wall", stats => stats( @{ $r->{wall} } ), unit => 'ms', warmup => $w, reps => $opt{n},
-        note => 'client wall time over the unix socket' );
+        note => 'client wall time over the unix socket' . ( $RELAYED{$name} ? "; $RELAY_NOTE" : q() ) );
     for my $k ( [ idle => 'worker_idle' ], [ first => 'worker_after_first' ], [ after => 'worker_after_n' ] ) {
         my $m = $r->{ $k->[0] };
         row( item => "surface.$name.pool.rss_$k->[1]", n => 1, mean => $m->{rss}, p50 => $m->{rss}, p95 => $m->{rss}, unit => 'kB',

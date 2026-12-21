@@ -17,6 +17,7 @@ use Time::HiRes qw(clock_gettime CLOCK_MONOTONIC);
 our @EXPORT_OK = qw(now stats row time_calls percentile host_facts self_test status_row);
 
 my ( $OUT, $SELF, %HOST, $JSONL, $TSV );
+my $SUFFIX   = q();
 my @TSV_COLS = qw(item status n mean p50 p95 unit warmup reps note);
 
 sub init {
@@ -36,6 +37,9 @@ sub init {
 }
 
 sub self_test { return $SELF }
+
+# set_suffix( ".ext0" ): appended to every item name written from here on (a run in another condition).
+sub set_suffix { $SUFFIX = $_[0] // q(); return }
 
 sub now { return clock_gettime(CLOCK_MONOTONIC) }
 
@@ -154,6 +158,7 @@ sub row {
     my (%r) = @_;
     if ( my $s = delete $r{stats} ) { @r{qw(n mean p50 p95 min max)} = @{$s}{qw(n mean p50 p95 min max)} }
     $r{status} //= 'measured';
+    $r{item} .= $SUFFIX;
     if ($SELF) {
         print "self-test ok: $r{item} ($r{status})\n";
         return;

@@ -13,7 +13,7 @@ measure:
 It re-runs itself at `nice -n 19` (and `ionice -c3` when present), installs the checkout
 with `install.pl --mode provision` into a new directory under `/var/tmp`, measures, and
 removes that directory (`--keep` keeps it). `--n 100` raises the requests per surface for a
-figure to quote. `--items surfaces,today,mech` selects stages. `--self-test` compiles every
+figure to quote. `--items surfaces,today,mech,calib` selects stages. `--self-test` compiles every
 helper, stages the checkout and asks `install.pl --dry-run` for its plan, and runs each
 mechanism once with no timing kept; it needs no site and writes no results.
 
@@ -25,7 +25,7 @@ for the `data` surface. About 0.5 GB of disk on a disk filesystem for the deny-s
 (below 1 GB free it is skipped; on tmpfs it warns). No item needs root, so no step is skipped
 for lack of it.
 
-Bounds: stage timeouts 4, 12, 7 and 6 minutes (29 minutes in the worst case; a normal run is
+Bounds: stage timeouts 3, 10, 5, 7 and 5 minutes (30 minutes in the worst case; a normal run is
 about 10 to 15). Nothing runs in parallel; the pool has one worker.
 
 ## The results
@@ -89,3 +89,36 @@ error text in the note, and the run goes on. When a pool fails, the launcher com
 its state and the last 40 lines of its stderr are printed (in the run log). `install.pl` exit
 4 means "installed, and the health check finds the site not serviceable"; the run prints the
 check's lines and carries on.
+
+## Calibration (`--items calib`)
+
+`p0-calib.pl` separates the host, the extensions and the method when a figure disagrees with the
+plan's reference (performance.md:326-328: plain CGI cache hit 62.2 ms, pooled 0.4 ms, mean of 50).
+It runs the repo's own benchmarks unchanged and our method, with no extensions enabled (`ext0`)
+and with today's set (`ext20`; the scratch site's `extensions:` block is rewritten and the hook
+index rebuilt, then restored):
+
+- `calib.bench.render_cache_hit.ext0`, `.render_miss.ext0`: `perl tools/bench.pl`, as it is. It
+  builds its own fixture site (no extensions) and cannot be pointed at another, so it has no ext20 row.
+- `calib.bench-method.render_cache_hit.<ext0|ext20>`: bench.pl's method (2 warm-up, 20 runs of the
+  processor, `DOCUMENT_ROOT`, `REDIRECT_URL=/index`) on the scratch site.
+- `calib.bench-surfaces.page.<cgi|pool>.<ext0|ext20>`: `tools/bench-surfaces.sh --docroot SCRATCH
+  --socket POOL --n 20 --surface page --json`, unchanged, with a one-worker pool of its own.
+- `surface.page.cgi.*.ext0`, `cache_hit.pool.*.ext0`: our own rows with no extensions.
+
+Reading: the ext0 rows against the plan's reference give host plus method; ext20 against ext0 gives
+the extensions. The clock-read rows (`clock.*`) say how the host's speed compares with the study host.
+
+## Notes on particular rows
+
+- Pooled `manager-api`, `control-api`, `mcp`, `dav` and `data` rows are relays: the worker routes
+  and a fresh perl child runs the CGI (front-door.pm:162-169, :183-185, :895/:898, :589; the manager
+  API "cannot run in the worker", :850-852). Each row's note says so; the child's CPU is the
+  `cpu_children` row, so the surface's pooled cost is that, not `cpu_worker`.
+- `data` is requested as `?csrf=1`: `?table=notes` answered 404 because no table `notes` exists
+  (lazysite-data.pl:463-487 answers 404 "no such table, or not available to you"; a table must also be
+  published for an anonymous caller, :8-14). `?csrf=1` needs no table (lazysite-data.pl:145-147, :264)
+  and measures the endpoint start and identity, not a table read.
+- The install's health check said the docroot is not group-writable. Every request runs as the user
+  who owns the docroot, so the page cache and the history commit write regardless; p0-install.pl
+  still runs the site's own `lazysite-check.pl --fix` so the check is clean, and prints the mode.

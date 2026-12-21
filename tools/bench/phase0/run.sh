@@ -13,7 +13,7 @@
 # minutes (each stage has a timeout) on 4 vCPUs. It makes no network access.
 #
 #   --n N         requests per surface (default 30); 100 or more for a figure to quote
-#   --items LIST  comma list from: surfaces today mech (default all three)
+#   --items LIST  comma list from: surfaces today mech calib (default all four)
 #   --self-test   parse arguments, compile every helper, stage the checkout and ask install.pl
 #                 for its plan with --dry-run, run each helper's own self-test (one pass of each
 #                 mechanism, no timing kept, nothing written to a results file); exit 0 if all ran
@@ -35,7 +35,7 @@ out=""
 work=""
 n=30
 keep=0
-items="surfaces,today,mech"
+items="surfaces,today,mech,calib"
 selftest=0
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -73,12 +73,13 @@ if [ "$selftest" = "1" ]; then
     work=$(mktemp -d "$tmpbase/lazysite-p0-selftest.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     echo "self-test: arguments ok (n=$n items=$items), root $root"
-    for f in lib/P0.pm lib/P0Rss.pm p0-install.pl p0-surfaces.pl p0-today.pl p0-mech.pl p0-summary.pl; do
+    for f in lib/P0.pm lib/P0Rss.pm lib/P0Site.pm p0-calib.pl p0-install.pl p0-surfaces.pl p0-today.pl p0-mech.pl p0-summary.pl; do
         perl -I"$here/lib" -I"$root/lib" -I"$root/tools/lib" -c "$here/$f" 2>&1 | sed "s|^|compile $f: |"
     done
     perl "$here/p0-install.pl" --root "$root" --work "$work" --dry-run
     perl "$here/p0-surfaces.pl" --self-test
     perl "$here/p0-today.pl" --self-test
+    perl "$here/p0-calib.pl" --self-test
     perl "$here/p0-mech.pl" --root "$root" --scratch "$work/mech" --self-test
     perl "$here/p0-summary.pl" --self-test
     echo "SELF-TEST OK"
@@ -116,8 +117,8 @@ fail_row() {
 
 has() { case ",$items," in *",$1,"*) return 0 ;; *) return 1 ;; esac; }
 
-# 1. install (bounded: 4 minutes)
-if ! timeout 240 perl "$here/p0-install.pl" --root "$root" --work "$work"; then
+# 1. install (bounded: 3 minutes)
+if ! timeout 180 perl "$here/p0-install.pl" --root "$root" --work "$work"; then
     fail_row install "p0-install.pl failed or timed out; nothing was measured on an installed site"
     echo "run.sh: the install failed; see above" >&2
     installed=0
@@ -125,25 +126,34 @@ else
     installed=1
 fi
 
-# 2. the installed site's surfaces and the pooled hit (12 minutes)
+# 2. the installed site's surfaces and the pooled hit (10 minutes)
 if has surfaces; then
     if [ "$installed" = "1" ]; then
-        timeout 720 perl "$here/p0-surfaces.pl" --env "$work/env.json" --out "$out" --n "$n" || fail_row surfaces "p0-surfaces.pl failed or timed out (exit $?)"
+        timeout 600 perl "$here/p0-surfaces.pl" --env "$work/env.json" --out "$out" --n "$n" || fail_row surfaces "p0-surfaces.pl failed or timed out (exit $?)"
     else
         fail_row surfaces "skipped: the install failed"
     fi
 fi
 
-# 3. today's hook mechanism, JSON and the history commit (7 minutes)
+# 3. today's hook mechanism, JSON and the history commit (5 minutes)
 if has today; then
     if [ "$installed" = "1" ]; then
-        timeout 420 perl "$here/p0-today.pl" --env "$work/env.json" --out "$out" || fail_row today "p0-today.pl failed or timed out (exit $?)"
+        timeout 300 perl "$here/p0-today.pl" --env "$work/env.json" --out "$out" || fail_row today "p0-today.pl failed or timed out (exit $?)"
     else
         fail_row today "skipped: the install failed"
     fi
 fi
 
-# 4. the mechanisms alone (6 minutes); the deny-set needs about 0.5 GB of disk for 111,000 small files
+# 3b. the calibration against the repo's own benchmarks, with and without extensions (7 minutes)
+if has calib; then
+    if [ "$installed" = "1" ]; then
+        timeout 420 perl "$here/p0-calib.pl" --env "$work/env.json" --out "$out" --n 20 || fail_row calib "p0-calib.pl failed or timed out (exit $?)"
+    else
+        fail_row calib "skipped: the install failed"
+    fi
+fi
+
+# 4. the mechanisms alone (5 minutes); the deny-set needs about 0.5 GB of disk for 111,000 small files
 if has mech; then
     mech_items="clock,ualarm,counters,dispatch,breaker,rate,tripwire,differential,optree,denyset,needs"
     avail_kb=$(df -Pk "$work" | awk 'NR==2{print $4}')
@@ -151,7 +161,7 @@ if has mech; then
         mech_items="clock,ualarm,counters,dispatch,breaker,rate,tripwire,differential,optree,needs"
         fail_row denyset "skipped: under 1 GB free in $work"
     fi
-    timeout 360 perl "$here/p0-mech.pl" --root "$root" --scratch "$work/mech" --out "$out" --items "$mech_items" || fail_row mech "p0-mech.pl failed or timed out (exit $?)"
+    timeout 300 perl "$here/p0-mech.pl" --root "$root" --scratch "$work/mech" --out "$out" --items "$mech_items" || fail_row mech "p0-mech.pl failed or timed out (exit $?)"
 fi
 
 perl "$here/p0-summary.pl" --out "$out"
