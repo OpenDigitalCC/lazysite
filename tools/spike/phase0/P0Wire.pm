@@ -23,8 +23,8 @@ my $JSON = JSON::PP->new->utf8->canonical->allow_nonref;
 
 # Syscall numbers for the two architectures a lab VM can be.
 my %SYS = (
-    x86_64 => { ptrace => 101, prctl => 157, sendmsg => 46, recvmsg => 47, prlimit64 => 302 },
-    aarch64 => { ptrace => 117, prctl => 167, sendmsg => 211, recvmsg => 212, prlimit64 => 261 },
+    x86_64 => { ptrace => 101, prctl => 157, sendmsg => 46, recvmsg => 47, prlimit64 => 302, setrlimit => 160 },
+    aarch64 => { ptrace => 117, prctl => 167, sendmsg => 211, recvmsg => 212, prlimit64 => 261, setrlimit => 164 },
 );
 
 sub sysnum {

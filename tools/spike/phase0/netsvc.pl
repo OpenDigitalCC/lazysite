@@ -53,6 +53,7 @@ sub respond {
 
 sub serve_http {
     my ($c) = @_;
+    $SIG{CHLD} = 'DEFAULT';  # the parent's IGNORE would make waitpid fail in git (ECHILD)
     my $buf = '';
     while ( $buf !~ /\r\n\r\n/ && length $buf < 65536 ) {
         my $n = sysread( $c, my $chunk, 4096 );
@@ -104,6 +105,7 @@ sub serve_http {
     my $pid = fork();
     return unless defined $pid;
     if ( !$pid ) {
+        $SIG{CHLD} = 'DEFAULT'; # IGNORE is inherited across exec: git's waitpid would fail with ECHILD
         close $inw;
         close $outr;
         open( STDIN,  '<&', $inr )  or POSIX::_exit(1);

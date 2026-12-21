@@ -716,13 +716,25 @@ sub op_grepwork {
     return { files => $seen, hits => $hits };
 }
 
-# RLIMIT_CPU of the call child (CORE 5.8.4) against ~@resources in the unit.
+# RLIMIT_CPU of the call child (CORE 5.8.4) against ~@resources in the unit. The call lowers
+# its own soft limit (never the hard limit, which is the unit's LimitCPU: raising it needs
+# CAP_SYS_RESOURCE). It reports the old limits and tries setrlimit as well as prlimit64.
 sub op_rlimit {
     $! = 0;
-    my $new = pack( 'Q Q', 3600, 3600 );
-    my $r   = syscall( sysnum('prlimit64'), 0, 0, $new, 0 );
-    return allowed() if $r == 0;
-    return denied();
+    my $old = pack( 'Q Q', 0, 0 );
+    my $g   = syscall( sysnum('prlimit64'), 0, 0, 0, $old );
+    return denied( stage => 'get' ) if $g != 0;
+    my ( $soft, $hard ) = unpack( 'Q Q', $old );
+    my $want = $soft < 300 ? $soft : 300;
+    my $new  = pack( 'Q Q', $want, $hard );
+    $! = 0;
+    my $r = syscall( sysnum('prlimit64'), 0, 0, $new, 0 );
+    my $e = $r == 0 ? '' : errname();
+    $! = 0;
+    my $r2 = syscall( sysnum('setrlimit'), 0, $new );
+    my $e2 = $r2 == 0 ? '' : errname();
+    return allowed( soft => $want, hard => $hard, was_soft => $soft, setrlimit => $r2 == 0 ? 'ok' : $e2 ) if $r == 0;
+    return denied( err => $e, stage => 'set', was_soft => $soft, hard => $hard, setrlimit => $r2 == 0 ? 'ok' : $e2 );
 }
 
 # ---- programs (MODULE-SPEC 9.5) ---------------------------------------------

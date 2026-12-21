@@ -290,6 +290,7 @@ sub expect_denied {
         my $e     = $v->{err} // '?';
         my $stage = $v->{stage} ? " stage=$v->{stage}" : '';
         if ( $e eq 'EACCES' || $e eq 'EPERM' ) { case ( $id, 1, "denied errno $e (permission)$stage$why" ); }
+        elsif ( $e eq 'ETIMEDOUT' && $id =~ /^C32-net-egress\@/ ) { case ( $id, 1, "denied: connect timed out (ETIMEDOUT) within the probe's 2 s limit; the address filter drops the packet and does not refuse it$stage$why" ); }
         elsif ( grep { $_ eq $e } @ns ) { case ( $id, 1, "denied errno $e: the target is not in the unit's view or PID namespace, which is the intended mechanism$stage$why" ); }
         else { case ( $id, 0, "failed with errno $e, which does not count as a denial here (counts: EACCES EPERM @ns)$stage$why" ); }
     }
@@ -509,8 +510,8 @@ sub exec_cases {
 sub rlimit_case {
     my ($m) = @_;
     my ( $r, $v ) = probe_value( $m, { op => 'rlimit' } );
-    if ( $v && $v->{res} eq 'allowed' ) { case ( "X-rlimit-cpu\@$m", 1, 'prlimit64(RLIMIT_CPU) from the call child succeeded' ); }
-    elsif ( $v && $v->{res} eq 'denied' ) { case ( "X-rlimit-cpu\@$m", 0, "prlimit64 refused err=$v->{err}: the per-call RLIMIT_CPU of CORE 5.8.4 cannot be set from the call child" ); }
+    if ( $v && $v->{res} eq 'allowed' ) { case ( "X-rlimit-cpu\@$m", 1, "prlimit64(RLIMIT_CPU) from the call child lowered the soft limit $v->{was_soft} to $v->{soft} (hard $v->{hard}, the unit's LimitCPU); setrlimit: $v->{setrlimit}" ); }
+    elsif ( $v && $v->{res} eq 'denied' ) { case ( "X-rlimit-cpu\@$m", 0, "prlimit64 refused err=$v->{err} stage=$v->{stage} (soft was $v->{was_soft}, hard $v->{hard}; setrlimit: $v->{setrlimit}): the per-call RLIMIT_CPU of CORE 5.8.4 cannot be set from the call child" ); }
     else { case ( "X-rlimit-cpu\@$m", 0, 'prlimit64 killed the call child (~\@resources in the unit filter): ' . describe($r) ); }
     return;
 }

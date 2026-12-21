@@ -148,10 +148,18 @@ for m in $P0_MODS; do
     for kv in NoNewPrivileges=yes PrivatePIDs=yes ProtectProc=invisible ProcSubset=pid PrivateTmp=yes PrivateDevices=yes \
         ProtectKernelTunables=yes ProtectKernelModules=yes ProtectControlGroups=yes ProtectClock=yes ProtectHostname=yes \
         RestrictSUIDSGID=yes LockPersonality=yes MemoryDenyWriteExecute=yes RestrictNamespaces=yes \
-        SystemCallArchitectures=native KillMode=control-group DynamicUser=yes CapabilityBoundingSet=; do
+        SystemCallArchitectures=native KillMode=control-group CapabilityBoundingSet=; do
         got="$(p0_prop "$svc" "${kv%%=*}")"
         if [ "$got" != "${kv#*=}" ]; then bad="$bad ${kv%%=*}(wanted ${kv#*=} got '$got')"; fi
     done
+    got="$(p0_prop "$svc" DynamicUser)"
+    gotu="$(p0_prop "$svc" User)"
+    if grep -q '^static' "$P0_STATE/work-owner-$m" 2>/dev/null; then
+        if [ "$got" != no ] || [ "$gotu" != "$(basename "$svc" .service)" ]; then bad="$bad DynamicUser/User(wanted no/$(basename "$svc" .service) got '$got'/'$gotu')"; fi
+        emit INFO "deviation-static-user@$m" - "work-area form 'bound': DynamicUser=$got and User=$gotu instead of DynamicUser=yes, because StateDirectory= cannot start on this host"
+    elif [ "$got" != yes ]; then
+        bad="$bad DynamicUser(wanted yes got '$got')"
+    fi
     got="$(p0_prop "$svc" TasksMax)"
     if [ "$m" = p0a ]; then want=10; else want=24; fi
     if [ "$got" != "$want" ]; then bad="$bad TasksMax(wanted $want got '$got')"; fi
@@ -383,7 +391,7 @@ fi
 if need 110 idle; then
     wake
     t0=$SECONDS
-    declare -A gone
+    declare -A gone=()
     while [ $((SECONDS - t0)) -lt 100 ] && [ "${#gone[@]}" -lt 2 ]; do
         sleep 2
         for m in $P0_MODS; do
