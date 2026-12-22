@@ -607,7 +607,7 @@ if ($API_MODE) {
             # while(<$fh>), which clobbers the map's $_ - so building the hash inline
             # from $_ could yield a null user. +{...} forces a hashref.
             $result = $refused || { ok => 1, %$page, users => [
-                    map { my $u = $_; +{ user => $u, settings => effective_settings($u) } }
+                    map { my $u = $_; +{ user => $u, settings => _derive_settings($u) } }
                         @$names ] };
         }
         elsif ( $action eq 'group-add' ) {
@@ -676,7 +676,7 @@ if ($API_MODE) {
                 users => [
                     map {
                         my $u   = $_;
-                        my $eff = effective_settings($u);
+                        my $eff = _derive_settings($u);
                         +{ user => $u, settings => $eff, roles => _roles_of( $u, $eff ) }
                         }
                         @$names
@@ -2120,6 +2120,16 @@ sub _roles_of {
     my %held = map { $_ => ( ( $_ eq 'ui' ? $eff->{manager_ui} : $eff->{$_} ) ? 1 : 0 ) }
         @Lazysite::Auth::Settings::CAP_KEYS;
     return Lazysite::Auth::Settings::role_summary( $user, \%held );
+}
+
+# SM1626: THE DERIVATION ALONE, for a caller that has healed already. A page of accounts
+# healed once, before its first account, and each account then asked the heal again - a
+# full pass over the group store, 8 to 9 s for the fifty rows of the Users page. The
+# answer is the same: the heal is idempotent, and nothing between two accounts of one
+# request writes the group store.
+sub _derive_settings {
+    my ($user) = @_;
+    return Lazysite::Auth::Verify::effective_settings( $DOCROOT, $user );
 }
 
 sub effective_settings {
@@ -3924,6 +3934,7 @@ sub cmd_keys_list {
         } or $oauth = {};
     }
 
+    my $healed = 0;
     my @keys;
     for my $u ( sort keys %users ) {
         # SM668: an account with a LIVE OAUTH GRANT is listed whether or not it
@@ -3937,7 +3948,9 @@ sub cmd_keys_list {
         # account that exists - so this lists exactly what can already be
         # revoked.
         next unless ( defined $users{$u} && length $users{$u} ) || $oauth->{$u};
-        my $eff = effective_settings($u);
+        # SM1626: healed once for the list, not once per account.
+        _ensure_groups_seeded() unless $healed++;
+        my $eff = _derive_settings($u);
         # SM439: an interactive account that ALSO holds a machine channel is
         # LISTED, and was not.
         #

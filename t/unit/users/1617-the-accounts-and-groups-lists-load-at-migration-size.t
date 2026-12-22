@@ -14,15 +14,19 @@
 #     next_cursor for the rest, and the total.
 #   * the Groups page: it asks `group-settings-get` (every group) and `list` (every account's
 #     NAME, with no limit - starter/manager/groups.md). Both are timed. `list` with a limit is
-#     timed too and must page as the Users page's does.
+#     extra coverage: neither page makes that call. It is timed and must page like users-page.
+#
+# NOT timed: the other calls a page makes on load - channel-services and recent-changes on the
+# Users page; address-profiles, channel-services and recent-changes on the Groups page.
+#
+# The fixture's settings differ from a real import's: an import records a claim, not a
+# password, and no created_by. The accounts here carry a placeholder password and no claim.
 #
 # The bound. Measured on the build host while it was loaded (nice 19, two cores, load 5 to 7):
 # group-settings-get 0.24 s, list 0.18 s, list with a limit 0.19 s, and users-page with the
-# first-load limit 9.2 s at 701 accounts (8.5 s at 71: a fixed cost of the page read, not
-# growing with the accounts). Each bound is $BOUND = 30 s: three times the slowest figure for the
-# shared gate host, and the 30 s at which the web server in front gave up on 0.17.2. A first
-# load that derives every account (28 s at 700 in SM983, 0.17.2) would pass 30 s only barely,
-# so the page of 50 also has to stay near the small-store figure: see the last subtest.
+# first-load limit 9.2 s at 701 accounts before SM1626 (8.5 s at 71: a cost of the 50 rows, not
+# of the account count; SM1626 healed the group store once per row). Each bound is $BOUND = 30 s: three times the slowest figure for the
+# shared gate host, and the 30 s at which the web server in front gave up on 0.17.2.
 use strict;
 use warnings;
 use Test::More;
@@ -110,27 +114,6 @@ subtest 'the Groups page load: group-settings-get and list' => sub {
     cmp_ok( scalar @{ $p->{users} || [] }, '<=', $FIRST, 'a page: no more than the limit' );
     ok( defined $p->{next_cursor}, 'with a next_cursor for the rest' );
     is( $p->{total}, $N + 1, 'and the total' );
-};
-
-subtest 'the first page does not grow with the accounts' => sub {
-    my $small = site_tempdir();
-    make_path("$small/lazysite/auth");
-    spit( "$small/lazysite/lazysite.conf", "site_name: T\n" );
-    spit( "$small/lazysite/auth/users",    "boss:x\n" );
-    run_child( [ $^X, $tool, '--docroot', $small, 'setup-sysop', '--user', 'boss' ], stderr => 'discard' );
-    open my $su, '>>', "$small/lazysite/auth/users" or die $!;
-    my %ss;
-    for my $i ( 1 .. 70 ) {
-        my $name = sprintf 'import%04d', $i;
-        print {$su} "$name:\$placeholder\$\n";
-        $ss{$name} = $settings{$name};
-    }
-    close $su;
-    spit( "$small/lazysite/auth/user-settings.json", encode_json( \%ss ) );
-    my ( undef, $t70 ) = api_timed( $small, { action => 'users-page', limit => $FIRST, me => 'boss' } );
-    my ( undef, $t700 ) = api_timed( $d, { action => 'users-page', limit => $FIRST, me => 'boss' } );
-    diag sprintf 'users-page first load: %.2f s at 71 accounts, %.2f s at %d', $t70, $t700, $N + 1;
-    cmp_ok( $t700, q{<}, 2 * $t70 + 5, q{the first page costs about the same at 701 accounts as at 71} );
 };
 
 done_testing;

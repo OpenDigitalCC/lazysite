@@ -5,7 +5,7 @@ subtitle: "The Users page of 0.17.2 failed to load at 682 imported accounts. Pag
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - t/unit/users/1617 generates 700 accounts and five groups and times the pages first-load calls (users-page limit 50, group-settings-get, list) within 30 s, each answering a page with next_cursor and total. Test only; no runtime change."
+status-note: "SHIPPED (next release) - t/unit/users/1617 generates 700 accounts and five groups: users-page (limit 50) and a limited list answer a page with next_cursor and total; group-settings-get and list are timed, each within 30 s. Test only; no runtime change."
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: tests
