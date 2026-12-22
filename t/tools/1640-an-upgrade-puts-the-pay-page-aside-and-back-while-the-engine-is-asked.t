@@ -2,7 +2,7 @@
 # SM1590: THE PAY PAGE STAYS SERVED ACROSS THE UPGRADE THAT MOVES IT INTO THE PAYMENTS EXTENSION: THE COPY
 # AND ITS RENDERS ARE PUT ASIDE WHILE THE ENGINE IS ASKED, AND PUT BACK.
 #
-# The second half of t/tools/998's scenarios (see its header for the change, and t/lib/PayPageUpgrade.pm
+# Part of t/tools/998's scenarios (see its header for the change, and t/lib/PayPageUpgrade.pm
 # for the rig: a reinstall of this tree over a site made as the last release left it, with a probe that
 # asks /pay at every process the install starts). One file held them all until it ran past the 900 s
 # per-file limit on the build machine.
