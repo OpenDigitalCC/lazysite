@@ -1,6 +1,6 @@
-# Rows used by phase0/MEASUREMENTS.md, copied from tmp/p0bench-c4/results/results.tsv (339 lines: header, then four blocks appended by successive runs).
-# run A = lines 2-94 of that file: the first run (also lines 2-94 of tmp/p0bench-c1..c3). Its log was not kept; run-040959.log prints these rows in its final table.
-# run D = lines 202-338: run 043850 (run-043850.log). Run 040959 (lines 95-102) and run 041737 (lines 103-201) are superseded by D for every item D carries.
+# Rows used by phase0/MEASUREMENTS.md, copied from the bench's raw results.tsv (kept outside the repository; 339 lines: header, then four blocks appended by successive runs).
+# run A = lines 2-94 of that file: the first run (identical in the earlier collections). Its log was not kept; the log of run 040959 prints these rows in its final table.
+# run D = lines 202-339 (138 rows): run 043850. Run 040959 (lines 95-102) and run 041737 (lines 103-201) are superseded by D for every item D carries.
 # Where an item is in A and D, the D row is used; the A rows of surface.page.cgi.* and the failed 'surfaces' row are dropped for that reason.
 # Host, the same on every row: kernel=6.12.122+deb13-amd64; cpu_model=Intel(R) Xeon(R) CPU E5-2680 v3 @ 2.50GHz; vcpus=4; mem_kb=8131896; perl=5.40.1; nice=19; Debian 13.8; clocksource kvm-clock; work dir ext2/ext3; engine 0.17.20 (commit unknown).
 # loadavg_start (1-minute) per row: A 0.33 to 0.82; D 0.54 to 1.10.

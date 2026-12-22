@@ -236,7 +236,7 @@ Statements to correct, with the evidence:
    helper and `pack-objects`. p0b ran with 24. The formula needs a term from the module's exec
    profile.
 7. **The cost line of 5.8.4** ("a call costs about 1 to 5 ms of wall time plus 0.3 ms per
-   `svc`") does not match: median 7.2 to 14.8 ms per call and 0.6 to 1.4 ms per `svc` here, and
+   `svc`") does not match: p50 7.2 to 14.8 ms per call (6.2 to 14.8 ms pre-forked) and 0.6 to 1.4 ms per `svc` (1.2 to 1.7 ms pre-forked) here, and
    237 to 307 ms for a first call after idle. The study-host probe was taken at load 11 on a
    different host; the figures cannot be compared one for one.
 8. **The pre-forked fallback does not need `Socket::MsgHdr`** to pass the C-32 cases; the

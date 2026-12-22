@@ -8,16 +8,17 @@ figure or its status, and sets it against the ceiling it is meant for. The rows 
 
 All figures come from the lab VM `aidev-lzp0-bench` (4 vCPU Xeon E5-2680 v3, 8 GB, Debian
 13.8, perl 5.40.1, kernel 6.12.122, `nice -n 19`, engine 0.17.20) on 21 December 2026. The
-file `tmp/p0bench-c4/results/results.tsv` has 338 rows from four appended collections. This
-is how each row was assigned, from the logs and from the one-minute load average each row
-carries:
+bench's raw `results.tsv` (kept outside the repository, with the run logs) has 338 rows, on
+lines 2 to 339, from four appended collections. This is how each row was assigned, from the
+logs and from the one-minute load average each row carries. The rows used are in
+`bench/results-c4.tsv`, which every figure below cites by run and item:
 
 | Run | Lines of results.tsv | What it holds | Used |
 |---|---|---|---|
-| A: first run, no log kept | 2-94 | every stage except the surface pools: hooks, JSON, history commit, clocks, `ualarm`, counters, breaker, rate, dispatch, tripwire, differential, optree, deny-set, hit add-ons, the nine `needs-phase-1` rows; plus the first CGI page row and a failed `surfaces` row | Yes, for everything D lacks. `run-040959.log` prints these rows in its final table, and lines 2-94 are identical in `tmp/p0bench-c1`, `c2` and `c3` |
+| A: first run, no log kept | 2-94 | every stage except the surface pools: hooks, JSON, history commit, clocks, `ualarm`, counters, breaker, rate, dispatch, tripwire, differential, optree, deny-set, hit add-ons, the nine `needs-phase-1` rows; plus the first CGI page row and a failed `surfaces` row | Yes, for everything D lacks. `run-040959.log` prints these rows in its final table, and lines 2-94 are identical in the earlier collections kept outside the repository |
 | B: run 040959 | 95-102 | the `surfaces` stage only: three CGI page rows, `surfaces` failed ("no pool worker found", `run-040959.log` line 10), and the derived rows | No: D supersedes it |
 | C: run 041737 | 103-201 | surfaces and calibration; `surface.data` failed on both adapters (the request answered 404) | No: D supersedes it |
-| D: run 043850 | 202-338 | surfaces (all ten, CGI and pool, no failure), cache hit, calibration with no extensions and with today's twenty, and the derived rows | Yes. This is the latest complete run |
+| D: run 043850 | 202-339 (138 rows) | surfaces (all ten, CGI and pool, no failure), cache hit, calibration with no extensions and with today's twenty, and the derived rows | Yes. This is the latest complete run |
 
 So the rule is: a figure for a surface, the pooled cache hit, the calibration or a derived
 ceiling is from **run D (043850)**. A figure for any other item is from **run A**, the only
@@ -42,7 +43,7 @@ The ceilings were set from a study host. Three rows compare the two:
 
 | Row | This host | Study host or reference | Ratio |
 |---|---|---|---|
-| `calib.bench.render_cache_hit.ext0` (`tools/bench.pl`, unchanged, mean of 20, CGI wall) | 241.2 ms | 62.2 ms (SM142, `performance.md:326-328`) | 3.9 |
+| `calib.bench.render_cache_hit.ext0` (`tools/bench.pl`, unchanged, mean of 20, CGI wall) | 241.2 ms | 62.2 ms (the reference host, `docs/architecture/performance.md:326-328`) | 3.9 |
 | `clock.monotonic` (mean) | 0.98 us | 0.13 us (RE-1) | 7.5 |
 | `clock.thread_cpu` (mean) | 0.80 us | 2.1 us (RE-1) | 0.38 |
 | `json.parse_first.pp` (mean, a 146,881-byte index) | 141.5 ms | 65 ms (D9, SM1552, a 60 KB index) | 2.2 (the index differs in size) |
@@ -85,8 +86,8 @@ and "pooled cache hit 0.4-0.5 ms mean" (all `03 §1`, not in this repository). A
 - page/pool: 13.74 ms CPU mean against 5.5 ms.
 - Pooled `manager-api`, `control-api`, `mcp`, `dav`, `data` and `odoo` are relays: the worker
   routes and a fresh perl child runs the CGI (README). Their pooled cost is the children
-  column, 210 to 812 ms, which is 0 to 40 percent below the CGI CPU of the same surface (odoo
-  40, manager-api 18, data 16, mcp 9, dav 7, control-api 0). The CGI-hit target
+  column, 210 to 812 ms, which is 0.4 percent above the CGI CPU of the same surface for control-api and 7.5 to 40 percent
+  below it for the others (dav 7.5, mcp 9, data 16, manager-api 18, odoo 40). The CGI-hit target
   of D2 remains to be set from the page row.
 - Memory at 500 requests and across respawns was not measured (README, "Not measured at all").
 
@@ -221,7 +222,8 @@ MODULE-SPEC 8.5 estimates "tens of microseconds per `hit`"; 20.7 us mean and 40.
 within that. The breaker slot file under CGI: a request that made a module call pays a first
 read and an end-of-request flush, 119.6 + 69.9 = 189.5 us mean (p95 values add to 410 us).
 CORE 5.17 states no ceiling. Against the 300 us `post` ceiling the flush alone (mean 69.9 us,
-p95 163.8 us) is within; against a CGI request of 400 ms CPU it is 0.05 percent.
+p95 163.8 us) is within; against a CGI request of 400 ms CPU the flush alone is 0.017 percent
+and the read plus flush (189.5 us) is 0.05 percent.
 
 ## 9. The tripwire (run A)
 
@@ -316,8 +318,8 @@ exists (the note: "cache file beside the page: yes"). The calibration run report
 phases for a pooled page: `config` 12.1 ms, `identity` 0.2 ms, other 1.2 ms, `render` 1.0 ms
 (`calib.bench-surfaces.page.pool.ext0`, median total 14.46 ms). The configuration phase makes
 up most of the request. That is the defect filed as SM1622
-(`docs/feature-requests/SM1622-a-pooled-cache-hit-spends-12-ms-in-its-config-phase.md`, status
-shipped on a branch): the store-fault gate decoded `groups-settings.json` on every request, and
+(`docs/feature-requests/SM1622-a-pooled-cache-hit-spends-12-ms-in-its-config-phase.md`; the fix,
+commit 3c2659c9b, is on main and an ancestor of bd8b29e0b): the store-fault gate decoded `groups-settings.json` on every request, and
 the worker now holds the verdict by the file's identity. Its probe, 50 requests, took the config
 phase from 10.76 to 1.12 ms and the hit from 12.32 to 2.60 ms. **The figures in this file are of
 the engine before that fix** (0.17.20; SM1622 names main 4264d9491 for the bench run; the run

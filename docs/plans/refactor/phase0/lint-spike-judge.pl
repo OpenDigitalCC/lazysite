@@ -6,6 +6,10 @@
 #
 #   perl lint-spike-judge.pl hits.tsv > lint-spike-hits.tsv
 #
+# The judge assigns each verdict by rule, per group (the rules are the code below);
+# the false-positive rate follows from those rules. A person read the sources of every
+# group, and read every `name` hit's source line; see SPIKE-LINT.md.
+#
 # Verdicts:
 #   TP  the hit finds code that does what the rule behind the op forbids, or
 #       that the spec routes through a service (the reason names the rule and
@@ -54,7 +58,8 @@ while (<$fh>) {
     elsif ( $check eq 'stdin' ) { $r = 'F-01 read of STDIN; use the request body readers' }
     elsif ( $check eq 'unlisted' ) { $v = 'NOTE'; $r = "op $op is not on the 17.1 list" }
     elsif ( $check eq 'entersub' ) {
-        if    ( $detail =~ /^Lazysite::/ )                       { $r = 'F-08 call into a core package; use a $ctx service' }
+        if    ( $detail =~ /^Lazysite::Odoo(?:::|$)/ && $file =~ m{^extensions/payments/} ) { $r = 'F-08 call from the payments extension into the odoo extension, which is not core; use $ctx->service($id) of a declared service' }
+        elsif ( $detail =~ /^Lazysite::/ )                       { $r = 'F-08 call into a core package; use a $ctx service' }
         elsif ( $detail =~ /^File::Path::/ )                     { $r = 'F-01 builds or removes directories; use $ctx->storage' }
         elsif ( $detail =~ /^Cwd::/ )                            { $r = 'F-01 resolves a path through the file system; use $ctx->fs' }
         elsif ( $detail eq 'Time::HiRes::sleep' )                { $r = 'F-16 sleep or busy wait; use a job or check_deadline' }

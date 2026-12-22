@@ -6,17 +6,22 @@ December 2026. The detail is in `phase0/MEASUREMENTS.md`, `phase0/SPIKE-ISOLATIO
 file and row.
 
 **In short.** Of the six work items, items 3, 4 and 6 are done, item 1 is done for what blocks
-phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the five
-Exit criteria is not met: the budget table and enforcement defaults are not yet updated from
-the measurements. The spike criterion is met with two checks not run (the vhost templates on a
-web server, and the Hestia host). Four findings change the spec:
+phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the six
+Exit criteria rows in the table of section 1 is not met: the budget table and enforcement
+defaults are not yet updated from the measurements. The isolation spike row is met with two
+checks not run (the vhost templates on a web server, and the Hestia host). Four findings change
+the spec:
 
 - the crossing of an isolated call is 8.8 to 28.6 ms at p95 against a 6 ms ceiling, with and
   without pre-fork (a decision for the owner, section 3);
-- today's history commit is 62.4 ms at p95 against the 20 ms `content.changed` ceiling (D20
-  already says to prefer a job);
-- the pooled cache hit that the 1.2 times ceiling is based on is 13.2 ms, not 0.4 ms, because
-  of a defect since fixed (SM1622); the baseline needs a re-run;
+- today's history commit is 62.4 ms at p95 on this host against the 20 ms `content.changed`
+  ceiling; scaled by the host's 3.9 times CPU ratio it would be about 16 ms, under the
+  ceiling, so the row is over on this host and to be re-measured on a host of the study
+  host's speed (D20 says to prefer a job if over);
+- the pooled cache hit that the 1.2 times ceiling is based on is 13.2 ms against the 0.4 ms
+  of the spec (about 1.6 ms on this host at the 3.9 times ratio). A defect since fixed (SM1622)
+  accounts for part of the gap (its probe: 12.32 to 2.60 ms), not all of it; the baseline
+  needs a re-run;
 - the work-area form of CORE 5.8.2 (`StateDirectory=` with `DynamicUser=`) did not start on the
   lab image; the form that runs uses a static user.
 
@@ -52,8 +57,8 @@ The six work items:
    refuses `/lazysite/` before serving a file, so the page cache's new location is never
    served directly. Not run: no request was made against any web server (both spike result
    files list it as `NOT-COVERED`). Input to it is a **static read** of the shipped templates
-   (`tmp/vhost-lazysite-static-20261222.md`, made on main bd8b29e0b on 22 December 2026 by a
-   grep of each template for its own `/lazysite/` block; no server was run):
+   (`phase0/VHOST-STATIC.md`, made on main bd8b29e0b on 22 December 2026 by a search of each
+   template for its own `/lazysite/` block; no server was run):
    - Templates with their own `/lazysite/` block before any file is served: Apache
      `vhost-cgi.conf.example` (`Location /lazysite/`, line 180) and `vhost-fcgi.conf.example`;
      the Hestia templates (`lazysite.tpl` and `.stpl`, `lazysite-app`, `lazysite-cgi`,
@@ -87,12 +92,12 @@ The six work items:
 
 | # | Question | Evidence | Options the evidence supports | Recommendation |
 |---|---|---|---|---|
-| N1 | The crossing ceiling (P-13, 6 ms p95) | Per call p95 8.83 to 28.64 ms (fork) and 10.67 to 23.26 ms (pre-forked), two runs, two modules; the same module differs 2.6 to 3.2 times between runs; p50 7.2 to 14.8 ms (`SPIKE-ISOLATION.md` section 2) | Raise it to a figure from repeated bench runs; apply 6 ms to a narrower part; reduce crossings per page; drop the pre-fork from the design | Take the second measurement on the bench VM (4 vCPU, a stated load) before ruling. It serves every option. No number is settled here |
+| N1 | The crossing ceiling (P-13, 6 ms p95) | Per call p95 8.83 to 28.64 ms (per-call fork) and 10.67 to 23.26 ms (pre-forked), two runs, two modules; p50 7.22 to 14.83 ms (fork) and 6.22 to 14.77 ms (pre-forked); per `svc` p50 0.60 to 1.40 ms (fork) and 1.23 to 1.69 ms (pre-forked); the same module differs 2.6 to 3.2 times between runs (`SPIKE-ISOLATION.md` section 2) | Raise it to a figure from repeated bench runs; apply 6 ms to a narrower part; reduce crossings per page; drop the pre-fork from the design | Take the second measurement on the bench VM (4 vCPU, a stated load) before ruling. It serves every option. No number is settled here |
 | N2 | The work-area form of CORE 5.8.2 | `StateDirectory=` failed to start in every form on the lab image ("Failed to allocate user namespace: Operation not permitted"); a static user with a bound directory started; a dynamic user's name did not resolve in one run (`SPIKE-ISOLATION.md` section 6, item 1) | Find the cause on the image; adopt the static-user `bound` form for modules with a work area; refuse a work area under `DynamicUser` | Find the cause before choosing: the spec's uid-per-unit-lifetime scale argument (V3-M4) does not hold for a static user |
-| N3 | D20: the history commit synchronous or a job | 62.39 ms p95 against 20 ms (`MEASUREMENTS.md` item 5) | D20 already says "prefer a job if over", keeping `t/unit/lib/18-git-guarantee.t`'s guarantee | Rule it a job. A job still has to meet the contract of `t/unit/lib/18-git-guarantee.t`: version recording can never silently cease (one commit per write operation, and a failed commit reported in the same state by every surface). How a queued job keeps that is phase 6 work |
-| N4 | The baseline of the pooled-hit ceiling (P-1, CORE 5.15) | The 13.15 ms hit included the SM1622 defect; the probe after the fix gives a hit of 2.60 ms | Keep "1.2 times today's pooled hit" against the fixed engine; or state an absolute ceiling | Re-run `cache_hit.pool.*` on the fixed engine, then keep the ratio and add an absolute figure set in phase 2 from the first hot-path measurement |
+| N3 | D20: the history commit synchronous or a job | 62.39 ms p95 against 20 ms on this host; scaled by the 3.9 times CPU ratio about 16 ms, under the ceiling (`MEASUREMENTS.md` item 5) | D20 says "prefer a job if over", keeping `t/unit/lib/18-git-guarantee.t`'s guarantee. The row is over on this host and may not be over on the study host's speed | Re-measure on a host of the study host's speed before ruling. If it is still over, rule it a job. A job still has to meet the contract of `t/unit/lib/18-git-guarantee.t`: version recording can never silently cease (one commit per write operation, and a failed commit reported in the same state by every surface); how a queued job keeps that is phase 6 work |
+| N4 | The baseline of the pooled-hit ceiling (P-1, CORE 5.15) | The 13.15 ms hit included the SM1622 defect; the probe after the fix gives a hit of 2.60 ms; the spec's 0.4 ms is about 1.6 ms at this host's 3.9 times ratio | Keep "1.2 times today's pooled hit" against the fixed engine; or state an absolute ceiling | Re-run `cache_hit.pool.*` on the fixed engine, then keep the ratio and add an absolute figure set in phase 2 from the first hot-path measurement |
 | N5 | A number for core's per-page work (the `page.output` differential, the sanitiser; P-13) | 1.08 ms (5 KB), 1.79 ms (20 KB), 8.45 ms (100 KB) p95 for the regex stand-in alone | A flat figure; a per-KB figure (about 80 us per KB here); a size cap above which the check is skipped or refuses | A per-KB figure, set after the real check exists (phase 5). Record the lower bound now |
-| N6 | Wall-clock sampling in the `hot` class (RE-1, CORE 5.17) | The monotonic read costs 0.98 us here against 0.13 us; the sampled overhead is 2.36 us against 0.3 us | Sample the wall clock on the same one call in 16 as the CPU clock for `hot` and `post`; keep it on every call | Sample both on one in 16 for `hot` and `post`; a 50 us ceiling cannot carry 2.4 us of bookkeeping on every call |
+| N6 | Wall-clock sampling in the `hot` class (RE-1, CORE 5.17) | The monotonic read costs 0.98 us here against 0.13 us; the sampled overhead is 2.36 us against 0.3 us, which is 4.7 percent of the 50 us `hot` ceiling per call (the measured form, 4.07 us, is 8.1 percent) | Sample the wall clock on the same one call in 16 as the CPU clock for `hot` and `post`; keep it on every call | Sample both on one in 16 for `hot` and `post`, which takes the wall-clock read out of the 4.7 percent. The figure is one run on this host |
 
 ### 3.2 Open decisions that block phase 1 (`DECISIONS.md` section 2)
 
@@ -105,13 +110,21 @@ adds.
 | D5 vocabulary "module", `extensions:` kept | Yes | None |
 | D1 ratify ADR 0008, freeze core API 1.0 when the first modules ship | Yes; additive-only after 1.0 | The 21 December ruling "Continue without freeze" is about product features; D1 is a contract freeze. This report treats them as different and does not revise D1; the owner can say otherwise |
 | D22 gates and review owned by core; a second-party reviewer | Yes; the owner or a reviewer the owner names | None |
-| D11 who rules on the elevated-capability allowlist | The owner rules each entry | The lint spike lists the 62 core functions today's extensions call (F-08) and four `hmac_sha256_hex` calls: input to the allowlist ruling |
+| D11 who rules on the elevated-capability allowlist | The owner rules each entry | The lint spike lists the 58 core functions today's extensions call (F-08) and four `hmac_sha256_hex` calls: input to the allowlist ruling |
 | D35 module code in root-owned versioned directories | Yes | The spike ran the sync and units against root-owned inputs and passed (`SYNC-*`) |
 | D42 regex bounded by lint F-24, `RLIMIT_CPU` and review | Accept | `X-rlimit-cpu` passes once `setrlimit` and `prlimit64` are re-allowed (`SPIKE-ISOLATION.md` section 6, correction 2) |
 | D33 `$ctx->crypto` with keys core holds | Yes | Four `Digest::SHA::hmac_sha256_hex` calls in today's extensions would move to it |
 | D32, D39 CSRF visitor token (`vt2`) for anonymous public POSTs | Yes | None |
 | D14 module-defined points for system and bundled modules only | Yes | None |
 | D16 no durable writes in a pool page worker | Yes | The lint spike counts 282 file-operation hits in today's extensions (`SPIKE-LINT.md`): the amount of file I/O that has to move behind services |
+
+Not phase 1 blockers, but phase 0 bears on them (`DECISIONS.md` section 3):
+
+| # | Recommendation | What phase 0 adds |
+|---|---|---|
+| D7 compiled executor | Defer; revisit only if phase 0 shows hot-path CPU or memory binding | No binding on the pooled hot path: the added work of the hit path is 7.4 us p95, core's dispatch floor 24.09 us p95 against the 50 us `hot` ceiling, and the pool worker's RSS is 33.6 to 34.1 MB idle and 35.8 to 38.1 MB after 30 requests on every surface (`MEASUREMENTS.md` items 1, 7, 13). The CGI hit is binding: 404.5 ms CPU, 244 ms of it compile. That compile cost is what the small dependency-free hot-path module (CORE 5.15) addresses, not a second language. Memory at 500 requests was not measured. Recommendation stands: defer |
+| D8 no Mojolicious or Dancer2; PSGI adapter only if a host needs it | Yes | Nothing measured bears on it |
+| D21 two tiers (as amended by D37) | Rule with D37, which is ruled: yes | The spike exercised the isolated tier (123 of 123 cases pass); the in-process tier rests on the lint, 806 hits and 2.5 percent false positives (`SPIKE-LINT.md`) |
 
 Decisions that fall due in later phases (D27, D24, D31 at phase 3; D10, D15 at phase 5; D12,
 D13 at phase 4; D34, D41 at phase 6; D2, D17, D19 at phases 8 and 9) are unchanged. D2 takes
@@ -135,9 +148,9 @@ The spec files are not edited by this report.
 | 2 | P-1 and CORE 5.15: pooled-hit CPU p95 at most 1.2 times today's | Added work 7.4 us p95 (0.04 percent); ceiling 23.451 ms on the pre-fix baseline | Confirms the added work is small; **changes** what the ratio is taken against (N4) |
 | 3 | CORE 5.15 "added work per hit": decision file, one `stat` of `flags.json`, one deny-set `stat` | 2.0, 2.0 and 1.1 us for flags, decision-file and prefix check; the deny-set `stat` 2.58 us (present) and 1.53 us (absent) at 100,000, no growth from 1,000 | **Confirms**; dentries were cached, cold not measured |
 | 4 | RE-1 and CORE 5.17: "0.13 us per monotonic read and 2.1 us per thread-CPU read"; "a sampled hot call pays about 0.3 us and a measured call about 4.5 us" | 0.98 us; 0.80 us; sampled 2.36 us; measured 4.07 us | **Changes** the monotonic cost (7.5 times), the thread-CPU cost (0.38 times) and the sampled overhead (about 8 times). The measured figure holds (N6) |
-| 5 | MODULE-SPEC 6.2: `content.changed` 20 ms; D20 | History commit 45.97 ms mean, 62.39 ms p95, git children 37.17 ms | **Over**; D20's own condition is met (N3) |
+| 5 | MODULE-SPEC 6.2: `content.changed` 20 ms; D20 | History commit 45.97 ms mean, 62.39 ms p95, git children 37.17 ms; scaled by 3.9 about 16 ms p95 | **Over on this host; to re-measure** on a host of the study host's speed (N3) |
 | 6 | P-13: core's per-page work is a core budget "measured in phase 0" | Differential stand-in 1.08, 1.79, 8.45 ms p95 at 5, 20 and 100 KB | **No number exists** to set it against (N5) |
-| 7 | P-13 and CORE 5.8.4: crossing 6 ms p95; "a call costs about 1 to 5 ms of wall time plus 0.3 ms per `svc`" | p50 7.2 to 14.8 ms per call; 0.6 to 1.4 ms per `svc`; first call after idle 237 to 307 ms | **Changes** the cost line; the ceiling is a decision (N1) |
+| 7 | P-13 and CORE 5.8.4: crossing 6 ms p95; "a call costs about 1 to 5 ms of wall time plus 0.3 ms per `svc`" | Per call p50: 7.22 to 14.83 ms (fork), 6.22 to 14.77 ms (pre-forked); per `svc` p50: 0.60 to 1.40 ms (fork), 1.23 to 1.69 ms (pre-forked); first call after idle 237 to 307 ms | **Changes** the cost line; the ceiling is a decision (N1) |
 | 8 | CORE 5.8.4 pre-fork "so the fork leaves the latency path" | p50 7.6 and 6.2 ms pre-forked against 7.2 and 7.2 fork (c11); no change at p95 | **Not supported** by the rows: the fork is not where the median goes |
 | 9 | CORE 5.8.2 work area: `DynamicUser=yes` with `StateDirectory=` | Failed to start on the lab image; static user with a bound directory runs | **Changes** (N2) |
 | 10 | CORE 5.8.2 hardening `~@resources` with 5.8.4 per-call `RLIMIT_CPU` | `prlimit64` killed the call child with SIGSYS until `setrlimit prlimit64` were re-allowed | **Changes**: add the re-allow to the unit |
@@ -154,7 +167,7 @@ The spec files are not edited by this report.
 | 21 | MODULE-SPEC 17.1 load-time walk "measured in phase 0" | 1.74 ms mean, 4.35 ms p95 per file; 1.08 us per op | **Confirms** it fits `compile_cpu_ms` 30; `compile_cpu_ms` itself needs a CPU measure (today's libraries take 49 ms wall) |
 | 22 | MODULE-SPEC 17.1 and F-23 allowlists | 806 hits, 20 false (all `File::Basename`, `version->parse`, raw `Digest::SHA`); 93 uses of `flock`, `umask`, `waitpid`, `pipe` not on the op list; imports must be resolved to their defining package; anonymous subs are 4.6 percent of ops | **Changes** the lists and 17.1's text (`SPIKE-LINT.md`, last section) |
 | 23 | D9 `Cpanel::JSON::XS` as a hard `Depends` ("65 ms against 0.62 ms") | First parse in a fresh perl 2.10 against 141.5 ms (ratio 67.35); load plus first parse about 10.6 against 172.6 ms | **Confirms** the direction; the absolute PP figure is 2.2 times the quoted one |
-| 24 | CORE 5.15: "today a hit compiles the processor and its 21 parts (81 modules, 210 ms CPU on `page/cgi`)" | 86 modules in `%INC`; 404.5 ms CPU mean with twenty extensions (338.8 with none); compile 244 ms of it | **Changes** the figures; the extensions add about 66 ms to a CGI request and nothing measurable to a pooled one |
+| 24 | CORE 5.15: "today a hit compiles the processor and its 21 parts (81 modules, 210 ms CPU on `page/cgi`)" | 86 modules in `%INC`; 404.5 ms CPU mean with twenty extensions (338.8 with none); compile 244 ms of it | **Changes** the figures; the extensions add about 66 ms to a CGI request; a pooled page request shows no measurable change, and a pooled cache hit costs 2.0 ms more mean and 6.0 ms more at p95 (11.14 to 13.15, 13.52 to 19.54 ms; one run, `MEASUREMENTS.md` section 2) |
 | 25 | MODULE-SPEC 6.2 basis: "manager and DAV SLO p99 under 2 s" | Manager-api pooled wall p95 951.7 ms; manager-page CGI wall p95 1,511 ms; dav pooled wall p95 771.7 ms | Consistent at p95; p99 was not measured |
 | 26 | MODULE-SPEC 11.1 `compile_cpu_ms` cap 30 | `optree.compile` mean 49.16 ms wall per file, p95 94.33 ms | **Unsettled**: wall in a fresh perl including shared engine modules, not CPU of the module's own compile (C-23 measures that) |
 | 27 | The hot path's `post` ceiling 300 us | Breaker flush p95 163.8 us under CGI | Within |

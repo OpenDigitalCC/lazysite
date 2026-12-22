@@ -11,8 +11,8 @@ Files in this directory:
 - `lint-spike-judge.pl`: the judgement of each hit, written as rules (the hits were read by
   group before the rules were fixed).
 - `lint-spike-hits.tsv`: **every hit**, with `file`, `line`, `op`, `check`, `detail`, `verdict`
-  (`TP`, `FP` or `NOTE`), `reason`, and `source` (the source line). 900 rows: 806 hits and 93
-  `NOTE` rows (ops outside the 17.1 list, below), less the header.
+  (`TP`, `FP` or `NOTE`), `reason`, and `source` (the source line). 899 data rows (806 hits, 93 `NOTE`
+  rows for ops outside the 17.1 list, below) plus a header line.
 
 Reproduce: `perl docs/plans/refactor/phase0/lint-spike.pl --root <checkout> --out hits.tsv`, then
 `perl docs/plans/refactor/phase0/lint-spike-judge.pl hits.tsv > lint-spike-hits.tsv`. The walk
@@ -85,7 +85,25 @@ The definition used: a hit is a **true positive** when the code does what the ru
 op forbids, or when the spec sends the same work through a service (the reason names the rule
 and the replacement). It is a **false positive** when the code does nothing the rules aim to
 stop and the spec names no replacement, so the only fix is to extend the allowlist. Each row of
-`lint-spike-hits.tsv` carries its reason. The groups:
+`lint-spike-hits.tsv` carries its reason.
+
+**How the verdicts were assigned.** `lint-spike-judge.pl` assigns every verdict by rule, per
+group, from the hit's check, op and detail; the false-positive rate follows from those rules, so
+it is only as good as they are. The rules: a refused op by name, `require`, `%ENV`, `STDIN` and
+string `eval` are `TP` (the reason is the F-rule); an `entersub` into a `Lazysite::` package,
+`File::Path`, `Cwd`, `Time::HiRes`, `POSIX::_exit`, `JSON::PP` or `Digest::SHA::hmac_sha256_hex`
+is `TP` with the F-rule and its replacement; a method call on `JSON::PP`, the OOM library, an
+HTTP client, `IO::Select` or `->can` is `TP`; and `File::Basename::*`, `version->parse` and
+`Digest::SHA::sha256` are `FP` (pure, not on the F-23 list, no replacement named).
+
+**What was read.** The agent that wrote the spike (not a human reviewer) read: the source line
+of all 282 by-name hits; all 9 `%ENV` hits and both `require` hits; the source lines of the
+`File::Basename`, `version`, `sha256`, `hmac_sha256_hex`, `POSIX` and `Time::HiRes` hits and of
+a sample of the `JSON::PP` hits; and the list of distinct functions and classes in the `entersub`
+and `method` groups with their counts. Not read line by line: the 310 core `Lazysite::` hits,
+the other `JSON::PP` hits, the OOM-library method hits, `File::Path` and `Cwd` hits. For those
+the verdict is the rule's, applied by package. A human check of a sample of those rows
+is the sensible next step. The groups:
 
 True positives, 786:
 
@@ -93,11 +111,16 @@ True positives, 786:
   F-01 and F-02. Every source line was read; none is an in-memory `open` (the judge rule for
   that case matched nothing). `-r _` and `-w _` reuse a previous `stat` and are counted as the
   file-test ops they are.
-- 317 calls into `Lazysite::*` core packages (62 distinct functions, F-08), led by
+- 310 calls into `Lazysite::*` core packages (58 distinct functions, F-08), led by
   `Lazysite::Util::log_event` 112, `Lazysite::Paths::lazysite_dir` 26,
   `Lazysite::Util::cannot_read` 20, `Lazysite::Util::write_private_atomic` 17,
   `Lazysite::Util::secure_write_perms` 11, `Lazysite::Timing::to` 9,
   `Lazysite::Endpoint::random_hex` 8 and `Lazysite::Util::const_eq` 7. These are true by F-08;
+  seven further `Lazysite::Odoo*` calls are from the payments extension into the odoo extension
+  (`Payments/Check.pm:56` and `:59`, `Payments/Oom.pm:64`, `:146`, `:160` and `:164`,
+  `Payments/Record.pm:467`; four distinct functions: `find_binding`, `confirm_paid_problem`,
+  `call`, `order_event`). That is not core: it is true under F-08 and F-23, and the replacement is
+  `$ctx->service($id)` of the other module (CORE 6.1), not a core API;
   they are also the list of what `$ctx` and `Lazysite::Module::API` must replace.
 - 63 uses of `JSON::PP` (31 function calls, 32 `JSON::PP->new`): F-23 and F-07; the spec's
   replacement is `Lazysite::Module::API` `json_*`.
@@ -137,8 +160,11 @@ reason "F-23 JSON::PP is not allowed", so both counts can be recomputed from it.
   rows: `umask` 67, `flock` 19, `waitpid` 6, `pipe` 1. (`sleep`, `exit`, four-argument `select`,
   `chdir`, `chroot`, `fcntl` and `ioctl` were also looked for and are absent from these files.) The
   list names `wait` but not `waitpid`.
-- Reported lines are the line of the statement's first `nextstate`; a statement spread over
-  several lines reports its first (`Payments/Pages.pm:72`).
+- A reported line is the line of the nearest `nextstate` before the op, not always where the
+  statement starts: a hit inside a multi-line statement can sit on a continuation line (for
+  example `Odoo.pm:766` and `Ext/OIDC.pm:436`, `log_event` calls inside statements that start on
+  the line before), and a statement's first line can be reported for ops further
+  down it (`Payments/Pages.pm:72`). The `source` column shows the line reported, not the whole statement.
 
 ## What 17.1 would need to change
 
@@ -153,8 +179,8 @@ To cut the false positives (20 to 0):
 
 To cut work the true positives cause (not false positives, but the migration cost they show):
 
-3. Give the 62 distinct core functions in use an API: the leaders are logging, path lookup,
-   private atomic writes, constant-time compare, timing and random hex. Of the 317 F-08 hits,
+3. Give the 58 distinct core functions in use an API: the leaders are logging, path lookup,
+   private atomic writes, constant-time compare, timing and random hex. Of the 310 F-08 hits,
    the top eight functions are 210.
 4. Decide a `deps.perl` entry for the OOM library before odoo's 43 hits can pass (F-23 says so).
 

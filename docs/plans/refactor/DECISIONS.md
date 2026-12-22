@@ -26,8 +26,7 @@ Meaning, as recorded:
   the open question "whether the next stable decision is at the end of phase
   3".
 - The early-January 0.18.0 stable cut is dropped.
-- There is no feature freeze. The refactor goes on into phase 1 with edge
-  releases; features continue to ship beside it.
+- There is no feature freeze.
 
 ## 1. Blocking phase 0 (what the spike and measurements test)
 
