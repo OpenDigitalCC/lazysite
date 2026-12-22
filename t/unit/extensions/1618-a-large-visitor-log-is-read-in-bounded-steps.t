@@ -13,11 +13,10 @@ use warnings;
 use Test::More;
 use JSON::PP   qw(decode_json encode_json);
 use POSIX      qw(strftime);
-use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
-use TestHelper qw(repo_root);
+use TestHelper qw(repo_root site_tempdir run_child);
 
 my $extension = repo_root() . '/extensions/stats.pl';
 ok( -f $extension, 'the stats extension is present' );
@@ -27,7 +26,7 @@ my $BASE = time() - 600;
 
 sub fixture {
     my ($conf) = @_;
-    my $d = tempdir( CLEANUP => 1 );
+    my $d = site_tempdir();
     make_path("$d/lazysite/cache");
     make_path("$d/lazysite/logs");
     open my $cf, '>', "$d/lazysite/lazysite.conf" or die $!;
@@ -272,7 +271,7 @@ subtest 'the server-log ingest is bounded the same way' => sub {
 sub run_args {
     my ( $d, @args ) = @_;
     local $ENV{DOCUMENT_ROOT} = $d;
-    my $out = qx($^X \Q$extension\E @args 2>/dev/null);
+    my $out = run_child( [ $^X, $extension, @args ], stderr => 'discard' )->{out};
     return decode_json( length $out ? $out : '{}' );
 }
 

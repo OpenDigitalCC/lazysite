@@ -37,7 +37,7 @@ my $dom = <<'JS';
 function El() { this.textContent = ''; this.className = ''; }
 var els = { status: new El(), 'stats-body': new El() };
 var document = { getElementById: function (id) { return els[id] || null; } };
-var API = '/api', statsScript = 'stats.pl', STATS_MAX_ROUNDS = 30, statsRun = 0;
+var API = '/api', statsScript = 'extensions/stats.pl', STATS_MAX_ROUNDS = 30, statsRun = 0;
 var calls = 0, rendered = [], queue = [], always = null;
 function renderStats(d) { rendered.push(d); }
 function fetch(url, opt) {

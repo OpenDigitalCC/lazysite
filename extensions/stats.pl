@@ -876,7 +876,7 @@ if ( $arg{export} ) {
     #   --day  YYYY-MM-DD  one day's durable rollup
     #   --month YYYY-MM    one month's durable rollup
     #   --trails YYYY-MM-DD  one day's recorded trails (SM394)
-    $NO_BUDGET = 1 if $arg{no_budget};    # SM1618: the daily job reads to the end
+    $NO_BUDGET = 1 if $arg{no_budget};          # SM1618: the daily job reads to the end
     my $view = export_stats( $arg{window} );    # ingest + persist durable files
 
     # P15 (ruled 2026-10-12, "Record host"): a view of some domains only. The
@@ -3415,8 +3415,8 @@ sub _export_ingest_first_party {
         $WORK{log_bytes_read} += ( $size - $offset );    # SM342
         while ( my $line = <$fh> ) {
             last unless $line =~ /\n\z/;    # incomplete final line: next time
-            # SM1618: checked BEFORE the line is taken, so a line the budget
-            # stops at is left for the next call and the offset never passes it.
+                # SM1618: checked BEFORE the line is taken, so a line the budget
+                # stops at is left for the next call and the offset never passes it.
             if ( _budget_spent( $budget, $INGEST{lines} ) ) { $spent = 1; last }
             $INGEST{lines}++;
             $pos += length $line;
