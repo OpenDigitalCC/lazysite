@@ -4,8 +4,8 @@ title: "SM1631: a site has three public faces: web, world and machine"
 subtitle: "A site or app shows itself to people as web pages or as a 3D place, and to computers over MCP and the like. The wallboard suite being built on BOOM is the first 3D face and should become lazysite's."
 brand: plain
 standard-margins: true
-status: open
-status-note: "OPEN - the owner's framing of 22 December 2026, with the dev agent's recommendations. Needs rulings on five points before anything is specified: the face model, world as an extension, what moves from BOOM Lab and when, the public machine face, and the rule that nothing exists in one face only."
+status: candidate
+status-note: "CANDIDATE - the owner's framing of 22 December 2026, with the dev agent's recommendations. Needs rulings on five points before anything is specified: the face model, world as an extension, what moves from BOOM Lab and when, the public machine face, and the rule that nothing exists in one face only."
 raised: 2026-12-22
 raised-by: "the owner, 22 December 2026"
 area: architecture
