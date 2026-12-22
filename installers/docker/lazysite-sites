@@ -63,11 +63,12 @@ ALWAYS_ON=$SITES/always-on.conf
 TOOLS=${LAZYSITE_TOOLS:-$ENGINE/tools}
 CATALOGUE=${LAZYSITE_CATALOGUE:-/srv/catalogue}
 RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
-# SM1629: where the container lays each site's pool conf (the entrypoint's POOLS_DIR, the same default).
-# The check reads the confs there, through LAZYSITE_POOLS_DIR (pool_conf_for) and
-# LAZYSITE_CHECK_POOLS (the front-end evidence); lazysite-spawn run passes the environment on.
-export LAZYSITE_POOLS_DIR=${LAZYSITE_POOLS_DIR:-$SITES/.pools}
-export LAZYSITE_CHECK_POOLS=${LAZYSITE_CHECK_POOLS:-$LAZYSITE_POOLS_DIR}
+# SM1629: where the container lays each site's pool conf: the entrypoint's POOLS_ROOT, the same fixed
+# place (LAZYSITE_CONTAINER_POOLS moves it, for tests only). A site's conf is in POOLS_ROOT/NAME, which
+# only that site's group reads; every command run as a site is given that directory as
+# LAZYSITE_POOLS_DIR and LAZYSITE_CHECK_POOLS, and an operator's own value is not read.
+POOLS_ROOT=${LAZYSITE_CONTAINER_POOLS:-$SITES/.pools}
+unset LAZYSITE_POOLS_DIR LAZYSITE_CHECK_POOLS
 PERL=${LAZYSITE_PERL:-perl}
 CURL=${LAZYSITE_CURL:-curl}
 PORT=${LAZYSITE_PORT_INTERNAL:-8080}
@@ -80,7 +81,7 @@ fail() { printf 'lazysite-sites: %s\n' "$*" >&2; exit 2; }
 site_run() {    # NAME COMMAND...
     local n=$1
     shift
-    "$PERL" "$SPAWN" run "$n" -- "$@"
+    LAZYSITE_POOLS_DIR="$POOLS_ROOT/$n" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$n" "$PERL" "$SPAWN" run "$n" -- "$@"
 }
 
 # SM1602: what arrives or leaves on a pipe (`-`) passes through a directory that only its
@@ -402,7 +403,7 @@ cmd_check() {
     local group
     group=$("$PERL" "$SPAWN" group "$1") || exit $?
     [ -n "$group" ] || fail "the group $1 is run in could not be read (lazysite-spawn group $1 said nothing)"
-    exec "$PERL" "$SPAWN" run "$1" -- "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE" --group "$group"
+    LAZYSITE_POOLS_DIR="$POOLS_ROOT/$1" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$1" exec "$PERL" "$SPAWN" run "$1" -- "$PERL" "$ENGINE/tools/lazysite-check.pl" --docroot "$SITES/$1/html" --cgibin "$ENGINE" --group "$group"
 
 }
 

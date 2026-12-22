@@ -214,7 +214,7 @@ unless ( -d $LZ ) {
 }
 
 # --- expected owner / group (default: derived from the docroot itself) -------
-my @ds      = stat $DOC;
+my @ds = stat $DOC;
 # SM1361 R1: all digits are a number (a site in the shared container is a uid and a gid with no
 # passwd or group entry, and install.pl is told --serving-group GID); anything else is a name.
 my $exp_uid
@@ -4675,6 +4675,7 @@ sub find_pool_conf {
             $v{workers}    = $1 if $l =~ /^\s*WORKERS\s*=\s*"?([^"\s]*)"?/;
             $v{socket}     = $1 if $l =~ /^\s*SOCKET\s*=\s*"?([^"\s]+)"?/;
             $v{cgibin}     = $1 if $l =~ /^\s*CGIBIN\s*=\s*"?([^"\s]+)"?/;    # ruling 203
+            $v{container} = $1 if $l =~ /^\s*CONTAINER\s*=\s*"?([^"\s]*)"?/; # SM1629: the container's own conf
 
 # SM1512 R2 (n969): the whole value, so a bad one is named as written. The last line wins.
             for my $k (qw(CPU_QUOTA MEMORY_MAX RELAY_NICE)) {
@@ -4721,6 +4722,13 @@ sub report_pool_status {
     my $sock = length( $p->{socket} // '' ) ? $p->{socket} : "/run/lazysite/$p->{instance}.sock";
     my $ws = "$w worker" . ( $w == 1 ? '' : 's' );
     return report( 'OK', "pool: yes, $ws ($p->{file})" ) if -S $sock;
+    if ( ( $p->{container} // '' ) eq '1' ) { # SM1629: the container's pool; this user may not see its socket
+        require File::Basename;
+        return report( 'OK', "pool: yes, $ws ($p->{file}; its socket $sock is not visible to this user)" )
+            unless -x File::Basename::dirname($sock);
+        return report( 'WARN', "pool: configured, $ws ($p->{file}), but its socket $sock is not there",
+            "The pool is not running: it starts on the site's next request, or run lazysite-sites restart $p->{instance}." );
+    }
     return report( 'WARN', "pool: configured, $ws ($p->{file}), but its socket $sock is not there",
         'The pool is not running, so this site is served by plain CGI until it is '
             . "started: systemctl start lazysite\@$p->{instance}." );
@@ -4953,16 +4961,16 @@ sub own_shared_engine {
 sub report_pool_limits {
     my $p = find_pool_conf();
     my ( $cpu, $mem, $nice, $where, $container );
-    if ($p) {
+    if ( $p && ( $p->{container} // '' ) ne '1' ) {
         ( $cpu, $mem, $nice ) = map { $p->{$_} // '' } qw(cpu_quota memory_max relay_nice);
         $where = "the pool conf $p->{file}";
     }
-    elsif ( defined own_shared_engine() ) { # SM1594: the engine this tool runs from, never the site's cgi-bin
+    elsif ( defined own_shared_engine() || $p ) { # SM1594: the engine this tool runs from, never the site's cgi-bin; SM1629: or a container conf (CONTAINER=1)
         ( $cpu, $mem, $nice ) = map { $ENV{$_} // '' } qw(LAZYSITE_CPU_QUOTA LAZYSITE_MEMORY_MAX LAZYSITE_RELAY_NICE);
         s/\A\s+|\s+\z//g for ( $cpu, $mem, $nice );
         ( $where, $container ) = ( "the container's LAZYSITE_CPU_QUOTA, LAZYSITE_MEMORY_MAX and LAZYSITE_RELAY_NICE", 1 );
     }
-    else { return }                         # no pool: nothing here applies
+    else { return }                               # no pool: nothing here applies
 
     if ( my $bad = pool_limit_problem( $cpu, $mem, $nice ) ) {
         return report( 'FAIL', "pool limits: $bad (in $where)",
@@ -5620,11 +5628,12 @@ sub pool_conf_for_site {
         my $user  = $kv{USER};
         my $group = length( $kv{GROUP} // '' ) ? $kv{GROUP} : 'www-data';
         return {
-            conf  => "$dir/$c",
-            user  => $user,
-            uid   => ( defined $user ? ( getpwnam $user )[2] : undef ),
-            group => $group,
-            gid   => ( getgrnam $group )[2],
+            conf      => "$dir/$c",
+            container => $kv{CONTAINER},
+            user      => $user,
+            uid       => ( defined $user ? ( getpwnam $user )[2] : undef ),
+            group     => $group,
+            gid       => ( getgrnam $group )[2],
         };
     }
     return undef;
@@ -5637,6 +5646,7 @@ sub pool_conf_for_site {
 # wrapper creates store files as www-data, so they are named again until --fix runs.
 sub report_pool_store_owners {
     my $pool = pool_conf_for_site() or return;
+    return if ( $pool->{container} // '' ) eq '1'; # SM1629: the container's conf names no USER=
     unless ( defined $pool->{uid} && defined $pool->{gid} ) {
         report( 'WARN',
             "the pool conf $pool->{conf} names "
@@ -5742,7 +5752,7 @@ sub report_store_groups {
             next;
         }
         my $shared  = $s[5] == $exp_gid && $exp_gid != $site_gid;
-        my $foreign = !$shared && !user_in_group( $site_user, $s[5] );
+        my $foreign = !$shared          && !user_in_group( $site_user, $s[5] );
         next unless $shared || $foreign;
         $bad_dirs++;
         my $now = group_name_of_gid( $s[5] );

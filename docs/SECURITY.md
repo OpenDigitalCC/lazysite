@@ -106,8 +106,11 @@ Trust boundaries (each is where an attacker's input crosses into trusted code):
     SM1515 R1: behind the one-rule pool (FRONT_DOOR=1 in its conf) the payments endpoint has a
     parent of its own (the payments-endpoint service). The split templates route only the Odoo
     path to the pool, so they start none; a container site starts one because the container
-    lays its pool conf, FRONT_DOOR=1 included, for each site (SM1629; the conf is in the volume's
-    `.pools/`, mode 0644, written by root before the pool starts). The parent is the same program on its own 0600 socket. Its webhook door reads
+    lays its pool conf, FRONT_DOOR=1 included, for each site (SM1629: root writes
+    `/srv/sites/.pools/NAME/NAME.conf`, 0640 in the site's group, in a 0750 directory of that group
+    under a 0711 `.pools`, before the runtime and pool start; each process started for the site is
+    given that directory as LAZYSITE_POOLS_DIR, so no site reads another's conf or lists the sites,
+    and an operator's LAZYSITE_POOLS_DIR is not read). The parent is the same program on its own 0600 socket. Its webhook door reads
     its raw signed body in the child exactly as in a CGI (the front door passes the body and the
     request environment on; the signature is checked over those bytes in the child,
     t/integration/851); a child serves one request and shares no body, connection or key with

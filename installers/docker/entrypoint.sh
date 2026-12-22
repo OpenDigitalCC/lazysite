@@ -80,14 +80,17 @@ REDIRECTS=$SITES/redirects.conf
 RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
 STATUS=$RUN/status
 NGINX_DIR=${LAZYSITE_NGINX_DIR:-/tmp/nginx/sites}
-# SM1629: the pool conf of each site (DOCROOT=, FRONT_DOOR=, CGIBIN=), laid before its pool starts. It is
-# in the volume, not in $RUN: $RUN is root's and the web server's group's (mode 2770), which a site's
-# user is not in, and lazysited and `lazysite check` read the conf as that user. The volume's own
-# directory is mode 0711, so a site passes through it. Every process that asks
-# Lazysite::Paths::pool_conf_for is given the directory as LAZYSITE_POOLS_DIR (exported here, and
-# set the same way by lazysite-sites).
-POOLS_DIR=${LAZYSITE_POOLS_DIR:-$SITES/.pools}
-export LAZYSITE_POOLS_DIR=$POOLS_DIR
+# SM1629: the pool conf of each site, laid before its runtime and pool start. The place is fixed:
+# $SITES/.pools (POOLS_ROOT; LAZYSITE_CONTAINER_POOLS moves it, and is for tests only). It is in the
+# volume, not in $RUN: $RUN is root's and the web server's group's (mode 2770), which a site's user
+# is not in, and lazysited and `lazysite check` read the conf as that user. Each site has its own
+# directory, POOLS_ROOT/NAME, root's and the site's group's (0750), holding NAME.conf (0640, the same
+# group): the volume's directory and POOLS_ROOT are 0711, so nobody lists the sites, and no process
+# sees another site's conf. Every process started for a site is given LAZYSITE_POOLS_DIR (and
+# LAZYSITE_CHECK_POOLS) naming its own directory. Nothing is read from an operator's
+# LAZYSITE_POOLS_DIR: a hand-laid conf is not read here.
+POOLS_ROOT=${LAZYSITE_CONTAINER_POOLS:-$SITES/.pools}
+unset LAZYSITE_POOLS_DIR LAZYSITE_CHECK_POOLS
 # SM1547 (items 4, 5): nginx's access log is a file here, never /dev/stdout. Docker gives the
 # container's stdout and stderr to this process as pipes that are root's and mode 0600, and nginx
 # runs as the web server's user, which cannot open them by path: its logs and its `nginx -t`
@@ -207,7 +210,7 @@ spawn() { "${SPAWNER[@]}" "$@"; }
 site_run() {    # NAME COMMAND...: the command, as that site's user
     local n=$1
     shift
-    spawn run "$n" -- "$@"
+    LAZYSITE_POOLS_DIR="$POOLS_ROOT/$n" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$n" spawn run "$n" -- "$@"
 }
 
 # The group install.pl is told is the site's, and `lazysite-sites check` expects the same: asked of
@@ -334,6 +337,10 @@ restore_hint() {    # NAME STATE_VERSION IMAGE_VERSION
 health_failures() {    # NAME
     local out
     local group
+    # SM1629: the check reads the site's conf, as `lazysite-sites check` does, so it is laid first.
+    local pool_docroot pool_front pool_cgibin pool_socket pool_workers
+    pool_values "$1"
+    pool_conf_lay "$1" "$pool_docroot" "$pool_front" "$pool_cgibin" "$pool_socket" "$pool_workers" || true
     group=$(serving_group "$1") || {
         printf '%s' "the site's group could not be read (lazysite-spawn group $1 said nothing)"
         return 0
@@ -617,20 +624,48 @@ reap_pool() {    # PID NAME
 # Does the site's runtime have a reason to run (the daemon extension is on)?
 # lazysited itself answers, so the answer is the one it would act on.
 daemon_wanted() {    # NAME
-    "$TIMEOUT" 60 "${SPAWNER[@]}" daemon "$1" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$SITES/$1/html" --wanted > /dev/null 2>&1
+    LAZYSITE_POOLS_DIR="$POOLS_ROOT/$1" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$1" "$TIMEOUT" 60 "${SPAWNER[@]}" daemon "$1" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$SITES/$1/html" --wanted > /dev/null 2>&1
 }
 
-# SM1629: lay NAME's pool conf in one step (a temp file, then a rename), mode 0644 so that the site's
-# user reads it. The values are the ones the pool is started with: the caller computes them once.
-pool_conf_lay() {    # NAME DOCROOT FRONT_DOOR CGIBIN
-    local conf=$POOLS_DIR/$1.conf tmp=$POOLS_DIR/.$1.conf.$$
-    if printf 'DOCROOT=%s\nFRONT_DOOR=%s\nCGIBIN=%s\n' "$2" "$3" "$4" > "$tmp" 2> /dev/null \
-        && chmod 0644 "$tmp" && mv -f "$tmp" "$conf"; then
+# SM1629: what a site's pool is started with, computed once: the conf and the pool's environment both
+# read these. Sets the caller's pool_docroot, pool_front, pool_cgibin, pool_socket and pool_workers
+# (the caller declares them local). CONTAINER=1 is in the conf only: it says to `lazysite check` that
+# the pool is the container's, and SOCKET= where its socket is.
+pool_values() {    # NAME
+    pool_docroot=$SITES/$1/html
+    pool_front=1
+    pool_cgibin=$ENGINE
+    pool_socket=$POOL_RUN/$1.sock
+    pool_workers=$WORKERS
+}
+
+# SM1629: lay NAME's pool conf: its directory made (root's, the site's group's, 0750), and the conf
+# written in one step (a temp file, then a rename), 0640 in the same group.
+pool_conf_lay() {    # NAME DOCROOT FRONT_DOOR CGIBIN SOCKET WORKERS
+    local dir=$POOLS_ROOT/$1 g tmp
+    tmp=$dir/.$1.conf.$$
+    g=$(serving_group "$1") || return 1
+    { mkdir -p "$dir" 2> /dev/null && chgrp "$g" "$dir" && chmod 0750 "$dir"; } || return 1
+    if printf 'CONTAINER=1\nDOCROOT=%s\nFRONT_DOOR=%s\nCGIBIN=%s\nSOCKET=%s\nWORKERS=%s\n' "$2" "$3" "$4" "$5" "$6" > "$tmp" 2> /dev/null \
+        && chgrp "$g" "$tmp" && chmod 0640 "$tmp" && mv -f "$tmp" "$dir/$1.conf"; then
         return 0
     fi
     rm -f "$tmp"
-    log "site $1: its pool conf could not be written in $POOLS_DIR; the pool starts, but a warm-fork parent of an extension endpoint will not"
     return 1
+}
+
+# A failed write is said once for a site's supervisor (conf_warned is its local), not at every pool restart.
+pool_conf_or_warn() {    # NAME
+    pool_conf_lay "$1" "$pool_docroot" "$pool_front" "$pool_cgibin" "$pool_socket" "$pool_workers" && return 0
+    [ "$conf_warned" -eq 1 ] && return 0
+    conf_warned=1
+    log "site $1: its pool conf could not be written in $POOLS_ROOT/$1; the pool starts, but a warm-fork parent of an extension endpoint will not"
+}
+
+# A site's conf and its directory, taken away (they hold nothing else).
+pool_conf_drop() {    # NAME
+    rm -f "$POOLS_ROOT/$1/$1.conf" "$POOLS_ROOT/$1/.$1.conf".*
+    rmdir "$POOLS_ROOT/$1" 2> /dev/null || true
 }
 
 # One site's pool and runtime, supervised. Runs in its own background process
@@ -645,7 +680,8 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
     local pool=0 daemon=0 stopping=0 idling=0 resume=0 rc now
     # SM1629: what the pool is started with, computed once: the conf and the pool's environment both
     # read these.
-    local pool_docroot=$docroot pool_front=1 pool_cgibin=$ENGINE
+    local pool_docroot pool_front pool_cgibin pool_socket pool_workers conf_warned=0
+    pool_values "$name"
     local -a crashes=()
     rm -f "$RUN/runtime/$name" "$RUN/backoff/$name"
     # TERM stops every job this process has started, by the job table and not by $pool and
@@ -670,7 +706,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
     [ "$stopping" -eq 1 ] && return 0
 
     # SM1629: laid before the runtime starts too: lazysited asks pool_conf_for for the conf of the site.
-    pool_conf_lay "$name" "$pool_docroot" "$pool_front" "$pool_cgibin" || true
+    pool_conf_or_warn "$name"
 
     (
         # shellcheck disable=SC2016
@@ -683,7 +719,7 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         local wait_s=$DAEMON_FAIL_WAIT began
         while :; do
             began=$SECONDS
-            "${SPAWNER[@]}" daemon "$name" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$docroot" &
+            LAZYSITE_POOLS_DIR="$POOLS_ROOT/$name" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$name" "${SPAWNER[@]}" daemon "$name" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$docroot" &
             child=$!
             wait "$child"
             rc=$?
@@ -726,9 +762,9 @@ site_supervisor() {    # NAME DOMAIN [ALIAS...]
         # SM1512 R2 (n969): RELAY_NICE reaches the launcher and is applied to a relay's child. CPU_QUOTA and
         # MEMORY_MAX are passed so the launcher can check them and say they are ignored: there is no systemd here.
         # SM1629: one source for the conf and the pool's environment.
-        pool_conf_lay "$name" "$pool_docroot" "$pool_front" "$pool_cgibin" || true
-        ( export DOCROOT="$pool_docroot" FRONT_DOOR="$pool_front" CGIBIN="$pool_cgibin" WORKERS="$WORKERS" \
-            RELAY_NICE="${LAZYSITE_RELAY_NICE:-}" CPU_QUOTA="${LAZYSITE_CPU_QUOTA:-}" MEMORY_MAX="${LAZYSITE_MEMORY_MAX:-}"
+        pool_conf_or_warn "$name"
+        ( export DOCROOT="$pool_docroot" FRONT_DOOR="$pool_front" CGIBIN="$pool_cgibin" WORKERS="$pool_workers" \
+            LAZYSITE_POOLS_DIR="$POOLS_ROOT/$name" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$name" RELAY_NICE="${LAZYSITE_RELAY_NICE:-}" CPU_QUOTA="${LAZYSITE_CPU_QUOTA:-}" MEMORY_MAX="${LAZYSITE_MEMORY_MAX:-}"
           exec "${SPAWNER[@]}" pool "$name" -- "$PERL" "$ENGINE/tools/lazysite-pool.pl" --instance "$name" --run-dir "$POOL_RUN" ) &
         pool=$!
         [ "$stopping" -eq 0 ] || sigpid TERM "$pool" "$name"
@@ -1081,7 +1117,8 @@ reconcile() {
         name=${name%.pid}
         case "$listed" in *" $name "*) continue ;; esac
         site_stop "$name"
-        rm -f "$NGINX_DIR/$name.conf" "$STATUS/$name" "$RUN/lines/$name" "$POOLS_DIR/$name.conf"
+        rm -f "$NGINX_DIR/$name.conf" "$STATUS/$name" "$RUN/lines/$name"
+        pool_conf_drop "$name"
         log "site $name: removed (its folder is left in $SITES)"
     done
     vhost_redirects
@@ -1089,7 +1126,8 @@ reconcile() {
         [ -f "$f" ] || continue
         name=${f##*/}
         case "$listed" in *" $name "*) continue ;; esac
-        rm -f "$f" "$NGINX_DIR/$name.conf" "$RUN/lines/$name" "$POOLS_DIR/$name.conf"
+        rm -f "$f" "$NGINX_DIR/$name.conf" "$RUN/lines/$name"
+        pool_conf_drop "$name"
         rm -f "$RUN/guard/$name" "$RUN/wake/$name" "$RUN/idle/$name" "$RUN/installed/$name" \
             "$RUN/starting/$name" "$RUN/activity/$name.log"
     done
@@ -1141,6 +1179,13 @@ stop_all() {
     job_signal TERM
 }
 
+# SM1629: the pools directory is in the volume (not the /run tmpfs), so the remedy is the volume's.
+refuse_pools() {    # PATH
+    log "not starting: cannot create or write $1 as uid $(id -u), gid $(id -g)"
+    log "  the pool confs the container lays are in the volume ($SITES, mounted at /srv/sites), which"
+    log "  must be writable by this user: check the volume's mount and its owner"
+}
+
 refuse_start() {    # PATH
     log "not starting: cannot create or write $1 as uid $(id -u), gid $(id -g)"
     log "  the run directory must be writable by this user and by the web server's group (the"
@@ -1166,14 +1211,19 @@ prepare_run() {
     done
     # SM1623: a ready marker left by an earlier run says nothing about this one.
     rm -f "$RUN"/sites/*.pid "$STATUS"/* "$RUN"/runtime/* "$RUN/nginx-config" "$RUN/ready"
-    # SM1629: the pool confs are this run's: the directory is made readable by every site's user
-    # (0755; the umask here is 007), and a conf left by an earlier run, for a site no longer
-    # listed or one that is laid again at its pool's start, is taken away.
-    if ! mkdir -p "$POOLS_DIR" 2> /dev/null || ! chmod 0755 "$POOLS_DIR" 2> /dev/null || [ ! -w "$POOLS_DIR" ]; then
-        refuse_start "$POOLS_DIR"
+    # SM1629: the pools directory is the container's own and fixed: made, mode 0711 (nobody lists
+    # the sites), and what the container laid in an earlier run is taken away (a directory of a name
+    # that is a site name, with its conf and temp files; the confs are laid again as each site
+    # starts). Anything else in it is not the container's and is left.
+    if ! mkdir -p "$POOLS_ROOT" 2> /dev/null || ! chmod 0711 "$POOLS_ROOT" 2> /dev/null || [ ! -w "$POOLS_ROOT" ]; then
+        refuse_pools "$POOLS_ROOT"
         return 1
     fi
-    rm -f "$POOLS_DIR"/*.conf "$POOLS_DIR"/.*.conf.*
+    for d in "$POOLS_ROOT"/*/; do
+        d=${d%/}
+        [[ ${d##*/} =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || continue
+        pool_conf_drop "${d##*/}"
+    done
     # The access log: made here as root's and the web server's group's (umask 007, the
     # directory's group), so nginx writes it through the group and nothing else can.
     if ! : > "$ACCESS_LOG" 2> /dev/null; then
