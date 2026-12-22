@@ -22,11 +22,12 @@
 #     every step, and a later upgrade that rebuilds it removes the copy
 #   * payments on, payments_pay_page set to another path, and a faulty payments configuration (the
 #     path function answers nothing): the copy stays and /pay stays served
+#   * a run killed with the copy aside: the next upgrade puts it back first, a dry run only says so
 #
 # The scenarios from the processor that cannot be asked on (a pool running with the engine it had, an
 # edited copy, a copy with no recorded state, the dry run, payments off) are in t/tools/1641, and those
 # from a stale render on (the copy and its renders put aside while the engine is asked, a hung processor,
-# a copy or render that cannot be put back, a killed run, a pool holding an older engine) in t/tools/1640;
+# a copy or render that cannot be put back, a pool holding an older engine) in t/tools/1640;
 # the rig the three files use is t/lib/PayPageUpgrade.pm. One file held them all until it ran past the
 # 900 s per-file limit on the build machine: each scenario provisions a site and runs a full reinstall,
 # and the file holds the manifest guard (TestHelper::repo_manifest_guard) throughout, so another file
@@ -42,7 +43,7 @@ use Test::More;
 use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_manifest_guard);
-use PayPageUpgrade qw(site lay_pay reinstall pay_now steps_ok);
+use PayPageUpgrade qw(site lay_pay reinstall pay_now steps_ok lay_renders);
 
 # SM1590_ONLY=<regexp> runs only the subtests whose name matches (a sabotage run wants one guard's subtests)
 {
@@ -106,5 +107,29 @@ for my $case (
         ok( !glob("$d/.pay.md.*"), 'nothing is left aside' );
     };
 }
+
+subtest 'a run killed with the copy aside: the next upgrade puts it back first, and a dry run only says so' => sub {
+    for my $case ( [ 'the engine serves the page', undef ], [ 'the engine does not', "payments_pay_page: /shop/pay\n" ] ) {
+        my ( $what, $payconf ) = @$case;
+        my $d = site( on => 1, payconf => $payconf );
+        my $f = lay_pay($d);
+        lay_renders($d);
+        my $aside = "$d/.pay.md.sm1590-aside";
+        rename $f,            $aside                      or die "$f: $!";
+        rename "$d/pay.html", "$d/.pay.html.sm1590-aside" or die $!;
+        my ( $out, $rc ) = reinstall( $d, dry_run => 1 );
+        like( $out, qr{would put back: \S*/pay\.md}, "$what: a dry run says it would put the copy back" );
+        ok( -e $aside && !-e $f, "$what: ...and puts nothing back" );
+        ( $out, $rc ) = reinstall($d);
+        like( $out, qr{restored:\s+\S*/pay\.md}, "$what: the upgrade says it put the copy back" );
+        ok( !glob("$d/.pay.*"), "$what: nothing is left aside" );
+        if ($payconf) {
+            ok( -f $f && pay_now($d), "$what: the copy is back, kept, and answers /pay" );
+        }
+        else {
+            ok( !-e $f && pay_now($d), "$what: the copy was handled as any other, removed, and the extension answers /pay" );
+        }
+    }
+};
 
 done_testing;

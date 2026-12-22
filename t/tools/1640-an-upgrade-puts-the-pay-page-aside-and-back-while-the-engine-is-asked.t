@@ -11,7 +11,6 @@
 #   * the copy, its render and a host cache copy are all aside while the engine is asked, and back after
 #   * the processor hangs: the question times out, the copy and renders are put back and kept
 #   * a render, or the copy itself, that cannot be put back: the rest is back and the failure is named
-#   * a run killed with the copy aside: the next upgrade puts it back first, a dry run only says so
 #   * a pool made before the newest engine file was written, or an engine file other than the processor
 #     changed in this upgrade: a running pool cannot hold this engine, so the copy is kept
 use strict;
@@ -96,30 +95,6 @@ subtest 'the copy itself cannot be put back: the installer says so and goes on, 
     unlike( $out, qr/Can't open|Cannot open|No such file/, 'and no file error' );
     ok( -f "$d/pay.html" && -f "$d/$HOST_COPY", 'the renders are back' );
     like( $out, qr{could not be put back: \S*\.pay\.md\.sm1590-aside to \S*/pay\.md}, 'the output names the copy' );
-};
-
-subtest 'a run killed with the copy aside: the next upgrade puts it back first, and a dry run only says so' => sub {
-    for my $case ( [ 'the engine serves the page', undef ], [ 'the engine does not', "payments_pay_page: /shop/pay\n" ] ) {
-        my ( $what, $payconf ) = @$case;
-        my $d = site( on => 1, payconf => $payconf );
-        my $f = lay_pay($d);
-        lay_renders($d);
-        my $aside = "$d/.pay.md.sm1590-aside";
-        rename $f,            $aside                      or die "$f: $!";
-        rename "$d/pay.html", "$d/.pay.html.sm1590-aside" or die $!;
-        my ( $out, $rc ) = reinstall( $d, dry_run => 1 );
-        like( $out, qr{would put back: \S*/pay\.md}, "$what: a dry run says it would put the copy back" );
-        ok( -e $aside && !-e $f, "$what: ...and puts nothing back" );
-        ( $out, $rc ) = reinstall($d);
-        like( $out, qr{restored:\s+\S*/pay\.md}, "$what: the upgrade says it put the copy back" );
-        ok( !glob("$d/.pay.*"), "$what: nothing is left aside" );
-        if ($payconf) {
-            ok( -f $f && pay_now($d), "$what: the copy is back, kept, and answers /pay" );
-        }
-        else {
-            ok( !-e $f && pay_now($d), "$what: the copy was handled as any other, removed, and the extension answers /pay" );
-        }
-    }
 };
 
 # the pool holds the whole engine, not the processor file alone
