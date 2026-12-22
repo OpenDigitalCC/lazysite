@@ -331,6 +331,49 @@ restore_hint() {    # NAME STATE_VERSION IMAGE_VERSION
     fi
 }
 
+# SM1629: what a site's pool is started with, computed once: the conf and the pool's environment both
+# read these. Sets the caller's pool_docroot, pool_front, pool_cgibin, pool_socket and pool_workers
+# (the caller declares them local). CONTAINER=1 is in the conf only: it says to `lazysite check` that
+# the pool is the container's, and SOCKET= where its socket is.
+pool_values() {    # NAME
+    pool_docroot=$SITES/$1/html
+    pool_front=1
+    pool_cgibin=$ENGINE
+    # Where it serves: an on-demand pool binds in $POOL_RUN and is moved to $RUN once it
+    # accepts (site_live), so $RUN/NAME.sock is the socket a serving site has either way.
+    pool_socket=$RUN/$1.sock
+    pool_workers=$WORKERS
+}
+
+# SM1629: lay NAME's pool conf: its directory made (root's, the site's group's, 0750), and the conf
+# written in one step (a temp file, then a rename), 0640 in the same group.
+pool_conf_lay() {    # NAME DOCROOT FRONT_DOOR CGIBIN SOCKET WORKERS
+    local dir=$POOLS_ROOT/$1 g tmp
+    tmp=$dir/.$1.conf.$$
+    g=$(serving_group "$1") || return 1
+    { mkdir -p "$dir" 2> /dev/null && chgrp "$g" "$dir" && chmod 0750 "$dir"; } || return 1
+    if printf 'CONTAINER=1\nDOCROOT=%s\nFRONT_DOOR=%s\nCGIBIN=%s\nSOCKET=%s\nWORKERS=%s\n' "$2" "$3" "$4" "$5" "$6" > "$tmp" 2> /dev/null \
+        && chgrp "$g" "$tmp" && chmod 0640 "$tmp" && mv -f "$tmp" "$dir/$1.conf"; then
+        return 0
+    fi
+    rm -f "$tmp"
+    return 1
+}
+
+# A failed write is said once for a site's supervisor (conf_warned is its local), not at every pool restart.
+pool_conf_or_warn() {    # NAME
+    pool_conf_lay "$1" "$pool_docroot" "$pool_front" "$pool_cgibin" "$pool_socket" "$pool_workers" && return 0
+    [ "$conf_warned" -eq 1 ] && return 0
+    conf_warned=1
+    log "site $1: its pool conf could not be written in $POOLS_ROOT/$1; the pool starts, but a warm-fork parent of an extension endpoint will not"
+}
+
+# A site's conf and its directory, taken away (they hold nothing else).
+pool_conf_drop() {    # NAME
+    rm -f "$POOLS_ROOT/$1/$1.conf" "$POOLS_ROOT/$1/.$1.conf".*
+    rmdir "$POOLS_ROOT/$1" 2> /dev/null || true
+}
+
 # Bring one site to this image. 0 = serve it; 1 = refused (the status says why).
 # SM1547 item 6: what the health check refused, by its own words (the FAIL lines, with the
 # file a refusal names), so the status is not "a failure" and nothing more.
@@ -625,49 +668,6 @@ reap_pool() {    # PID NAME
 # lazysited itself answers, so the answer is the one it would act on.
 daemon_wanted() {    # NAME
     LAZYSITE_POOLS_DIR="$POOLS_ROOT/$1" LAZYSITE_CHECK_POOLS="$POOLS_ROOT/$1" "$TIMEOUT" 60 "${SPAWNER[@]}" daemon "$1" -- "$PERL" "$ENGINE/tools/lazysited.pl" --docroot "$SITES/$1/html" --wanted > /dev/null 2>&1
-}
-
-# SM1629: what a site's pool is started with, computed once: the conf and the pool's environment both
-# read these. Sets the caller's pool_docroot, pool_front, pool_cgibin, pool_socket and pool_workers
-# (the caller declares them local). CONTAINER=1 is in the conf only: it says to `lazysite check` that
-# the pool is the container's, and SOCKET= where its socket is.
-pool_values() {    # NAME
-    pool_docroot=$SITES/$1/html
-    pool_front=1
-    pool_cgibin=$ENGINE
-    # Where it serves: an on-demand pool binds in $POOL_RUN and is moved to $RUN once it
-    # accepts (site_live), so $RUN/NAME.sock is the socket a serving site has either way.
-    pool_socket=$RUN/$1.sock
-    pool_workers=$WORKERS
-}
-
-# SM1629: lay NAME's pool conf: its directory made (root's, the site's group's, 0750), and the conf
-# written in one step (a temp file, then a rename), 0640 in the same group.
-pool_conf_lay() {    # NAME DOCROOT FRONT_DOOR CGIBIN SOCKET WORKERS
-    local dir=$POOLS_ROOT/$1 g tmp
-    tmp=$dir/.$1.conf.$$
-    g=$(serving_group "$1") || return 1
-    { mkdir -p "$dir" 2> /dev/null && chgrp "$g" "$dir" && chmod 0750 "$dir"; } || return 1
-    if printf 'CONTAINER=1\nDOCROOT=%s\nFRONT_DOOR=%s\nCGIBIN=%s\nSOCKET=%s\nWORKERS=%s\n' "$2" "$3" "$4" "$5" "$6" > "$tmp" 2> /dev/null \
-        && chgrp "$g" "$tmp" && chmod 0640 "$tmp" && mv -f "$tmp" "$dir/$1.conf"; then
-        return 0
-    fi
-    rm -f "$tmp"
-    return 1
-}
-
-# A failed write is said once for a site's supervisor (conf_warned is its local), not at every pool restart.
-pool_conf_or_warn() {    # NAME
-    pool_conf_lay "$1" "$pool_docroot" "$pool_front" "$pool_cgibin" "$pool_socket" "$pool_workers" && return 0
-    [ "$conf_warned" -eq 1 ] && return 0
-    conf_warned=1
-    log "site $1: its pool conf could not be written in $POOLS_ROOT/$1; the pool starts, but a warm-fork parent of an extension endpoint will not"
-}
-
-# A site's conf and its directory, taken away (they hold nothing else).
-pool_conf_drop() {    # NAME
-    rm -f "$POOLS_ROOT/$1/$1.conf" "$POOLS_ROOT/$1/.$1.conf".*
-    rmdir "$POOLS_ROOT/$1" 2> /dev/null || true
 }
 
 # One site's pool and runtime, supervised. Runs in its own background process
