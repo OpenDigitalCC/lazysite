@@ -21,7 +21,7 @@ package Lazysite::Manager::AccountImport;
 #           returned to the operator, and mailed to each person only when the
 #           operator asks at this apply (`mail`, off by default; n570). The
 #           address is recorded, so /forgot also sends a person their own
-#           link. Audited: one row per account and one for the apply, written by the dispatcher.
+#           link. Audited: one row per account, written as the account is made (SM1615), and one for the apply, written by the dispatcher. A large apply runs in batches the page drives (SM1615).
 #   list    (accounts-import-list, the operator): what is staged, and by whom.
 #
 # The store is written through the users tool (account-approve), its owner, as
@@ -35,7 +35,8 @@ use Exporter 'import';
 use JSON::PP                  ();
 use File::Path                qw(make_path);
 use POSIX                     qw(strftime);
-use Lazysite::Util            qw(log_event write_private_atomic);
+use Fcntl                     qw(:flock);
+use Lazysite::Util            qw(log_event write_private_atomic const_eq);
 use Lazysite::Auth::Acl       ();
 use Lazysite::Auth::Settings  ();
 use Lazysite::Auth::Session   ();  # SM1390: the preview marker no account may be named by
@@ -44,6 +45,12 @@ use Lazysite::Manager::Common ();
 our @EXPORT_OK = qw(stage plan apply list_staged remove);
 
 our $MAX_ROWS = 5000;
+
+# SM1615: one request applies at most this many rows, or runs this many seconds, and
+# a started import with no progress for STALE_SECONDS reads as stopped.
+our $BATCH_ROWS    = 25;
+our $BATCH_SECONDS = 10;
+our $STALE_SECONDS = 600;
 my $USER_RE  = qr/\A[A-Za-z0-9_.-]{1,64}\z/;
 my $EMAIL_RE = qr/\A[^@\s]+\@[^@\s]+\.[^@\s]+\z/;
 my $ID_RE    = qr/\A[0-9]{8}-[0-9]{6}-[0-9a-f]{8}\z/;
@@ -189,6 +196,7 @@ sub remove {
         unless $who{operator} || ( length $by && $by eq $who{actor} );
     unlink( _dir() . "/$d->{id}.json" )
         or return { ok => 0, error => "import $d->{id} could not be removed" };
+    unlink _dir() . "/$d->{id}.lock";
     my $n = scalar @{ $d->{accounts} || [] };
     log_event( 'INFO', 'accounts-import', 'accounts import removed', id => $d->{id},
         user => $who{actor}, staged_by => $by );
@@ -206,7 +214,9 @@ sub list_staged {
             my $d = _read_json("$dir/$f") or next;
             push @out, { id => $d->{id}, staged_by => $d->{staged_by}, staged_at => $d->{staged_at},
                 accounts => scalar @{ $d->{accounts} || [] }, invalid => scalar @{ $d->{invalid} || [] },
-                ( $d->{applied_at} ? ( applied_at => $d->{applied_at}, applied_by => $d->{applied_by} ) : () ) };
+                ( $d->{applied_at} ? ( applied_at => $d->{applied_at}, applied_by => $d->{applied_by} ) : () ),
+# SM1615: a started import says who started it, how far it got, and whether it has stopped.
+                _started_facts( $d, scalar @{ $d->{accounts} || [] } ) };
         }
         closedir $dh;
     }
@@ -315,6 +325,7 @@ sub plan {
     }
     return { ok => 1, id => $d->{id}, staged_by => $d->{staged_by}, staged_at => $d->{staged_at},
         ( $d->{applied_at} ? ( applied_at => $d->{applied_at} ) : () ),
+        _started_facts( $d, scalar @{ $d->{accounts} || [] } ),
         create => $count{create} // 0, update => $count{update} // 0, skip => $count{skip} // 0,
         invalid => $d->{invalid} || [], groups_missing => [ sort keys %unknown ], rows => \@rows };
 }
@@ -385,6 +396,80 @@ sub _update {
     return { username => $r->{username}, applied => \@applied, failed => \@failed, applied_changes => \@done };
 }
 
+# SM1615: A LARGE APPLY IS DONE IN BATCHES, AND MARKED AS IT STARTS.
+#
+# One request used to create every account, mark the import applied after the
+# last, and return the audit rows for the dispatcher to write after the reply:
+# a request cut off (the front end answers 504 after about 30 s) left accounts
+# with no audit row, an import that read as not applied, and a second Apply free
+# to start beside the first. Now:
+#
+#   - a request makes at most $BATCH_ROWS accounts (or changes) or runs for
+#     $BATCH_SECONDS, whichever comes first, and answers `partial: 1` with
+#     done / total / run while rows remain; the page asks again with the run id;
+#   - the FIRST request writes the started mark into the import's own file
+#     (started_at, started_by, run, the index of the next row) before any
+#     account is made, and each row finished advances the index, so a request
+#     cut off resumes at the row after the last one finished;
+#   - an apply without the current run id is refused while the import is
+#     started and not applied, naming who started it and when; a mark whose
+#     last progress is older than $STALE_SECONDS reads as stopped, and the page
+#     offers Continue (the plan then carries the run id) - no other way round;
+#   - each account's audit row is written as the account is made, through the
+#     `audit` writer the dispatcher hands in; without one the rows come back in
+#     `_audit_rows`, as before;
+#   - one request at a time works on an import (a lock beside the file).
+sub _lock {
+    my ($id) = @_;
+    my $f = _dir() . "/$id.lock";
+    open my $fh, '>>', $f or return undef;
+    flock( $fh, LOCK_EX | LOCK_NB ) or return undef;
+    return $fh;
+}
+
+sub _save {
+    my ($d) = @_;
+    my ($ok) = write_private_atomic( _dir() . "/$d->{id}.json", JSON::PP->new->canonical->pretty->encode($d), 0660 );
+    return $ok;
+}
+
+sub _new_run {
+    my $raw = '';
+    if ( open my $u, '<:raw', '/dev/urandom' ) { read $u, $raw, 12; close $u }
+    return unpack( 'H*', $raw ) if length $raw == 12;
+    return sprintf( '%08x%08x%08x', time, $$, int rand 0xffffffff );
+}
+
+sub _when { return strftime( '%Y-%m-%d %H:%M', gmtime $_[0] ) }
+
+# Started, not applied, and no progress for $STALE_SECONDS.
+sub _stopped {
+    my ($d) = @_;
+    return 0 unless $d->{started_at} && !$d->{applied_at};
+    return ( time - ( $d->{progress_at} || $d->{started_at} ) > $STALE_SECONDS ) ? 1 : 0;
+}
+
+# What the list and the plan say of a started import. The run id is shown only
+# when the run has stopped: it is what Continue sends.
+sub _started_facts {
+    my ( $d, $total ) = @_;
+    return () unless $d->{started_at} && !$d->{applied_at};
+    my $stopped = _stopped($d);
+    return ( started_at => $d->{started_at}, started_by => $d->{started_by}, done => $d->{next} // 0,
+        total => $total, stopped => $stopped, ( $stopped ? ( run => $d->{run} ) : () ) );
+}
+
+sub _refusal {
+    my ( $d, $total ) = @_;
+    my $stopped = _stopped($d);
+    my $what = "this import was started by $d->{started_by} on " . _when( $d->{started_at} )
+        . ( $stopped
+        ? ' and has stopped with ' . ( $d->{next} // 0 ) . " of $total accounts done; use Continue on the Account import page to carry it on"
+        : ' and is still being applied (' . ( $d->{next} // 0 ) . " of $total accounts done)" );
+    return { ok => 0, kind => 'conflict', error => "$what; nothing was created by this request",
+        started_by => $d->{started_by}, started_at => $d->{started_at}, stopped => $stopped };
+}
+
 # accounts-import-apply: the plan, carried out. confirm must repeat the id.
 sub apply {
     my ( $id, $confirm, %who ) = @_;
@@ -395,114 +480,190 @@ sub apply {
     return { ok => 0, kind => 'invalid', field => 'confirm',
         error => "confirm must repeat the import's id ($d->{id}); nothing was created" }
         unless defined $confirm && !ref $confirm && $confirm eq $d->{id};
-    return { ok => 0, kind => 'conflict', error => "this import was applied on "
-            . strftime( '%Y-%m-%d %H:%M', gmtime $d->{applied_at} ) . " by $d->{applied_by}" }
-        if $d->{applied_at};
+    my $applied = sub {
+        return { ok => 0, kind => 'conflict', error => "this import was applied on "
+                . _when( $_[0]{applied_at} ) . " by $_[0]{applied_by}" };
+    };
+    return $applied->($d) if $d->{applied_at};
 
-    # n572: the changes to existing accounts the operator ticked, by the ids the
-    # plan shows. None ticked, none made.
-    my $ticks = $who{updates} // [];
-    return { ok => 0, kind => 'invalid', field => 'updates',
-        error => 'updates is a list of the change ids the plan shows (USER:email, USER:+GROUP, '
-            . 'USER:-GROUP); nothing was created' }
-        if ref $ticks ne 'ARRAY' || grep { !defined $_ || ref $_ } @$ticks;
-    my %tick = map { $_ => 1 } @$ticks;
+    my $lock = _lock( $d->{id} )
+        or return { ok => 0, kind => 'conflict',
+        error => 'another request is applying this import now; nothing was created by this request' };
+    ( $d, $no ) = _load($id);
+    return $no unless $d;
+    return $applied->($d) if $d->{applied_at};
 
-    my $p = plan($id);
-    my ( @created, @skipped, @failed, @updated, %offered );
-    for my $r ( @{ $p->{rows} || [] } ) {
-        $offered{ $_->{id} } = 1 for @{ $r->{changes} || [] };
-        if ( $r->{action} eq 'update' ) {
+    my $p     = plan($id);
+    my @rows  = @{ $p->{rows} || [] };
+    my $total = scalar @rows;
+
+    if ( $d->{started_at} ) {
+        my $run = $who{run};
+        return _refusal( $d, $total )
+            unless defined $run && !ref $run && length $run && const_eq( $run, $d->{run} // '' );
+    }
+    else {
+        # n572: the changes to existing accounts the operator ticked, by the ids the
+        # plan shows. None ticked, none made.
+        my $ticks = $who{updates} // [];
+        return { ok => 0, kind => 'invalid', field => 'updates',
+            error => 'updates is a list of the change ids the plan shows (USER:email, USER:+GROUP, '
+                . 'USER:-GROUP); nothing was created' }
+            if ref $ticks ne 'ARRAY' || grep { !defined $_ || ref $_ } @$ticks;
+        my %offered;
+        for my $r (@rows) { $offered{ $_->{id} } = 1 for @{ $r->{changes} || [] } }
+        my %seen_tick;
+        my @unmatched = sort grep { !$offered{$_} && !$seen_tick{$_}++ } @$ticks;
+
+        # THE STARTED MARK, before any account is made.
+        $d->{started_at}  = time;
+        $d->{started_by}  = $who{actor};
+        $d->{run}         = _new_run();
+        $d->{next}        = 0;
+        $d->{progress_at} = $d->{started_at};
+        $d->{opts}        = { mail => ( $who{mail} ? 1 : 0 ), updates => [@$ticks] };
+        $d->{unmatched}   = \@unmatched if @unmatched;
+        $d->{progress} = { created => [], failed => [], updated => [], change_failed => [],
+            skipped => 0, mailed => 0, not_mailed => 0 };
+        return { ok => 0, error => 'the import could not be marked as started; nothing was created' }
+            unless _save($d);
+    }
+
+    my $mail = $d->{opts}{mail} ? 1 : 0;
+    my %tick = map { $_ => 1 } @{ $d->{opts}{updates} || [] };
+    my $prog = $d->{progress} ||= { created => [], failed => [], updated => [], change_failed => [],
+        skipped => 0, mailed => 0, not_mailed => 0 };
+
+    my @fallback;
+    my $audit = sub {
+        return $who{audit}->(@_) if ref $who{audit} eq 'CODE';
+        push @fallback, [@_];
+    };
+
+    my ( @created, @skipped, @failed, @updated );
+    my ( $t0, $work, $i ) = ( time, 0, $d->{next} // 0 );
+    while ( $i < $total ) {
+        my $r = $rows[$i];
+        my $is_work = $r->{action} eq 'create' || ( $r->{action} eq 'update' && grep { $tick{ $_->{id} } } @{ $r->{changes} || [] } );
+        last if $is_work && $work && ( $work >= $BATCH_ROWS || time - $t0 >= $BATCH_SECONDS );
+        if ( !$is_work ) {
+            my $why = $r->{action} eq 'update' ? 'no change was ticked' : $r->{why};
+            push @skipped, { username => $r->{username}, why => $why };
+            $prog->{skipped}++;
+        }
+        elsif ( $r->{action} eq 'update' ) {
             my $u = _update( $r, \%tick );
-            if ( @{ $u->{applied} } || @{ $u->{failed} } ) { push @updated, $u }
-            else { push @skipped, { username => $r->{username}, why => 'no change was ticked' } }
-            next;
+            for my $c ( @{ $u->{applied_changes} || [] } ) {
+                $audit->( 'accounts-import-update', $u->{username}, 1, "accounts import $d->{id}: " . _said($c) );
+            }
+            for my $c ( @{ $u->{failed} } ) {
+                $audit->( 'accounts-import-update', $u->{username}, 0,
+                    "accounts import $d->{id}: " . _said($c) . " not made - $c->{error}" );
+            }
+            delete $u->{applied_changes};
+            push @updated, $u;
+            push @{ $prog->{updated} }, { username => $u->{username}, applied => $u->{applied} };
+            push @{ $prog->{change_failed} }, @{ $u->{failed} };
         }
-        if ( $r->{action} ne 'create' ) { push @skipped, { username => $r->{username}, why => $r->{why} }; next }
-        # The groups the plan found to exist, and only those - never the
-        # registration groups an approval otherwise falls back to.
-        my $res = Lazysite::Manager::Common::users_api( {
-                action => 'account-approve', username => $r->{username},
-                groups => [ @{ $r->{groups} || [] } ],
-                ( $r->{email} ? ( email => $r->{email} ) : () ) } ) || {};
-        unless ( $res->{ok} ) {
-            push @failed, { username => $r->{username}, error => $res->{error} // 'not created' };
-            next;
+        else {
+            # The groups the plan found to exist, and only those - never the
+            # registration groups an approval otherwise falls back to.
+            my $res = Lazysite::Manager::Common::users_api( {
+                    action => 'account-approve', username => $r->{username},
+                    groups => [ @{ $r->{groups} || [] } ],
+                    ( $r->{email} ? ( email => $r->{email} ) : () ) } ) || {};
+            if ( !$res->{ok} && ( $res->{error} // '' ) =~ /already exists/ ) {
+                # Made already (a request cut off after the account, before the
+                # index): it is done, and is not made twice.
+                push @skipped, { username => $r->{username}, why => 'the account already exists' };
+                $prog->{skipped}++;
+            }
+            elsif ( !$res->{ok} ) {
+                my $f = { username => $r->{username}, error => $res->{error} // 'not created' };
+                push @failed,              $f;
+                push @{ $prog->{failed} }, $f;
+                $audit->( 'user-account-approve', $r->{username}, 0, "accounts import $d->{id}: $f->{error}" );
+            }
+            else {
+# One audit row per account, written as it is made (the users tool writes none on its API).
+                my @placed   = @{ $res->{group}    || [] };
+                my @unplaced = @{ $res->{unplaced} || [] };
+                my %claim = ( claim_path => $res->{path}, ( $res->{url} ? ( claim_url => $res->{url} ) : () ) );
+                my $c = { username => $r->{username}, groups => \@placed, ( @unplaced ? ( unplaced => \@unplaced ) : () ), %claim };
+                push @created,              $c;
+                push @{ $prog->{created} }, $r->{username};
+                $audit->( 'user-account-approve', $r->{username}, 1, "accounts import $d->{id}"
+                        . ( @placed ? '; placed in ' . join( ',', @placed ) : '; no group' ) );
+                if ($mail) {
+                    my $why = _mail_claim( $r->{username}, $r->{email}, $res );
+                    $c->{ length $why ? 'mail_error' : 'mailed' } = length $why ? $why : 1;
+                    $prog->{ length $why ? 'not_mailed' : 'mailed' }++;
+                    # n570: one row per claim link the operator asked to be mailed -
+                    # sent, or why not. The account is named and the address is not
+                    # (SM877: the trail is not a list of addresses).
+                    $audit->( 'accounts-import-mail', $r->{username}, ( length $why ? 0 : 1 ),
+                        "accounts import $d->{id}: "
+                            . ( length $why ? "claim link not handed over - $why" : 'claim link handed to the mail transport' ) );
+                }
+            }
         }
-        my @placed   = @{ $res->{group}    || [] };
-        my @unplaced = @{ $res->{unplaced} || [] };
-        push @created, { username => $r->{username}, groups => \@placed,
-            ( @unplaced ? ( unplaced => \@unplaced ) : () ),
-            claim_path => $res->{path}, ( $res->{url} ? ( claim_url => $res->{url} ) : () ) };
-        if ( $who{mail} ) {
-            my $why = _mail_claim( $r->{username}, $r->{email}, $res );
-            $created[-1]{ length $why ? 'mail_error' : 'mailed' } = length $why ? $why : 1;
+        $i++;
+        if ($is_work) {
+            $work++;
+            $d->{next}        = $i;
+            $d->{progress_at} = time;
+            return { ok => 0, error => 'the import file could not be written; the run stopped after '
+                    . scalar( @{ $prog->{created} } ) . ' account(s)' }
+                unless _save($d);
         }
     }
-    my $mailed    = grep      { $_->{mailed} } @created;
-    my $unmailed  = grep      { defined $_->{mail_error} } @created;
-    my @unmatched = sort grep { !$offered{$_} } keys %tick;
+    $d->{next}        = $i;
+    $d->{progress_at} = time;
+
+    my %base = ( id => $d->{id}, run => $d->{run}, done => $i, total => $total,
+        created => \@created, skipped => \@skipped, failed => \@failed, updated => \@updated,
+        ( @fallback ? ( _audit_rows => \@fallback ) : () ) );
     my $n_changes = 0;
-    $n_changes += @{ $_->{applied} } for @updated;
-    my @change_failed = map { @{ $_->{failed} } } @updated;
-    # n572: one audit row per change made to an existing account, or tried and
-    # not made - the address change named, the address not (SM877).
-    my @upd_audit;
-    for my $u (@updated) {
-        push @upd_audit, [ 'accounts-import-update', $u->{username}, 1, "accounts import $d->{id}: " . _said($_) ]
-            for @{ delete $u->{applied_changes} };
-        push @upd_audit, [ 'accounts-import-update', $u->{username}, 0,
-            "accounts import $d->{id}: " . _said($_) . " not made - $_->{error}" ]
-            for @{ $u->{failed} };
+    $n_changes += @{ $_->{applied} } for @{ $prog->{updated} };
+    my $says = 'created ' . scalar( @{ $prog->{created} } ) . ', skipped ' . $prog->{skipped}
+        . ', failed ' . scalar( @{ $prog->{failed} } )
+        . ( @{ $prog->{updated} } ? '; updated ' . scalar( @{ $prog->{updated} } ) . " ($n_changes change(s))" : '' )
+        . ( $mail ? "; handed to the mail transport $prog->{mailed}, not handed over $prog->{not_mailed}" : '' );
+
+    if ( $i < $total ) {
+        return { ok => 0, error => 'the import file could not be written' } unless _save($d);
+        return { ok => 1, partial => 1, %base,
+            change => "batch of " . ( scalar(@created) + scalar(@updated) ) . "; $i of $total accounts done ($says)" };
     }
 
     # Marked applied, so a second apply cannot run it again.
-    my $f = _dir() . "/$d->{id}.json";
     $d->{applied_at} = time;
     $d->{applied_by} = $who{actor};
-    $d->{result} = { created => [ map { $_->{username} } @created ], failed => \@failed,
-        ( @updated ? ( updated => [ map { { username => $_->{username}, applied => $_->{applied} } } @updated ] ) : () ) };
-    if ( open my $fh, '>:raw', "$f.tmp.$$" ) {
-        print {$fh} JSON::PP->new->canonical->pretty->encode($d);
-        close $fh;
-        rename "$f.tmp.$$", $f;
-    }
+    $d->{result} = { created => [ @{ $prog->{created} } ], failed => [ @{ $prog->{failed} } ],
+        ( @{ $prog->{updated} } ? ( updated => [ @{ $prog->{updated} } ] ) : () ) };
+    _save($d);
     log_event( 'INFO', 'accounts-import', 'accounts import applied', id => $d->{id},
-        user => $who{actor}, created => scalar @created, skipped => scalar @skipped,
-        failed => scalar @failed, ( $who{mail} ? ( mailed => $mailed, not_mailed => $unmailed ) : () ) );
-    return { ok => ( @failed || @change_failed ? 0 : 1 ),
-        ( @failed || @change_failed ? ( kind => 'partial',
-                error => scalar(@failed) . ' account(s) could not be created and '
-                    . scalar(@change_failed) . ' change(s) could not be made; see failed and updated' ) : () ),
-        id => $d->{id}, created => \@created, skipped => \@skipped, failed => \@failed,
-        updated => \@updated, ( @unmatched ? ( unmatched => \@unmatched ) : () ),
+        user => $who{actor}, created => scalar @{ $prog->{created} }, skipped => $prog->{skipped},
+        failed => scalar @{ $prog->{failed} },
+        ( $mail ? ( mailed => $prog->{mailed}, not_mailed => $prog->{not_mailed} ) : () ) );
+    my $nfail = scalar( @{ $prog->{failed} } ) + scalar( @{ $prog->{change_failed} } );
+    my @unmatched = @{ $d->{unmatched} || [] };
+    return { ok => ( $nfail ? 0 : 1 ),
+        ( $nfail ? ( kind => 'partial',
+                error => scalar( @{ $prog->{failed} } ) . ' account(s) could not be created and '
+                    . scalar( @{ $prog->{change_failed} } ) . ' change(s) could not be made; see failed and updated' ) : () ),
+        finished => 1, %base,
+        totals => { created => scalar @{ $prog->{created} }, skipped => $prog->{skipped},
+            failed => scalar @{ $prog->{failed} }, updated => scalar @{ $prog->{updated} }, changes => $n_changes },
+        failed_all => [ @{ $prog->{failed} } ],
+        ( @unmatched ? ( unmatched => \@unmatched ) : () ),
         # SM1111 (0.15.7 test plan U9): "An import apply reported 'mailed 3, not
         # mailed 0' while the same site's sendmail could deliver nothing". `sent`
         # (kept: the key is part of the reply) counts mails the transport accepted,
         # and acceptance is not delivery - the reply says so where it is read.
-        ( $who{mail} ? ( mail => { sent => $mailed, not_sent => $unmailed,
+        ( $mail ? ( mail => { sent => $prog->{mailed}, not_sent => $prog->{not_mailed},
                     meaning => 'sent counts mails handed to the mail transport; delivery is not confirmed' } ) : () ),
-        # One audit row per account (the dispatcher writes them; the users tool
-        # writes none on its API).
-        _audit_rows => [
-            ( map { [ 'user-account-approve', $_->{username}, 1,
-                        "accounts import $d->{id}"
-                            . ( @{ $_->{groups} } ? '; placed in ' . join( ',', @{ $_->{groups} } ) : '; no group' ) ] }
-                    @created ),
-            ( map { [ 'user-account-approve', $_->{username}, 0, "accounts import $d->{id}: $_->{error}" ] }
-                    @failed ),
-            # n570: one row per claim link the operator asked to be mailed -
-            # sent, or why not. The account is named and the address is not
-            # (SM877: the trail is not a list of addresses).
-            ( map { [ 'accounts-import-mail', $_->{username}, ( $_->{mailed} ? 1 : 0 ),
-                        "accounts import $d->{id}: "
-                            . ( $_->{mailed} ? 'claim link handed to the mail transport' : "claim link not handed over - $_->{mail_error}" ) ] }
-                grep { $_->{mailed} || defined $_->{mail_error} } @created ),
-            @upd_audit ],
-        change => 'created ' . scalar(@created) . ', skipped ' . scalar(@skipped)
-            . ', failed ' . scalar(@failed)
-            . ( @updated ? '; updated ' . scalar(@updated) . " ($n_changes change(s))" : '' )
-            . ( $who{mail} ? "; handed to the mail transport $mailed, not handed over $unmailed" : '' ),
+        change => $says,
         note => 'Each new account has no password: send each person their claim link, or tell them '
             . 'to use "forgot password" with the address recorded - it sends them their own.' };
 }

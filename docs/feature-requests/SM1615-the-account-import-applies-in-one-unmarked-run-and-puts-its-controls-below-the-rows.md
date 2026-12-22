@@ -4,7 +4,8 @@ title: "SM1615: the account import applies in one run that is marked only at its
 subtitle: "On an import of 682 accounts the page reported a parse error while the apply may still have been running. The mark, the result and most audit rows are written after the last account, so a cut-off run leaves no mark and a second Apply can start beside the first."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - the apply makes at most 25 rows or 10 s a request and answers partial with done, total and run; the first request marks the import started (starter, time, run id, next row) before any account; a second apply without the run id is refused naming the starter; a stale mark shows Continue; audit rows are written as accounts are made. t/unit/manager/1615."
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: manager

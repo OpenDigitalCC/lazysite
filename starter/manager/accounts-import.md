@@ -24,11 +24,13 @@ search: false
 <div class="mg-card" id="plan-card" hidden>
 <div class="mg-card-header"><span class="mg-card-title" id="plan-title">Dry run</span></div>
 <div class="mg-card-body">
+<!-- SM1615: the counts, the mail choice and the Apply button come before the rows, so an import of hundreds of rows is applied from where its counts are read. -->
 <p class="mg-muted" id="plan-summary"></p>
-<div class="mg-list" id="plan-rows"></div>
 <!-- n570: mailing the links is the operator's choice, made at each apply; off unless ticked. -->
 <label class="mg-chk"><input type="checkbox" id="apply-mail"> Mail each new account its claim link, at the address its row carries</label>
-<div class="mg-toolbar"><button class="mg-btn mg-btn-primary" id="apply-btn" data-impact="commit">Apply this import</button></div>
+<div class="mg-toolbar"><button class="mg-btn mg-btn-primary" id="apply-btn" data-impact="commit">Apply this import</button> <button class="mg-btn" id="continue-btn" data-impact="commit" hidden>Continue</button></div>
+<p class="mg-muted" id="apply-progress"></p>
+<div class="mg-list" id="plan-rows"></div>
 </div>
 </div>
 
@@ -71,7 +73,8 @@ function loadImports() {
         var when = new Date(i.staged_at * 1000).toISOString().replace('T', ' ').slice(0, 16);
         var meta = i.accounts + ' account(s) staged by ' + i.staged_by + ' at ' + when
           + (i.invalid ? ', ' + i.invalid + ' invalid row(s)' : '')
-          + (i.applied_at ? ' - applied by ' + i.applied_by : '');
+          + (i.applied_at ? ' - applied by ' + i.applied_by : '')
+          + (i.started_at ? ' - ' + startedNote(i) : '');
         var r = row(i.id, meta);
         var b = node('button', 'mg-btn', 'Review');
         b.addEventListener('click', function() { review(i.id); });
@@ -115,7 +118,8 @@ function review(id) {
         + (d.update || 0) + ' to update (tick each change to make it), ' + d.skip
         + ' skipped, ' + (d.invalid || []).length + ' invalid'
         + ((d.groups_missing || []).length ? '. Groups that do not exist, left out: ' + d.groups_missing.join(', ') : '')
-        + (d.applied_at ? '. Already applied.' : '.');
+        + (d.applied_at ? '. Already applied.' : '.')
+        + (d.started_at ? ' ' + startedNote(d) + '.' : '');
       var rows = document.getElementById('plan-rows');
       rows.textContent = '';
       (d.rows || []).forEach(function(r) {
@@ -141,43 +145,109 @@ function review(id) {
       (d.invalid || []).forEach(function(r) {
         rows.appendChild(row('row ' + r.row + (r.username ? ' (' + r.username + ')' : ''), 'invalid - ' + r.error));
       });
-      document.getElementById('apply-btn').disabled = !!d.applied_at || !(d.create || d.update);
+      // SM1615: while a run is going the button is off; a stopped run is carried on with Continue.
+      var going = !!d.started_at && !d.applied_at;
+      document.getElementById('apply-btn').disabled = !!d.applied_at || going || !(d.create || d.update);
+      var cont = document.getElementById('continue-btn');
+      cont.hidden = !(going && d.stopped && d.run);
+      continueRun = cont.hidden ? '' : d.run;
     })
     .catch(function(e) { fail('Could not plan the import: ' + e.message); });
 }
 
-document.getElementById('apply-btn').addEventListener('click', function() {
-  var ticked = Array.prototype.map.call(document.querySelectorAll('.import-change:checked'), function(b) { return b.value; });
-  if (!current || !confirm('Apply ' + current + ': create its new accounts and make the '
-    + ticked.length + ' ticked change(s)?')) return;
-  fetch(API + '?action=accounts-import-apply', {
+// SM1615: AN APPLY IS DONE IN BATCHES THE PAGE DRIVES. Each answer says `partial` with
+// `done`, `total` and `run` while rows remain, and the page asks again with the run id -
+// at most APPLY_MAX_ROUNDS times, so an import that never settles cannot keep the page
+// asking. `applyRun` numbers each apply: leaving the page ends a repeat at its next answer.
+// What stops a repeat is not lost: the import is marked, and Continue picks it up.
+var APPLY_MAX_ROUNDS = 400;
+var applyRun = 0;
+var continueRun = '';
+window.addEventListener('pagehide', function () { applyRun++; });
+
+function startedNote(i) {
+  var when = new Date(i.started_at * 1000).toISOString().replace('T', ' ').slice(0, 16);
+  return (i.stopped ? 'stopped: started by ' : 'being applied: started by ') + i.started_by + ' at ' + when
+    + ', ' + (i.done || 0) + ' of ' + i.total + ' accounts done';
+}
+
+function setProgress(text) {
+  document.getElementById('apply-progress').textContent = text;
+}
+
+function showResult(acc, d) {
+  if (typeof mgClearWarning === 'function') mgClearWarning();
+  document.getElementById('result-card').hidden = false;
+  var rows = document.getElementById('result-rows');
+  rows.textContent = '';
+  acc.created.forEach(function(c) {
+    rows.appendChild(row(c.username, (c.claim_url || c.claim_path)
+      + ((c.unplaced || []).length ? ' - not placed in ' + c.unplaced.map(function(u) { return u.group; }).join(', ') : '')
+      + (c.mailed ? ' - handed to the mail transport' : '') + (c.mail_error ? ' - not handed over: ' + c.mail_error : '')));
+  });
+  (d.failed_all || acc.failed).forEach(function(f) { rows.appendChild(row(f.username, 'not created - ' + f.error)); });
+  acc.updated.forEach(function(u) {
+    rows.appendChild(row(u.username, 'updated - ' + (u.applied || []).length + ' change(s)'
+      + (u.failed || []).map(function(f) { return '; not made: ' + f.id + ' - ' + f.error; }).join('')));
+  });
+}
+
+// One request of the run, and then the next while the answer is partial.
+function applyStep(run, body, round, acc) {
+  return fetch(API + '?action=accounts-import-apply', {
     method: 'POST', credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: current, confirm: current, mail: document.getElementById('apply-mail').checked,
-      updates: ticked })
+    body: JSON.stringify(body)
   })
     .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
-      if (!d.ok && !(d.created || []).length) { fail(d.error || 'The import was not applied.'); return; }
-      if (typeof mgClearWarning === 'function') mgClearWarning();
-      document.getElementById('result-card').hidden = false;
-      var rows = document.getElementById('result-rows');
-      rows.textContent = '';
-      (d.created || []).forEach(function(c) {
-        rows.appendChild(row(c.username, (c.claim_url || c.claim_path)
-          + ((c.unplaced || []).length ? ' - not placed in ' + c.unplaced.map(function(u) { return u.group; }).join(', ') : '')
-          + (c.mailed ? ' - handed to the mail transport' : '') + (c.mail_error ? ' - not handed over: ' + c.mail_error : '')));
-      });
-      (d.failed || []).forEach(function(f) { rows.appendChild(row(f.username, 'not created - ' + f.error)); });
-      (d.updated || []).forEach(function(u) {
-        rows.appendChild(row(u.username, 'updated - ' + (u.applied || []).length + ' change(s)'
-          + (u.failed || []).map(function(f) { return '; not made: ' + f.id + ' - ' + f.error; }).join('')));
-      });
+      if (run !== applyRun) return;          // the page was left, or a newer apply began
+      acc.created = acc.created.concat(d.created || []);
+      acc.updated = acc.updated.concat(d.updated || []);
+      acc.failed = acc.failed.concat(d.failed || []);
+      if (d.ok && d.partial) {
+        showResult(acc, d);
+        setProgress(d.done + ' of ' + d.total + ' accounts');
+        if (round >= APPLY_MAX_ROUNDS) {
+          setProgress(d.done + ' of ' + d.total + ' accounts, and the page has asked ' + round
+            + ' times. Reload the page and press Continue to carry on.');
+          loadImports();
+          return;
+        }
+        var next = { id: body.id, confirm: body.confirm, run: d.run, mail: body.mail, updates: body.updates };
+        return applyStep(run, next, round + 1, acc);
+      }
+      setProgress('');
+      if (!d.ok && !d.finished && !acc.created.length) { fail(d.error || 'The import was not applied.'); loadImports(); review(current); return; }
+      showResult(acc, d);
+      if (!d.ok && d.error) fail(d.error);
       loadImports();
       review(current);
     })
-    .catch(function(e) { fail('The import was not applied: ' + e.message); });
-});
+    .catch(function(e) {
+      if (run !== applyRun) return;
+      setProgress('');
+      fail('The import was not applied: ' + e.message);
+      loadImports();
+      if (current) review(current);
+    });
+}
+
+function applyImport(runId) {
+  var ticked = Array.prototype.map.call(document.querySelectorAll('.import-change:checked'), function(b) { return b.value; });
+  var verb = runId ? 'Continue ' : 'Apply ';
+  if (!current || !confirm(verb + current + ': create its new accounts and make the '
+    + ticked.length + ' ticked change(s)?')) return;
+  document.getElementById('apply-btn').disabled = true;
+  document.getElementById('continue-btn').hidden = true;
+  setProgress('Starting...');
+  var body = { id: current, confirm: current, mail: document.getElementById('apply-mail').checked, updates: ticked };
+  if (runId) body.run = runId;
+  return applyStep(++applyRun, body, 1, { created: [], updated: [], failed: [] });
+}
+
+document.getElementById('apply-btn').addEventListener('click', function() { applyImport(''); });
+document.getElementById('continue-btn').addEventListener('click', function() { applyImport(continueRun); });
 
 loadImports();
 </script>

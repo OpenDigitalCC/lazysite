@@ -2560,6 +2560,14 @@ elsif ( $action eq 'accounts-import-apply' ) {
         # n570: mail the claim links only when the operator says so - true, 1 or
         # "true"; anything else, absent included, is off.
         mail => ( ( defined $req->{mail} && "$req->{mail}" =~ /\A(?:1|true)\z/ ) ? 1 : 0 ),
+        # SM1615: the run id a Continue carries; the audit writer, so each account's row
+        # is written as the account is made and not after the reply.
+        ( defined $req->{run} ? ( run => $req->{run} ) : () ),
+        audit => sub {
+            my ( $a_act, $a_target, $a_ok, $a_detail ) = @_;
+            audit_log( $auth_user, $a_act, $a_target, _request_ip(), ( $a_ok ? 'ok' : 'fail' ),
+                ( $token_auth ? 'api' : 'ui' ), $a_detail );
+        },
         # n572: the changes to existing accounts the operator ticked (none if absent).
         ( defined $req->{updates} ? ( updates => $req->{updates} ) : () ) );
 }
