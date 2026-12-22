@@ -1,4 +1,18 @@
-# Phase 0, items 3 and 4: test classification and the parity corpus
+# Phase 0: the test classification and the parity corpus (items 3 and 4), and the report files
+
+Files for the measurements, the spikes and the report (items 1, 2, 5 and 6):
+
+| Path | What it is |
+|---|---|
+| `MEASUREMENTS.md` | Item 2: every measurement item with its figure or its status, set against its ceiling; which run each figure is from |
+| `bench/results-c4.tsv` | The rows `MEASUREMENTS.md` uses, from `tmp/p0bench-c4` (host facts once, in the header) |
+| `SPIKE-ISOLATION.md` | Item 5: the isolation spike's cases, the crossing against the 6 ms ceiling, socket activation, `cpu.stat`, the deadline kill, and what it confirms or corrects in CORE 5.8.3 |
+| `isolation-spike/` | The spike's evidence (logs and result rows), copied from the lab runs |
+| `SPIKE-LINT.md` | Item 6: the optree walk of MODULE-SPEC 17.1 over today's extensions, with counts, false positives and the changes to 17.1 they point to |
+| `lint-spike.pl`, `lint-spike-judge.pl`, `lint-spike-hits.tsv` | The walk, the judgement rules and every hit with its verdict |
+| `../PHASE-0-REPORT.md` | The phase 0 Exit criteria one by one, what was not run, the revisions to the spec and the phase 1 decisions |
+
+The rest of this file covers items 3 and 4.
 
 `spec/MIGRATION.md` phase 0: "3. Test classification (2 above): every test file
 tagged journey, smoke, black-box, white-box or lint class. 4. A corpus for the

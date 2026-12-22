@@ -1,0 +1,171 @@
+# Refactor phase 0: report
+
+Status of phase 0 against `spec/MIGRATION.md` section 4, "Phase 0: measure and decide", on 22
+December 2026. The detail is in `phase0/MEASUREMENTS.md`, `phase0/SPIKE-ISOLATION.md` and
+`phase0/SPIKE-LINT.md`. Every figure below is quoted from one of them; each of those names its
+file and row.
+
+**In short.** Of the six work items, items 3, 4 and 6 are done, item 1 is done for what blocks
+phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the five
+Exit criteria is not met: the budget table and enforcement defaults are not yet updated from
+the measurements. The spike criterion is met with two checks not run (the vhost templates on a
+web server, and the Hestia host). Four findings change the spec:
+
+- the crossing of an isolated call is 8.8 to 28.6 ms at p95 against a 6 ms ceiling, with and
+  without pre-fork (a decision for the owner, section 3);
+- today's history commit is 62.4 ms at p95 against the 20 ms `content.changed` ceiling (D20
+  already says to prefer a job);
+- the pooled cache hit that the 1.2 times ceiling is based on is 13.2 ms, not 0.4 ms, because
+  of a defect since fixed (SM1622); the baseline needs a re-run;
+- the work-area form of CORE 5.8.2 (`StateDirectory=` with `DynamicUser=`) did not start on the
+  lab image; the form that runs uses a static user.
+
+## 1. The Exit criteria, one by one
+
+MIGRATION: "Exit: rulings recorded in the decision register; the budget table and the
+runtime-enforcement defaults updated from measurement; the isolation and lint spikes reported;
+the classification file committed; no runtime change."
+
+| Exit criterion | State | Where, or what it needs |
+|---|---|---|
+| Rulings recorded in the decision register | Done for what blocks phase 0 and for the order of work; the rest stays open for phase 1 | `DECISIONS.md`: the twelve phase-0 decisions ruled 18 December 2026; "phase 1 follows phase 0" (20 December); the rulings of 21 December on stable and freeze, added with this report. The decisions that block phase 1 are not yet ruled (section 3) |
+| The budget table and the runtime-enforcement defaults updated from measurement | **Not done.** The measurements exist; `MODULE-SPEC` 6.2, 11.3 and `CORE` 5.15, 5.17 are not edited | Needs the owner's ruling on the three values that moved (crossing ceiling, `content.changed`, the pooled-hit baseline) and one edit pass over the spec from the list in section 4 |
+| The isolation spike reported | **Done, with two checks not run** | `phase0/SPIKE-ISOLATION.md`: 123 of 123 cases pass, 4 not covered. Not run: the vhost template check on Apache and nginx, and the Hestia host (section 2) |
+| The lint spike reported | Done | `phase0/SPIKE-LINT.md`, `phase0/lint-spike.pl`, `phase0/lint-spike-hits.tsv`: 806 hits, 20 false positives (2.5 percent) |
+| The classification file committed | Done | `phase0/test-classification.tsv` (2,197 rows), `test-classification-judged.tsv`, `classify-tests.pl`; the parity corpus `phase0/parity-corpus.jsonl` (763 lines) and `parity-corpus-gaps.tsv` |
+| No runtime change | Done for this report: its diff touches only `docs/plans/refactor/`. The earlier phase-0 commits added `tools/bench/phase0/` and `tools/spike/phase0/`, which are measurement scripts, and SM1622 (a fix found by the bench) | I checked this branch's diff against its base. I did not audit the earlier phase-0 commits for engine changes |
+
+The six work items:
+
+| Item | State |
+|---|---|
+| 1. Owner rulings on the decisions of 00-viability section 7 | The phase-0 twelve ruled; the rest open (section 3) |
+| 2. Measurements | Done for every item that does not need phase 1 code: `phase0/MEASUREMENTS.md`. Nine rows are `needs-phase-1`; one run of the mechanism stages |
+| 3. Test classification | Done |
+| 4. Corpus for the parity runner | Done |
+| 5. Isolation spike | Done except the vhost and Hestia checks |
+| 6. Lint spike | Done |
+
+## 2. What was not run
+
+1. **The vhost template check of CORE 5.15 on Apache and nginx**: whether each template
+   refuses `/lazysite/` before serving a file, so the page cache's new location is never
+   served directly. Not run: no request was made against any web server (both spike result
+   files list it as `NOT-COVERED`). Input to it is a **static read** of the shipped templates
+   (`tmp/vhost-lazysite-static-20261222.md`, made on main bd8b29e0b on 22 December 2026 by a
+   grep of each template for its own `/lazysite/` block; no server was run):
+   - Templates with their own `/lazysite/` block before any file is served: Apache
+     `vhost-cgi.conf.example` (`Location /lazysite/`, line 180) and `vhost-fcgi.conf.example`;
+     the Hestia templates (`lazysite.tpl` and `.stpl`, `lazysite-app`, `lazysite-cgi`,
+     `lazysite-fcgi`, `lazysite-proxy`); nginx `vhost-cgi.conf.example` (`location ^~
+     /lazysite/`, line 57) and `vhost-fcgi.conf.example` (line 62).
+   - Templates whose comments say the engine refuses `/lazysite/`: Apache
+     `vhost-one-rule.conf.example` (line 93) and `vhost-one-rule-pool.conf.example` (line 98);
+     nginx `vhost-one-rule.conf.example` (line 68) and `vhost-one-rule-pool.conf.example` (line
+     88); `installers/docker/nginx.conf` has no `/lazysite/` location in the file.
+   - So where the page cache moves under `lazysite/cache/pages/`, the one-rule and container
+     shapes are safe only while every request reaches the engine first. The check, a request
+     for a file under `/lazysite/` against each server, has to confirm that for those shapes.
+     It needs a lab VM with Apache and one with nginx. Until it is run the item stays open.
+2. **The Hestia host** (MODULE-MAP U-14): the unit set and the templates on one Hestia host.
+   Needs the Hestia lab; no run exists.
+3. **The nine `needs-phase-1` rows**: `core_dispatch.real`, `counters.real`, `tripwire.real`,
+   `optree.walk_at_load`, `page_output.differential_real`, `breaker.slot_real_under_cgi`,
+   `rate.real`, `cache_hit.all_mechanisms`; and `crossing.isolation`, which the isolation spike
+   measured with stand-in modules. They need the phase 1 code, or for the crossing, real modules.
+4. **Smaller gaps**, each stated where it arises: a second run of the mechanism stages;
+   memory at 500 requests; request mix and fleet pool status; a trivial FastCGI echo for the
+   transport share of a hit; a cold dentry cache for the deny-set; a deadline landing in a CPU
+   loop; a per-override test of the tripwire on perl 5.40 (MODULE-SPEC 17.2); the
+   `PrivateNetwork` layer alone (`C32-net-privatenetwork@p0a`); another module's work area from
+   `p0b` (`C32-read-other-work@p0b`); the resident memory of a worker parent; the lint on the 21
+   `extensions/*.pl` scripts; and the pooled hit and the surfaces on the engine after SM1622.
+
+## 3. Decisions still to rule
+
+### 3.1 New from phase 0 (for the owner)
+
+| # | Question | Evidence | Options the evidence supports | Recommendation |
+|---|---|---|---|---|
+| N1 | The crossing ceiling (P-13, 6 ms p95) | Per call p95 8.83 to 28.64 ms (fork) and 10.67 to 23.26 ms (pre-forked), two runs, two modules; the same module differs 2.6 to 3.2 times between runs; p50 7.2 to 14.8 ms (`SPIKE-ISOLATION.md` section 2) | Raise it to a figure from repeated bench runs; apply 6 ms to a narrower part; reduce crossings per page; drop the pre-fork from the design | Take the second measurement on the bench VM (4 vCPU, a stated load) before ruling. It serves every option. No number is settled here |
+| N2 | The work-area form of CORE 5.8.2 | `StateDirectory=` failed to start in every form on the lab image ("Failed to allocate user namespace: Operation not permitted"); a static user with a bound directory started; a dynamic user's name did not resolve in one run (`SPIKE-ISOLATION.md` section 6, item 1) | Find the cause on the image; adopt the static-user `bound` form for modules with a work area; refuse a work area under `DynamicUser` | Find the cause before choosing: the spec's uid-per-unit-lifetime scale argument (V3-M4) does not hold for a static user |
+| N3 | D20: the history commit synchronous or a job | 62.39 ms p95 against 20 ms (`MEASUREMENTS.md` item 5) | D20 already says "prefer a job if over", keeping `t/unit/lib/18-git-guarantee.t`'s guarantee | Rule it a job. A job still has to meet the contract of `t/unit/lib/18-git-guarantee.t`: version recording can never silently cease (one commit per write operation, and a failed commit reported in the same state by every surface). How a queued job keeps that is phase 6 work |
+| N4 | The baseline of the pooled-hit ceiling (P-1, CORE 5.15) | The 13.15 ms hit included the SM1622 defect; the probe after the fix gives a hit of 2.60 ms | Keep "1.2 times today's pooled hit" against the fixed engine; or state an absolute ceiling | Re-run `cache_hit.pool.*` on the fixed engine, then keep the ratio and add an absolute figure set in phase 2 from the first hot-path measurement |
+| N5 | A number for core's per-page work (the `page.output` differential, the sanitiser; P-13) | 1.08 ms (5 KB), 1.79 ms (20 KB), 8.45 ms (100 KB) p95 for the regex stand-in alone | A flat figure; a per-KB figure (about 80 us per KB here); a size cap above which the check is skipped or refuses | A per-KB figure, set after the real check exists (phase 5). Record the lower bound now |
+| N6 | Wall-clock sampling in the `hot` class (RE-1, CORE 5.17) | The monotonic read costs 0.98 us here against 0.13 us; the sampled overhead is 2.36 us against 0.3 us | Sample the wall clock on the same one call in 16 as the CPU clock for `hot` and `post`; keep it on every call | Sample both on one in 16 for `hot` and `post`; a 50 us ceiling cannot carry 2.4 us of bookkeeping on every call |
+
+### 3.2 Open decisions that block phase 1 (`DECISIONS.md` section 2)
+
+Each is stated in `DECISIONS.md`; the recommendation below is the register's, with what phase 0
+adds.
+
+| # | Recommendation | What phase 0 adds |
+|---|---|---|
+| D4 static JSON manifest | Yes; descriptors generated until phase 9 | The JSON gain is measured: XS first parse 2.1 ms against 141.5 ms for PP on today's 147 KB index |
+| D5 vocabulary "module", `extensions:` kept | Yes | None |
+| D1 ratify ADR 0008, freeze core API 1.0 when the first modules ship | Yes; additive-only after 1.0 | The 21 December ruling "Continue without freeze" is about product features; D1 is a contract freeze. This report treats them as different and does not revise D1; the owner can say otherwise |
+| D22 gates and review owned by core; a second-party reviewer | Yes; the owner or a reviewer the owner names | None |
+| D11 who rules on the elevated-capability allowlist | The owner rules each entry | The lint spike lists the 62 core functions today's extensions call (F-08) and four `hmac_sha256_hex` calls: input to the allowlist ruling |
+| D35 module code in root-owned versioned directories | Yes | The spike ran the sync and units against root-owned inputs and passed (`SYNC-*`) |
+| D42 regex bounded by lint F-24, `RLIMIT_CPU` and review | Accept | `X-rlimit-cpu` passes once `setrlimit` and `prlimit64` are re-allowed (`SPIKE-ISOLATION.md` section 6, correction 2) |
+| D33 `$ctx->crypto` with keys core holds | Yes | Four `Digest::SHA::hmac_sha256_hex` calls in today's extensions would move to it |
+| D32, D39 CSRF visitor token (`vt2`) for anonymous public POSTs | Yes | None |
+| D14 module-defined points for system and bundled modules only | Yes | None |
+| D16 no durable writes in a pool page worker | Yes | The lint spike counts 282 file-operation hits in today's extensions (`SPIKE-LINT.md`): the amount of file I/O that has to move behind services |
+
+Decisions that fall due in later phases (D27, D24, D31 at phase 3; D10, D15 at phase 5; D12,
+D13 at phase 4; D34, D41 at phase 6; D2, D17, D19 at phases 8 and 9) are unchanged. D2 takes
+as its input the CGI page row: 404.5 ms CPU mean, 244 ms of it compile (run D).
+
+### 3.3 Rulings of 21 December 2026 (recorded)
+
+"No rush for stable, it can be after the refactor 5" and "Continue without freeze": the next
+stable decision is at the end of refactor phase 5, the early-January 0.18.0 stable cut is
+dropped, and there is no feature freeze. Recorded in `DECISIONS.md` and in the status line of
+`README.md`.
+
+## 4. Revisions to the spec
+
+Each row names the statement, what the figure says, and whether it confirms or changes it.
+The spec files are not edited by this report.
+
+| # | Statement (where) | Figure | Effect |
+|---|---|---|---|
+| 1 | "pooled cache hit 0.4-0.5 ms mean and page/pool 5.5 ms CPU" (MODULE-SPEC 6.2 basis) | Pooled hit 13.15 ms mean CPU (p95 19.54); page/pool 13.74 ms (run D); the hit was inflated by SM1622 (probe: 12.32 to 2.60 ms) | **Changes** the basis. CPU-bound Perl is about 3.9 times slower on this host (`tools/bench.pl` 241.2 against 62.2 ms), so 0.4 ms is about 1.6 ms here |
+| 2 | P-1 and CORE 5.15: pooled-hit CPU p95 at most 1.2 times today's | Added work 7.4 us p95 (0.04 percent); ceiling 23.451 ms on the pre-fix baseline | Confirms the added work is small; **changes** what the ratio is taken against (N4) |
+| 3 | CORE 5.15 "added work per hit": decision file, one `stat` of `flags.json`, one deny-set `stat` | 2.0, 2.0 and 1.1 us for flags, decision-file and prefix check; the deny-set `stat` 2.58 us (present) and 1.53 us (absent) at 100,000, no growth from 1,000 | **Confirms**; dentries were cached, cold not measured |
+| 4 | RE-1 and CORE 5.17: "0.13 us per monotonic read and 2.1 us per thread-CPU read"; "a sampled hot call pays about 0.3 us and a measured call about 4.5 us" | 0.98 us; 0.80 us; sampled 2.36 us; measured 4.07 us | **Changes** the monotonic cost (7.5 times), the thread-CPU cost (0.38 times) and the sampled overhead (about 8 times). The measured figure holds (N6) |
+| 5 | MODULE-SPEC 6.2: `content.changed` 20 ms; D20 | History commit 45.97 ms mean, 62.39 ms p95, git children 37.17 ms | **Over**; D20's own condition is met (N3) |
+| 6 | P-13: core's per-page work is a core budget "measured in phase 0" | Differential stand-in 1.08, 1.79, 8.45 ms p95 at 5, 20 and 100 KB | **No number exists** to set it against (N5) |
+| 7 | P-13 and CORE 5.8.4: crossing 6 ms p95; "a call costs about 1 to 5 ms of wall time plus 0.3 ms per `svc`" | p50 7.2 to 14.8 ms per call; 0.6 to 1.4 ms per `svc`; first call after idle 237 to 307 ms | **Changes** the cost line; the ceiling is a decision (N1) |
+| 8 | CORE 5.8.4 pre-fork "so the fork leaves the latency path" | p50 7.6 and 6.2 ms pre-forked against 7.2 and 7.2 fork (c11); no change at p95 | **Not supported** by the rows: the fork is not where the median goes |
+| 9 | CORE 5.8.2 work area: `DynamicUser=yes` with `StateDirectory=` | Failed to start on the lab image; static user with a bound directory runs | **Changes** (N2) |
+| 10 | CORE 5.8.2 hardening `~@resources` with 5.8.4 per-call `RLIMIT_CPU` | `prlimit64` killed the call child with SIGSYS until `setrlimit prlimit64` were re-allowed | **Changes**: add the re-allow to the unit |
+| 11 | CORE 5.8.2 `TasksMax=` four per slot plus two | 10 enough for `p0a`; `p0b` with `git push` needed 24 | **Changes**: the formula needs a term from the exec profile |
+| 12 | CORE 5.8.2 `IPAddressAllow=` limits connections | An address outside the list ends in ETIMEDOUT at the probe's 2 s limit | **Adds** that a module sees a timeout, not a refusal |
+| 13 | CORE 5.8.2 socket activation, idle exit after 60 s | Cold start 236.84 and 275.38 ms; exit at 60 s; re-start 252.26 and 306.73 ms | **Confirms** the mechanism; **adds** the cold-start cost |
+| 14 | CORE 5.8.4: unit `cpu.stat` as the CPU measure | Readable by the site user; 5 calls of a 200 ms spin read 1.17 and 1.19 s | **Confirms** that it is readable and tracks CPU; 17 to 19 percent above the spin |
+| 15 | CORE 5.8.4 deadline kill with a concurrent call | Killed 15 to 19 ms after a 1,500 ms deadline; the concurrent call completed (0.83 and 0.84 s); descendants gone | **Confirms** |
+| 16 | CORE 5.8.4 `busy` admission | `busy` in 15 and 20 ms | **Confirms** |
+| 17 | CORE 5.8.3: isolated modules on a systemd host with a root installer: "documented in systemd 257; not run in a unit (phase 0)" | Run in a unit on systemd 257.13: 123 cases pass | **Confirms**, for the lab VM; Hestia stays "not verified" |
+| 18 | MODULE-SPEC 8.5: `$ctx->rate` "tens of microseconds per `hit`" | 20.71 us mean, 40.73 us p95; 30.19 and 64.64 us with a fresh handle | **Confirms** |
+| 19 | CORE 5.17 breaker slot under CGI | First read 119.6 us and flush 69.9 us mean, p95 246.3 and 163.8 us | **Confirms** the cost is small against a 400 ms CGI request; no ceiling is stated to compare with |
+| 20 | MODULE-SPEC 17.2 tripwire cost | `require` 2.75 us (depth 3) to 9.21 us (depth 25) added; `open` 3.93 to 10.92 us | **Confirms** a small cost; the per-override test on perl 5.40 is not done |
+| 21 | MODULE-SPEC 17.1 load-time walk "measured in phase 0" | 1.74 ms mean, 4.35 ms p95 per file; 1.08 us per op | **Confirms** it fits `compile_cpu_ms` 30; `compile_cpu_ms` itself needs a CPU measure (today's libraries take 49 ms wall) |
+| 22 | MODULE-SPEC 17.1 and F-23 allowlists | 806 hits, 20 false (all `File::Basename`, `version->parse`, raw `Digest::SHA`); 93 uses of `flock`, `umask`, `waitpid`, `pipe` not on the op list; imports must be resolved to their defining package; anonymous subs are 4.6 percent of ops | **Changes** the lists and 17.1's text (`SPIKE-LINT.md`, last section) |
+| 23 | D9 `Cpanel::JSON::XS` as a hard `Depends` ("65 ms against 0.62 ms") | First parse in a fresh perl 2.10 against 141.5 ms (ratio 67.35); load plus first parse about 10.6 against 172.6 ms | **Confirms** the direction; the absolute PP figure is 2.2 times the quoted one |
+| 24 | CORE 5.15: "today a hit compiles the processor and its 21 parts (81 modules, 210 ms CPU on `page/cgi`)" | 86 modules in `%INC`; 404.5 ms CPU mean with twenty extensions (338.8 with none); compile 244 ms of it | **Changes** the figures; the extensions add about 66 ms to a CGI request and nothing measurable to a pooled one |
+| 25 | MODULE-SPEC 6.2 basis: "manager and DAV SLO p99 under 2 s" | Manager-api pooled wall p95 951.7 ms; manager-page CGI wall p95 1,511 ms; dav pooled wall p95 771.7 ms | Consistent at p95; p99 was not measured |
+| 26 | MODULE-SPEC 11.1 `compile_cpu_ms` cap 30 | `optree.compile` mean 49.16 ms wall per file, p95 94.33 ms | **Unsettled**: wall in a fresh perl including shared engine modules, not CPU of the module's own compile (C-23 measures that) |
+| 27 | The hot path's `post` ceiling 300 us | Breaker flush p95 163.8 us under CGI | Within |
+
+## 5. What phase 1 starts from
+
+- The measurements and the spike results are in `phase0/`; the spec is unchanged until the
+  edit pass of section 4 and the rulings N1 to N6 are made.
+- The lint spike gives the first work item of phase 1 (`lazysite module lint`): the walk, the
+  judge rules and 806 labelled hits are an input corpus, and the list of core functions
+  modules call is the first draft of the `$ctx` surface.
+- `tools/bench/phase0/run.sh` is the instrument for the baselines; it needs one re-run on the
+  engine after SM1622 (surfaces, calibration and the pooled hit) and a second run of the
+  mechanism stages.

@@ -2,7 +2,7 @@
 
 Status: **the twelve phase-0 decisions in section 1 are ruled (18 December 2026, as recommended); every other decision is open.**
 
-The phase order: phase 1 follows phase 0 (owner, 20 December 2026, 12:24 UTC: "phase 1 follows phase 0"). Whether the next stable decision is at the end of phase 3 is open. The full table with history (amended,
+The phase order: phase 1 follows phase 0 (owner, 20 December 2026, 12:24 UTC: "phase 1 follows phase 0"). The next stable decision is at the end of refactor phase 5, and there is no feature freeze (owner, 21 December 2026; the rulings are quoted below). The full table with history (amended,
 reversed, withdrawn) is `00-viability.md` section 7; D-numbers are stable and
 never reused. This file lists every decision still to rule, ordered by what
 must be ruled first: those that block phase 0, then phase 1, then the phase
@@ -12,6 +12,22 @@ D38).
 
 Section references: CORE = `spec/CORE.md`, MS = `spec/MODULE-SPEC.md`, MAP =
 `spec/MODULE-MAP.md`, MIG = `spec/MIGRATION.md`.
+
+## Rulings of 21 December 2026 on stable releases and freeze
+
+The owner wrote on 21 December 2026:
+
+- "No rush for stable, it can be after the refactor 5"
+- "Continue without freeze"
+
+Meaning, as recorded:
+
+- The next stable decision is at the end of refactor phase 5. This replaces
+  the open question "whether the next stable decision is at the end of phase
+  3".
+- The early-January 0.18.0 stable cut is dropped.
+- There is no feature freeze. The refactor goes on into phase 1 with edge
+  releases; features continue to ship beside it.
 
 ## 1. Blocking phase 0 (what the spike and measurements test)
 

@@ -1,0 +1,230 @@
+# Rows used by phase0/MEASUREMENTS.md, copied from tmp/p0bench-c4/results/results.tsv (339 lines: header, then four blocks appended by successive runs).
+# run A = lines 2-94 of that file: the first run (also lines 2-94 of tmp/p0bench-c1..c3). Its log was not kept; run-040959.log prints these rows in its final table.
+# run D = lines 202-338: run 043850 (run-043850.log). Run 040959 (lines 95-102) and run 041737 (lines 103-201) are superseded by D for every item D carries.
+# Where an item is in A and D, the D row is used; the A rows of surface.page.cgi.* and the failed 'surfaces' row are dropped for that reason.
+# Host, the same on every row: kernel=6.12.122+deb13-amd64; cpu_model=Intel(R) Xeon(R) CPU E5-2680 v3 @ 2.50GHz; vcpus=4; mem_kb=8131896; perl=5.40.1; nice=19; Debian 13.8; clocksource kvm-clock; work dir ext2/ext3; engine 0.17.20 (commit unknown).
+# loadavg_start (1-minute) per row: A 0.33 to 0.82; D 0.54 to 1.10.
+run	src_line	item	status	n	mean	p50	p95	unit	warmup	reps	note
+A	6	hook.empty.read_index_hit	measured	1500	11.4	9.547	22.05	us	300	1500	today's mechanism; index empty; memoised read: one stat and a signature compare; per call (batch means when under 5 us)
+A	7	hook.empty.page_sources	measured	1500	12.79	10.72	24.29	us	300	1500	today's mechanism; index empty; the consumer the processor calls per page; per call (batch means when under 5 us)
+A	8	hook.empty.identity_providers	measured	1500	12.04	10.38	23.25	us	300	1500	today's mechanism; index empty; per call (batch means when under 5 us)
+A	9	hook.empty.warm_endpoints	measured	1500	46.7	38.25	90.72	us	300	1500	today's mechanism; index empty; also reads lazysite.conf (enabled_keys); per call (batch means when under 5 us)
+A	10	hook.empty.call_hook_unknown	measured	1500	52.39	38.49	96.81	us	300	1500	today's mechanism; index empty; call_hook for an id not in the index (refused at the first lookup); per call (batch means when under 5 us)
+A	11	hook.real.read_index_hit	measured	1500	11.43	8.143	25.8	us	300	1500	today's mechanism; today's index (4 extensions with hooks); memoised read; per call (batch means when under 5 us)
+A	12	hook.real.page_sources	measured	1500	24.22	19.78	49.46	us	300	1500	today's mechanism; today's index; walks every entry; per call (batch means when under 5 us)
+A	13	hook.real.identity_providers	measured	1500	212.6	208.9	292.4	us	300	1500	today's mechanism; today's index; walks every entry and checks each provider; per call (batch means when under 5 us)
+A	14	hook.real.warm_endpoints	measured	1500	158.6	142.3	207.6	us	300	1500	today's mechanism; today's index; walks every entry and reads lazysite.conf; per call (batch means when under 5 us)
+A	15	hook.real.call_hook_declared	measured	1500	330.8	326.9	399.9	us	300	1500	today's mechanism; call_hook(aiforms, Lazysite::Aiforms::Actions::agent_notes): ran; every gate check per call, module already loaded; per call (batch means when under 5 us)
+A	16	json.parse_warm.xs	measured	400	0.8188	0.8055	0.8808	ms	20	400	Cpanel::JSON::XS decode of today's index, 146881 bytes, module already loaded, one process
+A	17	json.load.xs	measured	25	8.539	8.961	11.09	ms	0	25	Cpanel::JSON::XS: require plus constructor, fresh perl each; includes cold file cache on the first
+A	18	json.parse_first.xs	measured	25	2.101	2.174	2.775	ms	0	25	Cpanel::JSON::XS: the first decode in a fresh perl of today's index, 146881 bytes (what a CGI request pays)
+A	19	json.parse_warm.pp	measured	40	103.2	98.35	117.7	ms	3	40	JSON::PP decode of today's index, 146881 bytes, module already loaded, one process
+A	20	json.load.pp	measured	15	31.14	28.72	54.56	ms	0	15	JSON::PP: require plus constructor, fresh perl each; includes cold file cache on the first
+A	21	json.parse_first.pp	measured	15	141.5	125.2	229.7	ms	0	15	JSON::PP: the first decode in a fresh perl of today's index, 146881 bytes (what a CGI request pays)
+A	22	history.commit.wall	measured	60	45.97	42.51	62.39	ms	5	60	Lazysite::Git::commit_paths of one changed page in a 301-file repository, as a content save does; the ceiling content.changed is 20 ms (MODULE-SPEC 6.2, D20); commits that returned false: 0
+A	23	history.commit.cpu_children	measured	60	37.17			ms	5	60	CPU of the git processes (children times, 10 ms ticks: only the mean means anything)
+A	24	clock.monotonic	measured	1500	0.9802	0.9449	1.376	us	300	1500	clock_gettime(CLOCK_MONOTONIC), Perl call included (study host: 0.13 us); per call, batch means when under 5 us
+A	25	clock.thread_cpu	measured	1500	0.8025	0.8081	0.8759	us	300	1500	clock_gettime(CLOCK_THREAD_CPUTIME_ID) (study host: 2.1 us); per call, batch means when under 5 us
+A	26	clock.process_cpu	measured	1500	0.8215	0.831	0.8999	us	300	1500	clock_gettime(CLOCK_PROCESS_CPUTIME_ID), for comparison; per call, batch means when under 5 us
+A	27	clock.times	measured	1500	0.9455	0.9458	1.025	us	300	1500	times (10 ms resolution; RE-1 does not use it): cost only; per call, batch means when under 5 us
+A	28	clock.empty_loop	measured	1500	0.06261	0.05945	0.06991	us	300	1500	the call overhead of the timing loop itself: an empty sub; per call, batch means when under 5 us
+A	29	clock.clk_tck	measured	1	100	100	100	ticks/s			CLK_TCK: 100 means `times` resolves 10 ms
+A	30	ualarm.arm_cancel	mechanism-only	1500	2.235	2.024	3.668	us	300	1500	ualarm(100000) then ualarm(0): arm and clear an interval timer, never firing (CORE 5.17 deadline stack); per call, batch means when under 5 us
+A	31	ualarm.fire_latency	mechanism-only	60	308.9	300.2	493.1	us	0	60	time from a 5 ms ualarm to the handler running in the interrupted select, minus 5000 us; a deadline that lands inside a long CPU loop waits for the next op boundary and is NOT measured here (it would need a busy loop)
+A	32	counters.bare_call	mechanism-only	1500	0.1699	0.1293	0.353	us	300	1500	a call of an empty handler, no wrapper; per call, batch means when under 5 us
+A	33	counters.measured_call	mechanism-only	1500	4.24	4.14	5.091	us	300	1500	RE-1/RE-2 wrapper for warm, cold, background: 2 monotonic + 2 thread-CPU reads, per-(module,point) counters in a hash; per call, batch means when under 5 us
+A	34	counters.sampled_call	mechanism-only	1500	2.527	2.52	2.769	us	300	1500	the wrapper for hot and post: monotonic every call, thread CPU one call in 16; per call, batch means when under 5 us
+A	35	counters.overhead_measured	mechanism-only	1	4.071	4.011	4.738	us			wrapper cost = measured_call minus bare_call (study host estimate: about 4.5 us)
+A	36	counters.overhead_sampled	mechanism-only	1	2.358	2.391	2.417	us			wrapper cost = sampled_call minus bare_call (study host estimate: about 0.3 us)
+A	37	breaker.read_unchanged	mechanism-only	1500	2.383	2.289	2.96	us	300	1500	stat of breaker.slots, mtime unchanged: the cost on every dispatch (CORE 5.17); per call, batch means when under 5 us
+A	38	breaker.read_after_change	mechanism-only	1500	4.597	4.612	5.063	us	300	1500	stat plus one positioned read (sysseek, sysread 64 bytes, unpack), handle kept open: when the mtime moved; per call, batch means when under 5 us
+A	39	breaker.flush_delta_pool	mechanism-only	1500	8.16	7.361	11.65	us	300	1500	a pool worker adding its deltas: flock, positioned read, add, positioned write, unlock, handle kept open; per call, batch means when under 5 us
+A	40	breaker.flush_delta_cgi_open	mechanism-only	1500	20.95	18.89	30.87	us	300	1500	the same as a CGI request does at its end: open, flock, read, write, unlock, close (warm file cache, fresh handle); per call, batch means when under 5 us
+A	41	breaker.cgi_first_touch_read	mechanism-only	80	119.6	96.26	246.3	us	0	80	a fresh perl: stat, open, positioned read of one slot, timed inside the process from after startup; the file is in the page cache (not a cold disk)
+A	42	breaker.cgi_first_touch_flush	mechanism-only	80	69.92	50.57	163.8	us	0	80	a fresh perl: flock, read, write, unlock of one slot after the read above
+A	43	rate.keyed_hash	mechanism-only	1500	15.66	15.15	22.73	us	300	1500	hmac_sha256 of a key to pick the slot (Digest::SHA, core); per call, batch means when under 5 us
+A	44	rate.hit	mechanism-only	1500	20.71	12.98	40.73	us	300	1500	a hit: keyed hash, flock, positioned read, sliding-window estimate, positioned write, unlock; handle kept open (MODULE-SPEC 8.5 estimate: tens of us); per call, batch means when under 5 us
+A	45	rate.hit_cgi_open	mechanism-only	1500	30.19	25.05	64.64	us	300	1500	a hit with a fresh handle: open, hit, close (a CGI request is the first and only hit of its process); per call, batch means when under 5 us
+A	46	dispatch.ctx_construct	mechanism-only	1500	3.307	2.572	5.963	us	300	1500	context construction: one blessed hash of 12 fields; per call, batch means when under 5 us
+A	47	dispatch.when_eval	mechanism-only	1500	1.265	1.207	1.476	us	300	1500	`when` evaluation: a state-flag lookup and ten path-prefix compares; per call, batch means when under 5 us
+A	48	dispatch.storage_nonempty_stat	mechanism-only	1500	2.075	2.063	2.393	us	300	1500	the `storage_nonempty` stat of one file in the area (memoised in the pool; here every call); per call, batch means when under 5 us
+A	49	dispatch.clock_and_counters	mechanism-only	1500	5.16	4.412	9.758	us	300	1500	clock reads and counters of one call (RE-1, as counters.measured_call); per call, batch means when under 5 us
+A	50	dispatch.breaker_slot_read	mechanism-only	1500	2.593	2.29	4.769	us	300	1500	the breaker read of one dispatch: one stat, mtime unchanged; per call, batch means when under 5 us
+A	51	dispatch.mock_total	mechanism-only	1500	14.82	13.39	21.67	us	300	1500	all five parts in sequence for ONE hook handler: a floor for core's dispatch cost per handler (P-13), without ordering, `on-error`, the real context services or the handler call; per call, batch means when under 5 us
+A	52	tripwire.open.bare.depth3	mechanism-only	1500	34.15	25.13	53.97	us	300	1500	open and close of /dev/null, no override, call stack about this deep; per call, batch means when under 5 us
+A	53	tripwire.open.override.depth3	mechanism-only	1500	38.08	33.16	74.15	us	300	1500	the same with a CORE::GLOBAL::open override that walks caller() for a Lazysite::Mod:: frame; per call, batch means when under 5 us
+A	54	tripwire.open.added.depth3	mechanism-only	1	3.929	8.026	20.19	us			override minus bare: the stack walk per overridden call at this depth
+A	55	tripwire.require.bare.depth3	mechanism-only	1500	0.1338	0.1334	0.1556	us	300	1500	require of a loaded module, no override; per call, batch means when under 5 us
+A	56	tripwire.require.override.depth3	mechanism-only	1500	2.888	2.753	3.708	us	300	1500	the same with a CORE::GLOBAL::require override; per call, batch means when under 5 us
+A	57	tripwire.require.added.depth3	mechanism-only	1	2.754	2.62	3.553	us			override minus bare
+A	58	tripwire.open.bare.depth25	mechanism-only	1500	10.18	9.403	9.773	us	300	1500	open and close of /dev/null, no override, call stack about this deep; per call, batch means when under 5 us
+A	59	tripwire.open.override.depth25	mechanism-only	1500	21.1	19.25	29.49	us	300	1500	the same with a CORE::GLOBAL::open override that walks caller() for a Lazysite::Mod:: frame; per call, batch means when under 5 us
+A	60	tripwire.open.added.depth25	mechanism-only	1	10.92	9.846	19.71	us			override minus bare: the stack walk per overridden call at this depth
+A	61	tripwire.require.bare.depth25	mechanism-only	1500	0.1126	0.1049	0.144	us	300	1500	require of a loaded module, no override; per call, batch means when under 5 us
+A	62	tripwire.require.override.depth25	mechanism-only	1500	9.326	8.646	9.67	us	300	1500	the same with a CORE::GLOBAL::require override; per call, batch means when under 5 us
+A	63	tripwire.require.added.depth25	mechanism-only	1	9.213	8.541	9.526	us			override minus bare
+A	64	tripwire.open.refused	mechanism-only	1500	1.343	1.289	1.713	us	300	1500	a refused open: the walk finds a Lazysite::Mod:: frame and dies, caught by the caller (the cost of a denied call); per call, batch means when under 5 us
+A	65	page_output.differential.5kb	mechanism-only	600	595.6	483	1079	us	300	600	a regex stand-in for the differential check: count script elements, event attributes and URL schemes outside the allowlist in the page before and after the filter, refuse if any rose; page about 5 KB (a lower bound: the real check also sanitises); per call, batch means when under 5 us
+A	66	page_output.differential.20kb	mechanism-only	600	1651	1628	1792	us	300	600	a regex stand-in for the differential check: count script elements, event attributes and URL schemes outside the allowlist in the page before and after the filter, refuse if any rose; page about 20 KB (a lower bound: the real check also sanitises); per call, batch means when under 5 us
+A	67	page_output.differential.100kb	mechanism-only	600	8133	8065	8453	us	300	600	a regex stand-in for the differential check: count script elements, event attributes and URL schemes outside the allowlist in the page before and after the filter, refuse if any rose; page about 100 KB (a lower bound: the real check also sanitises); per call, batch means when under 5 us
+A	68	optree.walk_median	mechanism-only	60	1.738	1.021	4.351	ms	0	60	B::walkoptree over every named sub of 60 module files (lib/Lazysite/Remap.pm and the extensions' payload libs), median of repeated walks per file; 108940 ops in all; refused-op hits by name (17.1 list, names only, argument checks not applied: the false-positive spike's raw count): require=260, open=58, unlink=40, ftdir=30, sysopen=20, stat=20, ftis=18, readdir=17, open_dir=17, ftfile=12, rename=10, fteread=9, kill=7, chmod=6, truncate=5, ftewrite=3, mkdir=2, exec=1, ftsock=1, ftlink=1, fteexec=1, utime=1, glob=1, fork=1
+A	69	optree.walk_first	mechanism-only	60	2.051	1.315	5.209	ms	0	60	the first walk of each file (cold op memory)
+A	70	optree.walk_per_op	mechanism-only	60	1084	908.9	1783	ns	0	60	walk median divided by ops in the file
+A	71	optree.compile	mechanism-only	60	49.16	52.92	94.33	ms	0	60	require of each file in a fresh perl (0 of 60 files failed to compile or had no named subs); the walk is added to this at load
+A	72	denyset.stat_present.1000	mechanism-only	1500	2.623	2.503	3.316	us	300	1500	stat of a listed address's file, 1000 files in one directory, dentries cached (created 1000 files in 0.1 s); per call, batch means when under 5 us
+A	73	denyset.stat_absent.1000	mechanism-only	1500	1.675	1.651	1.945	us	300	1500	stat of an address not listed (the usual request), 1000 files, dentries cached; after a reboot or cache drop the first lookups cost a disk read and are NOT measured (dropping caches needs root); per call, batch means when under 5 us
+A	74	denyset.stat_present.10000	mechanism-only	1500	2.212	2.126	2.766	us	300	1500	stat of a listed address's file, 10000 files in one directory, dentries cached (created 10000 files in 0.5 s); per call, batch means when under 5 us
+A	75	denyset.stat_absent.10000	mechanism-only	1500	1.492	1.472	1.665	us	300	1500	stat of an address not listed (the usual request), 10000 files, dentries cached; after a reboot or cache drop the first lookups cost a disk read and are NOT measured (dropping caches needs root); per call, batch means when under 5 us
+A	76	denyset.stat_present.100000	mechanism-only	1500	2.584	2.5	3.289	us	300	1500	stat of a listed address's file, 100000 files in one directory, dentries cached (created 100000 files in 5.4 s); per call, batch means when under 5 us
+A	77	denyset.stat_absent.100000	mechanism-only	1500	1.533	1.494	1.748	us	300	1500	stat of an address not listed (the usual request), 100000 files, dentries cached; after a reboot or cache drop the first lookups cost a disk read and are NOT measured (dropping caches needs root); per call, batch means when under 5 us
+A	78	hit_addons.stat_flags_json	mechanism-only	1500	2.004	1.98	2.248	us	300	1500	one stat of flags.json (the decision file's flags identity, HP-2); per call, batch means when under 5 us
+A	79	hit_addons.stat_decision_file	mechanism-only	1500	1.962	1.97	2.143	us	300	1500	one stat of the decision file to confirm the memoised copy (the pool's per-hit check); per call, batch means when under 5 us
+A	80	hit_addons.ten_prefix_check	mechanism-only	1500	1.094	1.083	1.228	us	300	1500	HP-3: the request path against ten request.gate prefixes; per call, batch means when under 5 us
+A	81	hit_addons.total_p95	mechanism-only	1	0.007367	0.007367	0.007367	ms			sum of the p95s above and the deny-set stat at the largest size, in ms: the added work per hit that CORE 5.15 lists, to be set against today's pooled hit (cache_hit.pool.cpu) and its 1.2x ceiling by p0-summary.pl
+A	82	core_dispatch.real	needs-phase-1								P-13: core's own dispatch cost per handler with the real context, `when`, ordering, on-error and the handler call; dispatch.mock_total is the floor
+A	83	counters.real	needs-phase-1								RE-1/RE-2 counters inside the real dispatcher, including the window flush; counters.measured_call and counters.sampled_call are the mechanism
+A	84	tripwire.real	needs-phase-1								the 17.2 overrides installed by core before any module compiles, with core's own-call flag and the ten overridden ops; tripwire.* measures open and require only
+A	85	optree.walk_at_load	needs-phase-1								the 17.1 loader repeating the walk with the argument checks (non-constant require, entersub names, ENV, method_named); optree.* is the by-name walk
+A	86	page_output.differential_real	needs-phase-1								the S-8 sanitiser and the real differential check over parsed HTML; page_output.differential.* is a regex stand-in
+A	87	breaker.slot_real_under_cgi	needs-phase-1								the real breaker.slots file written by core with registry generations; breaker.* is the file layout of CORE 5.17 as a stand-in
+A	88	rate.real	needs-phase-1								the real $ctx->rate with max_keys, per-bucket window keys and shared flock; rate.* is the mechanism of MODULE-SPEC 8.5
+A	89	cache_hit.all_mechanisms	needs-phase-1								the pooled hit with decision file, deny-set, ten gate prefixes and a visitor token in the page against the 1.2x ceiling (CORE 5.15, C-29); only today's hit and the added work are measured
+A	90	crossing.isolation	needs-phase-1								the isolation crossing against the 6 ms ceiling: the phase-0 isolation spike (MIGRATION phase 0 item 5), on a lab host with root, not this script
+D	202	surface.page.cgi.cpu	measured	30	404.5	388.3	511.4	ms	3	30	/; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=671.6
+D	203	surface.page.cgi.rss_peak	measured	30	2.795e+04	2.794e+04	2.806e+04	kB	3	30	VmHWM at process end
+D	204	surface.page.cgi.wall	measured	30	410.8	393.5	520.2	ms	3	30	client wall time including process start
+D	205	surface.page.cgi.breakdown	info	1	404.5			ms			GET / by CGI, mean CPU 404 ms = perl start 6.0 ms (perl -e 1, mean of 40) + compile of the processor and its modules 244 ms (perl -c, mean of 10, includes the start) + the rest 160 ms (render, runtime requires, I/O); 86 modules in %INC at exit; children-time ticks are 10 ms so each part is a mean
+D	206	surface.page.pool.cpu_worker	measured	30	13.74	13.32	15.53	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	207	surface.page.pool.cpu_children	measured	30	0			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	208	surface.page.pool.wall	measured	30	14.21	13.77	15.91	ms	3	30	client wall time over the unix socket
+D	209	surface.page.pool.rss_worker_idle	measured	1	3.391e+04	3.391e+04	3.391e+04	kB			VmRSS; Pss=16345 kB, private=444 kB (smaps_rollup)
+D	210	surface.page.pool.rss_worker_after_first	measured	1	3.682e+04	3.682e+04	3.682e+04	kB			VmRSS; Pss=20244 kB, private=6704 kB (smaps_rollup)
+D	211	surface.page.pool.rss_worker_after_n	measured	1	3.686e+04	3.686e+04	3.686e+04	kB			VmRSS; Pss=20286 kB, private=6748 kB (smaps_rollup)
+D	212	surface.page.pool.rss_master	measured	1	3.724e+04	3.724e+04	3.724e+04	kB			the pool master after the batch; Pss=19912 kB
+D	213	surface.page-ref.cgi.cpu	measured	30	313.9	302.8	401	ms	3	30	/p0-ref; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=560.5
+D	214	surface.page-ref.cgi.rss_peak	measured	30	2.762e+04	2.761e+04	2.77e+04	kB	3	30	VmHWM at process end
+D	215	surface.page-ref.cgi.wall	measured	30	333.6	307.6	425	ms	3	30	client wall time including process start
+D	216	surface.page-ref.pool.cpu_worker	measured	30	13.79	13.09	17.85	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	217	surface.page-ref.pool.cpu_children	measured	30	0			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	218	surface.page-ref.pool.wall	measured	30	14.46	13.73	18.49	ms	3	30	client wall time over the unix socket
+D	219	surface.page-ref.pool.rss_worker_idle	measured	1	3.368e+04	3.368e+04	3.368e+04	kB			VmRSS; Pss=16347 kB, private=496 kB (smaps_rollup)
+D	220	surface.page-ref.pool.rss_worker_after_first	measured	1	3.648e+04	3.648e+04	3.648e+04	kB			VmRSS; Pss=19895 kB, private=6188 kB (smaps_rollup)
+D	221	surface.page-ref.pool.rss_worker_after_n	measured	1	3.651e+04	3.651e+04	3.651e+04	kB			VmRSS; Pss=19923 kB, private=6220 kB (smaps_rollup)
+D	222	surface.page-ref.pool.rss_master	measured	1	3.72e+04	3.72e+04	3.72e+04	kB			the pool master after the batch; Pss=19733 kB
+D	223	surface.page-signed-in.cgi.cpu	measured	30	607.3	585.5	732.8	ms	3	30	/; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=711.2
+D	224	surface.page-signed-in.cgi.rss_peak	measured	30	2.791e+04	2.788e+04	2.805e+04	kB	3	30	VmHWM at process end
+D	225	surface.page-signed-in.cgi.wall	measured	30	613.8	592.9	739.4	ms	3	30	client wall time including process start
+D	226	surface.page-signed-in.pool.cpu_worker	measured	30	56.31	55.14	73.72	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	227	surface.page-signed-in.pool.cpu_children	measured	30	0			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	228	surface.page-signed-in.pool.wall	measured	30	60	56.09	80.37	ms	3	30	client wall time over the unix socket
+D	229	surface.page-signed-in.pool.rss_worker_idle	measured	1	3.388e+04	3.388e+04	3.388e+04	kB			VmRSS; Pss=16351 kB, private=488 kB (smaps_rollup)
+D	230	surface.page-signed-in.pool.rss_worker_after_first	measured	1	3.681e+04	3.681e+04	3.681e+04	kB			VmRSS; Pss=20401 kB, private=6964 kB (smaps_rollup)
+D	231	surface.page-signed-in.pool.rss_worker_after_n	measured	1	3.682e+04	3.682e+04	3.682e+04	kB			VmRSS; Pss=20419 kB, private=6992 kB (smaps_rollup)
+D	232	surface.page-signed-in.pool.rss_master	measured	1	3.727e+04	3.727e+04	3.727e+04	kB			the pool master after the batch; Pss=20032 kB
+D	233	surface.manager-page.cgi.cpu	measured	30	1028	1011	1226	ms	3	30	/manager/; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=1020.2
+D	234	surface.manager-page.cgi.rss_peak	measured	30	3.393e+04	3.39e+04	3.413e+04	kB	3	30	VmHWM at process end
+D	235	surface.manager-page.cgi.wall	measured	30	1132	1029	1511	ms	3	30	client wall time including process start
+D	236	surface.manager-page.pool.cpu_worker	measured	30	346.7	345.7	361.8	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	237	surface.manager-page.pool.cpu_children	measured	30	0			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	238	surface.manager-page.pool.wall	measured	30	347.2	346.2	362.3	ms	3	30	client wall time over the unix socket
+D	239	surface.manager-page.pool.rss_worker_idle	measured	1	3.374e+04	3.374e+04	3.374e+04	kB			VmRSS; Pss=16379 kB, private=536 kB (smaps_rollup)
+D	240	surface.manager-page.pool.rss_worker_after_first	measured	1	3.801e+04	3.801e+04	3.801e+04	kB			VmRSS; Pss=22700 kB, private=10424 kB (smaps_rollup)
+D	241	surface.manager-page.pool.rss_worker_after_n	measured	1	3.812e+04	3.812e+04	3.812e+04	kB			VmRSS; Pss=22828 kB, private=10572 kB (smaps_rollup)
+D	242	surface.manager-page.pool.rss_master	measured	1	3.716e+04	3.716e+04	3.716e+04	kB			the pool master after the batch; Pss=21143 kB
+D	243	surface.manager-api.cgi.cpu	measured	30	837.1	835.9	1037	ms	3	30	/cgi-bin/lazysite-manager-api.pl?action=whoami; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=1211.5
+D	244	surface.manager-api.cgi.rss_peak	measured	30	3.605e+04	3.604e+04	3.613e+04	kB	3	30	VmHWM at process end
+D	245	surface.manager-api.cgi.wall	measured	30	853.3	844.9	1046	ms	3	30	client wall time including process start
+D	246	surface.manager-api.pool.cpu_worker	measured	30	13.38	12.64	20.1	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	247	surface.manager-api.pool.cpu_children	measured	30	688.7			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	248	surface.manager-api.pool.wall	measured	30	701.4	649.7	951.7	ms	3	30	client wall time over the unix socket; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	249	surface.manager-api.pool.rss_worker_idle	measured	1	3.389e+04	3.389e+04	3.389e+04	kB			VmRSS; Pss=16364 kB, private=496 kB (smaps_rollup)
+D	250	surface.manager-api.pool.rss_worker_after_first	measured	1	3.607e+04	3.607e+04	3.607e+04	kB			VmRSS; Pss=18830 kB, private=4452 kB (smaps_rollup)
+D	251	surface.manager-api.pool.rss_worker_after_n	measured	1	3.607e+04	3.607e+04	3.607e+04	kB			VmRSS; Pss=18834 kB, private=4460 kB (smaps_rollup)
+D	252	surface.manager-api.pool.rss_master	measured	1	3.725e+04	3.725e+04	3.725e+04	kB			the pool master after the batch; Pss=19024 kB
+D	253	surface.control-api.cgi.cpu	measured	30	808.4	788.8	1058	ms	3	30	/cgi-bin/lazysite-manager-api.pl?action=whoami; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=627.2
+D	254	surface.control-api.cgi.rss_peak	measured	30	3.607e+04	3.607e+04	3.618e+04	kB	3	30	VmHWM at process end
+D	255	surface.control-api.cgi.wall	measured	30	849	797.2	1084	ms	3	30	client wall time including process start
+D	256	surface.control-api.pool.cpu_worker	measured	30	11.49	10.9	15.63	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	257	surface.control-api.pool.cpu_children	measured	30	812			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	258	surface.control-api.pool.wall	measured	30	824.8	829.4	987.5	ms	3	30	client wall time over the unix socket; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	259	surface.control-api.pool.rss_worker_idle	measured	1	3.393e+04	3.393e+04	3.393e+04	kB			VmRSS; Pss=16388 kB, private=500 kB (smaps_rollup)
+D	260	surface.control-api.pool.rss_worker_after_first	measured	1	3.59e+04	3.59e+04	3.59e+04	kB			VmRSS; Pss=18700 kB, private=4288 kB (smaps_rollup)
+D	261	surface.control-api.pool.rss_worker_after_n	measured	1	3.59e+04	3.59e+04	3.59e+04	kB			VmRSS; Pss=18704 kB, private=4296 kB (smaps_rollup)
+D	262	surface.control-api.pool.rss_master	measured	1	3.723e+04	3.723e+04	3.723e+04	kB			the pool master after the batch; Pss=18958 kB
+D	263	surface.mcp.cgi.cpu	measured	30	590.5	585.1	703.4	ms	3	30	/cgi-bin/lazysite-mcp.pl; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=549.6
+D	264	surface.mcp.cgi.rss_peak	measured	30	3.387e+04	3.387e+04	3.396e+04	kB	3	30	VmHWM at process end
+D	265	surface.mcp.cgi.wall	measured	30	601.1	596.9	710.5	ms	3	30	client wall time including process start
+D	266	surface.mcp.pool.cpu_worker	measured	30	9.84	9.566	12.6	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	267	surface.mcp.pool.cpu_children	measured	30	537.7			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	268	surface.mcp.pool.wall	measured	30	637.8	549.2	891.4	ms	3	30	client wall time over the unix socket; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	269	surface.mcp.pool.rss_worker_idle	measured	1	3.402e+04	3.402e+04	3.402e+04	kB			VmRSS; Pss=16397 kB, private=512 kB (smaps_rollup)
+D	270	surface.mcp.pool.rss_worker_after_first	measured	1	3.583e+04	3.583e+04	3.583e+04	kB			VmRSS; Pss=18649 kB, private=4240 kB (smaps_rollup)
+D	271	surface.mcp.pool.rss_worker_after_n	measured	1	3.583e+04	3.583e+04	3.583e+04	kB			VmRSS; Pss=18657 kB, private=4256 kB (smaps_rollup)
+D	272	surface.mcp.pool.rss_master	measured	1	3.724e+04	3.724e+04	3.724e+04	kB			the pool master after the batch; Pss=18958 kB
+D	273	surface.dav.cgi.cpu	measured	30	514.6	501.7	642.6	ms	3	30	/dav/; status 207; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=507.9
+D	274	surface.dav.cgi.rss_peak	measured	30	1.994e+04	1.992e+04	2.012e+04	kB	3	30	VmHWM at process end
+D	275	surface.dav.cgi.wall	measured	30	520	506.3	650.7	ms	3	30	client wall time including process start
+D	276	surface.dav.pool.cpu_worker	measured	30	10.9	10.22	15.03	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	277	surface.dav.pool.cpu_children	measured	30	476			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	278	surface.dav.pool.wall	measured	30	506.1	466.1	771.7	ms	3	30	client wall time over the unix socket; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	279	surface.dav.pool.rss_worker_idle	measured	1	3.364e+04	3.364e+04	3.364e+04	kB			VmRSS; Pss=16343 kB, private=504 kB (smaps_rollup)
+D	280	surface.dav.pool.rss_worker_after_first	measured	1	3.584e+04	3.584e+04	3.584e+04	kB			VmRSS; Pss=18657 kB, private=4228 kB (smaps_rollup)
+D	281	surface.dav.pool.rss_worker_after_n	measured	1	3.584e+04	3.584e+04	3.584e+04	kB			VmRSS; Pss=18663 kB, private=4240 kB (smaps_rollup)
+D	282	surface.dav.pool.rss_master	measured	1	3.715e+04	3.715e+04	3.715e+04	kB			the pool master after the batch; Pss=18980 kB
+D	283	surface.data.cgi.cpu	measured	30	267.5	266.3	336.3	ms	3	30	/cgi-bin/lazysite-data.pl?csrf=1; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=223.7
+D	284	surface.data.cgi.rss_peak	measured	30	2.223e+04	2.222e+04	2.233e+04	kB	3	30	VmHWM at process end
+D	285	surface.data.cgi.wall	measured	30	272.7	271.4	341.5	ms	3	30	client wall time including process start
+D	286	surface.data.pool.cpu_worker	measured	30	9.274	8.869	13.52	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	287	surface.data.pool.cpu_children	measured	30	224			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	288	surface.data.pool.wall	measured	30	232.6	219.5	291.8	ms	3	30	client wall time over the unix socket; RELAYED to a fresh perl child, so the pooled cost is the child's: front-door.pm:162-169 (route to a cgi surface) and :183-185 (dav), :895/:898 (_front_relay), :589 (fork then exec of a new perl); the manager API cannot run in a worker (:850-852). The worker figure is routing and body handling only
+D	289	surface.data.pool.rss_worker_idle	measured	1	3.405e+04	3.405e+04	3.405e+04	kB			VmRSS; Pss=16380 kB, private=464 kB (smaps_rollup)
+D	290	surface.data.pool.rss_worker_after_first	measured	1	3.598e+04	3.598e+04	3.598e+04	kB			VmRSS; Pss=18655 kB, private=4196 kB (smaps_rollup)
+D	291	surface.data.pool.rss_worker_after_n	measured	1	3.598e+04	3.598e+04	3.598e+04	kB			VmRSS; Pss=18659 kB, private=4204 kB (smaps_rollup)
+D	292	surface.data.pool.rss_master	measured	1	3.72e+04	3.72e+04	3.72e+04	kB			the pool master after the batch; Pss=18956 kB
+D	293	surface.odoo.cgi.cpu	measured	30	353.2	350.1	421.8	ms	3	30	/cgi-bin/lazysite-odoo.pl?csrf=1; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=318.5
+D	294	surface.odoo.cgi.rss_peak	measured	30	2.15e+04	2.149e+04	2.16e+04	kB	3	30	VmHWM at process end
+D	295	surface.odoo.cgi.wall	measured	30	358.9	360.5	426.7	ms	3	30	client wall time including process start
+D	296	surface.odoo.pool.cpu_worker	measured	30	10.06	9.368	14.38	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	297	surface.odoo.pool.cpu_children	measured	30	210.3			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	298	surface.odoo.pool.wall	measured	30	222	215.6	291.1	ms	3	30	client wall time over the unix socket
+D	299	surface.odoo.pool.rss_worker_idle	measured	1	3.363e+04	3.363e+04	3.363e+04	kB			VmRSS; Pss=16335 kB, private=484 kB (smaps_rollup)
+D	300	surface.odoo.pool.rss_worker_after_first	measured	1	3.582e+04	3.582e+04	3.582e+04	kB			VmRSS; Pss=18645 kB, private=4220 kB (smaps_rollup)
+D	301	surface.odoo.pool.rss_worker_after_n	measured	1	3.582e+04	3.582e+04	3.582e+04	kB			VmRSS; Pss=18649 kB, private=4228 kB (smaps_rollup)
+D	302	surface.odoo.pool.rss_master	measured	1	3.71e+04	3.71e+04	3.71e+04	kB			the pool master after the batch; Pss=18903 kB
+D	303	cache_hit.pool.cpu	measured	300	13.15	11.79	19.54	ms	21	300	GET /p0-ref, anonymous, one worker; first (miss) request cpu 67.46 ms; cache file beside the page: yes; 1.2x ceiling on p95 = 23.451 ms
+D	304	cache_hit.pool.wall	measured	300	15.22	12.42	20.95	ms	21	300	client wall time, unix socket
+D	305	calib.bench.render_cache_hit.ext0	measured	20	241.2	241.2		ms	2	20	command: perl /home/debian/p0/work/src/tools/bench.pl (unchanged). Its own fixture site: no extensions, no hook index, conf of two keys; 2 warm-up and 20 timed runs of `perl lazysite-processor.pl` with DOCUMENT_ROOT and REDIRECT_URL=/index, wall ms per run including process start; the tool prints one mean (in the mean column). The SM142 reference (62.2 ms CGI hit) is this method on the reference host.
+D	306	calib.bench.render_miss.ext0	measured	20	365.7	365.7		ms	2	20	command: perl /home/debian/p0/work/src/tools/bench.pl (unchanged). Its own fixture site: no extensions, no hook index, conf of two keys; 2 warm-up and 20 timed runs of `perl lazysite-processor.pl` with DOCUMENT_ROOT and REDIRECT_URL=/index, wall ms per run including process start; the tool prints one mean (in the mean column). The SM142 reference (62.2 ms CGI hit) is this method on the reference host.
+D	307	surface.page.cgi.cpu.ext0	measured	30	338.8	340.3	431	ms	3	30	/; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=622.2
+D	308	surface.page.cgi.rss_peak.ext0	measured	30	2.739e+04	2.739e+04	2.749e+04	kB	3	30	VmHWM at process end
+D	309	surface.page.cgi.wall.ext0	measured	30	345.4	346.2	438.6	ms	3	30	client wall time including process start
+D	310	surface.page.cgi.breakdown.ext0	info	1	338.8			ms			GET / by CGI, mean CPU 339 ms = perl start 6.5 ms (perl -e 1, mean of 40) + compile of the processor and its modules 251 ms (perl -c, mean of 10, includes the start) + the rest 88 ms (render, runtime requires, I/O); 86 modules in %INC at exit; children-time ticks are 10 ms so each part is a mean
+D	311	surface.page.pool.cpu_worker.ext0	measured	30	14.36	13.8	18.61	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	312	surface.page.pool.cpu_children.ext0	measured	30	0			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	313	surface.page.pool.wall.ext0	measured	30	15	14.44	19.28	ms	3	30	client wall time over the unix socket
+D	314	surface.page.pool.rss_worker_idle.ext0	measured	1	3.374e+04	3.374e+04	3.374e+04	kB			VmRSS; Pss=16306 kB, private=488 kB (smaps_rollup)
+D	315	surface.page.pool.rss_worker_after_first.ext0	measured	1	3.63e+04	3.63e+04	3.63e+04	kB			VmRSS; Pss=19546 kB, private=5892 kB (smaps_rollup)
+D	316	surface.page.pool.rss_worker_after_n.ext0	measured	1	3.631e+04	3.631e+04	3.631e+04	kB			VmRSS; Pss=19560 kB, private=5908 kB (smaps_rollup)
+D	317	surface.page.pool.rss_master.ext0	measured	1	3.711e+04	3.711e+04	3.711e+04	kB			the pool master after the batch; Pss=19489 kB
+D	318	surface.page-ref.cgi.cpu.ext0	measured	30	334.9	315.5	412.4	ms	3	30	/p0-ref; status 200; CPU is the process CPU clock to the end of the process; first (cold-cache) request cpu_ms=512.4
+D	319	surface.page-ref.cgi.rss_peak.ext0	measured	30	2.733e+04	2.732e+04	2.747e+04	kB	3	30	VmHWM at process end
+D	320	surface.page-ref.cgi.wall.ext0	measured	30	340.9	322.8	418	ms	3	30	client wall time including process start
+D	321	surface.page-ref.pool.cpu_worker.ext0	measured	30	13.67	13.16	18.14	ms	3	30	worker on-CPU time across the request (schedstat); excludes relay children, see cpu_children
+D	322	surface.page-ref.pool.cpu_children.ext0	measured	30	0			ms	3	30	children the worker waited for (relays), mean per request over the batch, 10 ms ticks; 0 means none or below tick
+D	323	surface.page-ref.pool.wall.ext0	measured	30	14.29	13.72	18.89	ms	3	30	client wall time over the unix socket
+D	324	surface.page-ref.pool.rss_worker_idle.ext0	measured	1	3.361e+04	3.361e+04	3.361e+04	kB			VmRSS; Pss=16292 kB, private=496 kB (smaps_rollup)
+D	325	surface.page-ref.pool.rss_worker_after_first.ext0	measured	1	3.629e+04	3.629e+04	3.629e+04	kB			VmRSS; Pss=19523 kB, private=5860 kB (smaps_rollup)
+D	326	surface.page-ref.pool.rss_worker_after_n.ext0	measured	1	3.632e+04	3.632e+04	3.632e+04	kB			VmRSS; Pss=19551 kB, private=5892 kB (smaps_rollup)
+D	327	surface.page-ref.pool.rss_master.ext0	measured	1	3.718e+04	3.718e+04	3.718e+04	kB			the pool master after the batch; Pss=19500 kB
+D	328	cache_hit.pool.cpu.ext0	measured	300	11.14	10.61	13.52	ms	21	300	GET /p0-ref, anonymous, one worker; first (miss) request cpu 56.35 ms; cache file beside the page: yes; 1.2x ceiling on p95 = 16.221 ms
+D	329	cache_hit.pool.wall.ext0	measured	300	11.7	11.2	14.38	ms	21	300	client wall time, unix socket
+D	330	calib.bench-method.render_cache_hit.ext0	measured	20	353.1	348	443.4	ms	2	20	bench.pl's method on the scratch site with ext0: DOCUMENT_ROOT=/var/tmp/lazysite-p0.bdfyLC/site/public_html REQUEST_METHOD=GET REDIRECT_URL=/index, `/usr/bin/perl /home/debian/p0/work/src/lazysite-processor.pl`, 2 warm-up, 20 timed, wall ms per run; first-run output non-empty
+D	331	calib.bench-surfaces.page.cgi.ext0	measured	20	268.2	268.2	317.2	ms	1	20	command: tools/bench-surfaces.sh --docroot /var/tmp/lazysite-p0.bdfyLC/site/public_html --socket /var/tmp/lazysite-p0.bdfyLC/calib-tmp/calib.sock --n 20 --surface page --json (unchanged; it pins one CPU at nice 19). The tool's median total and p90 (p90 in the p95 column), Server-Timing phases (median ms): config 70.1, identity 9.3, load 167.2, other 19.4, render 1.4; extensions: ext0
+D	332	calib.bench-surfaces.page.pool.ext0	measured	20	14.46	14.46	16.01	ms	1	20	command: tools/bench-surfaces.sh --docroot /var/tmp/lazysite-p0.bdfyLC/site/public_html --socket /var/tmp/lazysite-p0.bdfyLC/calib-tmp/calib.sock --n 20 --surface page --json (unchanged; it pins one CPU at nice 19). The tool's median total and p90 (p90 in the p95 column), Server-Timing phases (median ms): config 12.1, identity 0.2, other 1.2, render 1.0; extensions: ext0
+D	333	calib.bench-method.render_cache_hit.ext20	measured	20	389.2	382.4	463.6	ms	2	20	bench.pl's method on the scratch site with ext20: DOCUMENT_ROOT=/var/tmp/lazysite-p0.bdfyLC/site/public_html REQUEST_METHOD=GET REDIRECT_URL=/index, `/usr/bin/perl /home/debian/p0/work/src/lazysite-processor.pl`, 2 warm-up, 20 timed, wall ms per run; first-run output non-empty
+D	334	calib.bench-surfaces.page.cgi.ext20	measured	20	373.3	373.3	491.6	ms	1	20	command: tools/bench-surfaces.sh --docroot /var/tmp/lazysite-p0.bdfyLC/site/public_html --socket /var/tmp/lazysite-p0.bdfyLC/calib-tmp/calib.sock --n 20 --surface page --json (unchanged; it pins one CPU at nice 19). The tool's median total and p90 (p90 in the p95 column), Server-Timing phases (median ms): config 152.9, identity 10.5, load 185.7, other 21.5, render 1.6; extensions: ext20
+D	335	calib.bench-surfaces.page.pool.ext20	measured	20	14.73	14.73	19.32	ms	1	20	command: tools/bench-surfaces.sh --docroot /var/tmp/lazysite-p0.bdfyLC/site/public_html --socket /var/tmp/lazysite-p0.bdfyLC/calib-tmp/calib.sock --n 20 --surface page --json (unchanged; it pins one CPU at nice 19). The tool's median total and p90 (p90 in the p95 column), Server-Timing phases (median ms): config 12.4, identity 0.2, other 1.3, render 0.9; extensions: ext20
+D	336	ceiling.pooled_hit	mechanism-only	1	19.55	19.55	19.55	ms			today's pooled hit p95 19.542 ms + the mechanisms' added work p95 0.007 ms = 19.550 ms against the ceiling 1.2 x 19.542 = 23.451 ms: within. A floor: the real decision-file parse, visitor-token page and deny-set 403 path are not in the added work
+D	337	budget.hot_class_core_share	mechanism-only	1	24.09	24.09	24.09	us			dispatch.mock_total p95 24.1 us plus the sampled-call counter overhead p95: core's floor per hot handler, against the hot ceiling of 50 us per call (MODULE-SPEC 6.2) which is the module's CPU, not core's (P-13 keeps them apart)
+D	338	budget.content_changed_history	measured	60	45.97	42.51	62.39	ms			history commit wall p95 62.4 ms against the content.changed ceiling of 20 ms: OVER (D20: prefer a job if over)
+D	339	json.pp_over_xs_first_parse	measured	1	67.35	57.59		ratio			JSON::PP first-decode time over Cpanel::JSON::XS in a fresh process (SM1552: 65 ms against 0.62 ms)
