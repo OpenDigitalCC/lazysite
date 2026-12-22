@@ -1,6 +1,7 @@
 #!/usr/bin/perl
 # SM1590: THE PAY PAGE STAYS SERVED ACROSS THE UPGRADE THAT MOVES IT INTO THE PAYMENTS EXTENSION: THE COPY
-# IS KEPT WHEN THE ENGINE CANNOT BE ASKED, WHEN A POOL HOLDS THE OLD ENGINE, AND WHEN IT IS THE SITE'S OWN.
+# IS KEPT WHEN THE ENGINE CANNOT BE ASKED, WHEN A POOL HOLDS THE OLD ENGINE AND WHEN IT IS THE SITE'S OWN;
+# PAYMENTS OFF, IT GOES.
 #
 # Part of t/tools/998's scenarios (see its header for the change, and t/lib/PayPageUpgrade.pm for the rig:
 # a reinstall of this tree over a site made as the last release left it, with a probe that asks /pay at
@@ -11,6 +12,8 @@
 #   * payments on, a pool running for the site from before the engine was installed: the copy stays
 #     (the pool holds the old engine); a pool started after it: the question is asked and the copy goes
 #   * payments on, an edited pay.md, and one with no recorded state: kept, /pay answers at every step
+#   * the dry run's words, payments on and off
+#   * payments off: removed, as SM1587 decided (the site loses /pay and is told)
 #
 # Sabotage: the pool check removed turns the pool subtest red; a processor that cannot be asked counted
 # as served turns the cannot-run subtest red.
@@ -83,6 +86,26 @@ subtest 'payments on, an edited pay.md or one with no recorded state: kept, /pay
         ok( pay_now($d), "$what: /pay answers after" );
         unlike( $out, qr/MOVED PAGE/, "$what: and no moved-page line" );
     }
+};
+
+subtest 'payments off, the dry run says the copy is removed; payments on, only if the engine serves it' => sub {
+    my $d = site();
+    lay_pay($d);
+    my ( $out, $rc ) = reinstall( $d, dry_run => 1 );
+    like( $out, qr{pay\.md \(now the 'payments' extension's page: removed after the upgrade, as the extension is off}, 'off: removed' );
+    my $e = site( on => 1 );
+    lay_pay($e);
+    ( $out, $rc ) = reinstall( $e, dry_run => 1 );
+    like( $out, qr{pay\.md \(now the 'payments' extension's page: removed after the upgrade only if the engine serves it}, 'on: only if the engine serves it' );
+};
+
+subtest 'payments off: the unedited pay.md is removed and the site is told it loses /pay' => sub {
+    my $d = site();
+    my $f = lay_pay($d);
+    my ( $out, $rc ) = reinstall($d);
+    ok( !-e $f,       'removed, as SM1587 decided' );
+    ok( !pay_now($d), 'and /pay answers nothing' );
+    like( $out, qr{MOVED PAGE: /pay was a page of this site and is now the 'payments' extension's, which is off: /pay no longer answers}, 'and the output says so' );
 };
 
 done_testing;

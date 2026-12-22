@@ -14,8 +14,6 @@
 #   * a run killed with the copy aside: the next upgrade puts it back first, a dry run only says so
 #   * a pool made before the newest engine file was written, or an engine file other than the processor
 #     changed in this upgrade: a running pool cannot hold this engine, so the copy is kept
-#   * the dry run's words, payments on and off
-#   * payments off: removed, as SM1587 decided (the site loses /pay and is told)
 use strict;
 use warnings;
 use Test::More;
@@ -151,26 +149,6 @@ subtest 'an engine file other than the processor changed in this upgrade: a runn
     my ( $d, $f, $out ) = engine_pool_case( 1, 0 );
     ok( -f $f, 'the copy is kept' );
     like( $out, qr{MOVED PAGE: /pay is kept in place: a pool for this site is running}, 'the output says to restart the pool' );
-};
-
-subtest 'payments off, the dry run says the copy is removed; payments on, only if the engine serves it' => sub {
-    my $d = site();
-    lay_pay($d);
-    my ( $out, $rc ) = reinstall( $d, dry_run => 1 );
-    like( $out, qr{pay\.md \(now the 'payments' extension's page: removed after the upgrade, as the extension is off}, 'off: removed' );
-    my $e = site( on => 1 );
-    lay_pay($e);
-    ( $out, $rc ) = reinstall( $e, dry_run => 1 );
-    like( $out, qr{pay\.md \(now the 'payments' extension's page: removed after the upgrade only if the engine serves it}, 'on: only if the engine serves it' );
-};
-
-subtest 'payments off: the unedited pay.md is removed and the site is told it loses /pay' => sub {
-    my $d = site();
-    my $f = lay_pay($d);
-    my ( $out, $rc ) = reinstall($d);
-    ok( !-e $f,       'removed, as SM1587 decided' );
-    ok( !pay_now($d), 'and /pay answers nothing' );
-    like( $out, qr{MOVED PAGE: /pay was a page of this site and is now the 'payments' extension's, which is off: /pay no longer answers}, 'and the output says so' );
 };
 
 done_testing;

@@ -24,11 +24,13 @@
 #     path function answers nothing): the copy stays and /pay stays served
 #
 # The scenarios from the processor that cannot be asked on (a pool running with the engine it had, an
-# edited copy, a copy with no recorded state) are in t/tools/1641, and those from a stale render on (the
-# copy and its renders put aside while the engine is asked, a hung processor, a copy or render that cannot
-# be put back, a killed run, a pool holding an older engine, the dry run, payments off) in t/tools/1640;
+# edited copy, a copy with no recorded state, the dry run, payments off) are in t/tools/1641, and those
+# from a stale render on (the copy and its renders put aside while the engine is asked, a hung processor,
+# a copy or render that cannot be put back, a killed run, a pool holding an older engine) in t/tools/1640;
 # the rig the three files use is t/lib/PayPageUpgrade.pm. One file held them all until it ran past the
-# 900 s per-file limit on the build machine: each scenario provisions a site and runs a full reinstall.
+# 900 s per-file limit on the build machine: each scenario provisions a site and runs a full reinstall,
+# and the file holds the manifest guard (TestHelper::repo_manifest_guard) throughout, so another file
+# that holds it can keep it waiting.
 #
 # Sabotage: the copy left in place while the engine is asked (the page served by the copy itself) turns
 # the other-path and faulty-configuration subtests red; the status check removed turns the failed-rebuild
