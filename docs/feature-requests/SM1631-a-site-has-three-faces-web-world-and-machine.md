@@ -15,7 +15,9 @@ area: architecture
 
 Websites and apps can have two categories of interface on their public face: computer and human. The human one has two options, web and a 3D or virtual world. The computer one is for MCP, "muse" and other AI. The Odoo visualiser is doing work here, for the Odoo work on BOOM, and that should become lazysite.
 
-"muse" is recorded as the owner wrote it. The dev agent does not know what it names.
+"muse" is Meta's AI assistant (the owner, the same day). It has no connector a site installs: it reads the public web through Meta's crawlers, so for it the machine face is what a site publishes for any reader (the registries, JSON-LD, robots.txt).
+
+The owner also directed, the same day, that the implementations are for the sites: the dev agent checks what the product requires and files the detail to the sites agent. That note is in the sites inbox (22 December 2026): the machine face to implement now with what the product gives, one pilot world on the edge site to the suite's five-part shape, and findings back to the dev inbox as the source of the product filings.
 
 # What exists today
 
