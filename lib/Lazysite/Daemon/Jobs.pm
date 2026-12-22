@@ -70,7 +70,7 @@ sub stats_rollup {
     # row carries.
     local $ENV{LAZYSITE_ACTING_USER} = $ctx{actor};
     my $pid = open my $fh, '-|', $^X, $tool, '--export', '--index',
-        '--docroot', $root;
+        '--no-budget', '--docroot', $root;    # SM1618: a job has no front end's limit; it closes the day
     return { ok => 0, error => "cannot run the stats extension: $!" } unless $pid;
     my $raw = do { local $/; <$fh> };
     close $fh;

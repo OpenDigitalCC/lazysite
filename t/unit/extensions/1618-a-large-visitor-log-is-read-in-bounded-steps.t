@@ -251,7 +251,7 @@ subtest 'the server-log ingest is bounded the same way' => sub {
     my $now = time() - 600;
     for my $i ( 1 .. 60 ) {
         my $stamp = strftime( '%d/%b/%Y:%H:%M:%S +0000', gmtime( $now + $i ) );
-        print $fh qq{203.0.113.$i - - [$stamp] "GET /page-} . ( $i % 5 ) . qq{ HTTP/1.1" 200 512 "-" "Mozilla/5.0 Chrome/120"\n};
+        print $fh qq{198.51.$i.7 - - [$stamp] "GET /page-} . ( $i % 5 ) . qq{ HTTP/1.1" 200 512 "-" "Mozilla/5.0 Chrome/120"\n};
     }
     close $fh;
     local $ENV{LAZYSITE_ACCESS_LOG} = $log;
@@ -269,4 +269,130 @@ subtest 'the server-log ingest is bounded the same way' => sub {
     is_deeply( settled($r), settled($unbounded), 'equal to one unbounded read' );
 };
 
-done_testing();
+sub run_args {
+    my ( $d, @args ) = @_;
+    local $ENV{DOCUMENT_ROOT} = $d;
+    my $out = qx($^X \Q$extension\E @args 2>/dev/null);
+    return decode_json( length $out ? $out : '{}' );
+}
+
+sub fp_line {
+    my ( $when, $i ) = @_;
+    return encode_json( { t => $when + $i, p => '/page-' . ( $i % 7 ), s => 200, b => 10,
+            ua => 'Mozilla/5.0 Chrome/120', v => "x-visitor-$i", r => '-' } ) . "\n";
+}
+
+sub sl_line {
+    my ( $when, $i ) = @_;
+    my $stamp = strftime( '%d/%b/%Y:%H:%M:%S +0000', gmtime( $when + $i ) );
+    return qq{198.51.$i.7 - - [$stamp] "GET /page-} . ( $i % 5 ) . qq{ HTTP/1.1" 200 512 "-" "Mozilla/5.0 Chrome/120"\n};
+}
+
+subtest 'a selector export after a partial read says it is partial' => sub {
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
+    fill($d);
+    for my $sel ( [ '--index' ], [ '--day', strftime( '%Y-%m-%d', gmtime( $BASE ) ) ], [ '--month', strftime( '%Y-%m', gmtime( $BASE ) ) ] ) {
+        my $r = run_args( $d, '--export', @$sel, '--window', 30 );
+        ok( $r->{partial}, "$sel->[0] carries the partial marker" ) or diag explain $r;
+        ok( $r->{ingest}{remaining_bytes} > 0, 'and what remains' );
+        last;    # one call is one step: a second selector call would read the next step
+    }
+};
+
+subtest 'the rollup job reads to the end in one pass' => sub {
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
+    fill($d);
+    my $r = run_args( $d, '--export', '--index', '--no-budget', '--docroot', $d );
+    ok( !$r->{partial}, 'no partial marker' ) or diag explain $r;
+    is( scalar @{ $r->{days} || [] }, 2, 'both days are in the index, so the day files were closed' );
+    my $w = export($d);
+    ok( !$w->{partial}, 'and the next read has nothing left' );
+    is( $w->{totals}{pageviews}, $OLD_DAY_LINES + $NEW_DAY_LINES, 'every line counted' );
+    my $job = repo_root() . '/lib/Lazysite/Daemon/Jobs.pm';
+    my $src = do { open my $fh, '<', $job or die $!; local $/; <$fh> };
+    like( $src, qr/'--export',\s*'--index',\s*'--no-budget'/, 'the job passes --no-budget' );
+};
+
+subtest 'a recount finishes in one pass under a tiny line budget' => sub {
+    my $d = fixture("ingest_max_lines: 5\n");
+    fill($d);
+    my $r = run_args( $d, '--recount', '--apply' );
+    ok( $r->{ok}, 'the recount ran' ) or diag explain $r;
+    ok( !$r->{partial}, 'and was not partial' );
+    my $total = 0;
+    for my $f ( glob "$d/lazysite/stats/daily/*.json" ) {
+        my $j = decode_json( do { open my $fh, '<', $f or die $!; local $/; <$fh> } );
+        $total += $j->{pageviews} // $j->{day}{pageviews} // 0;
+    }
+    is( $total, $OLD_DAY_LINES + $NEW_DAY_LINES, 'every line is in the rebuilt day files' );
+};
+
+subtest 'an incomplete trailing line is read once it is complete (first-party)' => sub {
+    my $d = fixture("ingest_seconds: 0\n");
+    my $day = strftime( '%Y%m%d', gmtime($BASE) );
+    my $log = "$d/lazysite/logs/access-$day.jsonl";
+    open my $fh, '>', $log or die $!;
+    print $fh fp_line( $BASE, $_ ) for 1 .. 5;
+    my $last = fp_line( $BASE, 6 );
+    print $fh substr( $last, 0, 20 );
+    close $fh;
+    is( export($d)->{totals}{pageviews}, 5, 'the unfinished line is not counted' );
+    open $fh, '>>', $log or die $!;
+    print $fh substr( $last, 20 );
+    close $fh;
+    is( export($d)->{totals}{pageviews}, 6, 'and is counted once it is whole' );
+};
+
+subtest 'a file cut shorter between steps is read again from the start (first-party)' => sub {
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
+    fill($d);
+    my $one = export($d);
+    ok( $one->{partial}, 'partial first' );
+    my ($old) = log_files($d);
+    open my $fh, '>', $old or die $!;
+    print $fh fp_line( $BASE - 3 * 86400, $_ ) for 1 .. 10;
+    close $fh;
+    my $r = $one;
+    my $n = 0;
+    while ( $r->{partial} && $n++ < 6 ) { $r = export($d) }
+    ok( !$r->{partial}, 'the read finishes' );
+    my $c = read_cache($d);
+    is( $c->{files}{"access-" . strftime( '%Y%m%d', gmtime( $BASE - 3 * 86400 ) ) . ".jsonl"}, -s $old, 'the cut file is read to its new end' );
+};
+
+subtest 'an incomplete trailing line is read once it is complete (server log)' => sub {
+    my $d   = fixture("ingest_seconds: 0\n");
+    my $log = "$d/access.log";
+    local $ENV{LAZYSITE_ACCESS_LOG} = $log;
+    open my $fh, '>', $log or die $!;
+    print $fh sl_line( $BASE, $_ ) for 1 .. 5;
+    my $last = sl_line( $BASE, 6 );
+    print $fh substr( $last, 0, 30 );
+    close $fh;
+    is( export($d)->{totals}{pageviews}, 5, 'the unfinished line is not counted' );
+    my $c = read_cache($d);
+    is( $c->{offset}, ( -s $log ) - 30, 'the offset stops at the end of the last whole line' );
+    open $fh, '>>', $log or die $!;
+    print $fh substr( $last, 30 );
+    close $fh;
+    is( export($d)->{totals}{pageviews}, 6, 'and it is counted once whole' );
+};
+
+subtest 'a log cut shorter between steps starts again (server log)' => sub {
+    my $d   = fixture("ingest_max_lines: 25\n");
+    my $log = "$d/access.log";
+    local $ENV{LAZYSITE_ACCESS_LOG} = $log;
+    open my $fh, '>', $log or die $!;
+    print $fh sl_line( $BASE, $_ ) for 1 .. 60;
+    close $fh;
+    my $one = export($d);
+    ok( $one->{partial}, 'partial first' );
+    open $fh, '>', $log or die $!;
+    print $fh sl_line( $BASE, $_ ) for 1 .. 10;
+    close $fh;
+    my $r = export($d);
+    ok( !$r->{partial}, 'the cut log is read whole' );
+    is( $r->{totals}{pageviews}, 10, 'counting only what it now holds' );
+};
+
+ done_testing();

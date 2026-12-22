@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: performance
-status-note: "SHIPPED (next release) - stats.pl reads the visitor log in bounded steps (ingest_seconds, default 10; ingest_max_lines): offsets and cache saved when the budget is spent, reply says partial with the bytes and files remaining, no day finalised mid-read. The Visitor statistics page repeats refresh while partial (up to 30 steps, with progress)."
+status-note: "SHIPPED (next release) - stats.pl reads the visitor log in bounded steps (ingest_seconds, default 10; ingest_max_lines): offsets and cache saved when the budget is spent, reply says partial with the bytes and files remaining, no day finalised mid-read. The Visitor statistics page repeats refresh while partial (up to 30 steps, with progress). Overlapping calls: last writer wins."
 ---
 
 # What happens

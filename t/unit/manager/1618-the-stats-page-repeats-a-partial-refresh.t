@@ -30,6 +30,8 @@ my ($cap) = $page =~ /^var STATS_MAX_ROUNDS = (\d+);/m;
 is( $cap, 30, 'the page asks at most 30 times' );
 
 my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus refreshStats);
+my ($hook) = $page =~ /^(window\.addEventListener\('pagehide'.*?\);)\s*$/m;
+ok( $hook, 'the page registers a pagehide handler' ) or die 'no pagehide handler';
 
 my $dom = <<'JS';
 function El() { this.textContent = ''; this.className = ''; }
@@ -90,7 +92,7 @@ my $drive = <<'JS';
   reset(); always = part(1);
   var run = ++statsRun;
   var g = fetch;
-  fetch = function (u, o) { var r = g(u, o); if (calls === 2) { statsRun++; } return r; };
+  fetch = function (u, o) { var r = g(u, o); if (calls === 2) { handlers.pagehide(); } return r; };
   await refreshStats(run, 1);
   fetch = g;
   out({ step: 'left', calls: calls, rendered: rendered.length });
@@ -99,7 +101,8 @@ JS
 
 my $dir = File::Temp->newdir;
 open my $fh, '>', "$dir/t.js" or die "t.js: $!";
-print {$fh} $dom, PageScript::layout_js('mgJson'), PageScript::fake_response_js(), $fns, "\n", $drive;
+print {$fh} $dom, PageScript::layout_js('mgJson'), PageScript::fake_response_js(),
+    "var handlers = {}; window.addEventListener = function (t, fn) { handlers[t] = fn; };\n", $fns, "\n", $hook, "\n", $drive;
 close $fh;
 my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
 my @lines = split /\n/, $run->{out};

@@ -248,8 +248,8 @@ STUB
 
     my $rec = slurp("$root/stub-record.txt") // '';
     my ( $argv, $actor ) = split /\n--\n/, $rec;
-    is_deeply( [ split /\n/, $argv ], [ '--export', '--index', '--docroot', $root ],
-        'called with --export --index --docroot ROOT, as arguments not a shell string' );
+    is_deeply( [ split /\n/, $argv ], [ '--export', '--index', '--no-budget', '--docroot', $root ],
+        'called with --export --index --no-budget --docroot ROOT, as arguments not a shell string' );
     chomp $actor;
     is( $actor, 'jobs-stats',
         'LAZYSITE_ACTING_USER carries the job account, as the manager API sends it' );

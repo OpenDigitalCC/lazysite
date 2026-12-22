@@ -96,6 +96,7 @@ while (@ARGV) {
     elsif ( $a eq '--trails' )      { $arg{trails}      = shift @ARGV }    # SM394
     elsif ( $a eq '--recount' )     { $arg{recount}     = 1 }              # SM339
     elsif ( $a eq '--apply' )       { $arg{apply}       = 1 }              # SM339
+    elsif ( $a eq '--no-budget' )   { $arg{no_budget}   = 1 }              # SM1618
     elsif ( $a eq '--resolve-log' ) { $arg{resolve_log} = 1 }
     elsif ( $a eq '--action' )      { $arg{action}      = shift @ARGV }    # SM399
     elsif ( $a eq '--choice' )      { $arg{choice}      = shift @ARGV }    # SM399
@@ -875,6 +876,7 @@ if ( $arg{export} ) {
     #   --day  YYYY-MM-DD  one day's durable rollup
     #   --month YYYY-MM    one month's durable rollup
     #   --trails YYYY-MM-DD  one day's recorded trails (SM394)
+    $NO_BUDGET = 1 if $arg{no_budget};    # SM1618: the daily job reads to the end
     my $view = export_stats( $arg{window} );    # ingest + persist durable files
 
     # P15 (ruled 2026-10-12, "Record host"): a view of some domains only. The
@@ -903,6 +905,9 @@ if ( $arg{export} ) {
         : defined $arg{month}  ? _read_monthly( $arg{month} )
         : defined $arg{trails} ? _read_trails( $arg{trails} )
         :                        $view;
+    # SM1618: a selector answers from the durable store, which a partial read
+    # does not refresh; the reply still says the read is partial.
+    $out = { %{$out}, _partial_fields() } if ref $out eq 'HASH' && $INGEST{partial};
     print encode_json( $out // { ok => JSON::PP::false, error => 'No stats for that day/month yet.' } );
     exit 0;
 }
@@ -3355,9 +3360,11 @@ sub _export_ingest_server_log {
             };
         }
         close $fh;
-        $cache->{offset} = $size;
+        # SM1618: the offset is the end of the last whole line taken, so an
+        # incomplete final line is read next time, once it is complete. (Last
+        # writer wins if two calls overlap: each saves the cache it loaded.)
+        $cache->{offset} = $pos;
         if ($spent) {
-            $cache->{offset}         = $pos;
             $INGEST{partial}         = 1;
             $INGEST{remaining_bytes} = $size - $pos;
             $INGEST{remaining_files} = 1;
