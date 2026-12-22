@@ -77,12 +77,45 @@ function loadStats() {
     }
     statsScript = p._script;
     initTrails(p);   // SM399: the descriptor already carries the days; no second round trip
-    fetch(API + '?action=extension-action&extension=stats', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ script: statsScript, action_id: 'refresh' })
-    }).then(function (r) { return window.mgJson(r); }).then(renderStats)
-      .catch(function (e) { body.textContent = 'Error: ' + e.message; });
+    refreshStats(++statsRun, 1);
   }).catch(function (e) { body.textContent = 'Error: ' + e.message; });
+}
+
+// SM1618: A LARGE LOG IS READ IN STEPS. The refresh answers `partial: true` while
+// the extension has more of the visitor log to read (each call saves its place),
+// so the page asks again until the answer is whole - at most STATS_MAX_ROUNDS
+// times, so a log that never settles cannot keep the page asking. `statsRun`
+// numbers each load: a newer Refresh, or leaving the page, ends an older repeat
+// at its next answer. An error ends the repeat and is shown beside the figures
+// already on the page.
+var STATS_MAX_ROUNDS = 30;
+var statsRun = 0;
+window.addEventListener('pagehide', function () { statsRun++; });
+
+function refreshStats(run, round) {
+  var body = document.getElementById('stats-body');
+  return fetch(API + '?action=extension-action&extension=stats', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ script: statsScript, action_id: 'refresh' })
+  }).then(function (r) { return window.mgJson(r); }).then(function (d) {
+    if (run !== statsRun) return;          // a newer load, or the page was left
+    renderStats(d);
+    if (!(d && d.ok && d.partial)) { if (round > 1) showStatus(''); return; }
+    var left = (d.ingest && d.ingest.remaining_bytes) || 0;
+    if (round >= STATS_MAX_ROUNDS) {
+      showStatus('The visitor log is still being read after ' + round + ' steps ('
+        + fmtBytes(left) + ' left). These figures are partial: press Refresh to carry on.', true);
+      return;
+    }
+    showStatus('Reading the visitor log: ' + fmtNum(d.ingest && d.ingest.lines_read)
+      + ' lines in this step, ' + fmtBytes(left) + ' left (step ' + round + ' of up to '
+      + STATS_MAX_ROUNDS + ')…', false);
+    return refreshStats(run, round + 1);
+  }).catch(function (e) {
+    if (run !== statsRun) return;
+    if (round > 1) { showStatus('Error: ' + e.message + ' The figures shown are partial.', true); }
+    else { body.textContent = 'Error: ' + e.message; }
+  });
 }
 
 function renderStats(d) {

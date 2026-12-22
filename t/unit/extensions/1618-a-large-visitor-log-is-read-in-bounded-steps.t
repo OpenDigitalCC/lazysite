@@ -23,6 +23,7 @@ my $extension = repo_root() . '/extensions/stats.pl';
 ok( -f $extension, 'the stats extension is present' );
 
 my ( $OLD_DAY_LINES, $NEW_DAY_LINES, $BUDGET ) = ( 60, 50, 40 );
+my $BASE = time() - 600;
 
 sub fixture {
     my ($conf) = @_;
@@ -43,7 +44,7 @@ sub fixture {
 # The same lines in every fixture: an older day (closed) and today.
 sub fill {
     my ($d) = @_;
-    my $now = time() - 600;
+    my $now = $BASE;    # one instant for every fixture, or the events differ by a second
     my @plan = ( [ $now - 3 * 86400, $OLD_DAY_LINES, 'o' ], [ $now, $NEW_DAY_LINES, 'n' ] );
     for my $p (@plan) {
         my ( $when, $n, $tag ) = @$p;
@@ -195,6 +196,52 @@ subtest 'a line added after a partial read is picked up when the read finishes' 
     $r = export($d) for 1 .. 4;
     ok( !$r->{partial}, 'finished' );
     is( $r->{totals}{pageviews}, $OLD_DAY_LINES + $NEW_DAY_LINES + 1, 'every line, the late one included' );
+};
+
+subtest 'the time budget stops a read at a real deadline, on a fake clock' => sub {
+    # No busy loop and no sleeping: the extension is run under a stand-in for
+    # `time` that moves one second on every call, so a budget of two seconds is
+    # spent after the first clock check past the start. The clock is read every
+    # 64 lines, so the stop falls on a multiple of 64 lines.
+    my $lines = 300;
+    my $d     = fixture("ingest_seconds: 2\n");
+    my $now   = $BASE;
+    my $day   = strftime( '%Y%m%d', gmtime($now) );
+    open my $fh, '>', "$d/lazysite/logs/access-$day.jsonl" or die $!;
+    for my $i ( 1 .. $lines ) {
+        print $fh encode_json( { t => $now + $i, p => '/page-' . ( $i % 7 ), s => 200, b => 10,
+                ua => 'Mozilla/5.0 Chrome/120', v => "t-visitor-$i", r => '-' } ) . "\n";
+    }
+    close $fh;
+    my $ref = fixture("ingest_seconds: 0\n");
+    open my $rf, '>', "$ref/lazysite/logs/access-$day.jsonl" or die $!;
+    open my $src, '<', "$d/lazysite/logs/access-$day.jsonl" or die $!;
+    print $rf $_ while <$src>;
+    close $rf;
+    close $src;
+
+    my $slow = sub {
+        my ($dir) = @_;
+        local $ENV{DOCUMENT_ROOT} = $dir;
+        my $code = q{BEGIN { my $t = CORE::time(); *CORE::GLOBAL::time = sub { return $t += 1 } } @ARGV = ('--export', '--window', '30'); do $ENV{STATS_PL} or die $@ || $!;};
+        local $ENV{STATS_PL} = $extension;
+        return decode_json( qx($^X -e \Q$code\E 2>/dev/null) );
+    };
+    my $unbounded = export($ref);
+    my $one       = $slow->($d);
+    ok( $one->{partial}, 'a read that outlasts its seconds stops and says it is partial' )
+        or diag explain $one;
+    my $n = $one->{ingest}{lines_read};
+    ok( $n > 0 && $n < $lines, "having taken some lines but not all ($n of $lines)" );
+    is( $n % 64, 0, 'at a clock check, which is every 64 lines' );
+    my $c = read_cache($d);
+    ok( $c && $c->{files}{"access-$day.jsonl"} > 0, 'its offset was saved with the cache' );
+
+    my $r     = $one;
+    my $steps = 1;
+    while ( $r->{partial} && $steps++ < 10 ) { $r = $slow->($d) }
+    ok( !$r->{partial}, 'later calls on the same clock finish the read' );
+    is_deeply( settled($r), settled($unbounded), 'and the answer equals one unbounded read' );
 };
 
 subtest 'the server-log ingest is bounded the same way' => sub {
