@@ -63,6 +63,11 @@ ALWAYS_ON=$SITES/always-on.conf
 TOOLS=${LAZYSITE_TOOLS:-$ENGINE/tools}
 CATALOGUE=${LAZYSITE_CATALOGUE:-/srv/catalogue}
 RUN=${LAZYSITE_RUN_DIR:-/run/lazysite}
+# SM1629: where the container lays each site's pool conf (the entrypoint's POOLS_DIR, the same default).
+# The check reads the confs there, through LAZYSITE_POOLS_DIR (pool_conf_for) and
+# LAZYSITE_CHECK_POOLS (the front-end evidence); lazysite-spawn run passes the environment on.
+export LAZYSITE_POOLS_DIR=${LAZYSITE_POOLS_DIR:-$SITES/.pools}
+export LAZYSITE_CHECK_POOLS=${LAZYSITE_CHECK_POOLS:-$LAZYSITE_POOLS_DIR}
 PERL=${LAZYSITE_PERL:-perl}
 CURL=${LAZYSITE_CURL:-curl}
 PORT=${LAZYSITE_PORT_INTERNAL:-8080}
