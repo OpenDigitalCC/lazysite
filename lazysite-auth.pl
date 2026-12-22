@@ -1227,6 +1227,9 @@ sub _forgot_dispatch {
     if ( length $refused ) {
         # SM1619: refused by the mail path (extension off, hourly bound, transport).
         # Logged and audited, as the import's is; the visitor's answer is the same.
+        # A transport refusal carries the server's own words, which often echo the
+        # recipient: only a fixed phrase is kept. The other reasons name a setting.
+        $refused = 'the mail server did not accept it' if $refused =~ /^the mail was not accepted/;
         log_event( 'WARN', $user, 'forgot-password mail not sent', ip => $ip, why => $refused );
         _audit_auth( $user, 'forgot', 'fail', "reset link not mailed - $refused", 'ui' );
         return;

@@ -494,6 +494,22 @@ sub _mail_notice {
         conf => $conf );
 }
 
+# SM1619: WHETHER THE SITE CAN SEND MAIL AT ALL, as one answer - '' when it can,
+# else the reason. send_mail's step 3, and the question the sign-in page asks
+# before it offers "Forgot password?": a reset link that cannot be mailed must
+# not be offered. One reader, so the page and the send cannot disagree.
+sub transport_refusal {
+    my ($docroot) = @_;
+    return 'the Form SMTP extension is not installed, so this site cannot send mail'
+        unless defined _smtp_script();
+    return 'the Form SMTP extension is switched off (enable it on the Extensions page)'
+        unless _extension_enabled( $docroot, 'form-smtp.pl' );
+    my $smtp = Lazysite::Paths::lazysite_dir($docroot) . '/forms/smtp.conf';
+    return 'the Form SMTP extension has no settings yet (save the SMTP settings first)'
+        unless -f $smtp;
+    return '';
+}
+
 # SM1053 (n570): THE SITE'S MAIL TO ONE ACCOUNT, BOUNDED - steps 3 and 4 of a
 # notice and the send, for every caller that mails an account at the address its
 # own record holds. A notice is one; an account import's claim link, mailed when
@@ -509,14 +525,9 @@ sub send_mail {
     #    a lazysite site and it belongs to the Form SMTP extension - SM842 spent
     #    a release removing the second one, and a notice endpoint that carried
     #    its own would put it straight back.
+    my $why = transport_refusal($docroot);
+    return $why if length $why;
     my $script = _smtp_script();
-    return 'the Form SMTP extension is not installed, so this site cannot send mail'
-        unless defined $script;
-    return 'the Form SMTP extension is switched off (enable it on the Extensions page)'
-        unless _extension_enabled( $docroot, 'form-smtp.pl' );
-    my $smtp = Lazysite::Paths::lazysite_dir($docroot) . '/forms/smtp.conf';
-    return 'the Form SMTP extension has no settings yet (save the SMTP settings first)'
-        unless -f $smtp;
 
     # 4. THE BOUND. Counted from this site's own record, and an unreadable record
     #    REFUSES rather than counting as zero - within_caps treats an undefined

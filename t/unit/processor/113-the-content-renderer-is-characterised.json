@@ -3049,7 +3049,7 @@
             "search-results.md"
          ],
          "got" : {
-            "body" : "1 1",
+            "body" : "0 1",
             "died" : null,
             "lang" : "en",
             "log" : [],
@@ -3119,7 +3119,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 1,
+               "smtp_configured" : 0,
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",

@@ -514,7 +514,10 @@ sub _render_stash {
         page_lang       => $page_lang,                 # SM179: per-page override
         languages       => \@languages,                # SM179 P2: switcher/hreflang
         t               => {},                         # SM179 P5: layout chrome strings
-        smtp_configured => ( -f "$LAZYSITE_DIR/forms/smtp.conf" ) ? 1 : 0, # gate emailed reset
+        smtp_configured => (
+            -f "$LAZYSITE_DIR/forms/smtp.conf"
+                && !length do { require Lazysite::Notify; Lazysite::Notify::transport_refusal($DOCROOT) }
+        ) ? 1 : 0,    # gate emailed reset: SM1619, the check Notify::send_mail itself applies
         passkeys => \&_passkeys_available, # SM1352: the sign-in and setup pages offer one
             # SM099: a cache-safe sign in / out control. BOTH links ship hidden; the
             # injected auth-sync script reveals the right one from the lzs_session

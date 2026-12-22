@@ -32,6 +32,8 @@ sub users_api {
             stdin => encode_json($p), stderr => 'discard' )->{out} );
 }
 
+our $ERR = '';    # the CGI's stderr from the last call
+
 sub forgot {
     my ( $d, $ident ) = @_;
     my $body = "identifier=$ident";
@@ -42,7 +44,9 @@ sub forgot {
         REMOTE_ADDR    => '203.0.113.9', HTTPS => 'on', HTTP_HOST => 'example.org',
         LAZYSITE_USERS_TOOL => $utl,
     );
-    return run_child( [ $^X, $auth ], stdin => $body, stderr => 'discard' )->{out} // '';
+    my $r = run_child( [ $^X, $auth ], stdin => $body, stderr => 'pipe' );
+    $ERR = $r->{err} // '';
+    return $r->{out} // '';
 }
 
 sub slurp { open my $fh, '<:raw', $_[0] or return ''; local $/; my $t = <$fh>; close $fh; return $t }
@@ -67,7 +71,7 @@ sub build {
         "site_name: Example Club\n" . ( $o{off} ? '' : "extensions:\n  - extensions/form-smtp.pl\n" ) );
     put( "$d/fake-sendmail",
         "#!$^X\nmy \$m = do { local \$/; <STDIN> };\n"
-            . "exit 1 if \$m =~ /^To: bounce\\\@/m;\n"
+            . "if (\$m =~ /^To: bounce\\\@/m) { print STDERR 'bounce\@example.org: Recipient address rejected'; exit 1 }\n"
             . "open my \$fh, '>>', '$d/mailbox' or die;\nprint {\$fh} \$m, \"\\n=====\\n\";\n" );
     chmod 0755, "$d/fake-sendmail";
     put( "$d/lazysite/forms/smtp.conf", "method: sendmail\nsendmail_path: $d/fake-sendmail\nfrom: site\@example.org\n" );
@@ -124,11 +128,15 @@ my $sent_answer;
     my $d      = build( email => 'bounce@example.org' );
     my $answer = forgot( $d, 'human' );
     is( $answer, $sent_answer, 'the transport refuses it: the answer is unchanged' );
-    like( audit($d), qr/forgot[^\n]*\| fail \|[^\n]*not accepted/, '...and the failure is audited' );
+    like( audit($d), qr/forgot[^\n]*\| fail \|[^\n]*the mail server did not accept it/, '...and the failure is audited, in a fixed phrase' );
+    unlike( audit($d), qr/bounce|Recipient/, '...no address and no server text in the audit row' );
+    unlike( join( "\n", grep { /forgot-password/ } split /\n/, $ERR ), qr/bounce|Recipient/, "...nor in the log line this CGI writes" );
+    like( $ERR, qr/forgot-password mail not sent[^\n]*the mail server did not accept it/, "...and that line carries the fixed phrase" );
 }
 {
     my $d = build();
     is( forgot( $d, 'nobody' ), $sent_answer, 'an unknown identifier gets the same answer' );
+    is( scalar( my @n = mails($d) ), 0, '...and no mail was sent' );
 }
 
 done_testing;

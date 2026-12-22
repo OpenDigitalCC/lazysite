@@ -30,6 +30,11 @@ unlike( $no, qr/Forgot password/, 'no SMTP: reset link hidden' );
 open my $s, '>', "$docroot/lazysite/forms/smtp.conf" or die $!;
 print $s "host: mail.example\n";
 close $s;
+# SM1619: the link needs the extension listed too - the reset mail goes through
+# Notify::send_mail, which refuses a site that has not enabled it.
+open my $cf, '>', "$docroot/lazysite/lazysite.conf" or die $!;
+print $cf "site_name: Test\nextensions:\n  - extensions/form-smtp.pl\n";
+close $cf;
 my $yes = run_processor( $docroot, '/login' );
 like( $yes, qr/Forgot password/, 'SMTP configured: reset link shown' );
 like( $yes, qr{href="/forgot"}, 'reset link points at /forgot' );
