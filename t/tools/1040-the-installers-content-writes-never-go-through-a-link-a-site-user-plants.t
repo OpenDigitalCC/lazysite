@@ -382,6 +382,10 @@ subtest 'a restore with links at a restored file, at the state file, and a direc
     ok( scalar(@files) >= 1, 'a starter page exists to restore' ) or diag $o;
     my $first = $files[0];
     my $keep  = slurp($first);
+    # SM1625: a reinstall that would change no file takes no backup, so remove one file the
+    # installer lays: the reinstall then has work to do and takes the backup this case restores.
+    ok( -f "$cg/lazysite-auth.pl", 'the installer laid lazysite-auth.pl' ) or diag $o;
+    unlink "$cg/lazysite-auth.pl" or die $!;
     ( $o, $rc ) = run( '--mode', 'reinstall', '--docroot', $d, '--cgibin', $cg ); # takes a backup holding $first
     my ($bk) = glob("$d/lazysite/backups/lazysite-backup-*.tar.gz");
     ok( defined $bk, 'a backup was taken' ) or diag $o;
