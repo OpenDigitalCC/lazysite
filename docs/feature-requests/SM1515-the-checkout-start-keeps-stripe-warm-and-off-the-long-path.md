@@ -8,7 +8,7 @@ status: shipped
 raised: 2026-11-28
 raised-by: "the release manager (ruling 288), from the n876 performance survey, proposed filing 8"
 area: performance
-status-note: "SHIPPED (PENDING): R1 on the one-rule pool only: lazysite-pay.pl is warm (preload of LWP, TLS, the provider module) with a payments-endpoint service, compile held, no connection shared (t/integration/851); split templates keep fcgiwrap. R2, R4 built earlier. R3 true by construction, R5 built, both pinned (t/integration/849). Not measured: Stripe (SM1516)."
+status-note: "SHIPPED (0.17.21): R1 on the one-rule pool only: lazysite-pay.pl is warm (preload of LWP, TLS, the provider module) with a payments-endpoint service, compile held, no connection shared (t/integration/851); split templates keep fcgiwrap. R2, R4 built earlier. R3 true by construction, R5 built, both pinned (t/integration/849). Not measured: Stripe (SM1516)."
 ---
 
 # What was seen

@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.20
+reviewed_at_version: 0.17.21
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-20
+reviewed_on:         2026-12-22
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.21: what a person must confirm
+
+Patch-walked on 2026-12-22 by tools/release-material.pl for 0.17.21, an **edge patch** of 0.17.20, against the
+diff alone (`git diff v0.17.20 HEAD`, 335 files). Runtime files it changes: `UPGRADE.md`, `extensions/aiforms/manager/forms.md`, `extensions/odoo/lib/Lazysite/Odoo.pm`, `extensions/odoo/manager/readcache.md`, `extensions/odoo/manager/unknown-writes.md`, `extensions/payments.pl`, `extensions/payments/lib/Lazysite/Daemon/Service/PaymentsEndpoint.pm`, `extensions/payments/manager/attempts.md`, `extensions/stats.pl`, `install.pl`, `installers/docker/Dockerfile`, `installers/docker/README.md`, `installers/docker/entrypoint.sh`, `installers/docker/lazysite-sites`, `installers/docker/lazysite-spawn`, `lazysite-auth.pl`, `lazysite-manager-api.pl`, `lazysite-processor.pl`, `lazysite-processor/extensions.pm`, `lazysite-processor/forms.pm`, `lazysite-processor/gates.pm`, `lazysite-processor/include.pm`, `lazysite-processor/pipeline.pm`, `lazysite-processor/render.pm`, `lazysite-processor/sources.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/Daemon/Jobs.pm`, `lib/Lazysite/Extensions/Hooks.pm`, `lib/Lazysite/Manager/AccountImport.pm`, `lib/Lazysite/Manager/Backups.pm`, `lib/Lazysite/Notify.pm`, `lib/Lazysite/Paths.pm`, `starter/lazysite/manager/assets/manager-chrome.js`, `starter/lazysite/manager/layout.tt`, `starter/lazysite/templates/docs/odoo.md`, `starter/manager/accounts-import.md`, `starter/manager/address-profiles.md`, `starter/manager/appearance.md`, `starter/manager/audit.md`, `starter/manager/backups.md`, `starter/manager/cache.md`, `starter/manager/config.md`, `starter/manager/connectors.md`, `starter/manager/data.md`, `starter/manager/domains.md`, `starter/manager/edit.md`, `starter/manager/extension-config.md`, `starter/manager/extensions.md`, `starter/manager/files.md`, `starter/manager/groups.md`, `starter/manager/handlers.md`, `starter/manager/nav.md`, `starter/manager/remap.md`, `starter/manager/sessions.md`, `starter/manager/stats.md`, `starter/manager/submission.md`, `starter/manager/submissions.md`, `starter/manager/users.md`, `tools/lazysite-check.pl`, `tools/lazysite-site-move.pl`, `tools/lazysite-users.pl`, `tools/pool-limits.defaults`.
+Register entries it carries: 2026-12-21 - SM1515 (0.17.21, PENDING): the payments endpoint runs behind a warm-fork parent of its own under the one-rule pool; 2026-12-21 - SM1609 (0.17.21, PENDING): the installer's changes of group and mode on a site-writable tree are made on a handle opened without following links; the serving group and setgid are laid by the installer (with SM1599, SM1600, SM1601); 2026-12-21 - SM1604 (0.17.21, PENDING): the container starts each site's runtime in the site's group, and moves packages and briefs over standard streams (with SM1602, SM1603); 2026-12-21 - SM1622 (0.17.21, PENDING): a pooled worker holds the group store's text on its conf snapshot; 2026-12-21 - SM1613 (0.17.21, PENDING): the render writes forms/NAME.rules only when it changes, and records the page it was rendered from; 2026-12-21 - SM1589 (0.17.21, PENDING): the cache's dependency records - an extension's page-path answer held with `depends`, and an empty record for a page that asks for nothing (with SM1598); 2026-12-21 - SM1621 (PENDING): the installer's content writes and the directories they make go through a checked directory and never through a link at the destination or above it, under the roots the run registers. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.20.
 
 # Walked for 0.17.20: what a person must confirm
 

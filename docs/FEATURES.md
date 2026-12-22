@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.20"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.21"
 brand: plain
 ---
 
@@ -2419,6 +2419,15 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.21** (2026-12-22, edge) - **Large account imports apply in batches,
+  the container is healthy only when every site is served, and the installer's
+  writes refuse a planted link.** A large account import applies in batches,
+  marked as it starts and audited as it goes (SM1615). The container reports
+  healthy only once every listed site is served, and adding a site touches only
+  that site (SM1623, SM1611). The installer's content writes refuse a link a
+  site user plants (SM1621). A visitor-log read saves its place in bounded
+  steps (SM1618). A pooled cache hit is four times cheaper (SM1622). Refactor
+  phase 0 reports.
 - **0.17.20** (2026-12-20, edge) - **A paid basket is confirmed through the
   service login, and an upgrade keeps the pay page until the engine serves
   it.** The payments hand-off confirms a paid basket through boom 0.63's
