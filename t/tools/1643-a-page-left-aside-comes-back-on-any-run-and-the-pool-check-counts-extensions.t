@@ -58,8 +58,8 @@ sub none_back {
 # The installed version made older, so that --mode upgrade is an upgrade.
 sub make_older {
     my ($d) = @_;
-    my $sf = "$d/lazysite/.install-state.json";
-    my $st = JSON::PP->new->decode( slurp($sf) );
+    my $sf  = "$d/lazysite/.install-state.json";
+    my $st  = JSON::PP->new->decode( slurp($sf) );
     $st->{version} = '0.0.1';
     spit( $sf, JSON::PP->new->canonical->pretty->encode($st) );
     return;
@@ -76,7 +76,7 @@ subtest 'an upgrade the channel ladder skips: the page is put back, and the outp
     ok( none_back($a), '...and changes nothing' );
     ( $out, $rc ) = reinstall( $d, mode => 'upgrade' );
     is( $rc, 3, 'the run is skipped by the channel rule, exit 3' ) or diag $out;
-    like( $out, qr{Upgrade SKIPPED}, 'the output says it was skipped' );
+    like( $out, qr{Upgrade SKIPPED},         'the output says it was skipped' );
     like( $out, qr{restored:\s+\S*/pay\.md}, 'and says it put the page back' );
     ok( all_back($a), 'the copy, its render and the host render are back' );
     ok( pay_now($d),  '/pay answers' );
@@ -88,7 +88,7 @@ subtest 'a refusal before planning (the serving group): the page is put back, an
     my ( $out, $rc ) = reinstall( $d, group => 'no-such-group-sm1630' );
     is( $rc, 2, 'the run is refused, exit 2' ) or diag $out;
     like( $out, qr{is not a group on this host}, 'the refusal is the group check' );
-    like( $out, qr{restored:\s+\S*/pay\.md}, 'the output says it put the page back' );
+    like( $out, qr{restored:\s+\S*/pay\.md},     'the output says it put the page back' );
     ok( all_back($a), 'the copy, its render and the host render are back' );
 };
 
@@ -97,7 +97,7 @@ subtest 'a run with nothing to do: the page is put back' => sub {
     my $a = lay_aside($d);
     my ( $out, $rc ) = reinstall( $d, mode => 'upgrade' );
     is( $rc, 0, 'the upgrade is a no-op, exit 0' ) or diag $out;
-    like( $out, qr{nothing to upgrade}, 'it says so' );
+    like( $out, qr{nothing to upgrade},      'it says so' );
     like( $out, qr{restored:\s+\S*/pay\.md}, 'and says it put the page back' );
     ok( all_back($a), 'the copy, its render and the host render are back' );
 };
@@ -128,13 +128,29 @@ subtest '--restore-full of a backup without the page: no aside file is left, and
     like( $r->{out}, qr{aside:\s+removed \S*/\.pay\.md\.sm1590-aside}, 'the output says it removed the aside copy' );
     ok( !glob("$d/.*.sm1590-aside"), 'no aside file is left in the docroot' );
     ok( !glob("$d/lazysite/cache/hosts/shop.example/.*.sm1590-aside"), '...nor in the host cache' );
-    ok( !-e "$d/pay.md", 'the page is as the backup has it: not there' );
+    ok( !-e "$d/pay.md",                'the page is as the backup has it: not there' );
     ok( !-l "$d/.planted.sm1590-aside", 'the planted link is gone' );
     is( slurp($victim), "OUTSIDE THE SITE\n", 'and what it pointed at is untouched' );
 
     my ( $out, $rc ) = reinstall($d);
     unlike( $out, qr{restored:}, 'the next run has nothing to put back' );
     ok( !-e "$d/pay.md", '...and the page the backup did not have does not come back' );
+};
+
+subtest '--restore-full that fails at the extraction keeps the page aside, for the next run to put back' => sub {
+    my $d   = site( on => 1 );
+    my $cg  = dirname($d) . '/cgi-bin';
+    my $a   = lay_aside($d);
+    my $bad = dirname($d) . '/not-a-backup.tar.gz';
+    spit( $bad, "this is not a tar archive\n" );
+    my $r = run_child( [ $^X, $INSTALL, '--restore-full', $bad, '--docroot', $d, '--cgibin', $cg, '--serving-group', $GROUP ], stderr => 'merge' );
+    isnt( $r->{status}, 0, 'the restore fails' ) or diag $r->{out};
+    unlike( $r->{out}, qr{aside:\s+removed}, 'it removes no aside file' );
+    ok( none_back($a), 'the copy and its renders are still aside, not lost' );
+    my ( $out, $rc ) = reinstall($d);
+    like( $out, qr{restored:\s+\S*/pay\.md}, 'the next run puts the page back' );
+    ok( !( grep { -e $_->[1] } values %$a ), '...and nothing is left aside' );
+    ok( pay_now($d), '/pay answers (the copy, or the extension once SM1590 has removed it)' );
 };
 
 subtest 'an upgrade that changes only an extension\'s code makes a pool that answers stale; its other files do not' => sub {
@@ -144,14 +160,14 @@ subtest 'an upgrade that changes only an extension\'s code makes a pool that ans
     my $f = lay_pay($d);
     spit( $root->($d) . '/extensions/payments.pl', slurp( $root->($d) . '/extensions/payments.pl' ) . "\n# a change in the descriptor only\n" );
     my ( $pools, $srv ) = pool_for($d);
-    my ( $out, $rc ) = reinstall( $d, pools_dir => $pools );
+    my ( $out,   $rc )  = reinstall( $d, pools_dir => $pools );
     like( $out, qr{Installer:}, 'the reinstall ran' );
     unlike( slurp( $root->($d) . '/extensions/payments.pl' ), qr/a change in the descriptor only/, 'the install laid the extension\'s descriptor again' );
     ok( -f $f, 'the copy is kept' );
     like( $out, qr{MOVED PAGE: /pay is kept in place: a pool for this site is running with the engine it had before this upgrade}, 'the output says to restart the pool' );
 
-    my $e = site( on => 1 );
-    my $g = lay_pay($e);
+    my $e       = site( on => 1 );
+    my $g       = lay_pay($e);
     my $manager = $root->($e) . '/extensions/payments/manager/attempts.md';
     spit( $manager, slurp($manager) . "\nthe site's own words\n" );
     my ( $pools2, $srv2 ) = pool_for($e);

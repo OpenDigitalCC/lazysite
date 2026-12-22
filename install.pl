@@ -817,7 +817,6 @@ sub cmd_restore_full {
     # group write, where under 002 it happened to come out right. Note which
     # declared directories exist before, and give the ones the extraction made
     # their declared mode; one that was already there is the sysop's.
-    remove_stale_asides($docroot);
     my %had = map { $_ => 1 } grep { -d $_ && !-l $_ } keys %main::INSTALL_DIR_MODE;
     # The archive's own "./" entry would also re-mode the docroot itself under the
     # umask, so its mode before is put back after.
@@ -842,6 +841,10 @@ sub cmd_restore_full {
     # Drop generated HTML caches so pages re-render (new domain, fresh mtimes).
     my $cache = lazysite_dir_for($docroot) . "/cache";
     _remove_tree_nofollow($cache) if -d $cache;
+
+# SM1630: a page a killed upgrade left aside goes now, once the backup is laid and is a full
+# one (before, a failed extraction would have left neither the aside nor the page).
+    remove_stale_asides($docroot);
 
     # The tar carries no modes (--no-same-permissions) and leaves out the caches
     # and backups, so the tree gets what an install gives it: the runtime paths,
@@ -1670,18 +1673,26 @@ sub aside_names {
 # SM1630: --restore-full AND A PAGE LEFT ASIDE. The restore lays the backup over the docroot and leaves
 # a file the backup does not hold where it is, so a .<name>.sm1590-aside left by a killed upgrade would
 # survive it, and the next upgrade's restore_asides would put back a page the restored site never had (or
-# name one that conflicts with the backup's own). The backup is what the site is to be, so before it is
-# extracted every aside file in the content root goes, and each is named. The host caches are cleared
-# whole by the restore afterwards. The unlink takes a link at the name away and never follows it, and a
-# directory at the name is left.
+# name one that conflicts with the backup's own). The backup is what the site is to be, so once it is laid
+# (and is a full backup) every aside file goes, and each is named: in the content root, and in any host
+# cache directory still there after the restore cleared the cache (one it could not clear). A host
+# directory that is a link is not entered. The unlink takes a link at the name away and never follows it,
+# and a directory at the name is left.
 sub remove_stale_asides {
     my ($docroot) = @_;
-    my $n = 0;
-    for my $a ( aside_names($docroot) ) {
-        my $f = "$docroot/$a";
-        next if !-l $f && -d _;
-        if ( unlink $f ) { $n++; info("  aside:     removed $f (an interrupted upgrade left it; the backup is what the site becomes)") }
-        else             { warn "install.pl: could not remove the aside file $f: $!\n" }
+    my $n         = 0;
+    my $lz        = lazysite_dir_for($docroot);
+    my $cache     = "$lz/cache";
+# A cache reached through a link is the site user's pointing: root lists and unlinks nothing there.
+    my $through_link = grep { -l $_ } ( $lz, $cache, "$cache/hosts" );
+    for my $dir ( aside_dirs($docroot) ) {
+        next if $dir ne $docroot && ( $through_link || -l $dir );
+        for my $a ( aside_names($dir) ) {
+            my $f = "$dir/$a";
+            next if !-l $f && -d _;
+            if ( unlink $f ) { $n++; info("  aside:     removed $f (an interrupted upgrade left it; the backup is what the site becomes)") }
+            else { warn "install.pl: could not remove the aside file $f: $!\n" }
+        }
     }
     return $n;
 }
@@ -1691,6 +1702,7 @@ sub remove_stale_asides {
 # ask about it: so, before it plans, every such file goes back where it came from - in the content root and
 # in each host's cache. A file that has come back some other way, so that the name is taken, is left and
 # named. A dry run says what it would put back and puts nothing.
+# SM1630: it runs first in cmd_install, on every run on a docroot that is there, before any refusal.
 sub restore_asides {
     my ($o) = @_;
     my $docroot = $o->{docroot};
