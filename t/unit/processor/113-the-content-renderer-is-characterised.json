@@ -83,7 +83,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -191,7 +191,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -297,7 +297,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -405,7 +405,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -514,7 +514,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "theme" : "dusk",
                "visitor" : {
@@ -613,7 +613,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -721,7 +721,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -827,7 +827,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -933,7 +933,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1033,7 +1033,7 @@
                "site_lang" : "fr",
                "site_name" : "Site FR",
                "site_url" : "https://fr.char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1133,7 +1133,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1223,7 +1223,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1313,7 +1313,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1409,7 +1409,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1511,7 +1511,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1611,7 +1611,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1714,7 +1714,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1806,7 +1806,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1895,7 +1895,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -1994,7 +1994,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2093,7 +2093,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2182,7 +2182,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2271,7 +2271,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2367,7 +2367,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2463,7 +2463,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2561,7 +2561,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2651,7 +2651,7 @@
                "site_lang" : "en",
                "site_name" : "Hooked <i>",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2741,7 +2741,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2839,7 +2839,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -2937,7 +2937,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -3026,7 +3026,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -3119,7 +3119,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",
@@ -3211,7 +3211,7 @@
                "site_lang" : "en",
                "site_name" : "Char Site",
                "site_url" : "https://char.example",
-               "smtp_configured" : 0,
+               "smtp_configured" : "CODE",
                "t" : {},
                "visitor" : {
                   "in_any_profile" : "CODE",

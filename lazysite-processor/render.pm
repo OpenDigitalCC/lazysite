@@ -251,6 +251,16 @@ sub _render_lang {
 # one point (SM709, H5, SM869), beside its `_raw` twin (SM824). The request
 # contexts (%AUTH_CONTEXT, %PAYMENT_CONTEXT, %PREVIEW_CONTEXT) are read as
 # render_content read them.
+# SM1619: "Forgot password?" is offered only where the reset mail can be sent: the
+# SMTP settings are saved AND form-smtp is listed in lazysite.conf, the two things
+# Lazysite::Notify::transport_refusal asks (the processor's copy, ADR 0001: the
+# render path loads no Lazysite:: module; t/integration/1619 holds the two to one
+# answer). A coderef, so only the page that reads it (login) pays for the look.
+sub _smtp_configured {
+    return 0 unless -f "$LAZYSITE_DIR/forms/smtp.conf";
+    return _enabled_extensions()->{'form-smtp.pl'} ? 1 : 0;
+}
+
 sub _render_stash {
     my (%in) = @_;
     my ( $meta, $query, $editor_flag, $manager_caps, $scope_root, $home_domain, $my_scopes,
@@ -514,10 +524,7 @@ sub _render_stash {
         page_lang       => $page_lang,                 # SM179: per-page override
         languages       => \@languages,                # SM179 P2: switcher/hreflang
         t               => {},                         # SM179 P5: layout chrome strings
-        smtp_configured => (
-            -f "$LAZYSITE_DIR/forms/smtp.conf"
-                && !length do { require Lazysite::Notify; Lazysite::Notify::transport_refusal($DOCROOT) }
-        ) ? 1 : 0,    # gate emailed reset: SM1619, the check Notify::send_mail itself applies
+        smtp_configured => \&_smtp_configured,    # SM1619: gate emailed reset; looked up only when a template asks
         passkeys => \&_passkeys_available, # SM1352: the sign-in and setup pages offer one
             # SM099: a cache-safe sign in / out control. BOTH links ship hidden; the
             # injected auth-sync script reveals the right one from the lzs_session
