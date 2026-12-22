@@ -1223,7 +1223,14 @@ sub _forgot_dispatch {
 
     my $scheme = $ENV{HTTPS} ? 'https' : 'http';
     my $host   = $ENV{HTTP_HOST} // '';
-    _send_setup_email( $email, $user, "$scheme://$host/claim?u=$user&c=$r->{claim}" );
+    my $refused = _send_setup_email( $email, $user, "$scheme://$host/claim?u=$user&c=$r->{claim}" );
+    if ( length $refused ) {
+        # SM1619: refused by the mail path (extension off, hourly bound, transport).
+        # Logged and audited, as the import's is; the visitor's answer is the same.
+        log_event( 'WARN', $user, 'forgot-password mail not sent', ip => $ip, why => $refused );
+        _audit_auth( $user, 'forgot', 'fail', "reset link not mailed - $refused", 'ui' );
+        return;
+    }
     log_event( 'INFO', $user, 'forgot-password claim emailed', ip => $ip );
     # SM072: a real reset link was issued - a material auth event. (The HTTP
     # response stays generic; only the internal audit trail records the match.)
@@ -1386,31 +1393,26 @@ sub _resolve_account {
     return ( $ident, $s->{email} );
 }
 
-# Send the setup link by invoking the form-smtp extension (--pipe).
+# SM1619: send the setup link as a composed message through the site's one mail
+# path, Lazysite::Notify::send_mail - as the account import's claim mail goes - so
+# it carries the extension-enabled check and the hourly bound (mail.per_hour). The
+# subject names the site; the body is the text and the link, laid out as a mail
+# and not as a form submission. Returns '' when it was handed to the transport,
+# or why not; the caller records that and never shows it to the visitor.
 sub _send_setup_email {
     my ( $to, $user, $link ) = @_;
-    require Lazysite::Extensions;
-    my $smtp = Lazysite::Extensions::locate( 'form-smtp.pl', dirname($0) . '/..', "$DOCROOT/.." );
-    return unless $smtp;
-    require JSON::PP;
-    my $payload = JSON::PP::encode_json( {
-            config => { to => $to, subject_prefix => 'Set your password - ' },
-            form   => { message =>
-                    "A password setup link was requested for '$user'.\n\n"
-                    . "Open this one-time link (it expires in 24 hours) to set your password:\n\n"
-                    . "$link\n\n"
-                    . "If you did not request this, you can ignore this email." },
-    } );
-    my ( $out, $in );
-    local $SIG{PIPE} = 'IGNORE';    # SM959: a child that exits early must not kill us
-    my $pid = eval { open2( $out, $in, $^X, $smtp, '--pipe' ) };
-    return unless $pid;
-    print $in $payload;
-    close $in;
-    do { local $/; <$out> };
-    close $out;
-    waitpid $pid, 0;
-    return;
+    require Lazysite::Notify;
+    my $site    = Lazysite::Notify::site_name($DOCROOT);
+    my $subject = length( $site // '' ) ? "Set your password for $site" : 'Set your password';
+    return Lazysite::Notify::send_mail(
+        $DOCROOT,
+        to      => $to,
+        subject => $subject,
+        what    => 'password reset',
+        text    => "A password setup link was requested for '$user'.\n\n"
+            . "Open this one-time link (it expires in 24 hours) to set your password:\n\n"
+            . "$link\n\n"
+            . "If you did not request this, you can ignore this email." );
 }
 
 sub handle_request {

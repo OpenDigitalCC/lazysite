@@ -4,7 +4,8 @@ title: "SM1619: the password reset mail is laid out as a form submission"
 subtitle: "The mail from /forgot has a right link, a subject that ends `Set your password - ` with nothing after the dash, a body headed `Form submission` with the text under `message:`, and a closing `Submitted:` and the requester's IP address."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - The reset mail goes through Lazysite::Notify::send_mail, as the import's claim mail does: the extension-enabled check and mail.per_hour apply. A refusal is logged and audited; /forgot answers as before. Subject: Set your password for <site name>; body: text and link, no form heading, no requester IP. Test: unit/auth/1619."
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: auth
