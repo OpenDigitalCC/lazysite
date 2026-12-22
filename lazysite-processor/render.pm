@@ -524,7 +524,7 @@ sub _render_stash {
         page_lang       => $page_lang,                 # SM179: per-page override
         languages       => \@languages,                # SM179 P2: switcher/hreflang
         t               => {},                         # SM179 P5: layout chrome strings
-        smtp_configured => \&_smtp_configured,    # SM1619: gate emailed reset; looked up only when a template asks
+        smtp_configured => \&_smtp_configured,         # SM1619: gate emailed reset (lazy)
         passkeys => \&_passkeys_available, # SM1352: the sign-in and setup pages offer one
             # SM099: a cache-safe sign in / out control. BOTH links ship hidden; the
             # injected auth-sync script reveals the right one from the lzs_session

@@ -1405,7 +1405,7 @@ sub _resolve_account {
 sub _send_setup_email {
     my ( $to, $user, $link ) = @_;
     require Lazysite::Notify;
-    my $site    = Lazysite::Notify::site_name($DOCROOT);
+    my $site = Lazysite::Notify::site_name($DOCROOT);
     my $subject = length( $site // '' ) ? "Set your password for $site" : 'Set your password';
     return Lazysite::Notify::send_mail(
         $DOCROOT,

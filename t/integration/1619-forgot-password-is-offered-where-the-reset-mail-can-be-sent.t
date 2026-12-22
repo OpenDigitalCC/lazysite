@@ -9,15 +9,14 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use File::Copy qw(copy);
 use FindBin;
 use lib "$FindBin::Bin/../lib";
-use TestHelper qw(repo_root run_processor);
+use TestHelper qw(repo_root run_processor site_tempdir);
 
 my $root    = repo_root();
-my $docroot = tempdir( CLEANUP => 1 );
+my $docroot = site_tempdir();
 make_path("$docroot/lazysite/forms");
 
 sub put {
