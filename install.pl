@@ -3096,13 +3096,13 @@ sub _nf_say_unreadable {
 }
 
 # SM1632: the name entries of a held directory are taken through: /proc/self/fd/N where /proc is
-# there. Without it a non-root run falls back to the plain path (the check on the handle still
-# ran, but a swap after it is not held against), and says so once.
+# there. Without it a non-root run falls back to the plain path: a link above the path is not
+# seen (_open_nofollow's check reads /proc) and a swap is not held against. It says so once.
 sub _nf_at {
     my ( $dh, $dir ) = @_;
     my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
     return "$proc/" . fileno($dh) if -d $proc;
-    print {*STDERR} "install.pl: no /proc: paths are not held against a swap\n" unless $NF_SAID{'no /proc'}++;
+    print {*STDERR} "install.pl: no /proc: a link above a path is not seen and paths are not held against a swap\n" unless $NF_SAID{'no /proc'}++;
     return $dir;
 }
 
@@ -4311,9 +4311,9 @@ sub create_backup {
     }
     my $rc;
     local $SIG{PIPE} = 'IGNORE';    # SM959: a child that exits early must not kill us
-    pipe( my $list_r, my $list_w ) or die "Backup: could not run tar: $!\n";
+    pipe( my $list_r, my $list_w ) or do { my $e = "$!"; unlink "$at/$tmpname"; die "Backup: could not run tar: $e\n" };
     my $pid = fork;
-    die "Backup: could not run tar: $!\n" unless defined $pid;
+    unless ( defined $pid ) { my $e = "$!"; unlink "$at/$tmpname"; die "Backup: could not run tar: $e\n" }
     if ( !$pid ) {
         close $list_w;
         open( STDIN,  '<&', $list_r ) or POSIX::_exit(126);
@@ -4372,7 +4372,7 @@ sub write_backup_sha256 {
     }
     # SM1632: written under a new name and renamed into place through the directory opened
     # without following a link (_put_nofollow); a link at the name or above it is refused.
-    my ( $put, $why, $refused ) = _put_nofollow( $side, undef, "$sha  $base\n", { mode => 0640, uid => $>, gid => $) + 0 }, { force_meta => 1 } );
+    my ( $put, $why, $refused ) = _put_nofollow( $side, undef, "$sha  $base\n", { mode => 0640, uid => $> }, { force_meta => 1 } );
     unless ($put) {
         _say_put_refused( $side, $why ) if $refused;
         warn "  warn: could not install $side: $why\n";
@@ -4403,17 +4403,19 @@ sub remove_page_file {
     }
     return 1 unless $dest  =~ /\.md$/;
     ( my $cached = $dest ) =~ s/\.md$/.html/;
-    _unlink_or_refuse($cached) if -f $cached;
+    my $gone = 1;
+    $gone = 0 if -f $cached && !_unlink_or_refuse($cached) && !$!{ENOENT};
     ( my $rel = $cached ) =~ s{^\Q$docroot\E/?}{};
     my $hosts = lazysite_dir_for($docroot) . "/cache/hosts";
     if ( length $rel && $rel !~ m{\.\.} && opendir( my $hd, $hosts ) ) {
         for my $h ( readdir $hd ) {
-            next                                if $h =~ /^\./;
-            _unlink_or_refuse("$hosts/$h/$rel") if -f "$hosts/$h/$rel";
+            next if $h =~ /^\./;
+            $gone = 0 if -f "$hosts/$h/$rel" && !_unlink_or_refuse("$hosts/$h/$rel") && !$!{ENOENT};
         }
         closedir $hd;
     }
-    return 1;
+    warn "  warn: $dest is removed but a render of it could not be: it may still be served\n" unless $gone;
+    return $gone;
 }
 
 # SM1286 (ruling 34): THE STARTER PAGES A SITE HAS, AND WHICH IT NEVER EDITED.
@@ -4475,7 +4477,7 @@ sub cmd_starter_pages {
     print 'removed  ' . $rel->($_) . "\n"                         for @unmodified;
     print 'left     ' . $rel->($_) . "  (could not be removed)\n" for @left;
     print 'kept     ' . $rel->($_) . "  (edited)\n"               for @edited;
-    print "No unmodified starter pages to remove.\n" unless @unmodified;
+    print "No unmodified starter pages to remove.\n" unless @unmodified || @left;
     audit_append( $docroot, 'starter-removed', scalar(@unmodified) . ' page(s)',
         join( ' ', map { $rel->($_) } @unmodified ) )
         if @unmodified;
@@ -4864,9 +4866,10 @@ sub _generate_manifest_to_tmp {
     my $builder    = "$root/tools/build-manifest.pl";
     return undef unless -f $builder && -f "$root/dist/config/classification.json";
 
-
-    # a directory of this run's own (0700), so no other local user can plant the name
-    my $dir = eval { tempdir( 'lazysite-manifest-XXXXXX', TMPDIR => 1, CLEANUP => 1 ) } or return undef;
+# SM1632: in a directory of this run's own (0700, removed at exit), so no other local user
+# can plant the name. Named with the pid as before; File::Temp adds what cannot be guessed.
+    require File::Temp;
+    my $dir = eval { File::Temp::tempdir( "/tmp/lazysite-manifest-$$-XXXXXX", CLEANUP => 1 ) } or return undef;
     my $tmp = "$dir/manifest.json";
     my $rc  = system( $^X, $builder, '--staged', $root, '--out', $tmp );
     return ( $rc == 0 && -s $tmp ) ? $tmp : undef;

@@ -53,7 +53,7 @@ A link at the name is removed, renamed or replaced as a link, never followed. A 
 
 A subtree that is a link (`lazysite/cache`, `logs`, `backups` or the cgi-bin on another volume) is refused by every operation above, where before it worked. A site user's link and a sysop's cannot be told apart here, and SM1621 already refuses a linked `lazysite`, so the refusal stands. The run says it once per directory, on STDERR, and goes on (a linked backups directory stops the upgrade, as any failed backup does). To keep such a directory on another volume, mount it at the path. UPGRADE.md says so.
 
-Without `/proc`, a non-root run falls back to the plain path for the names it takes through a held directory and says once on STDERR `no /proc: paths are not held against a swap`; as root the helpers refuse and say why. `_open_nofollow` needs read permission on the directory it holds.
+Without `/proc`, a non-root run falls back to the plain path for the names it takes through a held directory and says once on STDERR `no /proc: a link above a path is not seen and paths are not held against a swap` (the check for a link above reads /proc, so it is lost with the hold); as root the helpers refuse and say why. A page whose source is removed but whose render could not be is reported as left, since the render would go on being served. The digest sidecar is the run's own, 0640, in the group the backups directory gives it, as the archive is. `_open_nofollow` needs read permission on the directory it holds.
 
 # Still open
 

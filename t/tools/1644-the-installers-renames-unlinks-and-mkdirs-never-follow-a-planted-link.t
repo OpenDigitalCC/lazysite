@@ -1125,7 +1125,7 @@ subtest 'with no /proc a non-root run says once that paths are not held against 
         }
     );
     ok( $r[0] && !-e "$d/a/f" && !-e "$d/a/g", 'the helpers still work on the plain path' );
-    is( scalar( () = $err =~ /no \/proc: paths are not held against a swap/g ), 1, 'and say so once' ) or diag $err;
+    is( scalar( () = $err =~ /no \/proc: a link above a path is not seen and paths are not held against a swap/g ), 1, 'and say so once' ) or diag $err;
     local $InstSeam::NF_AS_ROOT = 1;
     ( $err, $died, @r ) = said( sub { InstSeam::_unlink_or_refuse("$d/a/h") } );
     ok( !$r[0], 'as root they refuse' );
@@ -1143,7 +1143,7 @@ subtest 'the sidecar is the run\'s own and 0640 over a file planted at its name;
     ok( length InstSeam::write_backup_sha256($bk), 'the digest is written over a planted sidecar' );
     is( ( stat "$bk.sha256" )[2] & 07777, 0640, 'with mode 0640, not the planted 0666' );
     is( ( stat "$bk.sha256" )[4],         $>,   'owned by the run' );
-    is( ( stat "$bk.sha256" )[5],         $) + 0, 'in the run\'s group' );
+    is( ( stat "$bk.sha256" )[5], ( stat $bk )[5], 'in the group the backups directory gives a new file, as the archive is' );
 
     my $conf = "$d/lazysite/lazysite.conf";
     put( $conf, "a: 1\n" );
