@@ -56,7 +56,7 @@ my ($symtest)  = $src =~ /(sub _is_symlink\b.*?\n\})/s;
 # keeps exercising the real creation path.
 my ($adopt)    = $src =~ /(sub _adopt_site_group\b.*?\n\})/s;
 # SM1609: the helpers that change a mode on a handle come along with it.
-my $nf = join "\n", map { $src =~ /(sub $_\b.*?\n\})/s ? $1 : die "no sub $_" } qw(_nf_is_root _nf_expected _open_nofollow _nf_register_root _nf_say_why _nf_say_unreadable _chmod_nofollow _chown_nofollow);
+my $nf = join "\n", map { $src =~ /(sub $_\b.*?\n\})/s ? $1 : die "no sub $_" } qw(_nf_is_root _nf_expected _open_nofollow _nf_register_root _nf_say_why _nf_say_unreadable _chmod_nofollow _chown_nofollow _say_put_refused _mkdir_nofollow _make_path_nofollow);
 ok( defined $adopt, '_adopt_site_group extracted' );
 ok( defined $symguard && defined $symtest, 'the SM268 symlink guards extracted' );
 ok( defined $mkdirs,                       'make_declared_path extracted' );

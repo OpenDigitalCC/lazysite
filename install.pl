@@ -511,8 +511,21 @@ sub channel_refuses {
 sub audit_append {
     my ( $docroot, $act, $target, $detail ) = @_;
     my $logdir = lazysite_dir_for($docroot) . "/logs";
-    unless ( -d $logdir || mkdir $logdir ) {
-        warn "audit write failed ($act): cannot create $logdir: $!\n";
+    # SM1632: the log directory is made, and the log file opened, through
+    # the directory held open without following a link; a link at the
+    # directory or above it is refused and named.
+    unless ( -d $logdir ) {
+        my ( $made, $why, $refused ) = _mkdir_nofollow($logdir);
+        unless ($made) {
+            _say_put_refused( $logdir, $why, 'create' ) if $refused;
+            warn "audit write failed ($act): cannot create $logdir: $why\n";
+            return;
+        }
+    }
+    my ( $dh, $at, $refused ) = _held_dir($logdir);
+    unless ($dh) {
+        _say_put_refused( $logdir, $at, 'write in' ) if $refused;
+        warn "audit write failed ($act): cannot open $logdir: $at\n";
         return;
     }
     for ( $target, $detail ) { $_ = defined $_ ? "$_" : ''; s/[|\r\n]+/ /g }
@@ -521,7 +534,7 @@ sub audit_append {
     my @s    = stat $file;
     _chmod_nofollow( 0664, $file ) if @s && !( $s[2] & 0020 ) && $s[4] == $>;
     my $fh;
-    unless ( sysopen $fh, $file, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0664 ) {
+    unless ( sysopen $fh, "$at/audit.log", O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW, 0664 ) {
         warn "audit write failed ($act): cannot append to $file: $!\n";
         return;
     }
@@ -605,24 +618,16 @@ sub _replace_conf {
     # ours to do (we own the temp); the chgrp is best-effort (only root or a
     # member of the target group may set it - lazysite check --fix repairs
     # anything left).
-    my @orig_stat = stat $conf;
-    my $tmp       = "$conf.tmp.$$";
-    my $out       = _tmp_excl($tmp) or return ( 0, "Cannot write $tmp: $!" );
-    print {$out} @$lines;
-    if (@orig_stat) {
-        chmod $orig_stat[2] & 07777, $out;    # SM1609: on the handle
-        # SM215: as root (a sudo-driven update), preserve the file's OWNER too -
-        # not just the group - so an upgrade never leaves a root-owned conf the web
-        # user cannot rewrite. Non-root: group only (owner chown would just fail).
-        chown( ( $> == 0 ? $orig_stat[4] : -1 ), $orig_stat[5], $out );
-    }
-    close $out;
-    unless ( rename $tmp, $conf ) {
-        my $why = "Cannot replace $conf: $!";
-        unlink $tmp;
-        return ( 0, $why );
-    }
-    return ( 1, undef );
+
+    # SM1632: the temp is made in the conf's directory opened without
+    # following a link and renamed over the conf through that handle
+    # (_put_nofollow), which keeps the conf's mode, group and, as root, its
+    # owner (SM215: so an upgrade never leaves a root-owned conf the web user
+    # cannot rewrite).
+    my ( $ok, $why, $refused ) = _put_nofollow( $conf, undef, join( '', @$lines ) );
+    if ($ok) { return ( 1, undef ) }
+    _say_put_refused( $conf, $why ) if $refused;
+    return ( 0, "Cannot replace $conf: $why" );
 }
 
 # The maintenance-op face of the writer: takes a DOCROOT, warns the reason, and
@@ -1982,22 +1987,18 @@ sub convert_address_profiles_store {
         $kind{$name}     = delete $p{kind} // '';
         $profiles{$name} = \%p;
     }
-    my @st  = stat $old;
-    my $tmp = "$new.tmp.$$";
-    my $out = _tmp_excl($tmp)
-        or return ( [], ["ADDRESS PROFILES: cannot write $tmp ($!) - the lists were not converted (SM1345)"], 0 );
-    print {$out} JSON::PP->new->canonical->pretty->encode( \%profiles );
-    if (@st) {
-        chmod $st[2] & 07777, $out;    # SM1609: on the handle
-        chown( ( $> == 0 ? $st[4] : -1 ), $st[5], $out );
-    }
-    close $out;
-    unless ( rename $tmp, $new ) {
-        my $why = $!;
-        unlink $tmp;
+    my @st = stat $old;
+
+    # SM1632: written and renamed through the directory opened without following a link
+    # (_put_nofollow), taking the old file's mode, owner and group; the old file is then
+    # renamed through the same kind of handle.
+    my ( $put, $why, $refused ) = _put_nofollow( $new, undef, JSON::PP->new->canonical->pretty->encode( \%profiles ),
+        @st ? { mode => $st[2] & 07777, uid => $st[4], gid => $st[5] } : undef );
+    unless ($put) {
+        _say_put_refused( $new, $why ) if $refused;
         return ( [], ["ADDRESS PROFILES: cannot write $new ($why) - the lists were not converted (SM1345)"], 0 );
     }
-    rename $old, "$old.converted";
+    _rename_or_refuse( $old, "$old.converted" );
     my @names = sort keys %profiles;
     my @changed = ( 'converted ' . scalar(@names) . ' address list(s) to address profiles of the same names'
             . ( @names ? ': ' . join( ', ', map { length( $kind{$_} // '' ) ? "$_ (was $kind{$_})" : $_ } @names ) : '' )
@@ -2069,22 +2070,17 @@ sub rewrite_template_calls {
         my $n = ( $t =~ s/\bvisitor\.in_list\b/visitor.in_profile/g )
             + ( $t =~ s/\bvisitor\.in_any\b(?!_)/visitor.in_any_profile/g );
         next unless $n;
-        my @st  = stat $f;
-        my $tmp = "$f.tmp.$$";
-        if ( my $out = _tmp_excl($tmp) ) {
-            print {$out} $t;
-            chmod $st[2] & 07777, $out;    # SM1609: on the handle
-            chown( ( $> == 0 ? $st[4] : -1 ), $st[5], $out );
-            close $out;
-            if ( rename $tmp, $f ) {
-                ( my $rel = $f ) =~ s{\A\Q$d\E/}{};
-                push @changed, "renamed $n address test call(s) in $rel to visitor.in_profile / "
-                    . 'visitor.in_any_profile (SM1345)';
-                next;
-            }
-            unlink $tmp;
+        # SM1632: written and renamed over the file through its directory opened without
+        # following a link (_put_nofollow), which keeps its mode, owner and group.
+        my ( $put, $why, $refused ) = _put_nofollow( $f, undef, $t );
+        if ($put) {
+            ( my $rel = $f ) =~ s{\A\Q$d\E/}{};
+            push @changed, "renamed $n address test call(s) in $rel to visitor.in_profile / "
+                . 'visitor.in_any_profile (SM1345)';
+            next;
         }
-        push @warn, "ADDRESS PROFILES: could not rewrite the address test calls in $f ($!) - "
+        _say_put_refused( $f, $why ) if $refused;
+        push @warn, "ADDRESS PROFILES: could not rewrite the address test calls in $f ($why) - "
             . 'rename visitor.in_list to visitor.in_profile and visitor.in_any to visitor.in_any_profile '
             . 'by hand; until then they are false (SM1345)';
     }
@@ -2356,7 +2352,7 @@ sub extensions_rename {
                         . 'Compare the two and remove the one you do not want';
                     next;
                 }
-                if ( rename $src, $dst ) {
+                if ( _rename_or_refuse( $src, $dst ) ) {
                     push @changed, $dst =~ /\.from-plugins\z/
                         ? "kept the site's copy of $e as extensions/$e.from-plugins (the release's copy is extensions/$e)"
                         : "moved $e to extensions/";
@@ -2391,8 +2387,7 @@ sub extensions_rename {
             my ($file) = $abs =~ m{/\Q$od\E/([^/]+)\z} or next;
             my $to     = "$new/$file";
             next unless -f $to;
-            unlink $link;
-            if ( symlink $to, $link ) {
+            if ( _unlink_or_refuse($link) && _symlink_or_refuse( $to, $link ) ) {
                 push @changed, "re-pointed $link at extensions/$file";
             }
             else {
@@ -2760,8 +2755,8 @@ sub invalidate_rendered_html {
         { no_chdir => 1,
             wanted => sub {
                 return unless -f $_ && /\.html$/;
-                if   ( unlink $_ ) { $n++ }
-                else               { warn "  warn: could not unlink $_: $!\n" }
+                if ( _unlink_or_refuse($_) ) { $n++ }
+                else                         { warn "  warn: could not unlink $_: $!\n" }
             },
         },
         $cache,
@@ -3107,10 +3102,11 @@ sub _chown_nofollow {
 # DEST is never written through: rename replaces the name, not its target. The names are taken
 # through the held directory handle (/proc/self/fd/N) where /proc is there, so a directory swapped
 # for a link after the check is not followed either. The content is the file SRC, or TEXT. An
-# existing DEST keeps its owner, group and mode (as the in-place write it replaces did). Returns
+# existing DEST keeps its owner, group and mode (as the in-place write it replaces did); a new
+# one takes those in the hash ref LIKE (mode, uid, gid), when given (SM1632). Returns
 # ( 1 ), or ( 0, why, refused ): REFUSED is set when a link is why, and nothing was written.
 sub _put_nofollow {
-    my ( $dest, $src, $text ) = @_;
+    my ( $dest, $src, $text, $like ) = @_;
     my ( $dir, $name ) = ( dirname($dest), basename($dest) );
     my $dh = _open_nofollow($dir);
     unless ($dh) {
@@ -3154,9 +3150,10 @@ sub _put_nofollow {
     elsif ( !print {$out} $text ) {
         ( $ok, $err ) = ( 0, $! + 0 );
     }
-    if ( $ok && @old ) {
-        chmod $old[2] & 07777, $out;
-        chown( ( $> == 0 ? $old[4] : -1 ), $old[5], $out );
+    my %meta = @old ? ( mode => $old[2] & 07777, uid => $old[4], gid => $old[5] ) : $like ? %$like : ();
+    if ( $ok && %meta ) {
+        chmod $meta{mode}, $out if defined $meta{mode};
+        chown( ( $> == 0 && defined $meta{uid} ? $meta{uid} : -1 ), $meta{gid} // -1, $out ) if defined $meta{uid} || defined $meta{gid};
     }
     if ( !close($out) && $ok ) { ( $ok, $err ) = ( 0, $! + 0 ) }
     if ( $ok && !rename( $tmp, "$at/$name" ) ) {
@@ -3259,6 +3256,97 @@ sub _make_path_nofollow {
     die "Cannot create $dir: $why\n" unless $refused;
     _say_put_refused( $dir, $why, 'create' );
     return 0;
+}
+
+# SM1632: a directory held open without following a link, and the name its entries are taken
+# through (/proc/self/fd/N where /proc is there: the one mechanism _put_nofollow and
+# _mkdir_nofollow use, perl having no unlinkat or renameat). Returns ( $dh, $at ), or
+# ( undef, why, refused ): REFUSED is set when a link is why.
+sub _held_dir {
+    my ($dir) = @_;
+    my $dh = _open_nofollow($dir);
+    unless ($dh) {
+        my $err = $!;
+        return ( undef, "$dir is a link, has a link above it, or cannot be ruled out as one" . ( defined $NF_WHY ? " ($NF_WHY)" : '' ), 1 )
+            if $err == Errno::ELOOP() || $err == Errno::ENOSYS();
+        $! = $err;
+        return ( undef, "cannot open $dir: $!", 0 );
+    }
+    my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
+    return ( $dh, -d $proc ? "$proc/" . fileno($dh) : $dir );
+}
+
+# SM1632: unlink the NAME PATH in a directory opened with _open_nofollow. A link AT the name is
+# removed as a link, never followed; a link in a directory above is refused. Returns ( 1 ), or
+# ( 0, why, refused ) with $! set.
+sub _unlink_nofollow {
+    my ($path) = @_;
+    my ( $dh, $at, $refused ) = _held_dir( dirname($path) );
+    return ( 0, $at, $refused ) unless $dh;
+    return (1) if unlink( "$at/" . basename($path) );
+    my $err = $!;
+    return ( 0, "cannot remove $path: $err", 0 );
+}
+
+# SM1632: rename the name FROM to the name TO, each in a directory opened with _open_nofollow (one
+# handle when they are in the same directory). A link at either name is renamed, or replaced, as a
+# link; a link in a directory above either is refused. Returns ( 1 ), or ( 0, why, refused ).
+sub _rename_nofollow {
+    my ( $from, $to ) = @_;
+    my ( $fd,   $td ) = ( dirname($from), dirname($to) );
+    my ( $dh, $at, $refused ) = _held_dir($fd);
+    return ( 0, $at, $refused ) unless $dh;
+    my $at2 = $at;
+    if ( $td ne $fd ) {
+        my ( $dh2, $at2x, $refused2 ) = _held_dir($td);
+        return ( 0, $at2x, $refused2 ) unless $dh2;
+        $at2 = $at2x;
+        return (1) if rename( "$at/" . basename($from), "$at2/" . basename($to) );
+    }
+    else {
+        return (1) if rename( "$at/" . basename($from), "$at/" . basename($to) );
+    }
+    my $err = $!;
+    return ( 0, "cannot rename $from to $to: $err", 0 );
+}
+
+# SM1632: make the link PATH pointing at TARGET, in a directory opened with _open_nofollow.
+sub _symlink_nofollow {
+    my ( $target, $path ) = @_;
+    my ( $dh, $at, $refused ) = _held_dir( dirname($path) );
+    return ( 0, $at, $refused ) unless $dh;
+    return (1) if symlink( $target, "$at/" . basename($path) );
+    my $err = $!;
+    return ( 0, "cannot link $path: $err", 0 );
+}
+
+# The callers' face of these three: 1 when done; 0 when not, with $! the reason. A refusal for a
+# link is named on STDERR (the run goes on) and leaves $! as ELOOP.
+sub _nf_result {
+    my ( $path, $verb, $ok, $why, $refused ) = @_;
+    return 1 if $ok;
+    my $err = $! + 0;
+    if ($refused) {
+        _say_put_refused( $path, $why, $verb );
+        $err = Errno::ELOOP();
+    }
+    $! = $err;
+    return 0;
+}
+
+sub _unlink_or_refuse {
+    my ($path) = @_;
+    return _nf_result( $path, 'remove', _unlink_nofollow($path) );
+}
+
+sub _rename_or_refuse {
+    my ( $from, $to ) = @_;
+    return _nf_result( $to, 'rename', _rename_nofollow( $from, $to ) );
+}
+
+sub _symlink_or_refuse {
+    my ( $target, $path ) = @_;
+    return _nf_result( $path, 'link', _symlink_nofollow( $target, $path ) );
 }
 
 sub _adopt_site_group {
@@ -3395,7 +3483,14 @@ sub make_declared_path {
         # and the chmod below cannot land on someone else's file. Without the
         # check, a pre-placed symlink-to-file took the runtime mode: an
         # adversarial review put 2775 on an arbitrary file outside the docroot.
-        mkdir $path or die "Cannot create directory $path: $!\n";
+        # SM1632: made through the directory above opened without following a link, and
+        # opened no-follow once made, so a link in or above $path is refused and named.
+        my ( $made, $why, $refused ) = _mkdir_nofollow($path);
+        unless ($made) {
+            die "Cannot create directory $path: $why\n" unless $refused;
+            _say_put_refused( $path, $why, 'create' );
+            return 0;
+        }
         _refuse_symlink( $path, 'set the mode' );
         _adopt_site_group($path);        # SM933 A2: before the chmod, so setgid sticks
         _chmod_nofollow( $mode, $path ); # mkdir's mode is masked by the umask; this is not
@@ -3654,12 +3749,12 @@ sub link_extension_endpoints {
         my $dst = "$cgibin/$extension.pl";
         next unless -f $src;
         my $new_link = "$dst.lnk.$$";
-        unlink $new_link;
-        if ( symlink( $src, $new_link ) && rename( $new_link, $dst ) ) {
+        _unlink_or_refuse($new_link);
+        if ( _symlink_or_refuse( $src, $new_link ) && _rename_or_refuse( $new_link, $dst ) ) {
             info("  linked:    $dst -> $src");
         }
         else {
-            unlink $new_link;
+            _unlink_or_refuse($new_link);
             _put_or_refuse( $dst, $src ) or next;
             _chmod_nofollow( 0755, $dst );
             info("  installed: $dst (symlink unsupported)");
@@ -3687,7 +3782,7 @@ sub post_install_steps {
     # the now-orphaned source copy if a previous install left one.
     {
         my $orphan = lazysite_dir_for($docroot) . "/manager/assets/manager.css";
-        unlink $orphan if -f $orphan;
+        _unlink_or_refuse($orphan) if -f $orphan;
 
         # SM698: and the SERVED sheet from before the styles were named. An
         # upgrade installs manager-classic.css beside it and stops referencing
@@ -3696,7 +3791,7 @@ sub post_install_steps {
         # to prevent. Nothing links to it after this release; remove it rather
         # than leave a sheet that looks live and is not.
         my $served_orphan = "$docroot/manager/assets/manager.css";
-        unlink $served_orphan if -f $served_orphan;
+        _unlink_or_refuse($served_orphan) if -f $served_orphan;
         my $od = lazysite_dir_for($docroot) . "/manager/assets";
         rmdir $od if -d $od;    # only succeeds if empty
     }
@@ -3985,7 +4080,7 @@ sub create_runtime_paths {
         # why every level needs an explicit chmod rather than a mode passed to
         # mkdir - the same reason install_file's directory walk exists.
         make_declared_path( dirname($path) );
-        mkdir $path unless -d $path;
+        unless ( -d $path ) { _make_path_nofollow($path) or next }    # SM1632
         # SM933 A2: this is the branch that creates the private store, beside
         # the docroot where its setgid bit cannot reach - the one path that was
         # wrong under every docroot mode in the measurement.
@@ -4130,7 +4225,7 @@ sub create_backup {
     }
 
     if ( $rc != 0 ) {
-        unlink $out if -f $out;
+        _unlink_or_refuse($out) if -f $out;
         die "Backup: tar failed (rc=$rc). Aborting upgrade. Your system is unchanged.\n";
     }
 
@@ -4163,18 +4258,12 @@ sub write_backup_sha256 {
         warn "  warn: $side is a symlink; not writing a digest sidecar\n";
         return '';
     }
-    my $tmp = "$side.tmp.$$";
-    unless ( sysopen my $fh, $tmp, O_WRONLY | O_CREAT | O_EXCL, oct '640' ) {
-        warn "  warn: could not write $tmp: $!\n";
-        return '';
-    }
-    else {
-        print {$fh} "$sha  $base\n";
-        close $fh;
-    }
-    unless ( rename $tmp, $side ) {
-        warn "  warn: could not install $side: $!\n";
-        unlink $tmp;
+    # SM1632: written under a new name and renamed into place through the directory opened
+    # without following a link (_put_nofollow); a link at the name or above it is refused.
+    my ( $put, $why, $refused ) = _put_nofollow( $side, undef, "$sha  $base\n", { mode => 0640 } );
+    unless ($put) {
+        _say_put_refused( $side, $why ) if $refused;
+        warn "  warn: could not install $side: $why\n";
         return '';
     }
     return $sha;
@@ -4186,7 +4275,7 @@ sub write_backup_sha256 {
 # and --remove-starter (SM1286), which must leave nothing of a page behind.
 sub remove_page_file {
     my ( $docroot, $dest ) = @_;
-    unlink $dest
+    _unlink_or_refuse($dest)
         or warn "  warn: could not unlink $dest: $!\n";
     # SM1369 X7: a module the release moved out of a lib (Odoo's, into its payload
     # lib) leaves the directories it emptied; they go too, up to the lib itself.
@@ -4197,13 +4286,13 @@ sub remove_page_file {
     }
     return unless $dest =~ /\.md$/;
     ( my $cached = $dest ) =~ s/\.md$/.html/;
-    unlink $cached if -f $cached;
+    _unlink_or_refuse($cached) if -f $cached;
     ( my $rel = $cached ) =~ s{^\Q$docroot\E/?}{};
     my $hosts = lazysite_dir_for($docroot) . "/cache/hosts";
     if ( length $rel && $rel !~ m{\.\.} && opendir( my $hd, $hosts ) ) {
         for my $h ( readdir $hd ) {
-            next                    if $h =~ /^\./;
-            unlink "$hosts/$h/$rel" if -f "$hosts/$h/$rel";
+            next                                if $h =~ /^\./;
+            _unlink_or_refuse("$hosts/$h/$rel") if -f "$hosts/$h/$rel";
         }
         closedir $hd;
     }
@@ -4440,10 +4529,10 @@ sub apply_retention {
     my $excess = @backups - $retention;
     return if $excess <= 0;
     for my $i ( 0 .. $excess - 1 ) {
-        unlink $backups[$i]
+        _unlink_or_refuse( $backups[$i] )
             or warn "  warn: could not remove $backups[$i]: $!\n";
         # SM183: retire the integrity sidecar with the artefact it describes.
-        unlink "$backups[$i].sha256" if -f "$backups[$i].sha256";
+        _unlink_or_refuse("$backups[$i].sha256") if -f "$backups[$i].sha256";
         info( "  retired:   " . basename( $backups[$i] ) );
     }
 }

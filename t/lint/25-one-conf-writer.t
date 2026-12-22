@@ -141,7 +141,8 @@ is_deeply( \@committers, [],
     like( $src, qr/sub _write_conf_key\b/, 'install.pl defines its one conf-key writer' );
     unlike( $src, qr/sub _set_conf_key\b/,
         'and not a second one beside it with the opposite return convention' );
-    my @temp_renames = $src =~ /^(\s+my \$tmp\s+= "\$conf\.tmp\.\$\$";)$/mg;
+    # SM1632: the temp and the rename are _put_nofollow's; the conf's replace is its one call.
+    my @temp_renames = $src =~ /^(\s+my \( \$ok, \$why, \$refused \) = _put_nofollow\( \$conf, undef,.*)$/mg;
     is( scalar @temp_renames, 1,
         'the temp-then-rename conf replace is written once' )
         or diag( 'copies: ' . scalar @temp_renames );
