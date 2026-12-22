@@ -8,7 +8,7 @@ status: partial
 raised: 2026-12-22
 raised-by: "the lazysite dev agent, the SM1621 follow-up"
 area: install
-status-note: "PARTIALLY SHIPPED (next release): the temp-and-rename writers, the sha-side file, orphan and cache unlinks, the failed-backup file, the retention sweep, the relinks, the declared and runtime mkdirs and the log go through _unlink_nofollow, _rename_nofollow, _symlink_nofollow and _mkdir_nofollow (tools/1644). Open: the SM1590 aside code, archive handling, the weak check under no registered root."
+status-note: "PARTIALLY SHIPPED (next release): temp-and-rename writers, sha-side file, orphan, cache and backup unlinks, relinks, mkdirs, rmdirs, the log and the backup archive go through held-directory helpers (tools/1644). A linked cache, logs, backups or cgi-bin is now refused, said once. Open: SM1590 asides, archive extraction, extensions_rename under the weak check."
 ---
 
 # What happens
@@ -26,29 +26,42 @@ SM1621 made the installer's content writes act through a directory opened withou
 | the cache sweep | `invalidate_rendered_html` (2696 to 2701) | `unlink $_` for each `.html` the walk found |
 | the failed-backup file | `create_backup` (4070) | `unlink $out` |
 | the backup retention sweep | `apply_retention` (4380, 4383) | `unlink` of the backup and its `.sha256` |
-| relinks | `extensions_rename` (2296, 2331, 2332) | `rename $src, $dst`; `unlink $link`, `symlink` |
 | the declared directory | `make_declared_path` (3335) | `mkdir $path` |
 | the runtime paths | `create_runtime_paths` (3925) | `mkdir $path unless -d $path` |
 | the log directory and file | `audit_append` (514, 524) | `mkdir $logdir`, then `sysopen` of the file by path (the last name only was `O_NOFOLLOW`) |
+| the backup archive | `create_backup` (4152) | `tar -czf $out` by path, a predictable name in a group-writable directory |
+| rmdirs | `extensions_rename` (2304), `post_install_steps` (3733), `remove_page_file` (4222) | `rmdir` by path |
+| the generated manifest | `_generate_manifest_to_tmp` (4679) | `/tmp/lazysite-manifest-$$.json`, a predictable name in /tmp |
 | the endpoint link | `link_extension_endpoints` (3594 to 3599) | `unlink`, `symlink` and `rename` of the temporary link, after one check of the cgi-bin directory |
 
 # What was done
 
-Three helpers beside `_put_nofollow`, which take the name through the same held directory handle (`/proc/self/fd/N`, as `_put_nofollow` and `_mkdir_nofollow` do; Perl has no `unlinkat` or `renameat`):
+Helpers beside `_put_nofollow`, which take the name through the same held directory handle (`/proc/self/fd/N`, as `_put_nofollow` and `_mkdir_nofollow` do; Perl has no `unlinkat` or `renameat`):
 
-- `_unlink_nofollow( PATH )` unlinks a name in a directory opened with `_open_nofollow`.
-- `_rename_nofollow( FROM, TO )` renames a name to a name, each in a directory so opened (one handle when they are the same directory).
-- `_symlink_nofollow( TARGET, PATH )` makes a link in such a directory.
+- `_unlink_nofollow( PATH )`, `_rmdir_nofollow( PATH )`, `_rename_nofollow( FROM, TO )` (one handle for the same directory) and `_symlink_nofollow( TARGET, PATH )`, each in a directory opened with `_open_nofollow`.
+- `_unlink_or_refuse`, `_rmdir_or_refuse`, `_rename_or_refuse` and `_symlink_or_refuse` are the callers' face: 1 when done, 0 when not.
 
-A link at the name is removed, renamed or replaced as a link, never followed. A link in a directory above is refused, named on STDERR with `_say_put_refused`, and the run goes on. The callers use `_unlink_or_refuse`, `_rename_or_refuse` and `_symlink_or_refuse`. The temp-and-rename writers and the sha-side file now write through `_put_nofollow` (the temp is made in the held directory and renamed through it, keeping the old file's mode, owner and group; a new file takes the mode and owner the caller gives). The mkdirs use `_mkdir_nofollow`, and the log is opened through the held logs directory.
+A link at the name is removed, renamed or replaced as a link, never followed. A link in a directory above is refused and named on STDERR with `_say_put_refused`, once per linked directory in a run. Only a refusal for a link lets the run go on: a failure that is not a link in `install_file` and `make_declared_path` still stops it, as before; `create_runtime_paths` warns and goes on, as its `mkdir` did.
+
+- Callers that replace a file through its directory (`_replace_conf`, `rewrite_template_calls`, `convert_address_profiles_store`) use `_put_nofollow` with `skip_w`, so a read-only file is replaced as the old temp and rename did, and keep the file's mode, owner and group. `write_backup_sha256` uses `force_meta`: the sidecar is always the run's own uid and gid and 0640, also over a file already at the name.
+- `create_backup` makes the archive under a new name (`O_EXCL|O_NOFOLLOW`) in the held backups directory, tar writes to that open handle (`-czf -`), and the file is renamed into place with `_rename_nofollow`; a failure removes the temporary file, and a refusal stops the backup, and so the upgrade.
+- `make_declared_path` gives a group and mode only to a directory this run made (the helper says which): one that appeared in the window is told and left.
+- `remove_page_file` returns whether the file is gone; its callers count `removed`, drop it from the state and print "removed" only for one that is, and say what was left. `apply_retention` says "retired" only for a backup it removed and names one it kept.
+- The generated manifest is made inside a directory of the run's own (0700), not at a predictable name in /tmp.
+
+# What an operator meets
+
+A subtree that is a link (`lazysite/cache`, `logs`, `backups` or the cgi-bin on another volume) is refused by every operation above, where before it worked. A site user's link and a sysop's cannot be told apart here, and SM1621 already refuses a linked `lazysite`, so the refusal stands. The run says it once per directory, on STDERR, and goes on (a linked backups directory stops the upgrade, as any failed backup does). To keep such a directory on another volume, mount it at the path. UPGRADE.md says so.
+
+Without `/proc`, a non-root run falls back to the plain path for the names it takes through a held directory and says once on STDERR `no /proc: paths are not held against a swap`; as root the helpers refuse and say why. `_open_nofollow` needs read permission on the directory it holds.
 
 # Still open
 
 - The SM1590 page aside and back renames of the moved-page step, `restore_asides`, `remove_stale_asides` and the `aside_*` functions: another branch changes that code, so it was not edited here.
 - `safe_tar_extract` and `regroup_extracted`, which act on what the archive holds: a separate design.
-- `_nf_expected`'s weaker check for a path under no registered root: it holds such a path to the real path of its directory and its name only.
+- `_nf_expected`'s weaker check for a path under no registered root: it holds such a path to the real path of its directory and its name only. The renames of `extensions_rename` into and out of `<docroot>/../plugins` and `<docroot>/../extensions` are under it: those directories are outside the docroot, so a link above them is not held to a registered tree.
 - `rewrite_template_calls` and `invalidate_rendered_html` find their files by a walk that does not enter a link, so a link above a file cannot be met by a plain test; the write and the unlink are held through the helpers, and a directory swapped in the window is tested on the helpers (tools/1644).
 
 # Test
 
-tools/1644: for each routed operation, a link at the name, a link in a directory above, and where a call comes after a check, a directory swapped for a link in the window; the file or directory outside is unchanged, the refusal is named, the run completes, and the plain case does its work.
+tools/1644: for each routed operation, a link at the name, a link in a directory above, and where a call comes after a check, a directory swapped for a link in the window; the file or directory outside is unchanged, the refusal is named (once for a linked directory), the run completes, and the plain case does its work. The last subtest scans install.pl and lists the by-path operations left, each with its reason.

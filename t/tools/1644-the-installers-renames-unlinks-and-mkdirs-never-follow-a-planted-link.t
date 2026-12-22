@@ -30,24 +30,28 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(site_tempdir);
 
 my @HOOK
-  ; # [ call, pattern on its first path, code ]: run once, in the window before that call
+    ; # [ call, pattern on its first path, code ]: run once, in the window before that call
 
 sub _window {
     my ( $call, $path ) = @_;
     return unless @HOOK && $HOOK[0][0] eq $call && $path =~ $HOOK[0][1];
     my $h = shift @HOOK;
-    $h->[2]->();
+    $h->[2]->($path);
     return;
 }
 
 BEGIN {
     *CORE::GLOBAL::rename =
-      sub { _window( 'rename', $_[0] ); return CORE::rename( $_[0], $_[1] ) };
+        sub { _window( 'rename', $_[0] ); return CORE::rename( $_[0], $_[1] ) };
     *CORE::GLOBAL::symlink =
-      sub { _window( 'symlink', $_[1] ); return CORE::symlink( $_[0], $_[1] ) };
+        sub { _window( 'symlink', $_[1] ); return CORE::symlink( $_[0], $_[1] ) };
     *CORE::GLOBAL::mkdir = sub {
         _window( 'mkdir', $_[0] );
         return @_ > 1 ? CORE::mkdir( $_[0], $_[1] ) : CORE::mkdir( $_[0] );
+    };
+    *CORE::GLOBAL::rmdir = sub {
+        _window( 'rmdir', $_[0] // $_ );
+        return @_ ? CORE::rmdir( $_[0] ) : CORE::rmdir($_);
     };
     *CORE::GLOBAL::unlink = sub {
         _window( 'unlink', $_[0] // '' ) if @_;
@@ -75,9 +79,9 @@ sub put {
 sub sub_text {
     my ( $src, $name ) = @_;
     my $text =
-        $src =~ /^(sub \Q$name\E \{[^\n]*\}[ \t]*)$/m ? $1
-      : $src =~ /^(sub \Q$name\E \{.*?^\})/ms         ? $1
-      :        die "no sub $name in install.pl";
+        $src   =~ /^(sub \Q$name\E \{[^\n]*\}[ \t]*)$/m ? $1
+        : $src =~ /^(sub \Q$name\E \{.*?^\})/ms         ? $1
+        :        die "no sub $name in install.pl";
     my $n = () = $text =~ /^sub \w+/mg;
     die "the text taken for $name holds $n subs, not one" unless $n == 1;
     return $text;
@@ -85,26 +89,26 @@ sub sub_text {
 
 my $inst = slurp("$ROOT/install.pl");
 my $code = join "\n\n",
-  map { sub_text( $inst, $_ ) }
-  qw(_nf_is_root _nf_register_root _nf_expected _open_nofollow _nf_say_why _nf_say_unreadable
-  _tmp_excl _put_nofollow _put_or_refuse _say_put_refused _mkdir_nofollow _make_path_nofollow
-  _held_dir _unlink_nofollow _rename_nofollow _symlink_nofollow _nf_result
-  _unlink_or_refuse _rename_or_refuse _symlink_or_refuse
-  _chmod_nofollow _adopt_site_group _is_symlink _refuse_symlink make_declared_path create_runtime_paths
-  _replace_conf _write_conf_key _conf_path convert_address_profiles_store rewrite_template_calls
-  write_backup_sha256 sha256_of remove_page_file invalidate_rendered_html apply_retention _backup_files
-  audit_append extensions_rename _old_ext_dir lazysite_dir_for resolve_placeholders info
-  link_extension_endpoints endpoint_links create_backup);
+    map { sub_text( $inst, $_ ) }
+    qw(_nf_is_root _nf_register_root _nf_expected _open_nofollow _nf_say_why _nf_say_unreadable
+    _tmp_excl _put_nofollow _put_or_refuse _say_put_refused _mkdir_nofollow _make_path_nofollow
+    _held_dir _nf_at _rmdir_nofollow _rmdir_or_refuse _generate_manifest_to_tmp _unlink_nofollow _rename_nofollow _symlink_nofollow _nf_result
+    _unlink_or_refuse _rename_or_refuse _symlink_or_refuse
+    _chmod_nofollow _adopt_site_group _is_symlink _refuse_symlink make_declared_path create_runtime_paths
+    _replace_conf _write_conf_key _conf_path convert_address_profiles_store rewrite_template_calls
+    write_backup_sha256 sha256_of remove_page_file invalidate_rendered_html apply_retention _backup_files
+    audit_append extensions_rename _old_ext_dir lazysite_dir_for resolve_placeholders info
+    link_extension_endpoints endpoint_links create_backup);
 eval "package InstSeam; use strict; use warnings;\n"
-  . "use Fcntl qw(O_RDONLY O_WRONLY O_APPEND O_CREAT O_EXCL O_NOFOLLOW O_NONBLOCK O_NOCTTY); use Errno (); use Cwd qw(abs_path);\n"
-  . "use File::Basename qw(dirname basename); use File::Path qw(make_path remove_tree); use File::Find (); use Digest::SHA (); use JSON::PP (); use POSIX qw(strftime);\n"
-  . 'our ( $SERVING_GID, $INSTALL_DOCROOT, $GROUP_ADOPT_FAILED, $NF_PROC, $NF_AS_ROOT, $NF_WHY, %NF_SAID, %NF_ROOT, $SHARED_ENGINE );'
-  . "\n"
-  . 'our ( %INSTALL_DIR_MODE, %opt, %DIRS_LEFT );' . "\n"
-  . "sub mode_for { return 0644 }\n"
-  . "sub _sha256_tag { return 'sha256:written' }\n"
-  . "$code\n1;"
-  or die $@;
+    . "use Fcntl qw(O_RDONLY O_WRONLY O_APPEND O_CREAT O_EXCL O_NOFOLLOW O_NONBLOCK O_NOCTTY); use Errno (); use Cwd qw(abs_path);\n"
+    . "use File::Basename qw(dirname basename); use File::Path qw(make_path remove_tree); use File::Find (); use File::Temp qw(tempdir); use Digest::SHA (); use JSON::PP (); use POSIX qw(strftime);\n"
+    . 'our ( $SERVING_GID, $INSTALL_DOCROOT, $GROUP_ADOPT_FAILED, $NF_PROC, $NF_AS_ROOT, $NF_WHY, %NF_SAID, %NF_ROOT, $SHARED_ENGINE );'
+    . "\n"
+    . 'our ( %INSTALL_DIR_MODE, %opt, %DIRS_LEFT );' . "\n"
+    . "sub mode_for { return 0644 }\n"
+    . "sub _sha256_tag { return 'sha256:written' }\n"
+    . "$code\n1;"
+    or die $@;
 
 my $t = site_tempdir() =~ s{/site/public_html\z}{}r;
 my $n = 0;
@@ -125,6 +129,7 @@ sub site {
 sub said {
     my ($code) = @_;
     my $err = '';
+    %InstSeam::NF_SAID = ();
     open my $save, '>&', \*STDERR or die $!;
     close STDERR;
     open STDERR, '>', \$err or die $!;
@@ -179,13 +184,13 @@ subtest 'with no link the helpers do their work' => sub {
     my ( $ok, $why, $refused ) = InstSeam::_unlink_nofollow("$d/b/none");
     ok( !$ok && !$refused,
         'a name that is not there fails, and is not a refusal' )
-      or diag $why;
+        or diag $why;
 };
 
 # ---- a link at the name: removed or renamed as a link, never followed ----
 subtest
-'a link at the name is unlinked and renamed as a link; what it points at is untouched'
-  => sub {
+    'a link at the name is unlinked and renamed as a link; what it points at is untouched'
+    => sub {
     my ( $d, $o ) = site();
     make_path("$d/a");
     symlink "$o/file", "$d/a/l1" or die $!;
@@ -213,12 +218,12 @@ subtest
     ok( -l "$d/a/l5" && !-e "$d/a/l4",
         'it is still a link, under the new name' );
     is( slurp("$o/file"), "outside\n", 'the file is unchanged' );
-  };
+    };
 
 # ---- a link above the name: refused and named ----
 subtest
-'a link in a directory above the name is refused, named, and nothing outside changes'
-  => sub {
+    'a link in a directory above the name is refused, named, and nothing outside changes'
+    => sub {
     my ( $d, $o ) = site();
     make_path( "$o/dir/sub", "$d/own" );
     put( "$o/dir/f",     "victim\n" );
@@ -226,31 +231,31 @@ subtest
     put( "$d/own/mine",  "mine\n" );
     symlink "$o/dir", "$d/lk" or die $!;
     my ( $err, $died, @r ) =
-      said( sub { InstSeam::_unlink_or_refuse("$d/lk/f") } );
+        said( sub { InstSeam::_unlink_or_refuse("$d/lk/f") } );
     is( $died, '', 'unlink: no death' );
     ok( !$r[0], 'unlink: reported as not done' );
     like(
         $err,
-qr{refusing to remove \Q$d/lk/f\E, which a site user could point elsewhere},
+        qr{refusing to remove \Q$d/lk/f\E, which a site user could point elsewhere},
         'unlink: the refusal is named'
     ) or diag $err;
     ok( -f "$o/dir/f", 'unlink: the file beyond the link is still there' );
     ( $err, $died, @r ) =
-      said( sub { InstSeam::_unlink_or_refuse("$d/lk/sub/g") } );
+        said( sub { InstSeam::_unlink_or_refuse("$d/lk/sub/g") } );
     ok( !$r[0] && -f "$o/dir/sub/g",
         'unlink: a link two levels up: refused too' );
     ( $err, $died, @r ) =
-      said( sub { InstSeam::_rename_or_refuse( "$d/lk/f", "$d/own/f" ) } );
+        said( sub { InstSeam::_rename_or_refuse( "$d/lk/f", "$d/own/f" ) } );
     ok( !$r[0] && $died eq '', 'rename: from beneath a link is refused' );
     like( $err, qr{refusing to rename \Q$d/own/f\E}, 'rename: and named' )
-      or diag $err;
+        or diag $err;
     ok( -f "$o/dir/f" && !-e "$d/own/f", 'rename: the file did not move' );
     ( $err, $died, @r ) = said(
         sub { InstSeam::_rename_or_refuse( "$d/own/mine", "$d/lk/mine" ) } );
     ok( !$r[0] && $died eq '',
         'rename: into a directory beneath a link is refused' );
     like( $err, qr{refusing to rename \Q$d/lk/mine\E}, 'rename: and named' )
-      or diag $err;
+        or diag $err;
     ok( !-e "$o/dir/mine" && -f "$d/own/mine",
         'rename: nothing arrived outside, and the source stayed' );
     ( $err, $died, @r ) = said(
@@ -258,7 +263,7 @@ qr{refusing to remove \Q$d/lk/f\E, which a site user could point elsewhere},
     ok( !$r[0] && $died eq '',
         'symlink: a link made beneath a link is refused' );
     like( $err, qr{refusing to link \Q$d/lk/newlink\E}, 'symlink: and named' )
-      or diag $err;
+        or diag $err;
     ok(
         !-e "$o/dir/newlink" && !-l "$o/dir/newlink",
         'symlink: nothing was made outside'
@@ -268,12 +273,12 @@ qr{refusing to remove \Q$d/lk/f\E, which a site user could point elsewhere},
         [ 'f', 'sub' ],
         'the outside directory holds what it held'
     );
-  };
+    };
 
 # ---- the window: a directory swapped for a link after it was held, before the call ----
 subtest
-'the helpers act in the directory that was opened, not the one a link now leads to'
-  => sub {
+    'the helpers act in the directory that was opened, not the one a link now leads to'
+    => sub {
     my ( $d, $o ) = site();
     make_path("$d/u");
     put( "$d/u/f",   "inside\n" );
@@ -321,12 +326,12 @@ subtest
     ok( -l "$d/s.aside/lnk",
         'symlink: it was made in the directory that was opened' );
     @HOOK = ();
-  };
+    };
 
 # ---- _replace_conf and the writers that use it ----
 subtest
-'_replace_conf: the conf is replaced in place, a link at it or above it is refused'
-  => sub {
+    '_replace_conf: the conf is replaced in place, a link at it or above it is refused'
+    => sub {
     my ( $d, $o ) = site();
     my $conf = "$d/lazysite/lazysite.conf";
     put( $conf, "a: 1\n" );
@@ -334,18 +339,18 @@ subtest
     my ( $ok, $why ) = InstSeam::_write_conf_key( $conf, 'b', '2' );
     ok( $ok, 'a key is written' ) or diag $why;
     is( slurp($conf),              "a: 1\nb: 2\n", 'with the content' );
-    is( ( stat $conf )[2] & 07777, 0664, 'and the mode the file had' );
+    is( ( stat $conf )[2] & 07777, 0664,           'and the mode the file had' );
     is_deeply( names("$d/lazysite"), ['lazysite.conf'],
         'no temp file is left' );
 
     unlink $conf;
     symlink "$o/file", $conf or die $!;
     my ( $err, $died, @r ) =
-      said( sub { InstSeam::_write_conf_key( $conf, 'b', '2' ) } );
+        said( sub { InstSeam::_write_conf_key( $conf, 'b', '2' ) } );
     is( $died, '', 'a link at the conf: no death' );
     ok( !$r[0], 'a link at the conf: reported as not written' );
     like( $err, qr{refusing to write \Q$conf\E}, 'a link at the conf: named' )
-      or diag $err;
+        or diag $err;
     is( slurp("$o/file"), "outside\n",
         'a link at the conf: the file it points at is unchanged' );
 
@@ -369,19 +374,19 @@ subtest
         'a link above the conf: the file beyond it is unchanged' );
     is_deeply( names("$o2/dir"), ['lazysite.conf'],
         'and no temp file was made there' );
-  };
+    };
 
 # ---- the address-profile conversion ----
 subtest
-'convert_address_profiles_store: the old file is renamed aside, links are refused'
-  => sub {
+    'convert_address_profiles_store: the old file is renamed aside, links are refused'
+    => sub {
     my $lists = '{"l1":{"kind":"allow","entries":["a"]}}';
     my ( $d, $o ) = site();
     make_path("$d/lazysite/auth");
     put( "$d/lazysite/auth/address-lists.json", $lists );
     chmod 0660, "$d/lazysite/auth/address-lists.json";
     my ( $changed, $warn, $done ) =
-      InstSeam::convert_address_profiles_store($d);
+        InstSeam::convert_address_profiles_store($d);
     ok( $done && !@$warn, 'the store is converted' ) or diag explain $warn;
     ok( -f "$d/lazysite/auth/address-profiles.json",
         'the profiles file is written' );
@@ -389,7 +394,7 @@ subtest
         0660, 'with the old file\'s mode' );
     ok(
         -f "$d/lazysite/auth/address-lists.json.converted"
-          && !-e "$d/lazysite/auth/address-lists.json",
+            && !-e "$d/lazysite/auth/address-lists.json",
         'and the old file is renamed aside'
     );
 
@@ -397,11 +402,11 @@ subtest
     make_path("$d/lazysite/auth");
     put( "$d/lazysite/auth/address-lists.json", $lists );
     symlink "$o/file", "$d/lazysite/auth/address-lists.json.converted"
-      or die $!;
+        or die $!;
     ( my $err, my $died, $changed, $warn, $done ) =
-      said( sub { InstSeam::convert_address_profiles_store($d) } );
+        said( sub { InstSeam::convert_address_profiles_store($d) } );
     ok( $done,
-'a link at the name the old file is renamed to: the conversion completes'
+        'a link at the name the old file is renamed to: the conversion completes'
     );
     is( slurp("$o/file"), "outside\n",
         'the file the link pointed at is unchanged' );
@@ -413,12 +418,12 @@ subtest
     put( "$d/lazysite/auth/address-lists.json", $lists );
     symlink "$o/new", "$d/lazysite/auth/address-profiles.json" or die $!;
     ( $err, $died, $changed, $warn, $done ) =
-      said( sub { InstSeam::convert_address_profiles_store($d) } );
+        said( sub { InstSeam::convert_address_profiles_store($d) } );
     ok( !$done, 'a link at the profiles file: not converted' );
     like( $err,
         qr{refusing to write \Q$d/lazysite/auth/address-profiles.json\E},
         'and named' )
-      or diag $err;
+        or diag $err;
     like( join( '', @$warn ), qr{cannot write}, 'and the summary says so' );
     ok( !-e "$o/new", 'the file the dangling link named was not created' );
     ok(
@@ -434,24 +439,25 @@ subtest
     make_path("$o/lz/auth");
     put( "$o/lz/auth/address-lists.json", $lists );
     ( $err, $died, $changed, $warn, $done ) =
-      said( sub { InstSeam::convert_address_profiles_store($d) } );
+        said( sub { InstSeam::convert_address_profiles_store($d) } );
     ok( !$done && $died eq '', 'a link above: not converted, no death' );
     like( $err, qr{refusing to write}, 'a link above: named' ) or diag $err;
     is_deeply( names("$o/lz/auth"), ['address-lists.json'],
         'a link above: nothing was written or renamed beyond it' );
-  };
+    };
 
+# old-address-name: begin (SM1343 SM1632: the conversion step is driven with the old template calls)
 # ---- the template-call rewrite ----
 subtest
-'rewrite_template_calls: a file is rewritten in place, a link in the tree is not followed'
-  => sub {
+    'rewrite_template_calls: a file is rewritten in place, a link in the tree is not followed'
+    => sub {
     my ( $d, $o ) = site();
     put( "$d/p.md", "{{ visitor.in_list('x') }}\n" );
     chmod 0664, "$d/p.md";
     symlink "$o/file", "$d/linked.md" or die $!;
     put( "$o/file", "visitor.in_list\n" );
     my ( $err, $died, $changed, $warn ) =
-      said( sub { InstSeam::rewrite_template_calls($d) } );
+        said( sub { InstSeam::rewrite_template_calls($d) } );
     is( $died, '', 'no death' );
     is(
         slurp("$d/p.md"),
@@ -468,17 +474,19 @@ subtest
         'and no temp file is left'
     );
 
-# a file whose name has been taken by a link between the walk and the write is refused
+    # a file whose name has been taken by a link between the walk and the write is refused
     my ( $ok, $why, $refused ) =
-      InstSeam::_put_nofollow( "$d/linked.md", undef, "ROOT\n" );
+        InstSeam::_put_nofollow( "$d/linked.md", undef, "ROOT\n" );
     ok( !$ok && $refused, 'a write to a link is refused' );
     is( slurp("$o/file"), "visitor.in_list\n", 'and the file is unchanged' );
-  };
+    };
+
+# old-address-name: end
 
 # ---- the sha-side file ----
 subtest
-'write_backup_sha256: the sidecar is renamed into place through the held directory'
-  => sub {
+    'write_backup_sha256: the sidecar is renamed into place through the held directory'
+    => sub {
     my ( $d, $o ) = site();
     make_path("$d/lazysite/backups");
     my $bk = "$d/lazysite/backups/lazysite-backup-1.tar.gz";
@@ -525,7 +533,7 @@ subtest
     is( $r[0], '', 'a link above: no digest is reported' );
     like(
         $err,
-qr{refusing to write \Q$d2/lazysite/backups/lazysite-backup-2.tar.gz.sha256\E},
+        qr{refusing to write \Q$d2/lazysite/backups/lazysite-backup-2.tar.gz.sha256\E},
         'a link above: named'
     ) or diag $err;
     is_deeply(
@@ -533,61 +541,91 @@ qr{refusing to write \Q$d2/lazysite/backups/lazysite-backup-2.tar.gz.sha256\E},
         ['lazysite-backup-2.tar.gz'],
         'a link above: nothing was written beyond it'
     );
-  };
+    };
 
-# ---- the failed-backup file ----
-subtest
-'create_backup: a failed tar removes its partial file through the held directory'
-  => sub {
+# ---- the backup archive ----
+subtest 'create_backup: the archive is made under a new name through the held directory and renamed into place' => sub {
     my ( $d, $o ) = site();
-    make_path( "$d/lazysite/backups", "$t/faketar" );
-
-    # a tar that makes the output name a link to a file outside, then fails
-    put( "$t/faketar/tar",
-        "#!/bin/sh\nln -s \"\$FAKE_TAR_TARGET\" \"\$3\"\nexit 2\n" );
+    my $bd = "$d/lazysite/backups";
+    make_path( $bd, "$t/faketar" );
+    put( "$t/faketar/tar", "#!/bin/sh\ncat >/dev/null\necho ARCHIVE\nexit \${FAKE_TAR_RC:-0}\n" );
     chmod 0755, "$t/faketar/tar";
     put( "$d/index.md", "page\n" );
-    local $ENV{FAKE_TAR_TARGET} = "$o/file";
-    local $ENV{PATH}            = "$t/faketar:$ENV{PATH}";
+    local $ENV{PATH} = "$t/faketar:$ENV{PATH}";
     my $state = { files => { "$d/index.md" => 'x' } };
-    my ( $err, $died ) = said(
-        sub {
-            InstSeam::create_backup( $state, "$d/lazysite/backups",
-                "$d/lazysite/.install-state.json", '9.9.9' );
-        }
-    );
-    like( $died, qr{tar failed}, 'the failed tar aborts the backup as it did' );
-    is( slurp("$o/file"), "outside\n",
-        'the file the partial output pointed at is unchanged' );
-    is_deeply( names("$d/lazysite/backups"), [], 'and the link is removed' );
+    my $run = sub { InstSeam::create_backup( $state, $bd, "$d/lazysite/.install-state.json", '9.9.9' ) };
 
+    # the plain case: tar writes to the open handle, the file is renamed into place
+    my ( $err, $died, $out ) = said($run);
+    is( $died,                    '',          'a backup is made' ) or diag $died;
+    is( slurp($out),              "ARCHIVE\n", 'with what tar wrote' );
+    is( ( stat $out )[2] & 07777, 0666 & ~umask, 'with the mode a file made under the umask has' );
+    ok( -f "$out.sha256", 'and its sidecar' );
+    is_deeply( [ grep { /\.tmp\./ } @{ names($bd) } ], [], 'no temporary file is left' );
+
+    # a failed tar removes its temporary file and aborts
+    unlink glob("$bd/*");
+    {
+        local $ENV{FAKE_TAR_RC} = 2;
+        ( $err, $died ) = said($run);
+    }
+    like( $died, qr{tar failed}, 'a failed tar aborts the backup as it did' );
+    is_deeply( names($bd), [], 'and the partial file is removed' );
+
+    # a link planted at the archive's final name is replaced, never written through
+    my $lay = sub {
+        my ($tmp) = @_;
+        ( my $final = $tmp ) =~ s{\.tmp\.\d+\z}{};
+        CORE::symlink "$o/file", "$bd/" . ( $final =~ s{.*/}{}r ) or die $!;
+    };
+    @HOOK = ( [ 'rename', qr{\.tmp\.}, $lay ] );
+    ( $err, $died, $out ) = said($run);
+    is( scalar(@HOOK), 0, 'the link was planted in the window' );
+    is( slurp("$o/file"), "outside\n", 'a link at the final name: the file it points at is unchanged' );
+    ok( !-l $out && -f $out, 'and the name now holds the archive' );
+    @HOOK = ();
+    unlink glob("$bd/*");
+
+    # a link planted at the temporary name is refused and named, the backup stops
+    my @planted;
+    for my $s ( -2 .. 5 ) {
+        my $stamp = POSIX::strftime( '%Y%m%d-%H%M%S', gmtime( time + $s ) );
+        my $p     = "$bd/lazysite-backup-$stamp-pre-9.9.9.tar.gz.tmp.$$";
+        symlink "$o/file", $p or die $!;
+        push @planted, $p;
+    }
+    ( $err, $died ) = said($run);
+    like( $died, qr{Backup: cannot create}, 'a name planted for the temporary file: the backup stops' ) or diag $died;
+    like( $err, qr{refusing to write \Q$bd/lazysite-backup-\E.*a name planted for it is refused}, 'and the refusal is named' ) or diag $err;
+    is( slurp("$o/file"), "outside\n", 'the file the planted name pointed at is unchanged' );
+    unlink @planted;
+
+    # the backups directory is a link: refused and named, nothing is made beyond it
     my ( $d2, $o2 ) = site();
-    make_path("$d2/lazysite");
     symlink "$o2/dir", "$d2/lazysite/backups" or die $!;
     put( "$d2/index.md", "page\n" );
-    local $ENV{FAKE_TAR_TARGET} = "$o2/file";
-    ( $err, $died ) = said(
-        sub {
-            InstSeam::create_backup( { files => { "$d2/index.md" => 'x' } },
-                "$d2/lazysite/backups", "$d2/lazysite/.install-state.json",
-                '9.9.9' );
-        }
-    );
-    like( $died, qr{tar failed},
-        'with the directory a link: the backup aborts as before' );
-    like(
-        $err,
-        qr{refusing to remove \Q$d2/lazysite/backups/lazysite-backup-\E},
-        'and the refusal to remove is named'
-    ) or diag $err;
-    is( scalar( () = glob("$o2/dir/lazysite-backup-*") ),
-        1, 'what lies beyond the link is not removed' );
-  };
+    my $state2 = { files => { "$d2/index.md" => 'x' } };
+    ( $err, $died ) = said( sub { InstSeam::create_backup( $state2, "$d2/lazysite/backups", "$d2/lazysite/.install-state.json", '9.9.9' ) } );
+    like( $died, qr{Backup: cannot make}, 'a backups directory that is a link: the backup stops' ) or diag $died;
+    like( $err, qr{refusing to write \Q$d2/lazysite/backups/lazysite-backup-\E}, 'and the refusal is named' ) or diag $err;
+    is_deeply( names("$o2/dir"), [], 'nothing was made beyond the link' );
+
+# the backups directory swapped for a link while tar runs: the archive lands in the directory that was opened
+    my ( $d3, $o3 ) = site();
+    make_path("$d3/lazysite/backups");
+    put( "$d3/index.md", "page\n" );
+    @HOOK = ( [ 'rename', qr{\.tmp\.}, swap_for_link( "$d3/lazysite/backups", "$o3/dir" ) ] );
+    ( $err, $died ) = said( sub { InstSeam::create_backup( { files => { "$d3/index.md" => 'x' } }, "$d3/lazysite/backups", "$d3/lazysite/.install-state.json", '9.9.9' ) } );
+    is( scalar(@HOOK), 0, 'the swap happened in the window' );
+    is_deeply( names("$o3/dir"), [], 'in the window: nothing reached the directory the link leads to' );
+    is( scalar( () = glob("$d3/lazysite/backups.aside/lazysite-backup-*.tar.gz") ), 1, 'the archive is in the directory that was opened' );
+    @HOOK = ();
+};
 
 # ---- the retention sweep ----
 subtest
-'apply_retention: the oldest backups go, a link at a name goes as a link, a link above is refused'
-  => sub {
+    'apply_retention: the oldest backups go, a link at a name goes as a link, a link above is refused'
+    => sub {
     my ( $d, $o ) = site();
     my $bd = "$d/lazysite/backups";
     make_path($bd);
@@ -601,7 +639,7 @@ subtest
     is( $died, '', 'no death' );
     ok(
         !-e "$bd/lazysite-backup-1.tar.gz"
-          && !-l "$bd/lazysite-backup-1.tar.gz.sha256",
+            && !-l "$bd/lazysite-backup-1.tar.gz.sha256",
         'the oldest backup and its sidecar link are gone'
     );
     ok(
@@ -616,21 +654,21 @@ subtest
     for my $i ( 1 .. 3 ) { put( "$o2/dir/lazysite-backup-$i.tar.gz", "b$i\n" ) }
     symlink "$o2/dir", "$d2/lazysite/backups" or die $!;
     ( $err, $died ) =
-      said( sub { InstSeam::apply_retention( "$d2/lazysite/backups", 1 ) } );
+        said( sub { InstSeam::apply_retention( "$d2/lazysite/backups", 1 ) } );
     is( $died, '', 'a link above: no death' );
     like(
         $err,
-qr{refusing to remove \Q$d2/lazysite/backups/lazysite-backup-1.tar.gz\E},
+        qr{refusing to remove \Q$d2/lazysite/backups/lazysite-backup-1.tar.gz\E},
         'a link above: named'
     ) or diag $err;
     is( scalar( () = glob("$o2/dir/*") ),
         3, 'a link above: all three backups beyond it are still there' );
-  };
+    };
 
 # ---- remove_page_file: the file and its cached renders ----
 subtest
-  'remove_page_file: the page and its renders go; a link above is refused' =>
-  sub {
+    'remove_page_file: the page and its renders go; a link above is refused' =>
+    sub {
     my ( $d, $o ) = site();
     make_path( "$d/lazysite/cache/hosts/h1/s", "$d/s" );
     put( "$d/s/p.md",                           "page\n" );
@@ -639,8 +677,8 @@ subtest
     InstSeam::remove_page_file( $d, "$d/s/p.md" );
     ok(
         !-e "$d/s/p.md"
-          && !-e "$d/s/p.html"
-          && !-e "$d/lazysite/cache/hosts/h1/s/p.html",
+            && !-e "$d/s/p.html"
+            && !-e "$d/lazysite/cache/hosts/h1/s/p.html",
         'the page, its render and its host render are removed'
     );
 
@@ -649,18 +687,14 @@ subtest
     put( "$o/dir/p.html", "victim render\n" );
     symlink "$o/dir", "$d/lk" or die $!;
     my ( $err, $died ) =
-      said( sub { InstSeam::remove_page_file( $d, "$d/lk/p.md" ) } );
+        said( sub { InstSeam::remove_page_file( $d, "$d/lk/p.md" ) } );
     is( $died, '', 'a link above: no death' );
     like(
         $err,
         qr{refusing to remove \Q$d/lk/p.md\E},
         'a link above: the page is named'
     ) or diag $err;
-    like(
-        $err,
-        qr{refusing to remove \Q$d/lk/p.html\E},
-        'a link above: its render is named'
-    ) or diag $err;
+    unlike( $err, qr{p\.html}, 'a link above: the page stays, so its render is not touched' );
     is_deeply(
         names("$o/dir"),
         [ 'p.html', 'p.md' ],
@@ -673,7 +707,7 @@ subtest
     symlink "$o/dir", "$d/lazysite/cache/hosts/h2" or die $!;
     put( "$d/s/p.md", "page\n" );
     ( $err, $died ) =
-      said( sub { InstSeam::remove_page_file( $d, "$d/s/p.md" ) } );
+        said( sub { InstSeam::remove_page_file( $d, "$d/s/p.md" ) } );
     is(
         slurp("$o/dir/s/p.html"),
         "victim host render\n",
@@ -681,7 +715,7 @@ subtest
     );
     like( $err, qr{refusing to remove \Q$d/lazysite/cache/hosts/h2/s/p.html\E},
         'and named' )
-      or diag $err;
+        or diag $err;
     ok( !-e "$d/s/p.md", 'the page itself is removed' );
 
     # a link planted at the name is removed as a link
@@ -702,12 +736,12 @@ subtest
     is( slurp("$o/dir/p.md"), "victim\n",
         'in the window: the file the link leads to is unchanged' );
     @HOOK = ();
-  };
+    };
 
 # ---- the cache sweep ----
 subtest
-'invalidate_rendered_html: renders go, a link at one goes as a link, a swap in the window is not followed'
-  => sub {
+    'invalidate_rendered_html: renders go, a link at one goes as a link, a swap in the window is not followed'
+    => sub {
     my ( $d, $o ) = site();
     make_path("$d/lazysite/cache/sub");
     put( "$d/lazysite/cache/a.html",     "a\n" );
@@ -739,12 +773,12 @@ subtest
     is( slurp("$o/dir/b.html"), "victim\n",
         'the file the link leads to is unchanged' );
     @HOOK = ();
-  };
+    };
 
 # ---- the log directory and the log file ----
 subtest
-'audit_append: the log is written in a directory that is not a link, with none above it'
-  => sub {
+    'audit_append: the log is written in a directory that is not a link, with none above it'
+    => sub {
     my ( $d, $o ) = site();
     InstSeam::audit_append( $d, 'test', 'x', 'detail' );
     like(
@@ -758,7 +792,7 @@ subtest
     ( $d, $o ) = site();
     symlink "$o/dir", "$d/lazysite/logs" or die $!;
     my ( $err, $died ) =
-      said( sub { InstSeam::audit_append( $d, 'test', 'x', '' ) } );
+        said( sub { InstSeam::audit_append( $d, 'test', 'x', '' ) } );
     is( $died, '', 'a link at the logs directory: no death' );
     like(
         $err,
@@ -773,7 +807,7 @@ subtest
     make_path("$o/lz");
     symlink "$o/lz", "$d/lazysite" or die $!;
     ( $err, $died ) =
-      said( sub { InstSeam::audit_append( $d, 'test', 'x', '' ) } );
+        said( sub { InstSeam::audit_append( $d, 'test', 'x', '' ) } );
     like(
         $err,
         qr{refusing to create \Q$d/lazysite/logs\E},
@@ -785,7 +819,7 @@ subtest
     make_path("$d/lazysite/logs");
     symlink "$o/file", "$d/lazysite/logs/audit.log" or die $!;
     ( $err, $died ) =
-      said( sub { InstSeam::audit_append( $d, 'test', 'x', '' ) } );
+        said( sub { InstSeam::audit_append( $d, 'test', 'x', '' ) } );
     is( slurp("$o/file"), "outside\n",
         'a link at the log file: the file it points at is unchanged' );
     like(
@@ -793,9 +827,10 @@ subtest
         qr{audit write failed},
         'a link at the log file: the failure is said'
     ) or diag $err;
-  };
+    };
 
 # ---- extensions_rename ----
+# old-name: begin (SM1632: the conversion step is driven with a site that still has the old directory)
 sub ext_site {
     my ( $d, $o ) = site();
     my $base = dirname_of($d);
@@ -806,17 +841,17 @@ sub ext_site {
 sub dirname_of { my ($p) = @_; $p =~ s{/[^/]+\z}{}; return $p }
 
 subtest
-'extensions_rename: the old directory is moved, the cgi-bin links re-pointed; links are refused'
-  => sub {
+    'extensions_rename: the old directory is moved, the cgi-bin links re-pointed; links are refused'
+    => sub {
     my ( $d, $o, $base, $subs ) = ext_site();
     symlink "$base/plugins/form-handler.pl", "$base/cgi-bin/form-handler.pl"
-      or die $!;
+        or die $!;
     my ( $changed, $warn ) =
-      InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs );
+        InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs );
     is_deeply( $warn, [], 'no warning' ) or diag explain $warn;
     ok(
         -f "$base/extensions/form-handler.pl"
-          && !-e "$base/plugins/form-handler.pl",
+            && !-e "$base/plugins/form-handler.pl",
         'the file is moved to extensions/'
     );
     is(
@@ -830,7 +865,7 @@ subtest
     symlink "$o/dir", "$base/extensions" or die $!;
     my ( $err, $died );
     ( $err, $died, $changed, $warn ) =
-      said( sub { InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs ) } );
+        said( sub { InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs ) } );
     is( $died, '', 'extensions/ a link: no death' );
     like(
         $err,
@@ -847,7 +882,7 @@ subtest
     ok( -f "$base/plugins/form-handler.pl",
         'extensions/ a link: the file stays where it was' );
 
-# the old directory swapped for a link in the window (rename of an entry out of it)
+    # the old directory swapped for a link in the window (rename of an entry out of it)
     ( $d, $o, $base, $subs ) = ext_site();
     put( "$o/dir/form-handler.pl", "victim\n" );
     @HOOK = (
@@ -858,7 +893,7 @@ subtest
     );
     make_path("$base/extensions");
     ( $err, $died, $changed, $warn ) =
-      said( sub { InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs ) } );
+        said( sub { InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs ) } );
     is( scalar(@HOOK), 0, 'the swap happened in the window' );
     is( slurp("$o/dir/form-handler.pl"),
         "victim\n", 'in the window: the file the link leads to is unchanged' );
@@ -872,7 +907,7 @@ subtest
     symlink "$base/plugins/form-handler.pl", "$o/dir/form-handler.pl" or die $!;
     symlink "$o/dir",                        "$base/cgi-bin"          or die $!;
     ( $err, $died, $changed, $warn ) =
-      said( sub { InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs ) } );
+        said( sub { InstSeam::extensions_rename( $d, "$base/cgi-bin", $subs ) } );
     is(
         readlink "$o/dir/form-handler.pl",
         "$base/plugins/form-handler.pl",
@@ -880,18 +915,20 @@ subtest
     );
     like( $err, qr{refusing to remove \Q$base/cgi-bin/form-handler.pl\E},
         'and named' )
-      or diag $err;
+        or diag $err;
     like(
         join( '', @$warn ),
         qr{could not re-point},
         'and the summary says so'
     );
-  };
+    };
+
+# old-name: end
 
 # ---- link_extension_endpoints ----
 subtest
-  'link_extension_endpoints: the endpoint link is made through the held cgi-bin'
-  => sub {
+    'link_extension_endpoints: the endpoint link is made through the held cgi-bin'
+    => sub {
     my ( $d, $o, $base, $subs ) = ext_site();
     make_path("$base/extensions");
     put( "$base/extensions/form-handler.pl", "#!/bin/sh\n" );
@@ -906,7 +943,7 @@ subtest
             "$base/extensions/form-handler.pl",
             'the link is made'
         );
-        is_deeply( names("$base/cgi-bin"), ['form-handler.pl'],
+        is_deeply( names("$base/cgi-bin"), ['form-handler.pl'], # bare-name-on-purpose: a directory listing
             'and no temporary link is left' );
 
         # a link at the name: replaced, as a link
@@ -952,15 +989,15 @@ subtest
         is( slurp("$o/file"), "outside\n",
             'a planted temporary link name: the file it pointed at is unchanged'
         );
-        is_deeply( names("$base/cgi-bin"), ['form-handler.pl'],
+        is_deeply( names("$base/cgi-bin"), ['form-handler.pl'], # bare-name-on-purpose: a directory listing
             'and it is gone' );
     }
-  };
+    };
 
 # ---- directory creation ----
 subtest
-'make_declared_path and the runtime paths make a directory through the held parent'
-  => sub {
+    'make_declared_path and the runtime paths make a directory through the held parent'
+    => sub {
     my ( $d, $o ) = site();
     make_path("$d/m");
     local %InstSeam::INSTALL_DIR_MODE = ( "$d/m/n" => 0755 );
@@ -975,12 +1012,12 @@ subtest
     local %InstSeam::INSTALL_DIR_MODE = ( "$d/m/n" => 0755 );
     @HOOK = ( [ 'mkdir', qr{/n\z}, swap_for_link( "$d/m", "$o/dir" ) ] );
     my ( $err, $died, $r ) =
-      said( sub { InstSeam::make_declared_path("$d/m/n") } );
+        said( sub { InstSeam::make_declared_path("$d/m/n") } );
     is( scalar(@HOOK), 0, 'the swap happened in the window' );
     is_deeply( names("$o/dir"), ['keep'],
         'in the window: no directory was made beyond the link' );
     ok( !$r && $died eq '', 'the call is refused, the run goes on' )
-      or diag $died;
+        or diag $died;
     like( $err, qr{refusing to create \Q$d/m/n\E}, 'and named' ) or diag $err;
     @HOOK = ();
 
@@ -991,7 +1028,7 @@ subtest
     my $subs  = { DOCROOT => $d };
     my @paths = ( { path => '{DOCROOT}/rt/a', mode => '0755' } );
     ( $err, $died ) =
-      said( sub { InstSeam::create_runtime_paths( \@paths, $subs, 'fresh' ) } );
+        said( sub { InstSeam::create_runtime_paths( \@paths, $subs, 'fresh' ) } );
     is( $died, '', 'a runtime path is made' ) or diag $died;
     ok( -d "$d/rt/a", 'and is there' );
 
@@ -1002,69 +1039,220 @@ subtest
     @paths = ( { path => '{DOCROOT}/rt/a', mode => '0755' } );
     @HOOK  = ( [ 'mkdir', qr{/a\z}, swap_for_link( "$d/rt", "$o/dir" ) ] );
     ( $err, $died ) =
-      said( sub { InstSeam::create_runtime_paths( \@paths, $subs, 'fresh' ) } );
+        said( sub { InstSeam::create_runtime_paths( \@paths, $subs, 'fresh' ) } );
     is( scalar(@HOOK), 0, 'the swap happened in the window' );
     is_deeply( names("$o/dir"), ['keep'],
         'in the window: no runtime directory was made beyond the link' );
     like( $err, qr{refusing to create \Q$d/rt/a\E}, 'and the refusal is named' )
-      or diag $err;
+        or diag $err;
     @HOOK = ();
-  };
+    };
 
-# ---- the code: nothing in the named subs goes by path ----
-subtest
-  'install.pl holds none of the by-path operations in the subs this item routed'
-  => sub {
-    my $c = join "\n", grep { !/^\s*#/ } split /\n/, $inst;
-    for my $s (
-        qw(_replace_conf convert_address_profiles_store rewrite_template_calls write_backup_sha256)
-      )
-    {
-        unlike(
-            sub_text( $c, $s ),
-            qr/\brename\s*\(?\s*\$(?!\s*_)|_tmp_excl\(/,
-            "$s does not rename or make a temp file by path"
-        );
+# ---- a removal that is refused is not counted as done ----
+subtest 'remove_page_file and apply_retention say what they did not remove' => sub {
+    my ( $d, $o ) = site();
+    make_path("$d/s");
+    put( "$d/s/p.md", "page\n" );
+    ok( InstSeam::remove_page_file( $d, "$d/s/p.md" ), 'a page that is removed is reported as removed' );
+    ok( !-e "$d/s/p.md",                               'and is gone' );
+    ok( InstSeam::remove_page_file( $d, "$d/s/none.md" ), 'a page that is already gone is not a failure' );
+
+    ( $d, $o ) = site();
+    put( "$o/dir/p.md", "victim\n" );
+    symlink "$o/dir", "$d/lk" or die $!;
+    my ( $err, $died, $r ) = said( sub { InstSeam::remove_page_file( $d, "$d/lk/p.md" ) } );
+    ok( !$r, 'a refused removal is reported as not removed' );
+    like( $err, qr{refusing to remove \Q$d/lk/p.md\E}, 'and named' ) or diag $err;
+    unlike( $err, qr{could not unlink}, 'without a second line for the same refusal' );
+    is( slurp("$o/dir/p.md"), "victim\n", 'the file beyond the link is still there' );
+
+    ( $d, $o ) = site();
+    my $bd = "$d/lazysite/backups";
+    make_path($bd);
+    put( "$bd/lazysite-backup-$_.tar.gz", "b$_\n" ) for 1 .. 3;
+    ( $err, $died ) = said( sub { InstSeam::apply_retention( $bd, 1 ) } );
+    like( $err, qr{retired:\s+lazysite-backup-1\.tar\.gz}, 'a backup that is removed is retired' ) or diag $err;
+    like( $err, qr{retired:\s+lazysite-backup-2\.tar\.gz}, 'each of them' );
+    ( $d, $o ) = site();
+    for my $i ( 1 .. 3 ) { put( "$o/dir/lazysite-backup-$i.tar.gz", "b$i\n" ) }
+    symlink "$o/dir", "$d/lazysite/backups" or die $!;
+    ( $err, $died ) = said( sub { InstSeam::apply_retention( "$d/lazysite/backups", 1 ) } );
+    unlike( $err, qr{retired:}, 'a backup that could not be removed is not retired' ) or diag $err;
+    like( $err, qr{kept:\s+lazysite-backup-1\.tar\.gz \(could not be removed\)}, 'it is named as kept' ) or diag $err;
+    is( scalar( () = glob("$o/dir/*") ), 3, 'and all three are still there' );
+};
+
+# ---- a linked subtree is said once ----
+subtest 'a subtree that is a link is refused once, not once per file' => sub {
+    my ( $d, $o ) = site();
+    make_path("$o/dir/c");
+    put( "$o/dir/a.html",   "a\n" );
+    put( "$o/dir/c/b.html", "b\n" );
+    symlink "$o/dir", "$d/lazysite/cache" or die $!;
+    my ( $err, $died, $r ) = said( sub { InstSeam::invalidate_rendered_html($d) } );
+    is( $died, '', 'the sweep of a linked cache: no death' );
+    is( scalar( () = $err =~ /^install\.pl: refusing to/mg ), 1, 'one refusal line for the whole sweep' ) or diag $err;
+    unlike( $err, qr{could not unlink}, 'and no per-file warning' );
+    is( $r, 0, 'nothing counted as removed' );
+    ok( -f "$o/dir/a.html" && -f "$o/dir/c/b.html", 'the files beyond the link are untouched' );
+
+    # two pages below one linked directory: one line
+    ( $d, $o ) = site();
+    put( "$o/dir/p.md", "x\n" );
+    put( "$o/dir/q.md", "y\n" );
+    symlink "$o/dir", "$d/lk" or die $!;
+    ( $err, $died ) = said(
+        sub {
+            InstSeam::remove_page_file( $d, "$d/lk/p.md" );
+            InstSeam::remove_page_file( $d, "$d/lk/q.md" );
+        }
+    );
+    is( scalar( () = $err =~ /^install\.pl: refusing to/mg ), 1, 'two removals below one linked directory: one refusal line' ) or diag $err;
+};
+
+# ---- no /proc ----
+subtest 'with no /proc a non-root run says once that paths are not held against a swap' => sub {
+    my ( $d, $o ) = site();
+    make_path("$d/a");
+    put( "$d/a/f", "x\n" );
+    put( "$d/a/g", "y\n" );
+    local $InstSeam::NF_PROC    = "$t/no-such-proc";
+    local $InstSeam::NF_AS_ROOT = 0;
+    my ( $err, $died, @r ) = said(
+        sub {
+            InstSeam::_unlink_nofollow("$d/a/f");
+            InstSeam::_unlink_nofollow("$d/a/g");
+        }
+    );
+    ok( $r[0] && !-e "$d/a/f" && !-e "$d/a/g", 'the helpers still work on the plain path' );
+    is( scalar( () = $err =~ /no \/proc: paths are not held against a swap/g ), 1, 'and say so once' ) or diag $err;
+    local $InstSeam::NF_AS_ROOT = 1;
+    ( $err, $died, @r ) = said( sub { InstSeam::_unlink_or_refuse("$d/a/h") } );
+    ok( !$r[0], 'as root they refuse' );
+    like( $err, qr{/proc}, 'and name why' ) or diag $err;
+};
+
+# ---- the sidecar, and a read-only conf ----
+subtest 'the sidecar is the run\'s own and 0640 over a file planted at its name; a read-only conf is replaced' => sub {
+    my ( $d, $o ) = site();
+    make_path("$d/lazysite/backups");
+    my $bk = "$d/lazysite/backups/lazysite-backup-1.tar.gz";
+    put( $bk,          "archive\n" );
+    put( "$bk.sha256", "planted\n" );
+    chmod 0666, "$bk.sha256";
+    ok( length InstSeam::write_backup_sha256($bk), 'the digest is written over a planted sidecar' );
+    is( ( stat "$bk.sha256" )[2] & 07777, 0640, 'with mode 0640, not the planted 0666' );
+    is( ( stat "$bk.sha256" )[4],         $>,   'owned by the run' );
+    is( ( stat "$bk.sha256" )[5],         $) + 0, 'in the run\'s group' );
+
+    my $conf = "$d/lazysite/lazysite.conf";
+    put( $conf, "a: 1\n" );
+    chmod 0444, $conf;
+    my ( $ok, $why ) = InstSeam::_write_conf_key( $conf, 'b', '2' );
+    ok( $ok, 'a read-only conf is replaced through the directory, as the temp and rename did' ) or diag $why;
+    is( slurp($conf),              "a: 1\nb: 2\n", 'with the content' );
+    is( ( stat $conf )[2] & 07777, 0444,           'and the mode it had' );
+};
+
+# ---- rmdir ----
+subtest '_rmdir_nofollow removes an empty directory through the held parent' => sub {
+    my ( $d, $o ) = site();
+    make_path( "$d/e", "$d/ne" );
+    put( "$d/ne/f", "x\n" );
+    ok( InstSeam::_rmdir_nofollow("$d/e"), 'an empty directory is removed' );
+    ok( !-d "$d/e",                        'and is gone' );
+    my ( $ok, $why, $refused ) = InstSeam::_rmdir_nofollow("$d/ne");
+    ok( !$ok && !$refused && -d "$d/ne", 'one that is not empty stays, and is not a refusal' );
+    make_path("$o/dir/sub");
+    symlink "$o/dir", "$d/lk" or die $!;
+    my ( $err, $died, @r ) = said( sub { InstSeam::_rmdir_or_refuse("$d/lk/sub") } );
+    ok( !$r[0] && -d "$o/dir/sub", 'a directory below a link is refused and stays' );
+    like( $err, qr{refusing to remove \Q$d/lk/sub\E}, 'and named' ) or diag $err;
+    make_path("$d/w/sub");
+    make_path("$o/dir2/sub");
+    @HOOK = ( [ 'rmdir', qr{/sub\z}, swap_for_link( "$d/w", "$o/dir2" ) ] );
+    InstSeam::_rmdir_nofollow("$d/w/sub");
+    is( scalar(@HOOK), 0, 'the swap happened in the window' );
+    ok( -d "$o/dir2/sub", 'in the window: the directory the link leads to is still there' );
+    ok( !-d "$d/w.aside/sub", 'the one in the directory that was opened is removed' );
+    @HOOK = ();
+};
+
+# ---- the runtime paths and the declared directories ----
+subtest 'a runtime path that cannot be made is warned and the run goes on; a directory that appeared is not given a mode' => sub {
+    my ( $d, $o ) = site();
+    put( "$d/afile", "x\n" );
+    local %InstSeam::INSTALL_DIR_MODE = ();
+    my @paths = ( { path => '{DOCROOT}/afile/sub', mode => '0755' }, { path => '{DOCROOT}/ok', mode => '0755' } );
+    my ( $err, $died ) = said( sub { InstSeam::create_runtime_paths( \@paths, { DOCROOT => $d }, 'fresh' ) } );
+    is( $died, '', 'no death' ) or diag $died;
+    like( $err, qr{could not create \Q$d/afile/sub\E}, 'the path and the error are named' ) or diag $err;
+    ok( -d "$d/ok", 'and the next path is made' );
+
+    ( $d, $o ) = site();
+    make_path("$d/m");
+    local %InstSeam::INSTALL_DIR_MODE = ( "$d/m/n" => 0755 );
+    @HOOK = ( [ 'mkdir', qr{/n\z}, sub { CORE::mkdir( "$d/m/n", 0700 ) } ] );
+    ( $err, $died ) = said( sub { InstSeam::make_declared_path("$d/m/n") } );
+    is( scalar(@HOOK), 0, 'the directory was planted in the window' );
+    like( $err, qr{appeared while it was being made}, 'it is told' ) or diag $err;
+    is( ( stat "$d/m/n" )[2] & 07777, 0700, 'and it was given no mode' );
+    @HOOK = ();
+};
+
+# ---- the generated manifest ----
+subtest 'the manifest generated for a checkout is made in a directory of the run\'s own' => sub {
+    my ( $d, $o ) = site();
+    my $root = "$t/mroot";
+    make_path( "$root/tools", "$root/dist/config" );
+    put( "$root/dist/config/classification.json", "{}\n" );
+    put( "$root/tools/build-manifest.pl", "open my \$f, '>', \$ARGV[3] or die; print \$f qq({}\\n); close \$f;\n" );
+    my $path = InstSeam::_generate_manifest_to_tmp("$root/release-manifest.json");
+    ok( defined $path && -s $path, 'a manifest is generated' );
+    unlike( $path, qr{\A/tmp/lazysite-manifest-\d+\.json\z}, 'not at a name another user can predict' );
+    is( ( stat( $path =~ s{/[^/]+\z}{}r ) )[2] & 07777, 0700, 'in a directory only the run can enter' );
+};
+
+# ---- the code: no by-path write in install.pl but the ones left open ----
+subtest 'install.pl holds no by-path write beyond the ones the filing leaves open' => sub {
+    my %allowed = (
+        engine_serves_page => 'SM1590 page aside and back renames: another branch changes that code',
+        put_back => 'SM1590 page aside and back renames: another branch changes that code',
+        restore_asides => 'SM1590 page aside and back renames: another branch changes that code',
+        _put_nofollow => 'unlinks its temporary file, a name it made through the held directory',
+        safe_tar_extract => 'archive handling acts on what the archive holds: a separate design',
+        load_manifest  => 'unlinks the manifest in the 0700 directory this run made',
+        _open_nofollow => 'the no-follow open itself',
+        _tmp_excl => 'creates O_EXCL|O_NOFOLLOW; its callers give it a name taken through a held directory',
+    );
+    my @pat = (
+        [ 'unlink, rename, rmdir, symlink or mkdir by path', qr/(?<![\w:>\$'-])(?:unlink|rename|rmdir|symlink|mkdir)\b\s*(?:\(\s*)?[\$"'(]/ ],
+        [ 'open for write',        qr/\bopen\b[^;\n]*['"]\+?>(?!&)/ ],
+        [ 'sysopen',               qr/\bsysopen\b/ ],
+        [ 'tar writing to a path', qr/'-xzf'|'-czf',\s*\$/ ],
+        [ 'File::Copy, make_path or remove_tree', qr/File::Copy|\bmake_path\s*\(|\bremove_tree\s*\(|File::Path::/ ],
+    );
+    my ( %hit, %seen );
+    while ( $inst =~ /^(sub (\w+) \{.*?^\})/msg ) {
+        my ( $body, $name ) = ( $1, $2 );
+        for my $l ( split /\n/, $body ) {
+            next if $l =~ /^\s*#/;
+            $l =~ s/\s+#.*\z//;
+            next if $l =~ /\bwarn\b|\$at2?\/|\/dev\/null/; # a warning's text; a name taken through a held directory
+            $l =~ s/"(?:[^"\\]|\\.)*"/"S"/g if $l =~ /"[^"]*\b(?:rename|unlink|rmdir|mkdir|symlink)\b[^"]*"/;
+            for my $p (@pat) {
+                $hit{$name}{ $p->[0] }++ if $l =~ $p->[1];
+            }
+        }
     }
-    for my $s (
-        qw(remove_page_file invalidate_rendered_html apply_retention extensions_rename link_extension_endpoints)
-      )
-    {
-        unlike(
-            no_warn( sub_text( $c, $s ) ),
-            qr/(?<![\w:])(?:unlink|rename|symlink)\s*\(?\s*[\$"]/,
-            "$s does not unlink, rename or link by path"
-        );
-    }
-    unlike( sub_text( $c, 'make_declared_path' ),
-        qr/(?<![\w:])mkdir\s+\$path/,
-        'make_declared_path does not mkdir by path' );
-    unlike( sub_text( $c, 'create_runtime_paths' ),
-        qr/(?<![\w:])mkdir\s+\$path/,
-        'create_runtime_paths does not mkdir by path' );
-    unlike(
-        sub_text( $c, 'audit_append' ),
-        qr/(?<![\w:])mkdir\s+\$logdir/,
-        'audit_append does not mkdir by path'
-    );
-    like( sub_text( $c, 'audit_append' ),
-        qr/_held_dir\(\$logdir\)/,
-        'and opens its log through the held directory' );
-    like(
-        $c,
-        qr/_unlink_or_refuse\(\s*\$orphan\s*\)\s+if\s+-f\s+\$orphan/,
-        'the orphaned manager asset is removed through it'
-    );
-    like(
-        $c,
-        qr/_unlink_or_refuse\(\s*\$served_orphan\s*\)/,
-        'and the served one'
-    );
-    like(
-        $c,
-        qr/_unlink_or_refuse\(\s*\$out\s*\)\s+if\s+-f\s+\$out/,
-        'the failed-backup file too'
-    );
-  };
+    my @stray = map { my $s = $_; map { "$s: $_" } sort keys %{ $hit{$s} } } grep { !$allowed{$_} } sort keys %hit;
+    is_deeply( \@stray, [], 'no sub outside the listed ones writes, removes, renames or makes by path' ) or diag join "\n", @stray;
+    my @gone = grep { !$hit{$_} } sort keys %allowed;
+    is_deeply( \@gone, [], 'and every listed exception still needs its place' ) or diag "no longer by path: @gone";
+    like( sub_text( $inst, 'create_backup' ), qr/'-czf', '-'/, 'tar writes the archive to its standard output' );
+    like( sub_text( $inst, 'audit_append' ), qr/_held_dir\(\$logdir\)/, 'the log is opened through the held directory' );
+    like( $inst, qr/_unlink_or_refuse\(\s*\$orphan\s*\)\s+if\s+-f\s+\$orphan/, 'the orphaned manager asset is removed through the helper' );
+    like( $inst, qr/_unlink_or_refuse\(\s*\$served_orphan\s*\)/, 'and the served one' );
+};
 
 done_testing;

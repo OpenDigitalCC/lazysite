@@ -283,7 +283,7 @@ subtest 'every chown and chmod in install.pl is on a handle (or a helper that op
         next unless $code =~ /\b(?:chmod|chown)\b/;
         next if $code =~ /_chmod_nofollow|_chown_nofollow|sub _chmod_nofollow|sub _chown_nofollow/;
         next if $code =~ /sub \{ (?:chmod|chown) /; # the by-path fallback, after an lstat, never as root
-        next if $code =~ /\$(?:fh|out)\b/;
+        next if $code =~ /\$(?:fh|out|tmpfh)\b/;
         push @by_path, ( $n + 1 ) . ": $code";
     }
     is_deeply( \@by_path, [], 'no chown or chmod by path' ) or diag join "\n", @by_path;

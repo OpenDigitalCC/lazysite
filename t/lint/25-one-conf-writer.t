@@ -146,6 +146,13 @@ is_deeply( \@committers, [],
     is( scalar @temp_renames, 1,
         'the temp-then-rename conf replace is written once' )
         or diag( 'copies: ' . scalar @temp_renames );
+
+    # The guard this file always held: no hand-rolled temp-then-rename writer of the conf exists
+    # anywhere in install.pl (the old form named its temp "$conf.tmp.$$" and renamed it by path).
+    my @hand_rolled = $src =~ /^(.*(?:"\$conf\.tmp\.\$\$"|\brename\s+\$tmp\s*,\s*\$conf\b).*)$/mg;
+    is( scalar @hand_rolled, 0,
+        'no hand-rolled temp-then-rename writer of the conf is left in install.pl' )
+        or diag( join "\n", @hand_rolled );
 }
 
 done_testing();

@@ -67,7 +67,7 @@ sub sub_text {
 my $inst = slurp("$ROOT/install.pl");
 my $code = join "\n\n", map { sub_text( $inst, $_ ) }
     qw(_nf_is_root _nf_register_root _nf_expected _open_nofollow _nf_say_why _nf_say_unreadable
-    _tmp_excl execute_plan make_declared_path _remove_tree_nofollow _mkdir_nofollow _make_path_nofollow _put_nofollow _put_or_refuse _say_put_refused write_text install_file _is_symlink _adopt_site_group _chmod_nofollow);
+    _tmp_excl execute_plan make_declared_path _remove_tree_nofollow _mkdir_nofollow _make_path_nofollow _nf_at _held_dir _rmdir_nofollow _put_nofollow _put_or_refuse _say_put_refused write_text install_file _is_symlink _adopt_site_group _chmod_nofollow);
 eval "package InstSeam; use strict; use warnings;\n"
     . "use Fcntl qw(O_RDONLY O_WRONLY O_CREAT O_EXCL O_NOFOLLOW O_NONBLOCK O_NOCTTY); use Errno (); use Cwd qw(abs_path); use File::Basename qw(dirname basename); use File::Path qw(make_path remove_tree);\n"
     . 'our ( $SERVING_GID, $INSTALL_DOCROOT, $GROUP_ADOPT_FAILED, $NF_PROC, $NF_AS_ROOT, $NF_WHY, %NF_SAID, %NF_ROOT, $WINDOW );' . "\n"

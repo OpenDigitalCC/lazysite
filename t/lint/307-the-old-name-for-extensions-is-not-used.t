@@ -74,6 +74,7 @@ my %REGIONS = (
     'lazysite-manager-api.pl'                                   => 1,
     't/lib/PreRenameSite.pm'                                    => 1,
     't/tools/306-an-upgrade-moves-a-site-to-extensions.t'       => 1,
+    't/tools/1644-the-installers-renames-unlinks-and-mkdirs-never-follow-a-planted-link.t' => 1,
     't/lint/125-the-registry-has-one-meaning.t'                 => 1,
     't/unit/manager/198-enabling-an-extension-does-not-write-a-second-list.t' => 1,
     't/unit/manager/168-the-old-action-spelling-is-refused-by-name.t'         => 1,

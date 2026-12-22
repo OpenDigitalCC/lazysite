@@ -624,7 +624,7 @@ sub _replace_conf {
     # (_put_nofollow), which keeps the conf's mode, group and, as root, its
     # owner (SM215: so an upgrade never leaves a root-owned conf the web user
     # cannot rewrite).
-    my ( $ok, $why, $refused ) = _put_nofollow( $conf, undef, join( '', @$lines ) );
+    my ( $ok, $why, $refused ) = _put_nofollow( $conf, undef, join( '', @$lines ), undef, { skip_w => 1 } );
     if ($ok) { return ( 1, undef ) }
     _say_put_refused( $conf, $why ) if $refused;
     return ( 0, "Cannot replace $conf: $why" );
@@ -1578,7 +1578,11 @@ sub finish_moved_pages {
         ( my $leaf = $dest ) =~ s{\A.*/}{};
         ( my $page = $leaf ) =~ s/\.md\z//;
         if ( !ext_is_on( $conf, $ext ) ) {
-            remove_page_file( $docroot, $dest );
+            unless ( remove_page_file( $docroot, $dest ) ) {
+                $state_files->{$dest} = _sha256_tag($dest) if -f $dest;
+                push @$warnings, "MOVED PAGE: /$page is kept in place: its copy could not be removed (named above)";
+                next;
+            }
             $stats->{removed}++;
             push @$warnings,
                 "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is off: /$page no longer answers until the extension is turned on (a page of your own at that path would keep serving)";
@@ -1591,13 +1595,15 @@ sub finish_moved_pages {
         else {
             my ( $served, $why ) = engine_serves_page( $o, $dest, $page );
             if ($served) {
-                remove_page_file( $docroot, $dest );
-                $stats->{removed}++;
-                push @$warnings,
-                    "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is on: the engine served it from the extension with the copy moved aside, and the copy is removed";
-                next;
+                if ( remove_page_file( $docroot, $dest ) ) {
+                    $stats->{removed}++;
+                    push @$warnings,
+                        "MOVED PAGE: /$page was a page of this site and is now the '$ext' extension's, which is on: the engine served it from the extension with the copy moved aside, and the copy is removed";
+                    next;
+                }
+                $kept = "the engine served it from the extension, but the copy could not be removed (named above): it stays on every upgrade until it can be";
             }
-            $kept = "the engine did not serve it from the extension with the copy moved aside ($why): it stays on every upgrade until it does (check the extension's settings and the extensions it requires, and enable or save the extension in the manager)";
+            $kept //= "the engine did not serve it from the extension with the copy moved aside ($why): it stays on every upgrade until it does (check the extension's settings and the extensions it requires, and enable or save the extension in the manager)";
         }
 
 # the copy is recorded so that a later upgrade asks again; one that could not be put back is
@@ -1993,7 +1999,7 @@ sub convert_address_profiles_store {
     # (_put_nofollow), taking the old file's mode, owner and group; the old file is then
     # renamed through the same kind of handle.
     my ( $put, $why, $refused ) = _put_nofollow( $new, undef, JSON::PP->new->canonical->pretty->encode( \%profiles ),
-        @st ? { mode => $st[2] & 07777, uid => $st[4], gid => $st[5] } : undef );
+        @st ? { mode => $st[2] & 07777, uid => $st[4], gid => $st[5] } : undef, { skip_w => 1 } );
     unless ($put) {
         _say_put_refused( $new, $why ) if $refused;
         return ( [], ["ADDRESS PROFILES: cannot write $new ($why) - the lists were not converted (SM1345)"], 0 );
@@ -2072,7 +2078,7 @@ sub rewrite_template_calls {
         next unless $n;
         # SM1632: written and renamed over the file through its directory opened without
         # following a link (_put_nofollow), which keeps its mode, owner and group.
-        my ( $put, $why, $refused ) = _put_nofollow( $f, undef, $t );
+        my ( $put, $why, $refused ) = _put_nofollow( $f, undef, $t, undef, { skip_w => 1 } );
         if ($put) {
             ( my $rel = $f ) =~ s{\A\Q$d\E/}{};
             push @changed, "renamed $n address test call(s) in $rel to visitor.in_profile / "
@@ -2364,7 +2370,7 @@ sub extensions_rename {
             closedir $dh;
         }
         if ( -d $old ) {
-            if ( rmdir $old ) {
+            if ( _rmdir_or_refuse($old) ) {
                 push @changed, "removed the empty $od/ directory";
             }
             elsif ( opendir my $left, $old ) {
@@ -2750,13 +2756,24 @@ sub invalidate_rendered_html {
     my ($docroot) = @_;
     my $cache = lazysite_dir_for($docroot) . "/cache";
     return 0 unless -d $cache;
+
+    # SM1632: a cache that is a link, or under one, is refused here, once; the walk would
+    # otherwise treat the link as a file and remove nothing, saying nothing
+    my ( $held, $at, $refused ) = _held_dir($cache);
+    unless ($held) {
+        _say_put_refused( $cache, $at, 'remove' ) if $refused;
+        return 0;
+    }
     my $n = 0;
     File::Find::find(
         { no_chdir => 1,
             wanted => sub {
                 return unless -f $_ && /\.html$/;
-                if ( _unlink_or_refuse($_) ) { $n++ }
-                else                         { warn "  warn: could not unlink $_: $!\n" }
+
+                # a refusal is already said (once per directory);
+                # only another failure is warned
+                if    ( _unlink_or_refuse($_) ) { $n++ }
+                elsif ( !$!{ELOOP} ) { warn "  warn: could not unlink $_: $!\n" }
             },
         },
         $cache,
@@ -2820,8 +2837,16 @@ sub execute_plan {
                 push @{ $stats{moved} }, $step;
                 next;
             }
-            remove_page_file( $opt{docroot}, $step->{dest} );
-            $stats{removed}++;
+            if ( remove_page_file( $opt{docroot}, $step->{dest} ) ) {
+                $stats{removed}++;
+            }
+            else {
+                # left in place: still the installer's file, so still in the state
+                if ( -f $step->{dest} ) {
+                    $state_files{ $step->{dest} } = defined $step->{sha256} ? "sha256:$step->{sha256}" : _sha256_tag( $step->{dest} );
+                }
+                push @warnings, "left in place (could not be removed): $step->{dest}";
+            }
         }
         elsif ( $a eq 'already_gone' ) {
             # No-op, not in new state.
@@ -3070,6 +3095,17 @@ sub _nf_say_unreadable {
     return;
 }
 
+# SM1632: the name entries of a held directory are taken through: /proc/self/fd/N where /proc is
+# there. Without it a non-root run falls back to the plain path (the check on the handle still
+# ran, but a swap after it is not held against), and says so once.
+sub _nf_at {
+    my ( $dh, $dir ) = @_;
+    my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
+    return "$proc/" . fileno($dh) if -d $proc;
+    print {*STDERR} "install.pl: no /proc: paths are not held against a swap\n" unless $NF_SAID{'no /proc'}++;
+    return $dir;
+}
+
 # chmod without following a link (SM1609): the handle's, never the path's.
 sub _chmod_nofollow {
     my ( $mode, $path, $real ) = @_;
@@ -3103,10 +3139,15 @@ sub _chown_nofollow {
 # through the held directory handle (/proc/self/fd/N) where /proc is there, so a directory swapped
 # for a link after the check is not followed either. The content is the file SRC, or TEXT. An
 # existing DEST keeps its owner, group and mode (as the in-place write it replaces did); a new
-# one takes those in the hash ref LIKE (mode, uid, gid), when given (SM1632). Returns
+# one takes those in the hash ref LIKE (mode, uid, gid), when given (SM1632). OPT, a hash ref:
+# force_meta makes LIKE win over an existing file's owner, group and mode (write_backup_sha256: the
+# sidecar is always the run's own and 0640); skip_w skips the writable check on an existing file,
+# for a caller that replaces the file through the directory as a temp and rename always did
+# (_replace_conf, rewrite_template_calls, convert_address_profiles_store). Returns
 # ( 1 ), or ( 0, why, refused ): REFUSED is set when a link is why, and nothing was written.
 sub _put_nofollow {
-    my ( $dest, $src, $text, $like ) = @_;
+    my ( $dest, $src, $text, $like, $opt ) = @_;
+    $opt //= {};
     my ( $dir, $name ) = ( dirname($dest), basename($dest) );
     my $dh = _open_nofollow($dir);
     unless ($dh) {
@@ -3116,13 +3157,12 @@ sub _put_nofollow {
         $! = $err;
         return ( 0, "cannot open $dir: $!", 0 );
     }
-    my $proc = defined $NF_PROC ? $NF_PROC               : '/proc/self/fd';
-    my $at   = -d $proc         ? "$proc/" . fileno($dh) : $dir;
-    my @old  = lstat "$at/$name";
+    my $at  = _nf_at( $dh, $dir );
+    my @old = lstat "$at/$name";
     if (@old) {
         return ( 0, "$dest is a link",             1 ) if -l _;
         return ( 0, "$dest is not a regular file", 1 ) unless -f _;
-        unless ( -w _ ) { $! = Errno::EACCES(); return ( 0, "cannot write $dest: $!", 0 ) }
+        unless ( $opt->{skip_w} || -w _ ) { $! = Errno::EACCES(); return ( 0, "cannot write $dest: $!", 0 ) }
     }
     my $tmp = "$at/$name.tmp.$$";
     my $out = _tmp_excl($tmp);
@@ -3150,7 +3190,7 @@ sub _put_nofollow {
     elsif ( !print {$out} $text ) {
         ( $ok, $err ) = ( 0, $! + 0 );
     }
-    my %meta = @old ? ( mode => $old[2] & 07777, uid => $old[4], gid => $old[5] ) : $like ? %$like : ();
+    my %meta = @old && !$opt->{force_meta} ? ( mode => $old[2] & 07777, uid => $old[4], gid => $old[5] ) : $like ? %$like : ();
     if ( $ok && %meta ) {
         chmod $meta{mode}, $out if defined $meta{mode};
         chown( ( $> == 0 && defined $meta{uid} ? $meta{uid} : -1 ), $meta{gid} // -1, $out ) if defined $meta{uid} || defined $meta{gid};
@@ -3182,6 +3222,9 @@ sub _put_or_refuse {
 sub _say_put_refused {
     my ( $dest, $why, $verb ) = @_;
     $verb //= 'write';
+
+    # a linked directory (or one under a link) is said once per run
+    return if $why =~ /is a link, has a link above it/ && $NF_SAID{"refused $why"}++;
     print {*STDERR} "install.pl: refusing to $verb $dest, which a site user could point elsewhere: $why. Left as it is; remove the link and run again.\n";
     return;
 }
@@ -3190,7 +3233,9 @@ sub _say_put_refused {
 # directory that exists is opened with _open_nofollow (a link, or a link above it, is refused and
 # named); each missing one is made through the handle of the one above (/proc/self/fd/N, where
 # there is /proc) and opened the same way before the next. Nothing is made past a refusal. A
-# directory that already exists whole is checked the same way. Returns ( 1 ), or ( 0, why, refused ).
+# directory that already exists whole is checked the same way. Returns ( 1, undef, 0, MADE ), MADE
+# being true when DIR itself was made by this call and false when it was there (or appeared while the
+# missing ones were made), or ( 0, why, refused ).
 sub _mkdir_nofollow {
     my ($dir) = @_;
     my @missing;
@@ -3210,19 +3255,21 @@ sub _mkdir_nofollow {
         $! = $err;
         return ( 0, "cannot open $anc: $!", 0 );
     }
-    my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
     my $cur  = $anc;
+    my $made = 0;
     for my $m ( reverse @missing ) {
-        my $at = -d $proc ? "$proc/" . fileno($fh) : $cur;
-        unless ( mkdir( "$at/" . basename($m) ) || $!{EEXIST} ) {
+        my $at = _nf_at( $fh, $cur );
+        $made = 1;
+        unless ( mkdir( "$at/" . basename($m) ) ) {
             my $err = $!;
-            return ( 0, "cannot create $m: $err", 0 );
+            if ( $!{EEXIST} ) { $made = 0 }
+            else              { return ( 0, "cannot create $m: $err", 0 ) }
         }
         $fh = _open_nofollow($m)
             or return ( 0, "$m is a link, or lies under one, or changed while it was made", 1 );
         $cur = $m;
     }
-    return (1);
+    return ( 1, undef, 0, $made );
 }
 
 # SM1621: remove DIR and what is in it, only if DIR is not a link and has none above it: it is opened
@@ -3236,14 +3283,13 @@ sub _remove_tree_nofollow {
             if $!{ELOOP} || $!{ENOSYS};
         return 0;
     }
-    my $proc = defined $NF_PROC ? $NF_PROC               : '/proc/self/fd';
-    my $at   = -d $proc         ? "$proc/" . fileno($fh) : $dir;
+    my $at = _nf_at( $fh, $dir );
     if ( opendir my $dh, "$at/" ) {
         my @names = grep { $_ ne '.' && $_ ne '..' } readdir $dh;
         closedir $dh;
         File::Path::remove_tree("$at/$_") for @names;
     }
-    rmdir $dir;
+    _rmdir_nofollow($dir);
     return 1;
 }
 
@@ -3272,8 +3318,7 @@ sub _held_dir {
         $! = $err;
         return ( undef, "cannot open $dir: $!", 0 );
     }
-    my $proc = defined $NF_PROC ? $NF_PROC : '/proc/self/fd';
-    return ( $dh, -d $proc ? "$proc/" . fileno($dh) : $dir );
+    return ( $dh, _nf_at( $dh, $dir ) );
 }
 
 # SM1632: unlink the NAME PATH in a directory opened with _open_nofollow. A link AT the name is
@@ -3284,6 +3329,17 @@ sub _unlink_nofollow {
     my ( $dh, $at, $refused ) = _held_dir( dirname($path) );
     return ( 0, $at, $refused ) unless $dh;
     return (1) if unlink( "$at/" . basename($path) );
+    my $err = $!;
+    return ( 0, "cannot remove $path: $err", 0 );
+}
+
+# SM1632: remove the empty directory NAME PATH, in a directory opened with _open_nofollow. A link at
+# the name is not removed (rmdir does not follow it). Returns ( 1 ), or ( 0, why, refused ).
+sub _rmdir_nofollow {
+    my ($path) = @_;
+    my ( $dh, $at, $refused ) = _held_dir( dirname($path) );
+    return ( 0, $at, $refused ) unless $dh;
+    return (1) if rmdir( "$at/" . basename($path) );
     my $err = $!;
     return ( 0, "cannot remove $path: $err", 0 );
 }
@@ -3337,6 +3393,11 @@ sub _nf_result {
 sub _unlink_or_refuse {
     my ($path) = @_;
     return _nf_result( $path, 'remove', _unlink_nofollow($path) );
+}
+
+sub _rmdir_or_refuse {
+    my ($path) = @_;
+    return _nf_result( $path, 'remove', _rmdir_nofollow($path) );
 }
 
 sub _rename_or_refuse {
@@ -3478,18 +3539,22 @@ sub make_declared_path {
                 . "  then re-run this install. (Editing classification.json will not\n"
                 . "  help here - it describes the site's own directories.)\n";
         }
-        # SM268 H5: mkdir FAILS if the name already exists - including as a
-        # symlink - so a successful mkdir proves we created a real directory
-        # and the chmod below cannot land on someone else's file. Without the
-        # check, a pre-placed symlink-to-file took the runtime mode: an
+        # SM268 H5: a pre-placed symlink-to-file once took the runtime mode: an
         # adversarial review put 2775 on an arbitrary file outside the docroot.
         # SM1632: made through the directory above opened without following a link, and
         # opened no-follow once made, so a link in or above $path is refused and named.
-        my ( $made, $why, $refused ) = _mkdir_nofollow($path);
+        # The helper says whether THIS call made the directory: one that was there (it
+        # appeared while the ones above were made) is left as it is, with no group or
+        # mode given, so the chmod below cannot land on someone else's directory.
+        my ( $made, $why, $refused, $new ) = _mkdir_nofollow($path);
         unless ($made) {
             die "Cannot create directory $path: $why\n" unless $refused;
             _say_put_refused( $path, $why, 'create' );
             return 0;
+        }
+        unless ($new) {
+            warn "install.pl: $path appeared while it was being made; left as it is, with no group or mode given\n";
+            next;
         }
         _refuse_symlink( $path, 'set the mode' );
         _adopt_site_group($path);        # SM933 A2: before the chmod, so setgid sticks
@@ -3793,7 +3858,7 @@ sub post_install_steps {
         my $served_orphan = "$docroot/manager/assets/manager.css";
         _unlink_or_refuse($served_orphan) if -f $served_orphan;
         my $od = lazysite_dir_for($docroot) . "/manager/assets";
-        rmdir $od if -d $od;    # only succeeds if empty
+        _rmdir_or_refuse($od) if -d $od;    # only succeeds if empty
     }
 
     # --- auth users/groups: NOT seeded. SM865. ---
@@ -4080,7 +4145,17 @@ sub create_runtime_paths {
         # why every level needs an explicit chmod rather than a mode passed to
         # mkdir - the same reason install_file's directory walk exists.
         make_declared_path( dirname($path) );
-        unless ( -d $path ) { _make_path_nofollow($path) or next }    # SM1632
+        # SM1632: a refusal is named and the path skipped; any other
+        # failure is warned, as the mkdir it replaces went on
+        unless ( -d $path ) {
+            my $ok = eval { _make_path_nofollow($path) };
+            if ($@) {
+                ( my $e = $@ ) =~ s/\s+\z//;
+                warn "install.pl: could not create $path: $e\n";
+                next;
+            }
+            next unless $ok;
+        }
         # SM933 A2: this is the branch that creates the private store, beside
         # the docroot where its setgid bit cannot reach - the one path that was
         # wrong under every docroot mode in the measurement.
@@ -4206,27 +4281,64 @@ sub create_backup {
     my @cmd = (
         'tar',
         '--absolute-names',
-        '-czf', $out,
+        '-czf', '-',
         # --verbatim-files-from is POSITIONAL and affects only the --files-from
         # that follows it, so the order here is load-bearing: after, tar warns
         # "has no effect" and exits non-zero, which aborts the upgrade.
         '--verbatim-files-from',
         '--files-from', '-',
     );
+    # SM1632: the archive is not made at its predictable name in a
+    # directory a site user can write in. It is made under a new name
+    # (O_EXCL|O_NOFOLLOW) in the backups directory held open without
+    # following a link, tar writes to that open handle, and the file is
+    # renamed into place through the same directory: a link planted at the
+    # final name is replaced, never written through; a link at the
+    # temporary name, or a directory swapped for a link, is refused and
+    # named, and the backup (and so the upgrade) stops.
+    my ( $dh, $at, $refused ) = _held_dir($backup_dir);
+    unless ($dh) {
+        _say_put_refused( $out, $at ) if $refused;
+        die "Backup: cannot make $out: $at. Aborting upgrade. Your system is unchanged.\n";
+    }
+    my $tmpname = "$name.tmp.$$";
+    my $tmpfh   = _tmp_excl("$at/$tmpname");
+    unless ($tmpfh) {
+        my $err = $! + 0;
+        _say_put_refused( $out, "cannot create $tmpname ($!): a name planted for it is refused" )
+            if $err == Errno::EEXIST() || $err == Errno::ELOOP();
+        die "Backup: cannot create $backup_dir/$tmpname: " . do { $! = $err; "$!" } . ". Aborting upgrade. Your system is unchanged.\n";
+    }
     my $rc;
     local $SIG{PIPE} = 'IGNORE';    # SM959: a child that exits early must not kill us
-    if ( open my $tar, '|-', @cmd ) {
-        print {$tar} "$_\n" for @paths;
-        close $tar;
-        $rc = $?;
+    pipe( my $list_r, my $list_w ) or die "Backup: could not run tar: $!\n";
+    my $pid = fork;
+    die "Backup: could not run tar: $!\n" unless defined $pid;
+    if ( !$pid ) {
+        close $list_w;
+        open( STDIN,  '<&', $list_r ) or POSIX::_exit(126);
+        open( STDOUT, '>&', $tmpfh )  or POSIX::_exit(126);
+        exec { $cmd[0] } @cmd or POSIX::_exit(127);
     }
-    else {
-        die "Backup: could not run tar: $!\n";
-    }
+    close $list_r;
+    print {$list_w} "$_\n" for @paths;
+    close $list_w;
+    waitpid $pid, 0;
+    $rc = $?;
+
+    # the mode a file made by path under the umask would have had, set on the handle
+    chmod 0666 & ~umask, $tmpfh;
+    close $tmpfh;
 
     if ( $rc != 0 ) {
-        _unlink_or_refuse($out) if -f $out;
+        unlink "$at/$tmpname";
         die "Backup: tar failed (rc=$rc). Aborting upgrade. Your system is unchanged.\n";
+    }
+
+    unless ( _rename_or_refuse( "$backup_dir/$tmpname", $out ) ) {
+        my $err = "$!";
+        unlink "$at/$tmpname";
+        die "Backup: cannot put $out in place: $err. Aborting upgrade. Your system is unchanged.\n";
     }
 
     # SM268 03-F10: the installer's own backups never got a sidecar.
@@ -4260,7 +4372,7 @@ sub write_backup_sha256 {
     }
     # SM1632: written under a new name and renamed into place through the directory opened
     # without following a link (_put_nofollow); a link at the name or above it is refused.
-    my ( $put, $why, $refused ) = _put_nofollow( $side, undef, "$sha  $base\n", { mode => 0640 } );
+    my ( $put, $why, $refused ) = _put_nofollow( $side, undef, "$sha  $base\n", { mode => 0640, uid => $>, gid => $) + 0 }, { force_meta => 1 } );
     unless ($put) {
         _say_put_refused( $side, $why ) if $refused;
         warn "  warn: could not install $side: $why\n";
@@ -4275,16 +4387,21 @@ sub write_backup_sha256 {
 # and --remove-starter (SM1286), which must leave nothing of a page behind.
 sub remove_page_file {
     my ( $docroot, $dest ) = @_;
-    _unlink_or_refuse($dest)
-        or warn "  warn: could not unlink $dest: $!\n";
+    # Returns true when the file is gone (or was not there), false when it was left: a
+    # refused or failed removal is not a removal (SM1632), and its renders stay with it.
+    unless ( _unlink_or_refuse($dest) ) {
+        return 1 if $!{ENOENT};
+        warn "  warn: could not unlink $dest: $!\n" unless $!{ELOOP};
+        return 0;
+    }
     # SM1369 X7: a module the release moved out of a lib (Odoo's, into its payload
     # lib) leaves the directories it emptied; they go too, up to the lib itself.
     # rmdir removes only an empty directory, so anything a site put there stays.
     if ( $dest =~ m{\A(.*/lib)/.+\.pm\z} ) {
         my ( $top, $dir ) = ( $1, dirname($dest) );
-        while ( length $dir > length $top && rmdir $dir ) { $dir = dirname($dir) }
+        while ( length $dir > length $top && _rmdir_or_refuse($dir) ) { $dir = dirname($dir) }
     }
-    return unless $dest =~ /\.md$/;
+    return 1 unless $dest  =~ /\.md$/;
     ( my $cached = $dest ) =~ s/\.md$/.html/;
     _unlink_or_refuse($cached) if -f $cached;
     ( my $rel = $cached ) =~ s{^\Q$docroot\E/?}{};
@@ -4296,7 +4413,7 @@ sub remove_page_file {
         }
         closedir $hd;
     }
-    return;
+    return 1;
 }
 
 # SM1286 (ruling 34): THE STARTER PAGES A SITE HAS, AND WHICH IT NEVER EDITED.
@@ -4352,9 +4469,12 @@ sub cmd_starter_pages {
         return 0;
     }
 
-    remove_page_file( $docroot, $_ )                for @unmodified;
-    print 'removed  ' . $rel->($_) . "\n"           for @unmodified;
-    print 'kept     ' . $rel->($_) . "  (edited)\n" for @edited;
+    my %removed_ok = map { ( $_ => 1 ) } grep { remove_page_file( $docroot, $_ ) } @unmodified;
+    my @left       = grep { !$removed_ok{$_} } @unmodified;
+    @unmodified = grep { $removed_ok{$_} } @unmodified;
+    print 'removed  ' . $rel->($_) . "\n"                         for @unmodified;
+    print 'left     ' . $rel->($_) . "  (could not be removed)\n" for @left;
+    print 'kept     ' . $rel->($_) . "  (edited)\n"               for @edited;
     print "No unmodified starter pages to remove.\n" unless @unmodified;
     audit_append( $docroot, 'starter-removed', scalar(@unmodified) . ' page(s)',
         join( ' ', map { $rel->($_) } @unmodified ) )
@@ -4529,8 +4649,13 @@ sub apply_retention {
     my $excess = @backups - $retention;
     return if $excess <= 0;
     for my $i ( 0 .. $excess - 1 ) {
-        _unlink_or_refuse( $backups[$i] )
-            or warn "  warn: could not remove $backups[$i]: $!\n";
+        # SM1632: retired only when removed; one that could not be is named and kept
+        unless ( _unlink_or_refuse( $backups[$i] ) ) {
+            warn "  warn: could not remove $backups[$i]: $!\n";
+            info( "  kept:      " . basename( $backups[$i] ) . " (could not be removed)" );
+            next;
+        }
+
         # SM183: retire the integrity sidecar with the artefact it describes.
         _unlink_or_refuse("$backups[$i].sha256") if -f "$backups[$i].sha256";
         info( "  retired:   " . basename( $backups[$i] ) );
@@ -4739,7 +4864,10 @@ sub _generate_manifest_to_tmp {
     my $builder    = "$root/tools/build-manifest.pl";
     return undef unless -f $builder && -f "$root/dist/config/classification.json";
 
-    my $tmp = "/tmp/lazysite-manifest-$$.json";
+
+    # a directory of this run's own (0700), so no other local user can plant the name
+    my $dir = eval { tempdir( 'lazysite-manifest-XXXXXX', TMPDIR => 1, CLEANUP => 1 ) } or return undef;
+    my $tmp = "$dir/manifest.json";
     my $rc  = system( $^X, $builder, '--staged', $root, '--out', $tmp );
     return ( $rc == 0 && -s $tmp ) ? $tmp : undef;
 }
