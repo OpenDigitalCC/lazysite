@@ -36,3 +36,5 @@ Medium. Nothing here changes who may apply or what an apply creates. A migration
 # Built
 
 The apply runs in batches of at most 25 rows or 10 seconds, marked as started in the import's own file, with the audit row written as each account is made. An account made just before a cut is counted on resume; a fresh claim link is issued only when it has not been claimed since. A cut between the claim mail and the save that clears the in-flight mark sends one more mail on resume; that duplicate is accepted.
+
+A cut between an account's audit row and the save that records it as made can write that account's audit row twice; that is accepted. Each account made costs about three full rewrites of the import file (in flight, made and audited, then cleared with the index advance); a later filing can take that.

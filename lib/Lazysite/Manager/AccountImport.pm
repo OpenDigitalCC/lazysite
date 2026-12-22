@@ -51,6 +51,9 @@ our $MAX_ROWS = 5000;
 our $BATCH_ROWS    = 25;
 our $BATCH_SECONDS = 10;
 our $STALE_SECONDS = 600;
+
+# Why _lock failed when it was not because another request holds the lock (empty then).
+our $LOCK_ERR = '';
 my $USER_RE  = qr/\A[A-Za-z0-9_.-]{1,64}\z/;
 my $EMAIL_RE = qr/\A[^@\s]+\@[^@\s]+\.[^@\s]+\z/;
 my $ID_RE    = qr/\A[0-9]{8}-[0-9]{6}-[0-9a-f]{8}\z/;
@@ -198,7 +201,9 @@ sub remove {
     # pulled from under; a run that is going is not removed, a stopped one is.
     my $lock = _lock( $d->{id} )
         or return { ok => 0, kind => 'conflict',
-        error => "import $d->{id} is being applied by another request now; nothing was removed" };
+        error => length $LOCK_ERR
+        ? "import $d->{id}: the lock file could not be opened ($LOCK_ERR); nothing was removed"
+        : "import $d->{id} is being applied by another request now; nothing was removed" };
     ( $d, $no ) = _load($id);
     return $no unless $d;
     return _refusal( $d, scalar @{ $d->{accounts} || [] }, 'nothing was removed' )
@@ -432,7 +437,8 @@ sub _update {
 sub _lock {
     my ($id) = @_;
     my $f = _dir() . "/$id.lock";
-    open my $fh, '>>', $f or return undef;
+    $LOCK_ERR = '';
+    open my $fh, '>>', $f or do { $LOCK_ERR = "$!"; return undef };
     flock( $fh, LOCK_EX | LOCK_NB ) or return undef;
     return $fh;
 }
@@ -454,7 +460,7 @@ sub _new_run {
 sub _progress {
     my ($d) = @_;
     my $p   = $d->{progress} ||= {};
-    $p->{$_} = [] for grep { ref $p->{$_} ne 'ARRAY' } qw(created failed updated change_failed skipped needs_link resumed claimed_since);
+    $p->{$_} = [] for grep { ref $p->{$_} ne 'ARRAY' } qw(created failed updated change_failed skipped needs_link resumed claimed_since exists_after_cut);
     $p->{mail}       ||= {};
     $p->{mailed}     ||= 0;
     $p->{not_mailed} ||= 0;
@@ -499,7 +505,7 @@ sub _refusal {
     my $stopped = _stopped($d);
     my $what = "this import was started by $d->{started_by} on " . _when( $d->{started_at} )
         . ( $stopped
-        ? ' and has stopped with ' . ( $d->{next} // 0 ) . " of $total accounts done; use Continue on the Account import page to carry it on"
+        ? ' and has stopped with ' . ( $d->{next} // 0 ) . " of $total accounts done. Press Continue on the Account import page to carry it on"
         : ' and is still being applied (' . ( $d->{next} // 0 ) . " of $total accounts done)" );
     return { ok => 0, kind => 'conflict', error => "$what; $done",
         started_by => $d->{started_by}, started_at => $d->{started_at}, stopped => $stopped };
@@ -581,7 +587,17 @@ sub apply {
     if ( my $in = $d->{inflight} ) {
         my ($acc) = _now();
         my $u = $in->{username};
-        if ( $acc->{$u} ) {
+        if ( $acc->{$u} && !$in->{made} ) {
+          # The run cannot tell whether it made this account (the cut may have come before
+          # account-approve, and someone else may have made it since): no link, no mail.
+            push @{ $prog->{exists_after_cut} }, { username => $u,
+                why => 'found existing after a cut, and the run cannot tell it made it: no claim link was issued; '
+                    . 'the person uses "forgot password" with the address recorded' };
+            $audit->( 'user-account-approve', $u, 0,
+                "accounts import $d->{id}: account found existing after a cut; no claim link was issued" );
+            $d->{next} = $in->{row} + 1 if $in->{row} >= ( $d->{next} // 0 );
+        }
+        elsif ( $acc->{$u} ) {
             my $row = $d->{accounts}[ $in->{row} ] || {};
             push @{ $prog->{created} }, $u unless grep { $_ eq $u } @{ $prog->{created} };
             push @{ $prog->{resumed} }, $u;
@@ -682,6 +698,7 @@ sub apply {
                 $audit->( 'user-account-approve', $r->{username}, 1, "accounts import $d->{id}"
                         . ( @placed ? '; placed in ' . join( ',', @placed ) : '; no group' ) );
                 $d->{inflight}{audited} = 1;
+                $d->{inflight}{made}    = 1;
                 return { ok => 0, error => 'the import file could not be written; the run stopped' } unless _save($d);
                 if ($mail) {
                     my $why = _mail_claim( $r->{username}, $r->{email}, $res );
@@ -733,6 +750,7 @@ sub apply {
     $d->{applied_by} = $who{actor};
     $d->{result} = { created => [ @{ $prog->{created} } ], failed => [ @{ $prog->{failed} } ],
         ( @{ $prog->{resumed} } ? ( made_before_cut => [ @{ $prog->{resumed} } ] ) : () ),
+        ( @{ $prog->{exists_after_cut} } ? ( exists_after_cut => [ @{ $prog->{exists_after_cut} } ] ) : () ),
         ( @{ $prog->{needs_link} } ? ( needs_link => [ @{ $prog->{needs_link} } ] ) : () ),
         ( @{ $prog->{claimed_since} } ? ( claimed_since_cut => [ @{ $prog->{claimed_since} } ] ) : () ),
         ( @{ $prog->{updated} } ? ( updated => [ @{ $prog->{updated} } ] ) : () ) };
@@ -760,6 +778,7 @@ sub apply {
         totals  => { created => scalar @{ $prog->{created} }, skipped => $n_skipped,
             failed => scalar @{ $prog->{failed} }, updated => scalar @{ $prog->{updated} }, changes => $n_changes },
         ( @{ $prog->{needs_link} } ? ( needs_link => [ @{ $prog->{needs_link} } ] ) : () ),
+        ( @{ $prog->{exists_after_cut} } ? ( exists_after_cut => [ @{ $prog->{exists_after_cut} } ] ) : () ),
         ( @{ $prog->{claimed_since} } ? ( claimed_since_cut => [ @{ $prog->{claimed_since} } ] ) : () ),
         ( @unmatched                  ? ( unmatched => \@unmatched ) : () ),
         # SM1111 (0.15.7 test plan U9): "An import apply reported 'mailed 3, not

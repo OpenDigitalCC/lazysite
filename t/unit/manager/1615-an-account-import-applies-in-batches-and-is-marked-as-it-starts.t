@@ -210,6 +210,9 @@ subtest 'an account made just before the cut counts as done, and is not made aga
     my $r = eval { apply_with($id) };
     ok( !$r && $@ =~ /cut off after user003/, 'cut off after the third account was made, before its row was marked' );
     is( _file($id)->{next}, 2, 'the index is at the row after the last one finished' );
+    my $fm = _file($id);
+    $fm->{inflight}{made} = 1; # the cut taken to be after the save that records it as made
+    _write_file( $id, $fm );
     undef $die_after_make;
     my $run = _file($id)->{run};
     my $res = apply_with( $id, with => { run => $run } );
@@ -365,12 +368,15 @@ like( $page, qr/window\.addEventListener\('pagehide'/, 'leaving the page ends a 
 my ($hook) = $page =~ /^(window\.addEventListener\('pagehide'.*?\);)\s*$/m;
 my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(node row startedNote setProgress showResult applyStep applyImport);
 
+( my $list_fn = PageScript::extract_function( $page, 'loadImports' ) ) =~ s/function loadImports\(/function loadImportsReal(/;
+
 my $dom = <<'JS';
 function El(tag) { var tc = ''; var self = this; Object.defineProperty(this, 'textContent', { get: function () { return tc; }, set: function (v) { tc = v; self.children = []; } }); this.tag = tag; this.className = ''; this.children = []; this.hidden = false; this.disabled = false; this.checked = false; }
 El.prototype.appendChild = function (c) { this.children.push(c); return c; };
 El.prototype.setAttribute = function () {};
+El.prototype.addEventListener = function () {};
 var ids = {};
-['apply-btn', 'continue-btn', 'apply-progress', 'result-card', 'result-rows', 'apply-mail'].forEach(function (i) { ids[i] = new El('x'); });
+['imports', 'apply-btn', 'continue-btn', 'apply-progress', 'result-card', 'result-rows', 'apply-mail'].forEach(function (i) { ids[i] = new El('x'); });
 var document = {
   getElementById: function (id) { return ids[id]; },
   createElement: function (t) { return new El(t); },
@@ -383,7 +389,7 @@ function fail(m) { fails.push(m); }
 function loadImports() { listed++; }
 function review() { reviews++; }
 function fetch(url, opt) {
-  calls.push(JSON.parse(opt.body));
+  calls.push(opt && opt.body ? JSON.parse(opt.body) : {});
   var f = queue.length ? queue.shift() : always;
   return Promise.resolve(f(calls.length));
 }
@@ -435,6 +441,19 @@ my $drive = <<'JS';
   fetch = f0;
   out({ step: 'left', calls: calls.length });
 
+  // the list: no Remove on an import that is being applied, one on a stopped or plain one
+  reset(); ids['imports'] = new El('x');
+  queue = [function () { return mgFakeResp({ ok: 1, imports: [
+    { id: 'run', accounts: 5, staged_by: 'p', staged_at: 1, started_at: 2, started_by: 'op', done: 1, total: 5, stopped: 0 },
+    { id: 'stopped', accounts: 5, staged_by: 'p', staged_at: 1, started_at: 2, started_by: 'op', done: 1, total: 5, stopped: 1 },
+    { id: 'plain', accounts: 5, staged_by: 'p', staged_at: 1 } ] }); }];
+  await loadImportsReal();
+  var btns = {};
+  ids['imports'].children.forEach(function (r) {
+    btns[r.children[0].textContent] = r.children.slice(3).map(function (b) { return b.textContent; });
+  });
+  out({ step: 'list', btns: btns });
+
   // a refusal (a second apply) is shown, and no repeat follows
   reset(); queue = [function () { return mgFakeResp({ ok: 0, kind: 'conflict', error: 'this import was started by alice on 2026-12-22 10:00' }); }];
   await applyImport('');
@@ -447,12 +466,12 @@ my $dir = File::Temp->newdir;
 ( my $dom_cap = $dom ) =~ s/CAP/$cap/;
 open my $fh, '>', "$dir/t.js" or die "t.js: $!";
 print {$fh} $dom_cap, PageScript::layout_js('mgJson'), PageScript::fake_response_js(),
-    "var handlers = {}; window.addEventListener = function (t, fn) { handlers[t] = fn; };\n", $fns, "\n", $hook, "\n", $drive;
+    "var handlers = {}; window.addEventListener = function (t, fn) { handlers[t] = fn; };\n", $fns, "\n", $list_fn, "\n", $hook, "\n", $drive;
 close $fh;
 my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
 my @lines = split /\n/, $run->{out};
 my %r = map { my $o = eval { JSON::PP::decode_json($_) }; $o ? ( $o->{step} => $o ) : () } @lines;
-diag "node said: @lines" unless keys %r == 7;
+diag "node said: @lines" unless keys %r == 8;
 
 subtest 'the page repeats while partial, shows N of M, and stops at the round limit' => sub {
     my $s = $r{three} or return fail('no result');
@@ -475,6 +494,13 @@ subtest 'Apply is off while a run goes, and Continue sends the run id' => sub {
     ok( $s->{disabled}, 'the Apply button is disabled' );
     ok( $s->{cont},     'and Continue is hidden' );
     is( $r{continue}{run}, 'RUNX', 'Continue sends the run id on its first call' );
+};
+
+subtest 'a running import has no Remove button; a stopped or plain one has' => sub {
+    my $l = $r{list} or return fail('no result');
+    is_deeply( $l->{btns}{run},     [],         'no Remove on the running import' );
+    is_deeply( $l->{btns}{stopped}, ['Remove'], 'Remove on the stopped one' );
+    is_deeply( $l->{btns}{plain},   ['Remove'], 'and on one not started' );
 };
 
 subtest 'an error, a refusal or leaving the page ends the repeat' => sub {

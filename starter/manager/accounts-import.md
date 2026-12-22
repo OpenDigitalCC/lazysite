@@ -62,7 +62,7 @@ function row(name, meta) {
 }
 
 function loadImports() {
-  fetch(API + '?action=accounts-import-list', { credentials: 'same-origin' })
+  return fetch(API + '?action=accounts-import-list', { credentials: 'same-origin' })
     .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       var list = document.getElementById('imports');
@@ -79,11 +79,14 @@ function loadImports() {
         var b = node('button', 'mg-btn', 'Review');
         b.addEventListener('click', function() { review(i.id); });
         r.appendChild(b);
-        // n571: remove a staged import (the operator removes any).
-        var x = node('button', 'mg-btn mg-btn-danger', 'Remove');
-        x.setAttribute('data-impact', 'destroy');
-        x.addEventListener('click', function() { removeImport(i.id); });
-        r.appendChild(x);
+        // n571: remove a staged import (the operator removes any). SM1615: not one that is
+        // being applied; a stopped run may be removed.
+        if (!(i.started_at && !i.applied_at && !i.stopped)) {
+          var x = node('button', 'mg-btn mg-btn-danger', 'Remove');
+          x.setAttribute('data-impact', 'destroy');
+          x.addEventListener('click', function() { removeImport(i.id); });
+          r.appendChild(x);
+        }
         list.appendChild(r);
       });
     })
@@ -153,7 +156,7 @@ function review(id) {
       continueRun = cont.hidden ? '' : d.run;
       // SM1615: a run goes on with the mail choice and the ticks it started with, so they are not offered again.
       document.getElementById('apply-mail-row').hidden = going;
-      setProgress(going ? 'This run continues with the choices it started with (the mail choice and the ticked changes).' : '');
+      if (!applying) setProgress(going ? 'This run continues with the choices it started with (the mail choice and the ticked changes).' : '');
     })
     .catch(function(e) { fail('Could not plan the import: ' + e.message); });
 }
@@ -166,6 +169,7 @@ function review(id) {
 var APPLY_MAX_ROUNDS = 400;
 var applyRun = 0;
 var continueRun = '';
+var applying = false;    // an apply this page is driving is going: review() leaves its progress text alone
 window.addEventListener('pagehide', function () { applyRun++; });
 
 function startedNote(i) {
@@ -199,6 +203,7 @@ function showResult(acc, d) {
       + (c.mailed ? ' - handed to the mail transport' : '') + (c.mail_error ? ' - not handed over: ' + c.mail_error : '')));
   });
   acc.failed.forEach(function(f) { rows.appendChild(row(f.username, 'not created - ' + f.error)); });
+  (d.exists_after_cut || []).forEach(function(n) { rows.appendChild(row(n.username, 'needs "forgot password" - ' + n.why)); });
   (d.needs_link || []).forEach(function(n) { rows.appendChild(row(n.username, 'needs a link - ' + n.why)); });
   acc.updated.forEach(function(u) {
     rows.appendChild(row(u.username, 'updated - ' + (u.applied || []).length + ' change(s)'
@@ -234,12 +239,14 @@ function applyStep(run, body, round, acc) {
         if (round >= APPLY_MAX_ROUNDS) {
           setProgress(d.done + ' of ' + d.total + ' accounts, and the page has asked ' + round
             + ' times. Reload the page and press Continue to carry on.');
+          applying = false;
           loadImports();
           return;
         }
         var next = { id: body.id, confirm: body.confirm, run: d.run };
         return applyStep(run, next, round + 1, acc);
       }
+      applying = false;
       setProgress('');
       if (!d.ok && !d.finished && !acc.created.length) { fail(d.error || 'The import was not applied.'); loadImports(); review(current); return; }
       showResult(acc, d);
@@ -249,6 +256,7 @@ function applyStep(run, body, round, acc) {
     })
     .catch(function(e) {
       if (run !== applyRun) return;
+      applying = false;
       setProgress('');
       fail('The import was not applied: ' + e.message);
       loadImports();
@@ -263,6 +271,7 @@ function applyImport(runId) {
   if (!current || !confirm(ask)) return;
   document.getElementById('apply-btn').disabled = true;
   document.getElementById('continue-btn').hidden = true;
+  applying = true;
   setProgress('Starting...');
   // A continued run takes its mail choice and ticks from the file it started: only the run id is sent.
   var body = runId ? { id: current, confirm: current, run: runId }
