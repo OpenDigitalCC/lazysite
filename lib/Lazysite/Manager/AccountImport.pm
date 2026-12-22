@@ -194,6 +194,16 @@ sub remove {
     return { ok => 0, kind => 'forbidden',
         error => "import $d->{id} was staged by $by: it is removed by that account or the operator" }
         unless $who{operator} || ( length $by && $by eq $who{actor} );
+    # SM1615: under the import's lock, so a request that is applying it is not
+    # pulled from under; a run that is going is not removed, a stopped one is.
+    my $lock = _lock( $d->{id} )
+        or return { ok => 0, kind => 'conflict',
+        error => "import $d->{id} is being applied by another request now; nothing was removed" };
+    ( $d, $no ) = _load($id);
+    return $no unless $d;
+    return _refusal( $d, scalar @{ $d->{accounts} || [] }, 'nothing was removed' )
+        if $d->{started_at} && !$d->{applied_at} && !_stopped($d);
+    # The import file first, then the lock file, then the lock is let go.
     unlink( _dir() . "/$d->{id}.json" )
         or return { ok => 0, error => "import $d->{id} could not be removed" };
     unlink _dir() . "/$d->{id}.lock";
@@ -440,7 +450,19 @@ sub _new_run {
     return sprintf( '%08x%08x%08x', time, $$, int rand 0xffffffff );
 }
 
-sub _when { return strftime( '%Y-%m-%d %H:%M', gmtime $_[0] ) }
+# The progress record, every key present (a file from before a key was added may lack it).
+sub _progress {
+    my ($d) = @_;
+    my $p   = $d->{progress} ||= {};
+    $p->{$_} = [] for grep { ref $p->{$_} ne 'ARRAY' } qw(created failed updated change_failed skipped needs_link resumed);
+    $p->{mail}       ||= {};
+    $p->{mailed}     ||= 0;
+    $p->{not_mailed} ||= 0;
+    return $p;
+}
+
+sub _when {
+    return strftime( '%Y-%m-%d %H:%M', gmtime $_[0] ) }
 
 # Started, not applied, and no progress for $STALE_SECONDS.
 sub _stopped {
@@ -460,13 +482,14 @@ sub _started_facts {
 }
 
 sub _refusal {
-    my ( $d, $total ) = @_;
+    my ( $d, $total, $done ) = @_;
+    $done //= 'nothing was created by this request';
     my $stopped = _stopped($d);
     my $what = "this import was started by $d->{started_by} on " . _when( $d->{started_at} )
         . ( $stopped
         ? ' and has stopped with ' . ( $d->{next} // 0 ) . " of $total accounts done; use Continue on the Account import page to carry it on"
         : ' and is still being applied (' . ( $d->{next} // 0 ) . " of $total accounts done)" );
-    return { ok => 0, kind => 'conflict', error => "$what; nothing was created by this request",
+    return { ok => 0, kind => 'conflict', error => "$what; $done",
         started_by => $d->{started_by}, started_at => $d->{started_at}, stopped => $stopped };
 }
 
@@ -493,9 +516,7 @@ sub apply {
     return $no unless $d;
     return $applied->($d) if $d->{applied_at};
 
-    my $p     = plan($id);
-    my @rows  = @{ $p->{rows} || [] };
-    my $total = scalar @rows;
+    my $total = scalar @{ $d->{accounts} || [] };
 
     if ( $d->{started_at} ) {
         my $run = $who{run};
@@ -511,7 +532,7 @@ sub apply {
                 . 'USER:-GROUP); nothing was created' }
             if ref $ticks ne 'ARRAY' || grep { !defined $_ || ref $_ } @$ticks;
         my %offered;
-        for my $r (@rows) { $offered{ $_->{id} } = 1 for @{ $r->{changes} || [] } }
+        for my $r ( @{ plan($id)->{rows} || [] } ) { $offered{ $_->{id} } = 1 for @{ $r->{changes} || [] } }
         my %seen_tick;
         my @unmatched = sort grep { !$offered{$_} && !$seen_tick{$_}++ } @$ticks;
 
@@ -523,16 +544,14 @@ sub apply {
         $d->{progress_at} = $d->{started_at};
         $d->{opts}        = { mail => ( $who{mail} ? 1 : 0 ), updates => [@$ticks] };
         $d->{unmatched}   = \@unmatched if @unmatched;
-        $d->{progress} = { created => [], failed => [], updated => [], change_failed => [],
-            skipped => 0, mailed => 0, not_mailed => 0 };
+        $d->{progress}    = {};
         return { ok => 0, error => 'the import could not be marked as started; nothing was created' }
             unless _save($d);
     }
 
     my $mail = $d->{opts}{mail} ? 1 : 0;
     my %tick = map { $_ => 1 } @{ $d->{opts}{updates} || [] };
-    my $prog = $d->{progress} ||= { created => [], failed => [], updated => [], change_failed => [],
-        skipped => 0, mailed => 0, not_mailed => 0 };
+    my $prog = _progress($d);
 
     my @fallback;
     my $audit = sub {
@@ -541,6 +560,53 @@ sub apply {
     };
 
     my ( @created, @skipped, @failed, @updated );
+
+    # An account made just before a cut: the file names the row and the account
+    # (inflight) from before account-approve. If the account is there, this run
+    # made it, whatever the plan now says: its audit row is written if it was not,
+    # and a fresh claim link is issued through the users tool's claim-create (it
+    # never touches a credential) and mailed or shown as the run's choice says.
+    if ( my $in = $d->{inflight} ) {
+        my ($acc) = _now();
+        my $u = $in->{username};
+        if ( $acc->{$u} ) {
+            my $row = $d->{accounts}[ $in->{row} ] || {};
+            push @{ $prog->{created} }, $u unless grep { $_ eq $u } @{ $prog->{created} };
+            push @{ $prog->{resumed} }, $u;
+            $audit->( 'user-account-approve', $u, 1, "accounts import $d->{id}; made before the run was cut off" )
+                unless $in->{audited};
+            my $c = { username => $u, groups => [], resumed => 1 };
+            my $res = Lazysite::Manager::Common::users_api( { action => 'claim-create', username => $u } ) || {};
+            if ( $res->{ok} && length( $res->{claim} // '' ) ) {
+                my $q = sub { $_[0] =~ s/([^A-Za-z0-9_.~-])/sprintf( '%%%02X', ord $1 )/ger };
+                $c->{claim_path} = '/claim?u=' . $q->($u) . '&c=' . $q->( $res->{claim} );
+                if ($mail) {
+                    my $why = _mail_claim( $u, $row->{email}, { path => $c->{claim_path} } );
+                    $c->{ length $why ? 'mail_error' : 'mailed' } = length $why ? $why : 1;
+                    $prog->{ length $why ? 'not_mailed' : 'mailed' }++;
+                    $prog->{mail}{$u} = length $why ? $why : 1;
+                    $audit->( 'accounts-import-mail', $u, ( length $why ? 0 : 1 ),
+                        "accounts import $d->{id}: "
+                            . ( length $why ? "claim link not handed over - $why" : 'claim link handed to the mail transport' ) );
+                    push @{ $prog->{needs_link} }, { username => $u, why => "made before the run was cut off; its claim link was not handed over - $why" }
+                        if length $why;
+                }
+            }
+            else {
+                push @{ $prog->{needs_link} }, { username => $u,
+                    why => 'made before the run was cut off, and a fresh claim link could not be issued ('
+                        . ( $res->{error} // 'no answer' ) . '); the person uses "forgot password" with the address recorded' };
+            }
+            push @created, $c;
+            $d->{next} = $in->{row} + 1 if $in->{row} >= ( $d->{next} // 0 );
+        }
+        delete $d->{inflight};
+        $d->{progress_at} = time;
+        return { ok => 0, error => 'the import file could not be written' } unless _save($d);
+    }
+
+    my $p    = plan($id);
+    my @rows = @{ $p->{rows} || [] };
     my ( $t0, $work, $i ) = ( time, 0, $d->{next} // 0 );
     while ( $i < $total ) {
         my $r = $rows[$i];
@@ -549,7 +615,7 @@ sub apply {
         if ( !$is_work ) {
             my $why = $r->{action} eq 'update' ? 'no change was ticked' : $r->{why};
             push @skipped, { username => $r->{username}, why => $why };
-            $prog->{skipped}++;
+            push @{ $prog->{skipped} }, $skipped[-1];
         }
         elsif ( $r->{action} eq 'update' ) {
             my $u = _update( $r, \%tick );
@@ -561,13 +627,15 @@ sub apply {
                     "accounts import $d->{id}: " . _said($c) . " not made - $c->{error}" );
             }
             delete $u->{applied_changes};
-            push @updated, $u;
-            push @{ $prog->{updated} }, { username => $u->{username}, applied => $u->{applied} };
+            push @updated,                    $u;
+            push @{ $prog->{updated} },       $u;
             push @{ $prog->{change_failed} }, @{ $u->{failed} };
         }
         else {
             # The groups the plan found to exist, and only those - never the
             # registration groups an approval otherwise falls back to.
+            $d->{inflight} = { row => $i, username => $r->{username} };
+            return { ok => 0, error => 'the import file could not be written; nothing was created' } unless _save($d);
             my $res = Lazysite::Manager::Common::users_api( {
                     action => 'account-approve', username => $r->{username},
                     groups => [ @{ $r->{groups} || [] } ],
@@ -576,7 +644,7 @@ sub apply {
                 # Made already (a request cut off after the account, before the
                 # index): it is done, and is not made twice.
                 push @skipped, { username => $r->{username}, why => 'the account already exists' };
-                $prog->{skipped}++;
+                push @{ $prog->{skipped} }, $skipped[-1];
             }
             elsif ( !$res->{ok} ) {
                 my $f = { username => $r->{username}, error => $res->{error} // 'not created' };
@@ -594,9 +662,12 @@ sub apply {
                 push @{ $prog->{created} }, $r->{username};
                 $audit->( 'user-account-approve', $r->{username}, 1, "accounts import $d->{id}"
                         . ( @placed ? '; placed in ' . join( ',', @placed ) : '; no group' ) );
+                $d->{inflight}{audited} = 1;
+                return { ok => 0, error => 'the import file could not be written; the run stopped' } unless _save($d);
                 if ($mail) {
                     my $why = _mail_claim( $r->{username}, $r->{email}, $res );
                     $c->{ length $why ? 'mail_error' : 'mailed' } = length $why ? $why : 1;
+                    $prog->{mail}{ $r->{username} } = length $why ? $why : 1;
                     $prog->{ length $why ? 'not_mailed' : 'mailed' }++;
                     # n570: one row per claim link the operator asked to be mailed -
                     # sent, or why not. The account is named and the address is not
@@ -610,6 +681,7 @@ sub apply {
         $i++;
         if ($is_work) {
             $work++;
+            delete $d->{inflight};
             $d->{next}        = $i;
             $d->{progress_at} = time;
             return { ok => 0, error => 'the import file could not be written; the run stopped after '
@@ -623,9 +695,10 @@ sub apply {
     my %base = ( id => $d->{id}, run => $d->{run}, done => $i, total => $total,
         created => \@created, skipped => \@skipped, failed => \@failed, updated => \@updated,
         ( @fallback ? ( _audit_rows => \@fallback ) : () ) );
+    my $n_skipped = scalar @{ $prog->{skipped} };
     my $n_changes = 0;
     $n_changes += @{ $_->{applied} } for @{ $prog->{updated} };
-    my $says = 'created ' . scalar( @{ $prog->{created} } ) . ', skipped ' . $prog->{skipped}
+    my $says = 'created ' . scalar( @{ $prog->{created} } ) . ', skipped ' . $n_skipped
         . ', failed ' . scalar( @{ $prog->{failed} } )
         . ( @{ $prog->{updated} } ? '; updated ' . scalar( @{ $prog->{updated} } ) . " ($n_changes change(s))" : '' )
         . ( $mail ? "; handed to the mail transport $prog->{mailed}, not handed over $prog->{not_mailed}" : '' );
@@ -640,12 +713,20 @@ sub apply {
     $d->{applied_at} = time;
     $d->{applied_by} = $who{actor};
     $d->{result} = { created => [ @{ $prog->{created} } ], failed => [ @{ $prog->{failed} } ],
-        ( @{ $prog->{updated} } ? ( updated => [ @{ $prog->{updated} } ] ) : () ) };
+        ( @{ $prog->{resumed} } ? ( made_before_cut => [ @{ $prog->{resumed} } ] ) : () ),
+        ( @{ $prog->{needs_link} } ? ( needs_link => [ @{ $prog->{needs_link} } ] ) : () ),
+        ( @{ $prog->{updated} }    ? ( updated    => [ @{ $prog->{updated} } ] ) : () ) };
     _save($d);
     log_event( 'INFO', 'accounts-import', 'accounts import applied', id => $d->{id},
-        user => $who{actor}, created => scalar @{ $prog->{created} }, skipped => $prog->{skipped},
+        user => $who{actor}, created => scalar @{ $prog->{created} }, skipped => $n_skipped,
         failed => scalar @{ $prog->{failed} },
         ( $mail ? ( mailed => $prog->{mailed}, not_mailed => $prog->{not_mailed} ) : () ) );
+    my %full        = map { $_->{username} => $_ } @created;
+    my @all_created = map {
+        $full{$_} // {
+            username => $_, earlier => 1,
+            ( $prog->{mail}{$_} ? ( $prog->{mail}{$_} eq '1' ? ( mailed => 1 ) : ( mail_error => $prog->{mail}{$_} ) ) : () ) }
+    } @{ $prog->{created} };
     my $nfail = scalar( @{ $prog->{failed} } ) + scalar( @{ $prog->{change_failed} } );
     my @unmatched = @{ $d->{unmatched} || [] };
     return { ok => ( $nfail ? 0 : 1 ),
@@ -653,10 +734,13 @@ sub apply {
                 error => scalar( @{ $prog->{failed} } ) . ' account(s) could not be created and '
                     . scalar( @{ $prog->{change_failed} } ) . ' change(s) could not be made; see failed and updated' ) : () ),
         finished => 1, %base,
-        totals => { created => scalar @{ $prog->{created} }, skipped => $prog->{skipped},
+       # The whole run's figures; claim links stay with the request that made the account.
+        created => \@all_created, skipped => [ @{ $prog->{skipped} } ], failed => [ @{ $prog->{failed} } ],
+        updated => [ @{ $prog->{updated} } ],
+        totals  => { created => scalar @{ $prog->{created} }, skipped => $n_skipped,
             failed => scalar @{ $prog->{failed} }, updated => scalar @{ $prog->{updated} }, changes => $n_changes },
-        failed_all => [ @{ $prog->{failed} } ],
-        ( @unmatched ? ( unmatched => \@unmatched ) : () ),
+        ( @{ $prog->{needs_link} } ? ( needs_link => [ @{ $prog->{needs_link} } ] ) : () ),
+        ( @unmatched               ? ( unmatched  => \@unmatched ) : () ),
         # SM1111 (0.15.7 test plan U9): "An import apply reported 'mailed 3, not
         # mailed 0' while the same site's sendmail could deliver nothing". `sent`
         # (kept: the key is part of the reply) counts mails the transport accepted,

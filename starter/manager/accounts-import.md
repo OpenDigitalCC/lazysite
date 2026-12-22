@@ -27,7 +27,7 @@ search: false
 <!-- SM1615: the counts, the mail choice and the Apply button come before the rows, so an import of hundreds of rows is applied from where its counts are read. -->
 <p class="mg-muted" id="plan-summary"></p>
 <!-- n570: mailing the links is the operator's choice, made at each apply; off unless ticked. -->
-<label class="mg-chk"><input type="checkbox" id="apply-mail"> Mail each new account its claim link, at the address its row carries</label>
+<label class="mg-chk" id="apply-mail-row"><input type="checkbox" id="apply-mail"> Mail each new account its claim link, at the address its row carries</label>
 <div class="mg-toolbar"><button class="mg-btn mg-btn-primary" id="apply-btn" data-impact="commit">Apply this import</button> <button class="mg-btn" id="continue-btn" data-impact="commit" hidden>Continue</button></div>
 <p class="mg-muted" id="apply-progress"></p>
 <div class="mg-list" id="plan-rows"></div>
@@ -128,8 +128,8 @@ function review(id) {
           + ((r.groups_missing || []).length ? ' - not ' + r.groups_missing.join(', ') : '')
           + (r.why ? ' - ' + r.why : '')
           + ((r.groups_refused || []).length ? ' - never ' + r.groups_refused.map(function(g) { return g.group + ' (' + g.why + ')'; }).join(', ') : '')));
-        // n572: each change to an existing account is made only when ticked.
-        (r.changes || []).forEach(function(c) {
+        // n572: each change to an existing account is made only when ticked. A run that has started keeps the choices it started with.
+        (d.started_at && !d.applied_at ? [] : (r.changes || [])).forEach(function(c) {
           var l = node('label', 'mg-chk');
           var b = node('input');
           b.type = 'checkbox';
@@ -151,6 +151,9 @@ function review(id) {
       var cont = document.getElementById('continue-btn');
       cont.hidden = !(going && d.stopped && d.run);
       continueRun = cont.hidden ? '' : d.run;
+      // SM1615: a run goes on with the mail choice and the ticks it started with, so they are not offered again.
+      document.getElementById('apply-mail-row').hidden = going;
+      setProgress(going ? 'This run continues with the choices it started with (the mail choice and the ticked changes).' : '');
     })
     .catch(function(e) { fail('Could not plan the import: ' + e.message); });
 }
@@ -181,11 +184,18 @@ function showResult(acc, d) {
   var rows = document.getElementById('result-rows');
   rows.textContent = '';
   acc.created.forEach(function(c) {
+    if (c.earlier) {
+      rows.appendChild(row(c.username, 'made before this page was loaded - its claim link is not shown here'
+        + (c.mailed ? ' (mailed)' : c.mail_error ? ' - not handed over: ' + c.mail_error + '; tell the person to use "forgot password"'
+          : '; tell the person to use "forgot password" with the address recorded')));
+      return;
+    }
     rows.appendChild(row(c.username, (c.claim_url || c.claim_path)
       + ((c.unplaced || []).length ? ' - not placed in ' + c.unplaced.map(function(u) { return u.group; }).join(', ') : '')
       + (c.mailed ? ' - handed to the mail transport' : '') + (c.mail_error ? ' - not handed over: ' + c.mail_error : '')));
   });
-  (d.failed_all || acc.failed).forEach(function(f) { rows.appendChild(row(f.username, 'not created - ' + f.error)); });
+  acc.failed.forEach(function(f) { rows.appendChild(row(f.username, 'not created - ' + f.error)); });
+  (d.needs_link || []).forEach(function(n) { rows.appendChild(row(n.username, 'needs a link - ' + n.why)); });
   acc.updated.forEach(function(u) {
     rows.appendChild(row(u.username, 'updated - ' + (u.applied || []).length + ' change(s)'
       + (u.failed || []).map(function(f) { return '; not made: ' + f.id + ' - ' + f.error; }).join('')));
@@ -202,9 +212,18 @@ function applyStep(run, body, round, acc) {
     .then(function(res) { return window.mgJson(res); })
     .then(function(d) {
       if (run !== applyRun) return;          // the page was left, or a newer apply began
-      acc.created = acc.created.concat(d.created || []);
-      acc.updated = acc.updated.concat(d.updated || []);
-      acc.failed = acc.failed.concat(d.failed || []);
+      if (d.finished) {
+        // The final answer carries the whole run: the claim links stay with the batch that made the account.
+        var have = {};
+        acc.created.forEach(function(c) { have[c.username] = c; });
+        acc.created = (d.created || []).map(function(c) { return have[c.username] || c; });
+        acc.updated = d.updated || [];
+        acc.failed = d.failed || [];
+      } else {
+        acc.created = acc.created.concat(d.created || []);
+        acc.updated = acc.updated.concat(d.updated || []);
+        acc.failed = acc.failed.concat(d.failed || []);
+      }
       if (d.ok && d.partial) {
         showResult(acc, d);
         setProgress(d.done + ' of ' + d.total + ' accounts');
@@ -214,7 +233,7 @@ function applyStep(run, body, round, acc) {
           loadImports();
           return;
         }
-        var next = { id: body.id, confirm: body.confirm, run: d.run, mail: body.mail, updates: body.updates };
+        var next = { id: body.id, confirm: body.confirm, run: d.run };
         return applyStep(run, next, round + 1, acc);
       }
       setProgress('');
@@ -235,14 +254,15 @@ function applyStep(run, body, round, acc) {
 
 function applyImport(runId) {
   var ticked = Array.prototype.map.call(document.querySelectorAll('.import-change:checked'), function(b) { return b.value; });
-  var verb = runId ? 'Continue ' : 'Apply ';
-  if (!current || !confirm(verb + current + ': create its new accounts and make the '
-    + ticked.length + ' ticked change(s)?')) return;
+  var ask = runId ? 'Continue ' + current + ': carry on with the choices it started with?'
+    : 'Apply ' + current + ': create its new accounts and make the ' + ticked.length + ' ticked change(s)?';
+  if (!current || !confirm(ask)) return;
   document.getElementById('apply-btn').disabled = true;
   document.getElementById('continue-btn').hidden = true;
   setProgress('Starting...');
-  var body = { id: current, confirm: current, mail: document.getElementById('apply-mail').checked, updates: ticked };
-  if (runId) body.run = runId;
+  // A continued run takes its mail choice and ticks from the file it started: only the run id is sent.
+  var body = runId ? { id: current, confirm: current, run: runId }
+    : { id: current, confirm: current, mail: document.getElementById('apply-mail').checked, updates: ticked };
   return applyStep(++applyRun, body, 1, { created: [], updated: [], failed: [] });
 }
 

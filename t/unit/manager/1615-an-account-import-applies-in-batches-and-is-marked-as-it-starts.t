@@ -45,6 +45,10 @@ my ( $die_on, $die_after_make );
     *Lazysite::Manager::AccountImport::_now = sub { return ( {%acc}, {}, {}, {} ) };
     *Lazysite::Manager::Common::users_api   = sub {
         my ($p) = @_;
+        if ( $p->{action} eq 'claim-create' ) {
+            return { ok => 0, error => 'no such account' } unless $acc{ $p->{username} };
+            return { ok => 1, claim => "tok-$p->{username}", purpose => 'set-password' };
+        }
         die "unexpected action $p->{action}\n" unless $p->{action} eq 'account-approve';
         my $u = $p->{username};
         die "cut off before $u\n" if defined $die_on && $u eq $die_on;
@@ -124,7 +128,9 @@ subtest 'a 60-row import applies in three batches, each account made once' => su
         ok( $r3->{ok} && !$r3->{partial} && $r3->{finished}, 'the third finishes' );
         is( $r3->{done},                60, '60 done' );
         is( $r3->{totals}{created},     60, 'the totals count all 60 created' );
-        is( scalar @{ $r3->{created} }, 10, 'and the last request carries its own 10 rows' );
+        is( scalar @{ $r3->{created} }, 60, 'and its created list is the whole run' );
+        is( scalar( grep { $_->{claim_path} } @{ $r3->{created} } ), 10, 'with claim links only for the last request' );
+        is( scalar @{ $r3->{skipped} }, 0,                               'no skipped' );
         ok( _file($id)->{applied_at}, 'applied_at is set at the end' );
         is( _file($id)->{applied_by},                'op', 'by the acting account' );
         is( scalar( keys %acc ),                     60,   '60 accounts exist' );
@@ -210,7 +216,12 @@ subtest 'an account made just before the cut counts as done, and is not made aga
     ok( $res->{ok} && $res->{finished}, 'the resume finishes without failing' );
     is( $res->{totals}{failed}, 0, 'nothing failed' );
     is( $made{user003},         1, 'the account was made once' );
-    is( scalar( keys %acc ),    6, 'all six exist' );
+    is( scalar( grep { $_->[1] eq 'user003' && $_->[0] eq 'user-account-approve' } @audit ), 1, 'its audit row exists once' );
+    is( $res->{totals}{created}, 6, 'it counts as made by this run' );
+    is( ( grep { $_->{username} eq 'user003' } @{ $res->{created} } )[0]{claim_path}, '/claim?u=user003&c=tok-user003',
+        'a fresh claim link is shown for it' );
+
+    is( scalar( keys %acc ), 6, 'all six exist' );
 };
 
 subtest 'an account-approve that finds the account already there counts as done' => sub {
@@ -258,6 +269,66 @@ subtest 'a stale started mark reads as stopped and Continue resumes it' => sub {
     my $fresh = Lazysite::Manager::AccountImport::plan($id);
     ok( !$fresh->{stopped},    'and the run reads as going again' );
     ok( !exists $fresh->{run}, 'with no run id handed out' );
+};
+
+subtest 'the import lock: while it is held, apply and remove both refuse' => sub {
+    reset_world();
+    my $id = stage_n(3);
+    open my $lk, '>>', "$d/lazysite/auth/import/$id.lock" or die $!;
+    flock( $lk, 2 | 4 ) or die 'could not take the lock';
+    my $r = apply_with($id);
+    ok( !$r->{ok} && $r->{kind} eq 'conflict' && $r->{error} =~ /applying this import now/, 'apply is refused' );
+    is( scalar keys %acc, 0, 'and made nothing' );
+    my $x = Lazysite::Manager::AccountImport::remove( $id, actor => 'op', operator => 1 );
+    ok( !$x->{ok} && $x->{error} =~ /being applied/, 'remove is refused' );
+    ok( _file($id),                                  'and the import is still there' );
+    close $lk;
+    my $y = Lazysite::Manager::AccountImport::remove( $id, actor => 'op', operator => 1 );
+    ok( $y->{ok}, 'with the lock let go, remove works' );
+    ok( !_file($id) && !-e "$d/lazysite/auth/import/$id.lock", 'and leaves neither file' );
+};
+
+subtest 'remove refuses a running import and removes a stopped one' => sub {
+    reset_world();
+    my $id = stage_n(60);
+    apply_with( $id, actor => 'alice' );
+    my $x = Lazysite::Manager::AccountImport::remove( $id, actor => 'op', operator => 1 );
+    ok( !$x->{ok} && $x->{kind} eq 'conflict', 'a running import is not removed' );
+    like( $x->{error}, qr/started by alice on \d{4}-\d\d-\d\d \d\d:\d\d.*still being applied.*nothing was removed/, 'naming who and when' );
+    ok( _file($id), 'the file is still there' );
+    my $f = _file($id);
+    $f->{progress_at} = time - ( $Lazysite::Manager::AccountImport::STALE_SECONDS + 5 );
+    _write_file( $id, $f );
+    my $y = Lazysite::Manager::AccountImport::remove( $id, actor => 'op', operator => 1 );
+    ok( $y->{ok}, 'a stopped one is removed' );
+    ok( !_file($id) && !-e "$d/lazysite/auth/import/$id.lock", 'leaving no file' );
+};
+
+subtest 'a Continue that carries other mail and ticks is applied with the stored ones' => sub {
+    reset_world();
+    my $id = stage_n(30);
+    my $r1 = apply_with( $id, with => { mail => 0, updates => [] } );
+    is_deeply( _file($id)->{opts}, { mail => 0, updates => [] }, 'the run stored its choices' );
+    my @mailed;
+    {
+        no warnings 'redefine';
+        local *Lazysite::Manager::AccountImport::_mail_claim = sub { push @mailed, $_[0]; return '' };
+        my $r2 = apply_with( $id, with => { run => $r1->{run}, mail => 1, updates => ['user001:email'] } );
+        ok( $r2->{finished}, 'the run finishes' );
+        ok( !exists $r2->{mail}, 'the reply carries no mail summary: the stored choice was no mail' );
+    }
+    is( scalar @mailed, 0, 'nothing was mailed though the Continue asked for it' );
+    is_deeply( _file($id)->{opts}{updates}, [], 'and the ticks stayed as stored' );
+};
+
+subtest 'without an audit writer the rows come back in _audit_rows' => sub {
+    reset_world();
+    my $id = stage_n(3);
+    my $r = Lazysite::Manager::AccountImport::apply( $id, $id, operator => 1, actor => 'op' );
+    ok( $r->{finished}, 'finished' );
+    is( scalar @{ $r->{_audit_rows} || [] }, 3,          'three rows are returned' );
+    is( $r->{_audit_rows}[0][0], 'user-account-approve', 'as the dispatcher wrote them' );
+    is( scalar @audit,           0,                      'and none went to a writer' );
 };
 
 subtest 'the time bound ends a batch too' => sub {
@@ -318,7 +389,7 @@ function fetch(url, opt) {
 }
 function out(o) { console.log(JSON.stringify(o)); }
 function part(n, total) { return function () { return mgFakeResp({ ok: 1, partial: 1, run: 'R1', done: n * 25, total: total || 60, created: [{ username: 'u' + n, claim_path: '/c/' + n }] }); }; }
-function fin() { return function () { return mgFakeResp({ ok: 1, finished: 1, run: 'R1', done: 60, total: 60, created: [{ username: 'last', claim_path: '/c/l' }], totals: { created: 60 } }); }; }
+function fin() { return function () { return mgFakeResp({ ok: 1, finished: 1, run: 'R1', done: 60, total: 60, created: [{ username: 'u1' }, { username: 'u2' }, { username: 'last', claim_path: '/c/l' }, { username: 'old', earlier: 1 }], totals: { created: 60 } }); }; }
 function reset() { calls = []; queue = []; always = null; fails = []; reviews = 0; listed = 0; ids['apply-progress'].textContent = ''; ids['result-rows'] = new El('x'); }
 JS
 
@@ -390,7 +461,7 @@ subtest 'the page repeats while partial, shows N of M, and stops at the round li
     is( $s->{run2},  'R1',            'the second carries the one the answer gave' );
     is( $s->{run3},  'R1',            'and the third' );
     is( $s->{mail1}, JSON::PP::false, 'the mail choice is sent' );
-    is( $s->{rows},  3,               'the created rows of every batch are shown' );
+    is( $s->{rows},  4, 'the whole run is shown, with the earlier account flagged' );
     ok( scalar( grep { $_ eq '25 of 60 accounts' } @{ $s->{progress} } ), 'the page shows "25 of 60 accounts"' );
     ok( scalar( grep { $_ eq '50 of 60 accounts' } @{ $s->{progress} } ), 'and "50 of 60 accounts"' );
     is( $s->{fails}, 0, 'no warning' );

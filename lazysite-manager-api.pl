@@ -3425,6 +3425,8 @@ if ( ( $ENV{REQUEST_METHOD} // '' ) eq 'POST' || $AUDIT_FAILED ) {
                 $skip_audit = 1;
             }
         }
+        $skip_audit = 1    # SM1615: one dispatcher row an apply, with its last request
+            if $aud_action eq 'accounts-import-apply' && ref $result eq 'HASH' && $result->{partial};
         audit_log( $auth_user, $aud_action, $aud_target, _request_ip(),
             ( $ok ? 'ok' : 'fail' ), ( $token_auth ? 'api' : 'ui' ),
             $detail )
