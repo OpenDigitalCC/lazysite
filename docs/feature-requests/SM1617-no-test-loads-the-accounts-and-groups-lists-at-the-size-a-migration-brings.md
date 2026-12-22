@@ -4,7 +4,8 @@ title: "SM1617: no test loads the accounts and groups lists at the size a migrat
 subtitle: "The Users page of 0.17.2 failed to load at 682 imported accounts. Paging came in 0.17.10 (SM1361); the tests that hold it use a handful of accounts, so the load time at several hundred is not held by any test."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
+status-note: "SHIPPED (next release) - t/unit/users/1617 generates 700 accounts and five groups and times the pages first-load calls (users-page limit 50, group-settings-get, list) within 30 s, each answering a page with next_cursor and total. Test only; no runtime change."
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: tests
