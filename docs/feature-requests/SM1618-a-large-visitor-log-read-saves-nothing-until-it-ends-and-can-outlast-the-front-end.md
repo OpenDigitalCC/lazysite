@@ -4,10 +4,11 @@ title: "SM1618: a large visitor-log read saves its progress only at the end, so 
 subtitle: "On a multi-domain instance running 0.17.2, `analyse_visitors` answered 504 after 30.3 s, and the next call answered in full after 29.7 s. The ingest reads every new line in one pass and writes its byte offsets once, after the last file."
 brand: plain
 standard-margins: true
-status: candidate
+status: shipped
 raised: 2026-12-20
 raised-by: "the sites agent, sites.lazysite.io on 0.17.2, 20 December 2026"
 area: performance
+status-note: "SHIPPED (next release) - stats.pl reads the visitor log in bounded steps (ingest_seconds, default 10; ingest_max_lines): offsets and cache saved when the budget is spent, reply says partial with the bytes and files remaining, no day finalised mid-read. Item 4 (SM1616) and the page repeating a partial read are not done here."
 ---
 
 # What happens

@@ -235,6 +235,17 @@ our $COUNTING_BASIS = 5;
 # reaches anything that increments it - the trap t/lint/39 exists for.
 our %WORK = ( log_files_read => 0, log_bytes_read => 0, day_files_written => 0 );
 
+# SM1618: THE INGEST WORKS IN BOUNDED STEPS. A first or large read used to read
+# every new line in one pass and write the byte offsets once, at the end, so a
+# read cut off by the front end's limit saved nothing and the next call met the
+# same work. Now each call has a budget (stats.conf `ingest_seconds`, default
+# 10, 0 for none; `ingest_max_lines`, default none, so a test can be exact).
+# When it is spent the lines read so far are tallied, the offsets saved with the
+# cache, and the reply says the read is partial and what remains. %INGEST is the
+# last ingest's account of itself; $NO_BUDGET is set by the repair, which must
+# finish in one pass.
+our ( %INGEST, $NO_BUDGET );
+
 # SM336: A SESSION HAS A BOUNDARY.
 #
 # Visitor tokens are day-scoped, not session-scoped, so without one every
@@ -706,6 +717,11 @@ if ( $arg{describe} ) {
                 { key => 'retention_days', label => 'First-party retention (days)', type => 'text', default => '90' },
                 { key => 'window_days', label => 'Window (days)', type => 'text', default => '30' },
                 { key => 'top_n', label => 'Top N (pages / referrers)', type => 'text', default => '15' },
+                # SM1618: the per-call read budget.
+                { key => 'ingest_seconds', label => 'Read budget per call (seconds)', type => 'text', default => '10',
+                    note => 'A large or first read of the visitor log is done in steps of about this long, saving its place each time, so no single call outlasts the web server\'s limit. A partial answer says so and how much remains. 0 reads everything in one call.' },
+                { key => 'ingest_max_lines', label => 'Read budget per call (lines)', type => 'text', default => '',
+                    note => 'Optional: also stop a call after this many log lines. Empty means no line limit.' },
                 # SM335: `anonymise_ip` was RETIRED here. Both readers now share
                 # one tally, and that tally always anonymises - a /24 truncation
                 # then a hash, before anything is stored. The export has always
@@ -1198,20 +1214,18 @@ sub scan_first_party {
     $window = 30 if $window < 1;
 
     my $cache = _load_export_cache() || {};
-    _export_ingest_first_party( $cfg, $cache, \@files );
+    _export_ingest_first_party( $cfg, $cache, \@files, undef, _ingest_budget($cfg) );
     # SM542: fold the form outcomes in BEFORE the day is persisted and
     # finalised, or a day first reached by the page refresh is written with
     # forms:{} for good - the final marker stops every later export rewriting
     # it. Same call _export_assemble makes; both entry points now write the
     # same durable record.
     _ingest_form_events( $cache, $cfg );
-    _persist_durable( $cache, $cfg );
-    _trails_flush( $cache, $cfg );    # SM393: before the cache is saved, so a
-                                      # written trail is never held twice
-    _save_export_cache($cache);
+    _finish_ingest( $cache, $cfg );
 
     my $out = _page_view_from_buckets( $cfg, $cache, $window );
     $out->{source} = 'first-party';
+    $out = { %{$out}, _partial_fields() };
     return $out;
 }
 
@@ -1366,13 +1380,11 @@ sub scan_stats {
         # through unchanged, so the page still explains itself.
         return $ingested;
     }
-    _persist_durable( $cache, $cfg );
-    _trails_flush( $cache, $cfg );    # SM393: before the cache is saved, so a
-                                      # written trail is never held twice
-    _save_export_cache($cache);
+    _finish_ingest( $cache, $cfg );
 
     my $out = _page_view_from_buckets( $cfg, $cache, $window );
     $out->{source} = 'server-log';
+    $out = { %{$out}, _partial_fields() };
     return $out;
 }
 
@@ -3042,7 +3054,8 @@ sub cmd_recount {
         unlink $path if -f $path;
     }
 
-    # The ordinary path does the work.
+    # The ordinary path does the work - in one pass, with no ingest budget.
+    $NO_BUDGET = 1;
     export_stats(30);
 
     my %after;
@@ -3239,7 +3252,7 @@ sub export_stats {
     my @fp    = first_party_files();
     my $cache = _load_export_cache() || {};
     if (@fp) {
-        _export_ingest_first_party( $cfg, $cache, \@fp );
+        _export_ingest_first_party( $cfg, $cache, \@fp, undef, _ingest_budget($cfg) );
         return _export_assemble( $cfg, $cache, $window, 'first-party' );
     }
 
@@ -3303,13 +3316,19 @@ sub _export_ingest_server_log {
     my $site_host   = _site_domain();
 
     my $offset = $cache->{offset} // 0;
+    my $budget = _ingest_budget($cfg);
+    %INGEST = ( partial => 0, remaining_bytes => 0, remaining_files => 0, lines => 0 );
     if ( $size > $offset ) {
         open my $fh, '<', $log
             or return _cannot_read( 'the visitor log', $log );
         seek $fh, $offset, 0;
         my @batch;
+        my ( $pos, $spent ) = ( $offset, 0 );    # SM1618
         while ( my $line = <$fh> ) {
             last unless $line =~ /\n\z/;    # incomplete final line: process next time
+            if ( _budget_spent( $budget, $INGEST{lines} ) ) { $spent = 1; last }
+            $INGEST{lines}++;
+            $pos += length $line;
             my $p = _parse_line($line) or next;
             # PLO-4: same input, deterministic - once per line, not twice.
             my $vis_token = _visitor_token( _anon_ip( $p->{ip} ) );
@@ -3337,6 +3356,12 @@ sub _export_ingest_server_log {
         }
         close $fh;
         $cache->{offset} = $size;
+        if ($spent) {
+            $cache->{offset}         = $pos;
+            $INGEST{partial}         = 1;
+            $INGEST{remaining_bytes} = $size - $pos;
+            $INGEST{remaining_files} = 1;
+        }
         _tally_batch( $cache, \@batch, $cfg );    # SM213: two-pass (scanner + 404 split)
     }
 
@@ -3347,7 +3372,8 @@ sub _export_ingest_server_log {
 # server-log path uses. Day files are append-only, so a per-file byte offset
 # is all the incremental state needed; pruned files simply drop out.
 sub _export_ingest_first_party {
-    my ( $cfg, $cache, $files, $keep ) = @_;    # P15: $keep, a per-event filter
+    my ( $cfg, $cache, $files, $keep, $budget ) = @_;    # P15: $keep, a per-event filter
+    %INGEST = ( partial => 0, remaining_bytes => 0, remaining_files => 0, lines => 0 );
     if ( ( $cache->{v} // 0 ) != 2 || ref $cache->{files} ne 'HASH' ) {
         %{$cache} = ( v => 2, files => {}, days => {}, events => [] );
     }
@@ -3362,12 +3388,18 @@ sub _export_ingest_first_party {
     delete @{ $cache->{files} }{ grep { !$live{$_} } keys %{ $cache->{files} } };
 
     my @batch;
+    my $spent = 0;    # SM1618: the budget ran out; later files wait for the next call
     for my $f ( @{$files} ) {
         my ($base) = $f =~ m{([^/]+)$};
         my $size   = ( -s $f )              // 0;
         my $offset = $cache->{files}{$base} // 0;
         $offset = 0 if $offset > $size;    # rewritten/truncated: reprocess
         next unless $size > $offset;
+        if ($spent) {
+            $INGEST{remaining_bytes} += $size - $offset;
+            $INGEST{remaining_files}++;
+            next;
+        }
         open my $fh, '<', $f
             or do { _cannot_read( 'a visitor log', $f ); next };
         seek $fh, $offset, 0;
@@ -3376,6 +3408,10 @@ sub _export_ingest_first_party {
         $WORK{log_bytes_read} += ( $size - $offset );    # SM342
         while ( my $line = <$fh> ) {
             last unless $line =~ /\n\z/;    # incomplete final line: next time
+            # SM1618: checked BEFORE the line is taken, so a line the budget
+            # stops at is left for the next call and the offset never passes it.
+            if ( _budget_spent( $budget, $INGEST{lines} ) ) { $spent = 1; last }
+            $INGEST{lines}++;
             $pos += length $line;
             my $r = eval { JSON::PP::decode_json($line) } or next;
             next unless ref $r eq 'HASH' && defined $r->{t};
@@ -3438,8 +3474,67 @@ sub _export_ingest_first_party {
         }
         close $fh;
         $cache->{files}{$base} = $pos;
+        if ($spent) {
+            $INGEST{partial} = 1;
+            $INGEST{remaining_bytes} += $size - $pos;
+            $INGEST{remaining_files}++;
+            $WORK{log_bytes_read} -= ( $size - $pos );
+        }
     }
     _tally_batch( $cache, \@batch, $cfg );    # SM213: two-pass (scanner + 404 split)
+    return;
+}
+
+# SM1618: the budget for one call, from stats.conf. Seconds default to 10
+# (0 = no time limit); lines default to none. The repair runs without one.
+sub _ingest_budget {
+    my ($cfg) = @_;
+    return undef if $NO_BUDGET;
+    my $secs = ( defined $cfg->{ingest_seconds} && $cfg->{ingest_seconds} =~ /\A\d+\z/ )
+        ? $cfg->{ingest_seconds} + 0 : 10;
+    my $lines = ( defined $cfg->{ingest_max_lines} && $cfg->{ingest_max_lines} =~ /\A\d+\z/ )
+        ? $cfg->{ingest_max_lines} + 0 : 0;
+    return undef unless $secs || $lines;
+    return { deadline => ( $secs ? time() + $secs : 0 ), lines => $lines };
+}
+
+# True once the lines taken so far reach the line budget, or the deadline has
+# passed (the clock is read every 64 lines).
+sub _budget_spent {
+    my ( $budget, $taken ) = @_;
+    return 0 unless $budget;
+    return 1 if $budget->{lines} && $taken >= $budget->{lines};
+    return 1 if $budget->{deadline} && ( $taken & 63 ) == 0 && time() >= $budget->{deadline};
+    return 0;
+}
+
+# SM1618: the reply fields for a partial read. Empty when the read finished, so
+# a complete answer is exactly what it was before.
+sub _partial_fields {
+    return () unless $INGEST{partial};
+    return (
+        partial => JSON::PP::true,
+        ingest  => {
+            remaining_bytes => $INGEST{remaining_bytes},
+            remaining_files => $INGEST{remaining_files},
+            lines_read      => $INGEST{lines},
+            note => 'The visitor log is read in steps. This answer covers what has been read so far; ask again to continue.',
+        },
+    );
+}
+
+# SM1618: persist, flush the trails and save the cache - except after a partial
+# read, which saves the cache (the offsets are the progress) and nothing else:
+# _persist_durable marks a closed day final the first time it sees it closed,
+# and a day read only in part must not be finalised.
+sub _finish_ingest {
+    my ( $cache, $cfg ) = @_;
+    unless ( $INGEST{partial} ) {
+        _persist_durable( $cache, $cfg );
+        _trails_flush( $cache, $cfg );    # SM393: before the cache is saved, so a
+                                          # written trail is never held twice
+    }
+    _save_export_cache($cache);
     return;
 }
 
@@ -3550,10 +3645,9 @@ sub _export_assemble {
     # every call - which is the write amplification the write-once rule existed
     # to avoid, reintroduced by the fix for it.
     unless ( $opt{ephemeral} ) {
-        _persist_durable( $cache, $cfg ); # SM213: mirror the day-buckets to the durable store
-        _trails_flush( $cache, $cfg );    # SM393: this is the path --export takes,
-                                          # so a trail recorded here is written here
-        _save_export_cache($cache);
+        # SM213, SM393, SM1618: persist the day-buckets, flush trails, save the
+        # cache (after a partial read: the cache only).
+        _finish_ingest( $cache, $cfg );
     }
 
     # --- assemble the window view from the day-buckets ---
@@ -3698,6 +3792,8 @@ sub _export_assemble {
         # the moved traffic are ONE schema change, not four, and shipping them
         # apart would mean three releases each of which contradicts the last.
         schema_version => '3',
+        # SM1618: present only when the read was cut short by its budget.
+        ( $opt{ephemeral} ? () : _partial_fields() ),
 
         # SM907 AT6: WHICH LOGS WOULD NOT OPEN. Absent when every read was clean,
         # so a caller that finds it knows the counts below are short by an unknown
