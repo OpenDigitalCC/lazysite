@@ -88,6 +88,15 @@ sub api {
     return ref $r eq 'HASH' ? $r : { ok => 0, _raw => $out };
 }
 
+sub slurp { my ($p) = @_; open my $fh, '<', $p or return ''; local $/; my $x = <$fh>; close $fh; return $x }
+
+sub api_with {
+    my ( $script, $d, $p ) = @_;
+    my $out = run_child( [ $^X, $script, '--api', '--docroot', $d ], stdin => encode_json($p), stderr => 'discard' )->{out};
+    my $r = eval { decode_json( $out // '' ) };
+    return ref $r eq 'HASH' ? $r : { ok => 0, _raw => $out };
+}
+
 sub heals {
     my ( $d, $p ) = @_;
     my $f = "$lib/count-$$.txt";
@@ -118,6 +127,44 @@ subtest 'users-page: a paged request heals once too' => sub {
     is( scalar @{ $r->{users} }, 10, 'a page of ten' );
     my ( $n1, undef ) = heals( $small, { action => 'users-page', limit => 1, me => 'boss' } );
     is( $n, $n1, 'the same passes as for a page of one' );
+};
+
+subtest 'a store the heal would change: the new tool and the one before SM1626 answer and write the same' => sub {
+    # The tool as it was before SM1626 (commit cb5c57fe2), into a file of its own. It finds
+    # its modules through PERL5LIB, as the new one does.
+    my $old = "$lib/old-users-tool.pl";
+    my $src = run_child( [ 'git', '-C', repo_root(), 'show', 'cb5c57fe2:tools/lazysite-users.pl' ], stderr => 'discard' )->{out};
+    ok( length( $src // '' ) > 1000, 'the tool before SM1626 is read from git' ) or return;
+    spit( $old, $src );
+
+    # A store from before the layer roles: analysts, lead-readers and cap-audit absent, with
+    # no record that they were adopted, so the heal has roles to adopt on its first pass.
+    my $a = fixture(12);
+    my $gsf = "$a/lazysite/auth/groups-settings.json";
+    my $gs  = decode_json( slurp($gsf) );
+    delete @{$gs}{qw(analysts lead-readers cap-audit)};
+    delete $gs->{$_}{seeded} for grep { ref $gs->{$_} eq 'HASH' } keys %$gs;
+    spit( $gsf, encode_json($gs) );
+    my %gone = map { $_ => 1 } qw(analysts lead-readers cap-audit);
+    my @rows = grep { length } split /\n/, slurp("$a/lazysite/auth/groups");
+    spit( "$a/lazysite/auth/groups",
+        join( '', map { /^([^:]+):/ && !$gone{$1} ? "$_\n" : () } @rows ) );
+    unlink "$a/lazysite/auth/bundles-adopted.json";
+    ok( !decode_json( slurp($gsf) )->{analysts}, 'analysts is absent before the first read' );
+
+    my $b = site_tempdir();
+    run_child( [ 'cp', '-a', "$a/.", $b ], stderr => 'discard' );
+
+    my $out_new = api_with( $tool, $a, { action => 'users-page', me => 'boss' } );
+    my $out_old = api_with( $old,  $b, { action => 'users-page', me => 'boss' } );
+    ok( $out_new->{ok} && $out_old->{ok}, 'both answered' ) or return diag( explain [ $out_new, $out_old ] );
+    ok( decode_json( slurp($gsf) )->{analysts}, 'the read adopted analysts: the heal had work to do' );
+    is_deeply( $out_new, $out_old, 'the decoded users-page answers are equal' );
+    for my $file (qw(groups-settings.json bundles-adopted.json)) {
+        my ( $x, $y ) = map { -f "$_/lazysite/auth/$file" ? decode_json( slurp("$_/lazysite/auth/$file") ) : undef } ( $a, $b );
+        is_deeply( $x, $y, "$file written afterwards is equal" );
+    }
+    is( slurp("$a/lazysite/auth/groups"), slurp("$b/lazysite/auth/groups"), 'and so are the memberships' );
 };
 
 subtest 'each account is what settings-get gives it' => sub {

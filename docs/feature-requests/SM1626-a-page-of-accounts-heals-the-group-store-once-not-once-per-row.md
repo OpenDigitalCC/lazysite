@@ -5,10 +5,10 @@ subtitle: "The Users page's first load (users-page, limit 50) took 8 to 9 s at 7
 brand: plain
 standard-margins: true
 status: shipped
+status-note: "SHIPPED (next release) - users-page, users-detail and keys-list heal the group store once per request and derive each account without healing (_derive_settings). Answers unchanged (decoded, and the group store written, equal to the tool before); the heal ran 51 times for 50 rows, now once. Tests: t/unit/users/1626. settings-get, one account, unchanged."
 raised: 2026-12-22
 raised-by: "the SM1617 test, which timed the Users page's first load at migration size"
 area: users
-status-note: "SHIPPED (next release) - users-page, users-detail and keys-list heal the group store once per request and derive each account without healing (_derive_settings). Answers byte-identical; the heal pass ran 51 times for a page of 50, now once. Tests: t/unit/users/1626. settings-get, one account, unchanged."
 ---
 
 # What happens
@@ -22,7 +22,7 @@ The SM1617 test timed the Users page's first load: 9.2 s at 701 accounts and 8.5
 # What is asked
 
 1. Heal once for the request, then derive each account without healing, in `users-page`, `users-detail` and `cmd_keys_list`. The answers are unchanged: the heal is idempotent and nothing between two accounts of one request writes the group store.
-2. A test that the answers are what `settings-get` gives each account (created_by chains, scope ceilings, `scope_independent`, `managed_by`, `disabled`), and a test that counts the heal passes of a request.
+2. A test that the answers are what `settings-get` gives each account, and what the tool before the change answers and writes on a store the heal changes (created_by chains, scope ceilings, `scope_independent`, `managed_by`, `disabled`), and a test that counts the heal passes of a request.
 
 # Not asked
 
