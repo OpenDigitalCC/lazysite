@@ -169,7 +169,7 @@ sub reinstall {
     local $ENV{LAZYSITE_POOLS_DIR} = $o{pools_dir} // "$PROBE_DIR/no-pools";
     local $ENV{SM1590_STUB}        = $o{stub} ? "$PROBE_DIR/stub-$o{stub}.pl" : '';
     local $ENV{LAZYSITE_INSTALL_PROBE_TIMEOUT} = $o{timeout} // '';
-    my ( $out, $rc ) = run( [ $^X, $INSTALL, '--mode', 'reinstall', '--docroot', $d, '--cgibin', dirname($d) . '/cgi-bin', '--serving-group', $GROUP, ( $o{dry_run} ? '--dry-run' : () ) ] );
+    my ( $out, $rc ) = run( [ $^X, $INSTALL, '--mode', $o{mode} // 'reinstall', '--docroot', $d, '--cgibin', dirname($d) . '/cgi-bin', '--serving-group', $o{group} // $GROUP, ( $o{dry_run} ? '--dry-run' : () ) ] );
     my @lines = split /\n/, slurp($log);
     return ( $out, $rc, \@lines );
 }

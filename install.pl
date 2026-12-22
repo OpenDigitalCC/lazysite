@@ -817,6 +817,7 @@ sub cmd_restore_full {
     # group write, where under 002 it happened to come out right. Note which
     # declared directories exist before, and give the ones the extraction made
     # their declared mode; one that was already there is the sysop's.
+    remove_stale_asides($docroot);
     my %had = map { $_ => 1 } grep { -d $_ && !-l $_ } keys %main::INSTALL_DIR_MODE;
     # The archive's own "./" entry would also re-mode the docroot itself under the
     # umask, so its mode before is put back after.
@@ -1121,6 +1122,11 @@ sub cmd_install {
     my $state_path = state_path( $o->{docroot} );
     my $state      = load_state($state_path);
 
+# SM1630: a page an interrupted upgrade left aside (SM1590) goes back on EVERY run on a docroot
+# that is there, before the first refusal: a run refused, skipped by the channel ladder or with
+# nothing to do must not leave /pay answering 404 until a later run gets through.
+    restore_asides($o);
+
     if ( defined( my $why = select_engine( $o, $state ) ) ) {
         print {*STDERR} $why;
         return 2;
@@ -1234,9 +1240,6 @@ sub cmd_install {
     }
     info( '  not in this payload, left out: ' . join( ', ', sort keys %ABSENT_EXT ) )
         if %ABSENT_EXT;
-
-    # ---- a page left aside by an interrupted upgrade (SM1590) ----
-    restore_asides($o);
 
     # ---- plan ----
     my $plan = compute_plan( $manifest, $state, \%subs );
@@ -1643,25 +1646,57 @@ sub put_back {
     return @bad;
 }
 
+# SM1630: where an aside file can be: the content root and each host's cache directory. The names in
+# one, sorted; a directory that cannot be read has none.
+sub aside_dirs {
+    my ($docroot) = @_;
+    my @dirs      = ($docroot);
+    my $hosts     = lazysite_dir_for($docroot) . '/cache/hosts';
+    if ( opendir my $hd, $hosts ) {
+        push @dirs, map { "$hosts/$_" } grep { !/\A\./ && -d "$hosts/$_" } sort readdir $hd;
+        closedir $hd;
+    }
+    return @dirs;
+}
+
+sub aside_names {
+    my ($dir) = @_;
+    opendir my $dh, $dir or return ();
+    my @asides = sort grep { /\A\..+\.sm1590-aside\z/ } readdir $dh;
+    closedir $dh;
+    return @asides;
+}
+
+# SM1630: --restore-full AND A PAGE LEFT ASIDE. The restore lays the backup over the docroot and leaves
+# a file the backup does not hold where it is, so a .<name>.sm1590-aside left by a killed upgrade would
+# survive it, and the next upgrade's restore_asides would put back a page the restored site never had (or
+# name one that conflicts with the backup's own). The backup is what the site is to be, so before it is
+# extracted every aside file in the content root goes, and each is named. The host caches are cleared
+# whole by the restore afterwards. The unlink takes a link at the name away and never follows it, and a
+# directory at the name is left.
+sub remove_stale_asides {
+    my ($docroot) = @_;
+    my $n = 0;
+    for my $a ( aside_names($docroot) ) {
+        my $f = "$docroot/$a";
+        next if !-l $f && -d _;
+        if ( unlink $f ) { $n++; info("  aside:     removed $f (an interrupted upgrade left it; the backup is what the site becomes)") }
+        else             { warn "install.pl: could not remove the aside file $f: $!\n" }
+    }
+    return $n;
+}
+
 # SM1590: A RUN KILLED WHILE A COPY WAS ASIDE leaves .<name>.sm1590-aside beside it (and for each render).
 # The install state is written at the end, so the next run would plan that page as already gone and never
 # ask about it: so, before it plans, every such file goes back where it came from - in the content root and
 # in each host's cache. A file that has come back some other way, so that the name is taken, is left and
 # named. A dry run says what it would put back and puts nothing.
 sub restore_asides {
-    my ($o)     = @_;
+    my ($o) = @_;
     my $docroot = $o->{docroot};
-    my @dirs    = ($docroot);
-    my $hosts   = lazysite_dir_for($docroot) . '/cache/hosts';
-    if ( opendir my $hd, $hosts ) {
-        push @dirs, map { "$hosts/$_" } grep { !/\A\./ && -d "$hosts/$_" } readdir $hd;
-        closedir $hd;
-    }
-    for my $dir (@dirs) {
-        opendir my $dh, $dir or next;
-        my @asides = sort grep { /\A\..+\.sm1590-aside\z/ } readdir $dh;
-        closedir $dh;
-        for my $a (@asides) {
+    return unless defined $docroot && -d $docroot; # SM1630: a docroot that is not there has nothing aside
+    for my $dir ( aside_dirs($docroot) ) {
+        for my $a ( aside_names($dir) ) {
             ( my $orig = $a ) =~ s/\A\.//;
             $orig =~ s/\.sm1590-aside\z//;
             my ( $from, $to ) = ( "$dir/$a", "$dir/$orig" );
@@ -1755,8 +1790,9 @@ sub page_status {
 # SM1590: A POOL THAT HOLDS THE OLD ENGINE. A site on the FastCGI pool has the engine in memory until
 # the pool restarts (UPGRADE.md, "After an upgrade, restart anything holding engine code"), so a copy
 # removed now would 404 on the old code. The engine is the whole of what a pool loads: the processor,
-# lazysite-processor/ beside it and lib/ in the engine's root, and the hook for a page an extension ships
-# is in them, not in the processor file alone. engine_state records each file's checksum and the newest
+# lazysite-processor/ beside it, lib/ in the engine's root and the installed extensions' code (SM1630:
+# extension_code_roots), and the hook for a page an extension ships is in them, not in the processor file
+# alone. engine_state records each file's checksum and the newest
 # mtime; it is taken before the file step (for a run with a moved page) and again here.
 # stale_pool_socket returns the pool's socket when a pool conf names this docroot, its socket answers, and
 # the pool is older than the engine the upgrade installed: some engine file changed in this run (the pool
@@ -1765,7 +1801,7 @@ sub page_status {
 sub engine_state {
     my ( $cgibin, $engine ) = @_;
     my ( %sha, $newest );
-    for my $r ( "$cgibin/lazysite-processor.pl", "$cgibin/lazysite-processor", "$engine/lib" ) {
+    for my $r ( "$cgibin/lazysite-processor.pl", "$cgibin/lazysite-processor", "$engine/lib", extension_code_roots($engine) ) {
         next unless -e $r;
         my @files;
         if ( -d $r ) { File::Find::find( { no_chdir => 1, wanted => sub { push @files, $File::Find::name if -f $File::Find::name } }, $r ) }
@@ -1779,6 +1815,21 @@ sub engine_state {
         }
     }
     return { sha => \%sha, newest => $newest // 0 };
+}
+
+# SM1630: THE EXTENSION CODE A POOL LOADS. The extension that answers /pay is not in the processor or
+# lib/: it is under {ENGINE}/extensions (the site root beside the docroot, or the payload on a shared
+# engine). Two things there are code a pool holds: each extension's descriptor, extensions/<id>.pl, and
+# its payload lib, extensions/<id>/lib (the modules the descriptor and the hooks load). The rest of an
+# extension's payload (pages/, assets/, templates/, manager/, tools/, its state) is content or runs in
+# its own process, so it is left out: an upgrade that changes only those does not make a pool stale.
+sub extension_code_roots {
+    my ($engine) = @_;
+    my $dir = "$engine/extensions";
+    opendir my $dh, $dir or return ();
+    my @names = sort grep { !/\A\./ } readdir $dh;
+    closedir $dh;
+    return map { -f "$dir/$_" && /\.pl\z/ ? "$dir/$_" : -d "$dir/$_/lib" ? "$dir/$_/lib" : () } @names;
 }
 
 sub engine_changed {
