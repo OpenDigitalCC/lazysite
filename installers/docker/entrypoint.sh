@@ -635,7 +635,9 @@ pool_values() {    # NAME
     pool_docroot=$SITES/$1/html
     pool_front=1
     pool_cgibin=$ENGINE
-    pool_socket=$POOL_RUN/$1.sock
+    # Where it serves: an on-demand pool binds in $POOL_RUN and is moved to $RUN once it
+    # accepts (site_live), so $RUN/NAME.sock is the socket a serving site has either way.
+    pool_socket=$RUN/$1.sock
     pool_workers=$WORKERS
 }
 

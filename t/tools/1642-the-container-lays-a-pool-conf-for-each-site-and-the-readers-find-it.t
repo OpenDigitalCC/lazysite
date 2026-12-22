@@ -259,7 +259,8 @@ for my $n (qw(alpha beta)) {
     is( $conf{CGIBIN},     $env{CGIBIN},     "$n: CGIBIN= is the pool's CGIBIN" );
     is( $conf{CGIBIN},     $eng,             "$n: and is the engine" );
     is( $conf{WORKERS},    $env{WORKERS},    "$n: WORKERS= is the pool's WORKERS" );
-    is( $conf{SOCKET}, "$env{RUNDIR}/$n.sock", "$n: SOCKET= is where the pool is given to bind" );
+    is( $conf{SOCKET}, "$run/$n.sock", "$n: SOCKET= is the socket the serving site has" );
+    ok( -S $conf{SOCKET}, "$n: and the socket is there" );
 
     is( $env{EXISTED},            1, "$n: the conf existed before the pool started" );
     is( $env{LAZYSITE_POOLS_DIR}, $d, "$n: the pool was spawned with its own site's directory" );
@@ -337,6 +338,8 @@ ok( -f "$pools/alpha/alpha.conf",     'a woken site has its conf' );
     is( $env{LAZYSITE_POOLS_DIR}, "$pools/alpha", 'and the pool was given alpha\'s directory' );
     my %ac = kv("$pools/alpha/alpha.conf");
     is( $env{DOCROOT}, $ac{DOCROOT}, 'and the conf names the docroot the pool has' );
+    is( $ac{SOCKET}, "$run/alpha.sock", 'SOCKET= names the socket the woken site serves on (not the one it binds first)' );
+    isnt( $env{RUNDIR}, $run, 'the woken pool was given another directory to bind in' );
     my ($l) = runtime_lines('alpha');
     like( $l, qr/\Awanted=0 pools=\Q$pools\E\/alpha check=\Q$pools\E\/alpha existed=1\z/, 'the runtime of the woken site had the conf before it started' );
 }
