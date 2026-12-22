@@ -184,6 +184,10 @@ function showResult(acc, d) {
   var rows = document.getElementById('result-rows');
   rows.textContent = '';
   acc.created.forEach(function(c) {
+    if (c.claimed_since_cut) {
+      rows.appendChild(row(c.username, 'made before the run was cut off; claimed since the cut: no link needed'));
+      return;
+    }
     if (c.earlier) {
       rows.appendChild(row(c.username, 'made before this page was loaded - its claim link is not shown here'
         + (c.mailed ? ' (mailed)' : c.mail_error ? ' - not handed over: ' + c.mail_error + '; tell the person to use "forgot password"'

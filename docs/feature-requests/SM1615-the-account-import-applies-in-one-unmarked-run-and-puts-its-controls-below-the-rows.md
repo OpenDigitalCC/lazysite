@@ -32,3 +32,7 @@ The wording of the page when an answer is not JSON is SM1616.
 # Order
 
 Medium. Nothing here changes who may apply or what an apply creates. A migration of several hundred accounts meets it on the first apply.
+
+# Built
+
+The apply runs in batches of at most 25 rows or 10 seconds, marked as started in the import's own file, with the audit row written as each account is made. An account made just before a cut is counted on resume; a fresh claim link is issued only when it has not been claimed since. A cut between the claim mail and the save that clears the in-flight mark sends one more mail on resume; that duplicate is accepted.

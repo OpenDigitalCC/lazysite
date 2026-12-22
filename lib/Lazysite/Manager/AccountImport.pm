@@ -454,14 +454,26 @@ sub _new_run {
 sub _progress {
     my ($d) = @_;
     my $p   = $d->{progress} ||= {};
-    $p->{$_} = [] for grep { ref $p->{$_} ne 'ARRAY' } qw(created failed updated change_failed skipped needs_link resumed);
+    $p->{$_} = [] for grep { ref $p->{$_} ne 'ARRAY' } qw(created failed updated change_failed skipped needs_link resumed claimed_since);
     $p->{mail}       ||= {};
     $p->{mailed}     ||= 0;
     $p->{not_mailed} ||= 0;
     return $p;
 }
 
+# Does the account hold a password or any other credential? The users store keeps
+# '' for an account nobody has claimed; a redeemed claim sets a password hash, a
+# token hash or the passkey marker.
+sub _has_credential {
+    my ($u) = @_;
+    require Lazysite::Auth::Verify;
+    local $Lazysite::Auth::Settings::AUTH_DIR = Lazysite::Auth::Acl::settings_dir();
+    my %users = Lazysite::Auth::Verify::read_users();
+    return length( $users{$u} // '' ) ? 1 : 0;
+}
+
 sub _when {
+
     return strftime( '%Y-%m-%d %H:%M', gmtime $_[0] ) }
 
 # Started, not applied, and no progress for $STALE_SECONDS.
@@ -576,8 +588,15 @@ sub apply {
             $audit->( 'user-account-approve', $u, 1, "accounts import $d->{id}; made before the run was cut off" )
                 unless $in->{audited};
             my $c = { username => $u, groups => [], resumed => 1 };
-            my $res = Lazysite::Manager::Common::users_api( { action => 'claim-create', username => $u } ) || {};
-            if ( $res->{ok} && length( $res->{claim} // '' ) ) {
+          # A link only for an account nobody has claimed: one that holds a credential now
+          # needs none, and issuing one would hand out a way to replace it.
+            my $claimed = _has_credential($u);
+            my $res = $claimed ? {} : Lazysite::Manager::Common::users_api( { action => 'claim-create', username => $u } ) || {};
+            if ($claimed) {
+                $c->{claimed_since_cut} = 1;
+                push @{ $prog->{claimed_since} }, $u;
+            }
+            elsif ( $res->{ok} && length( $res->{claim} // '' ) ) {
                 my $q = sub { $_[0] =~ s/([^A-Za-z0-9_.~-])/sprintf( '%%%02X', ord $1 )/ger };
                 $c->{claim_path} = '/claim?u=' . $q->($u) . '&c=' . $q->( $res->{claim} );
                 if ($mail) {
@@ -715,7 +734,8 @@ sub apply {
     $d->{result} = { created => [ @{ $prog->{created} } ], failed => [ @{ $prog->{failed} } ],
         ( @{ $prog->{resumed} } ? ( made_before_cut => [ @{ $prog->{resumed} } ] ) : () ),
         ( @{ $prog->{needs_link} } ? ( needs_link => [ @{ $prog->{needs_link} } ] ) : () ),
-        ( @{ $prog->{updated} }    ? ( updated    => [ @{ $prog->{updated} } ] ) : () ) };
+        ( @{ $prog->{claimed_since} } ? ( claimed_since_cut => [ @{ $prog->{claimed_since} } ] ) : () ),
+        ( @{ $prog->{updated} } ? ( updated => [ @{ $prog->{updated} } ] ) : () ) };
     _save($d);
     log_event( 'INFO', 'accounts-import', 'accounts import applied', id => $d->{id},
         user => $who{actor}, created => scalar @{ $prog->{created} }, skipped => $n_skipped,
@@ -740,7 +760,8 @@ sub apply {
         totals  => { created => scalar @{ $prog->{created} }, skipped => $n_skipped,
             failed => scalar @{ $prog->{failed} }, updated => scalar @{ $prog->{updated} }, changes => $n_changes },
         ( @{ $prog->{needs_link} } ? ( needs_link => [ @{ $prog->{needs_link} } ] ) : () ),
-        ( @unmatched               ? ( unmatched  => \@unmatched ) : () ),
+        ( @{ $prog->{claimed_since} } ? ( claimed_since_cut => [ @{ $prog->{claimed_since} } ] ) : () ),
+        ( @unmatched                  ? ( unmatched => \@unmatched ) : () ),
         # SM1111 (0.15.7 test plan U9): "An import apply reported 'mailed 3, not
         # mailed 0' while the same site's sendmail could deliver nothing". `sent`
         # (kept: the key is part of the reply) counts mails the transport accepted,
