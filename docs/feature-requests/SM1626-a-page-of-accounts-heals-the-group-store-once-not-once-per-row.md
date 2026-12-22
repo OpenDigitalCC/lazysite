@@ -5,7 +5,7 @@ subtitle: "The Users page's first load (users-page, limit 50) took 8 to 9 s at 7
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - users-page, users-detail and keys-list heal the group store once per request and derive each account without healing (_derive_settings). Answers unchanged (decoded, and the group store written, equal to the tool before); the heal ran 51 times for 50 rows, now once. Tests: t/unit/users/1626. settings-get, one account, unchanged."
+status-note: "SHIPPED (next release) - users-page, users-detail and keys-list heal the group store once per request and derive each account without healing (_derive_settings). Answers unchanged (checked once against the tool before); the heal ran 51 times for 50 rows, now once. Tests: t/unit/users/1626. settings-get, one account, unchanged."
 raised: 2026-12-22
 raised-by: "the SM1617 test, which timed the Users page's first load at migration size"
 area: users
@@ -19,10 +19,12 @@ The SM1617 test timed the Users page's first load: 9.2 s at 701 accounts and 8.5
 
 `users-detail` with `fields` (P4) already reads without deriving. The per-account derivation is the part this filing concerns.
 
+On 22 December 2026 the answers of `users-page` were compared once, on a store from before the layer roles (a store the heal changes, so the first read adopts roles), between the tool before this change (commit 73cddfd24) and the changed tool. The decoded answers were equal, and so were the group settings, the adoption record and the memberships written afterwards. It is a one-off check, not a test: a test against a frozen tool would fail on every later intended change to `users-page`.
+
 # What is asked
 
 1. Heal once for the request, then derive each account without healing, in `users-page`, `users-detail` and `cmd_keys_list`. The answers are unchanged: the heal is idempotent and nothing between two accounts of one request writes the group store.
-2. A test that the answers are what `settings-get` gives each account, and what the tool before the change answers and writes on a store the heal changes (created_by chains, scope ceilings, `scope_independent`, `managed_by`, `disabled`), and a test that counts the heal passes of a request.
+2. A test that the answers are what `settings-get` gives each account (created_by chains, scope ceilings, `scope_independent`, `managed_by`, `disabled`), a test that counts the heal passes of a request, including on a store the heal changes.
 
 # Not asked
 
