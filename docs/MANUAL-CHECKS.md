@@ -717,6 +717,460 @@ deployment shape, because a person notices things a probe was not told to look
 for - but on a known shape the command answers the same question in one line,
 and it is the thing to put in a cron job.
 
+# Card payments (SM1158)
+
+## Why it is out of reach
+
+The suite runs the whole payments path against stand-ins. `t/lib/FakeStripe.pm` answers
+for Stripe's API and builds the signed notices Stripe would send (the signature is computed
+in the test with `Digest::SHA`); `t/lib/FakeOomPay.pm` answers for OOM's `pay.payable`,
+`pay.choices` and `pay.settle`. Nothing reaches a network. A green gate therefore says
+that lazysite answers as the stand-ins' authors said Stripe and OOM answer.
+
+Two things cannot be seen from the suite:
+
+- **whether Stripe says what the code expects.** The endpoint paths, the form and field
+  names, the event names, the `Stripe-Signature` scheme and its tolerance and the key
+  prefixes are written from Stripe's published shape and were never checked against Stripe.
+  The header of `extensions/payments/lib/Lazysite/Payments/Stripe.pm` and the payments
+  entry of `docs/SECURITY.md` both say so, and both name this proof as the check.
+- **whether a real oomd and an Odoo 18.0 with the shop and pay packs take what the hand-off
+  sends and answer what it reads.** That covers `pay.payable`, `pay.settle` and
+  `shop.confirm_paid`, the service login, the oomd config's `service_only_allow`, and
+  Odoo's own refund of the transaction `pay.settle` records (SM1480, decision 3: that Odoo
+  18 refunds it with no webhook of its own).
+
+Two passes cover them, in this order. **The shop18 run** needs no Stripe account: it takes
+the payment path from the start to the stock check against OOM's Odoo 18.0 test shop, and
+it is the ruling 348 run as SM1158 remakes it. **The edge proof** needs Stripe test keys
+and an edge site, and ends on the refund pointer. Both are a person's run. SM1158 stays
+`partial` until each has a row in `docs/manual-check-register.md`.
+
+## The pass: the shop18 run (ruling 348)
+
+Stripe is not called in this run. Each payment is presented to the hand-off the way Stripe
+would report it, and the answers are read in Odoo.
+
+### What you need
+
+- **A place to run from.** Not the shared dev host. Run from a lab machine, or from the odoo
+  project's rig on lazysite's request, whichever can reach `shop18`. It is a test host:
+  nothing in it is a real order.
+- **A scratch site** on the build under test, with the Odoo extension and the payments
+  extension enabled on the Extensions page, `site_url` set (the return address is built from
+  it) and `payments_mode` at `test` (the default).
+- **The Odoo login for the run**, which the release manager gives. The connection user's key
+  goes in through `odoo-secret-set` and the service login's key sits in a file the site user
+  alone can read (`odoo_service_login`, `odoo_service_key_file`). Neither key is written in
+  a script, a note or a chat. lazysite never reads OOM's own secrets.
+- **The Odoo side**, as `starter/lazysite/templates/docs/card-payments.md` ("What the
+  operator makes in Odoo") sets it up: the read-only group on `payment.provider` with the
+  service login in it, a Stripe payment provider in test or enabled state with its journal
+  and inbound method line, and the cron "Payment: Post-process transactions" active. The
+  instance has boom 0.63 or later, the pay pack 1.1.0 and the shop pack 1.11.0, with
+  `pay_settle` not switched off.
+- **A real oomd.** `odoo_daemon: required`, so that a call can never fall back to the
+  in-process path unseen, with the daemon extension on and `odoo-oom-tools` installed.
+  boom 0.65 offers the one-request apply; `lazysite check` says which the installed oomd has.
+- **The bindings**, named in the payments settings: `payments_order_binding` (`pay.payable`,
+  with `public` among its modes), `payments_handoff_binding` (`pay.settle`, `apply:
+  immediate`, mode `scheduled`), `payments_choices_binding` (`pay.choices`) and
+  `payments_confirm_binding` (`shop.confirm_paid`, mode `scheduled` only, `apply:
+  immediate`). For the optional steps: `payments_link_binding` (`pay.link`, `credential:
+  service`), a `shop.abandoned` binding with its `schedule.conf` entry, and the guest-match
+  binding named by `basket_binding_match`.
+- **The postings**, chosen with the control API actions `payments-choices` and
+  `payments-postings-set`, so that `payments_provider_id`, `payments_journal_id` and
+  `payments_payment_method_line_id` are set.
+- **Two throwaway secrets for the stand-in**, set with `payments-secret-set`: a made-up API
+  key for test mode that starts `sk_test_` and a made-up webhook signing secret that starts
+  `whsec_`. They are not Stripe's, they are checked only for their prefix, and the stand-in
+  never sends them anywhere. Clear them with `payments-secret-clear` when the run is done.
+- **A driver that plays Stripe.** No shipped command presents a payment to the hand-off, so
+  whoever runs this writes a short driver, kept out of the repository. It puts the
+  stand-in `t/lib/FakeStripe.pm` into `$Lazysite::Payments::Stripe::TRANSPORT` (the hook the
+  module marks for tests only; production never sets it), runs `lazysite-pay.pl` in the same
+  process as `t/lib/PayTest.pm` does, and signs the notices it delivers with the throwaway
+  webhook secret. That keeps every call to Stripe's address inside the process, so the
+  stand-in's list of requests is the proof that Stripe was never called.
+
+### The run
+
+1. **Readiness.** Run `lazysite check --docroot <docroot>`.
+
+   *Expected:* the line "the payments hand-off can run: the Odoo service credential is set",
+   and no payments line at FAIL. `payments-status` says `mode` `test` and `has_secret` 1 for the
+   test `secret` and `webhook`. The oomd config `lazysite/odoo/oomd.conf` holds an `act_as`
+   line and the line `service_only_allow = pay.link, shop.abandoned, shop.confirm_paid,
+   shop.guest_match` (written only for boom 0.63 or later and only when the service
+   credential is set; do not paste the file anywhere, it names the key file's path).
+   `payments-choices` lists the journals and method lines of `shop18`, and `payments-status`
+   shows the three posting ids.
+
+2. **A quotation in Odoo.** In `shop18` make a quotation with a line or two that are in stock.
+   Note its reference and its access token (the customer-portal link carries both), or make
+   the link with the manager's `payments-link` action (the order's name; the link is shown once).
+
+   *Expected:* `payments-link` answers a `/pay?order=...&access_token=...` address. The audit
+   line and the call record hold the order's name and the outcome, never the link or the token.
+
+3. **The start.** Fetch the visitor token (`GET lazysite-pay.pl?csrf=1`), then `POST
+   lazysite-pay.pl?start=1` with the order, the access token and that token, the way the
+   `/pay` page does. The request carries no amount.
+
+   *Expected:* `ok` 1 and a `url` on `https://checkout.stripe.com/` (the stand-in's address).
+   The attempt file `lazysite/payments/attempts/<id>.json` has `state` `open`, `order_ref`,
+   an `order_version` of `v1:` and 64 hex digits, the amount in minor units and the currency
+   as Odoo's `pay.payable` gave them, a `session_id`, and an `access_token` (do not print
+   it). The stand-in's recorded create request carries Odoo's amount and the metadata
+   `lazysite_payment`, `lazysite_order` and `lazysite_version`. The call record has a `start`
+   line with `phase` `caps`, `outcome` `accepted`, and a `create` line with `outcome` `ok`.
+   The audit trail has `started` and then `open` for the attempt. In Odoo the quotation is
+   unchanged: the start only reads. The stand-in saw no request but the create.
+
+4. **The payment, presented.** Have the driver deliver a `checkout.session.completed` notice
+   for that attempt: `livemode` false, `payment_status` `paid`, the session id, a
+   `payment_intent` id, and the attempt id as `client_reference_id` and in
+   `metadata.lazysite_payment`; signed as Stripe signs. Have the stand-in answer the read of
+   the PaymentIntent (`GET /v1/payment_intents/<id>` with `expand[]=latest_charge.balance_transaction`)
+   as `succeeded`, with the amount and currency of the attempt, a charge and a balance
+   transaction with a fee and a net.
+
+   *Expected:* the webhook answers `200` with `ok` 1 and `outcome` `applied`. The attempt is
+   `paid`, with `payment_id` the PaymentIntent, no flags and `handoff` `{state: "pending"}`
+   or already moving. The marker `lazysite/payments/events/stripe/<event id>` exists with no
+   `pending` key. The call record has a `webhook` line, `phase` `apply`, `outcome` `applied`.
+   The audit trail has `paid` for the attempt (`from=open`, `event=<event id>`, actor
+   `webhook:stripe`). `payments-status` shows a last webhook for `test`. The status route
+   (`GET lazysite-pay.pl?status=<attempt id>`) answers `code` `paid`.
+
+5. **`pay.settle`.** The paid notice starts that attempt's hand-off in a process of its own.
+   If it did not run, run `payments-handoff-run`, which answers the counts `swept`, `due`,
+   `done`, `retried` and `flagged`.
+
+   *Expected:* the attempt's `handoff` is `{state: "done", answered: "recorded"}`. Odoo holds
+   one payment transaction under its Stripe provider whose provider reference is the
+   PaymentIntent id, for the quotation's total, and, once Odoo's post-processing cron has run
+   (usually within ten minutes), posted to the journal the postings name. Until then `posted`
+   is 0 and the job asks again after 15 minutes and then hourly; when it is 1 the attempt
+   file no longer holds the `access_token`. The call record has a `handoff` line, `phase`
+   `record`, actor `job:payments-handoff`, `outcome` `done`; the audit trail has
+   `handoff-done`; `lazysite/odoo/calls.jsonl` has the `pay.settle` call.
+
+6. **`shop.confirm_paid`.** The same hand-off then checks the stock once, as the service
+   login. Read `handoff.confirm` on the attempt (the Payments page at
+   `/manager/payments-attempts` shows it, or `payments-list`).
+
+   *Expected, stock enough:* `confirm.state` `done`, and the quotation is now a sale order in
+   Odoo. If Odoo's cron confirmed the order first, `confirm.state` is `already` with
+   `confirmed_now` 0, the log says so at INFO, and nothing was confirmed twice.
+
+   *Expected, oversold:* make a second quotation for more than is in stock, pay it as in steps
+   3 to 5. `confirm.state` is `oversold`, `short` names each variant and how much it falls
+   short, and `flagged` is 1 (a To Do activity for staff, assigned to
+   `payments_oversold_assign_to` when that is set) or 0 with a `flag_note`. The order is
+   confirmed all the same; nothing is cancelled and nothing is refunded. The log has a WARN
+   line saying the order is oversold.
+
+7. **A repeat.** Deliver the same notice again with the same event id. Run
+   `payments-handoff-run` again.
+
+   *Expected:* the webhook answers `200` with `outcome` `duplicate`, the attempt does
+   not change and no second hand-off starts. The run finds nothing due for a `done` and
+   posted attempt. While `posted` was still 0 each ask of `pay.settle` with the same
+   PaymentIntent answered `recorded`: Odoo still holds one transaction, and the stock check
+   was not made a second time. Write down the three words the run saw: `duplicate` for the
+   notice, `recorded` for `pay.settle`, `already` for the stock check.
+
+8. **Each documented refusal.** Provoke each one that `shop18` lets you and note its answer.
+   At the start the stand-in is never asked to create a session:
+
+   - no token, or a stale one: `403`, `kind` `csrf`.
+   - a wrong access token, and an order that does not exist: both `404`, `not-found`, in
+     the same words.
+   - a cancelled quotation: `409`, `not-payable`, `reason` `cancelled`; an order already paid
+     (pay one, then start again): `already-paid`; likewise `expired`, `nothing-to-pay`,
+     `not-a-quotation` as the instance allows.
+   - a request carrying a `version` that Odoo no longer holds (change a line in Odoo, then
+     send the old version): `409`, `changed`, with `version` naming the current one.
+   - with `payments_rate_per_visitor_hour` at 1, the second start in the hour: `429`, `rate`.
+   - with one posting key removed: `503`, `payments-config`, naming the first missing setting.
+
+   At the hand-off the attempt ends `flagged` with the reason, is never retried, and the
+   Payments page shows the sentence. Start a payment, then change what the order is, then
+   present the payment:
+
+   - a line changed in Odoo after the start: reason `changed`.
+   - the quotation cancelled in Odoo after the start: reason `cancelled`.
+   - a PaymentIntent whose amount is not the quotation's (have the stand-in answer another
+     amount): reason `amount-mismatch`; the notice's own amount against the attempt's sets the
+     attempt flag `amount-mismatch`.
+   - the service login taken out of the `payment.provider` group: `flagged` with `kind`
+     `config`, `reason` `not-permitted` and the setting named. Put it back: the next try, within
+     the hour, records the payment and clears the flag.
+
+   In every case Odoo holds no transaction for a refused payment.
+
+9. **The abandoned-basket and guest-match cases** (optional, if the basket and the mail path
+   are set up on the scratch site).
+   - Make a guest basket on the site (the `::: odoo-basket` component), give a contact, and
+     pay from it. The start takes the order and its token from the basket's own record and
+     ignores any the request names. Ask for more than is in stock: `409`, `not-payable`,
+     `reason` `stock`, with the lines that fell short, and the stand-in saw no create.
+   - After a paid basket, on the return page, `POST ?basket=1` with `{op: "match"}` mails a
+     six-digit code to the guest's address (fifteen minutes, three tries, one mail to an
+     address in ten minutes; a second is `429` `rate`). Send the code back. *Expected:*
+     `match.outcome` is `matched`, `none` or `ambiguous`; a wrong code is `400` with the tries
+     left; a matched order shows under the customer in Odoo; `ambiguous` leaves the guest a
+     guest and writes the WARN line `a guest order matched more than one customer and stays a
+     guest`. A signed-in person's basket is never offered a match.
+   - Leave a quotation untouched, and run the `shop.abandoned` schedule entry when it falls
+     due. *Expected:* the log line `shop.abandoned cancelled N, skipped M`; a quotation that
+     holds a payment, such as the one paid above, is among the skipped and stays.
+
+### Recording the result
+
+After the run add one row to `docs/manual-check-register.md`: the date, the engine version
+(and boom and pack versions in the chunk cell), the chunk "Card payments: the shop18 run
+(SM1158, ruling 348)", the result, and who ran it. Write the steps walked: "steps 1-7, 9 not
+walked" is a useful row and "done" is not, if it was not. A result that differs from what
+this section expects is a finding, and a finding becomes a filing; the register records what
+was looked at.
+
+## The pass: the edge proof with Stripe test keys
+
+This is SM1158's own exit condition: a real Checkout in test mode with a test card and a
+real signed webhook, run by the operator on an edge site. It sends real calls to Stripe's
+test mode and receives real signed notices.
+
+### What you need
+
+- **Do the shop18 run first**, so that the Odoo side is already known to work. Everything
+  that run needs on the Odoo side is needed here too, on an Odoo 18 host the edge site can
+  reach (shop18 or its successor, boom 0.63 or later with the pay pack 1.1.0 and the shop pack
+  1.11.0, so that `service_only_allow` is written).
+- **Stripe test-mode keys, from the owner:** a restricted key (`rk_test_`) or a secret key
+  (`sk_test_`), and the signing secret (`whsec_`) of a test-mode webhook endpoint. No live key
+  is used. An operator sets them with `payments-secret-set` (`mode` `test`, `kind` `secret`
+  and `webhook`); they are never pasted into a file, a script or a chat, and a build agent
+  never holds them. A key in the wrong slot is refused at set time, which step 1 uses.
+- **A restricted key's permissions**, as the guide gives them: create and expire Checkout
+  Sessions, read Checkout Sessions, PaymentIntents, Charges and Balance Transactions.
+- **The test-mode webhook endpoint**, made in Stripe's dashboard at
+  `https://<your site>/cgi-bin/lazysite-pay.pl?webhook=stripe`, sent the five events
+  `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+  `checkout.session.async_payment_failed`, `checkout.session.expired` and `charge.refunded`.
+  Odoo's own Stripe webhook is removed from the Stripe account.
+- **The edge site**: `site_url` set to its public `https://` address, the payments extension
+  on with `payments_mode` `test`, the three postings set, the bindings of the shop18 run, and
+  the service credential.
+- **Reachability each way.** The edge host can reach `api.stripe.com` (the host is fixed in
+  the code, there is no test base address) and the Odoo 18 host through oomd. Stripe can
+  reach the edge site's public webhook address over https.
+- **The Odoo provider's own test keys** in Odoo's Stripe provider, for the last step. They are
+  Odoo's and apart from the site's.
+- **Stripe's documentation open** for the tick-list at the end, and Stripe's dashboard in test
+  mode, with its delivery log and request log.
+- **Room for several test payments.** The run makes about six: A, B and C below, and the
+  delayed, declined and cancelled ones of step 10. They stay in Stripe's test mode.
+
+### The run
+
+1. **Keys and readiness.** Set the test secret key and the test webhook signing secret with
+   `payments-secret-set`. Try once to set a value that starts `sk_live_` in the test slot (a
+   made-up one: it is refused before it is stored). Run `lazysite check --docroot <docroot>`.
+
+   *Expected:* the live-looking value is refused, naming the test slot and what it must start
+   with. `payments-status` says `has_secret` 1 for the test `secret` and `webhook` and 0 for the
+   live pair. `lazysite check` has no payments FAIL. With the webhook secret missing it would
+   have the FAIL "the payments webhook cannot be verified: no test webhook signing secret is
+   set", and it has the line about `http://` only in `live` mode.
+
+2. **The door refuses what is not Stripe's.** From any machine, `POST` to
+   `https://<your site>/cgi-bin/lazysite-pay.pl?webhook=stripe` with a small body and: no
+   `Stripe-Signature` header; a header that is not `t=...,v1=...`; the header
+   `t=1,v1=` and 64 zeros; and a header with the current time as `t` and 64 zeros as `v1`.
+
+   *Expected:* each is `400` `invalid`, with `reason` `missing-header`, `malformed-header`,
+   `outside-tolerance` and `bad-signature` in that order. Each leaves one `webhook` line in
+   `lazysite/payments/calls.jsonl` with `phase` `verify` and the reason as `outcome`, and
+   nothing else: no marker, no attempt changed, no audit line.
+
+3. **Payment A: the start.** In Odoo make a quotation; make its pay link (`payments-link`) and
+   open it. Press **Pay by card**.
+
+   *Expected:* the browser lands on a `checkout.stripe.com` page that shows the order and the
+   amount from Odoo. In the dashboard (test mode) the Checkout Session has `mode` `payment`,
+   one line for the order total in minor units and the currency in lower case,
+   `client_reference_id` the attempt id (32 hex digits), the metadata `lazysite_payment` (the
+   attempt id), `lazysite_order` (the order reference) and `lazysite_version` (`v1:` and 64 hex
+   digits), `success_url` `<site_url><payments_return_page>?payment=<attempt id>` and a
+   `cancel_url` that adds `&cancelled=1`. The request log shows the `Idempotency-Key` equal to
+   the attempt id. The attempt is `open` with a `session_id` that begins `cs_`. Pressing Pay a
+   second time sends the same payer to the same page and makes no second session (one `reuse`
+   line in the call record).
+
+4. **Pay with the test card.** On Stripe's page pay with `4242 4242 4242 4242` (the card the
+   guide gives for test mode), any future expiry and any security code.
+
+   *Expected:* Stripe sends the browser back to the `success_url`. The status route answers
+   `processing` until the notice arrives and then `paid`. Stripe's delivery log shows
+   `checkout.session.completed` answered `200`. The attempt is `paid` with `payment_id` the
+   PaymentIntent, no flags, and one entry in `events`. The marker for the event exists without
+   `pending`. The call record has `webhook`, `apply`, `applied`; the audit trail has `paid` with
+   `actor` `webhook:stripe`; `payments-status` shows a last webhook for `test`. Any event type
+   the endpoint is sent that is not one of the five is answered `200` and recorded `ignored`.
+
+5. **A replayed delivery.** In the dashboard's delivery log resend the same event to the
+   endpoint.
+
+   *Expected:* `200`, `outcome` `duplicate`. The attempt is unchanged, `events` has the same
+   length, and no second hand-off starts. Odoo still holds one transaction.
+
+6. **The hand-off, recorded.** Read the attempt a minute later, then after Odoo's cron has run.
+
+   *Expected:* as shop18 steps 5 and 6, with Stripe's real facts: `handoff` `done`, `answered`
+   `recorded`; in Odoo one transaction under the Stripe provider whose provider reference is
+   the PaymentIntent id, for the amount Stripe charged, with the fee and net Stripe's balance
+   transaction gives (the fee currency can differ from the charge's), the charge's time in UTC
+   and `livemode` false; `confirm.state` `done`, `already` or `oversold`. The fee and net in
+   the hand-off match the balance transaction in the dashboard.
+
+7. **Payment B: a worker killed mid-event.** Start a payment B as in step 3 and note the
+   attempt id from the Stripe session's metadata or from `payments-list`. Before paying, in a
+   terminal on the edge host as the site user, hold the attempt's lock:
+
+   ```bash
+   flock <docroot>/lazysite/payments/attempts/<attempt id>.lock sleep 300
+   ```
+
+   Pay with the test card. Stripe delivers `checkout.session.completed`; the engine makes the
+   event's marker and then waits for the attempt's lock. Find the process answering that
+   delivery (`lazysite-pay.pl`, with `ps`) and stop that one process by its id with `kill -9`.
+   End the `sleep` to release the lock.
+
+   *Expected:* the attempt is still `open`. The marker
+   `lazysite/payments/events/stripe/<event id>` exists and holds `"pending":1`. The call
+   record has no `apply` line for the event. Stripe's delivery log shows the delivery failed
+   and a retry is due.
+
+   Then either of these, whichever comes first, and the other with a new payment:
+
+   - **The resend.** Stripe's retry arrives, or you resend the event from the dashboard.
+     *Expected:* `200` with `outcome` `applied`, not `duplicate`. The attempt is `paid`, the
+     hand-off runs, and the marker no longer holds `pending`.
+   - **The sweep.** No resend arrives. An hour after the attempt's last change the daemon's
+     five-minute `payments-handoff` job (or `payments-handoff-run`) reads the session from
+     Stripe. *Expected:* the attempt is `paid`, its `events` has an entry
+     `read_<attempt id>_paid` of type `provider-read`, the log has the INFO line `an attempt left
+     open was settled from the provider's own record`, and the hand-off runs. A later arrival
+     of the original event is answered `200` `no-change`.
+
+8. **Refund events, recorded on the attempt.** With payment B paid, refund part of it from
+   the Stripe dashboard (test mode), then the rest. Odoo is not told of a refund made in
+   Stripe's dashboard, as the guide says; B is left as it is afterwards.
+
+   *Expected:* after the part, the attempt stays `paid` and has `refund` `{state: "partial"}`
+   with the total refunded in minor units and the event's id; after the rest, `state`
+   `full`. The status route answers `refund` `partial` and then `full` beside `code` `paid`.
+   The audit trail has `refund-partial` and `refund-full`.
+
+9. **Payment C: a start against a stale version is refused.** Start a payment C as in step 3
+   and note the attempt's `order_version` (`payments-list`). Change a line of the quotation in
+   Odoo. Fetch the visitor token and cookie, then start with the old version:
+
+   ```bash
+   curl -sS -c pay.jar 'https://<your site>/cgi-bin/lazysite-pay.pl?csrf=1'
+   curl -sS -b pay.jar -H 'Content-Type: application/json' \
+        -d '{"order":"<reference>","access_token":"<token>","version":"<the old version>","visitor_token":"<from the first answer>"}' \
+        'https://<your site>/cgi-bin/lazysite-pay.pl?start=1'
+   ```
+
+   *Expected:* `409`, `kind` `changed`, with `version` naming the one Odoo holds now; the call
+   record has a `start` line with `phase` `version`, `outcome` `changed`, and no new Checkout
+   Session is made. Then press Pay on the pay link, which carries no version: the earlier attempt
+   is ended at Stripe (an `expire` line, `outcome` `ok`, and the attempt `expired`), a new
+   attempt on the new version is `open`, and Stripe's `checkout.session.expired` for the old
+   session is answered `200` `no-change`. Pay the new attempt with the test card: this is
+   payment C, used in step 12.
+
+10. **A delayed method and a declined card.** In Stripe's dashboard, if the test account offers
+    a delayed-notification payment method for Checkout, pay a new payment with it using the
+    test details Stripe's documentation gives for it. *Expected:* `checkout.session.completed`
+    with `payment_status` `unpaid` makes the attempt `processing` (status route `processing`),
+    and the later `checkout.session.async_payment_succeeded` makes it `paid` and starts the
+    hand-off. With the test details Stripe's documentation gives for a delayed payment that
+    fails, `checkout.session.async_payment_failed` makes it `failed` (status route `failed`).
+    If the account offers no delayed method, record the step as not walked.
+
+    Pay a further payment with the decline card Stripe's documentation gives, and write down
+    what Stripe's page does. *Expected on the site:* no event reaches it and the attempt stays
+    `open`. Follow Stripe's cancel link on another attempt: the return
+    address carries `cancelled=1`, the status route answers `cancelled` and the attempt is
+    unchanged.
+
+11. **Odoo's refund, and the pointer OOM could not prove.** This is the last step and runs
+    on the Odoo 18 host. Use payment C: `paid`, `handoff` `done`, `posted` 1. In Odoo's back
+    office open the payment transaction `pay.settle` recorded for it (under the Stripe
+    provider, the PaymentIntent id as its provider reference) and refund it with Odoo's own
+    refund. Odoo makes the refund and calls Stripe itself, with Odoo's own provider keys; Odoo's
+    own webhook is not on the Stripe account, so none can reach it.
+
+    *Expected:* the refund completes in Odoo, with no webhook of Odoo's own, and the refund
+    transaction Odoo made points back at the transaction `pay.settle` made (its
+    `source_transaction_id`). If it stays pending, or points at another, that is the finding:
+    it is the open question of SM1480 decision 3. Stripe's dashboard shows the refund against
+    the PaymentIntent. The site's attempt for C stays `paid` and now has `refund` `{state:
+    "full"}`, the audit trail has `refund-full`, and the status route answers `refund` `full`.
+
+12. **The Stripe particulars tick-list.** While running steps 1 to 11, check each of these
+    against Stripe's own documentation and tick it, or write down what Stripe says
+    instead. They are the particulars the code takes from knowledge
+    (`extensions/payments/lib/Lazysite/Payments/Stripe.pm`, header; `docs/SECURITY.md`,
+    the payments entry):
+
+    - the API host `https://api.stripe.com`, the `Authorization: Bearer <key>` header and a
+      form-encoded body.
+    - `POST /v1/checkout/sessions` and the form fields the code sends: `mode`, `line_items[0][quantity]`,
+      `line_items[0][price_data][currency]`, `line_items[0][price_data][unit_amount]`,
+      `line_items[0][price_data][product_data][name]`, `client_reference_id`,
+      `metadata[lazysite_payment]`, `metadata[lazysite_order]`, `metadata[lazysite_version]`,
+      `success_url`, `cancel_url`, and the `Idempotency-Key` header.
+    - the answer's `id`, `url`, `amount_total` and `currency`, and that `url` is on
+      `checkout.stripe.com` over https.
+    - `POST /v1/checkout/sessions/<id>/expire`, and its answer's `id`.
+    - `GET /v1/checkout/sessions/<id>` and its `status` (`open`, `complete`, `expired`),
+      `payment_status` (`paid`, `unpaid`), `payment_intent`, `livemode` and
+      `metadata.lazysite_payment`.
+    - `GET /v1/payment_intents/<id>` with `expand[]=latest_charge.balance_transaction`, and the
+      fields read: `status` `succeeded`, `amount`, `currency`, `livemode`, `latest_charge.id`,
+      `latest_charge.created` (seconds), and the balance transaction's `id`, `fee`, `currency`
+      and `net` in minor units.
+    - the `Stripe-Signature` header: `t=<seconds>,v1=<hex>`, with more than one `v1` while a
+      secret is rolled, each the hex HMAC-SHA256 of `<t>.<raw body>` under the endpoint's
+      signing secret, and the 300-second tolerance, which is the default of
+      `payments_signature_tolerance` (60 to 600).
+    - the event envelope: `id`, `type`, `created`, `livemode`, `data.object`; and the five event
+      types and their objects: a Checkout Session for the four `checkout.session.*` events
+      (`id`, `payment_status`, `payment_intent`, `amount_total`, `currency`,
+      `client_reference_id`, `metadata`), and a Charge for `charge.refunded` (`payment_intent`,
+      `amount`, `amount_refunded`, `currency`).
+    - that Stripe resends a delivery the endpoint did not answer with a 2xx.
+    - the key prefixes `sk_test_`, `rk_test_`, `sk_live_`, `rk_live_` and `whsec_`.
+    - that no API version is pinned and the account's default version still gives all of the
+      above.
+
+    *Expected:* every item ticked. One that Stripe's documentation or the run contradicts is a
+    finding, and the code is wrong until a change says otherwise.
+
+### Recording the result
+
+Add a row to `docs/manual-check-register.md` as for the shop18 run, with the chunk "Card
+payments: the edge proof with Stripe test keys (SM1158, SM1480 decision 3)", the engine
+version and the boom and pack versions, and the steps walked. Step 11 can be recorded on its
+own if the rest was walked earlier. A finding becomes a filing. SM1158 moves to `shipped` only
+when this row and the shop18 row are both in the register.
+
 # How to use this document
 
 Read the section matching what you changed, not the whole file. If a change
