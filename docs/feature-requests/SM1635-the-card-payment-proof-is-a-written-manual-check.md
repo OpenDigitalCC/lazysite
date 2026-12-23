@@ -28,17 +28,25 @@ The shop18 run (ruling 348)
 : lazysite's payment path (SM1158 S5 to S7) against OOM's Odoo 18.0 test shop through a real
   oomd, with Stripe not called: a payment is presented to the hand-off as Stripe would report it.
   It holds what the run needs (the login, the service credential, boom 0.63 or later with the
-  pay and shop packs, the bindings, the postings, `service_only_allow` in the oomd config), and
-  its steps are readiness, the quotation, the start, the payment presented, `pay.settle`,
-  `shop.confirm_paid` (confirmed, already, oversold), a repeat, each documented refusal, and the
-  abandoned-basket and guest-match cases.
+  pay and shop packs, the bindings, the postings, `service_only_allow` in the oomd config, how
+  the `payments-*` actions are called and where each record and log is), and its steps are
+  readiness, the quotation, the start, the payment presented, `pay.settle`,
+  `shop.confirm_paid` (confirmed, oversold, and `already` only where Odoo's own cron confirmed
+  first), a repeat (`duplicate` and `recorded`), the sweep of an attempt left open, each
+  documented refusal, the abandoned-basket and guest-match cases, and a last check that Stripe
+  was not called. Every hand-off run, post-poll and sweep is driven from the driver's own
+  process, so the daemon's `payments-handoff` job, which would call `api.stripe.com` with the
+  made-up key, is out of the way (the daemon's `daemon_job_user` is left unset), the lab
+  machine has no route to Stripe, and `payments-handoff-run` is not used.
 
 The edge proof with Stripe test keys
 : A real Stripe Checkout in test mode with a test card and a real signed webhook, on an edge
   site. Its steps are the keys and readiness, the door's refusals, the start (session, amounts,
   metadata), the payment, a replayed delivery, the hand-off recorded, a worker killed mid-event
-  and then the resend or the sweep, refund events recorded on the attempt, a start against a
-  stale version, a delayed and a declined card, Odoo's refund of the recorded transaction
+  (the state checked before the lock is released) and then the resend or the sweep, refund
+  events recorded on the attempt, a start against a stale version, a delayed and a declined
+  card, a second paid session for one order, an event naming no attempt, Odoo down during the
+  hand-off, a rolled webhook secret, Odoo's refund of the recorded transaction
   (SM1480 decision 3, the pointer OOM could not prove without Stripe), and a tick-list of the
   Stripe particulars the code takes from knowledge, to be checked against Stripe's own
   documentation.
@@ -55,8 +63,15 @@ asked for.
 The shop18 run needs
 : the release manager's Odoo login for `shop18` (or its successor), a lab machine or the odoo
   project's rig that can reach it, boom 0.63 or later with the pay pack 1.1.0 and the shop pack
-  1.11.0 on that instance, and a driver, written by whoever runs it, that plays Stripe through
-  the test hook `$Lazysite::Payments::Stripe::TRANSPORT` and `t/lib/FakeStripe.pm`.
+  1.11.0 on that instance, a lab machine with no route to Stripe, the daemon's
+  `daemon_job_user` left unset for the run (so its payments job cannot see the attempts), and a
+  driver, written by whoever runs it, that plays Stripe through the test hook
+  `$Lazysite::Payments::Stripe::TRANSPORT` and `t/lib/FakeStripe.pm`. The driver runs from
+  inside an unpacked release tarball, at most three levels below its `lazysite-processor.pl`
+  (`TestHelper::repo_root()` looks no further); the tarball carries `t/lib`, the Debian
+  packages do not. It gives the
+  stand-in each attempt's amount and currency, and drives every start, notice, hand-off,
+  post-poll and sweep itself.
 
 The edge proof needs
 : Stripe test-mode keys from the owner, set by an operator with `payments-secret-set`; an edge
