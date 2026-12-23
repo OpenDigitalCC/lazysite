@@ -5,6 +5,7 @@ web-server templates refuse `/lazysite/` before they serve a file (CORE 5.15)? T
 `docs/plans/refactor/phase0/VHOST-STATIC.md`; this is the request for a file under `/lazysite/`
 against each template on a running server, and a record of what answered. CORE 5.15 moves the page
 cache under `lazysite/cache/pages/`, so a template that serves such a file hands out cached pages.
+The result of the run on the lab VM is `docs/plans/refactor/phase0/VHOST-CHECK.md`.
 
 Run on a lab VM (Debian 13, 4 vCPU) as an ordinary user (`debian`). It needs no root: every server
 is started by the script on 127.0.0.1 and a high port, with its own main configuration in a scratch

@@ -367,9 +367,9 @@ Nine rows have status `needs-phase-1`, each naming what stands in for it:
 
 ## 16. Items not measured
 
-- The vhost template check of CORE 5.15 on Apache and nginx, and the Hestia host (MIGRATION
-  phase 0 item 5, MODULE-MAP U-14): not run. The spike's own result file lists both as
-  `NOT-COVERED`. `../PHASE-0-REPORT.md` lists them as not done.
+- The vhost template check of CORE 5.15 on Apache and nginx has been run since (MIGRATION
+  phase 0 item 5; result in `VHOST-CHECK.md`). The Hestia host (MODULE-MAP U-14) and the Hestia
+  templates are not run. The spike's own result file lists both as `NOT-COVERED`.
 - The nine `needs-phase-1` rows (item 14).
 - Request mix, fleet pool status, memory at 500 requests, a trivial FastCGI echo for the
   transport share of a hit (README, "Not measured at all").

@@ -1,0 +1,46 @@
+--- /home/debian/p0/work/src/installers/nginx/vhost-one-rule-pool.conf.example	2026-12-23 07:00:49.000000000 +0000
++++ /home/debian/p0/results/vhost-20261223T070227Z/conf/nginx-one-rule-pool/rendered-site.conf	2026-12-23 07:03:50.139517918 +0000
+@@ -29,13 +29,13 @@
+ # and closing it means resolving identity in-process rather than across an exec.
+ #
+ # Requires: the lazysite@.service pool for this domain, with FRONT_DOOR=1 in
+-# /etc/lazysite/pools/__DOMAIN__.conf. No fcgiwrap - there is no CGI here at all.
+-# Replace __DOMAIN__, __DOCROOT__ and __PORT__.
++# /etc/lazysite/pools/lazysite.test.conf. No fcgiwrap - there is no CGI here at all.
++# Replace lazysite.test, /var/tmp/lazysite-p0vhost.3Ftl9d/install/site/public_html and 46697.
+ 
+ server {
+-    listen __PORT__;
+-    server_name __DOMAIN__;
+-    root __DOCROOT__;
++    listen 127.0.0.1:46697;
++    server_name lazysite.test;
++    root /var/tmp/lazysite-p0vhost.3Ftl9d/install/site/public_html;
+ 
+     # Recommended hardening, not required (SM293 step 4): the engine refuses a
+     # trust header unless the auth wrapper vouched for the request or the
+@@ -58,11 +58,11 @@
+         # REQUEST_URI second - the same order the renderer uses - so the front
+         # door and the engine always agree on what was asked for.
+         fastcgi_param REDIRECT_URL  $uri;
+-        fastcgi_param DOCUMENT_ROOT __DOCROOT__;
++        fastcgi_param DOCUMENT_ROOT /var/tmp/lazysite-p0vhost.3Ftl9d/install/site/public_html;
+ 
+         # Socket path = the lazysite@.service convention:
+         # /run/lazysite/<instance>.sock with instance = the domain.
+-        fastcgi_pass unix:/run/lazysite/__DOMAIN__.sock;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.3Ftl9d/run/nginx-one-rule-pool/pool.sock;
+ 
+         # Must exceed the pool's RELAY_TIMEOUT (default 120s), or nginx gives up
+         # on a slow relayed surface before the worker does and the worker is left
+@@ -70,8 +70,8 @@
+         fastcgi_read_timeout 150s;
+     }
+ 
+-    access_log /var/log/nginx/__DOMAIN__.access.log;
+-    error_log  /var/log/nginx/__DOMAIN__.error.log;
++    access_log /var/tmp/lazysite-p0vhost.3Ftl9d/run/nginx-one-rule-pool/logs/lazysite.test.access.log;
++    error_log  /var/tmp/lazysite-p0vhost.3Ftl9d/run/nginx-one-rule-pool/logs/lazysite.test.error.log;
+ }
+ 
+ # Note what is NOT here, and why:

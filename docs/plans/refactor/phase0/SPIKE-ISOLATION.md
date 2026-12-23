@@ -68,7 +68,8 @@ Each row is `PASS` for both modules unless it says otherwise. The ids end `@p0a`
 | `SA-*` | pass, both | section 3 |
 
 Not covered, four rows: the vhost templates refusing `/lazysite/` (CORE 5.15) and the same on a
-Hestia host (MODULE-MAP U-14) (neither is in scope of these scripts), `C32-net-privatenetwork@p0a`
+Hestia host (MODULE-MAP U-14) (neither is in scope of these scripts; the Apache and nginx part
+has since been run, see `VHOST-CHECK.md`; the Hestia part is not run), `C32-net-privatenetwork@p0a`
 and `C32-read-other-work@p0b`.
 
 ## 2. The crossing against the 6 ms ceiling
@@ -250,6 +251,6 @@ Statements to correct, with the evidence:
     spike README gives them).
 
 Not settled by this spike: the vhost refusal of `/lazysite/` before a file is served (CORE
-5.15) on Apache and nginx, and on a Hestia host (U-14); the host-wide count of 619 sites
+5.15) on Apache and nginx (run since: `VHOST-CHECK.md`), and on a Hestia host (U-14, not run); the host-wide count of 619 sites
 (V3-M4, a calculation, not run); and the resident memory of a worker parent (the spec's
 "10 to 20 MB, not measured": this spike did not record it).

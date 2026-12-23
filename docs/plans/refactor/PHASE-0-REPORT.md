@@ -9,7 +9,7 @@ file and row.
 phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the six
 Exit criteria rows in the table of section 1 is not met: the budget table and enforcement
 defaults are not yet updated from the measurements. The isolation spike row is met with two
-checks not run (the vhost templates on a web server, and the Hestia host). Four findings change
+check not run (the Hestia host; the vhost check on Apache and nginx has since been run, see section 2). Four findings change
 the spec:
 
 - the crossing of an isolated call is 8.8 to 28.6 ms at p95 against a 6 ms ceiling, with and
@@ -35,7 +35,7 @@ the classification file committed; no runtime change."
 |---|---|---|
 | Rulings recorded in the decision register | Done for what blocks phase 0 and for the order of work; the rest stays open for phase 1 | `DECISIONS.md`: the twelve phase-0 decisions ruled 18 December 2026; "phase 1 follows phase 0" (20 December); the rulings of 21 December on stable and freeze, added with this report. The decisions that block phase 1 are not yet ruled (section 3) |
 | The budget table and the runtime-enforcement defaults updated from measurement | **Not done.** The measurements exist; `MODULE-SPEC` 6.2, 11.3 and `CORE` 5.15, 5.17 are not edited | Needs the owner's ruling on the three values that moved (crossing ceiling, `content.changed`, the pooled-hit baseline) and one edit pass over the spec from the list in section 4 |
-| The isolation spike reported | **Done, with two checks not run** | `phase0/SPIKE-ISOLATION.md`: 123 of 123 cases pass, 4 not covered. Not run: the vhost template check on Apache and nginx, and the Hestia host (section 2) |
+| The isolation spike reported | **Done, with one check not run** | `phase0/SPIKE-ISOLATION.md`: 123 of 123 cases pass, 4 not covered. Not run: the Hestia host (section 2). The vhost template check on Apache and nginx was run afterwards: `phase0/VHOST-CHECK.md` |
 | The lint spike reported | Done | `phase0/SPIKE-LINT.md`, `phase0/lint-spike.pl`, `phase0/lint-spike-hits.tsv`: 806 hits, 20 false positives (2.5 percent) |
 | The classification file committed | Done | `phase0/test-classification.tsv` (2,197 rows), `test-classification-judged.tsv`, `classify-tests.pl`; the parity corpus `phase0/parity-corpus.jsonl` (763 lines) and `parity-corpus-gaps.tsv` |
 | No runtime change | Done for this report: its diff touches only `docs/plans/refactor/`. The earlier phase-0 commits added `tools/bench/phase0/` and `tools/spike/phase0/`, which are measurement scripts, and SM1622 (a fix found by the bench) | I checked this branch's diff against its base. I did not audit the earlier phase-0 commits for engine changes |
@@ -48,15 +48,16 @@ The six work items:
 | 2. Measurements | Done for every item that does not need phase 1 code: `phase0/MEASUREMENTS.md`. Nine rows are `needs-phase-1`; one run of the mechanism stages |
 | 3. Test classification | Done |
 | 4. Corpus for the parity runner | Done |
-| 5. Isolation spike | Done except the vhost and Hestia checks |
+| 5. Isolation spike | Done except the Hestia check (the vhost check on Apache and nginx has since been run) |
 | 6. Lint spike | Done |
 
 ## 2. What was not run
 
 1. **The vhost template check of CORE 5.15 on Apache and nginx**: whether each template
    refuses `/lazysite/` before serving a file, so the page cache's new location is never
-   served directly. Not run: no request was made against any web server (both spike result
-   files list it as `NOT-COVERED`). Input to it is a **static read** of the shipped templates
+   served directly. **Run since**: `phase0/VHOST-CHECK.md` holds the result for the Apache and
+   nginx templates and the container (the spike's own result files still list it as
+   `NOT-COVERED`). The Hestia templates were not run. Input to it was a **static read** of the shipped templates
    (`phase0/VHOST-STATIC.md`, made on main bd8b29e0b on 22 December 2026 by a search of each
    template for its own `/lazysite/` block; no server was run):
    - Templates with their own `/lazysite/` block before any file is served: Apache
@@ -70,8 +71,8 @@ The six work items:
      88); `installers/docker/nginx.conf` has no `/lazysite/` location in the file.
    - So where the page cache moves under `lazysite/cache/pages/`, the one-rule and container
      shapes are safe only while every request reaches the engine first. The check, a request
-     for a file under `/lazysite/` against each server, has to confirm that for those shapes.
-     It needs a lab VM with Apache and one with nginx. Until it is run the item stays open.
+     for a file under `/lazysite/` against each server, confirmed that for those shapes: no
+     template served a canary file (`phase0/VHOST-CHECK.md`). The Hestia part stays open.
 2. **The Hestia host** (MODULE-MAP U-14): the unit set and the templates on one Hestia host.
    Needs the Hestia lab; no run exists.
 3. **The nine `needs-phase-1` rows**: `core_dispatch.real`, `counters.real`, `tripwire.real`,

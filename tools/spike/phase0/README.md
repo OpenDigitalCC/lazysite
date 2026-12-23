@@ -98,7 +98,7 @@ both measurements and the fork cases with `P0_MODE=prefork` (ids end `+prefork`)
 
 ## What it does not test
 
-Rows with status `NOT-COVERED` are counted in the summary. The vhost templates refusing `/lazysite/` before serving a file (CORE 5.15) are covered by the separate phase 0 item run on lab VM 1; the same on a Hestia host (MODULE-MAP U-14) needs the Hestia lab. `C32-read-other-work@p0b` is not covered either (`p0a` has no work area). The stand-in modules are not lazysite modules: they run probe operations, so what is measured is the isolation and the crossing, not module code.
+Rows with status `NOT-COVERED` are counted in the summary. The vhost templates refusing `/lazysite/` before serving a file (CORE 5.15) are covered by the separate check in `tools/spike/phase0/vhost/` (result: `docs/plans/refactor/phase0/VHOST-CHECK.md`); the same on a Hestia host (MODULE-MAP U-14) is not run and needs the Hestia lab. `C32-read-other-work@p0b` is not covered either (`p0a` has no work area). The stand-in modules are not lazysite modules: they run probe operations, so what is measured is the isolation and the crossing, not module code.
 
 ## Exit status and the expected-case list
 

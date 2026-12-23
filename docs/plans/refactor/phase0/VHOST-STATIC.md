@@ -3,8 +3,9 @@
 This is a static read, made on main at bd8b29e0b on 22 December 2026. It is input to the check,
 and it is not the check. The method was a search of each template for its own `/lazysite/`
 block (two small scripts, kept outside the repository). No web server was run. The check
-itself, a request for a file under `/lazysite/` against each server, has not been run and is
-listed as not done in `../PHASE-0-REPORT.md`.
+itself, a request for a file under `/lazysite/` against each server, was run afterwards on a lab
+VM for the Apache and nginx templates and the container; its result is in `VHOST-CHECK.md`. The
+Hestia templates are still not run.
 
 Templates with their own `/lazysite/` block before any file is served:
 
@@ -25,5 +26,5 @@ Templates that rely on the engine to refuse `/lazysite/` (their comments say so)
 
 What this means for CORE 5.15: where the page cache moves under `lazysite/cache/pages/`, the
 one-rule and container shapes serve it safely only while every request reaches the engine
-first (no static file serving by the web server for that path). The run on servers has to
-confirm that for each of those shapes.
+first (no static file serving by the web server for that path). The run on servers confirmed
+that for each of those shapes: see `VHOST-CHECK.md`.
