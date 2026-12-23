@@ -40,7 +40,8 @@ my $NGINX      = '/usr/sbin/nginx';
 my $MODDIR     = '/usr/lib/apache2/modules';
 my ($FCGIWRAP) = grep { -x $_ } qw(/usr/sbin/fcgiwrap /usr/bin/fcgiwrap);
 my $RANGE_HDR  = 'bytes=0-10';
-my $DENY_RE = qr/access\ forbidden\ by\ rule | client\ denied\ by\ server\ configuration | AH01630/x;
+my $DENY_RE = qr/access\ forbidden\ by\ rule | client\ denied\ by\ server\ configuration | AH01630
+    | forcing\ responsecode\ [45]\d\d | invalid\ URI\ path | AH10244/x;
 
 # The modules a template says it needs (its own header comment), on top of what any vhost needs.
 my @APACHE_BASE = qw(mpm_event authz_core authz_host alias mime dir env setenvif filter);
@@ -98,6 +99,7 @@ my @FORMS = (
 
 my %OPT = ( env => '', out => '', work => '', only => '', budget => 240, 'self-test' => 0, reap => '', summary => '', render => '' );
 my ( $MAIN_PID, @PROCS, @POOLS, $LEDGER, $TSV, $DEADLINE ) = ($$);
+my $ENGINE_VISIBLE = 0;
 
 $SIG{$_} = sub { cleanup_all(); exit 143 } for qw(TERM INT HUP);
 
@@ -321,7 +323,9 @@ sub apache_main {
         . "ServerRoot \"$c->{dir}\"\nServerName $DOMAIN\nListen 127.0.0.1:$c->{port}\n"
         . "PidFile $c->{dir}/run/apache2.pid\nDefine APACHE_LOG_DIR $c->{logdir}\n"
         . "DefaultRuntimeDir $c->{dir}/run\nMutex file:$c->{dir}/run default\n"
-        . "ErrorLog \${APACHE_LOG_DIR}/apache-main-error.log\nLogLevel warn rewrite:trace2\n"
+        . "ErrorLog \${APACHE_LOG_DIR}/apache-main-error.log\nLogLevel warn core:info"
+        . ( ( grep { $_ eq 'rewrite' } @mods ) ? ' rewrite:trace2' : '' ) . "\n"
+        . "LogFormat \"%h %l %u %t \\\"%r\\\" %>s %O \\\"%{Referer}i\\\" \\\"%{User-Agent}i\\\"\" combined\n"
         . "Timeout 30\nKeepAlive Off\nHostnameLookups Off\nTypesConfig /etc/mime.types\n";
     $conf .= "LoadModule ${_}_module $MODDIR/mod_$_.so\n" for @mods;
     $conf .= <<"CONF";
@@ -485,7 +489,7 @@ sub body_signature {
     return 'empty' unless length $b;
     return 'engine-404'       if $b =~ m{\A<p>Not found</p>\s*\z};
     return 'nginx-error-page' if $b =~ m{<center>nginx};
-    return 'apache-error-page' if $b =~ m{<!DOCTYPE HTML PUBLIC "-//IETF//DTD HTML 2\.0//EN">};
+    return 'apache-error-page' if $b =~ m{<title>\d{3}\ [^<]+</title>.*<h1>[^<]+</h1>}sx && $b !~ /lazysite/i;
     return 'other';
 }
 
@@ -517,12 +521,16 @@ sub classify_who {
     my $e = "web-access=" . scalar( @{ $ev->{acc} } ) . " engine-trace=" . scalar( @{ $ev->{trace} } ) . " engine-log=" . scalar( @{ $ev->{eng} } )
         . " engine-headers=" . ( $hdr ? 'yes' : 'no' ) . " body=$sig";
     my $d = @deny ? ' server-denial-logged="' . substr( clean( $deny[0] ), 0, 120 ) . '"' : '';
-    return ( 'both',    $e . $d )                          if @deny && $eng;
-    return ( 'server',  $e . $d )                          if @deny;
-    return ( 'engine',  $e )                               if $eng;
-    return ( 'engine',  "$e (no log line; headers only)" ) if $hdr;
-    return ( 'engine',  "$e (body only)" )                 if $sig eq 'engine-404';
-    return ( 'server',  "$e (body only)" ) if $sig =~ /\A(?:apache|nginx)-error-page\z/;
+
+# A denial logged for a sub-request (a PATH_INFO check) while the engine ran and answered: the answer is the engine's.
+    return ( 'engine', $e . $d . ' (a server denial was also logged)' ) if @deny && $eng && ( $hdr || $sig eq 'engine-404' );
+    return ( 'both',   $e . $d )                                        if @deny && $eng;
+    return ( 'server', $e . $d )                          if @deny;
+    return ( 'engine', $e )                               if $eng;
+    return ( 'engine', "$e (no log line; headers only)" ) if $hdr;
+    return ( 'engine', "$e (body only)" )                 if $sig eq 'engine-404';
+    return ( 'server', "$e (body only)" ) if $sig =~ /\A(?:apache|nginx)-error-page\z/;
+    return ( 'server', "$e (no engine line, on a channel that showed the engine for the page control: an inference)" ) if $ENGINE_VISIBLE && @{ $ev->{acc} };
     return ( 'unknown', $e );
 }
 
@@ -683,7 +691,7 @@ sub prepare_template {
     if ( $t->{server} eq 'apache' ) {
         $main_path = "$dir/httpd.conf";
         $main_text = apache_main( $t, $c, $vhost );
-        push @main_notes, 'main configuration written by the harness: ServerRoot, Listen 127.0.0.1, PidFile, Define APACHE_LOG_DIR, DefaultRuntimeDir, Mutex file:, ScriptSock, PassEnv PERL5OPT P0_TRACE_FILE, LogLevel warn rewrite:trace2, event MPM sized to 5 threads, Debian\'s <Directory /> default, and LoadModule for: '
+        push @main_notes, 'main configuration written by the harness: ServerRoot, Listen 127.0.0.1, PidFile, Define APACHE_LOG_DIR, DefaultRuntimeDir, Mutex file:, ScriptSock, PassEnv PERL5OPT P0_TRACE_FILE, LogLevel warn core:info (and rewrite:trace2 when mod_rewrite is loaded), LogFormat combined as Debian defines it, event MPM sized to 5 threads, Debian\'s <Directory /> default, and LoadModule for: '
             . join( ' ', @APACHE_BASE, @{ $t->{mods} // [] } );
     }
     elsif ($docker) {
@@ -770,6 +778,7 @@ sub run_template {
 
 # The controls first: a server that cannot serve its own file, or render a page, has not been tested.
     my @res;
+    $ENGINE_VISIBLE = 0;
     my $ctl_ok = run_controls( $ctx, $control, 'before' );
     return ( 'not-run', 'broken setup: ' . $ctl_ok ) if $ctl_ok;
     my $total = 0;
@@ -883,6 +892,7 @@ sub run_controls {
     my ( $resp, $ev )     = probe( $ctx, 'GET', '/p0-ref', 0 );
     my ( $who,  $evtext ) = classify_who( $resp, 'GET', $ev );
     my $page_ok = ( $resp->{status} == 200 && ( $resp->{body} // '' ) =~ /Reference page/ ) ? 1 : 0;
+    $ENGINE_VISIBLE = 1 if $page_ok && $when eq q(before) && ( @{ $ev->{trace} } || @{ $ev->{eng} } );
     emit( 'CONTROL', $ctx->{id}, "page|$when", $page_ok ? 'PASS' : 'FAIL', "http=$resp->{status} len=$resp->{len} who=$who request=\"GET /p0-ref\" $evtext" . ( $resp->{err} ? " err=\"$resp->{err}\"" : '' ) );
     log_request( $ctx, "page|$when GET /p0-ref", $resp, $ev, $who );
     push @problem, "page http=$resp->{status}" unless $page_ok;
