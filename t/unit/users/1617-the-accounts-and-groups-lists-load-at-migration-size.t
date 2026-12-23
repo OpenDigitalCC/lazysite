@@ -97,6 +97,30 @@ subtest 'the Users page first load: users-page with the first-load limit' => sub
     ok( scalar keys %{ $r->{groups} || {} } >= @groups, 'and the whole group view the pickers need' );
 };
 
+# SM1628: THE GAIN IS HELD BY A COUNT, not by the bound above. The page's first load read the
+# settings and group stores once per row: for 50 rows at 701 accounts, 350 opens of
+# groups-settings.json and 400 of the groups file, which is where 3.8 s of the 5.6 s went on the
+# shared dev host (the filing has the figures). The rows are now derived under a hold of the
+# stores, so the opens do not follow the rows. The caps are what the page does after the change
+# (groups-settings.json 9, groups 3, user-settings.json 1, users 1) with room for the heal's
+# own passes; they are far below 50, which is what a regression to one read per row would reach.
+# An open count does not depend on how slow the build machine is.
+subtest 'the Users page first load opens each store a small constant number of times (SM1628)' => sub {
+    my $f = "$d/open-count.json";
+    local $ENV{SM1628_OPEN_COUNT} = $f;
+    my $out = run_child(
+        [ $^X, '-I' . repo_root() . '/t/lib', '-MStoreOpenCount', $tool, '--api', '--docroot', $d ],
+        stdin => encode_json( { action => 'users-page', limit => $FIRST, me => 'boss' } ), stderr => 'inherit' )->{out};
+    my $r = eval { decode_json( $out // '' ) };
+    ok( ref $r eq 'HASH' && $r->{ok}, 'answered' ) or return diag( explain $out );
+    open my $fh, '<', $f or die "no open count written: $!";
+    my $n = decode_json( do { local $/; <$fh> } );
+    close $fh;
+    diag 'opens for a page of ' . $FIRST . ': ' . join ', ', map { "$_ $n->{$_}" } sort keys %$n;
+    my %cap = ( 'groups-settings.json' => 15, 'groups' => 6, 'user-settings.json' => 4, 'users' => 3 );
+    cmp_ok( $n->{$_} // 0, '<=', $cap{$_}, "$_ opened at most $cap{$_} times, not once per row" ) for sort keys %cap;
+};
+
 subtest 'the Groups page load: group-settings-get and list' => sub {
     my ( $g, $tg ) = api_timed( $d, { action => 'group-settings-get', me => 'boss' } );
     diag sprintf 'group-settings-get at %d accounts: %.2f s (bound %d s)', $N + 1, $tg, $BOUND;

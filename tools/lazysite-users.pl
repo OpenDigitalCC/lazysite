@@ -606,6 +606,7 @@ if ($API_MODE) {
             # Capture the username in $u FIRST: effective_settings reads files with
             # while(<$fh>), which clobbers the map's $_ - so building the hash inline
             # from $_ could yield a null user. +{...} forces a hashref.
+            my $hold = Lazysite::Auth::Settings::hold_stores(); # SM1628: each store read once, ends with this block
             $result = $refused || { ok => 1, %$page, users => [
                     map { my $u = $_; +{ user => $u, settings => _derive_settings($u) } }
                         @$names ] };
@@ -668,19 +669,19 @@ if ($API_MODE) {
             # reusing it to mean "who is asking" would put an authorisation
             # signal on a read-only call. `me` is inert: it is reported and
             # nothing branches on it.
+            my $hold = Lazysite::Auth::Settings::hold_stores(); # SM1628: rows under a hold, ended before the view
+            my @rows = map {
+                my $u   = $_;
+                my $eff = _derive_settings($u);
+                +{ user => $u, settings => $eff, roles => _roles_of( $u, $eff ) }
+            } @$names;
+            undef $hold;
             $result = {
                 ok    => 1,
                 me    => $req->{me},
                 # SM1371: each account's roles, and what it holds beyond them,
                 # for the account view - the same summary whoami reports.
-                users => [
-                    map {
-                        my $u   = $_;
-                        my $eff = _derive_settings($u);
-                        +{ user => $u, settings => $eff, roles => _roles_of( $u, $eff ) }
-                        }
-                        @$names
-                ],
+                users => \@rows,
                 %$page,
                 groups => _group_settings_view(),
             };
@@ -3935,6 +3936,7 @@ sub cmd_keys_list {
     }
 
     my $healed = 0;
+    my $hold;    # SM1628: opened after the heal, ends with this call
     my @keys;
     for my $u ( sort keys %users ) {
         # SM668: an account with a LIVE OAUTH GRANT is listed whether or not it
@@ -3949,7 +3951,12 @@ sub cmd_keys_list {
         # revoked.
         next unless ( defined $users{$u} && length $users{$u} ) || $oauth->{$u};
         # SM1626: healed once for the list, not once per account.
-        _ensure_groups_seeded() unless $healed++;
+        # SM1628: and the stores read once for the list, from the heal on: the hold opens
+        # after it, so what the heal wrote is what the rows read.
+        unless ( $healed++ ) {
+            _ensure_groups_seeded();
+            $hold = Lazysite::Auth::Settings::hold_stores();
+        }
         my $eff = _derive_settings($u);
         # SM439: an interactive account that ALSO holds a machine channel is
         # LISTED, and was not.
@@ -4018,6 +4025,7 @@ sub cmd_keys_list {
                 : () ),
             };
     }
+    undef $hold;
     return { ok => 1, keys => \@keys };
 }
 
@@ -6942,6 +6950,9 @@ sub read_groups {
 
 sub write_groups {
     my (%groups) = @_;
+    # SM1628: a write inside a hold of the stores empties it (the settings and group
+    # settings writers do the same in _write_json_atomic).
+    %$Lazysite::Auth::Settings::HELD = () if $Lazysite::Auth::Settings::HELD;
     # Atomic temp+rename, same rationale as write_users: a lock-free reader never
     # sees a truncated groups file and a crash cannot wipe memberships. Temp in
     # the setgid AUTH_DIR, mode 0660 so CLI + www-data both keep write access.

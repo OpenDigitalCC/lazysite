@@ -24,6 +24,26 @@ our @EXPORT_OK = qw(read_settings write_settings _consume_lock consume_lock_refu
 
 our $AUTH_DIR; # auth/ in the engine tree (Lazysite::Paths::lazysite_dir), set by the script
 
+# SM1628: THE STORES, HELD FOR ONE LIST. A page of accounts (users-page, users-detail,
+# keys-list in the users tool) derives every row from the same three stores, and each row
+# read them again: 350 reads of groups-settings.json and 400 of the groups file for 50 rows,
+# 3.8 s of a 5.6 s page spent decoding the same ten kilobytes. hold_stores() opens a hold:
+# while the returned guard lives, the readers below keep what a SUCCESSFUL read returned and
+# hand it to the next ask. The guard's end closes it (nothing survives the list), a write
+# through _write_json_atomic empties it, and a read that failed is never kept, so an absent,
+# unreadable or undecodable store answers every row exactly as it did. Only the tool's three
+# list actions open one; settings-get and every credential door never do, so their
+# derivation stays one account per request with nothing carried over (t/unit/users/27).
+our $HELD;
+
+sub hold_stores {
+    my $prev = $HELD;
+    $HELD = {};
+    return bless { prev => $prev }, 'Lazysite::Auth::Settings::Hold';
+}
+
+sub Lazysite::Auth::Settings::Hold::DESTROY { $HELD = $_[0]{prev}; return }
+
 # SM212: machine-token (lzs_) lifetime policy. The default is short; an operator
 # may set a per-account `token_ttl` up to a hard ceiling, and an account that
 # carries one also gets sliding renewal (see touch_credential). One home for the
@@ -411,6 +431,7 @@ sub _groups_membership {
     my %g;
     my $f = groups_file();
     $GROUPS_UNREADABLE = 0;
+    return %{ $HELD->{membership} } if $HELD && $HELD->{membership};    # SM1628
     # SM770: the open decides.
     open my $fh, '<:utf8', $f or do {
         $GROUPS_UNREADABLE = $!{ENOENT} ? 0 : 1;    # errno first: cannot_read clobbers $!
@@ -424,6 +445,7 @@ sub _groups_membership {
         $g{$grp} = [ map { s/^\s+|\s+$//gr } split /,/, $mem ];
     }
     close $fh;
+    $HELD->{membership} = {%g} if $HELD;    # SM1628: a successful read only
     return %g;
 }
 
@@ -523,6 +545,7 @@ sub read_group_settings {
     my $f = _group_settings_file();
     $GROUP_SETTINGS_UNREADABLE  = 0;
     $GROUP_SETTINGS_UNDECODABLE = 0;
+    return $HELD->{group_settings} if $HELD && $HELD->{group_settings};    # SM1628
     # SM770: the open decides.
     open my $fh, '<:raw', $f or do {
         # Read errno BEFORE cannot_read, which reads $! itself.
@@ -532,7 +555,10 @@ sub read_group_settings {
     my $raw = do { local $/; <$fh> };
     close $fh;
     my $d = eval { JSON::PP::decode_json( $raw // '' ) };
-    return $d if ref $d eq 'HASH';
+    if ( ref $d eq 'HASH' ) {
+        $HELD->{group_settings} = $d if $HELD;    # SM1628: a successful read only
+        return $d;
+    }
     $GROUP_SETTINGS_UNREADABLE  = 1;
     $GROUP_SETTINGS_UNDECODABLE = 1;
     # Once per process: one request reads this store several times.
@@ -856,6 +882,7 @@ sub group_is_assignable {
 # each, and a sysop reads that sentence.
 sub _write_json_atomic {
     my ( $file, $ref ) = @_;
+    %$HELD = () if $HELD;    # SM1628: a write inside a hold empties it
     my $json = JSON::PP->new->canonical->pretty->encode($ref);
     my $tmp  = "$file.tmp.$$";
     my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
@@ -1187,10 +1214,15 @@ sub caps_for {
         # to double as an absence guard, so a store this process could not
         # search read as "no accounts" - which for a capability lookup means
         # "holds nothing", the exact shape SM760 cost a release to find.
+        if ( $HELD && $HELD->{settings} ) {    # SM1628
+            $_readable = 1;                    # only a successful read is ever held
+            return $HELD->{settings};
+        }
         my @st  = stat $file;
         my $key = @st ? "$file:$st[9]:$st[7]" : '';
         if ( length $key && exists $_settings_cache{$key} ) {
             $_readable = 1;    # only a successful read is ever cached
+            $HELD->{settings} = $_settings_cache{$key} if $HELD;
             return $_settings_cache{$key};
         }
         # Raw octets for decode_json - same convention as read_group_settings
@@ -1212,6 +1244,7 @@ sub caps_for {
             return {};
         }
         $_readable = 1;
+        $HELD->{settings} = $data if $HELD; # SM1628: held for the list, young file or not
 
         # One entry per (file, mtime, size). The map is bounded by how many distinct
         # versions of one file a single process sees, which is one in practice and a

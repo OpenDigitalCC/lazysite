@@ -392,7 +392,8 @@ my %T = (
         '$HELD' => [ unset => '' ] },
     # Ruling 206 (n789) added Auth::LoginRate's $FAULT here; at the restack it is out of
     # the resident set, which reached it only through the Odoo engine's modules (n782).
-    'lib/Lazysite/Auth/Verify.pm' => { '$STORE_READABLE' => [ exempt => $STATUS ] },    # n879: Manager::Common reads settings through it now
+    'lib/Lazysite/Auth/Verify.pm' => { '$STORE_READABLE' => [ exempt => $STATUS ],    # n879: Manager::Common reads settings through it now
+        '$_OPENED' => [ exempt => $STATUS ] },                                          # SM1628
     'lib/Lazysite/Auth/Session.pm' => {
         '%LIFETIME_CACHE' => [ exempt => 'the session lifetime setting, keyed on the site directory' ],
         '%LIFETIME_FAULT_CACHE' => [ exempt => 'whether that setting is invalid (ruling 206), keyed the same way' ],
@@ -429,6 +430,7 @@ my %T = (
         '$GROUP_SETTINGS_UNREADABLE'   => [ exempt => $STATUS ],
         '$GROUP_SETTINGS_UNDECODABLE'  => [ exempt => $STATUS ],
         '$_GS_DECODE_WARNED'           => [ exempt => 'warn-once latch' ],
+        '$HELD'                        => [ unset => 'SM1628: opened only by the users tool\'s list actions (hold_stores), whose guard restores it; no web script or pooled worker opens one' ],
         '$ADDRESS_RULES'               => [ exempt => 'a switch the users tool turns off; localised (`local`) where it is, on in every web script' ],
         '%_settings_cache'             => [ exempt => $KEYED ],
         '$_readable'                   => [ exempt => $STATUS ],

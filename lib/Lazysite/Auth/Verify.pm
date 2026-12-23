@@ -46,6 +46,8 @@ sub store_readable { return $STORE_READABLE }
 # SM800: NO -f GUARD, on either reader. A stat the process may not make fails
 # like an open it may not make, and an auth directory without its search bit
 # answered "no accounts" in silence. Lint 121 exists to catch exactly this.
+my $_OPENED = 0;    # SM1628: the last _read_colon_file found its file
+
 sub _read_colon_file {
     my ( $file, $label, $split ) = @_;
     my %out;
@@ -54,6 +56,7 @@ sub _read_colon_file {
         cannot_read( $label, $file );
         return %out;
     };
+    $_OPENED = 1;
     # Read into a LEXICAL, not $_. This module is loaded into the CGIs now, so
     # a global the caller was mid-way through iterating is not this reader's to
     # borrow (lint 66).
@@ -74,8 +77,16 @@ sub read_users {
 }
 
 sub read_groups {
+    # SM1628: while a list holds the stores (Settings::hold_stores) a successful read is
+    # kept and handed back with fresh member lists; a read that failed is never kept.
+    my $held = $Lazysite::Auth::Settings::HELD;
+    return map { $_ => [ @{ $held->{groups}{$_} } ] } keys %{ $held->{groups} }
+        if $held && $held->{groups};
+    $_OPENED = 0;
     my %raw = _read_colon_file( Lazysite::Auth::Settings::groups_file(), 'groups', qr/:\s*/ );
-    return map { $_ => [ map { s/^\s+|\s+$//gr } split /,/, $raw{$_} ] } keys %raw;
+    my %g = map { $_ => [ map { s/^\s+|\s+$//gr } split /,/, $raw{$_} ] } keys %raw;
+    $held->{groups} = { map { $_ => [ @{ $g{$_} } ] } keys %g } if $held && $_OPENED;
+    return %g;
 }
 
 # n879 (SM1497): THE HEAL STAMP - what lets a door read an account's settings
