@@ -1725,16 +1725,13 @@ sub _write_sets_file {
     -d $dir or mkdir $dir;
     return undef unless -d $dir;
     my $name = sprintf '%s.%d.%d.%d.set', $day, time(), $$, ++$SETS_SEQ;
-    my $tmp  = "$dir/$name.tmp";
-    open my $fh, '>:utf8', $tmp or return undef;
-    my $ok = 1;
-    $ok &&= print {$fh} "i\t", _sets_esc($_), "\n" for keys %$ips;
+    my $text = join '', map { "i\t" . _sets_esc($_) . "\n" } keys %$ips;
     for my $class ( keys %$cls ) {
         my $k = 'c' . _sets_esc($class);
-        $ok &&= print {$fh} $k, "\t", _sets_esc($_), "\n" for keys %{ $cls->{$class} };
+        $text .= join '', map { $k . "\t" . _sets_esc($_) . "\n" } keys %{ $cls->{$class} };
     }
-    $ok = 0 unless close $fh;
-    unless ( $ok && rename $tmp, "$dir/$name" ) { unlink $tmp; return undef }
+    utf8::encode($text);
+    return undef unless _write_file_atomic( "$dir/$name", $text );    # the one checked writer
     $WORK{set_files_written}++;
     return $name;
 }
@@ -1784,7 +1781,7 @@ sub _sweep_set_files {
     return unless -d $dir;
     my %named = map { ( $_ => 1 ) } values %{ $c->{setf} || {} };
     opendir my $dh, $dir or return;
-    my @files = grep { /\.set(?:\.tmp)?\z/ && !$named{$_} } readdir $dh;
+    my @files = grep { /\.set(?:\.\d+)?\z/ && !$named{$_} } readdir $dh;
     closedir $dh;
     for my $f (@files) {
         my $age = time() - ( ( stat "$dir/$f" )[9] // time() );
