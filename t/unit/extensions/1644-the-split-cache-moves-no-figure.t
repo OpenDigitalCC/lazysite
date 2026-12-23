@@ -225,7 +225,8 @@ sub append_today {
 # ---- asking -------------------------------------------------------------------------
 sub ask {
     my ( $script, $site, @args ) = @_;
-    my $r = run_child( [ $^X, $script, @args, '--docroot', $site ], stderr => 'discard' );
+    # -MPairClock: with LAZYSITE_TEST_PAIR_NOW set (see `both`), the child's time() is that instant
+    my $r = run_child( [ $^X, "-I$root/t/lib", '-MPairClock', $script, @args, '--docroot', $site ], stderr => 'discard' );
     my $o = eval { JSON::PP::decode_json( $r->{out} // '' ) };
     return ref $o ? $o : { _unreadable => $r->{out} };
 }
@@ -271,6 +272,10 @@ my ( $asked, $moved ) = ( 0, 0 );
 our ( $SA, $SB ); # the scripts the two sites are asked with (default: the old code on the first, the new on the second)
 sub both {
     my ( $label, $a, $b, @args ) = @_;
+    # ONE CLOCK FOR THE PAIR. A quiet visit is ended against the clock, so two programs asked a
+    # moment apart differ by the visit whose thirty minutes ran out between them (seen once on
+    # the build machine: journeys.depth.1 2545 against 2546, and agreement on the next request).
+    local $ENV{LAZYSITE_TEST_PAIR_NOW} = time();
     my $ra = settle( ask( $SA // $ref, $a, @args ) );
     my $rb = settle( ask( $SB // $new, $b, @args ) );
     $asked++;
@@ -416,6 +421,7 @@ subtest 'a downgrade: the old code meets a split core and starts again; the upgr
     ok( scalar @mine, 'with set files beside it' );
     {
         local ( $SA, $SB ) = ( $ref, $ref ); # both sites asked with the OLD code: one that never saw the new
+        local $ENV{LAZYSITE_TEST_PAIR_NOW} = time();    # one clock for this pair too
         my $first = settle( ask( $ref, $s, '--scan' ) );
         my $own   = settle( ask( $ref, $m, '--scan' ) );
         is( $json->encode($first), $json->encode($own), 'its first step is what it gives on a site it alone has read' );
