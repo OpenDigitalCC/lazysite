@@ -1057,9 +1057,18 @@ sub handle_manager_path {
 
 # SM1620: where the manager is, for a request at a domain that cannot serve it, or
 # undef when this request is not that case. THE TARGET HOST IS ONLY THE CONFIGURED
-# ONE: the origin of the base `site_url:` of lazysite.conf (the main address),
+# ONE: the host of the base `site_url:` of lazysite.conf (the main address),
 # read literally - never the Host header, never a per-domain site_url override,
-# never a `${...}` request-derived value. The path is the request's own, decoded as
+# never a `${...}` value. SM1642: exactly one template is read, the one install.pl
+# writes, `${REQUEST_SCHEME}://<literal host>[:port][/...]`: its SCHEME is filled in
+# by interpolate_env, the one rule a page's `${REQUEST_SCHEME}` gets (the web
+# server's REQUEST_SCHEME, never a forwarded-scheme header), and the result must
+# still be an http or https origin, as the pattern below demands. A scheme may come
+# from the request where a host may not: a wrong
+# scheme sends the operator to the right host on http or https, it cannot send them
+# elsewhere. Any other `${...}` in the value, `${REQUEST_SCHEME}` anywhere but as the
+# whole scheme, and a host that is not literal are refused, as before.
+# The path is the request's own, decoded as
 # main() decoded it, judged by sanitise_uri (no traversal, no NUL, no quote) and
 # percent-encoded again here so nothing in it can end a header line; the query
 # string is kept with every control or non-ASCII byte encoded. "Another domain"
@@ -1073,7 +1082,14 @@ sub _manager_home_url {
 
     my ($defs) = _conf_parsed( $CONF_FILE, ':utf8' );
     return undef unless $defs;
-    my ( $origin, $host ) = ( $defs->{site_url} // '' )
+    my $raw = $defs->{site_url} // '';
+    if ( $raw =~ m{\A\$\{REQUEST_SCHEME\}(://.*)\z}s ) {
+        my $rest = $1;
+        return undef if $rest =~ /\$\x7B/;    # any other template: refused
+        my $scheme = lc( interpolate_env('${REQUEST_SCHEME}') );
+        $raw = $scheme . $rest;    # the pattern below accepts http and https only
+    }
+    my ( $origin, $host ) = $raw
         =~ m{ \A ( https?:// ( [A-Za-z0-9] (?: [A-Za-z0-9.-]* [A-Za-z0-9] )? ) (?: : \d{1,5} )? ) (?: / \S* )? \z }xia;
     return undef unless defined $origin;
     return undef if lc $host eq _request_host();    # the same address would loop

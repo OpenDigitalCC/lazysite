@@ -160,4 +160,96 @@ for my $su ( 'https://user:pw@main.example.test', "https://m\xc3\xbcnchen.exampl
     like( loc_of($out) // '', qr{\A/login}, 'site_url ' . ( $su // '(unset)' ) . ': no redirect' );
 }
 
+# SM1642: the site_url install.pl writes, `${REQUEST_SCHEME}://<host>`, names the main
+# address: the host is the conf's literal one, the scheme is the one a page's
+# ${REQUEST_SCHEME} gets (the web server's REQUEST_SCHEME, no forwarded header).
+# The redirect acts before the sign-in judgement, so a signed-in request takes the
+# same path as the no-session one.
+my $INST = '${REQUEST_SCHEME}://main.example.test';
+{
+    my $di = build( site_url => $INST );
+    for my $case (
+        [ 'GET',  '/manager',        '',    'http://main.example.test/manager' ],
+        [ 'GET',  '/manager/users',  'x=1', 'http://main.example.test/manager/users?x=1' ],
+        [ 'HEAD', '/manager',        '',    'http://main.example.test/manager' ],
+        )
+    {
+        my ( $m, $uri, $qs, $want ) = @$case;
+        my $out = get( $di, 'blog.example.test', $uri,
+            REQUEST_METHOD => $m, QUERY_STRING => $qs, REQUEST_SCHEME => 'http' );
+        is( status_of($out), 302, "installed form, $m $uri: a redirect" ) or diag( substr( $out, 0, 300 ) );
+        is( loc_of($out), $want, '...to the main address, path and query kept, the request\'s scheme (http)' );
+        ( my $w = $want ) =~ s/\Ahttp:/https:/;
+        $out = get( $di, 'plain.example.test', $uri,
+            REQUEST_METHOD => $m, QUERY_STRING => $qs, REQUEST_SCHEME => 'https' );
+        is( loc_of($out), $w, '...and with https when the request is https' );
+    }
+    {
+        my $out = get( $di, 'blog.example.test', '/manager/api', REQUEST_METHOD => 'POST', REQUEST_SCHEME => 'https' );
+        is( status_of($out), 308, 'installed form, POST: 308' );
+        is( loc_of($out), 'https://main.example.test/manager/api', '...to the same target' );
+    }
+
+    # A forged forwarded scheme, host or Host changes nothing: the scheme is the
+    # web server's REQUEST_SCHEME, as a page's is, and the host is the conf's.
+    for my $h ( 'evil.example.test', 'blog.example.test:8080@evil.example.test' ) {
+        local $ENV{HTTP_X_FORWARDED_HOST}  = $h;
+        local $ENV{HTTP_X_FORWARDED_PROTO} = 'https';
+        local $ENV{HTTP_X_FORWARDED_SSL}   = 'on';
+        my $out = get( $di, 'blog.example.test', '/manager/', REQUEST_SCHEME => 'http' );
+        is( loc_of($out), 'http://main.example.test/manager/',
+            "installed form: forwarded host ($h) and a forged forwarded scheme change neither host nor scheme" );
+    }
+    {
+        my $out = get( $di, 'evil.example.test', '/manager/', REQUEST_SCHEME => 'http' );
+        like( loc_of($out) // '', qr{\A/login}, 'installed form: a forged Host selects no alias, so no redirect' );
+        unlike( $out, qr/evil\.example\.test/, '...and its name appears nowhere in the answer' );
+    }
+
+    # The scheme is the processor's own rule: a page's ${REQUEST_SCHEME} in a conf
+    # value takes the same ENV value (interpolate_env), nothing else.
+    for my $s ( undef, '', 'ftp', 'javascript' ) {
+        my $out = get( $di, 'blog.example.test', '/manager/', REQUEST_SCHEME => $s );
+        like( loc_of($out) // '', qr{\A/login}, 'installed form, REQUEST_SCHEME ' . ( $s // '(unset)' ) . ': no redirect' );
+    }
+
+    # The main address itself answers as before (the loop guard), whatever the scheme.
+    for my $su ( '${REQUEST_SCHEME}://blog.example.test', '${REQUEST_SCHEME}://BLOG.example.test:8443/' ) {
+        my $out = get( build( site_url => $su ), 'blog.example.test', '/manager/', REQUEST_SCHEME => 'https' );
+        like( loc_of($out) // '', qr{\A/login}, "loop guard with $su: no redirect to the same address" );
+    }
+    {
+        my $out = get( $di, 'main.example.test', '/manager/', REQUEST_SCHEME => 'http' );
+        like( loc_of($out) // '', qr{\A/login\?next=%2Fmanager%2F\z}, 'installed form, the main address: the sign-in, as before' );
+    }
+
+    # Port and path in the template: the port is kept, the path is dropped.
+    {
+        my $out = get( build( site_url => '${REQUEST_SCHEME}://main.example.test:8443/some/path' ),
+            'blog.example.test', '/manager/', REQUEST_SCHEME => 'https' );
+        is( loc_of($out), 'https://main.example.test:8443/manager/', 'installed form with port and path: origin only, port kept' );
+    }
+
+    # Refused forms: nothing from the request is named, the request falls through.
+    for my $su (
+        '${REQUEST_SCHEME}://${HTTP_HOST}',
+        '${REQUEST_SCHEME}://${SERVER_NAME}',
+        '${HTTP_HOST}',
+        '${REQUEST_SCHEME}s://main.example.test',
+        'x${REQUEST_SCHEME}://main.example.test',
+        '${REQUEST_SCHEME}://main.example.test/${X}',
+        '${REQUEST_SCHEME}://main.example.test/${REQUEST_SCHEME}',
+        '${REQUEST_SCHEME}://main.${SERVER_NAME}',
+        '${REQUEST_SCHEME}://user@main.example.test',
+        '${REQUEST_SCHEME}main.example.test',
+        '${REQUEST_SCHEME}://',
+        '${SERVER_PORT}://main.example.test',
+        )
+    {
+        my $out = get( build( site_url => $su ), 'blog.example.test', '/manager/', REQUEST_SCHEME => 'https' );
+        like( loc_of($out) // '', qr{\A/login}, "refused form $su: no redirect" );
+        unlike( $out, qr/main\.example\.test/, '...and the answer names no configured main host' );
+    }
+}
+
 done_testing();
