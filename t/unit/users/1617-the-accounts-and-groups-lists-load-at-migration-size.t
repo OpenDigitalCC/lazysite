@@ -102,7 +102,7 @@ subtest 'the Users page first load: users-page with the first-load limit' => sub
 # groups-settings.json and 400 of the groups file, which is where 3.8 s of the 5.6 s went on the
 # shared dev host (the filing has the figures). The rows are now derived under a hold of the
 # stores, so the opens do not follow the rows. The caps are what the page does after the change
-# (groups-settings.json 9, groups 3, user-settings.json 1, users 1) with room for the heal's
+# (groups-settings.json 10, groups 3, user-settings.json 1, users 1) with room for the heal's
 # own passes; they are far below 50, which is what a regression to one read per row would reach.
 # An open count does not depend on how slow the build machine is.
 subtest 'the Users page first load opens each store a small constant number of times (SM1628)' => sub {

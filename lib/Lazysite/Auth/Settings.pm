@@ -34,15 +34,41 @@ our $AUTH_DIR; # auth/ in the engine tree (Lazysite::Paths::lazysite_dir), set b
 # unreadable or undecodable store answers every row exactly as it did. Only the tool's three
 # list actions open one; settings-get and every credential door never do, so their
 # derivation stays one account per request with nothing carried over (t/unit/users/27).
+#
+# ONE HOLD AT A TIME, NO NESTING: hold_stores dies when one is already open, because two
+# guards released in opening order would leave $HELD set with no guard alive, and a write
+# inside an inner hold would leave the outer one stale.
+#
+# READ-ONLY CONTRACT: while a hold is open, read_settings and read_group_settings hand out the
+# held structure itself, not a copy (copying 701 accounts' settings for each of 50 rows
+# measured a page at 0.80 s against 0.37 s; the filing has the figures), so a caller must not
+# change what they return. The three list actions' rows only read them, and
+# t/unit/users/1628 takes a digest of both held structures before and after each action's rows
+# and fails if a row changed one. _groups_membership hands out a copy (_held_copy): its member
+# lists are small and its callers may push to them (Verify::read_groups hands out fresh lists too).
 our $HELD;
 
 sub hold_stores {
-    my $prev = $HELD;
+    die "hold_stores: a hold of the stores is already open (no nesting)\n" if $HELD;
     $HELD = {};
-    return bless { prev => $prev }, 'Lazysite::Auth::Settings::Hold';
+    return bless {}, 'Lazysite::Auth::Settings::Hold';
 }
 
-sub Lazysite::Auth::Settings::Hold::DESTROY { $HELD = $_[0]{prev}; return }
+sub Lazysite::Auth::Settings::Hold::DESTROY { $HELD = undef; return }
+
+# A copy deep enough that nothing done to it reaches the original: hashes and arrays are
+# rebuilt, scalars and anything else (the JSON booleans, shared and never edited) are kept.
+sub _held_copy {
+    my ($v) = @_;
+    return $v unless ref $v;
+    if ( ref $v eq 'HASH' ) {
+        return { map { $_ => _held_copy( $v->{$_} ) } keys %{$v} };
+    }
+    if ( ref $v eq 'ARRAY' ) {
+        return [ map { _held_copy($_) } @{$v} ];
+    }
+    return $v;
+}
 
 # SM212: machine-token (lzs_) lifetime policy. The default is short; an operator
 # may set a per-account `token_ttl` up to a hard ceiling, and an account that
@@ -431,7 +457,7 @@ sub _groups_membership {
     my %g;
     my $f = groups_file();
     $GROUPS_UNREADABLE = 0;
-    return %{ $HELD->{membership} } if $HELD && $HELD->{membership};    # SM1628
+    return %{ _held_copy( $HELD->{membership} ) } if $HELD && $HELD->{membership}; # SM1628
     # SM770: the open decides.
     open my $fh, '<:utf8', $f or do {
         $GROUPS_UNREADABLE = $!{ENOENT} ? 0 : 1;    # errno first: cannot_read clobbers $!
@@ -445,7 +471,7 @@ sub _groups_membership {
         $g{$grp} = [ map { s/^\s+|\s+$//gr } split /,/, $mem ];
     }
     close $fh;
-    $HELD->{membership} = {%g} if $HELD;    # SM1628: a successful read only
+    $HELD->{membership} = _held_copy( \%g ) if $HELD;    # SM1628: a successful read only
     return %g;
 }
 
