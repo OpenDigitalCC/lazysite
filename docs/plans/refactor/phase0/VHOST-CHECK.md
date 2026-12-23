@@ -10,8 +10,8 @@ Result: no canary file was served by any of the nine templates, in either site s
 the 8,986 requests (`vhost-check/*/requests.tsv`): 8,982 were refused (4xx) and four were the
 301 that Apache's `mod_dir` gives `/lazysite` (no slash), which was followed to a 403. Who refused
 differs by template and by site state; the table below says which. The detector was shown able to
-see a served canary on both servers (positive controls, below). No filing results from this check.
-One observation about the Apache one-rule templates is passed to the coordinator separately.
+see a served canary on both servers (positive controls, below). No template served a file, so no
+filing says one did. One observation about the Apache one-rule templates is filed as SM1638.
 
 ## Where and with what
 
@@ -199,9 +199,9 @@ The front door's `/lazysite/` test is the 17-byte 404. It is not the only layer 
 Apache one-rule requests: the percent-encoded letter (`/%6cazysite/...`) passed the front door
 and was refused by a second layer, the page channel, with a 403 of 14 bytes (engine access log
 `s:403 ch:page`, trace `lazysite-front.pl` with the raw `request_uri`). On `nginx-one-rule` and the
-container the same request got the front door's 404. This difference is recorded in a separate
-observation for the coordinator (`draft-observation.md`, not in the tree). No canary was served in
-either case.
+container the same request got the front door's 404. This difference is filed as SM1638
+(`docs/feature-requests/SM1638-on-apache-one-rule-a-percent-encoded-lazysite-passes-the-front-door.md`).
+No canary was served in either case.
 
 ### The `%2f` form on Apache
 
