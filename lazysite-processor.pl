@@ -1063,11 +1063,13 @@ sub handle_manager_path {
 # writes, `${REQUEST_SCHEME}://<literal host>[:port][/...]`: its SCHEME is filled in
 # by interpolate_env, the one rule a page's `${REQUEST_SCHEME}` gets (the web
 # server's REQUEST_SCHEME, never a forwarded-scheme header), and the result must
-# still be an http or https origin, as the pattern below demands. A scheme may come
-# from the request where a host may not: a wrong
-# scheme sends the operator to the right host on http or https, it cannot send them
-# elsewhere. Any other `${...}` in the value, `${REQUEST_SCHEME}` anywhere but as the
-# whole scheme, and a host that is not literal are refused, as before.
+# be exactly `http` or `https` before it is joined to the rest. That check is what
+# keeps the host literal: a REQUEST_SCHEME of `http://other.example/?` (a front end
+# that fills it from a client header) would otherwise read as an origin with the
+# conf's host as its path. With it, a scheme may come from the request where a host
+# may not: a wrong scheme sends the operator to the right host on http or https and
+# nowhere else. Any other `${...}` in the value, `${REQUEST_SCHEME}` anywhere but as
+# the whole scheme, and a host that is not literal are refused, as before.
 # The path is the request's own, decoded as
 # main() decoded it, judged by sanitise_uri (no traversal, no NUL, no quote) and
 # percent-encoded again here so nothing in it can end a header line; the query
@@ -1087,7 +1089,8 @@ sub _manager_home_url {
         my $rest = $1;
         return undef if $rest =~ /\$\x7B/;    # any other template: refused
         my $scheme = lc( interpolate_env('${REQUEST_SCHEME}') );
-        $raw = $scheme . $rest;    # the pattern below accepts http and https only
+        return undef unless $scheme =~ /\A https? \z/x;
+        $raw = $scheme . $rest;
     }
     my ( $origin, $host ) = $raw
         =~ m{ \A ( https?:// ( [A-Za-z0-9] (?: [A-Za-z0-9.-]* [A-Za-z0-9] )? ) (?: : \d{1,5} )? ) (?: / \S* )? \z }xia;

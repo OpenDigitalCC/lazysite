@@ -28,9 +28,15 @@ On a site in the 0.17.21 container with a second domain added through `domain-ad
 
 # What was changed
 
-`_manager_home_url` accepts exactly one more form: `${REQUEST_SCHEME}://<literal host>[:port][/...]`. The host stays the literal one from the conf, so the redirect target's host never comes from the request. Only the scheme is filled in, by `interpolate_env`, the rule the processor applies to a page's `${REQUEST_SCHEME}` (the web server's `REQUEST_SCHEME`; a forwarded-scheme header is not read). A wrong scheme sends the operator to the right host on http or https and cannot send them elsewhere. A `${...}` anywhere else in the value, `${REQUEST_SCHEME}` anywhere but as the whole scheme, and a host that is not literal are refused as before, and the request falls through. A site_url that names the request's own host still gives no redirect. The function's comment was rewritten to say this.
+`_manager_home_url` accepts exactly one more form: `${REQUEST_SCHEME}://<literal host>[:port][/...]`. The host stays the literal one from the conf, so the redirect target's host never comes from the request. Only the scheme is filled in, by `interpolate_env`, the rule the processor applies to a page's `${REQUEST_SCHEME}` (the web server's `REQUEST_SCHEME`; a forwarded-scheme header is not read). The filled-in scheme must be exactly `http` or `https` before it is joined to the rest; any other value gives no redirect. That check keeps the host literal: the independent review showed that without it a `REQUEST_SCHEME` of `http://other.example/?` read as an origin, with the conf's host as its path. No shipped front end sets `REQUEST_SCHEME` from a client value, but a local proxy recipe could. With the check, a wrong scheme sends the operator to the right host on http or https and nowhere else. A `${...}` anywhere else in the value, `${REQUEST_SCHEME}` anywhere but as the whole scheme, and a host that is not literal are refused as before, and the request falls through. A site_url that names the request's own host still gives no redirect. The function's comment was rewritten to say this.
 
-Tests in `t/integration/997` hold the installed form against the four requests above (path and query kept, http and https by the request's scheme), the refused forms, forged `Host`, forwarded-host and forwarded-scheme headers, and the same-address guard.
+Tests in `t/integration/997` hold the installed form against the four requests above (path and query kept, http and https by the request's scheme), the refused forms, forged `Host`, forwarded-host and forwarded-scheme headers, a `REQUEST_SCHEME` that carries a host, and the same-address guard.
+
+# Known limits
+
+- Behind a proxy that ends TLS and passes plain http, the redirect goes to `http://<main>`, as every `${REQUEST_SCHEME}` link on such a site does, and the front's own redirect to https follows. A POST to `/manager/...` at an alias is answered 308 and so is replayed once over http before that. Sign-in (`/login`) is outside this path.
+- An account that may set `site_url` (`manage_config`) chooses where the redirect goes. That was so with the literal form.
+- The second commit (the scheme check) was not reviewed again.
 
 # What was not done
 

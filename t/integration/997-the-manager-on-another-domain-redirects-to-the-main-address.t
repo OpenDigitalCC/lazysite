@@ -213,6 +213,21 @@ my $INST = '${REQUEST_SCHEME}://main.example.test';
         like( loc_of($out) // '', qr{\A/login}, 'installed form, REQUEST_SCHEME ' . ( $s // '(unset)' ) . ': no redirect' );
     }
 
+    # A scheme that is more than a scheme: a front end that filled REQUEST_SCHEME
+    # from a client header would otherwise let the request name the host, the
+    # rest of the value reading as a path.
+    for my $s ( 'http://evil.example.test/?', 'http://evil.example.test:80/@', 'https://evil.example.test/#', 'http:', 'https ' ) {
+        my $out = get( $di, 'blog.example.test', '/manager/', REQUEST_SCHEME => $s );
+        like( loc_of($out) // '', qr{\A/login}, "installed form, REQUEST_SCHEME '$s': no redirect" );
+        unlike( $out, qr/evil\.example\.test/, '...and the host it names appears nowhere in the answer' );
+    }
+
+    # The scheme is written in lower case whatever the server's spelling.
+    {
+        my $out = get( $di, 'blog.example.test', '/manager/', REQUEST_SCHEME => 'HTTPS' );
+        is( loc_of($out), 'https://main.example.test/manager/', 'installed form, REQUEST_SCHEME HTTPS: the Location is lower case' );
+    }
+
     # The main address itself answers as before (the loop guard), whatever the scheme.
     for my $su ( '${REQUEST_SCHEME}://blog.example.test', '${REQUEST_SCHEME}://BLOG.example.test:8443/' ) {
         my $out = get( build( site_url => $su ), 'blog.example.test', '/manager/', REQUEST_SCHEME => 'https' );
