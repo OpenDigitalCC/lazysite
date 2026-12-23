@@ -134,8 +134,11 @@ sub _groups_grant_cap {
     # "Manager access not permitted". It fails CLOSED, so it is a lockout
     # rather than a leak, and it is invisible to any test whose user is in a
     # group that holds the capability DIRECTLY.
-    my $gs;
-    {
+    # SM1633: the decoded store is held per identity of the file (_conf_json_hash) and
+    # handed out as a copy; undef from it means the snapshot could not read the file,
+    # and then the open below decides, as it always did (SM770).
+    my $gs = _conf_json_hash( $f, ':raw' );
+    if ( !defined $gs ) {
         open my $fh, '<:raw', $f or return $!{ENOENT} ? 0 : undef; # SM770: the open decides
         local $/;
         $gs = eval { JSON::PP::decode_json(<$fh>) };
@@ -1060,6 +1063,11 @@ sub _acl_refused {
 sub _group_settings {
     my $f = "$LAZYSITE_DIR/auth/groups-settings.json";
     return {} unless -f $f;
+
+    # SM1633: held per identity of the file, a new copy each call (_conf_json_hash).
+    # undef: the snapshot could not read it, and the open below decides.
+    my $held = _conf_json_hash( $f, ':raw' );
+    return ref $held ? $held : {} if defined $held;
     open my $fh, '<:raw', $f or return {};
     local $/;
     my $gs = eval { JSON::PP::decode_json(<$fh>) } || {};
@@ -1078,6 +1086,11 @@ sub _group_membership_map {
     my $f = "$LAZYSITE_DIR/auth/groups";
     my %g;
     return %g unless -f $f;
+
+    # SM1633: parsed once per identity of the file, new arrays each call
+    # (_conf_group_map). undef: the snapshot could not read it, and the open decides.
+    my $held = _conf_group_map( $f, ':utf8' );
+    return %$held if $held;
     open my $fh, '<:utf8', $f or return %g;
     while (<$fh>) {
         chomp;

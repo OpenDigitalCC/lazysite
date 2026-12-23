@@ -39,6 +39,13 @@ my $code = join "\n", map { lift( $src, $_ ) } qw(_group_settings _group_members
     package ProcCopy;
     our $LAZYSITE_DIR;
     sub _lazy_lib { ( my $f = $_[0] ) =~ s{::}{/}g; require "$f.pm"; 1 }
+
+    # SM1633: the processor holds the decoded store and the parsed groups file per identity
+    # of each file (lazysite-processor.pl, _conf_json_hash and _conf_group_map); undef from
+    # either is "the snapshot cannot read it", and the lifted subs then read the file
+    # themselves, which is the walk this test compares. t/integration/1620 holds the hold.
+    sub _conf_json_hash { return undef }
+    sub _conf_group_map { return undef }
 }
 ## no critic (ProhibitStringyEval)
 eval "package ProcCopy; use strict; use warnings; our \$LAZYSITE_DIR; $code; 1" or die "lifting the processor's walk: $@";

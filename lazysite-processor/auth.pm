@@ -483,14 +483,22 @@ sub _site_grants_manager {
     # unreadable or undecodable groups-settings.json made every session render as
     # an operator. Absent stays unsecured (a site with no groups yet); present but
     # unreadable fails closed, as Auth::Settings::site_grants_manager now does.
-    open my $fh, '<:raw', $f or do {
-        log_event( 'WARN', '-', 'cannot read groups-settings.json - treating the site as secured',
-            error => "$!" );
-        return 1;
-    };
-    local $/;
-    my $gs = eval { JSON::PP::decode_json(<$fh>) };
-    close $fh;
+    #
+    # SM1633: the decoded store is held per identity of the file (_conf_json_hash) and
+    # handed out as a copy. undef from it: the snapshot could not read the file, and
+    # the open below decides, with its WARN. An undecodable or non-object store is
+    # '' there and takes the second WARN, on every request that asks, as before.
+    my $gs = _conf_json_hash( $f, ':raw' );
+    if ( !defined $gs ) {
+        open my $fh, '<:raw', $f or do {
+            log_event( 'WARN', '-', 'cannot read groups-settings.json - treating the site as secured',
+                error => "$!" );
+            return 1;
+        };
+        local $/;
+        $gs = eval { JSON::PP::decode_json(<$fh>) };
+        close $fh;
+    }
     if ( ref $gs ne 'HASH' ) {
         log_event( 'WARN', '-', 'groups-settings.json does not decode - treating the site as secured' );
         return 1;

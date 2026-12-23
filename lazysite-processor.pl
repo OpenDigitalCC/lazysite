@@ -2702,17 +2702,84 @@ sub read_file {
     # lazysite.conf's is (the same for every visitor, never handed out); the verdict is
     # derived from it once per snapshot, and the decoded structure is not kept, so
     # nothing a request could edit is shared.
+    #
+    # SM1633: A SIGNED-IN REQUEST ASKED THE SAME FILE FOR ITS CONTENT, AND DECODED IT
+    # AGAIN EACH TIME (51 decodes of a 20-group store in one request: the manager
+    # capabilities are asked one by one, and each ask decoded the store again, and
+    # again inside the group walk). The decode is now made once per snapshot and
+    # shared by both questions: the verdict above, and _conf_json_hash below. The
+    # decoded value IS now held on the snapshot, as the text is: the group store is
+    # the site's own file, the same for every visitor, and it is NEVER handed out;
+    # _conf_json_hash gives each caller a new copy, so a request that edits what it
+    # was given edits its own (t/integration/1620).
     our $JSON_DECODES;    # how many decodes this worker has done (the tests count them)
+
+    # Decode the snapshot's text once; sets {jval} and {jkind}.
+    sub _conf_json_decode {
+        my ($s) = @_;
+        return if defined $s->{jkind};
+        $JSON_DECODES++;
+        my $v = eval { JSON::PP::decode_json( $s->{text} ) };
+        $s->{jval}  = $v;
+        $s->{jkind} = defined $v ? ( ref $v || 'plain' ) : 'none';
+        return;
+    }
 
     sub _conf_json_kind {
         my ( $path, $layer ) = @_;
         my $s = _conf_snapshot( $path, $layer ) or return undef;
-        if ( !defined $s->{jkind} ) {
-            $JSON_DECODES++;
-            my $v = eval { JSON::PP::decode_json( $s->{text} ) };
-            $s->{jkind} = defined $v ? ( ref $v || 'plain' ) : 'none';
-        }
+        _conf_json_decode($s);
         return $s->{jkind};
+    }
+
+    # A deep copy of a decoded JSON value: hashes and arrays are new all the way down;
+    # a scalar is copied; a blessed value (JSON::PP's true and false, which are
+    # shared objects whatever is done here) is passed as it is.
+    sub _conf_json_copy {
+        my ($v) = @_;
+        my $r = ref $v;
+        return { map { $_ => _conf_json_copy( $v->{$_} ) } keys %$v } if $r eq 'HASH';
+        return [ map { _conf_json_copy($_) } @$v ]                    if $r eq 'ARRAY';
+        return $v;
+    }
+
+    # SM1633: what a JSON file decodes to, when it is an object, as a NEW hash ref on
+    # every call (the held value is never handed out). undef when the file cannot be
+    # read (absent, or open refused): the caller keeps its own open and its own errno
+    # for that (SM770, the open decides). '' (defined, false) when the text is there
+    # but does not decode to an object (undecodable, null, a list, a scalar): each
+    # caller keeps its own fault behaviour for that.
+    sub _conf_json_hash {
+        my ( $path, $layer ) = @_;
+        my $s = _conf_snapshot( $path, $layer ) or return undef;
+        _conf_json_decode($s);
+        return '' unless ref $s->{jval} eq 'HASH';
+        return _conf_json_copy( $s->{jval} );
+    }
+
+    # SM1633: the parsed `group: member, member` file (auth/groups), held per identity
+    # of the file under the same key and racy rule, and handed out as a NEW hash ref of
+    # NEW arrays on every call. undef when the file cannot be read. The same for every
+    # visitor; nothing visitor-specific is held. Counted for the tests.
+    our $GROUP_PARSES;
+
+    sub _conf_group_map {
+        my ( $path, $layer ) = @_;
+        my $s = _conf_snapshot( $path, $layer ) or return undef;
+        if ( !$s->{gmap} ) {
+            $GROUP_PARSES++;
+            my %g;
+            for my $line ( split /^/m, $s->{text} ) {
+                chomp $line;
+                $line =~ s/^\s+|\s+$//g;
+                next if $line =~ /^#/ || !length $line;
+                my ( $grp, $mem ) = split /:\s*/, $line, 2;
+                next unless defined $mem;
+                $g{$grp} = [ map { s/^\s+|\s+$//gr } split /,/, $mem ];
+            }
+            $s->{gmap} = \%g;
+        }
+        return { map { $_ => [ @{ $s->{gmap}{$_} } ] } keys %{ $s->{gmap} } };
     }
 
     # Tests only: forget what is held, as a fresh worker.
