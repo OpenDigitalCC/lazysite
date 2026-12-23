@@ -77,7 +77,7 @@ sub decode {
     ( my $t = $1 ) =~ tr{-_}{+/};
     require MIME::Base64;
     my $raw = MIME::Base64::decode_base64($t);
-    return undef unless defined $raw && $raw =~ /\A([a-z_-]+):(0|[1-9][0-9]{0,9})\z/;
+    return undef unless defined $raw && $raw =~ /\A([a-z0-9_-]+):(0|[1-9][0-9]{0,9})\z/;
     return undef unless $1 eq $kind;
     return 0 + $2;
 }

@@ -647,7 +647,7 @@ if ($API_MODE) {
             # n919: one page of the accounts when the call is paged (limit, cursor);
             # the groups below stay whole - they are what the page's pickers and
             # role names are built from.
-            my ( $names, $page, $refused ) = _accounts_page( $req, grep { defined && length } sort keys %users );
+            my ( $names, $page, $refused ) = _accounts_view( $req, grep { defined && length } sort keys %users );
             if ($refused) { print encode_json($refused); exit 0 }
             # SM346: `me` is the CALLER'S identity, and the page cannot work
             # without it. This call replaced three - users-detail +
@@ -1343,6 +1343,51 @@ sub _accounts_page {
     return ( \@names, {}, undef ) unless $pg;
     my ( $page, $extra ) = Lazysite::Paging::slice( $pg, \@names );
     return ( $page, $extra, undef );
+}
+
+# SM1637: the Users page finds one account without paging. users-page takes two
+# more optional request fields on top of the paging contract above:
+#   user  one account's name: the answer holds that account's row, if the
+#         account is among the names a page lists, and nothing otherwise (an
+#         unknown name is an empty list, as the page lists nothing for it);
+#         limit, cursor and find are not read
+#   find  a text: only the accounts whose name contains it (a plain substring,
+#         any case), at most $FIND_MAX characters; limit and cursor page the
+#         matches, and total counts them. The cursor names the filter (the kind
+#         carries a digest of the text), so one that was given for another text
+#         is refused as any cursor for another list is.
+# Without either, exactly _accounts_page. ( \@names, \%extra, $refusal ).
+sub _accounts_view {
+    my ( $req, @names ) = @_;
+    my $FIND_MAX = 100; # a sub's own, not a file lexical: this runs before the file's are set
+    my $user     = $req->{user};
+    my $find     = $req->{find};
+    return ( [], {}, _invalid( 'user', 'user must be one account name, as text.' ) ) if ref $user;
+    return ( [], {}, _invalid( 'find', "find must be text of at most $FIND_MAX characters." ) ) if ref $find;
+    if ( defined $user && length $user ) {
+        my %listed = map { $_ => 1 } @names;
+        return ( [ $listed{$user} ? $user : () ], {}, undef );
+    }
+    return _accounts_page( $req, @names ) unless defined $find && length $find;
+    return ( [], {}, _invalid( 'find',
+            "find must be at most $FIND_MAX characters, not " . length($find) . '.' ) )
+        if length $find > $FIND_MAX;
+    my $needle = lc $find;
+    my @match  = grep { index( lc $_, $needle ) >= 0 } @names;
+    require Lazysite::Paging;
+    my $bytes = $needle;
+    utf8::encode($bytes);
+    my ( $pg, $refused ) = Lazysite::Paging::request(
+        'accounts-find-' . substr( sha256_hex($bytes), 0, 16 ), $req->{limit}, $req->{cursor} );
+    return ( [],      {},                         $refused ) if $refused;
+    return ( \@match, { total => scalar @match }, undef ) unless $pg;
+    my ( $page, $extra ) = Lazysite::Paging::slice( $pg, \@match );
+    return ( $page, $extra, undef );
+}
+
+sub _invalid {
+    my ( $field, $error ) = @_;
+    return { ok => 0, kind => 'invalid', field => $field, error => $error };
 }
 
 # SM778: the login and, where there is one, the name that goes with it. An

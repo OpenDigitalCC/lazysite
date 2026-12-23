@@ -45,6 +45,9 @@ Every list that grows pages on one contract (`Lazysite::Paging`), in the manager
 `cursor`
 : the `next_cursor` of the previous reply, exactly as given. It is opaque: it names the list and a position and nothing else, carries no authority (every page is read and gated as the first was) and is not to be built or altered. A cursor that is not the list's own (another list's, a changed one, one that is no cursor) is refused as `invalid`, `field` `cursor`, and the list is not read.
 
+`find` and `user` (accounts, sub-action `users-page` only)
+: `find` is a text: the page covers only the accounts whose name contains it (a plain substring, any case, at most 100 characters; longer is refused as `invalid`, `field` `find`), paged by `limit` and `cursor`, and `total` counts the matches. A `cursor` belongs to the `find` it was given for: sent with another text, or none, it is refused as `invalid`, `field` `cursor`. `user` is one account's name: `users` holds that account's row, built as a page builds it, and is empty for a name no page lists; `limit`, `cursor` and `find` are not read with it.
+
 `next_cursor`
 : in the reply, when entries remain past this page. Absent at the end of the list, which is how a caller knows it has reached it.
 
@@ -309,7 +312,7 @@ tone: medium
 `themes-list-all` | manage_themes / manage_layouts |  
 `unlock` | cookie only | path (query)
 `user-revoke` | cookie only |  
-`users` | cookie only | limit (query), cursor (query)
+`users` | cookie only | limit (query), cursor (query), find (body), user (body)
 `version` | cookie only |  
 `whoami` | any authenticated | extensions (query)
 ---
