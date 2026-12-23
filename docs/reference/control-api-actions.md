@@ -312,7 +312,7 @@ tone: medium
 `themes-list-all` | manage_themes / manage_layouts |  
 `unlock` | cookie only | path (query)
 `user-revoke` | cookie only |  
-`users` | cookie only | limit (query), cursor (query), find (body), user (body)
+`users` | cookie only | limit (query), cursor (query)
 `version` | cookie only |  
 `whoami` | any authenticated | extensions (query)
 ---
