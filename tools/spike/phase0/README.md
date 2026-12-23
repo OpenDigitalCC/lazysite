@@ -98,7 +98,7 @@ both measurements and the fork cases with `P0_MODE=prefork` (ids end `+prefork`)
 
 ## What it does not test
 
-Rows with status `NOT-COVERED` are counted in the summary. The vhost templates refusing `/lazysite/` before serving a file (CORE 5.15) are covered by the separate check in `tools/spike/phase0/vhost/` (result: `docs/plans/refactor/phase0/VHOST-CHECK.md`); the same on a Hestia host (MODULE-MAP U-14) is not run and needs the Hestia lab. `C32-read-other-work@p0b` is not covered either (`p0a` has no work area). The stand-in modules are not lazysite modules: they run probe operations, so what is measured is the isolation and the crossing, not module code.
+Rows with status `NOT-COVERED` are counted in the summary. The vhost templates refusing `/lazysite/` before serving a file (CORE 5.15) are covered by the separate check in `tools/spike/phase0/vhost/` (result: `docs/plans/refactor/phase0/VHOST-CHECK.md`); the same for the Hestia templates is not run and needs a Hestia web domain. The spike itself was run on a Hestia host (MODULE-MAP U-14; result: `docs/plans/refactor/phase0/HESTIA-U14.md`): there `/proc` is mounted with `hidepid`, so `core.pl`, as the site user, cannot see a worker's `/proc/PID`, and it reads the worker's pid and uid from systemd (`MainPID`, `UID`, `ActiveState`) instead; an `INFO proc-hidden` row and each affected case's detail say so. `C32-read-other-work@p0b` is not covered either (`p0a` has no work area). The stand-in modules are not lazysite modules: they run probe operations, so what is measured is the isolation and the crossing, not module code.
 
 ## Exit status and the expected-case list
 

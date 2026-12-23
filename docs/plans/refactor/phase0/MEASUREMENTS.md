@@ -323,8 +323,8 @@ commit 3c2659c9b, is on main and an ancestor of bd8b29e0b): the store-fault gate
 the worker now holds the verdict by the file's identity. Its probe, 50 requests, took the config
 phase from 10.76 to 1.12 ms and the hit from 12.32 to 2.60 ms. **The figures in this file are of
 the engine before that fix** (0.17.20; SM1622 names main 4264d9491 for the bench run; the run
-logs say "commit unknown"). I did not re-run the bench after the fix, so the new baseline is
-not a row here.
+logs say "commit unknown"). The bench was run again on the fixed engine on 23 December 2026:
+section 17 has the new baseline.
 
 With the pre-fix baseline, 1.2 times today's pooled hit is a ceiling of 16.2 to 23.5 ms, far
 above what a hot path reading one decision file needs, and the ceiling is met by construction.
@@ -368,11 +368,88 @@ Nine rows have status `needs-phase-1`, each naming what stands in for it:
 ## 16. Items not measured
 
 - The vhost template check of CORE 5.15 on Apache and nginx has been run since (MIGRATION
-  phase 0 item 5; result in `VHOST-CHECK.md`). The Hestia host (MODULE-MAP U-14) and the Hestia
-  templates are not run. The spike's own result file lists both as `NOT-COVERED`.
+  phase 0 item 5; result in `VHOST-CHECK.md`). The isolation spike has been run on a
+  Hestia host since (MODULE-MAP U-14; result in `HESTIA-U14.md`). The Hestia vhost templates
+  are not run.
 - The nine `needs-phase-1` rows (item 14).
 - Request mix, fleet pool status, memory at 500 requests, a trivial FastCGI echo for the
   transport share of a hit (README, "Not measured at all").
 - A cold dentry cache for the deny-set; a deadline landing inside a CPU loop; contention on
   the slot file and the rate bucket.
 - A second run of the mechanism stages, to check them against the p95 spread.
+
+## 17. The re-run on the engine after SM1622 (23 December 2026)
+
+Sections 1 to 15 are of the engine before the SM1622 fix. The whole of
+`tools/bench/phase0/run.sh` was run again, twice, on the same VM (`aidev-lzp0-bench`), from main
+at 1d513962e (0.17.21, which has the fix), with the default `--n 30`. Run 1 started at 06:10 UTC
+at a 1-minute load of 0.60, run 2 at 06:26 UTC at 0.63. Each run gave 156 `measured` rows, 52
+`mechanism-only`, 9 `needs-phase-1`, 2 `info`, none `failed` or `skipped`. The rows are
+`bench/results-main-1d513962e-run1.tsv` and `-run2.tsv`; the "before" column is run D
+(`bench/results-c4.tsv`). Figures are mean / p95.
+
+The pooled hit and the pooled page, ms CPU unless said:
+
+| Row | Before | Run 1 | Run 2 |
+|---|---|---|---|
+| `cache_hit.pool.cpu` (today's extensions) | 13.15 / 19.54 | 3.695 / 5.941 | 3.436 / 3.842 |
+| `cache_hit.pool.wall` | 15.22 / 20.95 | 4.326 / 6.607 | 4.012 / 4.476 |
+| `cache_hit.pool.cpu.ext0` (no extensions) | 11.14 / 13.52 | 3.270 / 4.893 | 3.511 / 4.378 |
+| `surface.page.pool.cpu_worker` | 13.74 / 15.53 | 3.800 / 5.588 | 3.863 / 5.025 |
+| `surface.page-ref.pool.cpu_worker` | 13.79 / 17.85 | 3.836 / 5.620 | 4.260 / 5.672 |
+| `calib.bench-surfaces.page.pool.ext0` (median / p90, wall) | 14.46 / 16.01 | 4.050 / 4.701 | 3.844 / 4.233 |
+| `calib.bench-surfaces.page.pool.ext20` (median / p90, wall) | 14.73 / 19.32 | 5.539 / 6.609 | 4.149 / 4.559 |
+| `ceiling.pooled_hit` (hit p95 plus added work) | 19.55 | 5.953 | 3.854 |
+
+The calibration tool's Server-Timing phases for a pooled page with no extensions were `config`
+1.9 ms, `identity` 0.1 ms, other 1.2 ms, `render` 0.8 ms in run 1 (`config` was 12.1 ms before).
+
+What the two runs show:
+
+- The pooled hit is now 3.4 to 3.7 ms CPU mean. That is the baseline for P-1's "1.2 times
+  today's pooled hit" on this host: a ceiling of 4.6 to 7.1 ms at p95 from these two runs,
+  against 23.5 ms before. The added work of the listed mechanisms (12 us at p95 in both runs)
+  is within it.
+- The two runs agree on the mean to within 0.3 ms and differ at p95 (5.941 against 3.842 ms),
+  sixteen minutes apart on the same VM. A ceiling taken from one run's p95 would move by that
+  much with the run.
+- The mean is above the SM1622 probe's 2.60 ms. The probe timed 50 requests of `/` by
+  Server-Timing; this row is worker CPU by `schedstat` over 300 requests of `/p0-ref`. They are
+  different measures and I did not reconcile them.
+- At the host's 3.9 times ratio the spec's 0.4 ms would be about 1.6 ms here. Today's hit is
+  still about twice that.
+- With no extensions the hit is not measurably cheaper in these runs (3.27 and 3.51 ms against
+  3.70 and 3.44 ms): the 2.0 ms the extensions added before the fix (section 2) does not show
+  now.
+
+The history commit (item 5) on the same two runs: `history.commit.wall` 41.97 / 59.07 ms and
+49.72 / 70.03 ms, against 45.97 / 62.39 ms before. It is still over the 20 ms `content.changed`
+ceiling on this host. This VM is the same host as before, so the re-measurement N3 asks for (a
+host of the study host's speed) has not been made.
+
+The other surfaces are in the two files and are not tabled here. Two of them:
+`surface.page.cgi.cpu` 404.5 / 511.4 before, 413.7 / 480.3 and 417.5 / 479.6 now;
+`surface.manager-page.pool.cpu_worker` 346.7 / 361.8 before, 378.3 / 482.6 and 374.9 / 528.6
+now. I did not look for the cause of the higher manager-page p95.
+
+The mechanism stages ran a second and a third time with these runs. Selected rows, us:
+
+| Row | Before | Run 1 | Run 2 |
+|---|---|---|---|
+| `dispatch.mock_total` | 14.82 / 21.67 | 18.07 / 29.70 | 14.55 / 22.73 |
+| `counters.overhead_sampled` | 2.358 / 2.417 | 2.701 / 3.043 | 2.412 / 2.941 |
+| `counters.overhead_measured` | 4.071 / 4.738 | 5.916 / 5.971 | 4.384 / 5.465 |
+| `clock.monotonic` | 0.980 / 1.376 | 1.101 / 2.017 | 1.055 / 1.983 |
+| `rate.hit` | 20.71 / 40.73 | 14.51 / 19.29 | 15.31 / 17.40 |
+| `tripwire.require.added.depth25` | 9.213 / 9.526 | 14.57 / 19.57 | 9.411 / 9.783 |
+| `tripwire.open.added.depth3` | 3.929 / 20.19 | 12.55 / 32.04 | 3.105 / 1.941 |
+| `denyset.stat_present.100000` | 2.584 / 3.289 | 2.609 / 3.070 | 2.245 / 2.516 |
+| `page_output.differential.100kb` | 8133 / 8453 | 8360 / 8715 | 9563 / 13470 |
+
+Run 1's mechanism rows are higher than the other two in several places (the dispatch total,
+the measured counter overhead, the tripwire at depth 25). Against the ceilings of section 15:
+the hot-class floor (`budget.hot_class_core_share`) was 32.75 and 25.67 us against 50 us, and
+`rate.hit` stayed in the tens of microseconds. `tripwire.open.added.depth3` is not a stable
+row (its bare and override forms each vary more than their difference), and the 100 KB
+differential check reached 13.5 ms at p95 in run 2. I did not re-derive the other verdicts of
+section 15 from these runs.

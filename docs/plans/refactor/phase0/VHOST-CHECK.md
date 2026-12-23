@@ -133,8 +133,9 @@ The Apache main configuration and the nginx main configuration are written by th
 
 ## Not run
 
-- The Hestia templates (`installers/hestia/*.tpl` and `*.stpl`) and the Hestia host
-  (MODULE-MAP U-14): not run. They need a Hestia host.
+- The Hestia templates (`installers/hestia/*.tpl` and `*.stpl`): not run. They need a Hestia
+  host with a web domain. The isolation spike was run on a Hestia host (MODULE-MAP U-14,
+  `HESTIA-U14.md`); that run made no web domain.
 - TLS, authentication and cookies: none used.
 - The container with its real layout (the engine tree outside the docroot, the real entrypoint,
   the real image): not run. The container's `nginx.conf` and its site block were run on the

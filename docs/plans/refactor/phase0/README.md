@@ -6,9 +6,12 @@ Files for the measurements, the spikes and the report (items 1, 2, 5 and 6):
 |---|---|
 | `MEASUREMENTS.md` | Item 2: every measurement item with its figure or its status, set against its ceiling; which run each figure is from |
 | `bench/results-c4.tsv` | The rows `MEASUREMENTS.md` uses, from the bench's raw results file (host facts once, in the header) |
+| `bench/results-main-1d513962e-run1.tsv`, `-run2.tsv` | The two full re-runs of 23 December 2026 on the engine after SM1622, as the bench wrote them (`MEASUREMENTS.md` section 17) |
 | `SPIKE-ISOLATION.md` | Item 5: the isolation spike's cases, the crossing against the 6 ms ceiling, socket activation, `cpu.stat`, the deadline kill, and what it confirms or corrects in CORE 5.8.3 |
 | `isolation-spike/` | The spike's evidence (logs and result rows), copied from the lab runs |
-| `VHOST-STATIC.md` | A static read of the shipped vhost templates for the CORE 5.15 check (input to the check, which has not been run) |
+| `HESTIA-U14.md`, `hestia-u14/` | MODULE-MAP U-14: the isolation spike on a host with Hestia 1.10.11 (23 December 2026), with its result rows and logs |
+| `VHOST-STATIC.md` | A static read of the shipped vhost templates for the CORE 5.15 check (input to the check) |
+| `VHOST-CHECK.md`, `vhost-check/` | The CORE 5.15 check run against the nine Apache, nginx and container templates on a lab VM (23 December 2026), with its result rows and rendered configurations |
 | `SPIKE-LINT.md` | Item 6: the optree walk of MODULE-SPEC 17.1 over today's extensions, with counts, false positives and the changes to 17.1 they point to |
 | `lint-spike.pl`, `lint-spike-judge.pl`, `lint-spike-hits.tsv` | The walk, the judgement rules and every hit with its verdict |
 | `../PHASE-0-REPORT.md` | The phase 0 Exit criteria one by one, what was not run, the revisions to the spec and the phase 1 decisions |

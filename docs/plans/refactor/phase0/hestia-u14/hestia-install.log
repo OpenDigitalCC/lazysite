@@ -1,0 +1,37 @@
+Request 34f14cfc13089551  (script: lab-phase)  [COMPLETE]
+
+=== Hestia install ===
+hst-install exit 0
+Sincerely yours,
+The Hestia Control Panel development team
+
+Made with love & pride by the open-source community around the world.
+[ ! ] IMPORTANT: You must restart the system before continuing!
+
+=== Perl dependencies (docs/reference/host-dependencies.md, as n945) ===
+apt exit 0
+Setting up liblwp-protocol-https-perl (6.14-1) ...
+Processing triggers for libc-bin (2.41-12+deb13u6) ...
+Processing triggers for man-db (2.13.1-1) ...
+$ a2enmod headers rewrite proxy proxy_fcgi; systemctl restart apache2
+Module headers already enabled
+Module rewrite already enabled
+Module proxy already enabled
+Considering dependency proxy for proxy_fcgi:
+Module proxy already enabled
+Module proxy_fcgi already enabled
+[exit 0]
+$ v-list-sys-info
+HOSTNAME         OS      VER   ARCH    HESTIA   RELEASE  UPTIME  LA                
+--------         --      ---   ----    ------   -------  ------  --                
+hestia.lab.test  Debian  13.8  x86_64  1.10.11  release  6573    1.70  /  1.65  /  1.11
+[exit 0]
+p1-hestia exit 0
+git install exit 0
+git is already the newest version (1:2.47.3-0+deb13u1).
+0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.
+systemd 257 (257.13-1~deb13u1)
+active
+active
+active
+ 06:30:52 up 4 days, 13:33,  0 users,  load average: 1.64, 1.64, 1.11

@@ -1,0 +1,41 @@
+hestia: hestia.lab.test	Debian	13.8	x86_64	1.10.11	release	6580	0.16 / 0.66 / 0.84
+systemd 257 (257.13-1~deb13u1)
+Dec 23 06:37:31 hestia.lab.test (sd-pi[39034]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+Dec 23 06:37:31 hestia.lab.test systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+Dec 23 06:37:32 hestia.lab.test (sd-pi[39042]: Failed to allocate user namespace: Operation not permitted
+Dec 23 06:37:32 hestia.lab.test (sd-pi[39042]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+Dec 23 06:37:32 hestia.lab.test systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+Dec 23 06:37:35 hestia.lab.test (sd-pi[39050]: Failed to allocate user namespace: Operation not permitted
+Dec 23 06:37:35 hestia.lab.test (sd-pi[39050]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+Dec 23 06:37:35 hestia.lab.test systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+Dec 23 06:37:40 hestia.lab.test (sd-pi[39059]: Failed to allocate user namespace: Operation not permitted
+Dec 23 06:37:40 hestia.lab.test (sd-pi[39059]: lazysite-mod-p0site--p0b.service: Failed at step NAMESPACE spawning /usr/bin/perl: Operation not permitted
+Dec 23 06:37:40 hestia.lab.test systemd[1]: lazysite-mod-p0site--p0b.service: Main process exited, code=exited, status=226/NAMESPACE
+2026-12-23T06:37:46Z setup: trying work-area form 'bound'
+2026-12-23T06:37:47Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is inactive (socket activation: the service starts on the first call)
+2026-12-23T06:37:47Z setup: first call to p0b: CALL kind=result elapsed_ms=248.69 result
+2026-12-23T06:37:47Z setup: FINDING: p0b started in the 'bound' form (state = the spec form with StateDirectory=; nsopen = state without RestrictNamespaces=yes; bound = static user, no StateDirectory, work directory bound at /work)
+2026-12-23T06:37:47Z setup: ok
+2026-12-23T06:37:09Z setup: Debian GNU/Linux 13 (trixie), kernel 6.12.122+deb13-amd64, systemd 257 (257.13-1~deb13u1), cgroup fs cgroup2fs, cpus 2, arch x86_64
+2026-12-23T06:37:12Z setup: users
+2026-12-23T06:37:12Z setup: site user p0site uid 995, other user uid 994, git user uid 993
+2026-12-23T06:37:12Z setup: package tree /usr/local/share/p0spike
+2026-12-23T06:37:12Z setup: fake site /srv/p0spike/site
+2026-12-23T06:37:13Z setup: bare repository and credentials
+2026-12-23T06:37:13Z setup: pool stand-in and remote units
+2026-12-23T06:37:14Z setup: sync step (reader drops to uid 995)
+2026-12-23T06:37:15Z setup: lazysite-mod-p0site--p0a.socket is active, lazysite-mod-p0site--p0a.service is inactive (socket activation: the service starts on the first call)
+2026-12-23T06:37:15Z setup: first call to p0a: CALL kind=result elapsed_ms=293.76 result
+2026-12-23T06:37:16Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is inactive (socket activation: the service starts on the first call)
+2026-12-23T06:37:30Z setup: first call to p0b: CALL kind=timeout elapsed_ms=14015.16 timeout
+2026-12-23T06:37:30Z setup: p0b did not answer. the unit file, status and journal follow
+2026-12-23T06:37:30Z setup: FINDING: p0b does not start in the spec form (DynamicUser, RootDirectory, StateDirectory, RestrictNamespaces)
+2026-12-23T06:37:30Z setup: trying work-area form 'nsopen'
+2026-12-23T06:37:31Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is inactive (socket activation: the service starts on the first call)
+2026-12-23T06:37:45Z setup: first call to p0b: CALL kind=timeout elapsed_ms=14016.00 timeout
+2026-12-23T06:37:45Z setup: p0b did not answer. the unit file, status and journal follow
+2026-12-23T06:37:46Z setup: trying work-area form 'bound'
+2026-12-23T06:37:47Z setup: lazysite-mod-p0site--p0b.socket is active, lazysite-mod-p0site--p0b.service is inactive (socket activation: the service starts on the first call)
+2026-12-23T06:37:47Z setup: first call to p0b: CALL kind=result elapsed_ms=248.69 result
+2026-12-23T06:37:47Z setup: FINDING: p0b started in the 'bound' form (state = the spec form with StateDirectory=; nsopen = state without RestrictNamespaces=yes; bound = static user, no StateDirectory, work directory bound at /work)
+2026-12-23T06:37:47Z setup: ok

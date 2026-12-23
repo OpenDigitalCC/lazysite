@@ -1,0 +1,90 @@
+==> aidev-hestia-1  [OK  exit:0  789ms  req:42b4807048e2a0c2]
+
+=== host ===
+$ hostname; uname -r; cat /etc/debian_version; nproc; free -m | head -n 2; df -h / /home | cat
+aidev-hestia-1
+6.12.122+deb13-amd64
+13.8
+2
+               total        used        free      shared  buff/cache   available
+Mem:            3411         361        2877           0         384        3050
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        20G  1.2G   18G   7% /
+/dev/vda1        20G  1.2G   18G   7% /
+[exit 0]
+$ systemctl --version | head -n 1
+systemd 257 (257.13-1~deb13u1)
+[exit 0]
+$ stat -fc %T /sys/fs/cgroup
+cgroup2fs
+[exit 0]
+$ uptime
+ 06:14:44 up 4 days, 13:17,  0 users,  load average: 0.00, 0.01, 0.00
+[exit 0]
+
+=== hestia ===
+$ ls /usr/local/hestia/bin | wc -l
+ls: cannot access '/usr/local/hestia/bin': No such file or directory
+0
+[exit 0]
+$ v-list-sys-info
+bash: line 1: v-list-sys-info: command not found
+[exit 127]
+$ v-list-users plain
+bash: line 1: v-list-users: command not found
+[exit 127]
+$ v-list-web-domains siteu plain
+bash: line 1: v-list-web-domains: command not found
+[exit 127]
+$ apache2 -v; nginx -v
+bash: line 1: apache2: command not found
+bash: line 1: nginx: command not found
+[exit 127]
+
+=== lazysite on the host ===
+$ ls -l /etc/systemd/system/ | grep -i lazysite
+[exit 1]
+$ cat /var/lib/lazysite/install-origin
+cat: /var/lib/lazysite/install-origin: No such file or directory
+[exit 1]
+$ dpkg -l | grep -i lazysite
+[exit 1]
+$ ls /usr/local/hestia/data/templates/web/apache2/php-fpm/ | grep -i lazysite
+ls: cannot access '/usr/local/hestia/data/templates/web/apache2/php-fpm/': No such file or directory
+[exit 1]
+$ ls /usr/local/hestia/data/templates/web/nginx/ | grep -i lazysite
+ls: cannot access '/usr/local/hestia/data/templates/web/nginx/': No such file or directory
+[exit 1]
+
+=== what the spike needs (tools/spike/phase0/README.md) ===
+$ perl -v | head -n 2; perl -MJSON::PP -MTime::HiRes -MMIME::Base64 -e 'print qq(perl core modules ok\n)'
+
+This is perl 5, version 40, subversion 1 (v5.40.1) built for x86_64-linux-gnu-thread-multi
+perl core modules ok
+[exit 0]
+$ command -v git setpriv systemd-analyze systemd-run
+/usr/bin/setpriv
+/usr/bin/systemd-analyze
+/usr/bin/systemd-run
+[exit 0]
+$ id p0site; ls -d /srv/p0spike
+id: 'p0site': no such user
+ls: cannot access '/srv/p0spike': No such file or directory
+[exit 2]
+
+=== lab5 tree ===
+$ ls -la /home/debian/lab5 /home/debian/lab5/remote | head -n 60
+/home/debian/lab5:
+total 20
+drwxr-xr-x 4 debian debian 4096 Dec 23 06:14 .
+drwx------ 4 debian debian 4096 Dec  3 16:41 ..
+-rw-r--r-- 1 debian debian   20 Dec  3 16:41 hps-tenant-proof.txt
+drwxr-xr-x 2 debian debian 4096 Dec 23 06:14 incoming
+drwxr-xr-x 2 debian debian 4096 Dec 23 06:14 remote
+
+/home/debian/lab5/remote:
+total 12
+drwxr-xr-x 2 debian debian 4096 Dec 23 06:14 .
+drwxr-xr-x 4 debian debian 4096 Dec 23 06:14 ..
+-rwxr-xr-x 1 debian debian 1321 Dec 23 06:14 r1-probe.sh
+[exit 0]

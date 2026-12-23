@@ -9,7 +9,7 @@ file and row.
 phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the six
 Exit criteria rows in the table of section 1 is not met: the budget table and enforcement
 defaults are not yet updated from the measurements. The isolation spike row is met with two
-check not run (the Hestia host; the vhost check on Apache and nginx has since been run, see section 2). Four findings change
+check not run (the Hestia vhost templates; the vhost check on Apache and nginx and the spike on a Hestia host have since been run, see section 2). Four findings change
 the spec:
 
 - the crossing of an isolated call is 8.8 to 28.6 ms at p95 against a 6 ms ceiling, with and
@@ -21,7 +21,8 @@ the spec:
 - the pooled cache hit that the 1.2 times ceiling is based on is 13.2 ms against the 0.4 ms
   of the spec (about 1.6 ms on this host at the 3.9 times ratio). A defect since fixed (SM1622)
   accounts for part of the gap (its probe: 12.32 to 2.60 ms), not all of it; the baseline
-  needs a re-run;
+  was re-run on the fixed engine on 23 December 2026: 3.70 and 3.44 ms mean, 5.94 and 3.84 ms
+  at p95 (`phase0/MEASUREMENTS.md` section 17);
 - the work-area form of CORE 5.8.2 (`StateDirectory=` with `DynamicUser=`) did not start on the
   lab image; the form that runs uses a static user.
 
@@ -35,7 +36,7 @@ the classification file committed; no runtime change."
 |---|---|---|
 | Rulings recorded in the decision register | Done for what blocks phase 0 and for the order of work; the rest stays open for phase 1 | `DECISIONS.md`: the twelve phase-0 decisions ruled 18 December 2026; "phase 1 follows phase 0" (20 December); the rulings of 21 December on stable and freeze, added with this report. The decisions that block phase 1 are not yet ruled (section 3) |
 | The budget table and the runtime-enforcement defaults updated from measurement | **Not done.** The measurements exist; `MODULE-SPEC` 6.2, 11.3 and `CORE` 5.15, 5.17 are not edited | Needs the owner's ruling on the three values that moved (crossing ceiling, `content.changed`, the pooled-hit baseline) and one edit pass over the spec from the list in section 4 |
-| The isolation spike reported | **Done, with one check not run** | `phase0/SPIKE-ISOLATION.md`: 123 of 123 cases pass, 4 not covered. Not run: the Hestia host (section 2). The vhost template check on Apache and nginx was run afterwards: `phase0/VHOST-CHECK.md` |
+| The isolation spike reported | **Done, with one check not run** | `phase0/SPIKE-ISOLATION.md`: 123 of 123 cases pass, 4 not covered. The vhost template check on Apache and nginx was run afterwards (`phase0/VHOST-CHECK.md`), and the spike on a Hestia host (`phase0/HESTIA-U14.md`: 123 of 123 after a harness change for Hestia's `/proc` mount). Not run: the Hestia vhost templates (section 2) |
 | The lint spike reported | Done | `phase0/SPIKE-LINT.md`, `phase0/lint-spike.pl`, `phase0/lint-spike-hits.tsv`: 806 hits, 20 false positives (2.5 percent) |
 | The classification file committed | Done | `phase0/test-classification.tsv` (2,197 rows), `test-classification-judged.tsv`, `classify-tests.pl`; the parity corpus `phase0/parity-corpus.jsonl` (763 lines) and `parity-corpus-gaps.tsv` |
 | No runtime change | Done for this report: its diff touches only `docs/plans/refactor/`. The earlier phase-0 commits added `tools/bench/phase0/` and `tools/spike/phase0/`, which are measurement scripts, and SM1622 (a fix found by the bench) | I checked this branch's diff against its base. I did not audit the earlier phase-0 commits for engine changes |
@@ -48,7 +49,7 @@ The six work items:
 | 2. Measurements | Done for every item that does not need phase 1 code: `phase0/MEASUREMENTS.md`. Nine rows are `needs-phase-1`; one run of the mechanism stages |
 | 3. Test classification | Done |
 | 4. Corpus for the parity runner | Done |
-| 5. Isolation spike | Done except the Hestia check (the vhost check on Apache and nginx has since been run) |
+| 5. Isolation spike | Done except the Hestia vhost templates (the vhost check on Apache and nginx and the spike on a Hestia host have since been run) |
 | 6. Lint spike | Done |
 
 ## 2. What was not run
@@ -74,7 +75,11 @@ The six work items:
      for a file under `/lazysite/` against each server, confirmed that for those shapes: no
      template served a canary file (`phase0/VHOST-CHECK.md`). The Hestia part stays open.
 2. **The Hestia host** (MODULE-MAP U-14): the unit set and the templates on one Hestia host.
-   Needs the Hestia lab; no run exists.
+   The unit set was run on 23 December 2026 on Hestia 1.10.11 (`phase0/HESTIA-U14.md`): 123 of
+   123 cases pass, once the harness read the workers from systemd, because Hestia mounts `/proc`
+   with `hidepid` and core, as the site user, cannot see a worker there. The work-area form
+   failed and started exactly as on the plain lab VM (N2). The Hestia templates are not run:
+   no web domain was made on that host.
 3. **The nine `needs-phase-1` rows**: `core_dispatch.real`, `counters.real`, `tripwire.real`,
    `optree.walk_at_load`, `page_output.differential_real`, `breaker.slot_real_under_cgi`,
    `rate.real`, `cache_hit.all_mechanisms`; and `crossing.isolation`, which the isolation spike
@@ -96,7 +101,7 @@ The six work items:
 | N1 | The crossing ceiling (P-13, 6 ms p95) | Per call p95 8.83 to 28.64 ms (per-call fork) and 10.67 to 23.26 ms (pre-forked), two runs, two modules; p50 7.22 to 14.83 ms (fork) and 6.22 to 14.77 ms (pre-forked); per `svc` p50 0.60 to 1.40 ms (fork) and 1.23 to 1.69 ms (pre-forked); the same module differs 2.6 to 3.2 times between runs (`SPIKE-ISOLATION.md` section 2) | Raise it to a figure from repeated bench runs; apply 6 ms to a narrower part; reduce crossings per page; drop the pre-fork from the design | Take the second measurement on the bench VM (4 vCPU, a stated load) before ruling. It serves every option. No number is settled here |
 | N2 | The work-area form of CORE 5.8.2 | `StateDirectory=` failed to start in every form on the lab image ("Failed to allocate user namespace: Operation not permitted"); a static user with a bound directory started; a dynamic user's name did not resolve in one run (`SPIKE-ISOLATION.md` section 6, item 1) | Find the cause on the image; adopt the static-user `bound` form for modules with a work area; refuse a work area under `DynamicUser` | Find the cause before choosing: the spec's uid-per-unit-lifetime scale argument (V3-M4) does not hold for a static user |
 | N3 | D20: the history commit synchronous or a job | 62.39 ms p95 against 20 ms on this host; scaled by the 3.9 times CPU ratio about 16 ms, under the ceiling (`MEASUREMENTS.md` item 5) | D20 says "prefer a job if over", keeping `t/unit/lib/18-git-guarantee.t`'s guarantee. The row is over on this host and may not be over on the study host's speed | Re-measure on a host of the study host's speed before ruling. If it is still over, rule it a job. A job still has to meet the contract of `t/unit/lib/18-git-guarantee.t`: version recording can never silently cease (one commit per write operation, and a failed commit reported in the same state by every surface); how a queued job keeps that is phase 6 work |
-| N4 | The baseline of the pooled-hit ceiling (P-1, CORE 5.15) | The 13.15 ms hit included the SM1622 defect; the probe after the fix gives a hit of 2.60 ms; the spec's 0.4 ms is about 1.6 ms at this host's 3.9 times ratio | Keep "1.2 times today's pooled hit" against the fixed engine; or state an absolute ceiling | Re-run `cache_hit.pool.*` on the fixed engine, then keep the ratio and add an absolute figure set in phase 2 from the first hot-path measurement |
+| N4 | The baseline of the pooled-hit ceiling (P-1, CORE 5.15) | The 13.15 ms hit included the SM1622 defect; the probe after the fix gives a hit of 2.60 ms; the spec's 0.4 ms is about 1.6 ms at this host's 3.9 times ratio | Keep "1.2 times today's pooled hit" against the fixed engine; or state an absolute ceiling | Re-run `cache_hit.pool.*` on the fixed engine (done 23 December 2026: 3.70 and 3.44 ms mean, 5.94 and 3.84 ms at p95, two runs; `phase0/MEASUREMENTS.md` section 17), then keep the ratio and add an absolute figure set in phase 2 from the first hot-path measurement. The two runs' p95 differ by 2.1 ms, so the ratio should be taken on a mean or the ceiling stated as an absolute figure |
 | N5 | A number for core's per-page work (the `page.output` differential, the sanitiser; P-13) | 1.08 ms (5 KB), 1.79 ms (20 KB), 8.45 ms (100 KB) p95 for the regex stand-in alone | A flat figure; a per-KB figure (about 80 us per KB here); a size cap above which the check is skipped or refuses | A per-KB figure, set after the real check exists (phase 5). Record the lower bound now |
 | N6 | Wall-clock sampling in the `hot` class (RE-1, CORE 5.17) | The monotonic read costs 0.98 us here against 0.13 us; the sampled overhead is 2.36 us against 0.3 us, which is 4.7 percent of the 50 us `hot` ceiling per call (the measured form, 4.07 us, is 8.1 percent) | Sample the wall clock on the same one call in 16 as the CPU clock for `hot` and `post`; keep it on every call | Sample both on one in 16 for `hot` and `post`, which takes the wall-clock read out of the 4.7 percent. The figure is one run on this host |
 
@@ -161,7 +166,7 @@ The spec files are not edited by this report.
 | 14 | CORE 5.8.4: unit `cpu.stat` as the CPU measure | Readable by the site user; 5 calls of a 200 ms spin read 1.17 and 1.19 s | **Confirms** that it is readable and tracks CPU; 17 to 19 percent above the spin |
 | 15 | CORE 5.8.4 deadline kill with a concurrent call | Killed 15 to 19 ms after a 1,500 ms deadline; the concurrent call completed (0.83 and 0.84 s); descendants gone | **Confirms** |
 | 16 | CORE 5.8.4 `busy` admission | `busy` in 15 and 20 ms | **Confirms** |
-| 17 | CORE 5.8.3: isolated modules on a systemd host with a root installer: "documented in systemd 257; not run in a unit (phase 0)" | Run in a unit on systemd 257.13: 123 cases pass | **Confirms**, for the lab VM; Hestia stays "not verified" |
+| 17 | CORE 5.8.3: isolated modules on a systemd host with a root installer: "documented in systemd 257; not run in a unit (phase 0)" | Run in a unit on systemd 257.13: 123 cases pass | **Confirms**, for the lab VM and, since 23 December 2026, for one Hestia 1.10.11 host (`phase0/HESTIA-U14.md`), where core cannot read a worker's `/proc/PID` |
 | 18 | MODULE-SPEC 8.5: `$ctx->rate` "tens of microseconds per `hit`" | 20.71 us mean, 40.73 us p95; 30.19 and 64.64 us with a fresh handle | **Confirms** |
 | 19 | CORE 5.17 breaker slot under CGI | First read 119.6 us and flush 69.9 us mean, p95 246.3 and 163.8 us | **Confirms** the cost is small against a 400 ms CGI request; no ceiling is stated to compare with |
 | 20 | MODULE-SPEC 17.2 tripwire cost | `require` 2.75 us (depth 3) to 9.21 us (depth 25) added; `open` 3.93 to 10.92 us | **Confirms** a small cost; the per-override test on perl 5.40 is not done |
@@ -180,6 +185,7 @@ The spec files are not edited by this report.
 - The lint spike gives the first work item of phase 1 (`lazysite module lint`): the walk, the
   judge rules and 806 labelled hits are an input corpus, and the list of core functions
   modules call is the first draft of the `$ctx` surface.
-- `tools/bench/phase0/run.sh` is the instrument for the baselines; it needs one re-run on the
-  engine after SM1622 (surfaces, calibration and the pooled hit) and a second run of the
-  mechanism stages.
+- `tools/bench/phase0/run.sh` is the instrument for the baselines. It was re-run twice on the
+  engine after SM1622 on 23 December 2026 (surfaces, calibration, the pooled hit and the
+  mechanism stages): `phase0/MEASUREMENTS.md` section 17. The history commit was not
+  re-measured on a faster host (N3).
