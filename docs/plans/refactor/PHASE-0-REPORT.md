@@ -153,7 +153,10 @@ The owner accepted the recommendations of N1 to N6 in section 3.1 as written, as
 question. What follows from each:
 
 - N1: the crossing is measured again on the 4 vCPU bench VM under a stated load before a
-  number is ruled. The spike's root phases were made available there the same day. Not yet run.
+  number is ruled. Run the same day, twice, on the idle machine (no applied load): the p95 is
+  9.07 to 12.83 ms per-call fork and 7.86 to 11.05 ms pre-forked, the median 7.1 to 7.6 ms and
+  5.8 to 6.1 ms. The 6 ms ceiling is not met on 4 vCPU either, and the runs agree far better
+  than on 2 vCPU (`phase0/SPIKE-ISOLATION.md` section 2). The number is still to rule.
 - N2: the cause of the `StateDirectory=` failure on the lab image is found before a form is
   chosen. Not yet done.
 - N3: the lab has no faster core (HPS, 23 December: its compute hosts are VMs on one physical

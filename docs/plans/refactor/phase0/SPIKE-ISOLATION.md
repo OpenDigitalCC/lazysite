@@ -129,6 +129,43 @@ What the figures show:
   `Socket::MsgHdr` (the spike's README); the C-32 fork cases pass in that variant. D26 allows
   `libsocket-msghdr-perl` for this fallback only.
 
+### The second measurement, on the 4 vCPU bench VM (N1, 23 December 2026)
+
+The owner ruled on 23 December 2026 that the crossing is measured again on the bench VM before
+a number is ruled. Two runs of the same spike (main 1d513962e, `P0_FORCE_PREFORK=1`) on
+`aidev-lzp0-bench`, 4 vCPU, Debian 13, kernel 6.12.122, systemd 257, two minutes apart. The
+load was the idle machine: the 1-minute load average was 0.17 before the first run and 0.14
+before the second. No run under an applied load was made. Captures:
+`isolation-spike/n1-bench-run1.log` and `n1-bench-run2.log`.
+
+| Per call, ms | Run 1 p0a | Run 1 p0b | Run 2 p0a | Run 2 p0b |
+|---|---|---|---|---|
+| Per-call fork, p50 | 7.36 | 7.11 | 7.59 | 7.45 |
+| Per-call fork, p95 | 10.40 | 9.07 | 10.16 | 12.83 |
+| Per-call fork, p99 | 17.72 | 15.91 | 16.76 | 16.68 |
+| Pre-forked, p50 | 6.11 | 5.92 | 5.81 | 6.09 |
+| Pre-forked, p95 | 8.35 | 7.86 | 9.78 | 11.05 |
+| Pre-forked, p99 | 17.60 | 14.88 | 14.09 | 15.58 |
+| `svc`, per-call fork, p50 | 1.35 | 1.52 | 1.44 | 1.19 |
+| `svc`, pre-forked, p50 | 1.26 | 1.36 | 1.28 | 1.27 |
+
+Each row is 250 calls (300 for `svc`), none failed.
+
+- The p95 is over 6 ms in every row: 9.07 to 12.83 ms per-call fork, 7.86 to 11.05 ms
+  pre-forked.
+- The spread between runs is much smaller than on the 2 vCPU machines: the same module's p95
+  differs 1.02 to 1.41 times between the two runs here, against 2.6 to 3.2 times there.
+- The median is 7.1 to 7.6 ms per-call fork and 5.8 to 6.1 ms pre-forked, so the median alone
+  is at or over the ceiling on an idle 4 vCPU machine. More cores do not bring the crossing
+  under 6 ms.
+- The pre-fork saves 1.2 to 1.8 ms at the median.
+- Run 1 passed 123 of 123 cases. Run 2 failed one, `X-git-credential-channel@p0b`: its push
+  was rejected because run 1 had already pushed to the same repository and the spike was not
+  torn down between the runs. It does not bear on the crossing.
+- The work area again started only in the `bound` form (N2).
+
+The teardown reported "nothing of the spike remains".
+
 ### Decision for the owner: the crossing ceiling
 
 The measured crossing does not meet the proposed 6 ms p95, with or without pre-fork, on this
