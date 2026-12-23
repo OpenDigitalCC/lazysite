@@ -5,7 +5,7 @@ subtitle: "The owner's direction of 23 December 2026, with their summary of what
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - the owner's direction of 23 December 2026 and their summary of Meta's connector requirements for Muse. Corrects SM1631, which said Muse has no connector a site installs. Lists what lazysite has and lacks against those requirements. Needs rulings on five points before anything is specified."
+status-note: "CANDIDATE - the owner's direction of 23 December 2026 and their summary of Meta's connector requirements for Muse. Corrects SM1631, which said Muse has no connector a site installs. Lists what lazysite has and lacks. RULED the same day: each site is its own connector; declared types after phase 1, a public tool set, checkout as tools and an edge pilot before any application are accepted."
 raised: 2026-12-23
 raised-by: "the owner, 23 December 2026"
 area: architecture
@@ -69,6 +69,15 @@ Not found as shipped extensions
 # What is asked
 
 Rulings on: the unit of a connector (1); declared types after phase 1 (2); the public tool set (3); checkout over tools (4); the pilot and when to apply for the preview (6). Scopes (5) follow from 3.
+
+# Ruled
+
+By the owner, 23 December 2026, in answer to two questions:
+
+- The unit of a connector is each site: its own brand, terms, endpoint and test account (recommendation 1).
+- Recommendations 2, 3, 4 and 6 are accepted: declared types after refactor phase 1; a public tool set separate from the management tools; checkout as tools in the payments extension with a no-charge test mode; one pilot on the edge site, and no application for the Muse preview until the pilot completes a task without a browser. Scopes (5) follow from 3.
+
+Next: the public tool set and the checkout tools are filed as their own items, and the pilot is specified.
 
 # Not checked
 
