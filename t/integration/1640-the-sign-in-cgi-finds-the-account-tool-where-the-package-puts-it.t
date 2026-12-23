@@ -155,6 +155,15 @@ sub audit { return slurp("$_[0]/lazysite/logs/audit.log") }
     is( Lazysite::Paths::find_users_tool( $d2, "$pkg2/lazysite-auth.pl" ),
         "$d2/../tools/lazysite-users.pl", 'the docroot\'s ../tools is still the last resort' );
 
+    # No candidate depends on the working directory: a script named without a
+    # directory, or one whose real path cannot be read, adds no "./tools".
+    for my $s ( 'lazysite-auth.pl', './lazysite-auth.pl', 'cgi-bin/lazysite-auth.pl', '/nonexistent/dir/lazysite-auth.pl' ) {
+        my @rel = grep { !m{\A/} } Lazysite::Paths::users_tool_candidates( $d, $s );
+        is( "@rel", '', "script '$s': every candidate is an absolute path" );
+    }
+    is( scalar( grep { m{\A/nonexistent/dir/tools/} } Lazysite::Paths::users_tool_candidates( $d, '/nonexistent/dir/lazysite-auth.pl' ) ),
+        1, 'an absolute script path whose folder cannot be read still gives its own tools/' );
+
     # The environment variable still wins.
     local $ENV{LAZYSITE_USERS_TOOL} = "$root/tools/lazysite-users.pl";
     is( Lazysite::Paths::find_users_tool( $d, "$pkg/lazysite-auth.pl" ),

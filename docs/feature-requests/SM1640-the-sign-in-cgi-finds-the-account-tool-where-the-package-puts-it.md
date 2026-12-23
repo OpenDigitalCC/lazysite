@@ -50,6 +50,15 @@ Only the sign-in CGI lacked the tool's own directory.
 - t/unit/forms/1640: the Date header on both writers, for a form mail and a composed message, exactly one, RFC 5322 form, not locale-dependent.
 - t/lint/1035: the four surfaces ask the one rule and build no path of their own.
 
+# From the independent review
+
+- No candidate is new to all four surfaces: each was already trusted by at least one of them, so the set of places a tool may run from is no wider than before. Where the package or image holds the tool, its copy comes before a site-writable `tools/`.
+- Fixed after the review: a script named without a directory made `./tools` a candidate, so the result depended on the working directory. Only absolute directories are candidates now. No shipped front end starts a CGI by a relative name.
+- Left as it is: on a site where the tool cannot be found, each anonymous OAuth authorise request now writes one log line, with no rate limit in front of that CGI. The sign-in CGI's lines are behind its rate limit.
+- Left as it is: a refused reset and a refused token rotation now leave an audit row on a site where the tool answers normally. The visitor's answer is unchanged.
+- Lint 1035 reads the four surfaces only; a fifth file building its own path would pass it.
+- The fix after the review was not reviewed again.
+
 # Not done
 
 - No change to the visitor's answer to `forgot` or `claim`, on purpose: the operator's side only.

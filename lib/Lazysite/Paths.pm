@@ -348,7 +348,9 @@ sub users_tool_candidates {
     if ( defined $script && length $script ) {
         require Cwd;
         my $real = Cwd::abs_path($script);
-        my @dirs = grep { defined && length } ( ( defined $real ? dirname($real) : undef ), dirname($script) );
+        # absolute only: a script named without a directory must not make the
+        # working directory a place the tool is looked for
+        my @dirs = grep { defined && m{\A/} } ( ( defined $real ? dirname($real) : undef ), dirname($script) );
         for my $d (@dirs) {
             push @c, "$d/tools/lazysite-users.pl", "$d/../tools/lazysite-users.pl";
         }
