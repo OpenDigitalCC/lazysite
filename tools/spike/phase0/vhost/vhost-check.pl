@@ -641,8 +641,13 @@ sub verdict {
     my $note = %diff ? '; forms answered by another party than the plain form: ' . join( ',', sort keys %diff ) : '';
     my $detail = "outcomes $oc; who over every request $mix$note";
     my $w      = join '+', sort keys %who;
-    return ( 'refused-by-server',    $detail ) if $w eq 'server';
-    return ( 'refused-by-engine',    $detail ) if $w eq 'engine';
+    return ( 'refused-by-server', $detail ) if $w eq 'server';
+    return ( 'refused-by-engine', $detail ) if $w eq 'engine';
+
+# Some canaries refused by the server's own rule, others by the engine (an ACL store hands existing files to the engine).
+    return ( 'refused-by-server-and-engine', "plain GET answered by server for " . join( ',', map { $_->{canary} } grep { $_->{who} eq 'server' } @plain )
+            . " and by engine for " . join( ',', map { $_->{canary} } grep { $_->{who} eq 'engine' } @plain ) . "; $detail" )
+        if $w eq 'engine+server';
     return ( 'refused-unattributed', "plain GET answered by $w; $detail" );
 }
 
@@ -1348,6 +1353,8 @@ sub self_test {
     $ok->( $vv eq 'refused-by-server', 'a refusal by the server on the plain form is refused-by-server' );
     ($vv) = verdict( $row->( who => 'engine' ) );
     $ok->( $vv eq 'refused-by-engine', 'a refusal by the engine is refused-by-engine' );
+    ($vv) = verdict( $row->(), $row->( canary => 'secret', who => 'engine' ) );
+    $ok->( $vv eq 'refused-by-server-and-engine', 'plain GETs refused by the server for some canaries and the engine for others say so' );
     ($vv) = verdict( $row->(), $row->( form => 'dslash', outcome => 'SERVED', who => 'server', status => 200 ) );
     $ok->( $vv eq 'SERVED', 'one served form is SERVED whatever the plain form did' );
     ($vv) = verdict( $row->( outcome => 'ERROR', status => 502 ) );
