@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - a ruling of the owner on AI readers as relayed by the sites agent on 23 December 2026, not yet confirmed to the dev agent by the owner. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. Nothing is specified or built until the owner confirms and the open points are ruled."
+status-note: "CANDIDATE, RULED - the owner's ruling on AI readers, relayed by the sites agent and confirmed by the owner to the dev agent on 23 December 2026. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. The five open points are ruled as recommended. Not yet specified or built."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -42,6 +42,13 @@ This reached the dev agent through the sites agent. It is recorded as relayed, a
 - A crawler the vendor documents as serving both training and a person's request: which choice governs it. The dev agent recommends the stricter of the two.
 - Whether the setting also governs the machine face's own answers (an MCP read, `llms.txt`), or `robots.txt` only. `robots.txt` is a request that a crawler may ignore; the dev agent recommends this filing covers `robots.txt` only and says so in the manager.
 - Whether this is an extension, as suggested, or part of core beside `llms.txt` and `sitemap.xml`. Ruling 370 points to an extension.
+
+# Ruled
+
+By the owner to the dev agent, 23 December 2026, in answer to two questions:
+
+- The ruling is as relayed: a per-site setting, default block training crawlers and allow agents, as a robots management extension.
+- The five open points are ruled as recommended: the crawler-name list ships with each release and is never fetched; `robots.txt` is a written file in the docroot; a crawler that serves both training and a person's request follows the stricter choice; the setting governs `robots.txt` only, and the manager says so; it is an extension.
 
 # Not asked
 
