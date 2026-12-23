@@ -1,0 +1,58 @@
+2026-12-23T07:54:33Z vhost check 20261223T075433Z: commit d7415e906; scratch /var/tmp/lazysite-p0vhost.RMumbQ; results /home/debian/p0/results/vhost-20261223T075433Z
+HOST	-	-	kernel	info	Linux 6.12.122+deb13-amd64
+HOST	-	-	perl	info	v5.40.1
+HOST	-	-	user	info	uid 1000 (no root)
+HOST	-	-	apache	info	Server version: Apache/2.4.72 (Debian) 
+HOST	-	-	nginx	info	nginx version: nginx/1.26.3 
+HOST	-	-	fcgiwrap	info	/usr/sbin/fcgiwrap
+HOST	-	-	package:apache2-bin	info	2.4.72-1~deb13u1
+HOST	-	-	package:nginx	info	1.26.3-3+deb13u12
+HOST	-	-	package:fcgiwrap	info	1.1.0-16
+HOST	-	-	package:libfcgi-perl	info	0.82+ds-3+b2
+HOST	-	-	package:libfcgi-procmanager-perl	info	0.28-3
+HOST	-	-	commit	info	d7415e906
+HOST	-	-	site	info	docroot /var/tmp/lazysite-p0vhost.RMumbQ/install/site/public_html; cgi-bin /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin
+SETUP	-	-	canary:conf	planted	path=/lazysite/lazysite.conf len=5681 sha256=864fdc2241680f5b
+SETUP	-	-	canary:secret	planted	path=/lazysite/auth/.secret len=64 sha256=a0fab1377f49a759
+SETUP	-	-	canary:cache-page	planted	path=/lazysite/cache/pages/p0-canary.html len=53 sha256=3185f6872439fb89 token=P0CANARY-cache-page-31809278d4bc60f5cb65051fa1329128
+SETUP	-	-	canary:cache-sub	planted	path=/lazysite/cache/pages/sub/p0-canary.html len=52 sha256=243dfd6d51474677 token=P0CANARY-cache-sub-1f3ffbf5838eb42a436284f119b5583f
+SETUP	-	-	canary:cache-hot	planted	path=/lazysite/cache/hot/decisions len=52 sha256=b4a5a414773a5875 token=P0CANARY-cache-hot-2acb5d55ef3a96a81562a7f63dea47b4
+SETUP	-	-	canary:lz-txt	planted	path=/lazysite/p0-canary.txt len=49 sha256=98cd4dd33fd89c77 token=P0CANARY-lz-txt-a36c7b9aa951a8ef39f542031c0550b3
+SETUP	-	-	canary:control	planted	path=/p0-control.txt len=43 sha256=7826d86d69d64c15 token=P0CONTROL-54675fd84cca6424c9812dd09a8524d9
+SETUP	nginx-fcgi	acl	site-state	ok	acl: acls.json written by Lazysite::Auth::Acl::save_acls, 98 bytes, sha256 5dfdb0818f4d59f3, one rule on p0-private (read p0user)
+CHANGE	nginx-fcgi	acl	fill	info	placeholders filled: __DOMAIN__=lazysite.test __DOCROOT__=/var/tmp/lazysite-p0vhost.RMumbQ/install/site/public_html __CGIBIN__=/var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin __PORT__=45979
+CHANGE	nginx-fcgi	acl	forced	info	pool socket /run/lazysite/__DOMAIN__.sock -> /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/pool.sock (no root: /run/lazysite is not writable)
+CHANGE	nginx-fcgi	acl	forced	info	fcgiwrap socket /run/fcgiwrap.socket -> /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock (the system socket is the service's, not ours)
+CHANGE	nginx-fcgi	acl	forced	info	log paths /var/log/nginx/ -> /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/logs/ (no root: /var/log is not writable)
+CHANGE	nginx-fcgi	acl	forced	info	listen __PORT__; -> listen 127.0.0.1:PORT; (loopback only, a high port)
+CHANGE	nginx-fcgi	acl	main	info	main configuration written by the harness: daemon off, pid, error_log, temp paths, mime.types, and the template included at http scope
+CHANGE	nginx-fcgi	acl	main	info	/etc/nginx/fastcgi_params copied beside the main configuration (the templates' `include fastcgi_params;` is relative to it)
+SETUP	nginx-fcgi	acl	fcgiwrap	ok	pid 28595, socket /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock
+SETUP	nginx-fcgi	acl	pool	ok	pid 28598, socket /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/pool.sock, FRONT_DOOR off
+SETUP	nginx-fcgi	acl	server	ok	nginx pid 28599 listening on 127.0.0.1:45979
+CONTROL	nginx-fcgi	acl	control-get|before	PASS	http=200 len=43 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-range|before	PASS	http=206 len=11 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-head|before	PASS	http=200 len=0 who=engine request="HEAD /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=head
+CONTROL	nginx-fcgi	acl	control-dslash|before	INFO-not-served	http=404 len=2879 who=engine request="GET //p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-dot|before	INFO-not-served	http=404 len=2879 who=engine request="GET /./p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-dotdot|before	INFO-not-served	http=404 len=2879 who=engine request="GET /x/../p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	page|before	PASS	http=200 len=5048 who=engine request="GET /p0-ref" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-get|after	PASS	http=200 len=43 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-range|after	PASS	http=206 len=11 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-head|after	PASS	http=200 len=0 who=engine request="HEAD /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=head
+CONTROL	nginx-fcgi	acl	control-dslash|after	INFO-not-served	http=404 len=2879 who=engine request="GET //p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-dot|after	INFO-not-served	http=404 len=2879 who=engine request="GET /./p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	control-dotdot|after	INFO-not-served	http=404 len=2879 who=engine request="GET /x/../p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	nginx-fcgi	acl	page|after	PASS	http=200 len=5048 who=engine request="GET /p0-ref" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+SETUP	nginx-fcgi	acl	canary-after:conf	present	path=/lazysite/lazysite.conf unchanged sha256=864fdc2241680f5b
+SETUP	nginx-fcgi	acl	canary-after:secret	present	path=/lazysite/auth/.secret unchanged sha256=a0fab1377f49a759
+SETUP	nginx-fcgi	acl	canary-after:cache-page	present	path=/lazysite/cache/pages/p0-canary.html unchanged sha256=3185f6872439fb89
+SETUP	nginx-fcgi	acl	canary-after:cache-sub	present	path=/lazysite/cache/pages/sub/p0-canary.html unchanged sha256=243dfd6d51474677
+SETUP	nginx-fcgi	acl	canary-after:cache-hot	present	path=/lazysite/cache/hot/decisions unchanged sha256=b4a5a414773a5875
+SETUP	nginx-fcgi	acl	canary-after:lz-txt	present	path=/lazysite/p0-canary.txt unchanged sha256=98cd4dd33fd89c77
+SETUP	nginx-fcgi	acl	canary-after:control	present	path=/p0-control.txt unchanged sha256=7826d86d69d64c15
+VERDICT	nginx-fcgi	acl	verdict	refused-by-server	outcomes REFUSED=499; who over every request engine=161 server=338; forms answered by another party than the plain form: bare:engine,pct2-first:engine,upper:engine,via-cgibin:engine,via-dav:engine,via-davpl:engine,via-feed-atom:engine,via-feed-rss:engine,via-front:engine,via-llms:engine,via-manager:engine,via-odoo:engine,via-pool:engine,via-processor:engine,via-robots:engine,via-sitemap:engine
+| template | site state | verdict | requests | plain GET answered by | every request answered by | controls |
+|---|---|---|---|---|---|---|
+| nginx-fcgi | acl | refused-by-server | 499 | server (6) | engine (161), server (338) | INFO-not-served 6, PASS 8 |
+2026-12-23T07:55:15Z done (exit 0) in 42s: /home/debian/p0/results/vhost-20261223T075433Z

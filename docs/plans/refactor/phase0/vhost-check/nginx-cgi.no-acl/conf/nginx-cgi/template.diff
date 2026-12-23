@@ -1,0 +1,90 @@
+--- /home/debian/p0/work/src/installers/nginx/vhost-cgi.conf.example	2026-12-23 07:31:03.000000000 +0000
++++ /home/debian/p0/results/vhost-20261223T074838Z/conf/nginx-cgi/rendered-site.conf	2026-12-23 07:49:01.863821082 +0000
+@@ -3,7 +3,7 @@
+ # Shipped by the lazysite-nginx package; rendered to
+ # /etc/nginx/sites-available/<domain>.conf by lazysite-nginx-vhost(1).
+ # Rendered as (domain, docroot, cgi-bin, port):
+-#   __DOMAIN__ __DOCROOT__ __CGIBIN__ __PORT__
++#   lazysite.test /var/tmp/lazysite-p0vhost.X9rj9u/install/site/public_html /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin 39931
+ #
+ # Pattern: static files are served directly; any URL that maps to no
+ # file falls through to the lazysite processor VIA THE CGI AUTH WRAPPER,
+@@ -32,12 +32,12 @@
+ }
+ 
+ server {
+-    listen __PORT__;
+-    server_name __DOMAIN__;
+-    root __DOCROOT__;
++    listen 127.0.0.1:39931;
++    server_name lazysite.test;
++    root /var/tmp/lazysite-p0vhost.X9rj9u/install/site/public_html;
+ 
+-    access_log /var/log/nginx/__DOMAIN__.access.log;
+-    error_log  /var/log/nginx/__DOMAIN__.error.log;
++    access_log /var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/logs/lazysite.test.access.log;
++    error_log  /var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/logs/lazysite.test.error.log;
+ 
+     # WebDAV publishing (/dav) uploads whole files (images, theme
+     # bundles); nginx's default 1m body cap is too small.
+@@ -123,9 +123,9 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL       $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME    __CGIBIN__/lazysite-auth.pl;
+-        fastcgi_param LAZYSITE_PROCESSOR __CGIBIN__/lazysite-processor.pl;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME    /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-auth.pl;
++        fastcgi_param LAZYSITE_PROCESSOR /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-processor.pl;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/fcgiwrap.sock;
+     }
+     location = /cgi-bin/lazysite-manager-api.pl {
+         include fastcgi_params;
+@@ -137,9 +137,9 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL       $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME    __CGIBIN__/lazysite-auth.pl;
+-        fastcgi_param LAZYSITE_PROCESSOR __CGIBIN__/lazysite-manager-api.pl;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME    /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-auth.pl;
++        fastcgi_param LAZYSITE_PROCESSOR /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-manager-api.pl;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/fcgiwrap.sock;
+     }
+ 
+     # Any other /cgi-bin script (lazysite-auth.pl itself - the login
+@@ -156,8 +156,8 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL    $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME __CGIBIN__/$lazysite_script;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/$lazysite_script;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/fcgiwrap.sock;
+     }
+ 
+     # SM070: WebDAV publishing endpoint - its own Basic auth (the
+@@ -172,9 +172,9 @@
+         fastcgi_param HTTP_X_REMOTE_EMAIL     "";
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+-        fastcgi_param SCRIPT_FILENAME __CGIBIN__/lazysite-dav.pl;
++        fastcgi_param SCRIPT_FILENAME /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-dav.pl;
+         fastcgi_param PATH_INFO       $lazysite_dav_path;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/fcgiwrap.sock;
+     }
+ 
+     # Everything else: existing files (assets, static pages) are served
+@@ -225,8 +225,8 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL       $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME    __CGIBIN__/lazysite-auth.pl;
+-        fastcgi_param LAZYSITE_PROCESSOR __CGIBIN__/lazysite-processor.pl;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME    /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-auth.pl;
++        fastcgi_param LAZYSITE_PROCESSOR /var/tmp/lazysite-p0vhost.X9rj9u/install/site/cgi-bin/lazysite-processor.pl;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.X9rj9u/run/nginx-cgi.no-acl/fcgiwrap.sock;
+     }
+ }

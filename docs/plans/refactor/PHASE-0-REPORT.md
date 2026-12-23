@@ -8,8 +8,9 @@ file and row.
 **In short.** Of the six work items, items 3, 4 and 6 are done, item 1 is done for what blocks
 phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the six
 Exit criteria rows in the table of section 1 is not met: the budget table and enforcement
-defaults are not yet updated from the measurements. The isolation spike row is met with two
-check not run (the Hestia vhost templates; the vhost check on Apache and nginx and the spike on a Hestia host have since been run, see section 2). Four findings change
+defaults are not yet updated from the measurements. The isolation spike row is met, with one
+check not run (the Hestia vhost templates); the vhost check on Apache and nginx and the spike on a
+Hestia host have since been run (section 2). Four findings change
 the spec:
 
 - the crossing of an isolated call is 8.8 to 28.6 ms at p95 against a 6 ms ceiling, with and
@@ -72,8 +73,11 @@ The six work items:
      88); `installers/docker/nginx.conf` has no `/lazysite/` location in the file.
    - So where the page cache moves under `lazysite/cache/pages/`, the one-rule and container
      shapes are safe only while every request reaches the engine first. The check, a request
-     for a file under `/lazysite/` against each server, confirmed that for those shapes: no
-     template served a canary file (`phase0/VHOST-CHECK.md`). The Hestia part stays open.
+     for a file under `/lazysite/` against each server, found that no template served a canary
+     file in 8,986 requests (nine templates, two site states, 499 or 500 requests each). In the
+     four one-rule and container shapes the engine answered every request that reached it with a
+     refusal; the limits are in `phase0/VHOST-CHECK.md` (no cookies, so the engine's routes that
+     ask for a login answered 401; the container's own layout not built; the Hestia part stays open).
 2. **The Hestia host** (MODULE-MAP U-14): the unit set and the templates on one Hestia host.
    The unit set was run on 23 December 2026 on Hestia 1.10.11 (`phase0/HESTIA-U14.md`): 123 of
    123 cases pass, once the harness read the workers from systemd, because Hestia mounts `/proc`

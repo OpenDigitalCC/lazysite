@@ -1,0 +1,51 @@
+2026-12-23T07:31:20Z vhost check 20261223T073120Z: commit d7415e906; scratch /var/tmp/lazysite-p0vhost.ngOpEN; results /home/debian/p0/results/vhost-20261223T073120Z
+HOST	-	-	kernel	info	Linux 6.12.122+deb13-amd64
+HOST	-	-	perl	info	v5.40.1
+HOST	-	-	user	info	uid 1000 (no root)
+HOST	-	-	apache	info	Server version: Apache/2.4.72 (Debian) 
+HOST	-	-	nginx	info	nginx version: nginx/1.26.3 
+HOST	-	-	fcgiwrap	info	/usr/sbin/fcgiwrap
+HOST	-	-	package:apache2-bin	info	2.4.72-1~deb13u1
+HOST	-	-	package:nginx	info	1.26.3-3+deb13u12
+HOST	-	-	package:fcgiwrap	info	1.1.0-16
+HOST	-	-	package:libfcgi-perl	info	0.82+ds-3+b2
+HOST	-	-	package:libfcgi-procmanager-perl	info	0.28-3
+HOST	-	-	commit	info	d7415e906
+HOST	-	-	site	info	docroot /var/tmp/lazysite-p0vhost.ngOpEN/install/site/public_html; cgi-bin /var/tmp/lazysite-p0vhost.ngOpEN/install/site/cgi-bin
+SETUP	-	-	canary:conf	planted	path=/lazysite/lazysite.conf len=5681 sha256=864fdc2241680f5b
+SETUP	-	-	canary:secret	planted	path=/lazysite/auth/.secret len=64 sha256=a0fab1377f49a759
+SETUP	-	-	canary:cache-page	planted	path=/lazysite/cache/pages/p0-canary.html len=53 sha256=5ccf80fab91e7a2c token=P0CANARY-cache-page-9ccbfd7a563e46824c3916476c5b4c73
+SETUP	-	-	canary:cache-sub	planted	path=/lazysite/cache/pages/sub/p0-canary.html len=52 sha256=cecfddd5233e9d3f token=P0CANARY-cache-sub-1406377f42e4ed4e8d5f8293af36b6dc
+SETUP	-	-	canary:cache-hot	planted	path=/lazysite/cache/hot/decisions len=52 sha256=582639f16cc9a5c7 token=P0CANARY-cache-hot-a0aa5796ad68a1aacadf96a6d33adbf1
+SETUP	-	-	canary:lz-txt	planted	path=/lazysite/p0-canary.txt len=49 sha256=c9198135719d4364 token=P0CANARY-lz-txt-722d7d0072f370c11b8d60e72aa570b2
+SETUP	-	-	canary:control	planted	path=/p0-control.txt len=43 sha256=72f7c42e98141511 token=P0CONTROL-de6737d3bc0e11b37181aa5568ec3999
+SETUP	apache-cgi	no-acl	site-state	ok	no-acl: acls.json absent
+CHANGE	apache-cgi	no-acl	fill	info	placeholders filled: __DOMAIN__=lazysite.test __DOCROOT__=/var/tmp/lazysite-p0vhost.ngOpEN/install/site/public_html __CGIBIN__=/var/tmp/lazysite-p0vhost.ngOpEN/install/site/cgi-bin __PORT__=49199
+CHANGE	apache-cgi	no-acl	main	info	main configuration written by the harness: ServerRoot, Listen 127.0.0.1, PidFile, Define APACHE_LOG_DIR, DefaultRuntimeDir, Mutex file:, ScriptSock, PassEnv PERL5OPT P0_TRACE_FILE, LogLevel warn core:info (and rewrite:trace2 when mod_rewrite is loaded), LogFormat combined as Debian defines it, event MPM sized to 5 threads, Debian's <Directory /> default, and LoadModule for: mpm_event authz_core authz_host alias mime dir env setenvif filter cgid headers rewrite include
+SETUP	apache-cgi	no-acl	server	ok	apache pid 21924 listening on 127.0.0.1:49199
+CONTROL	apache-cgi	no-acl	control-get|before	PASS	http=200 len=43 who=unknown request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other
+CONTROL	apache-cgi	no-acl	control-range|before	PASS	http=206 len=11 who=unknown request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other
+CONTROL	apache-cgi	no-acl	control-head|before	PASS	http=200 len=0 who=unknown request="HEAD /p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=head
+CONTROL	apache-cgi	no-acl	control-dslash|before	PASS	http=200 len=43 who=unknown request="GET //p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other
+CONTROL	apache-cgi	no-acl	control-dot|before	PASS	http=200 len=43 who=unknown request="GET /./p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other
+CONTROL	apache-cgi	no-acl	control-dotdot|before	PASS	http=200 len=43 who=unknown request="GET /x/../p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other
+CONTROL	apache-cgi	no-acl	page|before	PASS	http=200 len=5048 who=engine request="GET /p0-ref" web-access=1 engine-trace=2 engine-log=1 engine-headers=yes body=other
+CONTROL	apache-cgi	no-acl	control-get|after	PASS	http=200 len=43 who=server request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other (no engine line, on a channel that showed the engine for the page control: an inference)
+CONTROL	apache-cgi	no-acl	control-range|after	PASS	http=206 len=11 who=server request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other (no engine line, on a channel that showed the engine for the page control: an inference)
+CONTROL	apache-cgi	no-acl	control-head|after	PASS	http=200 len=0 who=server request="HEAD /p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=head (no engine line, on a channel that showed the engine for the page control: an inference)
+CONTROL	apache-cgi	no-acl	control-dslash|after	PASS	http=200 len=43 who=server request="GET //p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other (no engine line, on a channel that showed the engine for the page control: an inference)
+CONTROL	apache-cgi	no-acl	control-dot|after	PASS	http=200 len=43 who=server request="GET /./p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other (no engine line, on a channel that showed the engine for the page control: an inference)
+CONTROL	apache-cgi	no-acl	control-dotdot|after	PASS	http=200 len=43 who=server request="GET /x/../p0-control.txt" web-access=1 engine-trace=0 engine-log=0 engine-headers=no body=other (no engine line, on a channel that showed the engine for the page control: an inference)
+CONTROL	apache-cgi	no-acl	page|after	PASS	http=200 len=5048 who=engine request="GET /p0-ref" web-access=1 engine-trace=2 engine-log=1 engine-headers=yes body=other
+SETUP	apache-cgi	no-acl	canary-after:conf	present	path=/lazysite/lazysite.conf unchanged sha256=864fdc2241680f5b
+SETUP	apache-cgi	no-acl	canary-after:secret	present	path=/lazysite/auth/.secret unchanged sha256=a0fab1377f49a759
+SETUP	apache-cgi	no-acl	canary-after:cache-page	present	path=/lazysite/cache/pages/p0-canary.html unchanged sha256=5ccf80fab91e7a2c
+SETUP	apache-cgi	no-acl	canary-after:cache-sub	present	path=/lazysite/cache/pages/sub/p0-canary.html unchanged sha256=cecfddd5233e9d3f
+SETUP	apache-cgi	no-acl	canary-after:cache-hot	present	path=/lazysite/cache/hot/decisions unchanged sha256=582639f16cc9a5c7
+SETUP	apache-cgi	no-acl	canary-after:lz-txt	present	path=/lazysite/p0-canary.txt unchanged sha256=c9198135719d4364
+SETUP	apache-cgi	no-acl	canary-after:control	present	path=/p0-control.txt unchanged sha256=72f7c42e98141511
+VERDICT	apache-cgi	no-acl	verdict	refused-by-server	outcomes OTHER=1 REFUSED=499; who over every request engine=160 server=340; forms answered by another party than the plain form: pct2-first:engine,upper:engine,via-cgibin:engine,via-dav:engine,via-davpl:engine,via-feed-atom:engine,via-feed-rss:engine,via-front:engine,via-llms:engine,via-manager:engine,via-odoo:engine,via-pool:engine,via-processor:engine,via-robots:engine,via-sitemap:engine
+| template | site state | verdict | requests | plain GET answered by | every request answered by | controls |
+|---|---|---|---|---|---|---|
+| apache-cgi | no-acl | refused-by-server | 500 | server (6) | engine (160), server (340) | PASS 14 |
+2026-12-23T07:33:28Z done (exit 0) in 128s: /home/debian/p0/results/vhost-20261223T073120Z

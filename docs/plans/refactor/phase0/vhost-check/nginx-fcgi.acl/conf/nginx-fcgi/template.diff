@@ -1,0 +1,119 @@
+--- /home/debian/p0/work/src/installers/nginx/vhost-fcgi.conf.example	2026-12-23 07:31:03.000000000 +0000
++++ /home/debian/p0/results/vhost-20261223T075433Z/conf/nginx-fcgi/rendered-site.conf	2026-12-23 07:54:58.091551853 +0000
+@@ -3,7 +3,7 @@
+ # Shipped by the lazysite-nginx package; rendered to
+ # /etc/nginx/sites-available/<domain>.conf by lazysite-nginx-vhost(1).
+ # Rendered as (domain, docroot, cgi-bin, port):
+-#   __DOMAIN__ __DOCROOT__ __CGIBIN__ __PORT__
++#   lazysite.test /var/tmp/lazysite-p0vhost.RMumbQ/install/site/public_html /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin 45979
+ #
+ # Pattern (RECOMMENDED on nginx): static files are served directly;
+ # anonymous page traffic speaks native FastCGI to the persistent
+@@ -16,8 +16,8 @@
+ #
+ # Needs: apt install fcgiwrap (the CGI path: /manager, /login, /dav,
+ #        extension endpoints), and the pool itself:
+-#        /etc/lazysite/pools/__DOMAIN__.conf +
+-#        `systemctl enable --now lazysite@__DOMAIN__`
++#        /etc/lazysite/pools/lazysite.test.conf +
++#        `systemctl enable --now lazysite@lazysite.test`
+ #        (see the lazysite-common README.Debian).
+ # HTTPS: this file is the port-80 server; `certbot --nginx -d <domain>`
+ # extends it in place.
+@@ -37,12 +37,12 @@
+ }
+ 
+ server {
+-    listen __PORT__;
+-    server_name __DOMAIN__;
+-    root __DOCROOT__;
++    listen 127.0.0.1:45979;
++    server_name lazysite.test;
++    root /var/tmp/lazysite-p0vhost.RMumbQ/install/site/public_html;
+ 
+-    access_log /var/log/nginx/__DOMAIN__.access.log;
+-    error_log  /var/log/nginx/__DOMAIN__.error.log;
++    access_log /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/logs/lazysite.test.access.log;
++    error_log  /var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/logs/lazysite.test.error.log;
+ 
+     # WebDAV publishing (/dav) uploads whole files (images, theme
+     # bundles); nginx's default 1m body cap is too small.
+@@ -128,9 +128,9 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL       $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME    __CGIBIN__/lazysite-auth.pl;
+-        fastcgi_param LAZYSITE_PROCESSOR __CGIBIN__/lazysite-processor.pl;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME    /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-auth.pl;
++        fastcgi_param LAZYSITE_PROCESSOR /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-processor.pl;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock;
+     }
+     location = /cgi-bin/lazysite-manager-api.pl {
+         include fastcgi_params;
+@@ -142,9 +142,9 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL       $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME    __CGIBIN__/lazysite-auth.pl;
+-        fastcgi_param LAZYSITE_PROCESSOR __CGIBIN__/lazysite-manager-api.pl;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME    /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-auth.pl;
++        fastcgi_param LAZYSITE_PROCESSOR /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-manager-api.pl;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock;
+     }
+ 
+     # SM1226 (ruled 2026-10-20, option a): the Odoo endpoint goes to the pool,
+@@ -161,7 +161,7 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL $lazysite_request_path;
+-        fastcgi_pass unix:/run/lazysite/__DOMAIN__.sock;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/pool.sock;
+         # Above the pool's RELAY_TIMEOUT (default 120s), as in the one-rule pool.
+         fastcgi_read_timeout 150s;
+     }
+@@ -180,8 +180,8 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL    $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME __CGIBIN__/$lazysite_script;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/$lazysite_script;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock;
+     }
+ 
+     # SM070: WebDAV publishing endpoint - its own Basic auth (the
+@@ -198,9 +198,9 @@
+         fastcgi_param HTTP_X_REMOTE_EMAIL     "";
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+-        fastcgi_param SCRIPT_FILENAME __CGIBIN__/lazysite-dav.pl;
++        fastcgi_param SCRIPT_FILENAME /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-dav.pl;
+         fastcgi_param PATH_INFO       $lazysite_dav_path;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock;
+     }
+ 
+     # Everything else: existing files (assets, static pages) are served
+@@ -261,7 +261,7 @@
+         # Socket path = the lazysite@.service convention:
+         # /run/lazysite/<instance>.sock with instance = the domain (see
+         # the unit file and tools/lazysite-pool.pl).
+-        fastcgi_pass unix:/run/lazysite/__DOMAIN__.sock;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/pool.sock;
+     }
+ 
+     # The session carve-out: the CGI auth wrapper via fcgiwrap. internal,
+@@ -279,8 +279,8 @@
+         fastcgi_param HTTP_X_PAYMENT_VERIFIED "";
+         fastcgi_param HTTP_X_PAYMENT_PAYER    "";
+         fastcgi_param REDIRECT_URL       $lazysite_request_path;
+-        fastcgi_param SCRIPT_FILENAME    __CGIBIN__/lazysite-auth.pl;
+-        fastcgi_param LAZYSITE_PROCESSOR __CGIBIN__/lazysite-processor.pl;
+-        fastcgi_pass unix:/run/fcgiwrap.socket;
++        fastcgi_param SCRIPT_FILENAME    /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-auth.pl;
++        fastcgi_param LAZYSITE_PROCESSOR /var/tmp/lazysite-p0vhost.RMumbQ/install/site/cgi-bin/lazysite-processor.pl;
++        fastcgi_pass unix:/var/tmp/lazysite-p0vhost.RMumbQ/run/nginx-fcgi.acl/fcgiwrap.sock;
+     }
+ }

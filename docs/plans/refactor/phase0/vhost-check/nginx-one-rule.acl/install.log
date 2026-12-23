@@ -1,0 +1,29 @@
+p0-install: staged 494 files
+p0-install: install.pl provisioned the site (exit 4)
+p0-install: exit 4 is install.pl's own code for 'installed, and the health check finds the site not yet serviceable' (install.pl, the comment 'EXIT 4, NOT 1'): the files are laid. Surfaces that fail are reported as failed rows. The health check lines:
+    [ FAIL ] the docroot is 0755 and is NOT group-writable - the CGI cannot save anything. A Hestia vhost rebuild resets this (SM270); re-run after any rebuild
+    [ warn ] the web server's user www-data is not in the site's group debian, so the stores cannot be shared between debian and www-data
+    [ warn ] trusted_proxies is only safe when the front end appends the client's address to X-Forwarded-For (lazysite's templates since 0.15.2/SM929); probe it: a request with X-Forwarded-For: 192.0.2.55 must not be seen as 192.0.2.55 (the private-range default)
+    [ warn ] no group grants manager access - the manager is unconfigured (every authenticated user would be a manager)
+    [ warn ] the search index (search-index.md) needs Template::Plugin::JSON::Escape, which is not installed, so /search-index answers the raw template
+    48 ok, 4 warning(s), 1 failure(s)  (re-run with --fix to apply the chmod/chown fixes)
+    THE INSTALL COMPLETED AND THE SITE IS NOT SERVICEABLE YET.
+p0-install: lazysite-check --fix exit 1; docroot mode now 2775
+    [ FAIL ] lazysite-assets group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/auth group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/backups group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/cache group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/forms group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/layouts group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/logs group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/manager/locks group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/stats group is debian, expected www-data (the group the CGI runs as) - the CGI cannot access it
+    [ FAIL ] lazysite/auth/ (2770, debian:debian) is not traversable by the CGI (www-data) - everything beneath it is unreachable from the web
+    [ FAIL ] lazysite/forms/smtp.conf (0660, debian:debian) is not readable by the CGI (www-data) - cookie/secret verification dies before headers (a 500)
+    [ FAIL ] lazysite/nav.conf (0664, debian:debian) is not writable by the CGI (www-data) - the navigation cannot be saved
+    [ FAIL ] lazysite/lazysite.conf (0664, debian:debian) is not writable by the CGI (www-data) - no site setting can be saved
+    [ FAIL ] lazysite/logs/audit.log (0664, debian:debian) is not writable by the CGI (www-data) - every surface appends here, so events are being LOST as they happen and the Audit page shows a short list that looks healthy
+    [ FAIL ] the private store exists but the engine cannot write to it (/var/tmp/lazysite-p0vhost.pPpmox/install/site/public_html-lazysite-private, owner debian:debian, mode 2770)
+p0-install: 20 extensions enabled
+p0-install: hook index rebuilt (exit 0)
+p0-install: wrote /var/tmp/lazysite-p0vhost.pPpmox/install/env.json

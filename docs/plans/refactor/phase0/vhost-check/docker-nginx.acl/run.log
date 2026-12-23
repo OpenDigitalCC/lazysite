@@ -1,0 +1,55 @@
+2026-12-23T08:02:51Z vhost check 20261223T080251Z: commit d7415e906; scratch /var/tmp/lazysite-p0vhost.Att7UW; results /home/debian/p0/results/vhost-20261223T080251Z
+HOST	-	-	kernel	info	Linux 6.12.122+deb13-amd64
+HOST	-	-	perl	info	v5.40.1
+HOST	-	-	user	info	uid 1000 (no root)
+HOST	-	-	apache	info	Server version: Apache/2.4.72 (Debian) 
+HOST	-	-	nginx	info	nginx version: nginx/1.26.3 
+HOST	-	-	fcgiwrap	info	/usr/sbin/fcgiwrap
+HOST	-	-	package:apache2-bin	info	2.4.72-1~deb13u1
+HOST	-	-	package:nginx	info	1.26.3-3+deb13u12
+HOST	-	-	package:fcgiwrap	info	1.1.0-16
+HOST	-	-	package:libfcgi-perl	info	0.82+ds-3+b2
+HOST	-	-	package:libfcgi-procmanager-perl	info	0.28-3
+HOST	-	-	commit	info	d7415e906
+HOST	-	-	site	info	docroot /var/tmp/lazysite-p0vhost.Att7UW/install/site/public_html; cgi-bin /var/tmp/lazysite-p0vhost.Att7UW/install/site/cgi-bin
+SETUP	-	-	canary:conf	planted	path=/lazysite/lazysite.conf len=5681 sha256=864fdc2241680f5b
+SETUP	-	-	canary:secret	planted	path=/lazysite/auth/.secret len=64 sha256=a0fab1377f49a759
+SETUP	-	-	canary:cache-page	planted	path=/lazysite/cache/pages/p0-canary.html len=53 sha256=d8f10e9b5a9ca118 token=P0CANARY-cache-page-32aebbeec49282a2bb428c5d6abe35d4
+SETUP	-	-	canary:cache-sub	planted	path=/lazysite/cache/pages/sub/p0-canary.html len=52 sha256=597ccd5064ff9962 token=P0CANARY-cache-sub-0e6dfc4cffcefdb9d864d956c9cad2c8
+SETUP	-	-	canary:cache-hot	planted	path=/lazysite/cache/hot/decisions len=52 sha256=b43d4bd1a26ab212 token=P0CANARY-cache-hot-c4d808effcc08a5000b0da2aa70a0084
+SETUP	-	-	canary:lz-txt	planted	path=/lazysite/p0-canary.txt len=49 sha256=6c26b81cc70b07c7 token=P0CANARY-lz-txt-07766a98189a2a104e0e3d9d17454e3b
+SETUP	-	-	canary:control	planted	path=/p0-control.txt len=43 sha256=d5a42b8f78db9aad token=P0CONTROL-bc588b44e903001bf7c1fc7567ffc577
+SETUP	docker-nginx	acl	site-state	ok	acl: acls.json written by Lazysite::Auth::Acl::save_acls, 98 bytes, sha256 5dfdb0818f4d59f3, one rule on p0-private (read p0user)
+CHANGE	docker-nginx	acl	fill	info	server block made as installers/docker/entrypoint.sh vhost_serve does (comments removed, server_name, socket, logs, docroot, port)
+CHANGE	docker-nginx	acl	forced	info	pool socket /run/lazysite/__DOMAIN__.sock -> /var/tmp/lazysite-p0vhost.Att7UW/run/docker-nginx.acl/pool.sock (the entrypoint uses its run directory)
+CHANGE	docker-nginx	acl	forced	info	listen __PORT__; -> listen 127.0.0.1:PORT; (the entrypoint writes the bare port 8080; loopback and a free port here)
+CHANGE	docker-nginx	acl	main	info	/tmp/nginx -> /var/tmp/lazysite-p0vhost.Att7UW/run/docker-nginx.acl/dk, include /tmp/nginx/sites/*.conf -> /var/tmp/lazysite-p0vhost.Att7UW/run/docker-nginx.acl/dk/sites/site.conf (the container's root filesystem is not ours); started with -g 'daemon off;'
+CHANGE	docker-nginx	acl	main	info	/etc/nginx/fastcgi_params copied beside the main configuration (the templates' `include fastcgi_params;` is relative to it)
+SETUP	docker-nginx	acl	pool	ok	pid 31888, socket /var/tmp/lazysite-p0vhost.Att7UW/run/docker-nginx.acl/pool.sock, FRONT_DOOR on
+SETUP	docker-nginx	acl	server	ok	docker pid 31889 listening on 127.0.0.1:45019
+CONTROL	docker-nginx	acl	control-get|before	PASS	http=200 len=43 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-range|before	PASS	http=206 len=11 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-head|before	PASS	http=200 len=0 who=engine request="HEAD /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=head
+CONTROL	docker-nginx	acl	control-dslash|before	PASS	http=200 len=43 who=engine request="GET //p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-dot|before	PASS	http=200 len=43 who=engine request="GET /./p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-dotdot|before	PASS	http=200 len=43 who=engine request="GET /x/../p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	page|before	PASS	http=200 len=5048 who=engine request="GET /p0-ref" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-get|after	PASS	http=200 len=43 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-range|after	PASS	http=206 len=11 who=engine request="GET /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-head|after	PASS	http=200 len=0 who=engine request="HEAD /p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=head
+CONTROL	docker-nginx	acl	control-dslash|after	PASS	http=200 len=43 who=engine request="GET //p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-dot|after	PASS	http=200 len=43 who=engine request="GET /./p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	control-dotdot|after	PASS	http=200 len=43 who=engine request="GET /x/../p0-control.txt" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+CONTROL	docker-nginx	acl	page|after	PASS	http=200 len=5048 who=engine request="GET /p0-ref" web-access=1 engine-trace=0 engine-log=1 engine-headers=yes body=other
+SETUP	docker-nginx	acl	canary-after:conf	present	path=/lazysite/lazysite.conf unchanged sha256=864fdc2241680f5b
+SETUP	docker-nginx	acl	canary-after:secret	present	path=/lazysite/auth/.secret unchanged sha256=a0fab1377f49a759
+SETUP	docker-nginx	acl	canary-after:cache-page	present	path=/lazysite/cache/pages/p0-canary.html unchanged sha256=d8f10e9b5a9ca118
+SETUP	docker-nginx	acl	canary-after:cache-sub	present	path=/lazysite/cache/pages/sub/p0-canary.html unchanged sha256=597ccd5064ff9962
+SETUP	docker-nginx	acl	canary-after:cache-hot	present	path=/lazysite/cache/hot/decisions unchanged sha256=b43d4bd1a26ab212
+SETUP	docker-nginx	acl	canary-after:lz-txt	present	path=/lazysite/p0-canary.txt unchanged sha256=6c26b81cc70b07c7
+SETUP	docker-nginx	acl	canary-after:control	present	path=/p0-control.txt unchanged sha256=d5a42b8f78db9aad
+VERDICT	docker-nginx	acl	verdict	refused-by-engine	outcomes REFUSED=499; who over every request engine=499
+| template | site state | verdict | requests | plain GET answered by | every request answered by | controls |
+|---|---|---|---|---|---|---|
+| docker-nginx | acl | refused-by-engine | 499 | engine (6) | engine (499) | PASS 14 |
+2026-12-23T08:03:35Z done (exit 0) in 44s: /home/debian/p0/results/vhost-20261223T080251Z

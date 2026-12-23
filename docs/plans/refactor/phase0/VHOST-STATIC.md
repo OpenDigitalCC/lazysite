@@ -26,5 +26,6 @@ Templates that rely on the engine to refuse `/lazysite/` (their comments say so)
 
 What this means for CORE 5.15: where the page cache moves under `lazysite/cache/pages/`, the
 one-rule and container shapes serve it safely only while every request reaches the engine
-first (no static file serving by the web server for that path). The run on servers confirmed
-that for each of those shapes: see `VHOST-CHECK.md`.
+first (no static file serving by the web server for that path). The run on servers asked for
+the canary files under `/lazysite/` in about 500 forms for each of those shapes, with and without
+an ACL store; no canary came back. What it covers and what it leaves out is in `VHOST-CHECK.md`.
