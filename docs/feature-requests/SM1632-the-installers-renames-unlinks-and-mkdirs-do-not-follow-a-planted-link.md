@@ -57,7 +57,7 @@ Without `/proc`, a non-root run falls back to the plain path for the names it ta
 
 # Still open
 
-- The SM1590 page aside and back renames of the moved-page step, `restore_asides`, `remove_stale_asides` and the `aside_*` functions: another branch changes that code, so it was not edited here.
+- The SM1590 page aside and back renames of the moved-page step and `restore_asides` (SM1630 moved that code; its `remove_stale_asides` unlink goes through the helper).
 - `safe_tar_extract` and `regroup_extracted`, which act on what the archive holds: a separate design.
 - `_nf_expected`'s weaker check for a path under no registered root: it holds such a path to the real path of its directory and its name only. The renames of `extensions_rename` into and out of `<docroot>/../plugins` and `<docroot>/../extensions` are under it: those directories are outside the docroot, so a link above them is not held to a registered tree.
 - `rewrite_template_calls` and `invalidate_rendered_html` find their files by a walk that does not enter a link, so a link above a file cannot be met by a plain test; the write and the unlink are held through the helpers, and a directory swapped in the window is tested on the helpers (tools/1644).

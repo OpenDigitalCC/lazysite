@@ -1701,7 +1701,7 @@ sub remove_stale_asides {
         for my $a ( aside_names($dir) ) {
             my $f = "$dir/$a";
             next if !-l $f && -d _;
-            if ( unlink $f ) { $n++; info("  aside:     removed $f (an interrupted upgrade left it; the backup is what the site becomes)") }
+            if ( _unlink_or_refuse($f) ) { $n++; info("  aside:     removed $f (an interrupted upgrade left it; the backup is what the site becomes)") }
             else { warn "install.pl: could not remove the aside file $f: $!\n" }
         }
     }
