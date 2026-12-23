@@ -194,6 +194,10 @@ subtest 'nothing derives the engine dir behind the resolver' => sub {
         # as the tests under t/ do.
         'tools/bench.pl' => [qr{.}],
 
+        # SM1643: the lab measurement harness builds its own fixture site the same
+        # way (settings folder inside the docroot, by construction).
+        'tools/spike/sm1643/bench.pl' => [qr{.}],
+
         # SM1012: each loads the processor over a throwaway docroot it makes
         # for the purpose, as the tests under t/ do; neither touches a site.
         'tools/deparse-subs.pl'  => [qr{mkdir "\$doc/lazysite"}],

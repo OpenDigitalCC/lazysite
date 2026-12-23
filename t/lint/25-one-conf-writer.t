@@ -37,6 +37,10 @@ my %EXEMPT = (
     # live conf to lock against and no history to record into - it is creating
     # the file, not editing one.
     'tools/bench.pl' => 'creates a benchmark fixture, not a live site conf',
+
+    # SM1643: the lab measurement harness, the same case: it writes the conf of a
+    # throwaway site it makes under /var/tmp on the lab VM and removes at the end.
+    'tools/spike/sm1643/bench.pl' => 'creates a measurement fixture, not a live site conf',
 );
 
 my @sources;

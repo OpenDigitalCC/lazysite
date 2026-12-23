@@ -26,7 +26,10 @@ use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
 my $root = repo_root();
-my %ALLOWED = map { $_ => 1 } qw(lib/Lazysite/Extensions.pm install.pl);
+# SM1643: tools/spike/sm1643/bench.pl is the lab measurement harness. It names
+# extensions/stats.pl inside an unpacked source tree it is handed (--src), to run that
+# copy; it resolves no site's extensions directory.
+my %ALLOWED = map { $_ => 1 } qw(lib/Lazysite/Extensions.pm install.pl tools/spike/sm1643/bench.pl);
 
 my @src;
 find( { wanted => sub { push @src, $File::Find::name if /\.(?:pm|pl)\z/ && -f }, no_chdir => 1 },
