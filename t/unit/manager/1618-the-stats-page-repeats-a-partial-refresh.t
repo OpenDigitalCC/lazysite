@@ -4,10 +4,11 @@
 # The stats extension reads a large visitor log in steps and answers
 # `partial: true` (with `ingest.remaining_bytes` and `lines_read`) until the
 # read is whole. The page repeats `refresh` until it is complete, shows the
-# progress, stops after STATS_MAX_ROUNDS with a message saying to press Refresh,
-# stops on any error (an HTML answer reads as SM1616 says), and stops when a
-# newer load starts or the page is left. Driven through the page's own
-# JavaScript in node, with the real window.mgJson.
+# progress, stops on any error (an HTML answer reads as SM1616 says), and stops
+# when a newer load starts or the page is left. SM1643 took out the cap of 30
+# rounds (t/unit/manager/1643-the-stats-page-reads-the-whole-log-in-one-open.t
+# holds the whole of that). Driven through the page's own JavaScript in node,
+# with the real window.mgJson.
 use strict;
 use warnings;
 use Test::More;
@@ -26,10 +27,9 @@ plan skip_all => 'node not installed' unless $node;
 
 my $page = PageScript::page_source("$root/starter/manager/stats.md");
 like( $page, qr/window\.addEventListener\('pagehide'/, 'leaving the page ends a repeat' );
-my ($cap) = $page =~ /^var STATS_MAX_ROUNDS = (\d+);/m;
-is( $cap, 30, 'the page asks at most 30 times' );
+unlike( $page, qr/STATS_MAX_ROUNDS/, q{SM1643: the page has no number of rounds after which it stops} );
 
-my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus refreshStats);
+my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus statsHowMuch refreshStats);
 my ($hook) = $page =~ /^(window\.addEventListener\('pagehide'.*?\);)\s*$/m;
 ok( $hook, 'the page registers a pagehide handler' ) or die 'no pagehide handler';
 
@@ -37,8 +37,9 @@ my $dom = <<'JS';
 function El() { this.textContent = ''; this.className = ''; }
 var els = { status: new El(), 'stats-body': new El() };
 var document = { getElementById: function (id) { return els[id] || null; } };
-var API = '/api', statsScript = 'extensions/stats.pl', STATS_MAX_ROUNDS = 30, statsRun = 0;
-var calls = 0, rendered = [], queue = [], always = null;
+var API = '/api', statsScript = 'extensions/stats.pl', statsRun = 0, statsHow = '';
+var calls = 0, rendered = [], queue = [], always = null, accountsAsked = 0;
+function loadAccounts() { accountsAsked++; }
 function renderStats(d) { rendered.push(d); }
 function fetch(url, opt) {
   calls++;
@@ -48,7 +49,7 @@ function fetch(url, opt) {
 function tick() { return new Promise(function (r) { setTimeout(r, 5); }); }
 function out(o) { console.log(JSON.stringify(o)); }
 function part(n) { return function () { return mgFakeResp({ ok: 1, partial: true, hits: n,
-  ingest: { lines_read: 40, remaining_bytes: 3000 * (3 - n), remaining_files: 1 } }); }; }
+  ingest: { lines_read: 40, remaining_bytes: 3000 * (3 - n), remaining_files: 1, total_bytes: 9000 } }); }; }
 function whole(n) { return function () { return mgFakeResp({ ok: 1, hits: n }); }; }
 function reset() { calls = 0; rendered = []; queue = []; always = null; els.status = new El(); els['stats-body'] = new El(); }
 JS
@@ -71,10 +72,10 @@ my $drive = <<'JS';
   fetch = f0;
   out({ step: 'progress', mid: mid });
 
-  // an answer that is always partial: the cap
-  reset(); always = part(1);
+  // SM1643: no cap. Sixty partial answers, then a whole one: sixty-one asks, nothing stopped it.
+  reset(); for (var i = 0; i < 60; i++) queue.push(part(1)); queue.push(whole(7));
   await refreshStats(++statsRun, 1);
-  out({ step: 'cap', calls: calls, status: els.status.textContent, err: /mg-status-error/.test(els.status.className) });
+  out({ step: 'long', calls: calls, status: els.status.textContent, accounts: accountsAsked });
 
   // an HTML answer after a partial one stops the loop, saying so
   reset(); queue = [part(1), function () { return mgFakeText('<html>504 Gateway Time-out</html>', 'text/html', 504); }];
@@ -119,20 +120,22 @@ subtest 'two partial answers then a whole one: three asks and the final figures'
 
 subtest 'progress is shown while the read goes on' => sub {
     my $s = $r{progress} or return fail('no result');
-    like( $s->{mid}, qr/Reading the visitor log: 40 lines in this step, 5\.9 KB left \(step 1 of up to 30\)/, 'lines and what remains' );
+    like( $s->{mid}, qr/Reading the visitor log: 2\.9 KB of 8\.8 KB \(33%\), step 1\. These figures cover only what has been read so far/,
+        'how much is read, of how much, and that the figures are of that part' );
 };
 
-subtest 'the round cap stops and says to press Refresh' => sub {
-    my $s = $r{cap} or return fail('no result');
-    is( $s->{calls}, 30, 'exactly thirty asks' );
-    like( $s->{status}, qr/still being read after 30 steps.*press Refresh to carry on/, 'the message' );
-    ok( $s->{err}, 'shown as a warning, not as success' );
+subtest 'SM1643: there is no round at which the page gives up' => sub {
+    my $s = $r{long} or return fail('no result');
+    is( $s->{calls},  61, 'sixty-one asks: the old cap of 30 is gone' );
+    is( $s->{status}, '', 'and the progress message is cleared when the read is whole' );
 };
 
 subtest 'an HTML answer stops the loop' => sub {
     my $s = $r{html} or return fail('no result');
     is( $s->{calls}, 2, 'no ask after it' );
     like( $s->{status}, qr/error page \(504\)/, 'read as SM1616 says, not as a parser message' );
+    like( $s->{status}, qr/Only part of the visitor log has been read \(2\.9 KB of 8\.8 KB \(33%\)\).*not all of it/,
+        'SM1643: and says how much was read and that it is not all' );
     unlike( $s->{status}, qr/JSON|unexpected/i, 'with no parser text' );
     ok( $s->{err}, 'shown as an error' );
     my $f = $r{'html-first'} or return fail('no result');

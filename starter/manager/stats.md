@@ -83,37 +83,62 @@ function loadStats() {
 
 // SM1618: A LARGE LOG IS READ IN STEPS. The refresh answers `partial: true` while
 // the extension has more of the visitor log to read (each call saves its place),
-// so the page asks again until the answer is whole - at most STATS_MAX_ROUNDS
-// times, so a log that never settles cannot keep the page asking. `statsRun`
-// numbers each load: a newer Refresh, or leaving the page, ends an older repeat
-// at its next answer. An error ends the repeat and is shown beside the figures
-// already on the page.
-var STATS_MAX_ROUNDS = 30;
+// so the page asks again until the answer is whole.
+//
+// SM1643: THERE IS NO NUMBER OF ROUNDS AT WHICH IT GIVES UP. A fixed number (it
+// was 30) stopped a log of 74 steps after 40 percent of it, in a page that then
+// showed the figures of that part as the figures. The page now asks until the
+// answer is whole, and says as it goes how much of the log has been read. It
+// stops early only when it must - an error, an answer that read no line, a newer
+// load or leaving the page - and what it shows then says how much was read and
+// that it is not all. `statsRun` numbers each load: a newer Refresh, or leaving
+// the page, ends an older repeat at its next answer. `statsHow` is the page's
+// last account of the read, so that a failure can say where it stopped.
 var statsRun = 0;
+var statsHow = '';
 window.addEventListener('pagehide', function () { statsRun++; });
 
-function refreshStats(run, round) {
+// How much of the log a partial answer says is read: "12.3 MB of 455.0 MB (2%)".
+// An answer without the log's size (an older extension) says what is left.
+function statsHowMuch(ing, lines) {
+  var left = +(ing && ing.remaining_bytes) || 0, total = +(ing && ing.total_bytes) || 0;
+  if (!total) return fmtNum(lines) + ' lines read, ' + fmtBytes(left) + ' left';
+  var done = Math.max(0, total - left);
+  return fmtBytes(done) + ' of ' + fmtBytes(total) + ' (' + Math.floor(done * 100 / total) + '%)';
+}
+
+function refreshStats(run, round, lines) {
   var body = document.getElementById('stats-body');
+  lines = lines || 0;
+  if (round === 1) statsHow = '';
   return fetch(API + '?action=extension-action&extension=stats', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ script: statsScript, action_id: 'refresh' })
   }).then(function (r) { return window.mgJson(r); }).then(function (d) {
     if (run !== statsRun) return;          // a newer load, or the page was left
     renderStats(d);
-    if (!(d && d.ok && d.partial)) { if (round > 1) showStatus(''); return; }
-    var left = (d.ingest && d.ingest.remaining_bytes) || 0;
-    if (round >= STATS_MAX_ROUNDS) {
-      showStatus('The visitor log is still being read after ' + round + ' steps ('
-        + fmtBytes(left) + ' left). These figures are partial: press Refresh to carry on.', true);
+    if (!(d && d.ok && d.partial)) {
+      if (round > 1) showStatus('');
+      loadAccounts();                      // after the read, so two calls never write the cache at once
       return;
     }
-    showStatus('Reading the visitor log: ' + fmtNum(d.ingest && d.ingest.lines_read)
-      + ' lines in this step, ' + fmtBytes(left) + ' left (step ' + round + ' of up to '
-      + STATS_MAX_ROUNDS + ')…', false);
-    return refreshStats(run, round + 1);
+    var ing = d.ingest || {};
+    lines += +ing.lines_read || 0;
+    statsHow = statsHowMuch(ing, lines);
+    if (!(+ing.lines_read > 0)) {
+      showStatus('The visitor log is no longer being read: ' + statsHow + ' of it has been read. '
+        + 'These figures cover only that part, not all of the log: press Refresh to carry on.', true);
+      return;
+    }
+    showStatus('Reading the visitor log: ' + statsHow + ', step ' + round
+      + '. These figures cover only what has been read so far.', false);
+    return refreshStats(run, round + 1, lines);
   }).catch(function (e) {
     if (run !== statsRun) return;
-    if (round > 1) { showStatus('Error: ' + e.message + ' The figures shown are partial.', true); }
+    if (round > 1) {
+      showStatus('Error: ' + e.message + ' Only part of the visitor log has been read (' + statsHow
+        + '), so the figures shown are not all of it: press Refresh to carry on.', true);
+    }
     else { body.textContent = 'Error: ' + e.message; }
   });
 }
@@ -777,8 +802,7 @@ function loadAccounts() {
     .catch(function () { /* best-effort: the card stays hidden */ });
 }
 
-loadStats();
-loadAccounts();
+loadStats();    // asks for the accounts card itself, once the read of the log is whole
 // The trails card honours what this viewer last chose and does not fetch until
 // it is actually open. (The blocked-address card moved to Extension Config in
 // SM703 - it is an access control, not a statistic.)

@@ -234,7 +234,21 @@ our $COUNTING_BASIS = 5;
 #
 # Declared with the other package state so it is assigned before the dispatch
 # reaches anything that increments it - the trap t/lint/39 exists for.
-our %WORK = ( log_files_read => 0, log_bytes_read => 0, day_files_written => 0 );
+#
+# SM1643: four more, for the same reason. `set_files_read` and `set_files_written` count the
+# per-day visitor-set files of the cache (see _load_sets); `cache_saves` counts the
+# rewrites of the cache's core file; `summary_lines_decoded` counts the raw log
+# lines a by_account or by_host summary decoded. What a call costs outside its read is then
+# a count a test can pin, and it must stay bounded by what the call read.
+our %WORK = (
+    log_files_read        => 0,
+    log_bytes_read        => 0,
+    day_files_written     => 0,
+    set_files_read        => 0,
+    set_files_written     => 0,
+    cache_saves           => 0,
+    summary_lines_decoded => 0,
+);
 
 # SM1618: THE INGEST WORKS IN BOUNDED STEPS. A first or large read used to read
 # every new line in one pass and write the byte offsets once, at the end, so a
@@ -246,6 +260,12 @@ our %WORK = ( log_files_read => 0, log_bytes_read => 0, day_files_written => 0 )
 # last ingest's account of itself; $NO_BUDGET is set by the repair, which must
 # finish in one pass.
 our ( %INGEST, $NO_BUDGET );
+
+# SM1643: set whenever a call changes anything the cache's core file holds (a line
+# taken, a session closed, a day marked final, a form offset moved, trails
+# flushed, a day pruned), so a call that changed nothing writes nothing - see
+# _finish_ingest. $SETS_SEQ numbers the set files one process writes.
+our ( $CORE_DIRTY, $SETS_SEQ ) = ( 0, 0 );
 
 # SM336: A SESSION HAS A BOUNDARY.
 #
@@ -899,6 +919,8 @@ if ( $arg{export} ) {
         if $arg{by_host} && ref $view eq 'HASH' && $view->{ok};
     $view->{by_account} = _by_account_summary( $arg{window} )
         if $arg{by_account} && ref $view eq 'HASH' && $view->{ok};
+    # SM1643: the work counters again, now that the summaries have read the log
+    $view->{work} = {%WORK} if ref $view eq 'HASH' && $view->{ok} && ( $arg{by_host} || $arg{by_account} );
     my $out =
         $arg{index}            ? _read_stats_index()
         : defined $arg{day}    ? _read_daily( $arg{day} )
@@ -1244,6 +1266,7 @@ sub _page_view_from_buckets {
     my $from      = _day_str( time() - ( $window - 1 ) * 86400 );
     my $days      = $cache->{days} || {};
     my @in_window = grep { $_ ge $from } sort keys %$days;
+    _ensure_sets( $cache, @in_window );    # SM1643: the visitors of the window's days
 
     my ( %cls_hits, %cls_vis, %pages, %ref_ext, %status, %byday, %vis );
     my ( %devices,  %terms );            # SM336 items 6 and 7, in the window view
@@ -1581,9 +1604,193 @@ sub _load_export_cache {
     my $c = eval { JSON::PP::decode_json($j) };
     return undef unless ref $c eq 'HASH';
     return undef unless _known_cache_shape( $c->{v} );
+    # SM1643: before the rename below, which reads the sets an old cache holds inline.
+    return undef unless _adopt_sets($c);
     # SM941 AV10
     _migrate_human_class($c);
     return $c;
+}
+
+# SM1643: THE VISITOR SETS ARE NOT IN THE CACHE'S CORE FILE.
+#
+# Measured on a 2,000,000-line log (the filing's Phase A): the cache file grew to
+# 18 MB, nearly all of it the per-day visitor sets (`ips`, and `cls_ips` per
+# class: one hash key per visitor per day), and every call decoded the whole
+# file with JSON::PP at the start and encoded it again at the end, so a call
+# that read ten seconds of log spent 33 more seconds on what it had read in the
+# calls before. The sets are the only part of a day's bucket that grows with
+# the traffic rather than with the number of paths, so they live apart:
+#
+#   cache/stats-export.json         the core: offsets, buckets without their sets,
+#                                   the event ring, the maps, `setf`
+#   cache/stats-export-sets/NAME    one text file per day: `i<TAB>token` for the day's
+#                                   `ips`, `c<class><TAB>token` for each `cls_ips`
+#                                   set, tab, newline and percent escaped as %XX
+#
+# `setf{day}` in the core names the day's current file. A call reads a day's file
+# only when it needs the sets (_ensure_sets: it tallies into the day, or the
+# window or a rollup counts visitors across it) and writes it only when it
+# changed them, under a NEW name, so two overlapping calls each leave a
+# consistent core and set file behind. A core that names a file which is gone is
+# discarded like any unreadable cache and rebuilt from the logs: the figures
+# never come from half a cache. An OLD cache (sets inline in the buckets) is
+# adopted whole: its days count as loaded and changed, and the next save moves
+# the sets out. In memory every bucket has the shape it always had, so no
+# counting code changed.
+sub _sets_dir { return _lz($DOCROOT) . "/cache/stats-export-sets" }
+
+sub _adopt_sets {
+    my ($c) = @_;
+    $c->{setf} = {} unless ref $c->{setf} eq 'HASH';
+    $c->{days} = {} unless ref $c->{days} eq 'HASH';
+    for my $day ( keys %{ $c->{days} } ) {
+        my $b = $c->{days}{$day};
+        next unless ref $b eq 'HASH';
+        if ( exists $b->{ips} || exists $b->{cls_ips} ) {
+            $b->{ips}     = {} unless ref $b->{ips} eq 'HASH';
+            $b->{cls_ips} = {} unless ref $b->{cls_ips} eq 'HASH';
+            $c->{_loaded}{$day} = 1;
+            $c->{_dirty}{$day}  = 1;
+            $CORE_DIRTY         = 1;
+            delete $c->{setf}{$day};
+        }
+    }
+    for my $day ( keys %{ $c->{setf} } ) {
+        my $f = $c->{setf}{$day};
+        unless ( exists $c->{days}{$day} ) { delete $c->{setf}{$day}; $CORE_DIRTY = 1; next }
+        next if $c->{_loaded}{$day};
+        return 0 unless defined $f && $f =~ /\A[\w.-]+\z/ && -f _sets_dir() . "/$f";
+    }
+    return 1;
+}
+
+# The sets of these days into their buckets (once per day per process). A day the
+# core knows no set file for has empty sets.
+sub _ensure_sets {
+    my ( $cache, @days ) = @_;
+    for my $day (@days) {
+        next if $cache->{_loaded}{$day};
+        my $b = $cache->{days}{$day} or next;
+        $cache->{_loaded}{$day} = 1;
+        my $f = $cache->{setf}{$day};
+        if ( defined $f ) {
+            my ( $ips, $cls ) = _read_sets_file($f);
+            $b->{ips}     = $ips;
+            $b->{cls_ips} = $cls;
+        }
+        else {
+            $b->{ips}     = {} unless ref $b->{ips} eq 'HASH';
+            $b->{cls_ips} = {} unless ref $b->{cls_ips} eq 'HASH';
+        }
+    }
+    return;
+}
+
+sub _read_sets_file {
+    my ($name) = @_;
+    my ( %ips, %cls );
+    my $path = _sets_dir() . "/$name";
+    open my $fh, '<:utf8', $path or do { _cannot_read( 'a visitor-set file', $path ); return ( \%ips, \%cls ) };
+    $WORK{set_files_read}++;
+    while ( my $l = <$fh> ) {
+        chomp $l;
+        my ( $k, $t ) = split /\t/, $l, 2;
+        next unless defined $t;
+        $t =~ s/%([0-9A-F]{2})/chr hex $1/ge if index( $t, '%' ) >= 0;
+        if ( $k eq 'i' ) { $ips{$t} = 1 }
+        else {
+            my $class = substr $k, 1;
+            $class =~ s/%([0-9A-F]{2})/chr hex $1/ge if index( $class, '%' ) >= 0;
+            $cls{$class}{$t} = 1;
+        }
+    }
+    close $fh;
+    return ( \%ips, \%cls );
+}
+
+sub _sets_esc {
+    my ($s) = @_;
+    $s =~ s/([%\t\n\r])/sprintf '%%%02X', ord $1/ge if $s =~ /[%\t\n\r]/;
+    return $s;
+}
+
+# Write one day's sets to a new file. Returns its name, '' when both sets are
+# empty (no file), or undef when the write failed.
+sub _write_sets_file {
+    my ( $day, $b ) = @_;
+    my $ips = ref $b->{ips}     eq 'HASH' ? $b->{ips}     : {};
+    my $cls = ref $b->{cls_ips} eq 'HASH' ? $b->{cls_ips} : {};
+    return '' unless %$ips || grep { %{ $cls->{$_} } } keys %$cls;
+    my $dir = _sets_dir();
+    -d $dir or mkdir $dir;
+    return undef unless -d $dir;
+    my $name = sprintf '%s.%d.%d.%d.set', $day, time(), $$, ++$SETS_SEQ;
+    my $tmp  = "$dir/$name.tmp";
+    open my $fh, '>:utf8', $tmp or return undef;
+    my $ok = 1;
+    $ok &&= print {$fh} "i\t", _sets_esc($_), "\n" for keys %$ips;
+    for my $class ( keys %$cls ) {
+        my $k = 'c' . _sets_esc($class);
+        $ok &&= print {$fh} $k, "\t", _sets_esc($_), "\n" for keys %{ $cls->{$class} };
+    }
+    $ok = 0 unless close $fh;
+    unless ( $ok && rename $tmp, "$dir/$name" ) { unlink $tmp; return undef }
+    $WORK{set_files_written}++;
+    return $name;
+}
+
+# The set files of the days this call changed; the names they replace, to be
+# removed once the core that names the new ones is on disk.
+sub _save_sets {
+    my ($c) = @_;
+    $c->{setf} ||= {};
+    my ( @old, %failed );
+    for my $day ( keys %{ $c->{setf} } ) {
+        next if exists $c->{days}{$day};
+        push @old, delete $c->{setf}{$day};
+    }
+    for my $day ( sort keys %{ $c->{_dirty} || {} } ) {
+        my $b = $c->{days}{$day} or next;
+        next unless $c->{_loaded}{$day};
+        my $name = _write_sets_file( $day, $b );
+        if ( !defined $name ) { $failed{$day} = 1; next }    # keeps the file the core names
+        push @old, $c->{setf}{$day} if defined $c->{setf}{$day};
+        if   ( length $name ) { $c->{setf}{$day} = $name }
+        else                  { delete $c->{setf}{$day} }
+    }
+    $c->{_dirty} = \%failed;
+    return @old;
+}
+
+# The core as it goes to disk: no set files in flight, and no bucket carries its sets.
+sub _core_of {
+    my ($c) = @_;
+    my %core = map { ( $_ => $c->{$_} ) } grep { !/\A_/ } keys %$c;
+    my %days;
+    for my $day ( keys %{ $c->{days} || {} } ) {
+        my $b = $c->{days}{$day};
+        if ( ref $b eq 'HASH' ) { my %nb = %$b; delete @nb{qw(ips cls_ips)}; $b = \%nb }
+        $days{$day} = $b;
+    }
+    $core{days} = \%days;
+    return \%core;
+}
+
+# Set files nothing names, as old as an hour: what a crash between the set write
+# and the core write leaves. Younger ones may belong to a call still running.
+sub _sweep_set_files {
+    my ($c) = @_;
+    my $dir = _sets_dir();
+    return unless -d $dir;
+    my %named = map { ( $_ => 1 ) } values %{ $c->{setf} || {} };
+    opendir my $dh, $dir or return;
+    my @files = grep { /\.set(?:\.tmp)?\z/ && !$named{$_} } readdir $dh;
+    closedir $dh;
+    for my $f (@files) {
+        my $age = time() - ( ( stat "$dir/$f" )[9] // time() );
+        unlink "$dir/$f" if $age > 3600;
+    }
+    return;
 }
 
 # SM941 AV10: THE RENAME HAS TO REACH THE CACHE, AND I NEARLY SHIPPED A COMMENT
@@ -1623,7 +1830,7 @@ sub _migrate_human_class {
         if ( defined $b->{cls}{human} ) {
             $b->{cls}{unattributed} += delete $b->{cls}{human};
         }
-        if ( ref $b->{cls_ips}{human} eq 'HASH' ) {
+        if ( ref $b->{cls_ips} eq 'HASH' && ref $b->{cls_ips}{human} eq 'HASH' ) {    # SM1643: no autovivified sets
             my $old = delete $b->{cls_ips}{human};
             $b->{cls_ips}{unattributed}{$_} = 1 for keys %$old;
         }
@@ -1639,11 +1846,20 @@ sub _save_export_cache {
     my ($c) = @_;
     my $dir = _lz($DOCROOT) . "/cache";
     return unless -d $dir;
+    # SM1643: the changed days' visitor sets first, then the core that names
+    # them, then the files the core no longer names.
+    my @old = _save_sets($c);
     # SM404: through the checked writer. Not canonical - this file is written on
     # every export and is the largest of the three, so the sort is a cost with
     # no reader: nothing compares it byte for byte, and a repair reads the day
     # files rather than this.
-    _write_file_atomic( _cache_path(), encode_json($c) );
+    if ( _write_file_atomic( _cache_path(), encode_json( _core_of($c) ) ) ) {
+        $WORK{cache_saves}++;
+        $CORE_DIRTY = 0;
+        my $sets = _sets_dir();
+        unlink map { "$sets/$_" } grep { defined($_) && /\A[\w.-]+\z/ } @old;
+        _sweep_set_files($c);
+    }
     return;
 }
 
@@ -1929,6 +2145,7 @@ sub _persist_durable {
 
     for my $d ( _stats_dir(), _daily_dir(), _monthly_dir() ) { -d $d or mkdir $d }
     return unless -d _daily_dir() && -d _monthly_dir();
+    my $quiet = ( !$CORE_DIRTY && !$INGEST{lines} ) ? 1 : 0;    # SM1643: nothing was read or closed by this call
 
     # SM343: A CLOSED DAY IS WRITTEN ONCE MORE, AFTER IT CLOSES.
     #
@@ -1959,17 +2176,27 @@ sub _persist_durable {
             :                          '';
         next unless $write;
 
+        _ensure_sets( $cache, $day );    # SM1643: the rollup counts the day's visitors
         _write_json_atomic( $path, _day_rollup( $day, $days->{$day}, $top_n ) );
         $WORK{day_files_written}++;    # SM342
-        $cache->{final}{$day} = 1 if $closed;
+        if ( $closed && !$cache->{final}{$day} ) { $cache->{final}{$day} = 1; $CORE_DIRTY = 1 }
     }
 
     # The marker is transient working state and follows the retention prune
     # below, so it cannot grow without bound: a day dropped from the buckets
     # loses its marker with it, and would be rewritten once if it ever came back.
-    delete @{ $cache->{final} }{ grep { !exists $days->{$_} } keys %{ $cache->{final} } };
+    if ( my @gone = grep { !exists $days->{$_} } keys %{ $cache->{final} } ) {
+        delete @{ $cache->{final} }{@gone};
+        $CORE_DIRTY = 1;
+    }
 
     # Months present in the data; current month refreshed, closed months once.
+    #
+    # SM1643: "refreshed" means REWRITTEN WHEN IT COULD HAVE CHANGED. A month's rollup
+    # unions every day's visitor set in the month, so rewriting it on a call that
+    # read nothing and closed nothing cost one read of every set file of the month
+    # (600,000 visitor tokens on the filing's log) to write the same figures under a
+    # new `generated`. A call that changed nothing leaves a month file that is there.
     my %months;
     for my $day ( keys %$days ) {
         my ($m) = $day =~ /^(\d{4}-\d{2})/;
@@ -1978,6 +2205,8 @@ sub _persist_durable {
     for my $mon ( keys %months ) {
         my $path = _monthly_dir() . "/$mon.json";
         next unless $mon eq $this_mon || !-f $path; # not a store: deciding what to WRITE, not reading one
+        next if $quiet && -f $path;    # SM1643
+        _ensure_sets( $cache, grep { index( $_, $mon ) == 0 } keys %$days );    # SM1643
         _write_json_atomic( $path, _month_rollup( $mon, $days, $top_n ) );
     }
 
@@ -2584,7 +2813,7 @@ sub _trails_flush {
     _trails_expire( $dir, $keep );
 
     unless ( _trails_enabled($cfg) ) {
-        delete $cache->{trails};
+        if ( exists $cache->{trails} ) { delete $cache->{trails}; $CORE_DIRTY = 1 }
         return;
     }
     return unless ref $cache->{trails} eq 'HASH' && keys %{ $cache->{trails} };
@@ -2638,6 +2867,7 @@ sub _trails_flush {
         } );
     }
     delete $cache->{trails};
+    $CORE_DIRTY = 1;
     return;
 }
 
@@ -2662,6 +2892,7 @@ sub _trails_expire {
 sub _close_session {
     my ( $cache, $tok, $cap ) = @_;
     my $s = delete $cache->{sess}{$tok} or return;
+    $CORE_DIRTY = 1;    # SM1643
     my $b = $cache->{days}{ $s->{day} } or return;
 
     $b->{sessions}++;
@@ -2716,6 +2947,7 @@ sub _tally_batch {
     _close_stale_sessions($cache);
 
     return unless @$batch;
+    $CORE_DIRTY = 1;    # SM1643
     my $site_host = _site_domain();
     my $EVENT_CAP = 5000;
     my $IP_CAP    = 50000;
@@ -2848,6 +3080,12 @@ sub _tally_batch {
         my $cls = ( length($pk) && $cache->{scanner}{$pk} ) ? 'scanner' : $r->{class};
         $cls = 'bot' if $cls eq 'unattributed' && length($pk) && $cache->{paced}{$pk}; # SM956
         my $b = $cache->{days}{ $r->{day} } ||= _new_day_bucket();
+        # SM1643: the day's visitor sets are read before this event is added to
+        # them (once per day per call), and the day is marked changed.
+        unless ( $cache->{_dirty}{ $r->{day} } ) {
+            _ensure_sets( $cache, $r->{day} );
+            $cache->{_dirty}{ $r->{day} } = 1;
+        }
         # PLO-5: the session gate below and _apply_event both ask whether this
         # path is an asset, for the same string. Asked once, and only for the
         # class either of them acts on - _apply_event returns before its own
@@ -3169,6 +3407,7 @@ sub _by_host_summary {
         next if ( $f =~ m{([^/]+)\.jsonl\z} )[0] lt $from_file;
         open my $fh, '<', $f or do { _cannot_read( 'a visitor log', $f ); next };
         while ( my $line = <$fh> ) {
+            $WORK{summary_lines_decoded}++;    # SM1643
             my $r = eval { JSON::PP::decode_json($line) } or next;
             next unless ref $r eq 'HASH' && ( $r->{t} // 0 ) >= $from;
             next if ( $r->{ch} // 'page' ) ne 'page';
@@ -3216,6 +3455,13 @@ sub _by_account_summary {
         next if ( $f =~ m{([^/]+)\.jsonl\z} )[0] lt $from_file;
         open my $fh, '<', $f or do { _cannot_read( 'a visitor log', $f ); next };
         while ( my $line = <$fh> ) {
+            # SM1643: a line with no `u` member is not an account's visit, so it is
+            # not decoded. (Decoding every line with JSON::PP took minutes on a
+            # 2,000,000-line log whose lines carry no account at all.) The test is
+            # on the text: the member's name between its quotes, then the colon,
+            # which a quote inside a string value cannot produce (it is escaped).
+            next unless $line =~ /"u"\s*:/;
+            $WORK{summary_lines_decoded}++;
             my $r = eval { JSON::PP::decode_json($line) } or next;
             next unless ref $r eq 'HASH' && ( $r->{t} // 0 ) >= $from;
             next if ( $r->{ch} // 'page' ) ne 'page';
@@ -3307,7 +3553,9 @@ sub _export_ingest_server_log {
         # name and the caller's hash never receives anything - the whole scan
         # came back zeroes with no error. Clear the caller's hash in place.
         %{$cache} = ( v => 1, inode => $inode, offset => 0, days => {}, events => [] );
+        $CORE_DIRTY = 1;    # SM1643
     }
+    $CORE_DIRTY = 1 if ( $cache->{v} // 0 ) != 1;
     $cache->{v}     = 1;
     $cache->{inode} = $inode;
     $cache->{days}   ||= {};
@@ -3322,7 +3570,7 @@ sub _export_ingest_server_log {
 
     my $offset = $cache->{offset} // 0;
     my $budget = _ingest_budget($cfg);
-    %INGEST = ( partial => 0, remaining_bytes => 0, remaining_files => 0, lines => 0 );
+    %INGEST = ( partial => 0, remaining_bytes => 0, remaining_files => 0, lines => 0, total_bytes => $size );
     if ( $size > $offset ) {
         open my $fh, '<', $log
             or return _cannot_read( 'the visitor log', $log );
@@ -3364,6 +3612,7 @@ sub _export_ingest_server_log {
         # incomplete final line is read next time, once it is complete. (Last
         # writer wins if two calls overlap: each saves the cache it loaded.)
         $cache->{offset} = $pos;
+        $CORE_DIRTY      = 1;    # SM1643
         if ($spent) {
             $INGEST{partial}         = 1;
             $INGEST{remaining_bytes} = $size - $pos;
@@ -3382,7 +3631,10 @@ sub _export_ingest_first_party {
     my ( $cfg, $cache, $files, $keep, $budget ) = @_;    # P15: $keep, a per-event filter
     %INGEST = ( partial => 0, remaining_bytes => 0, remaining_files => 0, lines => 0 );
     if ( ( $cache->{v} // 0 ) != 2 || ref $cache->{files} ne 'HASH' ) {
+        # SM1643: a cache of another shape is dropped, and the set files it named with it
+        # (they are swept once old enough, or replaced by the day's next write).
         %{$cache} = ( v => 2, files => {}, days => {}, events => [] );
+        $CORE_DIRTY = 1;
     }
     $cache->{days}   ||= {};
     $cache->{events} ||= [];
@@ -3392,13 +3644,17 @@ sub _export_ingest_first_party {
     my $extra_noise = _split_csv( $cfg->{noise_paths} );
 
     my %live = map { (m{([^/]+)$})[0] => 1 } @{$files};
-    delete @{ $cache->{files} }{ grep { !$live{$_} } keys %{ $cache->{files} } };
+    if ( my @gone = grep { !$live{$_} } keys %{ $cache->{files} } ) {
+        delete @{ $cache->{files} }{@gone};
+        $CORE_DIRTY = 1;
+    }
 
     my @batch;
     my $spent = 0;    # SM1618: the budget ran out; later files wait for the next call
     for my $f ( @{$files} ) {
         my ($base) = $f =~ m{([^/]+)$};
         my $size   = ( -s $f )              // 0;
+        $INGEST{total_bytes} += $size;    # SM1643: how much there is, so a page can say how much is read
         my $offset = $cache->{files}{$base} // 0;
         $offset = 0 if $offset > $size;    # rewritten/truncated: reprocess
         next unless $size > $offset;
@@ -3481,6 +3737,7 @@ sub _export_ingest_first_party {
         }
         close $fh;
         $cache->{files}{$base} = $pos;
+        $CORE_DIRTY = 1;
         if ($spent) {
             $INGEST{partial} = 1;
             $INGEST{remaining_bytes} += $size - $pos;
@@ -3524,6 +3781,7 @@ sub _partial_fields {
         ingest  => {
             remaining_bytes => $INGEST{remaining_bytes},
             remaining_files => $INGEST{remaining_files},
+            total_bytes     => ( $INGEST{total_bytes} // 0 ),    # SM1643
             lines_read      => $INGEST{lines},
             note => 'The visitor log is read in steps. This answer covers what has been read so far; ask again to continue.',
         },
@@ -3541,7 +3799,10 @@ sub _finish_ingest {
         _trails_flush( $cache, $cfg );    # SM393: before the cache is saved, so a
                                           # written trail is never held twice
     }
-    _save_export_cache($cache);
+    # SM1643: a call that changed nothing the cache holds saves nothing. Every
+    # place that changes it sets $CORE_DIRTY; a cache that is not on disk yet
+    # is always saved.
+    _save_export_cache($cache) if $CORE_DIRTY || $INGEST{lines} || !-f _cache_path();
     return;
 }
 
@@ -3563,7 +3824,10 @@ sub _ingest_form_events {
 
     $cache->{form_files} ||= {};
     my %live = map { $_ => 1 } @files;
-    delete @{ $cache->{form_files} }{ grep { !$live{$_} } keys %{ $cache->{form_files} } };
+    if ( my @gone = grep { !$live{$_} } keys %{ $cache->{form_files} } ) {
+        delete @{ $cache->{form_files} }{@gone};
+        $CORE_DIRTY = 1;    # SM1643
+    }
 
     for my $base (@files) {
         my $f      = "$dir/$base";
@@ -3630,6 +3894,7 @@ sub _ingest_form_events {
         }
         close $fh;
         $cache->{form_files}{$base} = $pos;
+        $CORE_DIRTY = 1;    # SM1643
     }
     return;
 }
@@ -3645,7 +3910,10 @@ sub _export_assemble {
     _ingest_form_events( $cache, $cfg ) unless $opt{ephemeral};
 
     my $keep_from = _day_str( time() - 400 * 86400 );
-    delete $cache->{days}{$_} for grep { $_ lt $keep_from } keys %{ $cache->{days} };
+    if ( my @old = grep { $_ lt $keep_from } keys %{ $cache->{days} } ) {
+        delete $cache->{days}{$_} for @old;
+        $CORE_DIRTY = 1;
+    }
     # SM343: PERSIST FIRST, THEN SAVE. _persist_durable records which days it
     # has finalised, in the cache, so the marker has to exist before the cache
     # is written or it is lost every time and every closed day is rewritten on
@@ -3668,6 +3936,8 @@ sub _export_assemble {
     my ( $hits, $ref_internal, $ref_direct, $nf_junk ) = ( 0, 0, 0, 0 );
     my ( $assets, $error_hits ) = ( 0, 0 );                                # SM941 AV2
     my $app_hits = 0;
+
+    _ensure_sets( $cache, grep { $_ ge $from_day } keys %{ $cache->{days} } );    # SM1643
 
     for my $day ( sort keys %{ $cache->{days} } ) {
         next if $day lt $from_day;
