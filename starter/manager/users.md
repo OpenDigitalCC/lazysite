@@ -195,6 +195,28 @@ function withPinned(rows) {
   return held ? rows : [usersPinned].concat(rows);
 }
 
+// SM1646: an account is held once. The rows of an answer are merged into the held
+// ones by account name: a name already held keeps its place and takes the fresh
+// row, a new name goes to the end. `added` counts the new names, so a page that
+// brings none can be told from one that does.
+function mergeRows(base, more) {
+  var at = Object.create(null), out = [], added = 0;
+  base.forEach(function(r) { if (!(r.user in at)) { at[r.user] = out.length; out.push(r); } });
+  more.forEach(function(r) {
+    if (r.user in at) { out[at[r.user]] = r; return; }
+    at[r.user] = out.length; out.push(r); added++;
+  });
+  return { rows: out, added: added };
+}
+
+// SM1646: one load at a time asks for the next page. usersBusyId is the load in
+// flight (0: none); a click on "Show more accounts" while one is out asks for
+// nothing, so the same cursor is never sent twice. A load that starts a list again
+// (no cursor: the first one, a reload, a new find text) always goes, and the
+// answers of any older one are dropped by usersFindSeq.
+var usersLoadId = 0;
+var usersBusyId = 0;
+
 // One plain line above the list (empty text hides it). textContent: a name in it is text.
 function showUserNote(text) {
   var el = document.getElementById('user-focus-note');
@@ -241,6 +263,10 @@ function renderUsersMore() {
 }
 
 function loadUsers(cursor) {
+  if (cursor && usersBusyId) return;   // SM1646: a load is already out: the next page is not asked for twice
+  var myId = ++usersLoadId;
+  usersBusyId = myId;
+  function loadDone() { if (usersBusyId === myId) usersBusyId = 0; }
   // SM180: load which channel services are enabled site-wide, so the per-user
   // capability grid can flag a granted channel whose service is OFF as dormant.
   // Fires in parallel; resolves well before a grid is opened on demand.
@@ -258,7 +284,7 @@ function loadUsers(cursor) {
     function()   { recentChanges = {}; }
   ).then(function() {
   // SM1637: a cursor is sent only with the find text it was issued for.
-  if (cursor && usersNextFind !== usersFind) return;
+  if (cursor && usersNextFind !== usersFind) { loadDone(); return; }
   var ask = { action: 'users-page', limit: cursor ? USERS_PAGE : Math.min(500, Math.max(USERS_PAGE, usersLoaded.length)) };
   if (cursor) ask.cursor = cursor;
   var sentFind = usersFind;
@@ -268,6 +294,7 @@ function loadUsers(cursor) {
   // A request that fails leaves no rows of an older text under this one: the
   // list area says so, in one line of text.
   function listFailed(msg) {
+    loadDone();
     showStatus(msg, true);
     if (cursor || usersDrawnFind === sentFind) return;   // the rows shown are for this text: they stay
     usersDrawnFind = null;
@@ -276,7 +303,8 @@ function loadUsers(cursor) {
     renderUsersMore();
   }
   apiCall(ask).then(function(d) {
-    if (seq !== usersFindSeq) return;   // a later request (another text) has the say
+    loadDone();
+    if (seq !== usersFindSeq) return;   // a later request (another load or text) has the say: this answer is dropped
     if (!d.ok) { listFailed(d.error || 'Failed to load users.'); return; }
     // SM906 remainder: the group store could not be READ, which is not the same
     // as a site with no group settings - and the page cannot tell the difference
@@ -318,12 +346,17 @@ function loadUsers(cursor) {
       };
     });
     var rows = (d.users || []).filter(function(r) { return r && r.user != null; });
-    if (cursor) rows = usersLoaded.concat(rows);
+    // SM1646: merged by account name, so no account is held twice whatever the server
+    // answered. The list ends where the answer has no next_cursor, brings no account
+    // not already held, or names the cursor it was asked with: the page never asks
+    // again with the same cursor.
+    var merged = mergeRows(cursor ? usersLoaded : [], rows);
+    rows = merged.rows;
     usersLoaded = rows;
-    usersNext = d.next_cursor || '';
+    usersNext = ( d.next_cursor && d.next_cursor !== cursor && ( !cursor || merged.added ) ) ? d.next_cursor : '';
     usersNextFind = sentFind;
     usersDrawnFind = sentFind;
-    usersTotal = d.total || rows.length;
+    usersTotal = Math.max( d.total || 0, rows.length );
     rows = withPinned(rows);
     allGroups = g;
     allUsers = rows.map(function(r) { return r.user; });
@@ -340,8 +373,8 @@ function loadUsers(cursor) {
                      .map(function(r) { return r.user; }).sort();
     populateAddUserGroups();
     populateAddUserParents();
-  }).catch(function(e) { if (seq === usersFindSeq) listFailed('Failed to load users: ' + e.message); });
-  });
+  }).catch(function(e) { loadDone(); if (seq === usersFindSeq) listFailed('Failed to load users: ' + e.message); });
+  }, function() { loadDone(); });
 }
 
 var PERM_LABELS = {

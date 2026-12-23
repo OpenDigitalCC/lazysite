@@ -1335,6 +1335,12 @@ sub _orphaned_rules_text {
 # n919 (SM1361): the paging contract over the account list. ( \@names, \%extra,
 # $refusal ): without limit or cursor every name and no extra; with either, one
 # page, and next_cursor / total / limit in %extra.
+# SM1646: THE ORDER. Every caller passes the names as `sort keys %users`: the plain
+# string sort of the account names (capitals before lower case, digits first), the
+# same for the same store on every call. An account's parent (created_by,
+# managed_by) is not in it: a linked account sits where its own name puts it. A
+# cursor is an offset into that list, so it is honoured the same on every path; one
+# at or past the end is an empty page with no next_cursor (t/unit/users/1646).
 sub _accounts_page {
     my ( $req, @names ) = @_;
     require Lazysite::Paging;
