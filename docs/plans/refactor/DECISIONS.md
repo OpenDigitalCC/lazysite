@@ -50,7 +50,7 @@ yet ruled.
 | D26 (ruled 18 Dec 2026, as recommended) | Dependencies: no PPI, no JSON Schema library, in-tree validator; `libsocket-msghdr-perl` only for the pre-forked fallback (amended by D38) | Yes | PPI or `JSON::Validator` add a dependency and a slower lint; a second confinement route brings back util-linux tools | CORE 5.8.4, 6.3 |
 | D9 (ruled 18 Dec 2026, as recommended) | `Cpanel::JSON::XS` a hard `Depends` | Yes | Registry and index loads stay on `JSON::PP` (65 ms against 0.62 ms for a 60 KB index, assessment 03) | CORE 5.6 |
 | D18 (ruled 18 Dec 2026, as recommended) | Test-estate classification in phase 0; white-box tests rewritten or replaced as code moves | Yes | About 830 internal tests break unplanned as code moves | MIG 2 |
-| D20 (ruled 18 Dec 2026, as recommended) | History's git commit: synchronous with the save or a job | Measure in phase 0; prefer a job if over the `content.changed` ceiling, keeping `t/unit/lib/18-git-guarantee.t`'s guarantee | A synchronous commit may break the background budget on large sites | MIG 6, MAP U-3 |
+| D20 (ruled 18 Dec 2026, as recommended; ruled a job on 23 Dec 2026, `PHASE-0-REPORT.md` section 3.4) | History's git commit: synchronous with the save or a job | Measure in phase 0; prefer a job if over the `content.changed` ceiling, keeping `t/unit/lib/18-git-guarantee.t`'s guarantee | A synchronous commit may break the background budget on large sites | MIG 6, MAP U-3 |
 
 ## 2. Blocking phase 1 (contract and tooling)
 

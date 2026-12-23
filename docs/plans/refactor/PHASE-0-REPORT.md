@@ -147,6 +147,28 @@ stable decision is at the end of refactor phase 5, the early-January 0.18.0 stab
 dropped, and there is no feature freeze. Recorded in `DECISIONS.md` and in the status line of
 `README.md`.
 
+### 3.4 Rulings of 23 December 2026 (recorded)
+
+The owner accepted the recommendations of N1 to N6 in section 3.1 as written, asked as one
+question. What follows from each:
+
+- N1: the crossing is measured again on the 4 vCPU bench VM under a stated load before a
+  number is ruled. The spike's root phases were made available there the same day. Not yet run.
+- N2: the cause of the `StateDirectory=` failure on the lab image is found before a form is
+  chosen. Not yet done.
+- N3: the lab has no faster core (HPS, 23 December: its compute hosts are VMs on one physical
+  machine), so the re-measurement cannot be made there. Asked again with that fact, the owner
+  ruled the history commit a job, as D20 says when the figure is over (62.39 ms p95 against
+  20 ms on this host). The job keeps the contract of `t/unit/lib/18-git-guarantee.t`; how a
+  queued job keeps it is phase 6 work.
+- N4: the 1.2 times ratio is kept against the fixed engine, and an absolute figure is added in
+  phase 2 from the first hot-path measurement.
+- N5: a per-KB figure, set after the real check exists (phase 5). The lower bound of section
+  3.1 stands as recorded.
+- N6: the wall clock and the CPU clock are both sampled on one call in 16 for `hot` and `post`.
+
+The spec edit pass that carries these into the spec files is not yet done.
+
 ## 4. Revisions to the spec
 
 Each row names the statement, what the figure says, and whether it confirms or changes it.
