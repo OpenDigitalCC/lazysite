@@ -1661,6 +1661,13 @@ sub _adopt_sets {
         next if $c->{_loaded}{$day};
         return 0 unless defined $f && $f =~ /\A[\w.-]+\z/ && -f _sets_dir() . "/$f";
     }
+
+    # the trail files the core lists must all be there too, or the trails are lost
+    for my $names ( ref $c->{trailf} eq 'HASH' ? values %{ $c->{trailf} } : () ) {
+        for my $n ( ref $names eq 'ARRAY' ? @$names : () ) {
+            return 0 unless defined $n && $n =~ /\A[\w.-]+\z/ && -f _sets_dir() . "/$n";
+        }
+    }
     return 1;
 }
 
@@ -1780,8 +1787,9 @@ sub _sweep_set_files {
     my $dir = _sets_dir();
     return unless -d $dir;
     my %named = map { ( $_ => 1 ) } values %{ $c->{setf} || {} };
+    $named{$_} = 1 for map { ref $_ eq 'ARRAY' ? @$_ : () } values %{ ref $c->{trailf} eq 'HASH' ? $c->{trailf} : {} };
     opendir my $dh, $dir or return;
-    my @files = grep { /\.set(?:\.\d+)?\z/ && !$named{$_} } readdir $dh;
+    my @files = grep { /\.(?:set|jsonl)(?:\.\d+)?\z/ && !$named{$_} } readdir $dh;
     closedir $dh;
     for my $f (@files) {
         my $age = time() - ( ( stat "$dir/$f" )[9] // time() );
@@ -1846,6 +1854,7 @@ sub _save_export_cache {
     # SM1643: the changed days' visitor sets first, then the core that names
     # them, then the files the core no longer names.
     my @old = _save_sets($c);
+    _save_trails($c);
     # SM404: through the checked writer. Not canonical - this file is written on
     # every export and is the largest of the three, so the sort is a cost with
     # no reader: nothing compares it byte for byte, and a repair reads the day
@@ -2810,10 +2819,17 @@ sub _trails_flush {
     _trails_expire( $dir, $keep );
 
     unless ( _trails_enabled($cfg) ) {
-        if ( exists $cache->{trails} ) { delete $cache->{trails}; $CORE_DIRTY = 1 }
+        if ( exists $cache->{trails} || exists $cache->{trailf} ) {
+            _unlink_trail_files( $cache->{trailf} );
+            delete @{$cache}{qw(trails trailf)};
+            $CORE_DIRTY = 1;
+        }
         return;
     }
-    return unless ref $cache->{trails} eq 'HASH' && keys %{ $cache->{trails} };
+    my %pending = map { ( $_ => 1 ) }
+        ( ref $cache->{trails} eq 'HASH' ? keys %{ $cache->{trails} } : () ),
+        ( ref $cache->{trailf} eq 'HASH' ? keys %{ $cache->{trailf} } : () );
+    return unless %pending;
 
     # Plain mkdir per level, as _ensure_dirs does: File::Path is not loaded
     # here, and make_path inside an eval fails silently and takes the trails
@@ -2821,9 +2837,15 @@ sub _trails_flush {
     for my $d ( _stats_dir(), $dir ) { -d $d or mkdir $d }
     return unless -d $dir;
 
-    for my $day ( sort keys %{ $cache->{trails} } ) {
-        my $rows = $cache->{trails}{$day} or next;
-        next unless @$rows;
+    my $enc = JSON::PP->new->canonical;
+    for my $day ( sort keys %pending ) {
+        my $rows = ( ref $cache->{trails} eq 'HASH' && $cache->{trails}{$day} ) || [];
+
+        # SM1643: the visits that closed in the earlier steps of this read wait in
+        # trail files, one JSON row a line, already in the form they are written in
+        # (_save_trails); they are older than the rows held in memory.
+        my @filed = _read_trail_rows( ref $cache->{trailf} eq 'HASH' ? $cache->{trailf}{$day} : undef );
+        next unless @filed || @$rows;
         my $f = "$dir/$day.json";
 
         # Append to the day rather than replace it: an export runs many times a
@@ -2851,20 +2873,78 @@ sub _trails_flush {
             _cannot_read( 'a visitor-trail day', $f );
             next;
         }
-        my @all = ( @{ $existing || [] }, @$rows );
+        my @all = ( ( map { $enc->encode($_) } @{ $existing || [] } ), @filed, ( map { $enc->encode($_) } @$rows ) );
         @all = @all[ 0 .. $TRAIL_VISITOR_CAP - 1 ] if @all > $TRAIL_VISITOR_CAP;
 
         # SM404: this writer had the same unchecked defect, and it was added by
         # SM393 - written to match the local style, which is how a defect
         # propagates once it is the house pattern.
-        _write_json_atomic( $f, {
-                date           => $day,
-                retention_days => $keep,
-                trails         => \@all,
-        } );
+        # SM1643: the same document _write_json_atomic wrote (canonical: date,
+        # retention_days, trails), put together from the rows' own text.
+        _write_file_atomic( $f,
+            '{"date":'
+                . $enc->encode($day)
+                . ',"retention_days":'
+                . $enc->encode($keep)
+                . ',"trails":['
+                . join( ',', @all ) . ']}' );
     }
-    delete $cache->{trails};
+    _unlink_trail_files( $cache->{trailf} );
+    delete @{$cache}{qw(trails trailf)};
     $CORE_DIRTY = 1;
+    return;
+}
+
+# SM1643: THE TRAILS WAITING FOR THEIR DAY FILE ARE NOT IN THE CORE EITHER.
+# A visit that has closed is held until the read is whole (_trails_flush), and
+# on a long read that was the biggest thing in the core: a file the size of the
+# visits read so far, decoded and encoded again by every call. Each save now
+# writes the rows recorded since the last one to a file of their own (one JSON
+# row a line, the core's `trailf{day}` listing the files in order), and the flush
+# reads them back as text. The day file that comes out is the one the rows would
+# have made held in the core.
+sub _save_trails {
+    my ($c) = @_;
+    return unless ref $c->{trails} eq 'HASH';
+    my $dir = _sets_dir();
+    my $enc = JSON::PP->new->canonical;
+    for my $day ( sort keys %{ $c->{trails} } ) {
+        my $rows = $c->{trails}{$day};
+        unless ( ref $rows eq 'ARRAY' && @$rows ) { delete $c->{trails}{$day}; next }
+        -d $dir or mkdir $dir;
+        next unless -d $dir;
+        my $name = sprintf 'trails-%s.%d.%d.%d.jsonl', $day, time(), $$, ++$SETS_SEQ;
+        next unless _write_file_atomic( "$dir/$name", join( '', map { $enc->encode($_) . "\n" } @$rows ) ); # kept in memory, and so in the core, if it fails
+        push @{ $c->{trailf}{$day} }, $name;
+        delete $c->{trails}{$day};
+    }
+    delete $c->{trails} unless keys %{ $c->{trails} };
+    return;
+}
+
+sub _read_trail_rows {
+    my ($names) = @_;
+    my @rows;
+    for my $n ( ref $names eq 'ARRAY' ? @$names : () ) {
+        next unless $n =~ /\A[\w.-]+\z/;
+        my $path = _sets_dir() . "/$n";
+        open my $fh, '<', $path or do { _cannot_read( 'a trail file', $path ); next };
+        while ( my $l = <$fh> ) {
+            chomp $l;
+            push @rows, $l if length $l;
+        }
+        close $fh;
+    }
+    return @rows;
+}
+
+sub _unlink_trail_files {
+    my ($trailf) = @_;
+    return unless ref $trailf eq 'HASH';
+    my $dir = _sets_dir();
+    for my $names ( values %$trailf ) {
+        unlink map { "$dir/$_" } grep { /\A[\w.-]+\z/ } @$names if ref $names eq 'ARRAY';
+    }
     return;
 }
 

@@ -135,7 +135,10 @@ unlike( $code, qr/rename \$tmp, _cache_path\(\)/,
     'the export cache no longer renames unchecked' );
 like( $code, qr/_write_file_atomic\( _cache_path\(\)/,
     'it uses the checked writer' );
-like( $code, qr/_write_json_atomic\( \$f, \{/,
+# SM1643: the trails writer puts the day's document together from the rows' own
+# text (it does not decode the rows it holds just to encode them again), so it
+# calls the checked file writer rather than the JSON one.
+like( $code, qr/_write_file_atomic\( \$f,\s*'\{"date":'/,
     'and the trails writer does too' );
 
 # One rename, in one place. Three copies of an atomic write is three chances to

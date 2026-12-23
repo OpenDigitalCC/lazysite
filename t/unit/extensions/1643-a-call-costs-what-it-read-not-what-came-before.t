@@ -84,7 +84,8 @@ sub sets_listing { return join ',', map { ( $_ =~ m{([^/]+)\z} )[0] } sort glob(
 my $core = "$d/lazysite/cache/stats-export.json";
 
 # ---- the read, one day a call ---------------------------------------------------------
-my ( @written, @read, @saved, @partial );
+my ( @written, @read, @saved, @partial, @trails_in_core );
+my ( $trail_files, $trail_files_last ) = ( 0, 0 );
 for my $call ( 1 .. $DAYS ) {
     my $o = ask( '--export', '--window', 2 );
     ok( $o->{ok}, "call $call answered" ) or diag( $json->encode($o) );
@@ -92,7 +93,15 @@ for my $call ( 1 .. $DAYS ) {
     push @read,    $o->{work}{set_files_read};
     push @saved,   $o->{work}{cache_saves};
     push @partial, $o->{partial} ? 1 : 0;
+    my $c = eval { JSON::PP::decode_json( do { open my $fh, '<', $core or die $!; local $/; <$fh> } ) } || {};
+    push @trails_in_core, exists $c->{trails} ? 1 : 0;
+    $trail_files += scalar map { @$_ } values %{ $c->{trailf} || {} };
+    $trail_files_last = scalar map { @$_ } values %{ $c->{trailf} || {} };
 }
+is_deeply( \@trails_in_core, [ (0) x $DAYS ], 'no call left visits waiting for their trail file in the core' );
+cmp_ok( $trail_files, '>', 0, 'they waited in trail files the core lists (so the line above is about something)' );
+is( $trail_files_last, 0, 'and the call that finished the read wrote them to their day files and listed none' );
+is_deeply( [ glob("$d/lazysite/cache/stats-export-sets/trails-*") ], [], 'leaving no trail file behind' );
 is_deeply( [ @partial[ 0 .. $DAYS - 2 ] ], [ (1) x ( $DAYS - 1 ) ], 'every call but the last was partial: one day each' );
 is_deeply( \@written, [ (1) x $DAYS ], 'each call wrote ONE set file, the day it read, with 1 to 14 days in the cache' );
 is_deeply( \@saved,   [ (1) x $DAYS ], 'and the core once' );

@@ -92,6 +92,27 @@ sub strip {
     return $v;
 }
 
+# What the core holds: bytes per top-level key, and per day-bucket key summed over the days
+# (written to shape-<when>.txt; --shape-at N also writes it after round N).
+sub shape {
+    my ($when) = @_;
+    my $core = "$site/lazysite/cache/stats-export.json";
+    open my $cfh, '<', $core or die "shape: $core: $!";
+    my $c = do { local $/; JSON::PP::decode_json(<$cfh>) };
+    close $cfh;
+    open my $sh, '>', "$out/shape-$when.txt" or die $!;
+    printf {$sh} "core file bytes %d\n", -s $core;
+    printf {$sh} "top %-14s %10d\n", $_, length $json->encode( [ $c->{$_} ] ) for sort keys %$c;
+    my ( %sum, $n );
+    for my $day ( keys %{ $c->{days} } ) {
+        $n++;
+        $sum{$_} += length $json->encode( [ $c->{days}{$day}{$_} ] ) for keys %{ $c->{days}{$day} };
+    }
+    printf {$sh} "day %-14s %10d total over %d days\n", $_, $sum{$_}, $n for sort { $sum{$b} <=> $sum{$a} } keys %sum;
+    close $sh;
+    return;
+}
+
 open my $rq, '>', "$out/requests.tsv" or die $!;
 select( ( select($rq), $| = 1 )[0] );
 print {$rq} "name\tseconds\tbytes_out\tok\n";
@@ -125,6 +146,7 @@ else {
         printf {$rd} "%d\t%.2f\t%d\t%d\t%d\t%d\t%d\n", $r, $w, $n, $cum,
             ( ref $d eq 'HASH' ? ( $d->{ingest}{remaining_bytes} // 0 ) : -1 ), $part, cache_bytes();
         printf "round %3d %8.2fs lines %6d cum %8d partial %d\n", $r, $w, $n, $cum, $part;
+        shape("round$r") if defined $o{'shape-at'} && $o{'shape-at'} == $r;
         last unless $part;
     }
 }
@@ -148,24 +170,7 @@ request( 'page-4-scan-again', '--scan' );
 close $rq;
 close $rd;
 
-if ( $o{shape} ) {
-
-    # What the core holds: bytes per top-level key, and per day-bucket key summed over the days.
-    my $core = "$site/lazysite/cache/stats-export.json";
-    open my $cfh, '<', $core or die "shape: $core: $!";
-    my $c = do { local $/; JSON::PP::decode_json(<$cfh>) };
-    close $cfh;
-    open my $sh, '>', "$out/shape.txt" or die $!;
-    printf {$sh} "core file bytes %d\n", -s $core;
-    printf {$sh} "top %-14s %10d\n", $_, length $json->encode( [ $c->{$_} ] ) for sort keys %$c;
-    my ( %sum, $n );
-    for my $day ( keys %{ $c->{days} } ) {
-        $n++;
-        $sum{$_} += length $json->encode( [ $c->{days}{$day}{$_} ] ) for keys %{ $c->{days}{$day} };
-    }
-    printf {$sh} "day %-14s %10d total over %d days\n", $_, $sum{$_}, $n for sort { $sum{$b} <=> $sum{$a} } keys %sum;
-    close $sh;
-}
+shape('end') if $o{shape};
 
 printf "cache bytes at the end: %d\n", cache_bytes();
 remove_tree($site) unless $o{keep};
