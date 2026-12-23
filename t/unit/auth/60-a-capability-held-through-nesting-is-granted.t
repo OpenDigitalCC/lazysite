@@ -104,4 +104,21 @@ subtest 'the capability is granted through the chain' => sub {
         'and only the capability that is actually held' );
 };
 
+# SM1633: the processor now answers from a held copy of both files, and that path
+# cannot leave a slurp in scope. The fallback it keeps (the helpers answering undef
+# when the snapshot cannot read a file) is the code above's own open, which can. So the
+# same three questions are asked with the helpers forced to undef: a `local $/;` leaked
+# into the group walk fails here again.
+subtest 'the fallback (own open) grants through the chain too' => sub {
+    no warnings 'redefine';
+    local *main::_conf_group_map = sub { return undef };
+    local *main::_conf_json_hash = sub { return undef };
+    my %m = main::_group_membership_map();
+    cmp_ok( scalar keys %m, '>=', 5, 'the map is read line by line by the fallback' );
+    my %in = map { $_ => 1 } main::_group_closure('leaf');
+    ok( $in{mid} && $in{deep}, 'the closure walks the nesting by the fallback' );
+    ok( main::_groups_grant_cap( 'ui', 'leaf' ), 'ui is granted through the chain by the fallback' );
+    ok( !main::_groups_grant_cap( 'ui', 'noise-one' ), 'and not outside it' );
+};
+
 done_testing();

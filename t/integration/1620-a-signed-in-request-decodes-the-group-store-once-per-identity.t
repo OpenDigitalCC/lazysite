@@ -151,8 +151,10 @@ subtest 'a signed-in request that renders the manager caps decodes once; the nex
     like( alice('/who'), qr/Hello visitor/, 'the first signed-in request is served' );
     my ( $d1, $r1, $a1 ) = ( decodes() - $d0, reads() - $r0, $CAP_ASKS - $a0 );
     cmp_ok( $a1, '>=', 14, "it asked the capability question $a1 times (the manager caps loop ran)" );
-    cmp_ok( $d1, '<=', 1, "and decoded the store $d1 time(s): at most once (51 before)" );
-    cmp_ok( $r1, '<=', 1, "and read auth/groups $r1 time(s): at most once (18 before)" );
+    # The positive control: on a cold worker the counters see EXACTLY one decode and one read,
+    # so a counter that no longer counts (the wrapper or the hook not reached) fails here.
+    is( $d1, 1, 'and decoded the store exactly once on the cold worker (51 before)' );
+    is( $r1, 1, 'and read auth/groups exactly once on the cold worker (18 before)' );
     my ( $d2, $r2, $a2 ) = ( decodes(), reads(), $CAP_ASKS );
     like( alice('/who'), qr/Hello visitor/, 'a second one is served' );
     cmp_ok( $CAP_ASKS - $a2, '>=', 14, 'it asked the capability question again' );
@@ -260,7 +262,8 @@ subtest 'an undecodable, a non-object, an unreadable and an absent store: the an
     settle();
     is( cap( 'manage_content', 'direct' ), 1, 'the store repaired: granted again' );
 
-    ok( $> != 0, 'the test is not running as root (so chmod 000 refuses the open)' );
+  SKIP: {
+        skip 'running as root: chmod 000 does not refuse the open', 11 if $> == 0;
     chmod 0000, $GS or die "chmod: $!";
     for my $round ( 1, 2 ) {
         my ( $log, $r ) = logged( sub { cap( 'manage_content', 'direct' ) } );
@@ -279,6 +282,7 @@ subtest 'an undecodable, a non-object, an unreadable and an absent store: the an
     chmod 0644, $GF or die "chmod: $!";
     settle();
     is_deeply( { main::_group_membership_map() }, { 'ch-ui' => ['site-admins'], 'site-admins' => ['carol'] }, 'readable again: the map is back' );
+    }
 
     unlink $GS or die "unlink: $!";
     my ( $log, $r ) = logged( sub { cap( 'manage_content', 'direct' ) } );
@@ -344,6 +348,19 @@ subtest 'what a caller edits is its own copy' => sub {
     is( main::_conf_json_hash( "$docroot/lazysite/auth/nothing.json", ':raw' ), undef, 'a file that is not there: undef, for the caller\'s own open' );
     put( "$docroot/lazysite/auth/array.json", '[1]' );
     is( main::_conf_json_hash( "$docroot/lazysite/auth/array.json", ':raw' ), '', 'a file that is not an object: defined and false' );
+};
+
+# --- 6. the racy rule, at its seam -----------------------------------------------------------
+
+subtest 'a held copy is racy until its stamp is old enough to tell two writes apart' => sub {
+    my $now = 1_800_000_000.5;
+    ok( main::_conf_racy( 1_800_000_000, 1_800_000_001, 1 ),  'a whole-second stamp 1 s old: racy (a coarse filesystem)' );
+    ok( !main::_conf_racy( 1_800_000_000, 1_800_000_003, 1 ), 'a whole-second stamp 3 s old: not racy' );
+    ok( !main::_conf_racy( 1_800_000_000.2, 1_800_000_000.5, 1 ), 'a fractional stamp 0.3 s old: not racy' );
+    ok( main::_conf_racy( 1_800_000_000.4, 1_800_000_000.5, 1 ), 'a fractional stamp 0.1 s old: racy' );
+    ok( main::_conf_racy( $now + 5, $now, 1 ), 'a stamp in the future: racy' );
+    ok( main::_conf_racy( $now - 1.5, $now, 0 ),      'no HiRes, 1.5 s old: racy' );
+    ok( !main::_conf_racy( $now - 2.5, $now, 0 ),     'no HiRes, 2.5 s old: not racy' );
 };
 
 done_testing();

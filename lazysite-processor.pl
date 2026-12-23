@@ -2644,10 +2644,26 @@ sub read_file {
         # therefore read again on every ask, as before the hold, until the stamp is
         # old enough that a later write must move it. A stamp in the future counts as
         # recent. t/integration/838 rewrites a file at one size in a tight loop.
-        my $racy = 0;
-        if   ($HIRES) { $racy = 1 if Time::HiRes::time() - $newest < 0.25 }
-        else          { $racy = 1 if time - $newest < 2 }
+        #
+        # SM1633: COARSE STAMPS. Some filesystems (NFS, FAT, ext3) stamp in whole
+        # seconds, and HiRes then gives a whole number. A stamp with no fraction is
+        # taken as such a filesystem, and a same-size rewrite inside its second leaves
+        # the key unchanged, so the copy is racy until the stamp is 2 s old (the rule
+        # the no-HiRes branch always had). A true fraction of exactly zero is one in a
+        # billion and only costs a re-read. The decision is _conf_racy, asserted in
+        # t/integration/1620.
+        my $racy = _conf_racy( $newest, $HIRES ? Time::HiRes::time() : time, $HIRES ) ? 1 : 0;
         return $SNAP{$k} = { id => $id, text => $text, racy => $racy };
+    }
+
+    # SM1633: is a copy whose newest stamp is $newest racy at time $now? A stamp in the
+    # future is. Fine stamps: 0.25 s. Whole-second stamps, or no HiRes: 2 s.
+    sub _conf_racy {
+        my ( $newest, $now, $hires ) = @_;
+        my $age = $now - $newest;
+        return 1        if $age < 0;
+        return $age < 2 if !$hires || $newest == int $newest;
+        return $age < 0.25;
     }
 
     # The file's text, or undef when it cannot be read.
@@ -2700,8 +2716,8 @@ sub read_file {
     # phase. Now it is decoded once per identity of the file, under the same key and the
     # same racy rule as the text. The file's TEXT is held on the snapshot, as
     # lazysite.conf's is (the same for every visitor, never handed out); the verdict is
-    # derived from it once per snapshot, and the decoded structure is not kept, so
-    # nothing a request could edit is shared.
+    # derived from it once per snapshot. (SM1622 kept no decoded structure; SM1633 below
+    # does, and hands out only copies.)
     #
     # SM1633: A SIGNED-IN REQUEST ASKED THE SAME FILE FOR ITS CONTENT, AND DECODED IT
     # AGAIN EACH TIME (51 decodes of a 20-group store in one request: the manager

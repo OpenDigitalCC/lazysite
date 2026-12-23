@@ -32,6 +32,13 @@ Each of these decoded `lazysite/auth/groups-settings.json` with the pure-Perl JS
 - `_site_grants_manager` (`auth.pm`);
 - `_group_membership_map` (`acl.pm`), which opened and parsed `lazysite/auth/groups` on every call.
 
+# Known limits
+
+- Each ask copies the whole store (three or four copies per capability ask). That is cheap beside a decode and not free for a store of thousands of groups; a reading path without the copy is a possible later step, not built.
+- A worker holds each site's file text, decoded store and parsed groups map for its life.
+- A stamp with no fraction is taken as a coarse filesystem, and its copy is re-read until the stamp is 2 s old (`_conf_racy`).
+- The figures above are from one host and one store.
+
 # What is asked
 
 The same hold SM1622 gave the store-fault gate, for these readers: decode the store and parse the groups file once per identity of each file in a pooled worker, and hand every caller a new copy, never the held structure. Absent, unreadable, undecodable and non-object files answer exactly as before, including the WARN line `_site_grants_manager` logs on every request that asks.

@@ -50,6 +50,22 @@ my $code = join "\n", map { lift( $src, $_ ) } qw(_group_settings _group_members
 ## no critic (ProhibitStringyEval)
 eval "package ProcCopy; use strict; use warnings; our \$LAZYSITE_DIR; $code; 1" or die "lifting the processor's walk: $@";
 
+# SM1633, the second pass: the same three subs with the processor's REAL helpers lifted
+# beside them (the whole held-snapshot block of lazysite-processor.pl, from its first line
+# to the first closing brace in column 0), so the held path is compared with the module
+# too, not only the fallback the stubs above leave.
+open my $pf, '<', "$root/lazysite-processor.pl" or die $!;
+my $psrc = do { local $/; <$pf> };
+close $pf;
+my ($held_block) = $psrc =~ /^(\{\n    \# "layer.*?^\}\n)/ms or die 'no held-snapshot block in the processor';
+{
+    package ProcReal;
+    our $LAZYSITE_DIR;
+    sub _lazy_lib { ( my $f = $_[0] ) =~ s{::}{/}g; require "$f.pm"; 1 }
+}
+eval "package ProcReal; use strict; use warnings; use JSON::PP (); our \$LAZYSITE_DIR; $held_block; $code; 1"
+    or die "lifting the processor's walk with its helpers: $@";
+
 my $d  = site_tempdir();
 my $lz = "$d/lazysite";
 make_path("$lz/auth");
@@ -75,6 +91,7 @@ spit( "$lz/auth/address-profiles.json", encode_json( {
 require Lazysite::Auth::Settings;
 no warnings 'once';
 $ProcCopy::LAZYSITE_DIR = $lz;
+$ProcReal::LAZYSITE_DIR = $lz;
 $Lazysite::Auth::Settings::AUTH_DIR = "$lz/auth";
 
 my @seeds = ( ['kid'], ['kid2'], ['solo'], ['open'], ['plain'], [ 'kid', 'open' ], ['par'], [], ['nosuch'] );
@@ -87,6 +104,10 @@ for my $case ( [ 'inside', '203.0.113.5' ], [ 'outside', '198.51.100.5' ], [ 'in
         my @mod  = sort( Lazysite::Auth::Settings::group_closure(@$seed) );
         my @proc = sort( ProcCopy::_group_closure(@$seed) );
         is_deeply( \@proc, \@mod, "$label: [@$seed] -> the processor's walk is the module's [@mod]" );
+        my @real = sort( ProcReal::_group_closure(@$seed) );
+        is_deeply( \@real, \@mod, "$label: [@$seed] -> and so is the walk with the held helpers" );
+        @real = sort( ProcReal::_group_closure(@$seed) );    # a second ask, from the hold
+        is_deeply( \@real, \@mod, "$label: [@$seed] -> and again from the hold" );
     }
 }
 
