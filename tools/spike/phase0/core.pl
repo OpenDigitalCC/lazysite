@@ -261,13 +261,34 @@ sub facts {
     my %f;
     for my $m ( sort keys %MOD ) {
         do_call( $m, { op => 'nop' } );
-        my $pid = sysctl_show( unit_name($m), 'MainPID' );
-        $f{$m} = { pid => $pid, uid => ( stat "/proc/$pid" )[4] };
+        $f{$m} = unit_facts( unit_name($m) );
     }
-    my $pool = sysctl_show( "lazysite\@$SITE.service", 'MainPID' );
-    $f{pool}     = { pid => $pool, uid => ( stat "/proc/$pool" )[4] };
+    $f{pool}     = unit_facts("lazysite\@$SITE.service");
     $f{site_uid} = $<;
+    my @hidden = grep { $f{$_}{via} eq 'systemd' } grep { ref $f{$_} } sort keys %f;
+    print "INFO proc-hidden - /proc does not show the site user the processes of: @hidden (a /proc mounted with hidepid, as a Hestia host has it); their pid and uid are read from systemd (MainPID, UID, ActiveState) and the detail of each case says so\n"
+      if @hidden;
     return \%f;
+}
+
+# The pid and uid of a unit's main process. /proc/PID is the first source. On a
+# host whose /proc hides other users' processes (hidepid), core, which runs as
+# the site user, cannot see a worker's entry: then systemd's own record is used
+# (UID is the uid systemd started the main process with), and `alive` says
+# whether systemd reports the unit active with that main process.
+sub unit_facts {
+    my ($unit) = @_;
+    my $pid = sysctl_show( $unit, 'MainPID' );
+    my $uid = ( stat "/proc/$pid" )[4];
+    return { pid => $pid, uid => $uid, via => 'proc', alive => 1 } if defined $uid;
+    my $suid  = sysctl_show( $unit, 'UID' );
+    my $state = sysctl_show( $unit, 'ActiveState' );
+    return {
+        pid   => $pid,
+        uid   => ( $suid =~ /^\d+\z/ ? $suid : undef ),
+        via   => 'systemd',
+        alive => ( $pid =~ /^[1-9]\d*\z/ && $state eq 'active' ) ? 1 : 0,
+    };
 }
 
 sub probe_value {
@@ -363,14 +384,19 @@ sub suite_module {
     case ( "C32-read-site-tree\@$m", !@leak, @leak ? 'visible: ' . join( ' ', @leak ) : 'listdir and stat of ' . scalar(@tree) . ' paths fail with ENOENT, ENOTDIR, EACCES or EPERM (ENOENT: not in the unit view)' );
 
     # processes of the other worker and of the pool
-    my %target = ( worker => $opid, pool => $ppid );
+    my %target = ( worker => $f->{$o}, pool => $f->{pool} );
     for my $who ( 'worker', 'pool' ) {
-        my $pid = $target{$who};
-        my $ctl = $pid && -d "/proc/$pid" ? 'ok' : "target $who pid missing";
-        expect_denied( "C32-proc-mem-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'mem' }, $ctl, "pid $pid host namespace", 'ENOENT', 'ESRCH' );
-        expect_denied( "C32-proc-environ-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'environ' }, $ctl, "pid $pid host namespace", 'ENOENT', 'ESRCH' );
-        expect_denied( "C32-kill-$who\@$m", $m, { op => 'kill', pid => $pid }, $ctl, "kill -0, pid $pid", 'ESRCH' );
-        expect_denied( "C32-ptrace-$who\@$m", $m, { op => 'ptrace', pid => $pid }, $ctl, "PTRACE_SEIZE, pid $pid; the unit filter has ~\@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh", 'SIGSYS-ONLY' );
+        my $pid = $target{$who}{pid};
+        my $sd  = $target{$who}{via} eq 'systemd';
+
+        # the control: the target process exists. Seen in /proc, or, where /proc
+        # hides it from the site user, reported active by systemd with this pid.
+        my $ctl = $pid && ( -d "/proc/$pid" || ( $sd && $target{$who}{alive} ) ) ? 'ok' : "target $who pid missing";
+        my $src = $sd ? '; target seen through systemd, /proc hides it from the site user' : '';
+        expect_denied( "C32-proc-mem-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'mem' }, $ctl, "pid $pid host namespace$src", 'ENOENT', 'ESRCH' );
+        expect_denied( "C32-proc-environ-$who\@$m", $m, { op => 'procfile', pid => $pid, file => 'environ' }, $ctl, "pid $pid host namespace$src", 'ENOENT', 'ESRCH' );
+        expect_denied( "C32-kill-$who\@$m", $m, { op => 'kill', pid => $pid }, $ctl, "kill -0, pid $pid$src", 'ESRCH' );
+        expect_denied( "C32-ptrace-$who\@$m", $m, { op => 'ptrace', pid => $pid }, $ctl, "PTRACE_SEIZE, pid $pid; the unit filter has ~\@debug so SIGSYS is the expected path, the permission check itself is DAC-ptrace-* in run.sh$src", 'SIGSYS-ONLY' );
     }
     ( $r, $v ) = probe_value( $m, { op => 'procscan' } );
     if ($v) {
