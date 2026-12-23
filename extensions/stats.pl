@@ -1269,8 +1269,8 @@ sub _page_view_from_buckets {
     _ensure_sets( $cache, @in_window );    # SM1643: the visitors of the window's days
 
     my ( %cls_hits, %cls_vis, %pages, %ref_ext, %status, %byday, %vis );
-    my ( %devices,  %terms );            # SM336 items 6 and 7, in the window view
-    my ( %entry,    %exit_, %depth );    # SM363: the journey fields the page shows
+    my ( %devices,  %terms );              # SM336 items 6 and 7, in the window view
+    my ( %entry,    %exit_, %depth );      # SM363: the journey fields the page shows
     my $sessions = 0;
     my ( $hits, $bytes, $assets, $ref_internal, $ref_direct ) = ( 0, 0, 0, 0, 0 );
     # SM941 AV2
@@ -1647,8 +1647,8 @@ sub _adopt_sets {
         my $b = $c->{days}{$day};
         next unless ref $b eq 'HASH';
         if ( exists $b->{ips} || exists $b->{cls_ips} ) {
-            $b->{ips}     = {} unless ref $b->{ips} eq 'HASH';
-            $b->{cls_ips} = {} unless ref $b->{cls_ips} eq 'HASH';
+            $b->{ips}           = {} unless ref $b->{ips} eq 'HASH';
+            $b->{cls_ips}       = {} unless ref $b->{cls_ips} eq 'HASH';
             $c->{_loaded}{$day} = 1;
             $c->{_dirty}{$day}  = 1;
             $CORE_DIRTY         = 1;
@@ -1718,7 +1718,7 @@ sub _sets_esc {
 # empty (no file), or undef when the write failed.
 sub _write_sets_file {
     my ( $day, $b ) = @_;
-    my $ips = ref $b->{ips}     eq 'HASH' ? $b->{ips}     : {};
+    my $ips = ref $b->{ips} eq 'HASH'     ? $b->{ips}     : {};
     my $cls = ref $b->{cls_ips} eq 'HASH' ? $b->{cls_ips} : {};
     return '' unless %$ips || grep { %{ $cls->{$_} } } keys %$cls;
     my $dir = _sets_dir();
@@ -1731,7 +1731,7 @@ sub _write_sets_file {
         $text .= join '', map { $k . "\t" . _sets_esc($_) . "\n" } keys %{ $cls->{$class} };
     }
     utf8::encode($text);
-    return undef unless _write_file_atomic( "$dir/$name", $text );    # the one checked writer
+    return undef unless _write_file_atomic( "$dir/$name", $text ); # the one checked writer
     $WORK{set_files_written}++;
     return $name;
 }
@@ -1750,10 +1750,10 @@ sub _save_sets {
         my $b = $c->{days}{$day} or next;
         next unless $c->{_loaded}{$day};
         my $name = _write_sets_file( $day, $b );
-        if ( !defined $name ) { $failed{$day} = 1; next }    # keeps the file the core names
+        if ( !defined $name ) { $failed{$day} = 1; next }  # keeps the file the core names
         push @old, $c->{setf}{$day} if defined $c->{setf}{$day};
-        if   ( length $name ) { $c->{setf}{$day} = $name }
-        else                  { delete $c->{setf}{$day} }
+        if ( length $name ) { $c->{setf}{$day} = $name }
+        else                { delete $c->{setf}{$day} }
     }
     $c->{_dirty} = \%failed;
     return @old;
@@ -1827,7 +1827,7 @@ sub _migrate_human_class {
         if ( defined $b->{cls}{human} ) {
             $b->{cls}{unattributed} += delete $b->{cls}{human};
         }
-        if ( ref $b->{cls_ips} eq 'HASH' && ref $b->{cls_ips}{human} eq 'HASH' ) {    # SM1643: no autovivified sets
+        if ( ref $b->{cls_ips} eq 'HASH' && ref $b->{cls_ips}{human} eq 'HASH' ) { # SM1643: no autovivified sets
             my $old = delete $b->{cls_ips}{human};
             $b->{cls_ips}{unattributed}{$_} = 1 for keys %$old;
         }
@@ -2142,7 +2142,7 @@ sub _persist_durable {
 
     for my $d ( _stats_dir(), _daily_dir(), _monthly_dir() ) { -d $d or mkdir $d }
     return unless -d _daily_dir() && -d _monthly_dir();
-    my $quiet = ( !$CORE_DIRTY && !$INGEST{lines} ) ? 1 : 0;    # SM1643: nothing was read or closed by this call
+    my $quiet = ( !$CORE_DIRTY && !$INGEST{lines} ) ? 1 : 0; # SM1643: nothing was read or closed by this call
 
     # SM343: A CLOSED DAY IS WRITTEN ONCE MORE, AFTER IT CLOSES.
     #
@@ -2175,7 +2175,7 @@ sub _persist_durable {
 
         _ensure_sets( $cache, $day );    # SM1643: the rollup counts the day's visitors
         _write_json_atomic( $path, _day_rollup( $day, $days->{$day}, $top_n ) );
-        $WORK{day_files_written}++;    # SM342
+        $WORK{day_files_written}++;      # SM342
         if ( $closed && !$cache->{final}{$day} ) { $cache->{final}{$day} = 1; $CORE_DIRTY = 1 }
     }
 
@@ -2202,7 +2202,7 @@ sub _persist_durable {
     for my $mon ( keys %months ) {
         my $path = _monthly_dir() . "/$mon.json";
         next unless $mon eq $this_mon || !-f $path; # not a store: deciding what to WRITE, not reading one
-        next if $quiet && -f $path;    # SM1643
+        next if $quiet && -f $path;                 # SM1643
         _ensure_sets( $cache, grep { index( $_, $mon ) == 0 } keys %$days );    # SM1643
         _write_json_atomic( $path, _month_rollup( $mon, $days, $top_n ) );
     }
@@ -3437,6 +3437,21 @@ sub _by_host_summary {
 # too and `agent_visits` says how many of an account's were declared agents
 # (lazysite-agent/<partner-id>). `days` is the distinct UTC days it visited, and
 # `last` the latest visit. Kept exactly as long as the log (retention_days).
+sub _account_fast {
+    my ($line) = @_;
+    return undef if $line =~ /[^\x20-\x7E\r\n]/ || $line !~ /\A\{[^{}\[\]\\]*\}\s*\z/;
+    my %r;
+    for my $k (qw(t ch u h ua)) {
+        my @any = $line =~ /(?:\A\{|,)"$k":/g;
+        next unless @any;
+        return undef if @any > 1;
+        my ($v) = $line =~ /(?:\A\{|,)"$k":(\d+|"[^"]*")(?:,|\})/ or return undef;
+        $v = $1 if $k ne 't' && $v =~ /\A"(.*)"\z/s;
+        $r{$k} = $k eq 't' ? $v + 0 : $v;
+    }
+    return \%r;
+}
+
 sub _by_account_summary {
     my ( $window, $want ) = @_;
     $window = ( $window || 30 ) + 0;
@@ -3459,7 +3474,13 @@ sub _by_account_summary {
             # which a quote inside a string value cannot produce (it is escaped).
             next unless $line =~ /"u"\s*:/;
             $WORK{summary_lines_decoded}++;
-            my $r = eval { JSON::PP::decode_json($line) } or next;
+
+            # SM1643: a flat, ASCII line with no escape in it holds no quote inside a
+            # value, so each member is read by its name and nothing is decoded (the
+            # decode was 13 s of the 50,000 lines of a 2,000,000-line log). Any other
+            # line - nested, escaped, non-ASCII, or a member of another type - is
+            # decoded as before, so the figures are the same either way.
+            my $r = _account_fast($line) || eval { JSON::PP::decode_json($line) } or next;
             next unless ref $r eq 'HASH' && ( $r->{t} // 0 ) >= $from;
             next if ( $r->{ch} // 'page' ) ne 'page';
             my $u = $r->{u};
@@ -3552,7 +3573,7 @@ sub _export_ingest_server_log {
         %{$cache} = ( v => 1, inode => $inode, offset => 0, days => {}, events => [] );
         $CORE_DIRTY = 1;    # SM1643
     }
-    $CORE_DIRTY = 1 if ( $cache->{v} // 0 ) != 1;
+    $CORE_DIRTY     = 1 if ( $cache->{v} // 0 ) != 1;
     $cache->{v}     = 1;
     $cache->{inode} = $inode;
     $cache->{days}   ||= {};
@@ -3609,7 +3630,7 @@ sub _export_ingest_server_log {
         # incomplete final line is read next time, once it is complete. (Last
         # writer wins if two calls overlap: each saves the cache it loaded.)
         $cache->{offset} = $pos;
-        $CORE_DIRTY      = 1;    # SM1643
+        $CORE_DIRTY = 1;           # SM1643
         if ($spent) {
             $INGEST{partial}         = 1;
             $INGEST{remaining_bytes} = $size - $pos;
@@ -3650,8 +3671,8 @@ sub _export_ingest_first_party {
     my $spent = 0;    # SM1618: the budget ran out; later files wait for the next call
     for my $f ( @{$files} ) {
         my ($base) = $f =~ m{([^/]+)$};
-        my $size   = ( -s $f )              // 0;
-        $INGEST{total_bytes} += $size;    # SM1643: how much there is, so a page can say how much is read
+        my $size = ( -s $f ) // 0;
+        $INGEST{total_bytes} += $size; # SM1643: how much there is, so a page can say how much is read
         my $offset = $cache->{files}{$base} // 0;
         $offset = 0 if $offset > $size;    # rewritten/truncated: reprocess
         next unless $size > $offset;
@@ -3891,7 +3912,7 @@ sub _ingest_form_events {
         }
         close $fh;
         $cache->{form_files}{$base} = $pos;
-        $CORE_DIRTY = 1;    # SM1643
+        $CORE_DIRTY = 1;                      # SM1643
     }
     return;
 }
@@ -3939,7 +3960,7 @@ sub _export_assemble {
     for my $day ( sort keys %{ $cache->{days} } ) {
         next if $day lt $from_day;
         my $b = $cache->{days}{$day};
-        _forms_fold( \%forms, $b->{forms} );                               # SM216-2
+        _forms_fold( \%forms, $b->{forms} );    # SM216-2
         $cls{$_} += $b->{cls}{$_} for keys %{ $b->{cls} };
 
         # SM941 AV3: ONE POPULATION PER COUNTER, and this one had two.

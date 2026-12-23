@@ -236,6 +236,7 @@
     "^tools/tracked-tree-check\\.pl$",
     "^tools/backlog\\.pl$",
     "^tools/spike/phase0/",
+    "^tools/spike/sm1643/",
     "^tools/lazysite-deploy\\.sh$",
     "^\\.release-prep\\.sh$",
     "^\\.rsyncignore$",

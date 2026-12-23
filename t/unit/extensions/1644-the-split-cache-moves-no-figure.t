@@ -54,7 +54,7 @@ my $ref = do {
     "$t/extensions/stats.pl";
 };
 
-my $json = JSON::PP->new->canonical->allow_nonref;
+my $json = JSON::PP->new->canonical->allow_nonref->utf8;
 my $BASE = time() - 600;    # one instant for every fixture
 my $LINE_BUDGET = 137;      # lines a step may take: no day boundary falls on a step
 
@@ -93,6 +93,13 @@ sub day_lines {
         $r{ua} = $UA[ 3 + $i % 4 ]         if $i % 31 == 9;
         $r{ar} = 1                         if $i % 41 == 6;
         $r{u}  = 'acct-' . ( $i % 6 )      if $i % 7 == 1;
+        # the account lines the by_account reader cannot take by name alone: an escaped
+        # quote, a non-ASCII name, a nested member, a number, a member of another type
+        $r{u}  = 'acct-"quoted"'           if $i % 11 == 4;
+        $r{u}  = "acct-\x{e9}t\x{e9}"      if $i % 13 == 7;
+        $r{x}  = { u => 'nested-acct' }, $r{u} = 'acct-nest' if $i % 37 == 9;
+        $r{u}  = 12345                     if $i % 43 == 10;
+        $r{ua} = undef                     if $i % 47 == 21;
         $r{p}  = '/search?q=alpha'         if $i % 19 == 4;
         $r{ch} = 'registry', $r{p} = '/sitemap.xml' if $i % 47 == 8;
         $r{ch} = 'app'       if $i % 53 == 11;

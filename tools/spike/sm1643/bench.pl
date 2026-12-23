@@ -138,7 +138,7 @@ request( 'page-2-index',   '--export', '--window', 30, '--index' );
 request( 'page-3-window-by-account', '--export', '--window', 30, '--by-account' );
 request( 'sel-window-7',   '--export', '--window', 7 );
 request( 'sel-window-30',  '--export', '--window', 30 );
-request( 'sel-by-host',    '--export', '--window', 30, '--by-host' );
+request( 'sel-by-host',    '--export', '--window', 30, '--by-host' ) unless $o{'skip-by-host'};
 request( 'sel-day-1',      '--export', '--window', 30, '--day', $d1 );
 request( 'sel-day-n',      '--export', '--window', 30, '--day', $dn );
 request( 'sel-month',      '--export', '--window', 30, '--month', $mon );
@@ -147,6 +147,25 @@ request( 'sel-action-trails', '--action', 'trails', '--choice', $d1 );
 request( 'page-4-scan-again', '--scan' );
 close $rq;
 close $rd;
+
+if ( $o{shape} ) {
+
+    # What the core holds: bytes per top-level key, and per day-bucket key summed over the days.
+    my $core = "$site/lazysite/cache/stats-export.json";
+    open my $cfh, '<', $core or die "shape: $core: $!";
+    my $c = do { local $/; JSON::PP::decode_json(<$cfh>) };
+    close $cfh;
+    open my $sh, '>', "$out/shape.txt" or die $!;
+    printf {$sh} "core file bytes %d\n", -s $core;
+    printf {$sh} "top %-14s %10d\n", $_, length $json->encode( [ $c->{$_} ] ) for sort keys %$c;
+    my ( %sum, $n );
+    for my $day ( keys %{ $c->{days} } ) {
+        $n++;
+        $sum{$_} += length $json->encode( [ $c->{days}{$day}{$_} ] ) for keys %{ $c->{days}{$day} };
+    }
+    printf {$sh} "day %-14s %10d total over %d days\n", $_, $sum{$_}, $n for sort { $sum{$b} <=> $sum{$a} } keys %sum;
+    close $sh;
+}
 
 printf "cache bytes at the end: %d\n", cache_bytes();
 remove_tree($site) unless $o{keep};
