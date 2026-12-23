@@ -5,7 +5,7 @@ subtitle: "A site or app shows itself to people as web pages or as a 3D place, a
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - the owner's framing of 22 December 2026, with the dev agent's recommendations. Needs rulings on five points before anything is specified: the face model, world as an extension, what moves from BOOM Lab and when, the public machine face, and the rule that nothing exists in one face only."
+status-note: "CANDIDATE, RULED - the owner's framing of 22 December 2026 with the dev agent's six recommendations, all accepted by the owner on 23 December 2026. Next: the world-contract spec written with the visualiser agent; the public machine face is SM1639; the world extension after refactor phase 1."
 raised: 2026-12-22
 raised-by: "the owner, 22 December 2026"
 area: architecture
@@ -46,6 +46,12 @@ Rulings on points 1 to 6. Then, in this order:
 - a short spec of the world contract (plan, items, movements, replay object, and how a source supplies them), written with the visualiser agent;
 - a filing for the public machine face;
 - the world extension itself, after refactor phase 1.
+
+# Ruled
+
+The owner accepted all six recommendations on 23 December 2026 (asked as one question, answered "Accept all six").
+
+One statement above is corrected by the owner the same day: Muse does have a connector programme, in preview. See SM1639, which carries the correction and the public machine face.
 
 # Not asked
 
