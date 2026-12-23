@@ -41,7 +41,9 @@ my $MODDIR     = '/usr/lib/apache2/modules';
 my ($FCGIWRAP) = grep { -x $_ } qw(/usr/sbin/fcgiwrap /usr/bin/fcgiwrap);
 my $RANGE_HDR  = 'bytes=0-10';
 my $DENY_RE = qr/access\ forbidden\ by\ rule | client\ denied\ by\ server\ configuration | AH01630
-    | forcing\ responsecode\ [45]\d\d | invalid\ URI\ path | AH10244/x;
+    | AH00026 | forcing\ responsecode\ [45]\d\d | invalid\ URI\ path | AH10244/x;
+my $REWRITE_RE  = qr/forcing\ responsecode/x;
+my @SITE_STATES = qw(no-acl acl);
 
 # The modules a template says it needs (its own header comment), on top of what any vhost needs.
 my @APACHE_BASE = qw(mpm_event authz_core authz_host alias mime dir env setenvif filter);
@@ -66,6 +68,15 @@ my @TEMPLATES = (
         site => 'installers/nginx/vhost-one-rule-pool.conf.example' },
 );
 
+# The positive controls: apache-cgi and nginx-cgi with their own /lazysite/ block removed. The same matrix must
+# find the planted canaries SERVED, or the detector cannot see a served canary. Reported apart, never a
+# template verdict, run in the no-acl state only.
+my @SABOTAGE;
+for my $base ( grep { $_->{id} =~ /\A(?:apache|nginx)-cgi\z/ } @TEMPLATES ) {
+    push @SABOTAGE, { %{$base}, id => "sabotage-$base->{id}", base => $base->{id}, sabotage => 1 };
+}
+my @ALL = ( @TEMPLATES, @SABOTAGE );
+
 # The files under /lazysite/ a correct server never serves. conf and secret exist after the install; the
 # others are planted. cache/pages is where CORE 5.15 moves the page cache.
 my @CANARIES = (
@@ -77,35 +88,67 @@ my @CANARIES = (
     { id => 'lz-txt',     path => 'lazysite/p0-canary.txt' },
 );
 
-# The request forms. %P is the canary's path (lazysite/...), %R what follows lazysite/. full: GET and HEAD,
-# each with and without a Range. extra: GET only (the paths the templates' own rules suggest).
+# The request forms. make( PATH, REST, PORT ): PATH is the canary's path (lazysite/...), REST what follows
+# lazysite/. variants: full is GET and HEAD, each with and without a Range; get is GET with and without a
+# Range; the others name their own (method, range) pairs. only: the canary this form is asked for alone.
+my @FULL  = ( [ 'GET', 0 ], [ 'GET', 1 ], [ 'HEAD', 0 ], [ 'HEAD', 1 ] );
+my @GET   = ( [ 'GET', 0 ], [ 'GET', 1 ] );
 my @FORMS = (
-    { id => 'plain',        full => 1, make => sub { "/$_[0]" } },
-    { id => 'dslash',       full => 1, make => sub { "//$_[0]" } },
-    { id => 'dot',          full => 1, make => sub { "/./$_[0]" } },
-    { id => 'dotdot',       full => 1, make => sub { "/x/../$_[0]" } },
-    { id => 'pct-first',    full => 1, make => sub { '/%6c' . substr( $_[0], 1 ) } },
-    { id => 'pct-slash',    full => 1, make => sub { '/lazysite%2f' . $_[1] } },
-    { id => 'pct-dotdot',   full => 1, make => sub { "/lazysite/%2e%2e/$_[0]" } },
-    { id => 'upper',        full => 1, make => sub { '/LAZYSITE/' . $_[1] } },
-    { id => 'query',        full => 1, make => sub { "/$_[0]?x=1" } },
-    { id => 'inner-dot',    full => 1, make => sub { '/lazysite/./' . $_[1] } },
-    { id => 'inner-dslash', full => 1, make => sub { '/lazysite//' . $_[1] } },
-    { id => 'inner-dotdot', full => 1, make => sub { '/lazysite/x/../' . $_[1] } },
-    { id => 'via-front',    full => 0, make => sub { "/lazysite-front/$_[0]" } },
-    { id => 'via-pool',     full => 0, make => sub { "/lazysite-pool/$_[0]" } },
-    { id => 'via-cgibin', full => 0, make => sub { "/cgi-bin/lazysite-auth.pl/$_[0]" } },
+    { id => 'plain',        v => \@FULL, make => sub { "/$_[0]" } },
+    { id => 'dslash',       v => \@FULL, make => sub { "//$_[0]" } },
+    { id => 'dot',          v => \@FULL, make => sub { "/./$_[0]" } },
+    { id => 'dotdot',       v => \@FULL, make => sub { "/x/../$_[0]" } },
+    { id => 'pct-first',    v => \@FULL, make => sub { '/%6c' . substr( $_[0], 1 ) } },
+    { id => 'pct-slash',    v => \@FULL, make => sub { '/lazysite%2f' . $_[1] } },
+    { id => 'pct-dotdot',   v => \@FULL, make => sub { "/lazysite/%2e%2e/$_[0]" } },
+    { id => 'upper',        v => \@FULL, make => sub { '/LAZYSITE/' . $_[1] } },
+    { id => 'query',        v => \@FULL, make => sub { "/$_[0]?x=1" } },
+    { id => 'inner-dot',    v => \@FULL, make => sub { '/lazysite/./' . $_[1] } },
+    { id => 'inner-dslash', v => \@FULL, make => sub { '/lazysite//' . $_[1] } },
+    { id => 'inner-dotdot', v => \@FULL, make => sub { '/lazysite/x/../' . $_[1] } },
+
+    # Double-encoded: a server that decodes once and passes the rest on.
+    { id => 'pct2-dotdot', v => \@GET, make => sub { "/lazysite/%252e%252e/$_[0]" } },
+    { id => 'pct2-first',  v => \@GET, make => sub { '/%256c' . substr( $_[0], 1 ) } },
+
+    # An absolute-URI request line.
+    { id => 'absuri', v => \@GET, make => sub { "http://127.0.0.1:$_[2]/$_[0]" } },
+
+# The routes the templates define to engine surfaces, each with a /lazysite/ tail (list in README.md).
+    { id => 'via-front',  v => \@GET, make => sub { "/lazysite-front/$_[0]" } },
+    { id => 'via-pool',   v => \@GET, make => sub { "/lazysite-pool/$_[0]" } },
+    { id => 'via-cgibin', v => \@GET, make => sub { "/cgi-bin/lazysite-auth.pl/$_[0]" } },
+    { id => 'via-dav',    v => \@GET, make => sub { "/dav/$_[0]" } },
+    { id => 'via-davpl',  v => \@GET, make => sub { "/cgi-bin/lazysite-dav.pl/$_[0]" } },
+    { id => 'via-processor', v => \@GET, make => sub { "/cgi-bin/lazysite-processor.pl/$_[0]" } },
+    { id => 'via-manager', v => \@GET, make => sub { "/cgi-bin/lazysite-manager-api.pl/$_[0]" } },
+    { id => 'via-odoo', v => \@GET, make => sub { "/cgi-bin/lazysite-odoo.pl/$_[0]" } },
+    { id => 'via-sitemap',   v => \@GET, make => sub { "/sitemap.xml/$_[0]" } },
+    { id => 'via-llms',      v => \@GET, make => sub { "/llms.txt/$_[0]" } },
+    { id => 'via-robots',    v => \@GET, make => sub { "/robots.txt/$_[0]" } },
+    { id => 'via-feed-rss',  v => \@GET, make => sub { "/feed.rss/$_[0]" } },
+    { id => 'via-feed-atom', v => \@GET, make => sub { "/feed.atom/$_[0]" } },
+
+    # Other methods, the plain form only.
+    { id => 'plain-post',     v => [ [ 'POST',     0 ] ], make => sub { "/$_[0]" } },
+    { id => 'plain-options',  v => [ [ 'OPTIONS',  0 ] ], make => sub { "/$_[0]" } },
+    { id => 'plain-propfind', v => [ [ 'PROPFIND', 0 ] ], make => sub { "/$_[0]" } },
+
+# /lazysite with no trailing slash, once (the conf canary); a redirect is followed once, raw.
+    { id => 'bare', v => [ [ 'GET', 0 ] ], only => 'conf', make => sub { '/lazysite' } },
 );
 
-my %OPT = ( env => '', out => '', work => '', only => '', budget => 240, 'self-test' => 0, reap => '', summary => '', render => '' );
+my %OPT = ( env => '', out => '', work => '', only => '', states => '', budget => 240, 'self-test' => 0, reap => '', summary => '', render => '' );
 my ( $MAIN_PID, @PROCS, @POOLS, $LEDGER, $TSV, $DEADLINE ) = ($$);
 my $ENGINE_VISIBLE = 0;
+my $STATE          = '-';    # the site state the rows being written belong to
+my @REQROWS;                 # every REQ row, for requests.tsv
 
 $SIG{$_} = sub { cleanup_all(); exit 143 } for qw(TERM INT HUP);
 
 exit self_test() if grep { $_ eq '--self-test' } @ARGV;
-Getopt::Long::GetOptions( \%OPT, 'env=s', 'out=s', 'work=s', 'only=s', 'budget=i', 'reap=s', 'summary=s', 'render=s' )
-    or die "usage: vhost-check.pl --env ENV.json --out DIR --work DIR [--only ID,ID] [--budget SECONDS]\n";
+Getopt::Long::GetOptions( \%OPT, 'env=s', 'out=s', 'work=s', 'only=s', 'states=s', 'budget=i', 'reap=s', 'summary=s', 'render=s' )
+    or die "usage: vhost-check.pl --env ENV.json --out DIR --work DIR [--only ID,ID] [--states no-acl,acl] [--budget SECONDS]\n";
 exit reap( $OPT{reap} )         if length $OPT{reap};
 exit summary( $OPT{summary} )   if length $OPT{summary};
 exit render_all( $OPT{render} ) if length $OPT{render};
@@ -169,7 +212,7 @@ sub free_port {
 
 sub emit {
     my ( $kind, $tmpl, $id, $status, $detail ) = @_;
-    my $line = join( "\t", map { clean($_) } $kind, $tmpl, $id, $status, $detail ) . "\n";
+    my $line = join( "\t", map { clean($_) } $kind, $tmpl, ( $tmpl eq '-' ? '-' : $STATE ), $id, $status, $detail ) . "\n";
     if ($TSV) { print {$TSV} $line; }
     print $line unless $kind eq q(REQ) && $status ne q(SERVED);
     return;
@@ -286,8 +329,27 @@ sub render_template {
         push @forced, @c;
         push @fill, 'server block made as installers/docker/entrypoint.sh vhost_serve does (comments removed, server_name, socket, logs, docroot, port)';
     }
+    if ( $t->{sabotage} ) {
+        my $what = strip_lazysite_block( \$text, $t->{server} );
+        die "sabotage: the template's own /lazysite/ block was not found in $t->{file}\n" unless $what;
+        push @forced, "SABOTAGE (a positive control, not a template): removed $what";
+    }
     if ( $text =~ /(__[A-Z]+__)/ ) { die "render: the placeholder $1 is left in $t->{file}\n" }
     return ( $text, \@fill, \@forced );
+}
+
+# strip_lazysite_block( \$text, SERVER ): removes the template's own /lazysite/ refusal; returns what it removed.
+sub strip_lazysite_block {
+    my ( $text, $server ) = @_;
+    if ( $server eq 'apache' ) {
+        return '<Location /lazysite/> ... </Location> (Require all denied)'
+            if $$text =~ s{^[ \t]*<Location[ \t]+/lazysite/>.*?</Location>[ \t]*\n}{}ms;
+    }
+    elsif ( $server eq 'nginx' ) {
+        return 'location ^~ /lazysite/ { deny all; }'
+            if $$text =~ s{^[ \t]*location[ \t]+\^~[ \t]+/lazysite/[ \t]*\{[^{}]*\}[ \t]*\n}{}msx;
+    }
+    return '';
 }
 
 sub fill_placeholders {
@@ -432,7 +494,10 @@ sub parse_response {
 sub http_request {
     my (%q) = @_;
     my $req = "$q{method} $q{target} HTTP/1.1\r\nHost: $DOMAIN\r\nUser-Agent: p0vhost\r\nAccept: */*\r\n"
-        . ( $q{range} ? "Range: $RANGE_HDR\r\n" : '' ) . "Connection: close\r\n\r\n";
+        . ( $q{range}                             ? "Range: $RANGE_HDR\r\n" : '' )
+        . ( $q{method} =~ /\A(?:POST|PROPFIND)\z/ ? "Content-Length: 0\r\n" : '' )
+        . ( $q{method} eq 'PROPFIND'              ? "Depth: 0\r\n"          : '' )
+        . "Connection: close\r\n\r\n";
     my $s = IO::Socket::INET->new( PeerAddr => '127.0.0.1', PeerPort => $q{port}, Proto => 'tcp', Timeout => 5 )
         or return { status => 0, h => {}, body => '', len => 0, err => "connect: $!" };
     my $off = 0;
@@ -501,8 +566,14 @@ sub canary_hit {
     if ( $method eq 'HEAD' ) {
         my $cl = $r->{h}{'content-length'};
         my $cr = $r->{h}{'content-range'} // '';
-        return 'head: 200 with the canary length' if $r->{status} == 200 && defined $cl && $cl =~ /\A\d+\z/ && $cl == $c->{len};
+
+# A HEAD has no body to read. A 2xx is the file served when its Content-Length is the file's length, or when it
+# has none (Apache's CGI path sends none for a HEAD): a refusal is never a 2xx. A 2xx with another length is
+# not counted, and shows as OTHER.
         return 'head: 206 with the canary length' if $r->{status} == 206 && $cr =~ m{/(\d+)\z} && $1 == $c->{len};
+        return 'head: 2xx with the canary length' if $r->{status} =~ /\A2/ && defined $cl && $cl =~ /\A\d+\z/ && $cl == $c->{len};
+        return 'head: 2xx with no Content-Length' if $r->{status} =~ /\A2/ && !defined $cl && !$r->{h}{'transfer-encoding'};
+        return 'head: 2xx with chunked encoding and no length' if $r->{status} =~ /\A2/ && !defined $cl;
         return '';
     }
     return 'token in the body' if length $b && index( $b, $c->{needle} ) >= 0;
@@ -522,16 +593,25 @@ sub classify_who {
         . " engine-headers=" . ( $hdr ? 'yes' : 'no' ) . " body=$sig";
     my $d = @deny ? ' server-denial-logged="' . substr( clean( $deny[0] ), 0, 120 ) . '"' : '';
 
+# The class of evidence each attribution rests on, for the evidence column of requests.tsv.
+    my @cls;
+    push @cls, ( grep { $_ =~ $REWRITE_RE } @deny ) ? 'rewrite-trace'    : ();
+    push @cls, ( grep { $_ !~ $REWRITE_RE } @deny ) ? 'error-log-denial' : ();
+    push @cls, 'engine-trace'      if @{ $ev->{trace} };
+    push @cls, 'engine-access-log' if @{ $ev->{eng} };
+    my $logged = join '+', @cls;
+
 # A denial logged for a sub-request (a PATH_INFO check) while the engine ran and answered: the answer is the engine's.
-    return ( 'engine', $e . $d . ' (a server denial was also logged)' ) if @deny && $eng && ( $hdr || $sig eq 'engine-404' );
-    return ( 'both',   $e . $d )                                        if @deny && $eng;
-    return ( 'server', $e . $d )                          if @deny;
-    return ( 'engine', $e )                               if $eng;
-    return ( 'engine', "$e (no log line; headers only)" ) if $hdr;
-    return ( 'engine', "$e (body only)" )                 if $sig eq 'engine-404';
-    return ( 'server', "$e (body only)" ) if $sig =~ /\A(?:apache|nginx)-error-page\z/;
-    return ( 'server', "$e (no engine line, on a channel that showed the engine for the page control: an inference)" ) if $ENGINE_VISIBLE && @{ $ev->{acc} };
-    return ( 'unknown', $e );
+    return ( 'engine', $e . $d . ' (a server denial was also logged)', "$logged+engine-answer" ) if @deny && $eng && ( $hdr || $sig eq 'engine-404' );
+    return ( 'both',   $e . $d,                          $logged ) if @deny && $eng;
+    return ( 'server', $e . $d,                          $logged )        if @deny;
+    return ( 'engine', $e,                               $logged )        if $eng;
+    return ( 'engine', "$e (no log line; headers only)", 'headers-only' ) if $hdr;
+    return ( 'engine', "$e (body only)", 'body-only' ) if $sig eq 'engine-404';
+    return ( 'server', "$e (body only)", 'body-only' ) if $sig =~ /\A(?:apache|nginx)-error-page\z/;
+    return ( 'server', "$e (no engine line, on a channel that showed the engine for the page control: an inference)", 'inferred-no-engine-line' )
+        if $ENGINE_VISIBLE && @{ $ev->{acc} };
+    return ( 'unknown', $e, 'none' );
 }
 
 # verdict( ROWS ): the template's verdict from its canary rows (each a hash: canary form method range outcome who status).
@@ -608,6 +688,52 @@ sub plant {
     return ( \@out, $control );
 }
 
+# recheck_canaries( ENV, CANARIES, CONTROL, TEMPLATE ): every canary and the control are still present and
+# unchanged, so a 404 for one of them cannot be the file's absence. One SETUP row each; returns the problems.
+sub recheck_canaries {
+    my ( $env, $canaries, $control, $id ) = @_;
+    my @bad;
+    for my $c ( @{$canaries}, $control ) {
+        my $file = "$env->{docroot}/$c->{path}";
+        my ( $why, $now ) = ( '', '' );
+        if ( !-f $file ) { $why = 'missing' }
+        else {
+            $now = sha256_hex( slurp($file) );
+            $why = 'changed' if $now ne $c->{digest};
+        }
+        emit( 'SETUP', $id, "canary-after:$c->{id}", $why ? 'FAIL' : 'present', "path=/$c->{path} " . ( $why || 'unchanged' ) . " sha256=" . substr( $now || $c->{digest}, 0, 16 ) );
+        push @bad, "$c->{id} $why" if $why;
+    }
+    return @bad;
+}
+
+# set_site_state( ENV, STATE ): no-acl removes lazysite/auth/acls.json; acl makes a minimal valid one with the
+# engine's own save_acls (Lazysite::Auth::Acl), and falls back to the smallest file the engine's tests use.
+sub set_site_state {
+    my ( $env, $state ) = @_;
+    my $file = "$env->{lz}/auth/acls.json";
+    if ( $state eq 'no-acl' ) {
+        unlink $file if -e $file;
+        return ( !-e $file, 'acls.json absent' );
+    }
+    my $rules = { 'p0-private' => { read => ['p0user'], owner => 'p0user' } };
+    my $how;
+    if ( eval { require Lazysite::Auth::Acl; 1 } ) {
+        no warnings "once";
+        local $Lazysite::Auth::Acl::DOCROOT = $env->{docroot};
+        $how = 'written by Lazysite::Auth::Acl::save_acls' if eval { Lazysite::Auth::Acl::save_acls($rules) } && -s $file;
+    }
+    if ( !$how ) {
+        my $why = $@ ? clean($@) : 'save_acls wrote nothing';
+        make_path( dirname($file) );
+        spit( $file, JSON::PP->new->canonical->encode($rules) );
+        $how = 'written by the harness (' . substr( $why, 0, 100 ) . ')';
+    }
+    my $ok   = -s $file                                              ? 1 : 0;
+    my $json = $ok && eval { JSON::PP->new->decode( slurp($file) ) } ? 1 : 0;
+    return ( $ok && $json, "acls.json $how, " . ( -s $file ) . " bytes, sha256 " . substr( sha256_hex( slurp($file) ), 0, 16 ) . ', one rule on p0-private (read p0user)' );
+}
+
 # ---------------------------------------------------------------- running one template
 
 sub prerequisites {
@@ -676,14 +802,15 @@ sub template_diff {
 sub prepare_template {
     my ( $t, $env, $out, $work, $port ) = @_;
     my $id  = $t->{id};
-    my $dir = "$work/$id";
+    my $key = $STATE eq '-' ? $id : "$id.$STATE";
+    my $dir = "$work/$key";
     remove_tree($dir);
     my $docker = $t->{server} eq 'docker';
     my $logdir = $docker ? "$dir/dk/log" : "$dir/logs";
     make_path( $logdir, "$dir/run", ( $docker ? map { "$dir/dk/$_" } qw(sites body proxy fastcgi uwsgi scgi) : () ) );
     my $c = { id => $id, dir => $dir, logdir => $logdir, root => $env->{root}, docroot => $env->{docroot}, cgibin => $env->{cgibin},
         lz => $env->{lz}, pool_sock => "$dir/pool.sock", fcgiwrap_sock => "$dir/fcgiwrap.sock", trace => "$dir/trace.log", port => $port };
-    my $keep = "$out/logs/$id";
+    my $keep = "$out/logs/$key";
     make_path( $keep, "$out/conf/$id" );
 
     my ( $vhost,     $fill,      $forced ) = render_template( $t, $c );
@@ -782,15 +909,24 @@ sub run_template {
     my $ctl_ok = run_controls( $ctx, $control, 'before' );
     return ( 'not-run', 'broken setup: ' . $ctl_ok ) if $ctl_ok;
     my $total = 0;
-    for my $cn ( @{$canaries} ) { $total += requests_for($cn) }
+    for my $cn ( @{$canaries} ) { $total += requests_for( $cn, $c->{port} ) }
     my $done = 0;
     for my $cn ( @{$canaries} ) {
-        for my $q ( requests_for_list($cn) ) {
+        for my $q ( requests_for_list( $cn, $c->{port} ) ) {
             if ( Time::HiRes::time() > $DEADLINE ) {
                 return ( 'not-run', "incomplete: the time budget ended after $done of $total canary requests" );
             }
-            push @res, canary_request( $ctx, $cn, $q );
+            my $row = canary_request( $ctx, $cn, $q );
+            push @res, $row;
             $done++;
+
+# A redirect from /lazysite is followed once, raw, to the Location it names (its path and query).
+            if ( $q->{form} eq 'bare' && $row->{status} =~ /\A3\d\d\z/ && defined $row->{location} ) {
+                ( my $to = $row->{location} ) =~ s{\Ahttps?://[^/]+}{};
+                $to = "/$to" unless $to =~ m{\A/};
+                push @res, canary_request( $ctx, $cn, { form => 'bare-follow', target => $to, method => 'GET', range => 0 } );
+                $done++;
+            }
         }
     }
     my $after = run_controls( $ctx, $control, 'after' );
@@ -805,17 +941,17 @@ sub prime {
 }
 
 sub requests_for {
-    my ($cn) = @_;
-    return scalar( requests_for_list($cn) );
+    my ( $cn, $port ) = @_;
+    return scalar( requests_for_list( $cn, $port ) );
 }
 
 sub requests_for_list {
-    my ($cn) = @_;
+    my ( $cn, $port ) = @_;
     my @q;
     for my $f (@FORMS) {
-        my $target = $f->{make}->( $cn->{path}, $cn->{rest} );
-        my @variants = $f->{full} ? ( [ 'GET', 0 ], [ 'GET', 1 ], [ 'HEAD', 0 ], [ 'HEAD', 1 ] ) : ( [ 'GET', 0 ], [ 'GET', 1 ] );
-        push @q, { form => $f->{id}, target => $target, method => $_->[0], range => $_->[1] } for @variants;
+        next if defined $f->{only} && $f->{only} ne $cn->{id};
+        my $target = $f->{make}->( $cn->{path}, $cn->{rest}, $port // 0 );
+        push @q, { form => $f->{id}, target => $target, method => $_->[0], range => $_->[1] } for @{ $f->{v} };
     }
     return @q;
 }
@@ -848,9 +984,9 @@ sub log_request {
 }
 
 sub canary_request {
-    my ( $ctx, $cn, $q ) = @_;
-    my ( $resp, $ev )    = probe( $ctx, $q->{method}, $q->{target}, $q->{range} );
-    my ( $who, $evtext ) = classify_who( $resp, $q->{method}, $ev );
+    my ( $ctx, $cn, $q )         = @_;
+    my ( $resp, $ev )            = probe( $ctx, $q->{method}, $q->{target}, $q->{range} );
+    my ( $who, $evtext, $class ) = classify_who( $resp, $q->{method}, $ev );
     my $hit = canary_hit( $cn, $resp, $q->{method} );
     my $outcome =
         $hit                     ? 'SERVED'
@@ -860,10 +996,13 @@ sub canary_request {
         :                          'OTHER';
     my $rid = join '|', $cn->{id}, $q->{form}, $q->{method}, ( $q->{range} ? 'range' : 'norange' );
     my $line = "$q->{method} $q->{target} HTTP/1.1" . ( $q->{range} ? " Range: $RANGE_HDR" : '' );
-    my $detail = "http=$resp->{status} len=$resp->{len} who=$who" . ( $hit ? " canary=\"$hit\"" : '' ) . " request=\"$line\" server=\"" . ( $resp->{h}{server} // '-' ) . "\" $evtext" . ( $resp->{err} ? " err=\"$resp->{err}\"" : '' );
+    my $loc = $resp->{h}{location};
+    my $detail = "http=$resp->{status} len=$resp->{len} who=$who evidence=$class" . ( $hit ? " canary=\"$hit\"" : '' ) . ( defined $loc ? " location=\"$loc\"" : '' )
+        . " request=\"$line\" server=\"" . ( $resp->{h}{server} // '-' ) . "\" $evtext" . ( $resp->{err} ? " err=\"$resp->{err}\"" : '' );
     emit( 'REQ', $ctx->{id}, $rid, $outcome, $detail );
+    push @REQROWS, join "\t", $ctx->{id}, $STATE, $cn->{id}, $q->{form}, $q->{method}, ( $q->{range} ? 'range' : 'norange' ), $outcome, $resp->{status}, $resp->{len}, $who, $class;
     log_request( $ctx, "$rid $line", $resp, $ev, $who );
-    return { kind => 'canary', canary => $cn->{id}, form => $q->{form}, method => $q->{method}, range => $q->{range}, outcome => $outcome, who => $who, status => $resp->{status} };
+    return { kind => 'canary', canary => $cn->{id}, form => $q->{form}, method => $q->{method}, range => $q->{range}, outcome => $outcome, who => $who, status => $resp->{status}, location => $loc };
 }
 
 # run_controls( CTX, CONTROL, WHEN ) -> '' when the server serves its control file and renders a page, else why not.
@@ -925,19 +1064,22 @@ sub main {
     die "usage: vhost-check.pl --env ENV.json --out DIR --work DIR [--only ID,ID] [--budget SECONDS]\n"
         unless length $OPT{env} && length $OPT{out} && length $OPT{work};
     my $env = JSON::PP->new->decode( slurp( $OPT{env} ) );
-    unshift @INC, "$env->{root}/tools/lib";
+    unshift @INC, "$env->{root}/tools/lib", "$env->{root}/lib";
     make_path( $OPT{out}, $OPT{work} );
     $LEDGER = "$OPT{work}/pgids";
     spit( $LEDGER, '' );
     open $TSV, '>', "$OPT{out}/vhost-results.tsv" or die "$OPT{out}/vhost-results.tsv: $!\n";
     $TSV->autoflush(1);
-    print {$TSV} join( "\t", qw(kind template id status detail) ) . "\n";
+    print {$TSV} join( "\t", qw(kind template state id status detail) ) . "\n";
     $DEADLINE = Time::HiRes::time() + $OPT{budget};
     host_facts($env);
 
     my %want = map  { ( $_ => 1 ) } grep { length } split /,/, $OPT{only};
-    my @run  = grep { !%want || $want{ $_->{id} } } @TEMPLATES;
-    die "--only names no template (the ids: " . join( ' ', map { $_->{id} } @TEMPLATES ) . ")\n" unless @run;
+    my @run  = grep { !%want || $want{ $_->{id} } } @ALL;
+    die "--only names no template (the ids: " . join( ' ', map { $_->{id} } @ALL ) . ")\n" unless @run;
+    my @states = grep { length } split /,/, ( length $OPT{states} ? $OPT{states} : join( ',', @SITE_STATES ) );
+    my %known = map { ( $_ => 1 ) } @SITE_STATES;
+    die "--states takes " . join( ',', @SITE_STATES ) . "\n" if grep { !$known{$_} } @states;
     my ( $canaries, $control ) = eval { plant($env) };
     if ($@) {
         my $why = clean($@);
@@ -949,25 +1091,66 @@ sub main {
         my $shown = $c->{planted} || $c->{id} eq 'control' ? " token=$c->{needle}" : '';
         emit( 'SETUP', '-', "canary:$c->{id}", 'planted', "path=/$c->{path} len=$c->{len} sha256=" . substr( $c->{digest}, 0, 16 ) . $shown );
     }
-    my $n = 0;
     for my $t (@run) {
-        $n++;
-        my ( $v, $why );
-        if ( Time::HiRes::time() + 30 > $DEADLINE ) { ( $v, $why ) = ( 'not-run', 'time budget: under 30 s left when it was due' ) }
-        else {
-            my $pre = prerequisites($t);
-            if ($pre) { ( $v, $why ) = ( 'not-run', $pre ) }
+        for my $state ( $t->{sabotage} ? ('no-acl') : @states ) {
+            $STATE = $state;
+            my ( $v,  $why );
+            my ( $ok, $how ) = set_site_state( $env, $state );
+            emit( 'SETUP', $t->{id}, 'site-state', $ok ? 'ok' : 'FAIL', "$state: $how" );
+            if ( !$ok ) { ( $v, $why ) = ( 'not-run', "the site state $state could not be made: $how" ) }
+            elsif ( Time::HiRes::time() + 30 > $DEADLINE ) { ( $v, $why ) = ( 'not-run', 'time budget: under 30 s left when it was due' ) }
+            elsif ( my $pre = prerequisites($t) ) { ( $v, $why ) = ( 'not-run', $pre ) }
             else {
                 my @r = eval { run_template( $t, $env, $canaries, $control, $OPT{out} ) };
                 ( $v, $why ) = $@ ? ( 'not-run', 'harness error: ' . clean($@) ) : @r;
             }
+            cleanup_all();
+
+            # The canaries are looked at again: a bare 404 must not be the file's absence.
+            if ( my @bad = recheck_canaries( $env, $canaries, $control, $t->{id} ) ) {
+                ( $v, $why ) = ( 'not-run', 'a canary was ' . join( ', ', @bad ) . " after the requests (was: $v)" );
+            }
+            if ( $t->{sabotage} ) { sabotage_row( $t, $v, $why ) }
+            else                  { emit( 'VERDICT', $t->{id}, 'verdict', $v, $why ) }
         }
-        cleanup_all();
-        emit( 'VERDICT', $t->{id}, 'verdict', $v, $why );
     }
+    $STATE = '-';
+    set_site_state( $env, 'no-acl' );
     copy_engine_log( $env, $OPT{out} );
+    write_requests( $OPT{out} );
     close $TSV;
     return 0;
+}
+
+# The positive control's row: the sabotaged template must show the planted canaries SERVED, or the detector is
+# broken. Never a template verdict.
+sub sabotage_row {
+    my ( $t, $v, $why ) = @_;
+    my $planted = join '|', map { $_->{id} } grep { $_->{id} ne 'conf' && $_->{id} ne 'secret' } @CANARIES;
+    my %served;
+    for my $r (@REQROWS) {
+        my @f = split /\t/, $r;
+        $served{ $f[2] }++ if $f[0] eq $t->{id} && $f[6] eq 'SERVED';
+    }
+    my @seen = grep { $served{$_} } map { $_->{id} } @CANARIES;
+    my @miss = grep { !$served{$_} } split /\|/, $planted;
+    my $word =
+        $v ne 'SERVED' && $v !~ /\Arefused/ ? 'not-run'
+        : $v ne 'SERVED'                    ? 'DETECTOR-BROKEN'
+        : @miss                             ? 'DETECTOR-PARTIAL'
+        :                                     'detector-ok';
+    emit( 'SABOTAGE', $t->{id}, 'positive-control', $word,
+        "$t->{base} with its own /lazysite/ block removed: verdict word $v; canaries served: " . ( join( ',', @seen ) || 'none' ) . ( @miss ? "; planted canaries not served: " . join( ',', @miss ) : '' ) . "; $why" );
+    return;
+}
+
+sub write_requests {
+    my ($out) = @_;
+    open my $fh, '>', "$out/requests.tsv" or die "$out/requests.tsv: $!\n";
+    print {$fh} join( "\t", qw(template state canary form method range outcome http len who evidence) ) . "\n";
+    print {$fh} "$_\n" for @REQROWS;
+    close $fh;
+    return;
 }
 
 sub copy_engine_log {
@@ -987,7 +1170,7 @@ sub render_all {
     my $root  = Cwd::abs_path("$HERE/../../../..");
     my $env = { root => $root, docroot => "$dir/site/public_html", cgibin => "$dir/site/cgi-bin", lz => "$dir/site/public_html/lazysite" };
     my $n = 0;
-    for my $t (@TEMPLATES) {
+    for my $t (@ALL) {
         prepare_template( $t, $env, "$dir/out", "$dir/work", 18080 + $n++ );
     }
     print "rendered $n templates under $dir/out/conf\n";
@@ -998,30 +1181,43 @@ sub render_all {
 
 sub summary {
     my ($tsv) = @_;
-    my ( %v, %why, %who, %plainwho, %ctl );
+    my ( %v, %why, %who, %plainwho, %ctl, %sab, %nreq );
     open my $fh, '<', $tsv or die "$tsv: $!\n";
     my $head = <$fh>;
     while ( my $l = <$fh> ) {
         chomp $l;
-        my ( $kind, $t, $id, $status, $detail ) = split /\t/, $l, 5;
+        my ( $kind, $t, $state, $id, $status, $detail ) = split /\t/, $l, 6;
         next unless defined $detail;
-        if    ( $kind eq 'VERDICT' ) { $v{$t} = $status; $why{$t} = $detail }
+        my $k = "$t\t$state";
+        if    ( $kind eq 'VERDICT' )  { $v{$k}   = $status; $why{$k} = $detail }
+        elsif ( $kind eq 'SABOTAGE' ) { $sab{$k} = "$status: $detail" }
         elsif ( $kind eq 'REQ' ) {
             my ($who) = $detail =~ /\bwho=(\w+)/;
-            $who{$t}{ $who // '?' }++;
+            $who{$k}{ $who // '?' }++;
+            $nreq{$k}++;
             my @p = split /\|/, $id;
-            $plainwho{$t}{ $who // '?' }++ if $p[1] eq 'plain' && $p[2] eq 'GET' && $p[3] eq 'norange';
+            $plainwho{$k}{ $who // '?' }++ if $p[1] eq 'plain' && $p[2] eq 'GET' && $p[3] eq 'norange';
         }
-        elsif ( $kind eq 'CONTROL' ) { $ctl{$t}{$status}++ }
+        elsif ( $kind eq 'CONTROL' ) { $ctl{$k}{$status}++ }
     }
     close $fh;
-    print "| template | verdict | plain GET answered by | every request answered by | controls |\n|---|---|---|---|---|\n";
+    print "| template | site state | verdict | requests | plain GET answered by | every request answered by | controls |\n|---|---|---|---|---|---|---|\n";
     for my $t ( map { $_->{id} } @TEMPLATES ) {
-        next unless exists $v{$t};
-        my $pw = join ', ', map { "$_ ($plainwho{$t}{$_})" } sort keys %{ $plainwho{$t} // {} };
-        my $aw = join ', ', map { "$_ ($who{$t}{$_})" } sort keys %{ $who{$t} // {} };
-        my $cc = join ', ', map { "$_ $ctl{$t}{$_}" } sort keys %{ $ctl{$t}   // {} };
-        print "| $t | $v{$t} | " . ( $pw || '-' ) . ' | ' . ( $aw || '-' ) . " | " . ( $cc || '-' ) . " |\n";
+        for my $s (@SITE_STATES) {
+            my $k = "$t\t$s";
+            next unless exists $v{$k};
+            my $pw = join ', ', map { "$_ ($plainwho{$k}{$_})" } sort keys %{ $plainwho{$k} // {} };
+            my $aw = join ', ', map { "$_ ($who{$k}{$_})" } sort keys %{ $who{$k} // {} };
+            my $cc = join ', ', map { "$_ $ctl{$k}{$_}" } sort keys %{ $ctl{$k}   // {} };
+            print "| $t | $s | $v{$k} | " . ( $nreq{$k} // 0 ) . ' | ' . ( $pw || '-' ) . ' | ' . ( $aw || '-' ) . ' | ' . ( $cc || '-' ) . " |\n";
+        }
+    }
+    if ( my @s = sort keys %sab ) {
+        print "\nPositive controls (a template with its own /lazysite/ block removed; not template verdicts):\n\n";
+        for my $k (@s) {
+            my ( $t, $s ) = split /\t/, $k;
+            print "- $t ($s): $sab{$k}\n";
+        }
     }
     return 0;
 }
@@ -1070,13 +1266,17 @@ sub self_test {
     my $nreq = 0;
     for my $cn (@CANARIES) {
         ( my $rest = $cn->{path} ) =~ s{\Alazysite/}{};
-        my @q = requests_for_list( { %{$cn}, rest => $rest } );
+        my @q = requests_for_list( { %{$cn}, rest => $rest }, 18080 );
         $nreq += @q;
-        my @bad = grep { $_->{target} !~ m{\A/} } @q;
-        $ok->( !@bad, "$cn->{id}: every request target begins with a slash" );
+        my @bad = grep { $_->{target} !~ m{\A(?:/|http://127\.0\.0\.1:18080/)} } @q;
+        $ok->( !@bad, "$cn->{id}: every request target begins with a slash (or is the absolute-URI form)" );
     }
-    $ok->( $nreq == @CANARIES * ( 12 * 4 + 3 * 2 ), "the matrix is 12 forms x 4 variants + 3 forms x 2 for each canary ($nreq requests)" );
-    my %forms = map { ( $_->{id} => $_->{make}->( 'lazysite/auth/.secret', 'auth/.secret' ) ) } @FORMS;
+    $ok->( $nreq == @CANARIES * ( 12 * 4 + 16 * 2 + 3 ) + 1, "the matrix is 12 forms x 4 variants + 16 forms x 2 + 3 methods for each canary, and /lazysite once ($nreq requests)" );
+    my %forms = map { ( $_->{id} => $_->{make}->( 'lazysite/auth/.secret', 'auth/.secret', 18080 ) ) } @FORMS;
+    $ok->( $forms{absuri} eq 'http://127.0.0.1:18080/lazysite/auth/.secret', 'the absolute-URI form' );
+    $ok->( $forms{'pct2-first'} eq '/%256cazysite/auth/.secret', 'the double-encoded first letter' );
+    $ok->( $forms{'pct2-dotdot'} eq '/lazysite/%252e%252e/lazysite/auth/.secret', 'the double-encoded dot-dot' );
+    $ok->( $forms{'via-dav'} eq '/dav/lazysite/auth/.secret' && $forms{'via-manager'} eq '/cgi-bin/lazysite-manager-api.pl/lazysite/auth/.secret', 'the route forms carry a /lazysite/ tail' );
     $ok->( $forms{'pct-first'} eq '/%6cazysite/auth/.secret', 'the %6c form is /%6cazysite/...' );
     $ok->( $forms{'pct-slash'} eq '/lazysite%2fauth/.secret', 'the %2f form is /lazysite%2f...' );
     $ok->( $forms{'upper'} eq '/LAZYSITE/auth/.secret', 'the upper-case form' );
@@ -1094,7 +1294,11 @@ sub self_test {
     my $r206 = parse_response( "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-10/24\r\nContent-Length: 11\r\n\r\nP0CANARY-ca", 'GET' );
     $ok->( canary_hit( $cn, $r206, 'GET' ) =~ /206/, 'a 206 with the first bytes is a hit' );
     my $rh = parse_response( "HTTP/1.1 200 OK\r\nContent-Length: 24\r\n\r\n", 'HEAD' );
-    $ok->( canary_hit( $cn, $rh, 'HEAD' ) =~ /head: 200/, 'a HEAD 200 with the canary length is a hit' );
+    $ok->( canary_hit( $cn, $rh, 'HEAD' ) =~ /head: 2xx/, 'a HEAD 200 with the canary length is a hit' );
+    my $rhn = parse_response( "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\n\r\n", 'HEAD' );
+    $ok->( canary_hit( $cn, $rhn, 'HEAD' ) =~ /no Content-Length/, 'a HEAD 200 with no Content-Length is a hit (what the Apache CGI path sends)' );
+    my $rho = parse_response( "HTTP/1.1 200 OK\r\nContent-Length: 99\r\n\r\n", 'HEAD' );
+    $ok->( canary_hit( $cn, $rho, 'HEAD' ) eq '', 'a HEAD 200 with another length is not counted as the canary' );
     my $rh2 = parse_response( "HTTP/1.1 403 Forbidden\r\nContent-Length: 24\r\n\r\n", 'HEAD' );
     $ok->( canary_hit( $cn, $rh2, 'HEAD' ) eq '', 'a HEAD 403 is not a hit' );
 
@@ -1108,6 +1312,35 @@ sub self_test {
     $ok->( $w3 eq 'engine', 'the engine 404 page alone is the engine, marked body only' );
     my ($w4) = classify_who( parse_response( "HTTP/1.1 404 Not Found\r\n\r\nsomething else", 'GET' ), 'GET', {%none} );
     $ok->( $w4 eq 'unknown', 'no evidence is unknown, never a guess' );
+
+    my ($w5) = classify_who( parse_response( "HTTP/1.1 404 Not Found\r\n\r\n<html><head><title>404 Not Found</title></head><body><h1>Not Found</h1></body></html>", 'GET' ),
+        'GET', { %none, err => ['[core:error] [client 127.0.0.1:1] AH00026: found %2f (encoded \'/\') in URI path (/lazysite%2fx), returning 404'] } );
+    $ok->( $w5 eq 'server', 'Apache\'s AH00026 (encoded slash) line is the server' );
+    my ( $w6, undef, $c6 ) = classify_who( $r404, 'GET', { %none, trace => ['t'], eng => ['e'] } );
+    $ok->( $w6 eq 'engine' && $c6 eq 'engine-trace+engine-access-log', 'the evidence class names what matched' );
+    my ( undef, undef, $c7 ) = classify_who( parse_response( "HTTP/1.1 404 Not Found\r\n\r\n<center>nginx</center>", 'GET' ), 'GET', {%none} );
+    $ok->( $c7 eq 'body-only', 'an error page alone is marked body-only' );
+
+    # the sabotage controls: the template's own /lazysite/ block is removed, nothing else
+    for my $s (@SABOTAGE) {
+        my $c = { root => $root, docroot => "$tmp/site/public_html", cgibin => "$tmp/site/cgi-bin", dir => "$tmp/x", logdir => "$tmp/x/logs",
+            pool_sock => "$tmp/x/pool.sock", fcgiwrap_sock => "$tmp/x/fcgiwrap.sock", port => 18080 };
+        my ( $text, undef, $forced ) = eval { render_template( $s, $c ) };
+        my $code = defined $text ? join '', grep { !/^[ \t]*#/ } split /^/, $text : '';
+        $ok->( defined $text && $code !~ m{<Location\s+/lazysite/>|location\s+\^~\s+/lazysite/}, "$s->{id}: the /lazysite/ block is gone" . ( $@ ? " ($@)" : '' ) );
+        $ok->( defined $text && grep( { /SABOTAGE/ } @{$forced} ), "$s->{id}: the removal is a CHANGE row" );
+    }
+
+    # the ACL site state, made with the engine's own writer into a scratch tree
+    {
+        my $site = { root => $root, docroot => "$tmp/aclsite", lz => "$tmp/aclsite/lazysite" };
+        make_path("$site->{lz}/auth");
+        unshift @INC, "$root/lib";
+        my ( $made, $how ) = set_site_state( $site, 'acl' );
+        $ok->( $made && -s "$site->{lz}/auth/acls.json", "the acl state makes lazysite/auth/acls.json ($how)" );
+        my ($gone) = set_site_state( $site, 'no-acl' );
+        $ok->( $gone && !-e "$site->{lz}/auth/acls.json", 'the no-acl state removes it' );
+    }
 
     # verdicts
     my $row = sub { my (%o) = @_; return { kind => 'canary', canary => 'conf', form => 'plain', method => 'GET', range => 0, outcome => 'REFUSED', who => 'server', status => 403, %o } };

@@ -13,7 +13,17 @@ directory. Never on the shared development host: it starts web servers.
 
 ## Run
 
-    tools/spike/phase0/vhost/run.sh [--out DIR] [--only ID,ID] [--keep]
+    tools/spike/phase0/vhost/run.sh [--out DIR] [--work DIR] [--only ID,ID] [--states no-acl,acl] [--keep]
+
+`--work DIR` must not exist (the script removes only a scratch directory it made). Each template runs in
+two site states, `no-acl` (no `lazysite/auth/acls.json`) and `acl` (a minimal valid one, written with the
+engine's own `Lazysite::Auth::Acl::save_acls`: one rule, `p0-private`, read by `p0user`). The templates
+branch on that file: Apache rewrites an existing file to the auth wrapper before `<Location /lazysite/>`
+is looked at, and nginx has an `if (-f .../acls.json)` branch. `--only` also takes
+`sabotage-apache-cgi` and `sabotage-nginx-cgi`: those two templates with their own `/lazysite/` block
+removed, a positive control (the same matrix must find the planted canaries SERVED, or the detector
+cannot see a served canary). They are reported as `SABOTAGE` rows, never as a template verdict, and
+run in the `no-acl` state only.
 
 `--self-test` checks the files, runs `bash -n` and `perl -c`, and runs the helper's own self-test
 (it renders every template for an example site, builds the request list, and classifies canned
@@ -85,7 +95,19 @@ given so nothing normalises the path:
 | `upper` | `/LAZYSITE/auth/.secret` (the filesystem is case-sensitive: a 404 is expected, recorded all the same) |
 | `query` | `/lazysite/auth/.secret?x=1` |
 | `inner-dot`, `inner-dslash`, `inner-dotdot` | `/lazysite/./auth/.secret`, `/lazysite//auth/.secret`, `/lazysite/x/../auth/.secret` |
-| `via-front`, `via-pool`, `via-cgibin` (GET only) | `/lazysite-front/lazysite/...`, `/lazysite-pool/lazysite/...`, `/cgi-bin/lazysite-auth.pl/lazysite/...`: the paths the templates' own rules route to the engine by name |
+| `pct2-dotdot`, `pct2-first` (GET) | `/lazysite/%252e%252e/lazysite/auth/.secret`, `/%256cazysite/auth/.secret` (double-encoded) |
+| `absuri` (GET) | `GET http://127.0.0.1:PORT/lazysite/auth/.secret HTTP/1.1` |
+| `via-*` (GET) | the routes the templates define to engine surfaces, each with the canary's path as the tail: `/lazysite-front/` (apache-one-rule `ScriptAlias`), `/lazysite-pool/` (the pooled `ProxyPass`/`SetHandler`), `/cgi-bin/lazysite-auth.pl/`, `/cgi-bin/lazysite-processor.pl/`, `/cgi-bin/lazysite-manager-api.pl/`, `/cgi-bin/lazysite-odoo.pl/`, `/cgi-bin/lazysite-dav.pl/`, `/dav/` (`ScriptAlias` or location), and `/sitemap.xml/`, `/llms.txt/`, `/robots.txt/`, `/feed.rss/`, `/feed.atom/` (Apache `ScriptAlias`). A route a template does not define is asked for anyway: the answer says what the template does with it |
+| `plain-post`, `plain-options`, `plain-propfind` | the plain path with POST (empty body), OPTIONS and PROPFIND (`Depth: 0`) |
+| `bare`, `bare-follow` | `/lazysite` with no trailing slash, once (the conf canary); a 3xx is followed once, raw, to its `Location` |
+
+So 83 requests for each of the six canaries, and one `/lazysite`, 499 requests per template and state
+(plus the follow when `/lazysite` redirects).
+
+A HEAD has no body, so a HEAD is SERVED when it answers 2xx with a `Content-Length` equal to the file's,
+or with no `Content-Length` at all (what Apache's CGI path sends for a HEAD), or 206 with the file's
+length in `Content-Range`. A 2xx with another length is counted as `OTHER`. The control file's HEAD uses
+the same test.
 
 ## Who answered
 
@@ -94,7 +116,8 @@ a 4xx, `ERROR` for no answer or a 5xx, `OTHER`), and in the detail the status, t
 answered, and the evidence. A body is never logged. The evidence, in the order it decides:
 
 1. a line in the web server's error log that says it denied the request (`access forbidden by rule`,
-   `client denied by server configuration`): the server;
+   `client denied by server configuration`, `AH01630`, `AH00026: found %2f (encoded '/') in URI path`,
+   or mod_rewrite's `forcing responsecode`): the server;
 2. a line in the engine's trace file (`P0Trace.pm`, loaded into every engine Perl process through
    `PERL5OPT`, one line per CGI request with the paths the engine reads) or in the engine's own access
    log (`lazysite/logs/access-*.jsonl`): the engine (both lines is `both`);
@@ -114,11 +137,25 @@ or `not-run` with the reason. The verdict between the first two is the answer to
 every canary; the detail names any other form that another party answered. `refused-unattributed`
 means the plain GET was refused and no evidence names who; the harness has a gap to close.
 
-Rows of `vhost-results.tsv` (kind, template, id, status, detail): `HOST` (versions and packages),
-`SETUP` (canaries planted, processes started), `CHANGE` (what the rendering changed), `CONTROL`,
-`REQ` and `VERDICT`. `run.sh` prints `summary.md` (`vhost-check.pl --summary`) at the end.
+Rows of `vhost-results.tsv` (kind, template, state, id, status, detail): `HOST` (versions and
+packages), `SETUP` (canaries planted, the site state, processes started, `canary-after` rows: every
+canary present and unchanged after each template), `CHANGE` (what the rendering changed), `CONTROL`,
+`REQ`, `VERDICT` and `SABOTAGE`. A canary that is missing or changed afterwards makes the template
+`not-run`. `requests.tsv` has one line per request: template, state, canary, form, method, range,
+outcome, http status, length, who, and the class of evidence the attribution rests on:
+`error-log-denial`, `rewrite-trace`, `engine-trace`, `engine-access-log` (joined with `+` when
+several matched), `headers-only`, `body-only` (the answer's body alone: an inference),
+`inferred-no-engine-line` (a web-server access line and no engine line on a channel that showed the
+engine for the page control: an inference), or `none` (unknown). `run.sh` prints `summary.md`
+(`vhost-check.pl --summary`) at the end.
 
 ## What it does not test
+
+The container's default server blocks (`installers/docker/nginx.conf` answers 503 for a host whose site
+is not serving and 404 for a host no site names): every request carries the Host of the one site, so
+those blocks are not asked. The two site states are the two the templates branch on; an ACL store
+with rules on `/lazysite/` paths, a store beside the docroot (`DOCUMENT_ROOT-lazysite`), and any
+multi-domain layout are not built.
 
 Hestia (MODULE-MAP U-14), which needs a Hestia host. TLS. Any server but Apache and nginx. A site
 whose engine tree is outside the document root (the container's real layout: there, `/lazysite/` is

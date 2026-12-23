@@ -3,7 +3,7 @@
 # Apache and nginx template (and the container's nginx.conf) refuse /lazysite/ before it serves a
 # file (CORE 5.15)? Read README.md beside this file first.
 #
-#   tools/spike/phase0/vhost/run.sh [--out DIR] [--work DIR] [--only ID,ID] [--keep] [--self-test]
+#   tools/spike/phase0/vhost/run.sh [--out DIR] [--work DIR] [--only ID,ID] [--states no-acl,acl] [--keep] [--self-test]
 #
 # Run it as an ordinary user (user debian on the lab VM), from a checkout of the commit to check.
 # It installs a scratch site with tools/bench/phase0/p0-install.pl, plants canary files, and for each
@@ -97,12 +97,14 @@ p0v_args=("$@")
 
 out=""
 only=""
+states=""
 selftest=0
 while [ $# -gt 0 ]; do
     case "$1" in
         --out) out="$2"; shift 2 ;;
         --work) P0V_WORK="$2"; shift 2 ;;
         --only) only="$2"; shift 2 ;;
+        --states) states="$2"; shift 2 ;;
         --keep) P0V_KEEP=1; shift ;;
         --self-test) selftest=1; shift ;;
         -h | --help) sed -n '2,19p' "$0"; exit 0 ;;
@@ -133,6 +135,12 @@ out="$(cd "$out" && pwd)"
 if [ -z "$P0V_WORK" ]; then
     P0V_WORK="$(mktemp -d /var/tmp/lazysite-p0vhost.XXXXXX)"
 else
+    # A directory this script did not create is never touched, and never removed on exit.
+    if [ -e "$P0V_WORK" ]; then
+        echo "run.sh: --work $P0V_WORK exists; give a path that does not, or leave --work out" >&2
+        P0V_WORK=""
+        exit 2
+    fi
     mkdir -p "$P0V_WORK"
     P0V_WORK="$(cd "$P0V_WORK" && pwd)"
 fi
@@ -159,7 +167,7 @@ if [ "$budget" -lt 60 ]; then
     budget=60
 fi
 rc=0
-perl "$P0V_HERE/vhost-check.pl" --env "$P0V_WORK/install/env.json" --out "$out" --work "$P0V_WORK/run" --only "$only" --budget "$budget" || rc=$?
+perl "$P0V_HERE/vhost-check.pl" --env "$P0V_WORK/install/env.json" --out "$out" --work "$P0V_WORK/run" --only "$only" --states "$states" --budget "$budget" || rc=$?
 if [ -f "$out/vhost-results.tsv" ]; then
     perl "$P0V_HERE/vhost-check.pl" --summary "$out/vhost-results.tsv" | tee "$out/summary.md"
 fi
