@@ -139,7 +139,9 @@ my @FORMS = (
 );
 
 my %OPT = ( env => '', out => '', work => '', only => '', states => '', budget => 240, 'self-test' => 0, reap => '', summary => '', render => '' );
-my ( $MAIN_PID, @PROCS, @POOLS, $LEDGER, $TSV, $DEADLINE ) = ($$);
+my $MAIN_PID = $$;
+my ( $LEDGER, $TSV, $DEADLINE );
+my ( @PROCS, @POOLS );
 my $ENGINE_VISIBLE = 0;
 my $STATE          = '-';    # the site state the rows being written belong to
 my @REQROWS;                 # every REQ row, for requests.tsv
@@ -656,7 +658,12 @@ sub verdict {
 sub plant {
     my ($env)   = @_;
     my $docroot = $env->{docroot};
-    my $lz      = "$docroot/lazysite";
+
+
+    # Not a resolution of the engine directory (the install reports that, in $env->{lz}): the
+    # check asks for URLs under /lazysite/, so it needs the layout where those name the engine
+    # tree, and refuses any other.
+    my $lz = join '/', $docroot, 'lazysite';
     die "the engine tree is not $lz (it is " . ( $env->{lz} // '?' ) . "): a request for /lazysite/ has nothing to ask for\n"
         unless ( $env->{lz} // '' ) eq $lz && -d $lz;
     my @out;

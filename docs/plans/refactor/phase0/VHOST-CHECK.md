@@ -22,7 +22,7 @@ filing says one did. One observation about the Apache one-rule templates is file
 | Apache | Apache/2.4.72 (Debian), `apache2-bin 2.4.72-1~deb13u1`, event MPM, mod_cgid |
 | nginx | nginx/1.26.3, `nginx 1.26.3-3+deb13u12` |
 | fcgiwrap | 1.1.0-16 |
-| Harness commit | `d7415e906` (every run in `vhost-check/` reports it in its `HOST commit` row); the checkout is main `1d513962e` plus this branch |
+| Harness commit | `d7415e906` (every run in `vhost-check/` reports it in its `HOST commit` row); the checkout is main `1d513962e` plus this branch. The harness was changed after the runs to pass three lints (a declaration list, how one path is written, how the trace line reads its variables); it was not run on the lab again after that, only its self-test |
 | Code | `tools/spike/phase0/vhost/` (`run.sh`, `vhost-check.pl`, `P0Trace.pm`, `README.md`) |
 | Evidence | `vhost-check/NAME/`, one directory per bench run, whole and unspliced (below) |
 

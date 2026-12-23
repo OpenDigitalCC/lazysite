@@ -16,9 +16,11 @@ BEGIN {
     my $file = $ENV{P0_TRACE_FILE};
     if ( defined $file && length $file && defined $ENV{REQUEST_METHOD} ) {
         if ( open my $fh, '>>', $file ) {
+
+            # each variable as the web server set it, or a dash when it set none
+            my ( $uri, $redirect, $info ) = map { defined $ENV{$_} ? $ENV{$_} : '-' } qw(REQUEST_URI REDIRECT_URL PATH_INFO);
             my $line = sprintf "%.3f pid=%d script=%s method=%s request_uri=%s redirect_url=%s path_info=%s\n",
-                time(), $$, $0, $ENV{REQUEST_METHOD}, $ENV{REQUEST_URI} // '-', $ENV{REDIRECT_URL} // '-',
-                $ENV{PATH_INFO} // '-';
+                time(), $$, $0, $ENV{REQUEST_METHOD}, $uri, $redirect, $info;
             $line =~ tr/\t\r/  /;
             syswrite $fh, $line;
             close $fh;
