@@ -30,14 +30,17 @@ use lib "$FindBin::Bin/../../../lib";
 use TestHelper qw(repo_root run_child);
 use PageScript ();
 
-my $root = repo_root();
+my $root   = repo_root();
 my ($node) = grep { -x } map { "$_/node" } split /:/, $ENV{PATH} // '';
 ($node) = grep { -x } map { "$_/nodejs" } split /:/, $ENV{PATH} // '' unless $node;
 TestHelper::cannot_run('node is not installed; the page script cannot be run') unless $node;
 
-my $src  = $ENV{SM1643_PAGE} || "$root/starter/manager/stats.md";    # the sabotage runs point this at a copy
+my $src = $ENV{SM1643_PAGE} || "$root/starter/manager/stats.md"; # the sabotage runs point this at a copy
 my $page = PageScript::page_source($src);
-my $fns  = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus statsHowMuch refreshStats);
+my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus statsHowMuch statsWait refreshStats);
+my ($consts) = $page =~ /^(var STATS_STEP_GAP\b.*?;)\s*$/m;
+ok( $consts, 'the page names the pace and the limits of its repeat' ) or die 'no STATS_STEP_GAP';
+$fns = "$consts\n$fns";
 my ($hook) = $page =~ /^(window\.addEventListener\('pagehide'.*?\);)\s*$/m;
 ok( $hook, 'the page registers a pagehide handler' ) or die 'no pagehide handler';
 
@@ -63,7 +66,12 @@ function part(i, n, lines) {       // the i-th of n steps of a log of `total` by
     remaining_bytes: Math.round(total * (1 - i / n)), remaining_files: 1, total_bytes: total } };
 }
 function out(o) { console.log(JSON.stringify(o)); }
-function reset() { calls = 0; rendered = []; answers = []; held = null; accountsAtCall = []; statuses = [];
+// THE FAKE CLOCK (F6): every wait the page asks for is recorded with its length and run at once, and
+// `clock` is the time that would have passed. No real time is spent and none is relied on.
+var realSetTimeout = setTimeout, waits = [], clock = 0;
+setTimeout = function (fn, ms) { waits.push(ms); clock += ms; return realSetTimeout(fn, 0); };
+function busy(i, left) { return { ok: 1, partial: true, ingest: { lines_read: 0, remaining_bytes: left, remaining_files: 1, total_bytes: total, busy: true } }; }
+function reset() { calls = 0; rendered = []; answers = []; held = null; accountsAtCall = []; statuses = []; waits = []; clock = 0;
   els.status = new El(); els['stats-body'] = new El(); statsHow = ''; }
 // record every status line the page writes
 var showStatusReal = showStatus;
@@ -80,7 +88,8 @@ my $drive = <<'JS';
   var pcts = statuses.map(function (s) { var m = /\((\d+)%\)/.exec(s); return m ? +m[1] : null; }).filter(function (x) { return x !== null; });
   var mono = true; for (var k = 1; k < pcts.length; k++) if (pcts[k] < pcts[k - 1]) mono = false;
   out({ step: 'whole', calls: calls, rendered: rendered.length, pcts: pcts.length, mono: mono, first: statuses[0],
-        last_progress: statuses[statuses.length - 2], final: els.status.textContent, accounts: accountsAtCall });
+        last_progress: statuses[statuses.length - 2], final: els.status.textContent, accounts: accountsAtCall,
+        waits: waits.length, minwait: Math.min.apply(null, waits) });
 
   // an error after 40 steps
   reset();
@@ -114,6 +123,49 @@ my $drive = <<'JS';
   answers.push({ ok: 1, hits: 1 });
   await refreshStats(++statsRun, 1);
   out({ step: 'older', first: statuses[0], calls: calls });
+
+  // F6: a small ingest_max_lines: steps that each read ten lines. 200 of them; the page waits at
+  // least 250 ms before every ask after the first, whatever the answers are
+  reset();
+  for (var i = 1; i <= 200; i++) answers.push({ ok: 1, partial: true, ingest: { lines_read: 10,
+    remaining_bytes: 1000000 - i * 1000, remaining_files: 1, total_bytes: 1000000 } });
+  answers.push({ ok: 1, hits: 1 });
+  await refreshStats(++statsRun, 1);
+  out({ step: 'pace', calls: calls, waits: waits.length, minwait: Math.min.apply(null, waits), clock: clock });
+
+  // F6: a log that grows as fast as it is read: the bytes still to read never fall. The repeat stops
+  // after STATS_STALL_STEPS steps that made no net progress, and says so
+  reset();
+  for (var i = 1; i <= 100; i++) answers.push({ ok: 1, partial: true, ingest: { lines_read: 500,
+    remaining_bytes: 800000, remaining_files: 1, total_bytes: 1000000 } });
+  await refreshStats(++statsRun, 1);
+  out({ step: 'stall-growing', calls: calls, status: els.status.textContent, err: /mg-status-error/.test(els.status.className),
+        limit: STATS_STALL_STEPS, accounts: accountsAtCall });
+
+  // F6: progress that comes and goes is not a stall: the count starts again at each fall
+  reset();
+  var seq = [900, 800, 800, 800, 700, 700, 700, 600, 500];
+  for (var i = 0; i < seq.length; i++) answers.push({ ok: 1, partial: true, ingest: { lines_read: 50,
+    remaining_bytes: seq[i] * 1000, remaining_files: 1, total_bytes: 1000000 } });
+  answers.push({ ok: 1, hits: 1 });
+  await refreshStats(++statsRun, 1);
+  out({ step: 'stall-not', calls: calls, status: els.status.textContent });
+
+  // F6: another read holds the cache: the page says so, asks again at a slower rate, and the figures
+  // already read are not lost; when the other read is over the answer is whole
+  reset();
+  answers.push(part(1, 75)); answers.push(busy(1, 900000)); answers.push(busy(2, 900000)); answers.push(busy(3, 900000));
+  answers.push(part(2, 75)); answers.push({ ok: 1, hits: 3 });
+  await refreshStats(++statsRun, 1);
+  out({ step: 'busy', calls: calls, waits: waits, busy_says: statuses.filter(function (s) { return /Another read/.test(s); }).length,
+        first_busy: statuses[1], final: els.status.textContent, accounts: accountsAtCall });
+
+  // F6: a read that stays busy for good stops after STATS_BUSY_STEPS, and says so
+  reset();
+  for (var i = 0; i < 200; i++) answers.push(busy(i, 900000));
+  await refreshStats(++statsRun, 1);
+  out({ step: 'busy-forever', calls: calls, status: els.status.textContent, err: /mg-status-error/.test(els.status.className),
+        limit: STATS_BUSY_STEPS });
 })();
 JS
 
@@ -124,8 +176,8 @@ print {$fh} $dom, PageScript::layout_js('mgJson'), PageScript::fake_response_js(
 close $fh;
 my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
 my @lines = split /\n/, $run->{out};
-my %r     = map { my $o = eval { JSON::PP::decode_json($_) }; $o ? ( $o->{step} => $o ) : () } @lines;
-diag "node said: @lines" unless keys %r == 5;
+my %r = map { my $o = eval { JSON::PP::decode_json($_) }; $o ? ( $o->{step} => $o ) : () } @lines;
+diag "node said: @lines" unless keys %r == 10;
 
 subtest 'a log of 75 steps is read to the end, with its progress shown' => sub {
     my $s = $r{whole} or return fail('no result');
@@ -158,7 +210,7 @@ subtest 'a step that read nothing stops the repeat and says so' => sub {
     my $s = $r{stall} or return fail('no result');
     is( $s->{calls}, 2, 'no third ask' );
     like( $s->{status}, qr/no longer being read.*not all of the log/, 'the status says it is not being read any further, and not all' );
-    ok( $s->{err},                   'shown as an error' );
+    ok( $s->{err}, 'shown as an error' );
     is_deeply( $s->{accounts}, [], 'the accounts card is not asked for' );
 };
 
@@ -174,6 +226,45 @@ subtest 'an answer without the log size still says what is left' => sub {
     my $s = $r{older} or return fail('no result');
     like( $s->{first}, qr/Reading the visitor log: 40 lines read, 2\.9 KB left, step 1\./, 'lines read and what remains' );
     is( $s->{calls}, 2, 'and the repeat goes on' );
+};
+
+subtest 'F6: two steps are at least 250 ms apart, however small the step' => sub {
+    my $w = $r{whole} or return fail('no result');
+    is( $w->{waits}, 74, 'the page waited before each of the 74 asks after the first' );
+    cmp_ok( $w->{minwait}, '>=', 250, 'never less than 250 ms' );
+    my $s = $r{pace} or return fail('no result');
+    is( $s->{calls}, 201, 'two hundred small steps and a whole answer' );
+    is( $s->{waits}, 200, 'a wait before every ask after the first' );
+    cmp_ok( $s->{minwait}, '>=', 250, 'none shorter than 250 ms' );
+    cmp_ok( $s->{clock}, '>=', 200 * 250, 'so the read took at least 50 seconds of the page\'s own time' );
+};
+
+subtest 'F6: a read that makes no net progress stops and says so' => sub {
+    my $s = $r{'stall-growing'} or return fail('no result');
+    is( $s->{limit}, 5, 'five steps in a row without progress is the limit' );
+    is( $s->{calls}, 6, 'the first answer, then five that left as much to read: no seventh ask' );
+    like( $s->{status}, qr/no longer being read to its end: 195\.3 KB of 976\.6 KB \(20%\)/, 'the status says how much was read' );
+    like( $s->{status}, qr/not all of the log/, 'and that it is not all' );
+    ok( $s->{err}, 'shown as an error' );
+    is_deeply( $s->{accounts}, [], 'the accounts card is not asked for' );
+    my $n = $r{'stall-not'} or return fail('no result');
+    is( $n->{calls}, 10, 'a read that stalls for two steps at a time but keeps falling is read to the end' );
+    is( $n->{status}, '', 'and the status is cleared' );
+};
+
+subtest 'F6: another read in progress is shown as that and asked again more slowly' => sub {
+    my $s = $r{busy} or return fail('no result');
+    is( $s->{calls},     6, 'three busy answers did not end the repeat' );
+    is( $s->{busy_says}, 3, 'each said another read is in progress' );
+    like( $s->{first_busy}, qr/Another read of the visitor log is in progress: .* asking again in a few seconds/, 'in words' );
+    is_deeply( $s->{waits}, [ 250, 3000, 3000, 3000, 250 ], 'a step is waited 250 ms for, a busy answer 3 s' );
+    is( $s->{final}, '', 'and the status is cleared at the whole answer' );
+    is_deeply( $s->{accounts}, [6], 'the accounts card asked for once, at the end' );
+    my $f = $r{'busy-forever'} or return fail('no result');
+    is( $f->{limit}, 40, 'forty busy answers in a row is the limit' );
+    is( $f->{calls}, 40, 'and there is no forty-first ask' );
+    like( $f->{status}, qr/still in progress.*not all of the log/, 'which says it is still in progress and the figures are not all' );
+    ok( $f->{err}, 'shown as an error' );
 };
 
 done_testing();

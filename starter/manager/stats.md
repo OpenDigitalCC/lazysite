@@ -107,9 +107,21 @@ function statsHowMuch(ing, lines) {
   return fmtBytes(done) + ' of ' + fmtBytes(total) + ' (' + Math.floor(done * 100 / total) + '%)';
 }
 
-function refreshStats(run, round, lines) {
+// SM1643 (review F6): THE REPEAT HAS A PACE AND A LIMIT, THOUGH NO NUMBER OF ROUNDS.
+// Two steps are at least STATS_STEP_GAP ms apart, so a small `ingest_max_lines` (a step that
+// reads a few lines and returns at once) cannot make the page ask without pause. The repeat
+// stops, and says so, when STATS_STALL_STEPS steps in a row leave the bytes still to read
+// no smaller than the step before (a log that grows as fast as it is read, or a read that
+// does not advance): the figures then say how much was read and that it is not all.
+// `busy` answers (another read holds the cache: the extension read nothing) are shown as
+// that and repeated every STATS_BUSY_GAP ms, stopping after STATS_BUSY_STEPS in a row.
+var STATS_STEP_GAP = 250, STATS_STALL_STEPS = 5, STATS_BUSY_GAP = 3000, STATS_BUSY_STEPS = 40;
+function statsWait(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+function refreshStats(run, round, lines, st) {
   var body = document.getElementById('stats-body');
   lines = lines || 0;
+  st = st || { left: -1, stalled: 0, busy: 0 };
   if (round === 1) statsHow = '';
   return fetch(API + '?action=extension-action&extension=stats', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -125,14 +137,39 @@ function refreshStats(run, round, lines) {
     var ing = d.ingest || {};
     lines += +ing.lines_read || 0;
     statsHow = statsHowMuch(ing, lines);
+    var left = +ing.remaining_bytes || 0;
+    if (ing.busy) {
+      st = { left: left, stalled: 0, busy: st.busy + 1 };
+      if (st.busy >= STATS_BUSY_STEPS) {
+        showStatus('Another read of the visitor log is still in progress: ' + statsHow + ' of it has been read. '
+          + 'These figures cover only that part, not all of the log: press Refresh to carry on.', true);
+        return;
+      }
+      showStatus('Another read of the visitor log is in progress: ' + statsHow + ' of it has been read; '
+        + 'asking again in a few seconds. These figures cover only what has been read so far.', false);
+      return statsWait(STATS_BUSY_GAP).then(function () {
+        if (run !== statsRun) return;
+        return refreshStats(run, round + 1, lines, st);
+      });
+    }
     if (!(+ing.lines_read > 0)) {
       showStatus('The visitor log is no longer being read: ' + statsHow + ' of it has been read. '
         + 'These figures cover only that part, not all of the log: press Refresh to carry on.', true);
       return;
     }
+    st = { left: left, stalled: (st.left >= 0 && left >= st.left) ? st.stalled + 1 : 0, busy: 0 };
+    if (st.stalled >= STATS_STALL_STEPS) {
+      showStatus('The visitor log is no longer being read to its end: ' + statsHow + ' of it has been read and the '
+        + 'part still to read has stopped getting smaller. These figures cover only that part, not all of the log: '
+        + 'press Refresh to carry on.', true);
+      return;
+    }
     showStatus('Reading the visitor log: ' + statsHow + ', step ' + round
       + '. These figures cover only what has been read so far.', false);
-    return refreshStats(run, round + 1, lines);
+    return statsWait(STATS_STEP_GAP).then(function () {
+      if (run !== statsRun) return;
+      return refreshStats(run, round + 1, lines, st);
+    });
   }).catch(function (e) {
     if (run !== statsRun) return;
     if (round > 1) {

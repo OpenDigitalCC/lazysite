@@ -58,7 +58,7 @@ sub fill {
                     ua => 'Mozilla/5.0 Chrome/120',
                     v  => "$tag-visitor-$i",
                     r  => '-',
-                } ) . "\n";
+            } ) . "\n";
         }
         close $fh;
     }
@@ -91,13 +91,13 @@ sub settled {
 sub log_files { my ($d) = @_; return sort glob "$d/lazysite/logs/access-*.jsonl" }
 
 subtest 'a log larger than the budget is read over several calls' => sub {
-    my $ref = fixture('ingest_seconds: 0' . "\n");
+    my $ref = fixture( 'ingest_seconds: 0' . "\n" );
     fill($ref);
     my $unbounded = export($ref);
     ok( !exists $unbounded->{partial}, 'an unbounded read is not partial' );
     is( $unbounded->{totals}{pageviews}, $OLD_DAY_LINES + $NEW_DAY_LINES, 'and counts every line' );
 
-    my $d = fixture( "ingest_max_lines: $BUDGET\n" );
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
     fill($d);
     my @files = log_files($d);
     my $total = 0;
@@ -109,8 +109,8 @@ subtest 'a log larger than the budget is read over several calls' => sub {
     ok( $one->{ingest}{remaining_bytes} > 0, 'and says how much remains' );
     is( $one->{totals}{pageviews}, $BUDGET, 'its figures cover only what was read' );
 
-    my $c1 = read_cache($d);
-    my ($first) = map { ( $_ =~ m{([^/]+)$} )[0] } $files[0];
+    my $c1       = read_cache($d);
+    my ($first)  = map { ( $_ =~ m{([^/]+)$} )[0] } $files[0];
     my $want_off = 0;
     {
         open my $fh, '<', $files[0] or die $!;
@@ -136,13 +136,13 @@ subtest 'a log larger than the budget is read over several calls' => sub {
 };
 
 subtest 'a call stopped at the budget leaves a cache the next call continues from' => sub {
-    my $d = fixture( "ingest_max_lines: $BUDGET\n" );
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
     fill($d);
     my $one = export($d);
     ok( $one->{partial}, 'stopped at the budget' );
 
     my $c = read_cache($d);
-    ok( $c && ( $c->{v} // 0 ) == 2, 'a cache was written, at v2' );
+    ok( $c && ( $c->{v} // 0 ) == 3, 'a cache was written, at v3 (the split core: SM1643 F3)' );
     my ($old) = log_files($d);
     ok( -s $old > ( $c->{files}{ ( $old =~ m{([^/]+)$} )[0] } // 0 ) && $c->{files}{ ( $old =~ m{([^/]+)$} )[0] } > 0,
         'its offset is part way into the first file' );
@@ -159,7 +159,7 @@ subtest 'a call stopped at the budget leaves a cache the next call continues fro
         $r = export($d);
         last unless $r->{partial};
     }
-    ok( !$r->{partial}, 'later calls finish the read' );
+    ok( !$r->{partial},                            'later calls finish the read' );
     ok( -f "$d/lazysite/stats/daily/$closed.json", 'and the closed day is written once it is whole' );
     my $day = decode_json( do { open my $fh, '<', "$d/lazysite/stats/daily/$closed.json" or die $!; local $/; <$fh> } );
     my $pv = $day->{day}{pageviews} // $day->{pageviews};
@@ -167,7 +167,7 @@ subtest 'a call stopped at the budget leaves a cache the next call continues fro
 };
 
 subtest 'a call that finds nothing new answers unchanged' => sub {
-    my $d = fixture( "ingest_max_lines: $BUDGET\n" );
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
     fill($d);
     my $r;
     for ( 1 .. 3 ) { $r = export($d) }
@@ -179,15 +179,15 @@ subtest 'a call that finds nothing new answers unchanged' => sub {
     is_deeply( settled($again), settled($r), 'and its answer is unchanged' );
     my $after_cache = read_cache($d);
     is_deeply( $after_cache->{files}, $before_cache->{files}, 'with the offsets where they were' );
-    is_deeply( $after_cache->{days},  $before_cache->{days},  'and the day buckets as they were' );
+    is_deeply( $after_cache->{days}, $before_cache->{days}, 'and the day buckets as they were' );
 };
 
 subtest 'a line added after a partial read is picked up when the read finishes' => sub {
-    my $d = fixture( "ingest_max_lines: $BUDGET\n" );
+    my $d = fixture("ingest_max_lines: $BUDGET\n");
     fill($d);
     my $one = export($d);
     ok( $one->{partial}, 'partial first' );
-    my ( $last_file ) = ( log_files($d) )[-1];
+    my ($last_file) = ( log_files($d) )[-1];
     open my $fh, '>>', $last_file or die $!;
     print $fh encode_json( { t => time() - 5, p => '/late', s => 200, b => 1, ua => 'Mozilla/5.0 Chrome/120', v => 'late-visitor', r => '-' } ) . "\n";
     close $fh;
@@ -213,8 +213,8 @@ subtest 'the time budget stops a read at a real deadline, on a fake clock' => su
     }
     close $fh;
     my $ref = fixture("ingest_seconds: 0\n");
-    open my $rf, '>', "$ref/lazysite/logs/access-$day.jsonl" or die $!;
-    open my $src, '<', "$d/lazysite/logs/access-$day.jsonl" or die $!;
+    open my $rf,  '>', "$ref/lazysite/logs/access-$day.jsonl" or die $!;
+    open my $src, '<', "$d/lazysite/logs/access-$day.jsonl"   or die $!;
     print $rf $_ while <$src>;
     close $rf;
     close $src;
@@ -224,7 +224,7 @@ subtest 'the time budget stops a read at a real deadline, on a fake clock' => su
         local $ENV{DOCUMENT_ROOT} = $dir;
         my $code = q{BEGIN { my $t = CORE::time(); *CORE::GLOBAL::time = sub { return $t += 1 } } @ARGV = ('--export', '--window', '30'); do $ENV{STATS_PL} or die $@ || $!;};
         local $ENV{STATS_PL} = $extension;
-        return decode_json( qx($^X -e \Q$code\E 2>/dev/null) );
+        return decode_json(qx($^X -e \Q$code\E 2>/dev/null));
     };
     my $unbounded = export($ref);
     my $one       = $slow->($d);
@@ -244,7 +244,7 @@ subtest 'the time budget stops a read at a real deadline, on a fake clock' => su
 };
 
 subtest 'the server-log ingest is bounded the same way' => sub {
-    my $d = fixture( "ingest_max_lines: 25\n" );
+    my $d   = fixture("ingest_max_lines: 25\n");
     my $log = "$d/access.log";
     open my $fh, '>', $log or die $!;
     my $now = time() - 600;
@@ -255,7 +255,7 @@ subtest 'the server-log ingest is bounded the same way' => sub {
     close $fh;
     local $ENV{LAZYSITE_ACCESS_LOG} = $log;
     my $ref_dir = fixture("ingest_seconds: 0\n");
-    my $unbounded = do { local $ENV{DOCUMENT_ROOT} = $ref_dir; decode_json( qx($^X \Q$extension\E --export --window 30 2>/dev/null) ) };
+    my $unbounded = do { local $ENV{DOCUMENT_ROOT} = $ref_dir; decode_json(qx($^X \Q$extension\E --export --window 30 2>/dev/null)) };
     is( $unbounded->{source}, 'server-log', 'the fixture reads the server log' );
 
     my $one = export($d);
@@ -290,7 +290,7 @@ sub sl_line {
 subtest 'a selector export after a partial read says it is partial' => sub {
     my $d = fixture("ingest_max_lines: $BUDGET\n");
     fill($d);
-    for my $sel ( [ '--index' ], [ '--day', strftime( '%Y-%m-%d', gmtime( $BASE ) ) ], [ '--month', strftime( '%Y-%m', gmtime( $BASE ) ) ] ) {
+    for my $sel ( ['--index'], [ '--day', strftime( '%Y-%m-%d', gmtime($BASE) ) ], [ '--month', strftime( '%Y-%m', gmtime($BASE) ) ] ) {
         my $r = run_args( $d, '--export', @$sel, '--window', 30 );
         ok( $r->{partial}, "$sel->[0] carries the partial marker" ) or diag explain $r;
         ok( $r->{ingest}{remaining_bytes} > 0, 'and what remains' );
@@ -316,7 +316,7 @@ subtest 'a recount finishes in one pass under a tiny line budget' => sub {
     my $d = fixture("ingest_max_lines: 5\n");
     fill($d);
     my $r = run_args( $d, '--recount', '--apply' );
-    ok( $r->{ok}, 'the recount ran' ) or diag explain $r;
+    ok( $r->{ok},       'the recount ran' ) or diag explain $r;
     ok( !$r->{partial}, 'and was not partial' );
     my $total = 0;
     for my $f ( glob "$d/lazysite/stats/daily/*.json" ) {
@@ -327,7 +327,7 @@ subtest 'a recount finishes in one pass under a tiny line budget' => sub {
 };
 
 subtest 'an incomplete trailing line is read once it is complete (first-party)' => sub {
-    my $d = fixture("ingest_seconds: 0\n");
+    my $d   = fixture("ingest_seconds: 0\n");
     my $day = strftime( '%Y%m%d', gmtime($BASE) );
     my $log = "$d/lazysite/logs/access-$day.jsonl";
     open my $fh, '>', $log or die $!;
@@ -356,7 +356,7 @@ subtest 'a file cut shorter between steps is read again from the start (first-pa
     while ( $r->{partial} && $n++ < 6 ) { $r = export($d) }
     ok( !$r->{partial}, 'the read finishes' );
     my $c = read_cache($d);
-    is( $c->{files}{"access-" . strftime( '%Y%m%d', gmtime( $BASE - 3 * 86400 ) ) . ".jsonl"}, -s $old, 'the cut file is read to its new end' );
+    is( $c->{files}{ "access-" . strftime( '%Y%m%d', gmtime( $BASE - 3 * 86400 ) ) . ".jsonl" }, -s $old, 'the cut file is read to its new end' );
 };
 
 subtest 'an incomplete trailing line is read once it is complete (server log)' => sub {
@@ -394,4 +394,4 @@ subtest 'a log cut shorter between steps starts again (server log)' => sub {
     is( $r->{totals}{pageviews}, 10, 'counting only what it now holds' );
 };
 
- done_testing();
+done_testing();

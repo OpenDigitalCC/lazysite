@@ -24,6 +24,7 @@ use strict;
 use warnings;
 use JSON::PP    qw(encode_json);
 use POSIX       ();
+use Time::HiRes (); # SM1643: the lock wait and the test seam pause in fractions of a second
 use Time::Local ();    # Q14g (SM974): a server-log stamp read with its own offset
 
 # SM907 AT6: A LOG THAT WILL NOT OPEN IS NOT A LOG WITH NOTHING IN IT.
@@ -266,6 +267,26 @@ our ( %INGEST, $NO_BUDGET );
 # flushed, a day pruned), so a call that changed nothing writes nothing - see
 # _finish_ingest. $SETS_SEQ numbers the set files one process writes.
 our ( $CORE_DIRTY, $SETS_SEQ ) = ( 0, 0 );
+
+# SM1643: THE CACHE LOCK, THE BUSY ANSWER, THE TEST SEAM. Declared here with the other
+# package state, before the dispatch reaches anything that reads them (t/lint/39).
+#   %LOCK       the one lock file's handle and how deep this process holds it (a recount
+#               takes it and then calls export_stats, which takes it again: the same hold)
+#   $BUSY       true for a call that could not get the exclusive lock in time: it ingests
+#               nothing, writes nothing, and says another read is in progress
+#   $TEST_PAUSE read ONCE from LAZYSITE_STATS_TEST_PAUSE, which only the tests set; see
+#               _test_pause. A run without it behaves identically.
+our %LOCK = ( depth => 0 );
+our $BUSY = 0;
+
+# True once a cache written by the released code (sets inline) was adopted: the set and
+# trail files beside it are then leftovers of a split core, removed by the next save.
+our $LEFTOVERS  = 0;
+our $TEST_PAUSE = $ENV{LAZYSITE_STATS_TEST_PAUSE};
+
+# The first line of a visitor-set file names its format and version; a reader that finds
+# any other first line has not got a set file it knows (a failed load, never an empty set).
+our $SETS_HEADER = "lzsets\t1";
 
 # SM336: A SESSION HAS A BOUNDARY.
 #
@@ -1240,20 +1261,37 @@ sub scan_first_party {
     my $window = ( $cfg->{window_days} || 30 ) + 0;
     $window = 30 if $window < 1;
 
-    my $cache = _load_export_cache() || {};
-    _export_ingest_first_party( $cfg, $cache, \@files, undef, _ingest_budget($cfg) );
-    # SM542: fold the form outcomes in BEFORE the day is persisted and
-    # finalised, or a day first reached by the page refresh is written with
-    # forms:{} for good - the final marker stops every later export rewriting
-    # it. Same call _export_assemble makes; both entry points now write the
-    # same durable record.
-    _ingest_form_events( $cache, $cfg );
-    _finish_ingest( $cache, $cfg );
+    return _under_cache_lock(
+        $cfg,
+        sub {
+            my $cache = _load_export_cache() || {};
+            _export_ingest_first_party( $cfg, $cache, \@files, undef, _ingest_budget($cfg) );
+            # SM542: fold the form outcomes in BEFORE the day is persisted and
+            # finalised, or a day first reached by the page refresh is written with
+            # forms:{} for good - the final marker stops every later export rewriting
+            # it. Same call _export_assemble makes; both entry points now write the
+            # same durable record.
+            # F1: a call that is only answering from what is saved (another read is in
+            # progress) folds nothing and writes nothing.
+            _ingest_form_events( $cache, $cfg ) unless $BUSY;
+            _preload_window_sets( $cache, $window );    # F1b: before anything is written
+            _finish_ingest( $cache, $cfg );
 
-    my $out = _page_view_from_buckets( $cfg, $cache, $window );
-    $out->{source} = 'first-party';
-    $out = { %{$out}, _partial_fields() };
-    return $out;
+            my $out = _page_view_from_buckets( $cfg, $cache, $window );
+            $out->{source} = 'first-party';
+            $out = { %{$out}, _partial_fields() };
+            return $out;
+        }
+    );
+}
+
+# The visitor sets of the days a window shows, read BEFORE a call writes anything, so a
+# set file that cannot be read whole stops the call before it has changed a file (F1b).
+sub _preload_window_sets {
+    my ( $cache, $window ) = @_;
+    my $from = _day_str( time() - ( $window - 1 ) * 86400 );
+    _ensure_sets( $cache, grep { $_ ge $from } keys %{ $cache->{days} || {} } );
+    return;
 }
 
 # The page's shape, summed from the day buckets. One counting implementation,
@@ -1401,19 +1439,25 @@ sub scan_stats {
     my $window = ( $cfg->{window_days} || 30 ) + 0;
     $window = 30 if $window < 1;
 
-    my $cache    = _load_export_cache() || {};
-    my $ingested = _export_ingest_server_log( $cfg, $cache );
-    unless ( ref $ingested eq 'HASH' && $ingested->{ok_to_assemble} ) {
-        # The ingest's own refusal - no log configured, or unreadable - passed
-        # through unchanged, so the page still explains itself.
-        return $ingested;
-    }
-    _finish_ingest( $cache, $cfg );
+    return _under_cache_lock(
+        $cfg,
+        sub {
+            my $cache    = _load_export_cache() || {};
+            my $ingested = _export_ingest_server_log( $cfg, $cache );
+            unless ( ref $ingested eq 'HASH' && $ingested->{ok_to_assemble} ) {
+                # The ingest's own refusal - no log configured, or unreadable - passed
+                # through unchanged, so the page still explains itself.
+                return $ingested;
+            }
+            _preload_window_sets( $cache, $window );    # F1b
+            _finish_ingest( $cache, $cfg );
 
-    my $out = _page_view_from_buckets( $cfg, $cache, $window );
-    $out->{source} = 'server-log';
-    $out = { %{$out}, _partial_fields() };
-    return $out;
+            my $out = _page_view_from_buckets( $cfg, $cache, $window );
+            $out->{source} = 'server-log';
+            $out = { %{$out}, _partial_fields() };
+            return $out;
+        }
+    );
 }
 
 # --- AI export: cached, incremental visitor-log analysis -------------------
@@ -1596,19 +1640,187 @@ sub _known_cache_shape {
     return ( $v == 1 || $v == 2 ) ? 1 : 0;    # server-log / first-party
 }
 
+#
+# SM1643 (review F3): THE SPLIT CORE CARRIES A VERSION THE RELEASED CODE REFUSES.
+# The released loader above accepts `v` 1 and 2 and nothing else (this function, in the
+# reference copy t/unit/extensions/1643-reference). A split core that said 1 or 2 would be
+# taken by it, read as a cache with no visitors in it, and written back low. So the split
+# core is written as `v` 3 (first-party) or 4 (server-log): the released code finds no
+# known shape, starts a fresh cache and reads the log again from the start, which costs
+# a re-read and shows nothing wrong. This code reads 3 and 4 as the 2 and 1 the ingesters
+# know (in memory `v` is still 2 or 1), and still reads a cache written by the released
+# code (`v` 1 or 2, sets inline): it adopts that cache and, being the only writer, removes
+# the set and trail files that were left beside it.
+sub _split_version { return $_[0] == 2 ? 3 : 4 }
+
+# The cache's core as it is on disk, or undef when there is none to use: no file, or a file
+# that cannot be PARSED (the one case that is discarded and rebuilt from the logs). A named
+# file that cannot be read is a FAILED LOAD, never a discard and never an empty set: it
+# dies with the error that _call_with_retry turns into a reload and one more try, and
+# then into an answer that says so (F1b, F2).
 sub _load_export_cache {
-    open my $fh, '<', _cache_path() or return undef; # not a store: the export cache, rebuilt from the logs
+    my $tries = 0;
+    while (1) {
+        my ( $c, $problem ) = _load_export_cache_once();
+        return $c unless defined $problem;
+        _load_fail($problem) if ++$tries >= 2;
+        Time::HiRes::sleep(0.2);    # the core may be being replaced: read it again
+    }
+}
+
+sub _load_fail {
+    my ($what) = @_;
+    die { stats_load_failed => $what };
+}
+
+# (cache) or (undef) or (undef, problem)
+sub _load_export_cache_once {
+    my $fh;
+    unless ( open $fh, '<', _cache_path() ) { # not a store: the export cache, rebuilt from the logs
+        return undef if $!{ENOENT};
+        return ( undef, "the cache file cannot be read ($!)" );
+    }
     local $/;
     my $j = <$fh>;
     close $fh;
-    my $c = eval { JSON::PP::decode_json($j) };
+    my $c = eval { JSON::PP::decode_json( $j // '' ) };
     return undef unless ref $c eq 'HASH';
-    return undef unless _known_cache_shape( $c->{v} );
+    my $v = $c->{v};
+    if ( defined $v && !ref $v && ( $v == 3 || $v == 4 ) ) {
+        $c->{v}      = $v == 3 ? 2 : 1;
+        $c->{_split} = 1;
+    }
+    else {
+        return undef unless _known_cache_shape( $c->{v} );
+    }
     # SM1643: before the rename below, which reads the sets an old cache holds inline.
-    return undef unless _adopt_sets($c);
+    my $problem = _adopt_sets($c);
+    return ( undef, $problem ) if defined $problem;
+    _test_pause('after-load');
     # SM941 AV10
     _migrate_human_class($c);
     return $c;
+}
+
+# Test seam, read once from LAZYSITE_STATS_TEST_PAUSE (`<seam>:<path prefix>`). At the named
+# seam the call writes `<prefix>.reached`, then waits (at most 30 s) for `<prefix>.go`, so
+# a test can do to the files what a second call would do, at exactly this point, with no
+# timing. Unset (every production run), it returns at once.
+sub _test_pause {
+    my ($seam) = @_;
+    return unless defined $TEST_PAUSE && length $TEST_PAUSE;
+    my ( $want, $prefix ) = split /:/, $TEST_PAUSE, 2;
+    return unless defined $prefix && $want eq $seam;
+    if ( open my $fh, '>', "$prefix.reached" ) { print {$fh} "$seam\n"; close $fh }
+    for ( 1 .. 600 ) {
+        last if -e "$prefix.go";
+        Time::HiRes::sleep(0.05);
+    }
+    return;
+}
+
+# --- the cache lock (review F1a, F4) ----------------------------------------------------
+# ONE exclusive flock on cache/stats-export.lock, taken before the core is loaded and held
+# until the call has its answer (the save and the sweep included), for every call that may
+# write. The file is made with the cache's own mode (the umask's, as the cache itself is)
+# and is never unlinked.
+sub _lock_path { return _lz($DOCROOT) . "/cache/stats-export.lock" }
+
+sub _lock_open {
+    return $LOCK{fh} if $LOCK{fh};
+    require Fcntl;
+    my $dir = _lz($DOCROOT) . "/cache";
+    return undef unless -d $dir;
+    sysopen( my $fh, _lock_path(), Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0666 ) or return undef;
+    $LOCK{fh} = $fh;
+    return $fh;
+}
+
+# True once the exclusive lock is held, false when it was not got within $bound seconds.
+sub _lock_exclusive {
+    my ($bound) = @_;
+    require Fcntl;
+    my $fh = _lock_open() or return 1; # no cache directory: nothing is saved, nothing to lock
+    my $until = time() + $bound;
+    while (1) {
+        return 1 if flock( $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() );
+        return 0 if time() >= $until;
+        Time::HiRes::sleep(0.05);
+    }
+}
+
+# A call that could not get the exclusive lock answers from what is saved, under a SHARED
+# lock when one can be had (a flock cannot be shared while another call holds it exclusively:
+# then the saved files are read without one, which is safe only because of F1b: a file that
+# vanishes mid-read is a failed load and the call reloads).
+sub _lock_shared_nb {
+    require Fcntl;
+    my $fh = _lock_open() or return 0;
+    return flock( $fh, Fcntl::LOCK_SH() | Fcntl::LOCK_NB() ) ? 1 : 0;
+}
+
+sub _lock_release {
+    return unless $LOCK{fh};
+    require Fcntl;
+    flock( $LOCK{fh}, Fcntl::LOCK_UN() );
+    return;
+}
+
+# How long a call waits for the exclusive lock before it answers "another read is in
+# progress". From the read budget (ingest_seconds, 10 by default): a quarter of it, from 1
+# to 5 seconds, so the wait is short against the call it waits for and the page, which
+# repeats, asks again. The daily job and the repair (no budget) read to the end and must
+# not give up on a page call that is merely in the way: they wait up to a minute.
+sub _lock_bound {
+    my ($cfg) = @_;
+    return 60 if $NO_BUDGET;
+    my $secs = ( defined $cfg->{ingest_seconds} && $cfg->{ingest_seconds} =~ /\A\d+\z/ ) ? $cfg->{ingest_seconds} + 0 : 10;
+    $secs = 10 unless $secs;
+    my $b = int( $secs / 4 );
+    return $b < 1 ? 1 : $b > 5 ? 5 : $b;
+}
+
+# Run $code under the lock, and again once if it died with a failed load (a file the core
+# names could not be read: the core is loaded afresh, which is what the code does first).
+# $code gets nothing; $BUSY says whether this call holds the exclusive lock. A second
+# failed load is an answer that says so and writes nothing.
+sub _under_cache_lock {
+    my ( $cfg, $code, $bound ) = @_;
+    my $outer = $LOCK{depth}++;
+    unless ($outer) {
+        $BUSY = _lock_exclusive( defined $bound ? $bound : _lock_bound($cfg) ) ? 0 : 1;
+        $LOCK{held}   = $BUSY                                                  ? 0 : 1;
+        $LOCK{shared} = ( $BUSY && _lock_shared_nb() )                         ? 1 : 0;
+    }
+    my ( $r, $err );
+    for my $try ( 1, 2 ) {
+        ( $CORE_DIRTY, $LEFTOVERS ) = ( 0, 0 ) unless $outer;
+        $r   = eval { $code->() };
+        $err = $@;
+        last unless $err;
+        last unless ref $err eq 'HASH' && $err->{stats_load_failed};
+        last if $outer;    # the call that holds the lock decides whether to run again
+        if ( $try == 2 ) {
+            $r   = _load_failed_answer( $err->{stats_load_failed} );
+            $err = '';
+            last;
+        }
+        $err = '';
+    }
+    unless ($outer) { _lock_release(); $BUSY = 0; $LOCK{held} = 0; $LOCK{shared} = 0 }
+    $LOCK{depth}--;
+    die $err if $err;
+    return $r;
+}
+
+sub _load_failed_answer {
+    my ($what) = @_;
+    return {
+        ok => JSON::PP::false,
+        error => "The visitor cache could not be read whole, so nothing was counted or written: $what. "
+            . 'Run again; if it persists, remove lazysite/cache/stats-export.json and the files in '
+            . 'lazysite/cache/stats-export-sets (the logs rebuild them).',
+    };
 }
 
 # SM1643: THE VISITOR SETS ARE NOT IN THE CACHE'S CORE FILE.
@@ -1631,18 +1843,28 @@ sub _load_export_cache {
 # only when it needs the sets (_ensure_sets: it tallies into the day, or the
 # window or a rollup counts visitors across it) and writes it only when it
 # changed them, under a NEW name, so two overlapping calls each leave a
-# consistent core and set file behind. A core that names a file which is gone is
-# discarded like any unreadable cache and rebuilt from the logs: the figures
-# never come from half a cache. An OLD cache (sets inline in the buckets) is
-# adopted whole: its days count as loaded and changed, and the next save moves
-# the sets out. In memory every bucket has the shape it always had, so no
-# counting code changed.
+# consistent core and set file behind.
+#
+# REVIEW F1, F2, F5: A FILE THE CORE NAMES AND THAT CANNOT BE READ IS A FAILED LOAD. The
+# set file a core names may have been replaced by another call's save (the file is
+# removed once that call's core names the new one), so a missing, unreadable, cut or
+# unknown-format file never reads as an empty set and never discards the cache: the call
+# reloads the core once and tries again, and then stops with an error and writes nothing
+# (_under_cache_lock). Only a core that cannot be PARSED is discarded and rebuilt. A set
+# file starts with a header line naming its format and version and ends with a line
+# counting its records, so a file cut anywhere is told from a whole one.
+#
+# An OLD cache (sets inline in the buckets) is adopted whole: its days count as loaded
+# and changed, and the next save moves the sets out. In memory every bucket has the
+# shape it always had, so no counting code changed.
 sub _sets_dir { return _lz($DOCROOT) . "/cache/stats-export-sets" }
 
+# undef when the core can be used, else why not (a named file cannot be opened).
 sub _adopt_sets {
     my ($c) = @_;
     $c->{setf} = {} unless ref $c->{setf} eq 'HASH';
     $c->{days} = {} unless ref $c->{days} eq 'HASH';
+    my $inline = 0;
     for my $day ( keys %{ $c->{days} } ) {
         my $b = $c->{days}{$day};
         next unless ref $b eq 'HASH';
@@ -1653,35 +1875,49 @@ sub _adopt_sets {
             $c->{_dirty}{$day}  = 1;
             $CORE_DIRTY         = 1;
             delete $c->{setf}{$day};
+            $inline = 1;
         }
     }
+   # F3: a cache the released code wrote (sets inline, `v` 1 or 2) is adopted, and the set
+   # and trail files beside it are a split core's leftovers: nothing names them any more.
+    $LEFTOVERS = 1 unless $c->{_split};
+    my @named;
     for my $day ( keys %{ $c->{setf} } ) {
         my $f = $c->{setf}{$day};
         unless ( exists $c->{days}{$day} ) { delete $c->{setf}{$day}; $CORE_DIRTY = 1; next }
         next if $c->{_loaded}{$day};
-        return 0 unless defined $f && $f =~ /\A[\w.-]+\z/ && -f _sets_dir() . "/$f";
+        push @named, [ 'a visitor-set file', $f ];
     }
-
     # the trail files the core lists must all be there too, or the trails are lost
     for my $names ( ref $c->{trailf} eq 'HASH' ? values %{ $c->{trailf} } : () ) {
-        for my $n ( ref $names eq 'ARRAY' ? @$names : () ) {
-            return 0 unless defined $n && $n =~ /\A[\w.-]+\z/ && -f _sets_dir() . "/$n";
-        }
+        push @named, map { [ 'a trail file', $_ ] } ( ref $names eq 'ARRAY' ? @$names : () );
     }
-    return 1;
+    for my $n (@named) {
+        my ( $what, $f ) = @$n;
+        return "the cache names $what that is not a file name" unless defined $f && $f =~ /\A[\w.-]+\z/;
+        my $path = _sets_dir() . "/$f";
+        my $fh;
+        unless ( open $fh, '<', $path ) {
+            my $e = "$!";
+            _cannot_read( $what, $path );
+            return "$what ($f) cannot be read ($e)";
+        }
+        close $fh;
+    }
+    return undef;
 }
 
 # The sets of these days into their buckets (once per day per process). A day the
-# core knows no set file for has empty sets.
+# core knows no set file for has empty sets. A day whose file is named and cannot be
+# read whole is a failed load: nothing is tallied into it or counted across it.
 sub _ensure_sets {
     my ( $cache, @days ) = @_;
     for my $day (@days) {
         next if $cache->{_loaded}{$day};
         my $b = $cache->{days}{$day} or next;
-        $cache->{_loaded}{$day} = 1;
         my $f = $cache->{setf}{$day};
         if ( defined $f ) {
-            my ( $ips, $cls ) = _read_sets_file($f);
+            my ( $ips, $cls ) = _read_sets_file($f); # dies on a failed load, BEFORE the day is marked loaded
             $b->{ips}     = $ips;
             $b->{cls_ips} = $cls;
         }
@@ -1689,20 +1925,37 @@ sub _ensure_sets {
             $b->{ips}     = {} unless ref $b->{ips} eq 'HASH';
             $b->{cls_ips} = {} unless ref $b->{cls_ips} eq 'HASH';
         }
+        $cache->{_loaded}{$day} = 1;
     }
     return;
 }
 
+# One day's sets. Any failure is a failed load (_load_fail): the file will not open, its
+# first line is not this format and version, a line is not a record, the file stops short
+# of its closing count line, or there is more after it.
 sub _read_sets_file {
     my ($name) = @_;
     my ( %ips, %cls );
+    _load_fail("a visitor-set file has a bad name") unless $name =~ /\A[\w.-]+\z/;
     my $path = _sets_dir() . "/$name";
-    open my $fh, '<:utf8', $path or do { _cannot_read( 'a visitor-set file', $path ); return ( \%ips, \%cls ) };
+    my $fh;
+    unless ( open $fh, '<:utf8', $path ) {
+        my $e = "$!";
+        _cannot_read( 'a visitor-set file', $path );
+        _load_fail("the visitor-set file $name cannot be read ($e)");
+    }
     $WORK{set_files_read}++;
+    my $head = <$fh>;
+    _load_fail("the visitor-set file $name has no header of a format this code knows")
+        unless defined $head && $head eq "$SETS_HEADER\n";
+    my ( $n, $count ) = ( 0, undef );
     while ( my $l = <$fh> ) {
+        _load_fail("the visitor-set file $name is cut short or has a line after its end") if defined $count || $l !~ /\n\z/;
         chomp $l;
+        if ( $l =~ /\Aend\t(\d+)\z/ ) { $count = $1; next }
         my ( $k, $t ) = split /\t/, $l, 2;
-        next unless defined $t;
+        _load_fail("the visitor-set file $name has a line that is no record")
+            unless defined $t && ( $k eq 'i' || $k =~ /\Ac./ );
         $t =~ s/%([0-9A-F]{2})/chr hex $1/ge if index( $t, '%' ) >= 0;
         if ( $k eq 'i' ) { $ips{$t} = 1 }
         else {
@@ -1710,8 +1963,10 @@ sub _read_sets_file {
             $class =~ s/%([0-9A-F]{2})/chr hex $1/ge if index( $class, '%' ) >= 0;
             $cls{$class}{$t} = 1;
         }
+        $n++;
     }
-    close $fh;
+    my $closed = close $fh;
+    _load_fail("the visitor-set file $name is cut short") unless $closed && defined $count && $count == $n;
     return ( \%ips, \%cls );
 }
 
@@ -1733,10 +1988,13 @@ sub _write_sets_file {
     return undef unless -d $dir;
     my $name = sprintf '%s.%d.%d.%d.set', $day, time(), $$, ++$SETS_SEQ;
     my $text = join '', map { "i\t" . _sets_esc($_) . "\n" } keys %$ips;
+    my $n    = keys %$ips;
     for my $class ( keys %$cls ) {
         my $k = 'c' . _sets_esc($class);
         $text .= join '', map { $k . "\t" . _sets_esc($_) . "\n" } keys %{ $cls->{$class} };
+        $n += keys %{ $cls->{$class} };
     }
+    $text = "$SETS_HEADER\n" . $text . "end\t$n\n"; # F5: the format and version first, the count last
     utf8::encode($text);
     return undef unless _write_file_atomic( "$dir/$name", $text ); # the one checked writer
     $WORK{set_files_written}++;
@@ -1767,9 +2025,11 @@ sub _save_sets {
 }
 
 # The core as it goes to disk: no set files in flight, and no bucket carries its sets.
+# `v` is the split version (F3): 3 for the first-party shape, 4 for the server-log one.
 sub _core_of {
     my ($c) = @_;
     my %core = map { ( $_ => $c->{$_} ) } grep { !/\A_/ } keys %$c;
+    $core{v} = _split_version( $c->{v} ) if defined $c->{v} && ( $c->{v} == 1 || $c->{v} == 2 );
     my %days;
     for my $day ( keys %{ $c->{days} || {} } ) {
         my $b = $c->{days}{$day};
@@ -1780,10 +2040,17 @@ sub _core_of {
     return \%core;
 }
 
-# Set files nothing names, as old as an hour: what a crash between the set write
-# and the core write leaves. Younger ones may belong to a call still running.
+# The orphan sweep (review F4): it runs only under the exclusive lock (the caller checks:
+# a call that does not hold it saves nothing), after the core that is now on disk was
+# written, and it removes only files that core names NO LONGER. A file the core names is
+# never removed, whatever its age, so a clock that steps forward cannot cost a set. The
+# hour's age on an unnamed file stays as a second guard, for what a crashed call left
+# (a file whose core never reached the disk). Right after a cache the released code wrote
+# was adopted ($LEFTOVERS) the unnamed files are the split core's leftovers, whatever
+# their age: the released code ignores them, and nothing can name them again.
 sub _sweep_set_files {
     my ($c) = @_;
+    return unless $LOCK{held};
     my $dir = _sets_dir();
     return unless -d $dir;
     my %named = map { ( $_ => 1 ) } values %{ $c->{setf} || {} };
@@ -1793,7 +2060,7 @@ sub _sweep_set_files {
     closedir $dh;
     for my $f (@files) {
         my $age = time() - ( ( stat "$dir/$f" )[9] // time() );
-        unlink "$dir/$f" if $age > 3600;
+        unlink "$dir/$f" if $LEFTOVERS || $age > 3600;
     }
     return;
 }
@@ -1851,10 +2118,14 @@ sub _save_export_cache {
     my ($c) = @_;
     my $dir = _lz($DOCROOT) . "/cache";
     return unless -d $dir;
+    # A call that does not hold the exclusive lock saves nothing (it answered from what
+    # was saved; a second writer's files are not its to replace).
+    return if $BUSY;
     # SM1643: the changed days' visitor sets first, then the core that names
     # them, then the files the core no longer names.
     my @old = _save_sets($c);
     _save_trails($c);
+    _test_pause('before-core-save');
     # SM404: through the checked writer. Not canonical - this file is written on
     # every export and is the largest of the three, so the sort is a cost with
     # no reader: nothing compares it byte for byte, and a repair reads the day
@@ -1862,9 +2133,14 @@ sub _save_export_cache {
     if ( _write_file_atomic( _cache_path(), encode_json( _core_of($c) ) ) ) {
         $WORK{cache_saves}++;
         $CORE_DIRTY = 0;
+        # F2: the files the core on disk no longer names go now and not before: the trail
+        # files the flush consumed (_trails_flush leaves them to this point) and the
+        # set files this save replaced.
         my $sets = _sets_dir();
-        unlink map { "$sets/$_" } grep { defined($_) && /\A[\w.-]+\z/ } @old;
+        my @gone = ( @old, @{ delete $c->{_unlink} || [] } );
+        unlink map { "$sets/$_" } grep { defined($_) && /\A[\w.-]+\z/ } @gone;
         _sweep_set_files($c);
+        $LEFTOVERS = 0;
     }
     return;
 }
@@ -2171,6 +2447,25 @@ sub _persist_durable {
     # the whole day - and then marked final so it is not rewritten on every
     # subsequent call.
     $cache->{final} ||= {};
+
+    # F1b: WHAT THIS CALL WILL WRITE IS DECIDED, AND ITS SETS READ, BEFORE ANYTHING IS
+    # WRITTEN. A set file that cannot be read whole stops the call here with an error
+    # and no day or month file has been written from half the sets.
+    my @write_days = grep {
+        my $path = _daily_dir() . "/$_.json";
+        !-f $path || $_ ge $today || !$cache->{final}{$_};
+    } keys %$days;
+    my %months;
+    for my $day ( keys %$days ) {
+        my ($m) = $day =~ /^(\d{4}-\d{2})/;
+        $months{$m} = 1 if defined $m;
+    }
+    my @write_mons = grep {
+        my $path = _monthly_dir() . "/$_.json";
+        ( $_ eq $this_mon || !-f $path ) && !( $quiet && -f $path );
+    } keys %months;
+    _ensure_sets( $cache, @write_days, map { my $m = $_; grep { index( $_, $m ) == 0 } keys %$days } @write_mons );
+
     for my $day ( keys %$days ) {
         my $path   = _daily_dir() . "/$day.json";
         my $closed = ( $day lt $today ) ? 1 : 0;
@@ -2182,9 +2477,8 @@ sub _persist_durable {
             :                          '';
         next unless $write;
 
-        _ensure_sets( $cache, $day );    # SM1643: the rollup counts the day's visitors
         _write_json_atomic( $path, _day_rollup( $day, $days->{$day}, $top_n ) );
-        $WORK{day_files_written}++;      # SM342
+        $WORK{day_files_written}++;    # SM342
         if ( $closed && !$cache->{final}{$day} ) { $cache->{final}{$day} = 1; $CORE_DIRTY = 1 }
     }
 
@@ -2203,16 +2497,8 @@ sub _persist_durable {
     # read nothing and closed nothing cost one read of every set file of the month
     # (600,000 visitor tokens on the filing's log) to write the same figures under a
     # new `generated`. A call that changed nothing leaves a month file that is there.
-    my %months;
-    for my $day ( keys %$days ) {
-        my ($m) = $day =~ /^(\d{4}-\d{2})/;
-        $months{$m} = 1 if defined $m;
-    }
-    for my $mon ( keys %months ) {
+    for my $mon (@write_mons) {
         my $path = _monthly_dir() . "/$mon.json";
-        next unless $mon eq $this_mon || !-f $path; # not a store: deciding what to WRITE, not reading one
-        next if $quiet && -f $path;                 # SM1643
-        _ensure_sets( $cache, grep { index( $_, $mon ) == 0 } keys %$days );    # SM1643
         _write_json_atomic( $path, _month_rollup( $mon, $days, $top_n ) );
     }
 
@@ -2820,7 +3106,7 @@ sub _trails_flush {
 
     unless ( _trails_enabled($cfg) ) {
         if ( exists $cache->{trails} || exists $cache->{trailf} ) {
-            _unlink_trail_files( $cache->{trailf} );
+            _unlink_trail_files($cache);
             delete @{$cache}{qw(trails trailf)};
             $CORE_DIRTY = 1;
         }
@@ -2844,7 +3130,7 @@ sub _trails_flush {
         # SM1643: the visits that closed in the earlier steps of this read wait in
         # trail files, one JSON row a line, already in the form they are written in
         # (_save_trails); they are older than the rows held in memory.
-        my @filed = _read_trail_rows( ref $cache->{trailf} eq 'HASH' ? $cache->{trailf}{$day} : undef );
+        my @filed = @{ $cache->{_filed}{$day} || [] }; # read by _trails_preload, before anything was written
         next unless @filed || @$rows;
         my $f = "$dir/$day.json";
 
@@ -2889,7 +3175,7 @@ sub _trails_flush {
                 . ',"trails":['
                 . join( ',', @all ) . ']}' );
     }
-    _unlink_trail_files( $cache->{trailf} );
+    _unlink_trail_files($cache);
     delete @{$cache}{qw(trails trailf)};
     $CORE_DIRTY = 1;
     return;
@@ -2922,28 +3208,52 @@ sub _save_trails {
     return;
 }
 
+# F1b: the rows waiting in trail files are read BEFORE the call writes anything (a file that
+# cannot be read whole stops the call with nothing written), and kept for the flush.
+sub _trails_preload {
+    my ( $cache, $cfg ) = @_;
+    $cache->{_filed} = {};
+    return unless _trails_enabled($cfg) && ref $cache->{trailf} eq 'HASH';
+    for my $day ( sort keys %{ $cache->{trailf} } ) {
+        $cache->{_filed}{$day} = [ _read_trail_rows( $cache->{trailf}{$day} ) ];
+    }
+    return;
+}
+
 sub _read_trail_rows {
     my ($names) = @_;
     my @rows;
     for my $n ( ref $names eq 'ARRAY' ? @$names : () ) {
-        next unless $n =~ /\A[\w.-]+\z/;
+        _load_fail("a trail file has a bad name") unless $n =~ /\A[\w.-]+\z/;
         my $path = _sets_dir() . "/$n";
-        open my $fh, '<', $path or do { _cannot_read( 'a trail file', $path ); next };
-        while ( my $l = <$fh> ) {
-            chomp $l;
-            push @rows, $l if length $l;
+        my $fh;
+        unless ( open $fh, '<', $path ) {
+            my $e = "$!";
+            _cannot_read( 'a trail file', $path );
+            _load_fail("the trail file $n cannot be read ($e)");
         }
-        close $fh;
+        # F1b: a named file that is cut (a row without its newline, or a row that is no
+        # JSON object) is a failed load, not fewer visits
+        while ( my $l = <$fh> ) {
+            _load_fail("the trail file $n is cut short or malformed") unless $l =~ /\A\{.*\}\n\z/s;
+            chomp $l;
+            push @rows, $l;
+        }
+        close $fh or _load_fail("the trail file $n cannot be read to its end");
     }
     return @rows;
 }
 
+# F2: the trail files a flush has consumed are NOT removed here. The core on disk still
+# names them until the core that does not is saved, so removing them first made a stale
+# core (a kill in between, or another call's load) name files that were gone. They are
+# queued on the cache and removed by _save_export_cache after its core is written.
 sub _unlink_trail_files {
-    my ($trailf) = @_;
+    my ($cache) = @_;
+    my $trailf = $cache->{trailf};
     return unless ref $trailf eq 'HASH';
-    my $dir = _sets_dir();
     for my $names ( values %$trailf ) {
-        unlink map { "$dir/$_" } grep { /\A[\w.-]+\z/ } @$names if ref $names eq 'ARRAY';
+        push @{ $cache->{_unlink} }, grep { /\A[\w.-]+\z/ } @$names if ref $names eq 'ARRAY';
     }
     return;
 }
@@ -3342,6 +3652,22 @@ sub cmd_recount {
     # those days, so nothing is double-counted into figures that already hold
     # them. Days OUTSIDE the window keep their buckets untouched - they cannot
     # be rebuilt and must not be discarded.
+    #
+    # SM1643 F1: the repair holds the cache lock from the load to the end (it waits up
+    # to a minute for a page call that is in the way, and does nothing if it cannot
+    # have it: a repair that did not hold the lock could delete files a call is using).
+    my $cfg = read_conf();
+    return _under_cache_lock( $cfg, sub { return _recount_apply( \@days, \%before ) }, 60 );
+}
+
+sub _recount_apply {
+    my ( $days_ref, $before_ref ) = @_;
+    my @days   = @$days_ref;
+    my %before = %$before_ref;
+    return {
+        ok => JSON::PP::false,
+        error => 'Another read of the visitor log is in progress, so nothing was repaired. Run it again in a minute.',
+    } if $BUSY;
     my $cache = _load_export_cache() || {};
     delete $cache->{files};
     delete $cache->{days}{$_}  for @days;
@@ -3351,6 +3677,7 @@ sub cmd_recount {
     # are rebuilt by the re-read. Dropping them avoids a token promoted from
     # events that are about to be re-ingested being counted twice.
     delete @{$cache}{qw(events scanner scanner_by sweep)};
+    $CORE_DIRTY = 1;
     _save_export_cache($cache);
 
     # Remove the day files for the covered window so _persist_durable writes
@@ -3519,15 +3846,18 @@ sub _by_host_summary {
 # `last` the latest visit. Kept exactly as long as the log (retention_days).
 sub _account_fast {
     my ($line) = @_;
-    return undef if $line =~ /[^\x20-\x7E\r\n]/ || $line !~ /\A\{[^{}\[\]\\]*\}\s*\z/;
+   # A CR or LF is allowed only in the white space after the closing brace (the line's own
+   # end): inside the line a raw CR in a string is one the decoder refuses (F7).
+    return undef if $line =~ /[^\x20-\x7E\r\n]/ || $line !~ /\A\{[^{}\[\]\\\r\n]*\}\s*\z/;
 
     # one pass over the members, each `"name":value` with the value a string, a
     # number or true/false/null; anything else, a name twice, or text left over
     # after the closing brace is a line the decoder reads
     my ( %m, $closed );
     pos($line) = 1;
+# (a number has no leading zero: the decoder refuses `007`, so such a line is left to it - F7)
     while (
-        $line =~ m~ \G "([^"]*)" : ( "[^"]*" | -?\d+ (?:\.\d+)? (?:[eE][-+]?\d+)? | true | false | null ) ([,}]) ~gcx )
+        $line =~ m~ \G "([^"]*)" : ( "[^"]*" | -? (?: 0 | [1-9]\d* ) (?:\.\d+)? (?:[eE][-+]?\d+)? | true | false | null ) ([,}]) ~gcx )
     {
         return undef if exists $m{$1};
         $m{$1} = $2;
@@ -3613,16 +3943,23 @@ sub export_stats {
     # SM140: first-party data wins, exactly as scan_stats. The server-log
     # ingestion below survives as the fallback when no first-party data
     # exists.
-    my @fp    = first_party_files();
-    my $cache = _load_export_cache() || {};
-    if (@fp) {
-        _export_ingest_first_party( $cfg, $cache, \@fp, undef, _ingest_budget($cfg) );
-        return _export_assemble( $cfg, $cache, $window, 'first-party' );
-    }
+    my @fp = first_party_files();
+    # SM1643 F1: the whole call, the load and every lazy read of a set file included, is
+    # under the cache lock (see _under_cache_lock).
+    return _under_cache_lock(
+        $cfg,
+        sub {
+            my $cache = _load_export_cache() || {};
+            if (@fp) {
+                _export_ingest_first_party( $cfg, $cache, \@fp, undef, _ingest_budget($cfg) );
+                return _export_assemble( $cfg, $cache, $window, 'first-party' );
+            }
 
-    my $ingested = _export_ingest_server_log( $cfg, $cache );
-    return $ingested unless ref $ingested eq 'HASH' && $ingested->{ok_to_assemble};
-    return _export_assemble( $cfg, $cache, $window, 'server-log' );
+            my $ingested = _export_ingest_server_log( $cfg, $cache );
+            return $ingested unless ref $ingested eq 'HASH' && $ingested->{ok_to_assemble};
+            return _export_assemble( $cfg, $cache, $window, 'server-log' );
+        }
+    );
 }
 
 # SM335: the server-log ingest, lifted out of export_stats so the manager Stats
@@ -3656,6 +3993,16 @@ sub _export_ingest_server_log {
 
     my @st = stat($log);
     my ( $inode, $size ) = ( $st[1], $st[7] );
+
+    # SM1643 F1: another call holds the cache lock. Nothing is read, nothing is reset, and
+    # the answer is what was saved, marked partial and busy so the page asks again.
+    if ($BUSY) {
+        my $saved = ( ( $cache->{inode} // -1 ) == $inode && ( $cache->{offset} // 0 ) <= $size ) ? ( $cache->{offset} // 0 ) : 0;
+        %INGEST = ( partial => 1, busy => 1, remaining_bytes => $size - $saved, remaining_files => 1, lines => 0, total_bytes => $size );
+        $cache->{days}   ||= {};
+        $cache->{events} ||= [];
+        return { ok_to_assemble => 1 };
+    }
 
     # Rotation / truncation: a different inode, or the file is now smaller than our
     # offset, means the offset is untrustworthy - reprocess from the start. (A v2
@@ -3763,7 +4110,12 @@ sub _export_ingest_first_party {
     }
 
     my @batch;
-    my $spent = 0;    # SM1618: the budget ran out; later files wait for the next call
+    # SM1618: the budget ran out; later files wait for the next call. SM1643 F1: a call
+    # that could not get the exclusive lock has spent its budget before it starts: it
+    # reads no line, so everything unread is counted as remaining, and it says another
+    # read is in progress ($INGEST{busy}).
+    my $spent = $BUSY ? 1 : 0;
+    $INGEST{busy} = 1 if $BUSY;
     for my $f ( @{$files} ) {
         my ($base) = $f =~ m{([^/]+)$};
         my $size = ( -s $f ) // 0;
@@ -3858,6 +4210,7 @@ sub _export_ingest_first_party {
             $WORK{log_bytes_read} -= ( $size - $pos );
         }
     }
+    $INGEST{partial} = 1 if $BUSY; # a busy answer is never the whole: the page asks again
     _tally_batch( $cache, \@batch, $cfg );    # SM213: two-pass (scanner + 404 split)
     return;
 }
@@ -3896,7 +4249,14 @@ sub _partial_fields {
             remaining_files => $INGEST{remaining_files},
             total_bytes     => ( $INGEST{total_bytes} // 0 ),    # SM1643
             lines_read      => $INGEST{lines},
-            note => 'The visitor log is read in steps. This answer covers what has been read so far; ask again to continue.',
+            # SM1643 F1: present only when another call held the cache lock: this answer
+            # is what was saved, nothing was read, and asking again later continues.
+            ( $INGEST{busy} ? ( busy => JSON::PP::true ) : () ),
+            note => (
+                $INGEST{busy}
+                ? 'Another read of the visitor log is in progress. This answer is what has been saved so far; ask again in a few seconds.'
+                : 'The visitor log is read in steps. This answer covers what has been read so far; ask again to continue.'
+            ),
         },
     );
 }
@@ -3907,11 +4267,16 @@ sub _partial_fields {
 # and a day read only in part must not be finalised.
 sub _finish_ingest {
     my ( $cache, $cfg ) = @_;
+    return if $BUSY; # a call that holds no exclusive lock answers from what is saved and writes nothing
     unless ( $INGEST{partial} ) {
+        _trails_preload( $cache, $cfg ); # F1b: nothing is written from rows that cannot be read
         _persist_durable( $cache, $cfg );
         _trails_flush( $cache, $cfg );    # SM393: before the cache is saved, so a
                                           # written trail is never held twice
     }
+    # F2 (test seam): between the flush and the save of the core that no longer names the
+    # trail files the flush used, which are still on disk.
+    _test_pause( $INGEST{partial} ? 'save-partial' : 'save-final' );
     # SM1643: a call that changed nothing the cache holds saves nothing. Every
     # place that changes it sets $CORE_DIRTY; a cache that is not on disk yet
     # is always saved.
@@ -4020,7 +4385,7 @@ sub _export_assemble {
     # this call) folds no form outcomes - they carry no domain - and is never
     # persisted, flushed or saved: the durable store stays the instance's.
     # SM216-2: fold form outcomes in
-    _ingest_form_events( $cache, $cfg ) unless $opt{ephemeral};
+    _ingest_form_events( $cache, $cfg ) unless $opt{ephemeral} || $BUSY; # SM1643: a busy call folds nothing
 
     my $keep_from = _day_str( time() - 400 * 86400 );
     if ( my @old = grep { $_ lt $keep_from } keys %{ $cache->{days} } ) {
@@ -4033,6 +4398,9 @@ sub _export_assemble {
     # every call - which is the write amplification the write-once rule existed
     # to avoid, reintroduced by the fix for it.
     unless ( $opt{ephemeral} ) {
+      # SM1643 F1b: the window's visitor sets are read first, so a set file that cannot be
+      # read whole stops the call before it writes anything.
+        _preload_window_sets( $cache, $window );
         # SM213, SM393, SM1618: persist the day-buckets, flush trails, save the
         # cache (after a partial read: the cache only).
         _finish_ingest( $cache, $cfg );

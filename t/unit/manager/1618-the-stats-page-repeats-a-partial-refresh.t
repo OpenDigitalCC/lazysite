@@ -20,7 +20,7 @@ use lib "$FindBin::Bin/../../../lib";
 use TestHelper qw(repo_root run_child);
 use PageScript ();
 
-my $root = repo_root();
+my $root   = repo_root();
 my ($node) = grep { -x } map { "$_/node" } split /:/, $ENV{PATH} // '';
 ($node) = grep { -x } map { "$_/nodejs" } split /:/, $ENV{PATH} // '' unless $node;
 plan skip_all => 'node not installed' unless $node;
@@ -29,7 +29,10 @@ my $page = PageScript::page_source("$root/starter/manager/stats.md");
 like( $page, qr/window\.addEventListener\('pagehide'/, 'leaving the page ends a repeat' );
 unlike( $page, qr/STATS_MAX_ROUNDS/, q{SM1643: the page has no number of rounds after which it stops} );
 
-my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus statsHowMuch refreshStats);
+my $fns = join "\n", map { PageScript::extract_function( $page, $_ ) } qw(fmtBytes fmtNum showStatus statsHowMuch statsWait refreshStats);
+my ($consts) = $page =~ /^(var STATS_STEP_GAP\b.*?;)\s*$/m;
+ok( $consts, 'the page names the pace of its repeat' ) or die 'no STATS_STEP_GAP';
+$fns = "$consts\n$fns";
 my ($hook) = $page =~ /^(window\.addEventListener\('pagehide'.*?\);)\s*$/m;
 ok( $hook, 'the page registers a pagehide handler' ) or die 'no pagehide handler';
 
@@ -46,6 +49,9 @@ function fetch(url, opt) {
   var f = queue.length ? queue.shift() : always;
   return Promise.resolve(f(calls));
 }
+// SM1643 F6: the page waits between steps; a fake clock records each wait and runs it at once
+var realSetTimeout = setTimeout, waits = [];
+setTimeout = function (fn, ms) { waits.push(ms); return realSetTimeout(fn, 0); };
 function tick() { return new Promise(function (r) { setTimeout(r, 5); }); }
 function out(o) { console.log(JSON.stringify(o)); }
 function part(n) { return function () { return mgFakeResp({ ok: 1, partial: true, hits: n,
@@ -73,7 +79,8 @@ my $drive = <<'JS';
   out({ step: 'progress', mid: mid });
 
   // SM1643: no cap. Sixty partial answers, then a whole one: sixty-one asks, nothing stopped it.
-  reset(); for (var i = 0; i < 60; i++) queue.push(part(1)); queue.push(whole(7));
+  reset(); for (var i = 0; i < 60; i++) queue.push((function (i) { return function () { return mgFakeResp({ ok: 1, partial: true, hits: 1,
+    ingest: { lines_read: 40, remaining_bytes: 100000 - i * 1000, remaining_files: 1, total_bytes: 200000 } }); }; })(i)); queue.push(whole(7));
   await refreshStats(++statsRun, 1);
   out({ step: 'long', calls: calls, status: els.status.textContent, accounts: accountsAsked });
 
@@ -107,7 +114,7 @@ print {$fh} $dom, PageScript::layout_js('mgJson'), PageScript::fake_response_js(
 close $fh;
 my $run   = run_child( [ $node, "$dir/t.js" ], stderr => 'merge' );
 my @lines = split /\n/, $run->{out};
-my %r     = map { my $o = eval { JSON::PP::decode_json($_) }; $o ? ( $o->{step} => $o ) : () } @lines;
+my %r = map { my $o = eval { JSON::PP::decode_json($_) }; $o ? ( $o->{step} => $o ) : () } @lines;
 diag "node said: @lines" unless keys %r == 6;
 
 subtest 'two partial answers then a whole one: three asks and the final figures' => sub {
@@ -145,7 +152,7 @@ subtest 'an HTML answer stops the loop' => sub {
 
 subtest 'a newer load or leaving the page ends the repeat' => sub {
     my $s = $r{left} or return fail('no result');
-    is( $s->{calls}, 2, 'no ask after the page was left' );
+    is( $s->{calls},    2, 'no ask after the page was left' );
     is( $s->{rendered}, 1, 'and the stale answer is not drawn' );
 };
 

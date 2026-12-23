@@ -66,8 +66,8 @@ sub log_event {
             # Renaming the class is what made it visible, because an empty
             # user-agent now has a name of its own.
             ua => 'Mozilla/5.0 Chrome/120',
-            v => $visitor,
-            r => ( $ref // '-' ),
+            v  => $visitor,
+            r  => ( $ref // '-' ),
     } ) . "\n";
     close $fh;
 }
@@ -126,7 +126,8 @@ subtest 'a stored offset actually governs what is read' => sub {
     is( $first->{totals}{pageviews}, 5, 'five requests, five human visits' );
 
     my $c = read_cache($d);
-    ok( $c && ( $c->{v} // 0 ) == 2, 'the first-party cache was written, at v2' )
+    # SM1643 F3: the split core is v3 (first-party), a version the released code refuses
+    ok( $c && ( $c->{v} // 0 ) == 3, 'the first-party cache was written, at v3 (the split core)' )
         or diag explain $c;
 
     for my $f ( keys %{ $c->{files} || {} } ) {
