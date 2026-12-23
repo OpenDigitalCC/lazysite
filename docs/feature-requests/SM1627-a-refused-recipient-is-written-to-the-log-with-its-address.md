@@ -4,7 +4,8 @@ title: "SM1627: a refused recipient is written to the log with its address"
 subtitle: "When the mail server refuses a recipient, the form-smtp extension's error line carries the recipient's and the sender's addresses and the server's reply. For a message to a visitor or an account holder, that puts their address in the site log."
 brand: plain
 standard-margins: true
-status: candidate
+status: withdrawn
+status-note: "WITHDRAWN by ruling - the owner ruled on 23 December 2026 that the refusal line keeps the full address of the recipient, as SM1109 built it. Nothing is changed in the extension. The log holds the addresses of people the site wrote to; that is the ruled behaviour."
 raised: 2026-12-22
 raised-by: "the lazysite dev agent, from the build of SM1619"
 area: forms
@@ -29,6 +30,12 @@ The site log holds the addresses of people the site wrote to, and of the ones it
 1. Decide, as a ruling, what the extension's log lines may carry for a recipient who is not the operator: the address, a marker such as the recipient's domain or a hash, or nothing. Write it down where SM1109's choice is recorded.
 2. The refusal still tells the operator what they need to act on: that the server refused the recipient, the sender that was used (SM1109), and the server's reply code.
 3. A test sends to a refusing stand-in server and asserts what the log line and the JSON answer carry, for an operator recipient and for a visitor recipient.
+
+# Ruled
+
+Acceptance point 1 asked for a ruling on what the extension's log lines may carry for a recipient who is not the operator. The owner was offered the recipient's domain only, nothing of the recipient, or the full address, and ruled on 23 December 2026: keep the full address. The lines stay as SM1109 made them, so points 2 and 3 fall away and nothing is built.
+
+What follows for an operator is unchanged from "What it means for an operator" above: the site log holds those addresses, and a log shared for support or kept a long time carries them.
 
 # Not asked
 
