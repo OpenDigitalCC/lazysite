@@ -199,7 +199,9 @@ sub render_actions {
         . "`invalid`, `field` `cursor`, and the list is not read.\n\n";
     push @o, "`find` and `user` (accounts, sub-action `users-page` only)\n: `find` "
         . "is a text: the page covers only the accounts whose name contains it (a "
-        . "plain substring, any case, at most 100 characters; longer is refused as "
+        . "plain substring, any case, at most 100 characters, taken literally on the "
+        . "characters sent: no Unicode normalisation, and a space in it is a space "
+        . "(the Users page trims the text before it asks, the API does not); longer is refused as "
         . "`invalid`, `field` `find`), paged by `limit` and `cursor`, and `total` "
         . "counts the matches. A `cursor` belongs to the `find` it was given for: "
         . "sent with another text, or none, it is refused as `invalid`, `field` "

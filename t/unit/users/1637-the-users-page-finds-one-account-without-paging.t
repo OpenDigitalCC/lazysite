@@ -115,8 +115,14 @@ subtest 'user: one account\'s row, equal to the row of an ordinary page' => sub 
     ok( !$row{acct004}{settings}{ui} && $row{acct004}{settings}{disabled}, 'the rows differ: acct004 has its own override' );
     is_deeply( api( $d, { action => 'users-page', me => 'boss', user => 'acct004', find => 'zzz', limit => 1, cursor => 'x' } )->{users},
         [ $row{acct004} ], 'user wins: limit, cursor and find are not read with it' );
-    is_deeply( api( $d, { action => 'users-page', me => 'acct001', user => 'acct250' } )->{users},
-        [ $row{acct250} ], 'a caller other than the operator gets the row the page would give' );
+    is_deeply( api( $d, { action => 'users-page', me => 'boss', user => 'acct004', cursor => 'bad', limit => 0 } )->{users},
+        [ $row{acct004} ], 'a bad cursor and limit sent with user are not read: the row comes back' );
+    # `me` is a field the tool echoes (the manager sets it from the session); it is not an actor
+    # and the tool takes no scope from it. What is asserted: the row does not depend on it, and
+    # the answer carries it back as given.
+    my $other = api( $d, { action => 'users-page', me => 'acct001', user => 'acct250' } );
+    is_deeply( $other->{users}, [ $row{acct250} ], 'the row is the same whatever `me` says' );
+    is( $other->{me}, 'acct001', 'and `me` is echoed as given' );
 };
 
 subtest 'user: a name no page lists answers nothing, as an unlisted name does' => sub {
@@ -264,6 +270,106 @@ subtest 'without the fields the answer is the ordinary one' => sub {
 };
 
 # The count bound of t/unit/users/1628: the stores are not read per row, for user and for find.
+subtest 'user and find as other values than text' => sub {
+    my $page_all = [ map { $_ } @order ];
+    # a number is text; true is not text; null and the empty string are not sent
+    is_deeply( names( api( $d, { action => 'users-page', me => 'boss', find => 5 } ) ),
+        [ grep { index( $_, '5' ) >= 0 } @order ], 'find as a number is the text "5"' );
+    is_deeply( api( $d, { action => 'users-page', me => 'boss', user => 5 } )->{users}, [], 'user as a number is the name "5": no row' );
+    for my $f (qw(find user)) {
+        my $t = api( $d, { action => 'users-page', me => 'boss', $f => JSON::PP::true } );
+        is( $t->{ok},    0,         "$f as true: refused" );
+        is( $t->{kind},  'invalid', "$f as true: invalid" );
+        is( $t->{field}, $f,        "$f as true: naming $f" );
+        my $n = api( $d, { action => 'users-page', me => 'boss', $f => undef } );
+        ok( $n->{ok}, "$f as null: answered" );
+        is_deeply( names($n), $page_all, "$f as null is not a field: every account" );
+    }
+    # whitespace is text: it counts through the API (the page trims it before it asks)
+    my $sp = api( $d, { action => 'users-page', me => 'boss', find => '   ' } );
+    ok( $sp->{ok}, 'find of spaces: answered' );
+    is_deeply( $sp->{users}, [], '... no account name holds a space' );
+    is( $sp->{total}, 0, '... total 0' );
+    is_deeply( names( api( $d, { action => 'users-page', me => 'boss', find => ' acct003' } ) ), [], 'a leading space is part of the text' );
+    is_deeply( api( $d, { action => 'users-page', me => 'boss', user => '   ' } )->{users}, [], 'user of spaces: no row' );
+    for my $t ( "a\0b", "acct\n", "\n", "a\r\nb", "\x{7f}" ) {
+        ( my $shown = $t ) =~ s/([^ -~])/sprintf '\\x%02x', ord $1/ge;
+        my $f = api( $d, { action => 'users-page', me => 'boss', find => $t } );
+        ok( $f->{ok}, "find '$shown': answered" ) or next;
+        is_deeply( $f->{users}, [], "find '$shown': matches nothing" );
+        my $u = api( $d, { action => 'users-page', me => 'boss', user => $t } );
+        ok( $u->{ok}, "user '$shown': answered" );
+        is_deeply( $u->{users}, [], "user '$shown': no row" );
+    }
+    is_deeply( names( api( $d, { action => 'users-page', me => 'boss', find => "acct30\0" } ) ), [], 'a NUL after a prefix is a character, not an end' );
+};
+
+subtest 'find and user with non-ASCII text, and an upper-case one against a lower-case name' => sub {
+    my $s = fixture(8);
+    open my $fh, '>>', "$s/lazysite/auth/users" or die $!;
+    print {$fh} "\xc3\xa9lodie:\$placeholder\$\n";    # the account name e-acute + lodie, as UTF-8 bytes
+    close $fh;
+    my $all = api( $s, { action => 'users-page', me => 'boss' } );
+    my ($elodie) = grep { $_->{user} =~ /lodie\z/ } @{ $all->{users} };
+    ok( $elodie, 'the account with the non-ASCII name is listed' ) or return diag( explain names($all) );
+    my $name = $elodie->{user};
+    for my $case (
+        [ "lodie",                    1, 'ASCII part' ],
+        [ "\x{e9}lodie",              1, 'the same letter, lower case' ],
+        [ "\x{c9}LODIE",              1, 'upper-case non-ASCII against the lower-case name' ],
+        [ "\x{e8}lodie",              0, 'a different letter' ],
+        [ "e\x{301}lodie",            0, 'the decomposed form is not the same characters (no normalisation)' ],
+        )
+    {
+        my ( $text, $want, $what ) = @$case;
+        my $r = api( $s, { action => 'users-page', me => 'boss', find => $text } );
+        ok( $r->{ok}, "find: $what: answered" ) or next;
+        is( scalar( grep { $_ eq $name } @{ names($r) } ), $want, "find: $what: " . ( $want ? 'found' : 'not found' ) );
+        is( $r->{total}, scalar @{ $r->{users} }, "find: $what: total is the match count" );
+    }
+    my $u = api( $s, { action => 'users-page', me => 'boss', user => $name } );
+    is_deeply( $u->{users}, [$elodie], 'user: the non-ASCII name, by the name the page lists, gives its row' );
+    is_deeply( api( $s, { action => 'users-page', me => 'boss', user => "\x{c9}lodie" } )->{users}, [], 'user is exact: the upper-case form is no account' );
+};
+
+# A store that cannot be read: what `user` and `find` answer is what an ordinary page answers in
+# that state (a refusal, the same; otherwise the same fields, and the row the same row).
+my @faults = (
+    [ 'the account store (users) unreadable',   sub { chmod 0000, "$_[0]/lazysite/auth/users" } ],
+    [ 'groups-settings.json unreadable',         sub { chmod 0000, "$_[0]/lazysite/auth/groups-settings.json" } ],
+    [ 'groups-settings.json undecodable',        sub { spit( "$_[0]/lazysite/auth/groups-settings.json", '{not json' ) } ],
+    [ 'user-settings.json unreadable',           sub { chmod 0000, "$_[0]/lazysite/auth/user-settings.json" } ],
+);
+for my $fault (@faults) {
+    my ( $name, $break ) = @$fault;
+    subtest "a store that is $name: user and find answer as a page does" => sub {
+        my $s = fixture(8);
+        api( $s, { action => 'users-page', me => 'boss' } );    # heal first
+        $break->($s);
+        if ( $name =~ /unreadable/ ) {
+            my ($file) = $name =~ /(users|groups-settings\.json|user-settings\.json)/;
+            ok( !-r "$s/lazysite/auth/$file", 'the store is not readable by this test (it cannot run as root)' );
+        }
+        my $page = api( $s, { action => 'users-page', me => 'boss' } );
+        my $find = api( $s, { action => 'users-page', me => 'boss', find => 'acct00' } );
+        my $user = api( $s, { action => 'users-page', me => 'boss', user => 'acct003' } );
+        if ( !$page->{ok} ) {
+            is_deeply( $find, $page, 'find: the refusal is the page\'s' );
+            is_deeply( $user, $page, 'user: the refusal is the page\'s' );
+            return;
+        }
+        my %prow = map { $_->{user} => $_ } @{ $page->{users} };
+        my $rest = sub { my %h = %{ $_[0] }; delete @h{qw(users total limit next_cursor)}; return \%h };
+        is_deeply( $rest->($find), $rest->($page), 'find: every field but the rows and the paging is the page\'s' );
+        is_deeply( $rest->($user), $rest->($page), 'user: every field but the rows and the paging is the page\'s' );
+        is_deeply( names($find), [ grep { index( $_, 'acct00' ) >= 0 } @{ names($page) } ], 'find: the matches among the names the page lists' );
+        is( $find->{total}, scalar @{ $find->{users} }, 'find: total is the match count' );
+        is_deeply( $find->{users}, [ @prow{ @{ names($find) } } ], 'find: each row is the page\'s row' );
+        if ( $prow{acct003} ) { is_deeply( $user->{users}, [ $prow{acct003} ], 'user: the page\'s row' ) }
+        else                  { is_deeply( $user->{users}, [], 'user: no row, as the page lists none' ) }
+    };
+}
+
 subtest 'the stores are opened a small constant number of times for user and for find' => sub {
     my %CAP = ( 'groups-settings.json' => 12, 'groups' => 4, 'user-settings.json' => 3, 'users' => 2 );
     my $open = sub {

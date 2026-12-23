@@ -171,6 +171,8 @@ function recentDot(key) {
 var USERS_PAGE = 50;
 var usersLoaded = [];
 var usersNext = '';
+var usersNextFind = '';   // SM1637: the find text usersNext was issued for; a cursor goes only with it
+var usersDrawnFind = '';  // the find text of the rows on screen (null: none are)
 var usersTotal = 0;
 
 // SM1637: the find box asks the server (users-page takes `find`: the accounts
@@ -208,7 +210,14 @@ function onUserFindInput() {
     var text = box ? box.value.trim() : '';
     if (text === usersFind) return;
     usersFind = text;
-    usersLoaded = []; usersNext = ''; usersTotal = 0;
+    // The text changed: an answer still on its way for the old text is dropped
+    // (the counter), the old cursor and pinned account go, and "Show more" is
+    // hidden until the new answer is drawn.
+    usersFindSeq++;
+    usersLoaded = []; usersNext = ''; usersNextFind = ''; usersTotal = 0;
+    usersPinned = null; usersPinTried = '';
+    showUserNote('');
+    renderUsersMore();
     loadUsers();
   }, USERS_FIND_PAUSE);
 }
@@ -217,7 +226,7 @@ function renderUsersMore() {
   var box = document.getElementById('users-more');
   if (!box) return;
   box.textContent = '';
-  if (!usersNext) { box.style.display = 'none'; return; }
+  if (!usersNext || usersNextFind !== usersFind) { box.style.display = 'none'; return; }
   var note = document.createElement('span');
   note.className = 'mg-muted';
   note.textContent = 'Showing ' + usersLoaded.length + ' of ' + usersTotal + ' accounts. ';
@@ -225,7 +234,7 @@ function renderUsersMore() {
   btn.type = 'button';
   btn.className = 'mg-btn';
   btn.textContent = 'Show more accounts';
-  btn.addEventListener('click', function() { loadUsers(usersNext); });
+  btn.addEventListener('click', function() { if (usersNextFind === usersFind) loadUsers(usersNext); });
   box.appendChild(note);
   box.appendChild(btn);
   box.style.display = '';
@@ -248,14 +257,27 @@ function loadUsers(cursor) {
     function(rc) { recentChanges = (rc && rc.ok && rc.changes) || {}; },
     function()   { recentChanges = {}; }
   ).then(function() {
+  // SM1637: a cursor is sent only with the find text it was issued for.
+  if (cursor && usersNextFind !== usersFind) return;
   var ask = { action: 'users-page', limit: cursor ? USERS_PAGE : Math.min(500, Math.max(USERS_PAGE, usersLoaded.length)) };
   if (cursor) ask.cursor = cursor;
-  if (usersFind) ask.find = usersFind;
+  var sentFind = usersFind;
+  if (sentFind) ask.find = sentFind;
   if (!cursor) { usersPinned = null; usersPinTried = ''; showUserNote(''); }   // a reload asks again, so the pinned row is fresh
   var seq = ++usersFindSeq;
+  // A request that fails leaves no rows of an older text under this one: the
+  // list area says so, in one line of text.
+  function listFailed(msg) {
+    showStatus(msg, true);
+    if (cursor || usersDrawnFind === sentFind) return;   // the rows shown are for this text: they stay
+    usersDrawnFind = null;
+    usersLoaded = []; usersNext = ''; usersNextFind = ''; usersTotal = 0; rowsByUser = {};
+    document.getElementById('user-list').innerHTML = '<div class="mg-note mg-note-warn">' + escHtml(msg) + '</div>';
+    renderUsersMore();
+  }
   apiCall(ask).then(function(d) {
     if (seq !== usersFindSeq) return;   // a later request (another text) has the say
-    if (!d.ok) { showStatus(d.error || 'Failed to load users.', true); return; }
+    if (!d.ok) { listFailed(d.error || 'Failed to load users.'); return; }
     // SM906 remainder: the group store could not be READ, which is not the same
     // as a site with no group settings - and the page cannot tell the difference
     // from the view alone. Untreated, this is what the field reported: every
@@ -299,6 +321,8 @@ function loadUsers(cursor) {
     if (cursor) rows = usersLoaded.concat(rows);
     usersLoaded = rows;
     usersNext = d.next_cursor || '';
+    usersNextFind = sentFind;
+    usersDrawnFind = sentFind;
     usersTotal = d.total || rows.length;
     rows = withPinned(rows);
     allGroups = g;
@@ -316,7 +340,7 @@ function loadUsers(cursor) {
                      .map(function(r) { return r.user; }).sort();
     populateAddUserGroups();
     populateAddUserParents();
-  }).catch(function(e) { showStatus('Failed to load users: ' + e.message, true); });
+  }).catch(function(e) { if (seq === usersFindSeq) listFailed('Failed to load users: ' + e.message); });
   });
 }
 
@@ -515,16 +539,20 @@ function renderUsers(rows) {
 function focusUserFromUrl() {
   var m = location.search.match(/[?&]user=([^&]+)/);
   if (!m) return;
-  var u = decodeURIComponent(m[1].replace(/\+/g, ' '));
+  var u;
+  try { u = decodeURIComponent(m[1].replace(/\+/g, ' ')); } catch (e) { return; }   // a malformed %-sequence is no user
   var sel = (window.CSS && CSS.escape) ? CSS.escape(u) : u.replace(/"/g, '\\"');
   var el = document.querySelector('#user-list [data-user="' + sel + '"]');
   // SM1637: the account is not in the loaded part (or the find box leaves it
   // out): ask for it by name, once, and draw it at the top of the list. An
   // account that does not exist, or that this caller is not shown, gets one line.
   if (!el) {
+    if (usersFind) return;   // while the find box holds a text the link's account is neither asked for nor pinned
     if (usersPinTried === u) return;
     usersPinTried = u;
+    var seq = usersFindSeq;   // a later load or text has the say over this answer
     apiCall({ action: 'users-page', user: u }).then(function(d) {
+      if (seq !== usersFindSeq) return;
       if (!d.ok) { showStatus(d.error || 'Failed to load the account.', true); return; }
       var row = (d.users || []).filter(function(r) { return r && r.user === u; })[0];
       if (!row) { showUserNote('No such account is shown: ' + u); return; }
@@ -532,7 +560,7 @@ function focusUserFromUrl() {
       parentOf[u] = parentOfSettings(row.settings);
       if (allUsers.indexOf(u) === -1) allUsers.unshift(u);
       renderUsers(withPinned(usersLoaded));
-    }).catch(function(e) { showStatus('Failed to load the account: ' + e.message, true); });
+    }).catch(function(e) { if (seq === usersFindSeq) showStatus('Failed to load the account: ' + e.message, true); });
     return;
   }
   // open every ancestor <details>, so a nested sub-user's row is visible
