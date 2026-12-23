@@ -136,4 +136,38 @@ subtest 'a dot file and a file under a dot folder are refused (SM1583)' => sub {
     unlink "$d/lazysite/auth/acls.json";
 };
 
+# SM1638: Apache hands a CGI the raw request URI (REQUEST_URI, no REDIRECT_URL), so the
+# front door sees the client's spelling. An encoded /lazysite/ gets the front door's own
+# answer, the same as the plain path, under both ways in and with or without a store.
+subtest 'an encoded /lazysite/ gets the front door\'s answer, as the plain path does (SM1638)' => sub {
+    my $raw_front = sub {
+        my ($uri) = @_;
+        local %ENV = (
+            PATH => $ENV{PATH}, env_passthrough(),
+            DOCUMENT_ROOT => $d, REQUEST_URI => $uri, REQUEST_METHOD => 'GET',
+            QUERY_STRING => '', LAZYSITE_CGIBIN => "$base/cgi-bin",
+        );
+        return run_child( [ $^X, "$root/lazysite-front.pl" ], stderr => 'discard' )->{out};
+    };
+    my %in = ( %way, 'lazysite-front.pl given the raw request URI' => $raw_front );
+    my $body = sub { my ($o) = @_; $o =~ s/\A.*?\r?\n\r?\n//s; return $o };
+    for my $store ( 0, 1 ) {
+        spit( "$d/lazysite/auth/acls.json", "{}\n" ) if $store;
+        my $with = $store ? 'with a store' : 'no store';
+        for my $w ( sort keys %in ) {
+            my $plain = $in{$w}->('/lazysite/lazysite.conf');
+            like( $plain, qr/Status: 404/, "$w, $with: the plain path is a 404" );
+            for my $uri ( '/%6cazysite/lazysite.conf', '/l%61zysite/lazysite.conf', '//lazysite/lazysite.conf',
+                '/%6cazysite/auth/acls.json' )
+            {
+                my $out = $in{$w}->($uri);
+                unlike( $out, qr/site_name/, "$w, $with: $uri is not served" );
+                like( $out, qr/Status: 404/, "$w, $with: $uri is a 404" );
+                is( $body->($out), $body->($plain), "$w, $with: $uri has the plain path's body" );
+            }
+        }
+    }
+    unlink "$d/lazysite/auth/acls.json";
+};
+
 done_testing;

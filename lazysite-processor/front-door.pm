@@ -156,8 +156,12 @@ sub _front_route {
     $docroot =~ s{/+\z}{};
     $uri     =~ s/\?.*\z//s;
 
+    # SM1638: the path as sent, and as a web server would read it (each %XX decoded
+    # once, runs of slashes joined) - Apache hands a CGI the raw request URI.
+    ( my $plain = $uri ) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+    $plain =~ s{/+}{/}g;
     return { surface => 'denied', why => 'engine-owned path' }
-        if $uri =~ m{\A/lazysite(?:/|\z)} || $uri =~ /[.]brief\z/;
+        if grep { m{\A/lazysite(?:/|\z)} || /[.]brief\z/ } $uri, $plain;
 
     if ( $uri =~ m{\A/cgi-bin/(lazysite-[a-z-]+[.]pl)\z} ) {
         my $script = $1;

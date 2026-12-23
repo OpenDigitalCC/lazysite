@@ -50,7 +50,21 @@ our @RETIRED_REGISTRY_ROUTES =
 # On a site migrated by SM293 step 2 the engine tree is not under the docroot at
 # all and this can never match - which is the point of that step. It still
 # matters for every site that has not migrated, and costs one string compare.
+#
+# SM1638: asked of the path as it was sent AND of the path a web server would make
+# of it (each %XX decoded once, runs of slashes joined). nginx hands the front door
+# its normalised path; Apache's CGI hands it the raw request URI, so /%6cazysite/x
+# arrived here spelt in a way the test below did not know and went on to the page
+# channel, which refused it with another status. One answer, whoever is in front.
 sub _denied {
+    my ($uri) = @_;
+    return 1 if _denied_as_spelt($uri);
+    ( my $plain = $uri ) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+    $plain =~ s{/+}{/}g;
+    return $plain ne $uri && _denied_as_spelt($plain) ? 1 : 0;
+}
+
+sub _denied_as_spelt {
     my ($uri) = @_;
     return 1 if $uri =~ m{\A/lazysite(?:/|\z)};
     return 1 if $uri =~ /\.brief\z/;

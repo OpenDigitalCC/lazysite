@@ -186,4 +186,42 @@ subtest 'a dot path is refused outright, /.well-known/ excepted (SM1583)' => sub
     acls_off();
 };
 
+subtest 'a refused path is refused however it is spelt (SM1638)' => sub {
+    # Apache hands a CGI the raw request URI, so the front door sees the spelling
+    # the client chose. nginx hands over its own normalised path.
+    spit("$d/.hidden.json");
+    for my $acls ( 0, 1 ) {
+        $acls ? acls_on() : acls_off();
+        my $w = $acls ? 'with a store' : 'no store';
+        for my $u (
+            '/%6cazysite/lazysite.conf', '/%6Cazysite/auth/.secret', '/l%61zysite',     '/%6c%61%7a%79%73%69%74%65/x',
+            '//lazysite/lazysite.conf',  '///lazysite',              '/lazysite%2fx',   '/%2flazysite/x',
+            '/page.md%2ebrief',          '/page.md.brie%66',         '/%2ehidden.json', '/assets/%2ecache/x.png',
+            '/%6cazysite/x?y=1',
+            )
+        {
+            is( r($u)->{surface}, 'denied', "$u is refused ($w)" );
+        }
+
+        # Decoded once, as a web server decodes: a doubly encoded letter is another name.
+        isnt( r('/%256cazysite/lazysite.conf')->{surface}, 'denied', "a doubly encoded letter is not the engine tree ($w)" );
+
+        # Not widened: a name that only starts like it, a different case, a broken escape.
+        isnt( r('/lazysite-assets/x.css')->{surface},    'denied', "/lazysite-assets/ is not refused ($w)" );
+        isnt( r('/%6cazysite-assets/x.css')->{surface}, 'denied', "nor spelt with an encoded letter ($w)" );
+        isnt( r('/%4Cazysite/x')->{surface},            'denied', "/Lazysite/ encoded is not the engine tree ($w)" );
+        isnt( r('/100%/x')->{surface},                  'denied', "a bare percent sign is not an escape ($w)" );
+        isnt( r('/a%20b/c')->{surface},                 'denied', "an encoded space refuses nothing ($w)" );
+        isnt( r('/.well-known/security.txt')->{surface}, 'denied', "/.well-known/ still passes ($w)" );
+    }
+    acls_off();
+
+    # The decision for a path that is not refused is made on the path as sent.
+    spit("$d/a b.png");
+    acls_on();
+    is( r('/a b.png')->{surface},   'processor', 'an existing static is found by the name as sent' );
+    isnt( r('/a%20b.png')->{why}, 'existing static, acl store present', 'and the encoded spelling is not looked up decoded' );
+    acls_off();
+};
+
 done_testing();
