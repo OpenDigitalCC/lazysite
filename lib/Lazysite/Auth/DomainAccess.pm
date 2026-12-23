@@ -210,9 +210,11 @@ sub _effective_hosts {
         if exists $dom->{''} && ( !%granted || !@{ $dom->{''}{allowed_groups} || [] } );
 
     my $is_locked = %locked ? 1 : 0;
-    my @eff       = $is_locked
-        ? ( grep { $allowed{$_} } keys %locked )    # allowed INTERSECT locked
-        : ( keys %allowed );
+    # SM1636: sorted, so an account's scopes come in one order in every process (the
+    # order of a hash's keys differs from one process to the next).
+    my @eff = $is_locked
+        ? ( grep { $allowed{$_} } sort keys %locked )    # allowed INTERSECT locked
+        : ( sort keys %allowed );
     # SM1334: a pin on the primary names it as a grant does - pinned there, the
     # account is confined to the primary, never left unbound. (No pin on the
     # primary could be written before SM1332 gave it a row.)

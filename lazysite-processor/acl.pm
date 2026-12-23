@@ -1191,7 +1191,8 @@ sub _domain_eff {
     }
     my %allowed = %granted;
     $allowed{''} = 1 if !%granted || !@{ $dom{''}{allowed_groups} || [] };
-    my @eff = %locked ? ( grep { $allowed{$_} } keys %locked ) : ( keys %allowed );
+    # SM1636: sorted, as the module does, so the scopes come in one order.
+    my @eff = %locked ? ( grep { $allowed{$_} } sort keys %locked ) : ( sort keys %allowed );
     $granted{''} = 1 if $locked{''};    # SM1334: pinned to the primary names it
     return ( \%dom, \@eff, \%granted );
 }
