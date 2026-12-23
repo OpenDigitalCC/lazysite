@@ -3526,7 +3526,9 @@ sub _account_fast {
     # after the closing brace is a line the decoder reads
     my ( %m, $closed );
     pos($line) = 1;
-    while ( $line =~ /\G"([^"]*)":("[^"]*"|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|true|false|null)([,}])/gc ) {
+    while (
+        $line =~ m~ \G "([^"]*)" : ( "[^"]*" | -?\d+ (?:\.\d+)? (?:[eE][-+]?\d+)? | true | false | null ) ([,}]) ~gcx )
+    {
         return undef if exists $m{$1};
         $m{$1} = $2;
         if ( $3 eq '}' ) { $closed = 1; last }
