@@ -256,7 +256,16 @@ subtest 'a descriptor path is not joined to the docroot behind the resolver' => 
     # check stays quiet about every other join: a docroot variable, then a slash,
     # then one of these. Such a path goes through Lazysite::Paths::site_path.
     my $field = qr/(?:config_file|conf_file|store_file)/;
-    my $shape = qr{\$\{?\w*(?:docroot|doc|root|d)\}?/\$\{?(?:\w+->\{)?\w*$field\b}i;
+    # A docroot is a variable ending docroot, doc, root or d, or a hash entry
+    # `->{docroot}`; the descriptor value is a variable or `->{<field>}`. It is
+    # joined by an interpolated slash, a `. '/' .` concatenation, catfile or
+    # join '/'.
+    my $dv = qr{(?:\$\{?\w*(?:docroot|doc|root|d)\}?|\$\w+->\{docroot\})}i;
+    my $fv = qr{\$\{?(?:\w+->\{)?\w*$field\b};
+    my $shape = qr{$dv/$fv
+        | $dv\s*\.\s*['"]/['"]\s*\.\s*$fv
+        | catfile\s*\(\s*$dv\s*,\s*$fv
+        | join\s*\(?\s*['"]/['"]\s*,\s*$dv\s*,\s*$fv}xi;
     my @files;
     File::Find::find( sub { push @files, $File::Find::name if /\.(?:pm|pl)\z/ && -f },
         "$root/lib", "$root/tools", "$root/extensions" );
@@ -283,6 +292,11 @@ subtest 'a descriptor path is not joined to the docroot behind the resolver' => 
     ok( q{"$docroot/$desc->{config_file}"} =~ $shape, '...and the same through a descriptor' );
     ok( q{"$DOCROOT/${config_file}"} =~ $shape,       '...and a braced name' );
     ok( q{"$DOCROOT/$rel"} !~ $shape,                 'but not an unrelated join' );
+    ok( q{"$self->{docroot}/$config_file"} =~ $shape, 'a docroot held in a hash entry' );
+    ok( q{$DOCROOT . '/' . $desc->{config_file}} =~ $shape, 'a concatenation' );
+    ok( q{catfile( $docroot, $config_file )} =~ $shape,     'catfile' );
+    ok( q{join '/', $DOCROOT, $conf_file} =~ $shape,        'join' );
+    ok( q{catfile( $docroot, $name )} !~ $shape,            'but not catfile of an unrelated name' );
 };
 
 # N13-45: THE SHELL, TOO. The Hestia scripts that deploy, list and update sites

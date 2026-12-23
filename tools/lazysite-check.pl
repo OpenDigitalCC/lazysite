@@ -4412,8 +4412,13 @@ sub _only_settings_files {
                 return if $File::Find::name eq $dir;
                 if ( -l $_ ) { $other++; return }
                 return if -d $_;
-                if ( m{/(?:\.[^/]+\.lock|[^/.][^/]*\.conf)\z} ) { $files++ }
-                else                                          { $other++ }
+
+                # A lazysite.conf here is possibly the old site conf, with keys
+                # no extension owns: which copy is current is the operator's
+                # decision, so it is the engine-tree finding, never "delete it".
+                if   (m{/lazysite\.conf\z})                     { $other++; return }
+                if   (m{/(?:\.[^/]+\.lock|[^/.][^/]*\.conf)\z}) { $files++ }
+                else                                            { $other++ }
             },
         },
         $dir

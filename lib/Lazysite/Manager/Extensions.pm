@@ -63,25 +63,56 @@ sub _extension_conf_path {
 # merged. Only when the two paths are different files, compared by real path.
 # Also the lock beside it, and the folders that leaves empty, up to but never
 # including the docroot. Returns a sentence for the audit row, or ''.
+#
+# What is removed is narrow, because a path built from a descriptor must not
+# reach what is not the defect's own leftover:
+#  - only a settings file: a name ending .conf that does not start with a dot;
+#  - never lazysite/lazysite.conf. On a half-migrated site that "stray" is
+#    probably the old site conf, with keys the extension does not own, and
+#    which copy is current is the operator's decision (Paths::stray_lazysite);
+#  - only when the real file exists and is a different file;
+#  - only down a path of real folders: every component below the docroot is
+#    checked with lstat, and the stray's parent must resolve under the docroot.
+#    A linked `lazysite/` (or a linked folder in it) leads outside the site, so
+#    nothing is removed there, and the note says so.
+sub _real_folder_below {
+    my ( $doc, $rdoc, $dir ) = @_;
+    my $walk = $doc;
+    ( my $below = $dir ) =~ s{\A\Q$doc\E/?}{};
+    for my $part ( grep { length } split m{/}, $below ) {
+        $walk .= "/$part";
+        lstat $walk or return 0;
+        return 0 if -l _ || !-d _;
+    }
+    my $rdir = realpath($dir);
+    return defined $rdir && $rdir =~ m{\A\Q$rdoc\E/} ? 1 : 0;
+}
+
 sub _remove_stray_extension_conf {
     my ( $config_file, $real ) = @_;
     return '' unless defined $config_file && $config_file =~ m{\A/*lazysite/};
     ( my $rel = $config_file ) =~ s{\A/+}{};
+    return '' if $rel eq 'lazysite/lazysite.conf';
     my $doc = $DOCROOT;
     $doc =~ s{/+\z}{};
     my $stray = "$doc/$rel";
-    return '' unless -f $stray && !-l $stray;
+    my ( $dir, $base ) = $stray =~ m{\A(.*)/([^/]+)\z};
+    return '' unless defined $base && $base =~ /\A[^.].*\.conf\z/s;
+    return '' unless -f $stray && defined $real && -f $real;
     my ( $rs, $rr ) = ( realpath($stray), realpath($real) );
     return '' unless defined $rs && defined $rr && $rs ne $rr;
-    my ( $dir, $base ) = $stray =~ m{\A(.*)/([^/]+)\z};
+    my $rdoc = realpath($doc);
+    return '' unless defined $rdoc;
+    return "left the stray copy $rel in place, because a folder on its path is a link"
+        unless _real_folder_below( $doc, $rdoc, $dir ) && !-l $stray;
     my $gone = 0;
     for my $f ( $stray, "$dir/.$base.lock" ) {
-        $gone++ if -e $f && unlink $f;
+        $gone++ if -f $f && !-l $f && unlink $f;
     }
     return '' unless $gone;
     my $dirs = 0;
     while ( length $dir > length $doc && $dir =~ m{\A\Q$doc\E/} ) {
-        last unless rmdir $dir;
+        last unless _real_folder_below( $doc, $rdoc, $dir ) && rmdir $dir;
         $dirs++;
         $dir =~ s{/[^/]+\z}{};
     }
@@ -109,6 +140,14 @@ sub _write_conf_content {
     no warnings 'once';
     local $Lazysite::Manager::Common::DOCROOT = $DOCROOT;
     return Lazysite::Manager::Common::write_conf_content( $content, $message );
+}
+
+# SM1641: the same, for a change made to what the file holds now, under its lock.
+sub _write_conf_mutate {
+    my ( $mutate, $message ) = @_;
+    no warnings 'once';
+    local $Lazysite::Manager::Common::DOCROOT = $DOCROOT;
+    return Lazysite::Manager::Common::write_conf_mutate( $mutate, $message );
 }
 
 # === moved from lazysite-manager-api.pl (SM079a) ===
@@ -1504,7 +1543,7 @@ sub action_extension_save {
     # without a diff the audit says "8 settings" for a one-field edit.
     my @changed;
     my $audit_note = '';
-    my $apply = sub {
+    my $apply      = sub {
         my ( $content_ref, $k ) = @_;
         if ( ${$content_ref} =~ /^$k\s*:[ \t]*(.*)$/m ) {
             my $old = $1;
@@ -1524,8 +1563,8 @@ sub action_extension_save {
         # same variable name, which reads as one thing written two ways.
         my $extension_conf = _extension_conf_path($config_file)
             or return { ok => 0, kind => 'invalid', field => 'extension',
-                error => 'The extension names a settings file outside the site.' };
-        my $dir            = dirname($extension_conf);
+            error => 'The extension names a settings file outside the site.' };
+        my $dir = dirname($extension_conf);
         make_path($dir) unless -d $dir;
 
         # SM1172 (OOM Lab L-15, "saving odoo_packs while another app is
@@ -1537,40 +1576,71 @@ sub action_extension_save {
         # among them - until something saved it again. The lock is the one the
         # other read-modify-write stores take (Util::store_lock); readers stay
         # lock-free because the rename gives them a whole file either way.
-        my $lock = Lazysite::Util::store_lock($extension_conf)
-            or return { ok => 0, error => "Cannot lock config: $!" };
-        my $content = _slurp_or_empty($extension_conf);
+        #
+        # SM1641: THE SITE'S OWN lazysite.conf HAS ONE LOCK. The auto-blocker and
+        # Logging name `lazysite/lazysite.conf`; the site-settings writer
+        # (Common's _write_conf, behind config-set) locks `lazysite.conf.lock`,
+        # not this store lock. On a site whose settings folder is beside the
+        # docroot both now write the one real file, so two read-modify-write
+        # cycles under two locks could interleave and drop each other's keys.
+        # That file is therefore changed through Common's writer, which holds
+        # ITS lock across the read, the change and the write and records the
+        # change in the site's settings history, as a site-settings change is.
+        my $mutate = sub {
+            my ($content) = @_;
 
-        # The list keys are merged into what the file holds NOW, inside the lock.
-        for my $k ( sort keys %add ) {
-            my $sp = quotemeta $add{$k}{sep};
-            my $src = exists $safe{$k} ? $safe{$k} : ( $content =~ /^$k\s*:[ \t]*(.*)$/m ? $1 : '' );
-            my @have = grep { length } split /\s*$sp\s*/, $src;
-            my %seen = map  { $_ => 1 } @have;
-            push @have, grep { !$seen{$_}++ } @{ $add{$k}{items} };
-            $safe{$k} = join $add{$k}{sep}, @have;
+            # The list keys are merged into what the file holds NOW, inside the lock.
+            for my $k ( sort keys %add ) {
+                my $sp = quotemeta $add{$k}{sep};
+                my $src = exists $safe{$k} ? $safe{$k} : ( $content =~ /^$k\s*:[ \t]*(.*)$/m ? $1 : '' );
+                my @have = grep { length } split /\s*$sp\s*/, $src;
+                my %seen = map  { $_ => 1 } @have;
+                push @have, grep { !$seen{$_}++ } @{ $add{$k}{items} };
+                $safe{$k} = join $add{$k}{sep}, @have;
+            }
+
+            $apply->( \$content, $_ ) for keys %safe;
+            for my $k ( sort keys %rec_prep ) {
+                _records_apply( \$content, $is_records{$k}, $rec_prep{$k} );
+                push @changed, $k if $rec_prep{$k}{changed};
+            }
+            return $content;
+        };
+
+        if ( $config_file =~ m{\A/*lazysite/lazysite\.conf\z} ) {
+            my $before;
+            my $msg = 'edit lazysite/lazysite.conf (' . join( ', ', sort keys %safe, keys %rec_prep ) . ')';
+            my ( $wok, $werr ) = _write_conf_mutate(
+                sub {
+                    $before = $_[0];
+                    my $new = $mutate->( $_[0] );
+                    return $new eq $before ? undef : $new;
+                },
+                $msg
+            );
+            return { ok => 0, error => "Cannot write config: $werr" }
+                unless $wok;
         }
+        else {
+            my $lock = Lazysite::Util::store_lock($extension_conf)
+                or return { ok => 0, error => "Cannot lock config: $!" };
+            my $content = $mutate->( _slurp_or_empty($extension_conf) );
 
-        $apply->( \$content, $_ ) for keys %safe;
-        for my $k ( sort keys %rec_prep ) {
-            _records_apply( \$content, $is_records{$k}, $rec_prep{$k} );
-            push @changed, $k if $rec_prep{$k}{changed};
+            # A config carrying a password field must not be world-readable -
+            # notify-xmpp.conf sits at the lazysite/ top level, outside the
+            # mode-checked directories (2026-07-10 review, D6). SM1183: such a file
+            # is CREATED 0660; it was written under the umask and chmod'ed after,
+            # with the password in it for the gap between.
+            my $has_secret = grep { ( $_->{type} // '' ) eq 'password' }
+                @{ $desc->{config_schema} // [] };
+            my ( $wok, $werr ) =
+                $has_secret
+                ? Lazysite::Util::write_private_atomic( $extension_conf, Encode::encode( 'UTF-8', $content ), 0660 )
+                : write_file_checked( $extension_conf, $content );
+            return { ok => 0, error => "Cannot write config: $werr" }
+                unless $wok;
+            close $lock;
         }
-
-        # A config carrying a password field must not be world-readable -
-        # notify-xmpp.conf sits at the lazysite/ top level, outside the
-        # mode-checked directories (2026-07-10 review, D6). SM1183: such a file
-        # is CREATED 0660; it was written under the umask and chmod'ed after,
-        # with the password in it for the gap between.
-        my $has_secret = grep { ( $_->{type} // '' ) eq 'password' }
-            @{ $desc->{config_schema} // [] };
-        my ( $wok, $werr ) =
-            $has_secret
-            ? Lazysite::Util::write_private_atomic( $extension_conf, Encode::encode( 'UTF-8', $content ), 0660 )
-            : write_file_checked( $extension_conf, $content );
-        return { ok => 0, error => "Cannot write config: $werr" }
-            unless $wok;
-        close $lock;
         $audit_note = _remove_stray_extension_conf( $config_file, $extension_conf );
         # A record removed takes its secret with it.
         for my $k ( sort keys %rec_prep ) {
@@ -1613,7 +1683,7 @@ sub action_extension_save {
             if defined $key && extension_enabled($key);
     }
     return { ok => 1, changed => [ sort @changed ], ( $hook ? ( hook => $hook ) : () ),
-        ( $index ? ( index => $index ) : () ),
+        ( $index             ? ( index      => $index )      : () ),
         ( length $audit_note ? ( audit_note => $audit_note ) : () ) };
 }
 
@@ -2028,7 +2098,7 @@ sub action_form_submissions {
         truncated => ( $pg ? $more : ( $total > $CAP ? 1 : 0 ) ),
         malformed => ( $malformed || 0 ),
         ( $pg ? %{ Lazysite::Paging::extra( $pg, scalar @out, undef, $more ) } : () ),
-        ( length $account_email ? ( account_email => $account_email ) : () ),
+        ( length $account_email ? ( account_email => $account_email )          : () ),
     };
 }
 

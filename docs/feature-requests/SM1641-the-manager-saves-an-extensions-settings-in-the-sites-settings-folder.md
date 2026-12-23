@@ -5,7 +5,7 @@ subtitle: "On a site whose settings folder is beside the docroot, extension-save
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - extension-save and its reads resolve config_file through Lazysite::Paths::site_path, so the settings folder beside the docroot is the one written. A save removes the stray <docroot>/lazysite/ copy an earlier save made (never the same file) and says so in the audit row; lazysite-check names a stray folder; lint 37 pins the join. Tests: unit/manager/1641."
+status-note: "SHIPPED (next release) - extension-save and its reads resolve config_file through Lazysite::Paths::site_path, so the settings folder beside the docroot is the one written. A save removes a stray settings *.conf left inside the docroot (not the same file, not through a link, never lazysite.conf) and says so in the audit row; lazysite-check names the folder. Tests: unit/manager/1641."
 raised: 2026-12-23
 raised-by: "the lazysite testing agent, edge test of 0.17.21, 23 December 2026"
 area: manager
@@ -45,5 +45,17 @@ Settings saved in the manager on a site whose settings folder is beside the docr
 # What was not done
 
 - The stray copy is not read or merged, so a value typed only into it is lost, by design.
-- The Bad-URL auto-blocker and Logging write `lazysite.conf` through the extension's own write step and not through the versioned site-settings writer, as before. Not changed here.
+- The stray `<docroot>/lazysite/lazysite.conf` is never deleted: on a half-migrated site it is probably the old site conf. `lazysite-check` reports that folder as an engine tree in both places and the operator decides.
 - Other manager code that builds `"$DOCROOT/..."` from content-relative values (backups, themes, files, site packages, briefs' orphan check) was read and is about the content tree, not the settings folder; none was changed.
+
+# From the independent review
+
+Fixed in the fix round:
+
+- F1: the stray's removal followed a linked parent folder. Every component of its path below the docroot must now be a real folder (checked with lstat), and the parent's real path must sit under the docroot's, before any file or folder is removed; otherwise nothing is removed and the audit note says the copy was left because a folder on its path is a link.
+- F2: only a settings file is removed: a name ending `.conf` that does not start with a dot.
+- F3: a stray `lazysite/lazysite.conf` is never removed; `lazysite-check` gives a stray folder holding a `lazysite.conf` the engine-tree-in-both-places finding.
+- F4: the auto-blocker and Logging save the site's `lazysite.conf` through the site-settings writer, so one lock covers the read, the change and the write, and the change is recorded in the settings history.
+- F5: nothing is removed unless the real file exists.
+
+What stays: the lint 37 shape still misses a docroot path built in ways it does not name; the fix round is not reviewed again unless the coordinator says so.
