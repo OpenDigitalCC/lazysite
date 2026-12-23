@@ -3520,14 +3520,27 @@ sub _by_host_summary {
 sub _account_fast {
     my ($line) = @_;
     return undef if $line =~ /[^\x20-\x7E\r\n]/ || $line !~ /\A\{[^{}\[\]\\]*\}\s*\z/;
+
+    # one pass over the members, each `"name":value` with the value a string, a
+    # number or true/false/null; anything else, a name twice, or text left over
+    # after the closing brace is a line the decoder reads
+    my ( %m, $closed );
+    pos($line) = 1;
+    while ( $line =~ /\G"([^"]*)":("[^"]*"|-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?|true|false|null)([,}])/gc ) {
+        return undef if exists $m{$1};
+        $m{$1} = $2;
+        if ( $3 eq '}' ) { $closed = 1; last }
+    }
+    return undef unless $closed && substr( $line, pos($line) ) =~ /\A\s*\z/;
     my %r;
-    for my $k (qw(t ch u h ua)) {
-        my @any = $line =~ /(?:\A\{|,)"$k":/g;
-        next unless @any;
-        return undef if @any > 1;
-        my ($v) = $line =~ /(?:\A\{|,)"$k":(\d+|"[^"]*")(?:,|\})/ or return undef;
-        $v = $1 if $k ne 't' && $v =~ /\A"(.*)"\z/s;
-        $r{$k} = $k eq 't' ? $v + 0 : $v;
+    if ( exists $m{t} ) {
+        return undef unless $m{t} =~ /\A\d+\z/;
+        $r{t} = $m{t} + 0;
+    }
+    for my $k (qw(ch u h ua)) {
+        next         unless exists $m{$k};
+        return undef unless $m{$k} =~ /\A"(.*)"\z/s;
+        $r{$k} = $1;
     }
     return \%r;
 }
