@@ -159,6 +159,8 @@ sub _front_route {
     # SM1638: the path as sent, and as a web server would read it (each %XX decoded
     # once, runs of slashes joined) - Apache hands a CGI the raw request URI.
     ( my $plain = $uri ) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+    # an encoded ? ends the path for the page channel, so here too
+    $plain =~ s/\?.*\z//s;
     $plain =~ s{/+}{/}g;
     return { surface => 'denied', why => 'engine-owned path' }
         if grep { m{\A/lazysite(?:/|\z)} || /[.]brief\z/ } $uri, $plain;

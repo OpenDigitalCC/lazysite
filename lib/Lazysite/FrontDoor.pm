@@ -60,6 +60,8 @@ sub _denied {
     my ($uri) = @_;
     return 1 if _denied_as_spelt($uri);
     ( my $plain = $uri ) =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;
+    # an encoded ? ends the path for the page channel, so here too
+    $plain =~ s/\?.*\z//s;
     $plain =~ s{/+}{/}g;
     return $plain ne $uri && _denied_as_spelt($plain) ? 1 : 0;
 }

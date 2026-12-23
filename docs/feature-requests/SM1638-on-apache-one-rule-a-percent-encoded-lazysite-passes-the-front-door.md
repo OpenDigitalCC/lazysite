@@ -40,19 +40,22 @@ The front door's rule (`Lazysite::FrontDoor::_denied`, and the processor's modul
 Both copies of the rule now ask their question twice: of the path as sent, and of the path with each `%XX` decoded once and runs of slashes joined, which is what a web server makes of it. A path refused in either spelling is refused. This covers the engine tree, the `.brief` sidecar and, in the module, the dot-path rule of SM1583.
 
 - `/%6cazysite/x`, `/l%61zysite`, `//lazysite/x`, `/lazysite%2fx`, `/page.md%2ebrief` and `/%2ehidden.json` now get the front door's 404, the answer the plain path gets.
-- Decoding is done once: `/%256cazysite/x` is not the engine tree, as it is not for a web server.
+- An encoded `?` ends the path, as it does for the page channel: `/lazysite%3fx` gets the 404 too.
+- The rule decodes once: handed `/%256cazysite/x`, it does not call it the engine tree. Where the web server has already decoded the path before handing it over (the nginx templates), this is a second decoding, so on nginx a file whose real name holds a literal `%6c` spelling of a refused name is refused by the front door. No shipped file has such a name.
+- The dot-path part applies in the module only (`lazysite-front.pl`). The pooled worker's copy has no dot-path rule, before or after this change; there the page channel refuses a dot path, encoded or plain, with the site's 404.
 - Nothing else is decoded. Every other routing decision is still made on the path as sent, so what a path that is not refused reaches is unchanged.
 
 A visible change: on Apache with a one-rule template these spellings answered 403 and now answer 404.
 
 # Not done
 
-- The processor's copy has no dot-path rule (it did not before this change); the page channel refuses those. Not changed here.
+- The processor's copy has no dot-path rule (it did not before this change); the page channel refuses those. Not changed here, and no test pins that the two copies differ on it.
+- An independent review of the first commit found the `%3f` gap and the test gaps; they are fixed in the second commit, which was not reviewed again. The review read what each web server hands over from the templates; it observed no real server.
 - The fix was not run behind a real Apache. The tests hand the front door script and the pooled worker's rule the raw request URI as Apache does. The phase 0 vhost harness can repeat the lab run.
 - Forms the vhost check did not send (overlong UTF-8, a NUL, `%u` escapes) were not examined.
 
 # Tests
 
 - `t/unit/lib/21`: encoded and doubled-slash spellings of each refused kind are refused with and without a store; a doubly encoded letter, `/lazysite-assets/`, an encoded upper-case letter, a bare percent sign and an encoded space are not; a static file is still looked up by the name as sent.
-- `t/integration/847`: through `lazysite-front.pl` given `REQUEST_URI` alone, through it given `REDIRECT_URL`, and through the pooled worker's rule, four spellings get a 404 with the plain path's body and no file content.
-- `t/lint/42`: six new cases; the module and the processor's copy agree on each.
+- `t/integration/847`: through `lazysite-front.pl` and through the pooled worker's rule, each given `REDIRECT_URL` and each given `REQUEST_URI` alone, five spellings get a 404 with the plain path's body and no file content.
+- `t/lint/42`: ten new cases; the module and the processor's copy agree on each.

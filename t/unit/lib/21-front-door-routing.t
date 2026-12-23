@@ -197,7 +197,7 @@ subtest 'a refused path is refused however it is spelt (SM1638)' => sub {
             '/%6cazysite/lazysite.conf', '/%6Cazysite/auth/.secret', '/l%61zysite',     '/%6c%61%7a%79%73%69%74%65/x',
             '//lazysite/lazysite.conf',  '///lazysite',              '/lazysite%2fx',   '/%2flazysite/x',
             '/page.md%2ebrief',          '/page.md.brie%66',         '/%2ehidden.json', '/assets/%2ecache/x.png',
-            '/%6cazysite/x?y=1',
+            '/%6cazysite/x?y=1',         '/lazysite%3fx',            '/page.md.brief%3Fx', '/a/%2ewell-known/x',
             )
         {
             is( r($u)->{surface}, 'denied', "$u is refused ($w)" );
@@ -213,6 +213,7 @@ subtest 'a refused path is refused however it is spelt (SM1638)' => sub {
         isnt( r('/100%/x')->{surface},                  'denied', "a bare percent sign is not an escape ($w)" );
         isnt( r('/a%20b/c')->{surface},                 'denied', "an encoded space refuses nothing ($w)" );
         isnt( r('/.well-known/security.txt')->{surface}, 'denied', "/.well-known/ still passes ($w)" );
+        isnt( r('/%2ewell-known/security.txt')->{surface}, 'denied', "and spelt with an encoded dot ($w)" );
     }
     acls_off();
 

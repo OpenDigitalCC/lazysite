@@ -149,7 +149,17 @@ subtest 'an encoded /lazysite/ gets the front door\'s answer, as the plain path 
         );
         return run_child( [ $^X, "$root/lazysite-front.pl" ], stderr => 'discard' )->{out};
     };
-    my %in = ( %way, 'lazysite-front.pl given the raw request URI' => $raw_front );
+
+    # Apache's pool template proxies to the worker with REQUEST_URI and no REDIRECT_URL.
+    my $raw_worker = sub {
+        my ($uri) = @_;
+        return run_processor( $d, $uri, LAZYSITE_FRONT_DOOR => 1, REDIRECT_URL => undef, REQUEST_URI => $uri );
+    };
+    my %in = (
+        %way,
+        'lazysite-front.pl given the raw request URI' => $raw_front,
+        'the pool worker given the raw request URI'   => $raw_worker,
+    );
     my $body = sub { my ($o) = @_; $o =~ s/\A.*?\r?\n\r?\n//s; return $o };
     for my $store ( 0, 1 ) {
         spit( "$d/lazysite/auth/acls.json", "{}\n" ) if $store;
@@ -158,7 +168,7 @@ subtest 'an encoded /lazysite/ gets the front door\'s answer, as the plain path 
             my $plain = $in{$w}->('/lazysite/lazysite.conf');
             like( $plain, qr/Status: 404/, "$w, $with: the plain path is a 404" );
             for my $uri ( '/%6cazysite/lazysite.conf', '/l%61zysite/lazysite.conf', '//lazysite/lazysite.conf',
-                '/%6cazysite/auth/acls.json' )
+                '/%6cazysite/auth/acls.json', '/lazysite%3fx' )
             {
                 my $out = $in{$w}->($uri);
                 unlike( $out, qr/site_name/, "$w, $with: $uri is not served" );
