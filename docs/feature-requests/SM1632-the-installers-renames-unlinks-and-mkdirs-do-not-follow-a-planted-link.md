@@ -55,6 +55,10 @@ A subtree that is a link (`lazysite/cache`, `logs`, `backups` or the cgi-bin on 
 
 Without `/proc`, a non-root run falls back to the plain path for the names it takes through a held directory and says once on STDERR `no /proc: a link above a path is not seen and paths are not held against a swap` (the check for a link above reads /proc, so it is lost with the hold); as root the helpers refuse and say why. A page whose source is removed but whose render could not be is reported as left, since the render would go on being served. The digest sidecar is the run's own, 0640, in the group the backups directory gives it, as the archive is. `_open_nofollow` needs read permission on the directory it holds.
 
+# Ruled
+
+The owner ruled on 23 December 2026 that the refusal of a linked `cache`, `logs`, `backups` or `cgi-bin` stays as built, with no setting for trusted links. An operator who links one of these replaces the link with a real directory or a mount before upgrading.
+
 # Still open
 
 - The SM1590 page aside and back renames of the moved-page step and `restore_asides` (SM1630 moved that code; its `remove_stale_asides` unlink goes through the helper).
