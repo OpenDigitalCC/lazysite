@@ -4398,6 +4398,29 @@ sub report_stale_registries {
     return;
 }
 
+# SM1641: is every file under $dir a settings file (*.conf) or its lock, with at
+# least one of them and no link? Reads names, never content.
+sub _only_settings_files {
+    my ($dir) = @_;
+    return 0 unless defined $dir && -d $dir && !-l $dir;
+    my ( $files, $other ) = ( 0, 0 );
+    require File::Find;
+    File::Find::find(
+        {
+            no_chdir => 1,
+            wanted   => sub {
+                return if $File::Find::name eq $dir;
+                if ( -l $_ ) { $other++; return }
+                return if -d $_;
+                if ( m{/(?:\.[^/]+\.lock|[^/.][^/]*\.conf)\z} ) { $files++ }
+                else                                          { $other++ }
+            },
+        },
+        $dir
+    );
+    return $files && !$other ? 1 : 0;
+}
+
 sub report_engine_tree {
     my $d = $opt{docroot};
 
@@ -4406,6 +4429,27 @@ sub report_engine_tree {
     my $inside = Lazysite::Paths::internal_lazysite_dir($d);
 
     if ( Lazysite::Paths::stray_lazysite($d) ) {
+
+        # SM1641: a `lazysite/` inside the document root that holds nothing but
+        # settings files (*.conf and their locks) is not a half-moved engine
+        # tree. Manager saves of an extension's settings wrote it there, on a
+        # site whose settings folder is beside the docroot, until SM1641. It
+        # can carry a password, inside the served tree, and nothing reads it.
+        # The path is named; no file's content is shown.
+        if ( _only_settings_files($inside) ) {
+            report(
+                'FAIL',
+                "$inside holds settings files that an earlier save of an "
+                    . "extension's settings wrote inside the document root. The "
+                    . 'settings folder beside the document root is the one in use, '
+                    . 'so these were never in effect, and a file here may hold a '
+                    . 'password in the served tree.',
+                "save the extension's settings again in the manager (the save "
+                    . 'removes its own stray file), or delete the folder named '
+                    . 'above. This tool will not delete it for you.'
+            );
+            return;
+        }
         report(
             'FAIL',
             'this site has an engine tree in BOTH places - beside the document '

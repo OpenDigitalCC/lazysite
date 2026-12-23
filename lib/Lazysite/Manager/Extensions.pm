@@ -39,6 +39,55 @@ our $PARTIAL_LIST_SECONDS = 60;
 # inside it before. Asked, never computed, so both layouts work on one
 # code path and a site migrates by moving the directory.
 sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
+
+# SM1641: THE FILE AN EXTENSION'S `config_file` NAMES.
+#
+# A descriptor writes it site-relative - `lazysite/forms/smtp.conf` - from when
+# the engine tree could only be inside the docroot. A leading `lazysite/` means
+# the SETTINGS FOLDER wherever it is, so the path is resolved through
+# Lazysite::Paths::site_path, as nav_file is (SM850). Joined to $DOCROOT
+# instead, a save on a site whose folder is beside the docroot answered ok,
+# changed the keys and wrote a new <docroot>/lazysite/ that nothing reads. Every
+# read and write of an extension's own file goes through here. undef for a name
+# that climbs out of the site.
+sub _extension_conf_path {
+    my ($config_file) = @_;
+    return undef unless defined $config_file && length $config_file;
+    return undef if $config_file =~ m{(?:\A|/)\.\.(?:/|\z)};
+    return Lazysite::Paths::site_path( $DOCROOT, $config_file );
+}
+
+# SM1641: the copy an earlier save left INSIDE the docroot, on a site whose
+# settings folder is elsewhere. Such a file can only have come from that
+# defect, and was never read by anything that mattered, so it is removed - not
+# merged. Only when the two paths are different files, compared by real path.
+# Also the lock beside it, and the folders that leaves empty, up to but never
+# including the docroot. Returns a sentence for the audit row, or ''.
+sub _remove_stray_extension_conf {
+    my ( $config_file, $real ) = @_;
+    return '' unless defined $config_file && $config_file =~ m{\A/*lazysite/};
+    ( my $rel = $config_file ) =~ s{\A/+}{};
+    my $doc = $DOCROOT;
+    $doc =~ s{/+\z}{};
+    my $stray = "$doc/$rel";
+    return '' unless -f $stray && !-l $stray;
+    my ( $rs, $rr ) = ( realpath($stray), realpath($real) );
+    return '' unless defined $rs && defined $rr && $rs ne $rr;
+    my ( $dir, $base ) = $stray =~ m{\A(.*)/([^/]+)\z};
+    my $gone = 0;
+    for my $f ( $stray, "$dir/.$base.lock" ) {
+        $gone++ if -e $f && unlink $f;
+    }
+    return '' unless $gone;
+    my $dirs = 0;
+    while ( length $dir > length $doc && $dir =~ m{\A\Q$doc\E/} ) {
+        last unless rmdir $dir;
+        $dirs++;
+        $dir =~ s{/[^/]+\z}{};
+    }
+    return "removed the stray copy $rel that an earlier save left inside the document root"
+        . ( $dirs ? " and $dirs empty folder" . ( $dirs == 1 ? '' : 's' ) : '' );
+}
 our $action //= '';    ## no critic (Variables::ProhibitAugmentedAssignmentInDeclaration)
 
 # SM1361: a refused site extension file is logged once per process
@@ -1119,7 +1168,7 @@ sub action_extension_read {
     my %want = map { $_ => 1 } @{ $desc->{config_keys} // [] },
         map { $_->{key} // () } @{ $desc->{config_schema} // [] };
     my $source
-        = $config_file         ? "$DOCROOT/$config_file"
+        = $config_file         ? _extension_conf_path($config_file)
         : $desc->{config_keys} ? _lz() . "/lazysite.conf"
         :                        undef;
     if ( defined $source ) {
@@ -1137,7 +1186,7 @@ sub action_extension_read {
     # SM1351 (ruling 214): a repeating section answers its records, each secret
     # field as whether it is set - never its value.
     if ( $config_file && ( my @rf = _records_fields($desc) ) ) {
-        my $kv = _read_kv_lines("$DOCROOT/$config_file");
+        my $kv = _read_kv_lines( _extension_conf_path($config_file) );
         $values{ $_->{key} } = _records_read( $kv, $_, $desc->{id} ) for @rf;
     }
 
@@ -1439,7 +1488,7 @@ sub action_extension_save {
             error => "'$k' is a repeating section, which only an extension with its own config file can keep" }
             unless $config_file;
         my ( $prep, $refusal ) = _records_prepare( $desc, $is_records{$k}, $values->{$k},
-            _read_kv_lines("$DOCROOT/$config_file") );
+            _read_kv_lines( _extension_conf_path($config_file) ) );
         return $refusal if $refusal;
         $rec_prep{$k} = $prep;
     }
@@ -1454,6 +1503,7 @@ sub action_extension_save {
     # Track which keys ACTUALLY changed - the UI posts the whole form, so
     # without a diff the audit says "8 settings" for a one-field edit.
     my @changed;
+    my $audit_note = '';
     my $apply = sub {
         my ( $content_ref, $k ) = @_;
         if ( ${$content_ref} =~ /^$k\s*:[ \t]*(.*)$/m ) {
@@ -1472,7 +1522,9 @@ sub action_extension_save {
         # $extension_conf, not $conf_path: this branch writes the EXTENSION'S OWN
         # config file, while the branch below writes lazysite.conf. They had the
         # same variable name, which reads as one thing written two ways.
-        my $extension_conf = "$DOCROOT/$config_file";
+        my $extension_conf = _extension_conf_path($config_file)
+            or return { ok => 0, kind => 'invalid', field => 'extension',
+                error => 'The extension names a settings file outside the site.' };
         my $dir            = dirname($extension_conf);
         make_path($dir) unless -d $dir;
 
@@ -1519,6 +1571,7 @@ sub action_extension_save {
         return { ok => 0, error => "Cannot write config: $werr" }
             unless $wok;
         close $lock;
+        $audit_note = _remove_stray_extension_conf( $config_file, $extension_conf );
         # A record removed takes its secret with it.
         for my $k ( sort keys %rec_prep ) {
             Lazysite::Secrets::clear( _lz(), $desc->{id}, $_ ) for @{ $rec_prep{$k}{removed} };
@@ -1560,7 +1613,8 @@ sub action_extension_save {
             if defined $key && extension_enabled($key);
     }
     return { ok => 1, changed => [ sort @changed ], ( $hook ? ( hook => $hook ) : () ),
-        ( $index ? ( index => $index ) : () ) };
+        ( $index ? ( index => $index ) : () ),
+        ( length $audit_note ? ( audit_note => $audit_note ) : () ) };
 }
 
 sub action_extension_action {

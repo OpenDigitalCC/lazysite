@@ -3129,6 +3129,9 @@ if ( ( $ENV{REQUEST_METHOD} // '' ) eq 'POST' || $AUDIT_FAILED ) {
         if $action eq 'backup-create' && ref $result eq 'HASH' && length( $result->{name} // '' );
     $aud_action = undef
         if $action eq 'backup-create' && ref $result eq 'HASH' && $result->{in_progress};
+    # SM1641: a save that removed a stray copy of the extension's settings says so.
+    $aud_extra = $result->{audit_note}
+        if $action eq 'extension-save' && ref $result eq 'HASH' && length( $result->{audit_note} // '' );
     # SM503: a data action's material object is the TABLE, not the dispatcher
     # path - the sysop's trail showed data-import and data-row-save rows
     # all targeting "/", which answers none of the questions a trail exists

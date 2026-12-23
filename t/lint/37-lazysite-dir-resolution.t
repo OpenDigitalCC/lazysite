@@ -246,6 +246,45 @@ subtest 'nothing derives the engine dir behind the resolver' => sub {
         or diag( join "\n", @stale );
 };
 
+subtest 'a descriptor path is not joined to the docroot behind the resolver' => sub {
+    # SM1641: the subtest above reads the literal "<docroot>/lazysite". A
+    # descriptor's `config_file` is `lazysite/forms/smtp.conf`, so
+    # "$DOCROOT/$config_file" is the same construction with the word held in a
+    # variable, and the scan above cannot see it. The manager saved Form SMTP's
+    # settings into a new <docroot>/lazysite/ on a site whose settings folder is
+    # beside the docroot, and answered ok. The fields are pinned by name, so the
+    # check stays quiet about every other join: a docroot variable, then a slash,
+    # then one of these. Such a path goes through Lazysite::Paths::site_path.
+    my $field = qr/(?:config_file|conf_file|store_file)/;
+    my $shape = qr{\$\{?\w*(?:docroot|doc|root|d)\}?/\$\{?(?:\w+->\{)?\w*$field\b}i;
+    my @files;
+    File::Find::find( sub { push @files, $File::Find::name if /\.(?:pm|pl)\z/ && -f },
+        "$root/lib", "$root/tools", "$root/extensions" );
+    push @files, grep { -f } glob("$root/lazysite-*.pl"), glob("$root/lazysite-processor/*.pm");
+    cmp_ok( scalar @files, '>', 100, 'the canary: found the Perl that ships' );
+
+    my @offenders;
+    for my $f ( sort @files ) {
+        ( my $rel = $f ) =~ s{\A\Q$root/\E}{};
+        open my $fh, '<', $f or die "$rel: $!";
+        my @lines = <$fh>;
+        close $fh;
+        for my $i ( 0 .. $#lines ) {
+            next if $lines[$i] =~ /^\s*#/;
+            push @offenders, "$rel:" . ( $i + 1 ) . ": $lines[$i]" if $lines[$i] =~ $shape;
+        }
+    }
+    is_deeply( \@offenders, [],
+        'no descriptor path is joined to a docroot - it goes through Lazysite::Paths::site_path' )
+        or diag( join '', @offenders );
+
+    # The shape, shown to catch what it is for.
+    ok( q{"$DOCROOT/$config_file"} =~ $shape,         'the scan reads "$DOCROOT/$config_file"' );
+    ok( q{"$docroot/$desc->{config_file}"} =~ $shape, '...and the same through a descriptor' );
+    ok( q{"$DOCROOT/${config_file}"} =~ $shape,       '...and a braced name' );
+    ok( q{"$DOCROOT/$rel"} !~ $shape,                 'but not an unrelated join' );
+};
+
 # N13-45: THE SHELL, TOO. The Hestia scripts that deploy, list and update sites
 # built "$DOC/lazysite" for themselves until 0.13.13, so on a migrated site the
 # rollout read its version as "?", listed it as never installed, re-ran the
