@@ -209,7 +209,9 @@ sub _tool_path {
 }
 
 # The user-management tool. LAZYSITE_USERS_TOOL wins.
-sub _users_tool_path { return _tool_path( 'LAZYSITE_USERS_TOOL', 'tools/lazysite-users.pl' ) }
+# SM1640: the one rule every surface finds it by (Lazysite::Paths::find_users_tool);
+# $0 is the CGI that loaded this module.
+sub _users_tool_path { return Lazysite::Paths::find_users_tool( $DOCROOT, $0 ) }
 
 # One request against tools/lazysite-users.pl --api, decoded. The three
 # failure sentences are PASSED IN rather than unified: both callers surface
@@ -219,7 +221,14 @@ sub _users_tool_path { return _tool_path( 'LAZYSITE_USERS_TOOL', 'tools/lazysite
 sub _users_tool_run {
     my ( $payload, $unavailable, $cannot_run, $invalid ) = @_;
     my $script = _users_tool_path();
-    return { ok => 0, error => $unavailable } unless $script;
+    unless ($script) {
+        # SM1640: the client is told what the caller words; the operator's log
+        # says what was looked for.
+        log_event( 'ERROR', '', 'account tool not found',
+            action => ( ref $payload eq 'HASH' ? $payload->{action} // '' : '' ),
+            tried => join( ' ', Lazysite::Paths::users_tool_candidates( $DOCROOT, $0 ) ) );
+        return { ok => 0, error => $unavailable };
+    }
     my ( $out, $in );
     local $SIG{PIPE} = 'IGNORE';    # SM959: a child that exits early must not kill us
     my $pid = eval { open2( $out, $in, $^X, $script, '--api', '--docroot', $DOCROOT ) };

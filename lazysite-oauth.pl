@@ -109,14 +109,14 @@ sub redirect {
 # Talk to the users tool (for connect-code redemption).
 sub users_api {
     my ($payload) = @_;
-    my $tool;
-    for my $c ( $ENV{LAZYSITE_USERS_TOOL},
-        dirname( Cwd::abs_path(__FILE__) ) . "/tools/lazysite-users.pl",
-        dirname( Cwd::abs_path(__FILE__) ) . "/../tools/lazysite-users.pl",
-        "$DOCROOT/../tools/lazysite-users.pl" ) {
-        if ( defined $c && -f $c ) { $tool = $c; last }
+    # SM1640: the one rule every surface finds the account tool by.
+    my $tool = Lazysite::Paths::find_users_tool( $DOCROOT, __FILE__ );
+    unless ($tool) {
+        log_event( 'ERROR', '', 'account tool not found',
+            action => $payload->{action} // '',
+            tried => join( ' ', Lazysite::Paths::users_tool_candidates( $DOCROOT, __FILE__ ) ) );
+        return { ok => 0 };
     }
-    return { ok => 0 } unless $tool;
     my ( $out, $in );
     local $SIG{PIPE} = 'IGNORE';    # SM959: a child that exits early must not kill us
     my $pid = eval { open2( $out, $in, $^X, $tool, '--api', '--docroot', $DOCROOT ) }

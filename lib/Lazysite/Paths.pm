@@ -43,6 +43,7 @@ use Exporter 'import';
 
 our @EXPORT_OK = qw(lazysite_dir external_lazysite_dir internal_lazysite_dir site_path
     stray_lazysite canonical_docroot processor_candidates find_processor dev_extension_dirs
+    users_tool_candidates find_users_tool
     pool_conf_for pool_front_door_for docroot_of);
 
 our $DIRNAME = 'lazysite';
@@ -313,6 +314,54 @@ sub find_processor {
     my ( $docroot, $script ) = @_;
     for my $c ( processor_candidates( $docroot, $script ) ) {
         return $c if -f $c && -r _;
+    }
+    return undef;
+}
+
+# SM1640: ONE RULE FINDS THE ACCOUNT TOOL (tools/lazysite-users.pl) for every
+# surface that runs it - the sign-in CGI, the OAuth CGI, MCP and the manager API.
+#
+# Four copies of the list had come to disagree, and the package's own layout was
+# the one none of them covered: /usr/share/lazysite/lazysite-auth.pl with
+# /usr/share/lazysite/tools/lazysite-users.pl, the tool in tools/ BESIDE the
+# script. The sign-in CGI looked in ../tools and under the docroot's parent, found
+# nothing, and answered a reset request and a claim as if the tool had refused.
+#
+# The candidates, in order; the first that is a file wins:
+#
+#   1. LAZYSITE_USERS_TOOL, when set (a test or an operator pointed at one).
+#   2. tools/ beside the script, then ../tools: the package and the image, the
+#      repository run in place, the tarball install with the tool beside cgi-bin.
+#      "Beside the script" is its real directory (abs_path, as processor_candidates
+#      reads it), and then the directory it was started through when that differs,
+#      so a symlinked cgi-bin entry finds the tool where it did before.
+#   3. the docroot's ../tools, where install.pl puts it whatever --cgibin was.
+#
+# $script is the running script ($0 where the caller has no better), $docroot the
+# site's. Returns the candidates, in order, duplicates dropped.
+sub users_tool_candidates {
+    my ( $docroot, $script ) = @_;
+    my @c;
+    my $env = $ENV{LAZYSITE_USERS_TOOL};
+    push @c, $env if defined $env && length $env;
+    $script //= $0;
+    if ( defined $script && length $script ) {
+        require Cwd;
+        my $real = Cwd::abs_path($script);
+        my @dirs = grep { defined && length } ( ( defined $real ? dirname($real) : undef ), dirname($script) );
+        for my $d (@dirs) {
+            push @c, "$d/tools/lazysite-users.pl", "$d/../tools/lazysite-users.pl";
+        }
+    }
+    push @c, "$docroot/../tools/lazysite-users.pl" if defined $docroot && length $docroot;
+    my %seen;
+    return grep { !$seen{$_}++ } @c;
+}
+
+sub find_users_tool {
+    my ( $docroot, $script ) = @_;
+    for my $c ( users_tool_candidates( $docroot, $script ) ) {
+        return $c if -f $c;
     }
     return undef;
 }

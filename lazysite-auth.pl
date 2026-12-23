@@ -85,6 +85,10 @@ $Lazysite::Auth::Session::LAZYSITE_DIR = $LAZYSITE_DIR;    # SM411
 my @CONF_LINES;
 my $CONF_READ = 0;
 
+# SM1640: why the last users_tool_api call got no answer ('' when it got one);
+# see users_tool_api.
+my $USERS_TOOL_FAULT = '';
+
 # FDO-2: one pass over lazysite.conf per request.
 #
 # _bad_url_guard reads the file on EVERY request, and a login then reads it
@@ -705,7 +709,7 @@ sub _account_gates {
         my $v = users_tool_api( { action => 'mfa-verify', username => $username, code => $code } );
         unless ( ref $v eq 'HASH' && $v->{ok} ) {
             log_event( 'WARN', $username, 'login refused: 2FA required or invalid', ip => $ip );
-            _audit_auth( $username, 'login', 'fail', 'mfa' );
+            _audit_auth( $username, 'login', 'fail', length $USERS_TOOL_FAULT ? "mfa: $USERS_TOOL_FAULT" : 'mfa' );
             sleep $LOGIN_DELAY;
             redirect("$auth_redirect?error=mfa");
             return 0;
@@ -943,7 +947,9 @@ sub handle_claim {
     unless ( ref $r eq 'HASH' && $r->{ok} ) {
         sleep $LOGIN_DELAY;
         log_event( 'WARN', $username, 'claim redeem failed', ip => $ip );
-        _audit_auth( $username, 'claim-redeem', 'fail', '' );
+        # SM1640: a tool that could not be found or read is the operator's to know;
+        # a refused claim stays as it was (no detail).
+        _audit_auth( $username, 'claim-redeem', 'fail', $USERS_TOOL_FAULT );
         redirect("/claim?u=$username&error=1");
         return;
     }
@@ -981,34 +987,55 @@ HTML
     return;
 }
 
-# Locate the users tool (same candidates as the manager API).
+# Locate the users tool: the one rule every surface uses (SM1640,
+# Lazysite::Paths::find_users_tool). __FILE__ is this script's own path, so a
+# symlinked cgi-bin entry and the package's /usr/share/lazysite both resolve.
 sub _users_tool_path {
-    for my $c (
-        $ENV{LAZYSITE_USERS_TOOL},
-        dirname($0) . "/../tools/lazysite-users.pl",
-        "$DOCROOT/../tools/lazysite-users.pl",
-    ) {
-        return $c if defined $c && -f $c;
-    }
-    return undef;
+    return Lazysite::Paths::find_users_tool( $DOCROOT, __FILE__ );
 }
 
+# SM1640: WHY THE LAST users_tool_api CALL GOT NO ANSWER, as a fixed phrase - ''
+# when it got one. A caller whose request ends there says so in the audit trail
+# (the visitor's answer is unchanged): before this, a tool that could not be
+# found made a password-reset request and a claim fail without a trace.
+# A file-scope scalar (declared with the other state above the first sub that
+# reads it, t/lint/39), set at the start of every call: a CGI is one request.
+
 # Invoke the users tool in --api mode with a JSON payload; return the
-# decoded response (or undef on any failure).
+# decoded response (or undef on any failure). On failure $USERS_TOOL_FAULT says
+# which, and one log line names what was looked for.
 sub users_tool_api {
     my ($payload) = @_;
-    my $tool = _users_tool_path() or return undef;
+    $USERS_TOOL_FAULT = '';
+    my $tool = _users_tool_path();
+    unless ($tool) {
+        $USERS_TOOL_FAULT = 'the account tool was not found';
+        log_event( 'ERROR', '', 'account tool not found',
+            action => $payload->{action} // '',
+            tried => join( ' ', Lazysite::Paths::users_tool_candidates( $DOCROOT, __FILE__ ) ) );
+        return undef;
+    }
     require JSON::PP;
     my ( $out, $in );
     local $SIG{PIPE} = 'IGNORE';    # SM959: a child that exits early must not kill us
     my $pid = eval { open2( $out, $in, $^X, $tool, '--api', '--docroot', $DOCROOT ) };
-    return undef unless $pid;
+    unless ($pid) {
+        $USERS_TOOL_FAULT = 'the account tool could not be run';
+        log_event( 'ERROR', '', 'account tool could not be run', action => $payload->{action} // '', tool => $tool );
+        return undef;
+    }
     print $in JSON::PP::encode_json($payload);
     close $in;
     my $resp = do { local $/; <$out> };
     close $out;
     waitpid $pid, 0;
-    return eval { JSON::PP::decode_json( $resp // '{}' ) };
+    my $r = eval { JSON::PP::decode_json( $resp // '{}' ) };
+    unless ( ref $r eq 'HASH' ) {
+        $USERS_TOOL_FAULT = 'the account tool gave no readable answer';
+        log_event( 'ERROR', '', 'account tool gave no readable answer', action => $payload->{action} // '', tool => $tool );
+        return undef;
+    }
+    return $r;
 }
 
 # Service killswitch (0.9.0): the AI-partner token surface (pairing-key exchange
@@ -1076,6 +1103,7 @@ sub handle_exchange {
     unless ( ref $r eq 'HASH' && $r->{ok} ) {
         sleep $LOGIN_DELAY;
         log_event( 'WARN', $username, 'pairing exchange failed', ip => $ip );
+        _audit_auth( $username, 'token-exchange', 'fail', $USERS_TOOL_FAULT, 'api' ) if length $USERS_TOOL_FAULT;
         json_response( { ok => 0, error => 'Invalid or expired pairing key' }, 401 );
         return;
     }
@@ -1144,11 +1172,13 @@ sub handle_rotate {
             return;
         }
         log_event( 'WARN', $u, 'token rotation: invalid current token', ip => $ip );
+        _audit_auth( $u, 'token-rotate', 'fail', $USERS_TOOL_FAULT, 'api' ) if length $USERS_TOOL_FAULT;
         json_response( { ok => 0, error => 'Invalid token' }, 401 );
         return;
     }
     my $r = users_tool_api( { action => 'token-rotate', username => $u } );
     unless ( ref $r eq 'HASH' && $r->{ok} ) {
+        _audit_auth( $u, 'token-rotate', 'fail', length $USERS_TOOL_FAULT ? $USERS_TOOL_FAULT : 'rotation refused', 'api' );
         json_response( { ok => 0, error => 'Rotation failed' }, 500 );
         return;
     }
@@ -1219,7 +1249,16 @@ sub _forgot_dispatch {
     return unless ui_enabled($user);    # interactive accounts only
 
     my $r = users_tool_api( { action => 'claim-create', username => $user } );
-    return unless ref $r eq 'HASH' && $r->{ok} && $r->{claim};
+    unless ( ref $r eq 'HASH' && $r->{ok} && $r->{claim} ) {
+        # SM1640: a request that stopped here left no trace. The visitor's answer is
+        # the generic one; the operator's trail says what it was. The reason is a
+        # fixed phrase: no address, nothing the visitor typed beyond the account the
+        # other rows of this action already name.
+        my $why = length $USERS_TOOL_FAULT ? $USERS_TOOL_FAULT : 'the account tool did not issue a claim';
+        log_event( 'WARN', $user, 'forgot-password claim not issued', ip => $ip, why => $why );
+        _audit_auth( $user, 'forgot', 'fail', "reset link not issued - $why", 'ui' );
+        return;
+    }
 
     my $scheme = $ENV{HTTPS} ? 'https' : 'http';
     my $host   = $ENV{HTTP_HOST} // '';

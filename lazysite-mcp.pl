@@ -371,16 +371,20 @@ sub _run_json_tool {
 }
 
 sub _users_tool {
-    my $bin = dirname( Cwd::abs_path(__FILE__) );
-    return _sibling_tool( $ENV{LAZYSITE_USERS_TOOL},
-        "$bin/tools/lazysite-users.pl",
-        "$bin/../tools/lazysite-users.pl",
-        "$DOCROOT/../tools/lazysite-users.pl" );
+    # SM1640: the one rule every surface finds the account tool by.
+    return Lazysite::Paths::find_users_tool( $DOCROOT, __FILE__ );
 }
 
 sub _users_api {
     my ($payload) = @_;
-    my $tool = _users_tool() or return undef;
+    my $tool = _users_tool();
+    unless ($tool) {
+        # SM1640: said once, with what was looked for; the caller's answer is unchanged.
+        log_event( 'ERROR', '', 'account tool not found',
+            action => $payload->{action} // '',
+            tried => join( ' ', Lazysite::Paths::users_tool_candidates( $DOCROOT, __FILE__ ) ) );
+        return undef;
+    }
     my ( $ran, $resp ) = _run_json_tool(
         [ $tool, '--api', '--docroot', $DOCROOT ], encode_json($payload) );
     return undef unless $ran;

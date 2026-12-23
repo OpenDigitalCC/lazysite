@@ -474,6 +474,21 @@ sub send_message {
     return;
 }
 
+# SM1640: THE Date HEADER of every message this script sends (RFC 5322 3.6.1:
+# a message has exactly one). UTC with a numeric zone, and the day and month
+# names written here rather than taken from strftime, which follows the
+# process's locale and would put a non-English name in a header. Both writers
+# below call it, and the closed header list of send_message does not allow a
+# Date, so a message carries one.
+sub message_date {
+    my ($t) = @_;
+    $t //= time();
+    my @day = qw(Sun Mon Tue Wed Thu Fri Sat);
+    my @mon = qw(Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec);
+    my ( $s, $mi, $h, $d, $mo, $y, $wd ) = gmtime($t);
+    return sprintf '%s, %02d %s %04d %02d:%02d:%02d +0000', $day[$wd], $d, $mon[$mo], $y + 1900, $h, $mi, $s;
+}
+
 sub send_via_sendmail {
     my ( $sendmail, $from, $to, $subject, $body, $ctype, $extra ) = @_;
     $ctype ||= 'text/plain; charset=utf-8';
@@ -496,6 +511,7 @@ sub send_via_sendmail {
     print $fh "From: $from\n";
     print $fh "To: $to\n";
     print $fh "Subject: $subject\n";
+    print $fh 'Date: ' . message_date() . "\n";    # SM1640: RFC 5322 requires it
     print $fh "$_\n" for @{ $extra || [] };    # SM1020: from a closed list (send_message)
     print $fh "Content-Type: $ctype\n";
     print $fh "MIME-Version: 1.0\n";
@@ -655,6 +671,7 @@ sub send_via_smtp {
     $smtp->datasend("From: $from\n");
     $smtp->datasend("To: $to\n");
     $smtp->datasend("Subject: $subject\n");
+    $smtp->datasend( 'Date: ' . message_date() . "\n" );    # SM1640
     $smtp->datasend("$_\n") for @{ $extra || [] };    # SM1020
     $smtp->datasend( "Content-Type: " . ( $ctype || 'text/plain; charset=utf-8' ) . "\n" );
     $smtp->datasend("MIME-Version: 1.0\n");
