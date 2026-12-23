@@ -93,6 +93,7 @@ p0v_cleanup() {
         p0v_log "kept the scratch site: $P0V_WORK"
     fi
 }
+p0v_args=("$@")
 
 out=""
 only=""
@@ -117,7 +118,7 @@ fi
 # Bounded: re-execute under timeout, once.
 if [ -z "${P0V_TIMED:-}" ]; then
     export P0V_TIMED=1
-    exec timeout -k 30 "$P0V_MAX_SECONDS" bash "$0" "$@"
+    exec timeout -k 30 "$P0V_MAX_SECONDS" bash "$0" "${p0v_args[@]}"
 fi
 
 if [ "$(id -u)" = 0 ]; then
