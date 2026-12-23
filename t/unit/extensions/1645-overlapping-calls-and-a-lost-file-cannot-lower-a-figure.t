@@ -227,6 +227,44 @@ subtest 'F1a: a call that cannot get the lock reads nothing, writes nothing, and
     ok( -f $lock, 'the lock file is still there: it is never removed' );
 };
 
+# The second review: a lock file this call may not open for writing (another unix user made
+# it) is still a lock, taken on a read-only handle; and a lock that cannot be had at all is
+# said on STDERR and the call goes on, as every call did before the lock existed.
+subtest 'the lock holds through a read-only lock file, and a call says so when there is no lock to be had' => sub {
+    plan skip_all => 'root opens any file for writing' if $> == 0;
+    my $d    = whole_site();
+    my $base = ask( $d, '--export', '--window', 30 );
+    my $lock = "$d/lazysite/cache/stats-export.lock";
+    chmod 0444, $lock or die "chmod: $!";
+    log_lines( $d, 0, 20, 100 );
+    open my $held, '<', $lock or die "$lock: $!";
+    flock( $held, LOCK_EX ) or die "flock: $!";
+    my $busy = ask( $d, '--export', '--window', 30 );
+    ok( $busy->{ingest}{busy}, 'a call that can only read the lock file still waits on it and is busy' ) or diag explain $busy;
+    flock( $held, LOCK_UN );
+    close $held;
+    my $after = ask( $d, '--export', '--window', 30 );
+    ok( $after->{ok} && !$after->{partial}, 'with the lock free it reads and is whole' ) or diag explain $after;
+
+    # no lock to be had: the file cannot be opened at all
+    chmod 0000, $lock or die "chmod: $!";
+    log_lines( $d, 0, 20, 100 );
+    my $err = "$d/stderr.txt";
+    my $pid = fork() // die "fork: $!";
+    if ( !$pid ) {
+        open STDERR, '>', $err or exit 9;
+        open STDOUT, '>', '/dev/null' or exit 9;
+        exec $^X, $ext, '--export', '--window', 30, '--docroot', $d;
+        exit 9;
+    }
+    waitpid $pid, 0;
+    is( $? >> 8, 0, 'a call with no lock to be had still answers' );
+    like( slurp($err), qr/stats: no lock on .*stats-export\.lock .*runs without one/, 'and says once on STDERR that it ran without one' );
+    chmod 0644, $lock;
+    my $last = ask( $d, '--export', '--window', 30 );
+    cmp_ok( $last->{totals}{pageviews}, '>', $after->{totals}{pageviews}, 'and it read the waiting lines' ) or diag explain $last;
+};
+
 # ==========================================================================================
 # A set file replaced as a second call's save would replace it: a new file under a new name, the
 # core naming it, the old file unlinked.

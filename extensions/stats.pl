@@ -1731,20 +1731,50 @@ sub _lock_open {
     require Fcntl;
     my $dir = _lz($DOCROOT) . "/cache";
     return undef unless -d $dir;
-    sysopen( my $fh, _lock_path(), Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0666 ) or return undef;
+    my $fh;
+
+    # A lock file another unix user made (the daily job beside the web user) may not be
+    # writable here; a flock is as good on a read-only handle, so that is tried too.
+    unless ( sysopen( $fh, _lock_path(), Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0666 )
+        || sysopen( $fh, _lock_path(), Fcntl::O_RDONLY() ) )
+    {
+        _lock_unavailable("cannot open: $!");
+        return undef;
+    }
     $LOCK{fh} = $fh;
     return $fh;
+}
+
+# The lock cannot be had at all (the file cannot be opened, or the filesystem has no
+# flock). The call goes on without one, as every call did before the lock existed, and
+# says so once on STDERR: an unreadable file is still a failed load (F1b), so a figure
+# cannot come out low, but two overlapping calls may each redo the other's work.
+sub _lock_unavailable {
+    my ($why) = @_;
+    return if $LOCK{warned}++;
+    print STDERR "stats: no lock on " . _lock_path() . " ($why); this call runs without one\n";
+    return;
 }
 
 # True once the exclusive lock is held, false when it was not got within $bound seconds.
 sub _lock_exclusive {
     my ($bound) = @_;
     require Fcntl;
-    my $fh = _lock_open() or return 1; # no cache directory: nothing is saved, nothing to lock
-    my $until = time() + $bound;
+    require Errno;
+
+    # no cache directory (nothing is saved, nothing to lock), or no lock to be had
+    my $fh    = _lock_open() or return 1;
+    my $until = Time::HiRes::time() + $bound;
     while (1) {
         return 1 if flock( $fh, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() );
-        return 0 if time() >= $until;
+
+        # only "another call holds it" is a reason to wait; anything else (a filesystem
+        # without flock) would otherwise read as busy for ever
+        unless ( $!{EWOULDBLOCK} || $!{EAGAIN} || $!{EINTR} ) {
+            _lock_unavailable("flock: $!");
+            return 1;
+        }
+        return 0 if Time::HiRes::time() >= $until;
         Time::HiRes::sleep(0.05);
     }
 }

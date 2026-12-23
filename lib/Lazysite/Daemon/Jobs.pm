@@ -82,6 +82,12 @@ sub stats_rollup {
     return { ok => 0, error => 'the stats extension printed no JSON' }
         unless ref $idx eq 'HASH';
 
+    # SM1643: another call held the cache lock for the whole of this job's wait, so
+    # nothing was read and no day was closed. That is not a success; the next run
+    # (or the next page call) does the work.
+    return { ok => 0, error => 'another read of the visitor log was in progress; nothing was rolled up this run' }
+        if ref $idx->{ingest} eq 'HASH' && $idx->{ingest}{busy};
+
     # "No stats index yet." is not a failure: the export ran and found no
     # traffic to roll up, which is what a new site looks like.
     my $days = ref $idx->{days} eq 'ARRAY' ? scalar @{ $idx->{days} } : 0;
