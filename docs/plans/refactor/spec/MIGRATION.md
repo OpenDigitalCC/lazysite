@@ -210,7 +210,8 @@ Work:
    versioned write-once directories with the release manifest (CORE 5.8.5).
    No module account is created (`DynamicUser`), except that the form of a
    `work` area is open (CORE 5.8.2, N2: a static uid may be needed for it); the
-   `TasksMax=` term from the exec profile is set here (CORE 5.8.2).
+   `TasksMax=` formula needs a term from the exec profile, and the phase which
+   sets it is not yet stated (CORE 5.8.2).
 4. The dynamic half of `Lazysite::Module::Test` and the bench scenarios it
    generates; baselines for adopted modules recorded by the gate job.
 5. The CGI and FastCGI adapters calling the kernel for the routes it owns; at

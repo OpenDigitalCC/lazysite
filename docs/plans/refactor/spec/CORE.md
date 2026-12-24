@@ -378,7 +378,9 @@ root installer, isolated modules are refused (5.8.3).
 
 Evidence (read-only study; no root on the study host, so nothing ran in a
 unit there; MIGRATION phase 0 item 5 ran the units on a lab VM, systemd
-257.13, and 123 of 123 cases passed, with the deviations noted below:
+257.13, and 123 of 123 cases passed, 4 not covered (the vhost templates, the
+Hestia host, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`), with
+the deviations noted below:
 `phase0/SPIKE-ISOLATION.md` sections 1 and 6):
 
 - The pool launcher starts as root and drops to the site user before it execs
@@ -427,9 +429,10 @@ runs no supervisor process and core needs no control channel. The service:
   `SystemCallArchitectures=native`, `KillMode=control-group`; `LimitCPU=`,
   `LimitAS=`, `LimitNOFILE=`, `TasksMax=` (four per `max_concurrent` slot plus
   two, plus a term from the module's exec profile so a module that runs
-  programs can start them: 10 for `max_concurrent` 2 was enough for a module
-  with no program and not for one running `git push`, which needed 24;
-  the term's value is not set and is settled when phase 2 builds the units;
+  programs can start them: 10 for `max_concurrent` 2 was enough for `p0a` and
+  not for `p0b`, because one `git push` needs the call child, `git`,
+  `git-remote-http`, the askpass helper and `pack-objects`; `p0b` ran with 24;
+  the term's value is not set, and the phase which sets it is not yet stated;
   `phase0/SPIKE-ISOLATION.md` section 6 item 6);
 - network per `isolation.egress`: `none` and `brokered`: `PrivateNetwork=yes`,
   `RestrictAddressFamilies=AF_UNIX`; `direct`: `RestrictAddressFamilies=AF_UNIX
@@ -501,7 +504,7 @@ egress mode or limits.
 
 | Shape | Isolated modules |
 |---|---|
-| systemd host with a root installer (pool, `lazysited`, Hestia with `--pool on`) | Available. Documented in systemd 257 on the study host; run in a unit on the lab VM (systemd 257.13), 123 cases pass (phase 0, `phase0/SPIKE-ISOLATION.md` section 1). Hestia not verified (MODULE-MAP U-14; no run exists, `../PHASE-0-REPORT.md` section 2 item 2) |
+| systemd host with a root installer (pool, `lazysited`, Hestia with `--pool on`) | Available. Documented in systemd 257 on the study host; run in a unit on the lab VM (systemd 257.13), 123 of 123 cases pass, 4 not covered (the vhost templates, the Hestia host, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`; phase 0, `phase0/SPIKE-ISOLATION.md` section 1). Hestia not verified (MODULE-MAP U-14; no run exists, `../PHASE-0-REPORT.md` section 2 item 2) |
 | systemd host, plain CGI, units installed by root | Available; the CGI process (site user) connects to the socket |
 | Docker image | Refused (D38; draft 3's D36 withdrawn). The recommended later route is one sidecar container per isolated module (its own uid, no site volume, only the socket directory shared, network per egress mode), outlined here, not specified in core API 1.0 |
 | Plain CGI without root (shared hosting) | Refused. The policy file is site-owned there, so `lazysite check` reports "security enforcement: review only" for the in-process tier too (MODULE-SPEC CAP-1) |
@@ -1162,8 +1165,9 @@ Specified only so one could be added without core changes (owner decision D7):
 - Relayed surfaces: move to `warm_fork` where the module's work allows it (03
   §4 Perl alternative 3: Odoo 116 ms to 17 ms).
 - Dispatch: arrays resolved at build time; an empty point is one array check.
-- Run time: every module call is timed (monotonic clock; thread CPU on every
-  warm, cold and background call and one hot or post call in 16); budgets are
+- Run time: every module call is timed (monotonic and thread CPU clocks, both
+  on every warm, cold and background call and, for hot and post, both on the
+  same one call in 16, 5.17); budgets are
   judged per window; faulting non-security modules are degraded by a breaker
   with a core-chosen half-open probe and a 5-minute cap (5.17); isolated
   modules never sit on the hot path, and their crossing has its own ceiling

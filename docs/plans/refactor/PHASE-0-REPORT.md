@@ -234,8 +234,9 @@ Where each row landed (the edit pass of 24 December 2026; section numbers of the
    `README`.
 8. `CORE` 5.8.4, Cost (the pre-fork stays by the ruling; the claim is no longer stated as
    measured).
-9. `CORE` 5.8.2 (the work-area bullet and the identity and view bullet), 5.8.2 scale
-   paragraph and 5.9: stated as open (N2); `MIGRATION` phase 2 work item 3.
+9. `CORE` 5.8.2: the view (work-area) bullet was edited and the new work-area bullet added;
+   the identity bullet (`DynamicUser=yes`) is unchanged, flagged open under N2. Also the
+   5.8.2 scale paragraph and 5.9, stated as open (N2); `MIGRATION` phase 2 work item 3.
 10. `CORE` 5.8.2, hardening.
 11. `CORE` 5.8.2, `TasksMax=`; `MIGRATION` phase 2 work item 3.
 12. `CORE` 5.8.2, network.

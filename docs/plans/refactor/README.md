@@ -66,7 +66,11 @@ host of item 1. Open: the work-area form of CORE 5.8.2, until the cause of the
 
 1. The isolation spike on a lab host with root: the systemd units of CORE
    5.8.2 and every C-32 case, the call-child containment of V3-C1 included.
-   123 of 123 cases pass.
+   123 of 123 cases pass, 4 not covered (the vhost templates, the Hestia host,
+   `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`); in the second N1
+   run one case failed because "its push was rejected because run 1 had
+   already pushed to the same repository and the spike was not torn down
+   between the runs. It does not bear on the crossing".
 2. The crossing per isolated call on an idle host against the proposed 6 ms
    p95 ceiling, and the pre-forked fallback if over it. The 6 ms was not met;
    the owner ruled 13 ms p95 per crossing on lab hardware, with the pre-forked
