@@ -46,6 +46,16 @@ The server: no behaviour changed. The answer for a cursor at or past the end is 
 
 SM1637's behaviour (the find box, `?user=`) is as its tests pin it.
 
+# From the independent review
+
+A reviewer drove the page with scenarios of its own at 683 accounts (failures and retries, reloads, answers out of order, a server that repeats a page, accounts made and removed between pages) and removed each part of the fix in turn. No account was held twice and no cursor was asked twice. It judged the change fit to release. What it found, all left as they are:
+
+- An account opened with `?user=` and then deleted by someone else stays drawn until a reload, so the count can read one above the total ("683 of 682 shown"). While an account is pinned that way the two count lines can differ by one.
+- A server that answers a cursor with accounts the page already holds ends the list, and the rest are out of reach until a reload. A real list gets there only if a page's worth of accounts sorting before the loaded ones are made between two clicks.
+- A reload asks for at most 500 accounts, as before this change, so a page with more than 500 loaded shows 500 after a change, with the button to go on.
+- If an answer to "Show more accounts" never comes, the button does nothing until a reload or a new find text. A failed answer does not do this: the button stays and works.
+- The guard that keeps the total at or above the rows held has no test of its own.
+
 # Tests
 
 - `t/unit/users/1646-the-accounts-page-moves-forward-and-ends-at-the-total`: 683 accounts; the tool and the three kinds of caller through the manager door follow `next_cursor` with `limit` 50 to the end (14 answers, every account once, in the list's order, `total` 683 on each, no `next_cursor` on the last); cursors at and past the end; a reload's ask.
