@@ -127,10 +127,14 @@ subtest 'a folder with its own index keeps /path/' => sub {
     ( $s, $h, $body ) = ask('/both');
     like( $body, qr/BOTH-PAGE-BODY/, '/both is still the page' );
 
-    # A folder with no index, beside a page of its name: the page's address.
+    # A real folder with no index, beside a page of its name: left as the 404 it
+    # was. A web server that sends /bare to /bare/ because the folder exists would
+    # loop on a 301 back.
     ( $s, $h ) = ask('/bare/');
-    is( $s,              301,     '/bare/ (a folder with no index, and bare.md) is 301' );
-    is( $h->{location}, '/bare', 'to the page' );
+    is( $s, 404, '/bare/ (a real folder with no index, and bare.md) stays 404' );
+    ok( !defined $h->{location}, 'with no Location' );
+    ( $s, $h, $body ) = ask('/bare');
+    like( $body, qr/BARE-PAGE-BODY/, '/bare is still the page' );
 };
 
 subtest 'an address that is nothing either way stays 404' => sub {
@@ -227,6 +231,22 @@ subtest 'a page a visitor may not see is no more visible through the slash' => s
     is( $s, 404, '/held/ is a 404 too: the slash does not tell that the page is there' );
     ok( !defined $h->{location}, 'with no Location' );
     unlink "$docroot/lazysite/auth/acls.json";
+};
+
+subtest 'a page in the private store with no rule over it stays the 404 it is' => sub {
+    # From the independent review: with the store guard taken out of the helper,
+    # /unruled/ answered 301 where /unruled answers 404, and no test noticed.
+    my $store = "$docroot-lazysite-private";
+    make_path($store);
+    put( "$store/unruled.md", "---\ntitle: Unruled\n---\n\nUNRULED-BODY\n" );
+    my ( $s, $h, $body ) = ask('/unruled');
+    is( $s, 404, '/unruled (private store, no rule) is a 404' );
+    ( $s, $h, $body ) = ask('/unruled/');
+    is( $s, 404, '/unruled/ is a 404 too' );
+    ok( !defined $h->{location}, 'with no Location' );
+    unlike( $body, qr/UNRULED-BODY/, 'and nothing of the page' );
+    unlink "$store/unruled.md";
+    rmdir $store;
 };
 
 subtest 'an alias is answered first, as before' => sub {

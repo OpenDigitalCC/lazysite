@@ -761,6 +761,12 @@ sub _trailing_slash_redirect {
     my $croot  = _request_croot();
     my $source = undef;
     my $engine = 0;
+
+    # A real folder of that name (it has no index, or the request would not be
+    # here) is left as the 404 it was. A web server that sends a folder's bare
+    # name to its slash form (Apache's DirectorySlash) would otherwise answer
+    # /name with /name/ and this with /name again, without end.
+    return 0 if -d _content_abs("$croot/$base");
     for my $ext ( 'md', 'url', 'html' ) {
         my $cand = _content_abs("$croot/$base.$ext");
         next unless -f $cand;

@@ -50,7 +50,8 @@ address on this page.
 
 A request for `<path>/` where `<path>` is a page, and no folder index
 answers it, is not a 404: it is a `301` to `<path>` with the query
-string kept.
+string kept. Where a folder of that name exists without an index, the
+request stays a 404.
 
 ### Example
 

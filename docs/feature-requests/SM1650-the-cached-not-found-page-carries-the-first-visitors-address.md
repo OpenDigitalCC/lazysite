@@ -39,6 +39,13 @@ The common path is unchanged: a 404 that finds the kept file fresh reads it and 
 - `visitor.in_profile`, `visitor.in_any_profile`: a template that calls them makes the render that visitor's, and it is never written to the kept file.
 - the canonical link: removed by SM355; the robots tag is added.
 
+# From the independent review
+
+A reviewer made misses for different addresses from visitors with different client addresses, queries, cookies, forwarded headers, hosts and a signed-in identity, with a layout printing every request-derived variable it could find. Neither the kept file nor a later answer held anything of an earlier request. It judged the change fit to release. Noted and left:
+
+- Under a persistent worker, the theme-preview context and the render-by-address flag are reset on the found-page path only, as before this change. By reading, a miss that follows a manager's theme preview in the same worker could render the preview layout into the kept file. It was not run under a pool, and it is not caused by this change.
+- The tests set one of the three request variables the kept render neutralises; removing the other two is not noticed by them.
+
 # What was not done
 
 - A layout cannot show the missing address on the 404 page. A layout that needs it would have to be rendered per request, which is a cost on the path a scanner sweep uses.

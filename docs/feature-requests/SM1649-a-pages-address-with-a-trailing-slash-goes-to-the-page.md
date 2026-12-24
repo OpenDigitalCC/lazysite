@@ -49,6 +49,17 @@ A front end that has a real directory `list/` on disk answers it itself (the web
 
 Maintenance mode, then the manager path, then a page, then a folder index, then a static file, a registry, the alias lookup, the remap table, the favicon fallback, and last this redirect, then 404. An alias or remap rule that names `/list/` wins over it.
 
+# From the independent review
+
+A reviewer drove the processor with hostile paths and queries through each variable a front end sets, compared `<path>` with `<path>/` for every kind of page a visitor may not see, and removed each guard in turn. It found no open redirect, no header injection, no case where the slash reveals a page and no loop, and judged the change fit to release. From it:
+
+- Changed: where a real folder of the name exists with no index, beside a page of the name, `<path>/` stays the 404 it was. The first build answered 301 there. A web server that sends a folder's bare name to its slash form (Apache's `DirectorySlash`) would answer `/name` with `/name/` and the engine would answer that with `/name`, without end. This was reasoned from the reviewer's observation and not run on a web server.
+- Added: a test of a private-store page with no rule over it (`/unruled` and `/unruled/` both 404). The guard was right and no test held it.
+- Left: the query string in the Location drops control characters and DEL only; bytes at or above 0x80 and a backslash pass as received. The Location always starts with one `/` and a name, so they steer nothing.
+- Left: a miss with a trailing slash costs five more file checks than one without (92 against 87 on the reviewer's count); a miss without a slash costs nothing more.
+- Left: the 301 is permanent, so a browser that has it keeps it after a folder index is added at the address.
+- The fix above was made after the review and was not reviewed again.
+
 # What was not done
 
 - `/list//` is the folder form (`list//index`), as it is for every folder today, and stays 404.
