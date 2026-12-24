@@ -1147,14 +1147,21 @@ position on AI readers and writes `robots.txt` from it. Its code is
 - **Adopting.** `adopt` with no choice changes nothing and answers `needs_choice` with a
   sentence and one list item for each undecided hand-written root (the root, why it counts
   as hand-written, what Add, Replace and Leave would do), which is all the settings page
-  shows of an answer; the lines each would be given are in `status`. The choices are `add`,
+  shows of an answer; the full lines each would be given are in the answer of `status`
+  through the control API (`would_add`). The choices are `add`,
   `replace`, `leave` and `ask`, and the one pressed applies to every undecided hand-written
   root at once. `replace` first copies the old file to `lazysite/robots/replaced/` and is
-  refused for that root if it cannot. `add` and `replace` skip a root that was left; `ask`
-  forgets every leave. A leave is dropped when its root is gone, its file is gone, or the
-  file now holds one well-formed block. `write`, `adopt` and `remove` hold one lock
-  (`lazysite/robots/lock`) for their whole run. An operator's own group naming a listed
-  crawler is combined with the written one by a crawler following RFC 9309.
+  refused for that root if it cannot (a link or a non-folder at that path included). `add`
+  and `replace` skip a root that was left; `ask` forgets every leave. A leave applies in a
+  run when its root is one of the site's roots and its file exists and is hand-written;
+  one that does not apply is ignored and stays in the list. `status` and `write` never
+  rewrite `left.list`; only `adopt` removes entries, and only for a reason seen in that run
+  (root gone, folder read and the file not there, or the file holds one well-formed block).
+  `write`, `adopt` and `remove` hold one lock (`lazysite/robots/lock`, never followed through
+  a link) for their whole run, waiting 5 seconds, `remove` 30 (its refusal says the block was
+  left and to enable and disable again); `status` takes no lock and writes nothing. An
+  operator's own group naming a listed crawler is combined with the written one by a crawler
+  following RFC 9309.
 - **Guidance for agents.** A comment naming `/.well-known/ai-partner` (the engine answers
   it on every site), one naming `/llms.txt` when `llms_txt` is not off and the site has a
   summary, and a `Sitemap:` line when the site has a sitemap and its `site_url` is written

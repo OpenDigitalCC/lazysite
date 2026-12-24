@@ -84,8 +84,9 @@ lines it would add.
 The settings page has a button for them, `Hand-written robots.txt`. Pressing it changes
 nothing: it lists each hand-written file that is still undecided, with the reason it counts
 as hand-written and what each choice would do to it, and offers the choices. The page can
-show only a sentence and one line for each file, so the lines the block would add are in the
-status and not in that list. The choice you press applies to every undecided hand-written
+show only a sentence and one line for each file (the summary and the per-file reasons), so
+the full lines the block would add can be read in the answer of the `status` action through
+the control API (`would_add` for each hand-written root). The choice you press applies to every undecided hand-written
 file at once, in every content root; a file cannot be decided on its own.
 
 `Add the block at the end and keep my lines`
@@ -105,10 +106,17 @@ file at once, in every content root; a file cannot be decided on its own.
 `Decide again: forget every Leave`
 : Forgets every Leave, so those files are undecided again, and lists them as the button does.
 
-A Leave goes stale by itself: it is dropped when its root is no longer one of the site's
-content roots, when its `robots.txt` is gone, or when the file now holds one well-formed
-block. The label of the document root is `.`; any other root is named by its path below
-the document root.
+Whether a Leave applies is decided afresh at each run and never costs you the entry. It
+applies when its root is one of the site's content roots and its `robots.txt` exists and is
+hand-written. An entry that does not apply (the file briefly missing, a directory briefly
+unreadable, a domain briefly out of the configuration) is ignored in that run and stays in
+the list, so a root that comes back is still yours. A save or a write on a root whose file
+was deleted writes a new file there. `status` and `write` never change the list. Only the
+`Hand-written robots.txt` button removes entries, and only for a reason it has just seen:
+the root is not one of the site's roots, its folder was read and `robots.txt` is not there,
+or the file now holds one well-formed block. Any other error, a permission or an I/O error,
+keeps the entry. The label of the document root is `.`; any other root is named by its path
+below the document root.
 
 A file that holds two blocks, a BEGIN line with no END line, an END line with no BEGIN
 line, or an END line before its BEGIN line is treated as hand-written too, and the status
@@ -120,7 +128,13 @@ The block names crawlers in `User-agent:` lines. If your own lines also have a g
 listed crawler, a crawler that follows RFC 9309 combines your group with the written one.
 
 Writing, adopting and removing hold one lock for their whole run, so a save and a click
-cannot interleave. One that cannot get the lock in a few seconds says so and changes nothing.
+cannot interleave. One that cannot get the lock in five seconds says so and changes nothing.
+The status holds no lock and writes nothing, so it answers while another action runs. The
+lock file and the extension's storage folder are never followed through a symbolic link: a
+link at `lazysite/robots` or at `lazysite/robots/lock` is refused with a sentence, and
+`left.list` is written by a temporary name and a rename, so a link there is replaced and
+never written through. The same holds for `lazysite/robots/replaced`: when it is a link or
+not a folder, the Replace for that file is refused and the file is kept.
 
 ## Roots the extension will not write
 
@@ -138,6 +152,11 @@ left with nothing but whitespace is deleted. A file whose last line had no line 
 block was added keeps the one line end that was added. The status stays available while the
 extension is off. The removal is what switching off does: while the extension is on it is
 refused.
+
+The removal waits for the lock for up to 30 seconds, not five. If another robots action
+still holds it, the removal changes nothing and says that the block was left in the files.
+Nothing retries it from the manager, so to finish, enable the extension and disable it
+again; that takes the block out.
 
 ## The crawler list
 

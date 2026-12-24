@@ -374,7 +374,7 @@ for my $t ( 0, 1 ) {
     is( t_slurp("$f/robots.txt"), $hand, 'and its file is the operator\'s still' );
     my $q = act( 'adopt', $f );
     ok( $q->{ok} && !$q->{needs_choice}, 'with every root left, adopt has nothing to ask' );
-    like( $q->{message}, qr/Left to you: \.\./, 'and names the root left, by its label' );
+    like( $q->{message}, qr/Left to you: the site's own robots\.txt\./, 'and names the root left, in words' );
     my $ask = act( 'adopt', $f, '--choice', 'ask' );
     ok( $ask->{ok} && $ask->{needs_choice}, 'ask forgets the leave and asks again' ) or diag explain $ask;
     my $take = act( 'adopt', $f, '--choice', 'add' );
@@ -653,10 +653,10 @@ for my $t ( 0, 1 ) {
     ok( $r->{ok}, 'adopt with no choice is answered, not refused' ) or diag explain $r;
     ok( $r->{needs_choice}, 'the answer asks for a choice (needs_choice)' );
     is( scalar @{ $r->{conflicts} }, 2, 'one conflict line for each hand-written root' );
-    like( $r->{conflicts}[0], qr/\A\.: hand-written - it has no lazysite block \(2 lines of yours\)\. Add: keeps your lines/, 'the first names its root, why, and what Add does' );
+    like( $r->{conflicts}[0], qr/\Athe site's own robots\.txt: hand-written - it has no lazysite block \(2 lines of yours\)\. Add: keeps your lines/, 'the first names its root, why, and what Add does' );
     like( $r->{conflicts}[0], qr/Replace: writes the block alone and keeps a copy of your file in lazysite\/robots\/replaced\/\. Leave: keeps it yours and skips it\.\z/, 'and what Replace and Leave do' );
     like( $r->{conflicts}[1], qr/\Ashop: hand-written - it has a BEGIN lazysite robots line and no END line\. Add: not possible here/, 'a malformed root says why and that Add cannot be done' );
-    like( $r->{message}, qr/\A2 hand-written robots\.txt files wait for a choice: \., shop\. The choice applies to all of them at once/, 'the message names the roots and that a choice applies to all' );
+    like( $r->{message}, qr/\A2 hand-written robots\.txt files wait for a choice: the site's own robots\.txt, shop\. The choice applies to all of them at once/, 'the message names the roots and that a choice applies to all' );
     is_deeply( [ map { $_->{root} } @{ $r->{roots} } ], [ '.', 'shop' ], 'roots, for a caller that reads JSON' );
     is( $r->{roots}[0]{would_add}[0], $BEGIN, 'with the lines each would be given' );
     is( t_slurp("$d/robots.txt"),      $hand, 'nothing is written by the question' );
@@ -756,21 +756,177 @@ for my $t ( 0, 1 ) {
     open my $lf, '>>', "$d/lazysite/robots/left.list" or die;
     print {$lf} "..\n../etc\nghost\n/abs\n";                          # entries that name no root
     close $lf;
+    my $was = t_slurp("$d/lazysite/robots/left.list");
+
+    # status and write never rewrite the list; they only decide which entries apply
     my $st = act( 'status', $d );
     ok( $st->{ok}, 'status ok' ) or diag explain $st;
-    is( t_slurp("$d/lazysite/robots/left.list"), ".\n", 'status dropped every stale entry and kept the live one' );
+    is( t_slurp("$d/lazysite/robots/left.list"), $was, 'status leaves the left list exactly as it was' );
     my %by = map { $_->{root} => $_ } @{ $st->{roots} };
-    is( $by{'.'}{state}, 'left', 'the live one is still left' );
+    is( $by{'.'}{state}, 'left', 'the live entry is left' );
+    isnt( $by{'a..b'}{state}, 'left', 'an entry whose file now holds a block does not apply' );
+    is( $by{b}{state}, 'absent', 'nor one whose file is gone: it is written next' );
+    my $wr = act( 'write', $d );
+    ok( $wr->{ok}, 'write ok' ) or diag explain $wr;
+    is( t_slurp("$d/lazysite/robots/left.list"), $was, 'write leaves the left list exactly as it was too' );
+    ok( -f "$d/b/robots.txt", 'a left root whose file was deleted is written at the next write' );
+    is( t_slurp("$d/robots.txt"), "mine\n", 'while the live one is still the operator\'s' );
 
-    t_spit( "$d/lazysite/robots/left.list", ".\nb\nghost\n" );
-    unlink "$d/robots.txt";
+    # a root that comes back is still left: its file goes, then returns, hand-written
+    unlink "$d/b/robots.txt";
     act( 'write', $d );
-    is( t_slurp("$d/lazysite/robots/left.list"), '', 'write drops an entry whose file is gone' );
+    unlink "$d/b/robots.txt";
+    t_spit( "$d/b/robots.txt", "mine again\n" );
+    my $back = act( 'write', $d );
+    my %bb = map { $_->{root} => $_ } @{ $back->{roots} };
+    is( $bb{b}{state}, 'left', 'a root that comes back hand-written is still left' );
+    is( t_slurp("$d/b/robots.txt"), "mine again\n", 'and untouched' );
+
+    # adopt alone removes entries, each for a reason seen in this run
+    act( 'adopt', $d, '--choice', 'add' );
+    is( t_slurp("$d/lazysite/robots/left.list"), ".\nb\n", 'adopt drops the missing root, the block-holding file and the bad names; keeps the live ones' );
+    t_spit( "$d/lazysite/robots/left.list", ".\nzzz\n" );
+    act( 'adopt', $d );
+    is( t_slurp("$d/lazysite/robots/left.list"), ".\n", 'adopt with no choice drops an entry that names no root' );
+
+    # an error that is not "no such file" keeps the entry
+    t_spit( "$d/lazysite/robots/left.list", ".\nb\n" );
+    unlink "$d/b/robots.txt";
+    chmod 0000, "$d/b";
+    SKIP: {
+        skip 'the directory is still readable (running as root)', 2 if -r "$d/b";
+        act( 'adopt', $d, '--choice', 'add' );
+        like( t_slurp("$d/lazysite/robots/left.list"), qr/^b$/m, 'adopt keeps an entry when the directory cannot be read' );
+        chmod 0755, "$d/b";
+        pass('directory restored');
+    }
+    chmod 0755, "$d/b";
+    act( 'adopt', $d, '--choice', 'add' );
+    is( t_slurp("$d/lazysite/robots/left.list"), ".\n", 'once the directory answers "no such file" adopt drops it' );
+}
+
+# --- status is a pure read ---------------------------------------------------------------------------------------------------
+{
+    my $d = mksite();
     t_spit( "$d/robots.txt", "mine\n" );
     act( 'adopt', $d, '--choice', 'leave' );
-    t_spit( "$d/lazysite/robots/left.list", ".\nzzz\n" );
-    act( 'adopt', $d, '--choice', 'add' );
-    is( t_slurp("$d/lazysite/robots/left.list"), ".\n", 'adopt drops an entry that names no root' );
+    t_spit( "$d/lazysite/robots/left.list", ".\nghost\n" );
+    open my $lk, '>>', "$d/lazysite/robots/lock" or die "lock: $!";
+    flock( $lk, LOCK_EX ) or die;
+    my $r;
+    {
+        local $ENV{LAZYSITE_ROBOTS_LOCK_WAIT} = 0;
+        $r = act( 'status', $d );
+    }
+    ok( $r->{ok} && !$r->{refused}, 'status answers while another action holds the lock' ) or diag explain $r;
+    is( t_slurp("$d/lazysite/robots/left.list"), ".\nghost\n", 'and writes nothing' );
+    close $lk;
+    my $off = mksite( off => 1 );
+    t_spit( "$off/lazysite/robots/left.list", "zzz\n" );
+    act( 'status', $off );
+    is( t_slurp("$off/lazysite/robots/left.list"), "zzz\n", 'status with the extension off writes nothing either' );
+    ok( !-e "$off/lazysite/robots/lock", 'and takes no lock' );
+}
+
+# --- the disable hook waits longer, and says how to finish --------------------------------------------------------------
+{
+    my $d = mksite();
+    act( 'write', $d );
+    open my $lk, '>>', "$d/lazysite/robots/lock" or die "lock: $!";
+    flock( $lk, LOCK_EX ) or die;
+    my $pid = fork;
+    die "fork: $!" unless defined $pid;
+    if ( !$pid ) {
+        # the manager has taken the conf entry out before the hook runs
+        my $c = t_slurp("$d/lazysite/lazysite.conf");
+        $c =~ s/extensions:\n  - extensions\/robots\.pl\n//;
+        t_spit( "$d/lazysite/lazysite.conf", $c );
+        open STDOUT, '>', "$d/out-remove" or exit 127;
+        exec $^X, $EXTENSION, '--action', 'remove', '--docroot', $d or exit 127;
+    }
+    select( undef, undef, undef, 7 );    # past the 5 seconds the others wait
+    flock( $lk, LOCK_UN );
+    waitpid( $pid, 0 );
+    my $o = eval { decode_json( t_slurp("$d/out-remove") ) } || {};
+    ok( $o->{ok}, 'remove was still waiting after 5 seconds and then did its work' ) or diag explain $o;
+    ok( !-e "$d/robots.txt", 'the block is gone' );
+    close $lk;
+
+    my $e = mksite();
+    act( 'write', $e );
+    open my $lk2, '>>', "$e/lazysite/robots/lock" or die;
+    flock( $lk2, LOCK_EX ) or die;
+    my $c = t_slurp("$e/lazysite/lazysite.conf");
+    $c =~ s/extensions:\n  - extensions\/robots\.pl\n//;
+    t_spit( "$e/lazysite/lazysite.conf", $c );
+    local $ENV{LAZYSITE_ROBOTS_LOCK_WAIT} = 1;
+    my $r = ext( '--action', 'remove', '--docroot', $e );
+    ok( !$r->{ok} && $r->{refused}, 'a busy lock refuses remove' );
+    like( $r->{error}, qr/block was LEFT/, 'the refusal says the block was left' );
+    like( $r->{error}, qr/enable the robots extension and disable it again/, 'and how to finish' );
+    ok( -f "$e/robots.txt", 'and the file still holds the block' );
+    close $lk2;
+}
+
+# --- a link is not followed to the lock, the list or the copies ---------------------------------------------------------------
+{
+    my $d = mksite();
+    t_spit( "$d/robots.txt", "mine\n" );
+    my $target = "$d/elsewhere";
+    t_spit( $target, "keep\n" );
+    symlink $target, "$d/lazysite/robots/lock" or die;
+    for my $a ( [ 'write' ], [ 'adopt', '--choice', 'leave' ] ) {
+        my $r = act( $a->[0], $d, @{$a}[ 1 .. $#$a ] );
+        ok( !$r->{ok}, "$a->[0] is refused with a symlink at the lock" );
+        like( $r->{error}, qr/lock file is not a plain file/, 'and says so' );
+    }
+    is( t_slurp($target), "keep\n", 'the link target is untouched' );
+    unlink "$d/lazysite/robots/lock";
+
+    # a symlinked storage folder
+    my $e = mksite();
+    t_spit( "$e/robots.txt", "mine\n" );
+    my $real = "$e/real-robots";
+    make_path($real);
+    rmdir "$e/lazysite/robots";
+    unlink "$e/lazysite/robots";
+    symlink $real, "$e/lazysite/robots" or die;
+    my $r2 = act( 'adopt', $e, '--choice', 'leave' );
+    ok( !$r2->{ok}, 'adopt is refused with a symlink at lazysite/robots' );
+    like( $r2->{error}, qr/storage folder is a symbolic link/, 'and says so' );
+    ok( !-e "$real/left.list" && !-e "$real/lock", 'nothing was written through it' );
+
+    # left.list is replaced by rename, never written through
+    my $f = mksite();
+    t_spit( "$f/robots.txt", "mine\n" );
+    t_spit( "$f/elsewhere", "keep\n" );
+    symlink "$f/elsewhere", "$f/lazysite/robots/left.list" or die;
+    act( 'adopt', $f, '--choice', 'leave' );
+    is( t_slurp("$f/elsewhere"), "keep\n", 'a symlink at left.list is not written through' );
+    ok( !-l "$f/lazysite/robots/left.list", 'it is replaced by a plain file' );
+    is( join( '|', _left($f) ), '.', 'which holds the entry' );
+}
+
+# --- the kept-copy folder -------------------------------------------------------------------------------------------------------
+{
+    my $d = mksite();
+    t_spit( "$d/robots.txt", "mine\n" );
+    my $real = "$d/other";
+    make_path($real);
+    symlink $real, "$d/lazysite/robots/replaced" or die;
+    my $r = act( 'adopt', $d, '--choice', 'replace' );
+    ok( !$r->{ok}, 'replace is refused when the copies folder is a symlink' );
+    like( $r->{roots}[0]{why}, qr/folder for the kept copy is a symbolic link/, 'and says so' );
+    like( $r->{roots}[0]{why}, qr/robots\.txt is not replaced/, 'that the file was not replaced' );
+    is( t_slurp("$d/robots.txt"), "mine\n", 'the file is kept' );
+    my @in = glob("$real/*");
+    is( scalar @in, 0, 'and nothing was written through the link' );
+    like( $r->{message}, qr/the site's own robots\.txt|robots\.txt/, 'the message is plain' );
+    my $q = act( 'adopt', $d );
+    unlike( $q->{conflicts}[0] // '', qr/\A\.:/, 'the question names the docroot without a bare dot' );
+    like( $q->{conflicts}[0] // '', qr/\Athe site's own robots\.txt: hand-written/, 'as "the site\'s own robots.txt"' );
+    like( $q->{message}, qr/for a choice: the site's own robots\.txt\./, 'in the sentence too' );
+    is( $q->{roots}[0]{root}, '.', 'while the roots list keeps the label' );
 }
 
 # --- one lock ----------------------------------------------------------------------------------------------------------------------
