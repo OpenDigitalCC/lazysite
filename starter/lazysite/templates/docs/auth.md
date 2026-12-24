@@ -340,6 +340,16 @@ set-password claim. The response is identical whether or not an account matched 
 it never reveals whether an account or email exists. The reset email is recorded
 in the audit trail (action `forgot`) against the matched account.
 
+Accounts imported or approved without a password have none until the member sets
+one, so their first sign-in fails like any wrong password. The sign-in page's
+error for every failure says the username and password did not match and, where
+it offers **Forgot password?**, that a person who has not set a password on the
+site yet sets one with it. The text is the same for every cause, so it shows
+nothing about which accounts exist. A site's own `login.md` keeps its own text.
+A reset asked for an account with no email address is answered as for any other,
+and the log and audit trail record that no reset could be sent; `lazysite check`
+counts accounts with neither a password nor an address.
+
 ### Two-factor (TOTP)
 
 An interactive account can enrol TOTP two-factor (RFC 6238). Enrolment shows a

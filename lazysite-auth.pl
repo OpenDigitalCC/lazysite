@@ -1239,12 +1239,18 @@ sub _forgot_dispatch {
             } );
             _audit_auth( $user, 'forgot', 'ok', 'reset requested; no SMTP - sysops notified', 'ui' );
         }
+        elsif ( !$user ) {
+            _note_no_email( $ident, $ip );
+        }
         return;
     }
 
     my ( $user, $email, $fault ) = _resolve_account($ident);
     return 'cannot-tell' if $fault;
-    return unless $user && $email;
+    unless ( $user && $email ) {
+        _note_no_email( $ident, $ip );
+        return;
+    }
     return if account_disabled($user);
     return unless ui_enabled($user);    # interactive accounts only
 
@@ -1433,6 +1439,24 @@ sub _resolve_account {
     my $s = $data->{$ident};
     return () unless ref $s eq 'HASH' && $s->{email};
     return ( $ident, $s->{email} );
+}
+
+# SM1659: A RESET ASKED FOR AN ACCOUNT THAT HAS NO EMAIL ADDRESS. The visitor's
+# answer is the generic one, so it shows neither that the account exists nor that
+# it has no address. The operator is told where a visitor cannot read: the log and
+# the audit trail name the account and say no reset could be sent. Only a username
+# is matched (an address that matches no account is an unknown one), and only an
+# account that could otherwise have signed in: not disabled, interactive.
+sub _note_no_email {
+    my ( $ident, $ip ) = @_;
+    return if $ident =~ /\@/;
+    ( my $name = $ident ) =~ s/[^a-zA-Z0-9_.-]//g;
+    return unless length $name && exists load_users()->{$name};
+    return if account_disabled($name);
+    return unless ui_enabled($name);
+    log_event( 'WARN', $name, 'forgot-password: no reset sent, the account has no email address', ip => $ip );
+    _audit_auth( $name, 'forgot', 'fail', 'no reset could be sent - the account has no email address', 'ui' );
+    return;
 }
 
 # SM1619: send the setup link as a composed message through the site's one mail

@@ -1623,6 +1623,7 @@ sub run_checks {
     report_maintenance();               # SM1118
     report_shared_manager_account();    # N141D (SM864)
     report_preview_marker_account();    # SM1390
+    report_accounts_no_way_in();        # SM1659
 
     # --- 8h. is front-door mode on for this site? (SM294 / SM309) --------------
     report_front_door_mode();
@@ -3615,6 +3616,48 @@ sub report_preview_marker_account {
     }
     else {
         report( 'OK', "no account is named by the preview cookie's marker ('$marker')" );
+    }
+    return;
+}
+
+# SM1659: ACCOUNTS THAT CAN NEITHER SIGN IN NOR RESET. An interactive account with
+# no password signs in only from this machine, and a reset link goes to the address
+# on the account; with neither a password nor an address, the person has no way in
+# that they can use themselves (a claim link made by hand is the one way). The
+# reset request for such an account is answered like any other, and the sign-in
+# page cannot say so, so this is where the operator is told. A disabled account and
+# a token-only one (ui off) are not counted: neither is meant to sign in here.
+sub report_accounts_no_way_in {
+    # no store, or an unreadable one: the auth checks report that
+    open my $fh, '<', "$LZ/auth/users" or return;
+    my ( $settings, $state ) = _read_json_state("$LZ/auth/user-settings.json");
+    $settings = {} unless $state eq 'ok';
+    my @stuck;
+    while ( my $l = <$fh> ) {
+        next if $l =~ /^\s*(?:#|$)/;
+        $l =~ s/^\s+|\s+$//g;
+        my ( $name, $hash ) = split /:/, $l, 2;
+        next unless defined $name && length $name && defined $hash && !length $hash;
+        my $s = ref $settings->{$name} eq 'HASH' ? $settings->{$name} : {};
+        next if length( $s->{email} // '' );
+        next if $s->{disabled};
+        next if exists $s->{ui} && !$s->{ui};
+        push @stuck, $name;
+    }
+    close $fh;
+    if (@stuck) {
+        my $n     = scalar @stuck;
+        my @shown = sort @stuck;
+        splice @shown, 5 if @shown > 5;
+        report( 'WARN',
+            "$n account" . ( $n == 1 ? ' has' : 's have' ) . ' no password and no email address ('
+                . join( ', ', @shown ) . ( $n > 5 ? ', ...' : '' )
+                . ') - from another machine they cannot sign in, and "Forgot password?" has nowhere to send a link',
+            "give each an address (users set <name> email <address>), or mint a link by hand "
+                . "(users claim-create <name>); a reset request for one is in the audit trail as 'no reset could be sent'" );
+    }
+    else {
+        report( 'OK', 'every active account has a password or an email address' );
     }
     return;
 }

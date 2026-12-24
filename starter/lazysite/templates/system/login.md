@@ -23,7 +23,11 @@ query_params:
 [% ELSIF query.error == 'passkey-unavailable' %]
 <p class="auth-error">This site cannot check passkeys at the moment (a library is missing on the server). Sign in another way.</p>
 [% ELSIF query.error %]
-<p class="auth-error">Invalid username or password.</p>
+[%# SM1659: one text for every failed sign-in (a wrong password, an unknown name, an account
+    with no password yet, a disabled one), so it shows which accounts exist to no one. It names
+    "Forgot password?" for a person who has not set a password here, and only where the page
+    offers that link (smtp_configured, the condition of the link at the foot of this page). %]
+<p class="auth-error">That username and password did not match.[% IF smtp_configured %] If you have not set a password on this site yet, use "Forgot password?" to set one.[% END %]</p>
 [% END %]
 
 [% IF query.claimed %]

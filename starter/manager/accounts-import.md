@@ -12,7 +12,7 @@ search: false
      Each new account has no password and gets a claim link; its address is
      recorded, so "forgot password" sends the person their own link. Groups that
      do not exist are left out, and say so. -->
-<div class="mg-note mg-note-info">A partner prepares an import; you review what it would do and apply it. New accounts have no password: each person sets their own with the claim link shown after applying (mailed to them if you tick the box), or by using <em>forgot password</em> with the address recorded. Groups that do not exist are left out. For an account that already exists, the dry run lists each change to its address or groups, and only the changes you tick are made - never a password, an operator group or a registration group.</div>
+<div class="mg-note mg-note-info">A partner prepares an import; you review what it would do and apply it. New accounts have no password until the member sets one (a first sign-in fails, and the sign-in page then points to "Forgot password?" where the site can send mail): each person sets their own with the claim link shown after applying (mailed to them if you tick the box), or by using <em>forgot password</em> with the address recorded. Groups that do not exist are left out. For an account that already exists, the dry run lists each change to its address or groups, and only the changes you tick are made - never a password, an operator group or a registration group.</div>
 
 <div class="mg-card">
 <div class="mg-card-header"><span class="mg-card-title">Staged imports</span></div>
