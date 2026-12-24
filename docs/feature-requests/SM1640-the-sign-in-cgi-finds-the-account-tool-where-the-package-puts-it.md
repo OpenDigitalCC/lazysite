@@ -5,7 +5,7 @@ subtitle: "On the package and image layout the sign-in CGI never found tools/laz
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - One rule finds the account tool (Lazysite::Paths::find_users_tool) for the sign-in CGI, OAuth, MCP and the manager API, and it covers tools/ beside the script. A missing or unreadable tool is logged with the candidates tried, and forgot and claim audit a fail row. Every mail carries a Date header. Tests: integration/1640, unit/forms/1640, lint/1035."
+status-note: "SHIPPED (next release) - One rule finds the account tool (Lazysite::Paths::find_users_tool) for the sign-in CGI, OAuth, MCP and the manager API, and it covers tools/ beside the script. A missing or unreadable tool is logged with the candidates tried, and forgot and claim audit a fail row. Every mail carries a Date header. Tests: integration/1640, unit/forms/1640, lint/1036."
 raised: 2026-12-23
 raised-by: "the lazysite testing agent, edge test of 0.17.21, 23 December 2026"
 area: auth
@@ -38,7 +38,7 @@ Only the sign-in CGI lacked the tool's own directory.
 
 # What was changed
 
-1. **One rule.** `Lazysite::Paths::users_tool_candidates` and `find_users_tool` hold it, beside `find_processor`, which already answers the same question for the processor. The candidates, in order: `LAZYSITE_USERS_TOOL`; `tools/` and `../tools` beside the script's real directory (`Cwd::abs_path`, as `processor_candidates` reads it); the same two beside the directory the script was started through, when that differs (a symlinked cgi-bin entry); the docroot's `../tools`. The first that is a file wins. lazysite-auth.pl, lazysite-oauth.pl, lazysite-mcp.pl and Manager::Common ask it and carry no list. A shared sub fits all four because each already loads Lazysite::Paths; the module-path rule of SM1078 is a different case, since it is what finds the modules. t/lint/1035 holds the four to it, in the way t/lint/258 holds the processor lookup.
+1. **One rule.** `Lazysite::Paths::users_tool_candidates` and `find_users_tool` hold it, beside `find_processor`, which already answers the same question for the processor. The candidates, in order: `LAZYSITE_USERS_TOOL`; `tools/` and `../tools` beside the script's real directory (`Cwd::abs_path`, as `processor_candidates` reads it); the same two beside the directory the script was started through, when that differs (a symlinked cgi-bin entry); the docroot's `../tools`. The first that is a file wins. lazysite-auth.pl, lazysite-oauth.pl, lazysite-mcp.pl and Manager::Common ask it and carry no list. A shared sub fits all four because each already loads Lazysite::Paths; the module-path rule of SM1078 is a different case, since it is what finds the modules. t/lint/1036 holds the four to it, in the way t/lint/258 holds the processor lookup.
    - Layouts covered: the repository run in place (`tools/` beside the script), the tarball and `install.pl` installs (the docroot's `../tools`, whatever `--cgibin` was), the Debian package and the image (`tools/` beside the CGI), and a symlinked cgi-bin entry.
    - Order: where both `tools/` beside the script and `../tools` exist, `tools/` is now tried first (as OAuth and MCP did); the manager API's module tried `../tools` first.
 2. **A tool that is not found or not read is said.** `users_tool_api` writes one ERROR log line naming the action and every candidate tried (paths only), or that the tool could not be run, or that its answer could not be read. `forgot` audits a `fail` row, "reset link not issued - <fixed reason>", and logs a WARN; `claim` puts the same fixed reason in its existing `fail` row. The reasons are fixed phrases: no address and nothing the visitor typed beyond the account name those rows already carry. The visitor's answer is unchanged. The other callers of `users_tool_api` got the same: token exchange and token rotation audit a `fail` row when the cause is the tool, and a second-factor refusal says so in its row. OAuth, MCP and the manager API log the same line when they cannot find the tool.
@@ -48,7 +48,7 @@ Only the sign-in CGI lacked the tool's own directory.
 
 - t/integration/1640: the package layout in a scratch tree (the CGI and `tools/` in one directory, the docroot elsewhere, no `LAZYSITE_USERS_TOOL`): `forgot` issues and mails a claim, `claim` redeems once and is refused the second time; the four surfaces resolve the tool there, as does a symlinked entry; with `tools/` absent `forgot` answers as before and the log line and the audit row are there. It fails on main.
 - t/unit/forms/1640: the Date header on both writers, for a form mail and a composed message, exactly one, RFC 5322 form, not locale-dependent.
-- t/lint/1035: the four surfaces ask the one rule and build no path of their own.
+- t/lint/1036: the four surfaces ask the one rule and build no path of their own.
 
 # From the independent review
 
@@ -56,7 +56,7 @@ Only the sign-in CGI lacked the tool's own directory.
 - Fixed after the review: a script named without a directory made `./tools` a candidate, so the result depended on the working directory. Only absolute directories are candidates now. No shipped front end starts a CGI by a relative name.
 - Left as it is: on a site where the tool cannot be found, each anonymous OAuth authorise request now writes one log line, with no rate limit in front of that CGI. The sign-in CGI's lines are behind its rate limit.
 - Left as it is: a refused reset and a refused token rotation now leave an audit row on a site where the tool answers normally. The visitor's answer is unchanged.
-- Lint 1035 reads the four surfaces only; a fifth file building its own path would pass it.
+- Lint 1036 reads the four surfaces only; a fifth file building its own path would pass it.
 - The fix after the review was not reviewed again.
 
 # Not done
