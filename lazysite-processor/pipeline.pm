@@ -13,7 +13,8 @@ package main;
 #         confinement; the escapers - _esc_html, _esc_query_value, _data_inert,
 #         _esc_query_stash, _tt_inert; _serve_content_static() (lint 127) with
 #         %STATIC_DENY, _is_engine_asset and _static_cache_control;
-#         _serve_favicon_fallback with its SVG and ICO (SM1397); the source
+#         _trailing_slash_redirect, the 301 from `<path>/` to a page `<path>`
+#         (SM1649); _serve_favicon_fallback with its SVG and ICO (SM1397); the source
 #         alternate (_wants_source_alternate, _source_alternate,
 #         @SOURCE_ALTERNATE_KEYS); _chrome_lang, _chrome and fetch_url, the
 #         lazily loaded helpers; peek_ttl, peek_content_type, peek_query_params;
@@ -27,7 +28,9 @@ package main;
 # CALLS   render_content, render_template, the convert_* filters,
 #         parse_yaml_front_matter, strip_tt_directives, update_registries,
 #         write_html, resolve_site_vars, _peek_md, _engine_mtime, _lazy_lib,
-#         _acl_governed, _acl_refused, _content_abs, _private_root,
+#         _acl_governed, _acl_refused, _store_unruled, _content_abs, _private_root,
+#         _path_under_content, _request_croot, _system_page_md, _engine_doc_md,
+#         _engine_home_md, _draft_requested,
 #         _lazysite_dir_for, _security_headers, read_file, _draft_is,
 #         _draft_text, _nav_gates_cacheable (SM688), log_event (the
 #         script and its parts); realpath (imported by the script's `use`,
@@ -711,6 +714,92 @@ sub _dot_path {
     # Only the first segment is let through: /.well-known/.x is still refused.
     $p =~ s{\A\.well-known(?:/+|\z)}{};
     return ( grep { /\A\./ } split m{/+}, $p ) ? 1 : 0;
+}
+
+# SM1649: A PAGE'S ADDRESS WITH ONE TRAILING SLASH GOES TO THE PAGE.
+#
+# `/list` is list.md and answers 200; `/list/` asked for the folder `list`, found
+# no index there, and answered 404. An alias cannot help: the alias reader drops
+# the trailing slash from the alias and from the request, so `/list/` and `/list`
+# are one entry, and that entry is the page itself. A site that had used
+# folder-style addresses counted 1,080 such 404s on its first day, from search
+# results, old links and crawlers.
+#
+# Reached only at the end of main(), where the request has matched nothing: no
+# page, no folder index, no static file, no registry, no alias, no remap rule, no
+# favicon. A FOLDER WITH ITS OWN INDEX therefore keeps `<path>/`, and so does
+# every address that is a page or a file today.
+#
+# Answers 1 when it has written a response (the 301, or the refusal the page
+# itself would give), 0 to leave the 404 to the caller.
+sub _trailing_slash_redirect {
+    my ( $uri, $qs ) = @_;
+    return 0 unless defined $uri;
+
+    # GET and HEAD only: a 301 would turn a POST into a GET. Never for a draft
+    # render, which answers in place of a named page.
+    return 0 unless ( $ENV{REQUEST_METHOD} // 'GET' ) =~ /\A(?:GET|HEAD)\z/;
+    return 0 if _draft_requested();
+
+    # One slash after a name, nothing else: `/` is the home page, `//x/` is `//x`
+    # (another host, to a browser), `/x//` is the folder form, and `/a//b/` has an
+    # empty segment. A backslash or a control character has no business in an
+    # address the engine would repeat in a header.
+    return 0 unless $uri =~ m{\A/[^/]};
+    return 0 unless $uri =~ m{[^/]/\z};
+    return 0 if $uri =~ m{//};
+    return 0 if $uri =~ /[\x00-\x1f\x7f\\]/;
+    ( my $path = $uri ) =~ s{/\z}{};
+
+    # The address without the slash, resolved as the engine resolves a request for
+    # it (the page extensions stripped, traversal refused), with the refusals that
+    # come before the lookup there.
+    my $base = sanitise_uri($path);
+    return 0 unless defined $base;
+    return 0 if $base =~ /\.brief\z/ || _dot_path($path) || _dot_path($base);
+
+    my $croot  = _request_croot();
+    my $source = undef;
+    my $engine = 0;
+    for my $ext ( 'md', 'url', 'html' ) {
+        my $cand = _content_abs("$croot/$base.$ext");
+        next unless -f $cand;
+        my $real = realpath($cand);
+        next unless defined $real && _path_under_content( $real, $croot );
+        $source = $cand;
+        last;
+    }
+    unless ( defined $source ) {
+        $source = _system_page_md( $base, $croot ) // _engine_doc_md($base) // _engine_home_md($base);
+        $engine = 1 if defined $source;
+    }
+    return 0 unless defined $source;
+
+    # A page the visitor may not see is no more visible through the slash than
+    # without it: the gates that stand over the page answer for it (a draft
+    # section is the public 404, a refused address is its refusal). What is left
+    # is the 301 to the address, which then answers as it always does.
+    unless ($engine) {
+        return 1 if _store_unruled( $source, $path );
+        return 1 if _acl_refused( $source, $path );
+    }
+
+    # The Location: the request path, percent-encoded, on this host and built from
+    # nothing a header carries; then the query string as received, less any
+    # control character.
+    ( my $loc = $path )     =~ s{([^A-Za-z0-9\-._~/])}{sprintf '%%%02X', ord $1}ge;
+    ( my $q   = $qs // '' ) =~ s/[\x00-\x1f\x7f]//g;
+    $loc .= "?$q" if length $q;
+
+    $ACCESS_REC{s} = 301;
+    log_event( 'INFO', $path, 'trailing slash redirect', to => $loc );
+    my $loc_h = _esc_html($loc);
+    print "Status: 301 Moved Permanently\r\n";
+    print "$_\r\n" for _security_headers();
+    print "Location: $loc\r\n";
+    print "Content-Type: text/html; charset=utf-8\r\n\r\n";
+    print qq(<!DOCTYPE html><html><body>Moved to <a href="$loc_h">$loc_h</a></body></html>\n);
+    return 1;
 }
 
 sub _serve_content_static {

@@ -41,6 +41,10 @@ When a request matches no `.md` or `.url` file, the processor:
 The response always returns HTTP status `404 Not Found` regardless of
 whether a custom page exists.
 
+A request for `<path>/` where `<path>` is a page, and no folder index
+answers it, is not a 404: it is a `301` to `<path>` with the query
+string kept.
+
 ### Example
 
     ---

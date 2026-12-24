@@ -289,6 +289,13 @@ Pages are available immediately at their extensionless URL:
 Directory index pages are served when a trailing slash URL is requested.
 Create `dirname/index.md` for any directory that needs an index page.
 
+A page's address with one trailing slash added (`/services/hosting/`, for
+`services/hosting.md`) answers `301` to the address without it, with the
+query string kept, when no folder index is there to answer it. That keeps
+links from a site that used folder-style addresses working. `/` itself,
+a folder with an `index.md`, an address that is nothing, and an address
+ending in two slashes are not redirected.
+
 ### Using an AI assistant
 
 Four audience-specific briefings live under `starter/lazysite/templates/docs/`:

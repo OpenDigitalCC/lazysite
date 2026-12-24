@@ -2241,6 +2241,10 @@ sub main {
     # not 404 on a fresh site. Last, after every file, page, alias and rule.
     return if _serve_favicon_fallback($uri);
 
+    # SM1649: the address of a page with a trailing slash added is the page's own,
+    # moved. Last, so an alias, a remap rule or a folder index at the address wins.
+    return if _trailing_slash_redirect( $uri, $qs_source );
+
     # No source found - serve 404 page
     not_found($uri);
 }
