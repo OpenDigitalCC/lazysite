@@ -16,7 +16,11 @@
 #   * every control sends the request the modal of the Users list sent. EXPECTED holds what the
 #     modal sent, recorded from the page as it was before this change (the sheet at 8fc234734)
 #   * after a save the page draws what a fresh read of that one account returns; after a refused
-#     save it asks for nothing; a delete goes to the list, a rename to the page of the new name
+#     save it asks for nothing; a delete goes to the list, a rename to the page of the name the server
+#     answers (it keeps [a-zA-Z0-9_.-] of the text; when that differs the page says so on arrival)
+#   * a save keeps the credential, setup link, 2FA secret and pairing code on show, the text typed and
+#     not saved, focus and scroll; a read that fails after a save leaves the editor and says so
+#   * the confirm before the last manager-interface group is removed; the heading escapes markup
 #   * an account that is not there says so and links back to the list; a read the server refuses
 #     shows the server's words and none of the account's data
 #   * the controls shown to the operator, to a manage_users holder, and to a delegate
@@ -168,13 +172,123 @@ subtest 'an answer to an older read is dropped' => sub {
     unlike( $o->{body}, qr/value="first"/, 'and not the earlier one that came after it' );
 };
 
-subtest 'a delete goes to the list, a rename to the page of the new name' => sub {
+subtest 'a delete goes to the list, a rename to the page of the name the server gives' => sub {
     my $o = scenario('leave');
     is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
     is_deeply( $o->{delete_nav}, ['/manager/users'], 'a delete goes to the list' );
     is_deeply( $o->{delete_after}, [ { action => 'remove', username => 'bob' } ], 'and reads nothing of the account that is gone' );
-    is_deeply( $o->{rename_nav}, ['/manager/user?name=Robert%40Example.org'], 'a rename goes to the page of the new name, encoded' );
-    is_deeply( $o->{rename_after}, [ { action => 'rename', username => 'bob', to => 'Robert@Example.org' } ], 'with no read of the old name' );
+    # the server keeps [a-zA-Z0-9_.-] of what was typed (tools/lazysite-users.pl cmd_rename)
+    my %want = (
+        'Robert@Example.org' => '/manager/user?name=RobertExample.org&typed=Robert%40Example.org',
+        'Jo Bloggs'          => '/manager/user?name=JoBloggs&typed=Jo%20Bloggs',
+        'a+b@x.org'          => '/manager/user?name=abx.org&typed=a%2Bb%40x.org',
+        'robert'             => '/manager/user?name=robert',
+        'Mixed.Case_1-x'     => '/manager/user?name=Mixed.Case_1-x',
+        '  spaced  '         => '/manager/user?name=spaced',
+    );
+    for my $to ( sort keys %want ) {
+        is_deeply( $o->{renames}{$to}, [ $want{$to} ], "renamed with '$to': the page of the name the account now has" );
+    }
+    is_deeply( $o->{rename_after}{'Robert@Example.org'}, [ { action => 'rename', username => 'bob', to => 'Robert@Example.org' } ], 'with no read of the old name' );
+    is_deeply( $o->{no_field_nav}, ['/manager/user?name=plain'], 'an answer without the name falls back to the text typed' );
+    is_deeply( $o->{refused_nav}, [], 'a name with nothing left of it is refused and the page stays' );
+    is( $o->{refused_msg}, 'Invalid new username', 'with the server\'s words' );
+};
+
+subtest 'arriving after a rename that dropped characters says so' => sub {
+    my $o = scenario('renamed_arrival');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    is( $o->{asked}, 'RobertExample.org', 'the account asked for is the name in the address' );
+    is( $o->{posts}, 1, 'and nothing more is asked because of the text' );
+    is( scalar @{ $o->{toasts} }, 1, 'one message' );
+    like( $o->{toasts}[0][0], qr/Renamed to "RobertExample\.org"/, 'it names the name the account now has' );
+    like( $o->{toasts}[0][0], qr/"Robert\@Example\.org" were dropped/, 'and the text typed, whose other characters were dropped' );
+    is_deeply( $o->{same_toasts},  [], 'no message when the text is the name' );
+    is_deeply( $o->{plain_toasts}, [], 'no message without the text' );
+    is_deeply( $o->{bad_toasts},   [], 'a malformed text says nothing' );
+};
+
+subtest 'a save does not destroy what the server will not show again, nor what was typed' => sub {
+    my $o = scenario('keep');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    like( $o->{cred_made}{text}, qr/shown once.*tok123/s, 'the credential is shown once' );
+    for my $k (qw(cred_after_note cred_after_group cred_after_email cred_after_phone cred_after_expiry cred_after_wipe cred_after_note2)) {
+        my $c = $o->{$k};
+        like( $c->{text}, qr/tok123/, "$k: the credential's text is still in the page" );
+        ok( $c->{attached} && $c->{same_node}, "$k: it is still in the editor" );
+        isnt( $c->{shown}, 'none', "$k: and still shown" );
+    }
+    like( $o->{setup_made}{text}, qr/claim\?u=bob&amp;c=c1|claim\?u=bob&c=c1/, 'a setup link is made' );
+    for my $k (qw(setup_after_note)) {
+        like( $o->{$k}{text}, qr/claim\?u=bob&amp;c=c1|claim\?u=bob&c=c1/, "$k: the setup link is still in the page" );
+        ok( $o->{$k}{attached}, "$k: and in the editor" );
+    }
+    like( $o->{mfa_after_note}{text}, qr/SECRET123/, 'a two-factor secret on show is still there after a save' );
+    ok( $o->{mfa_after_note}{attached}, '... in the editor' );
+    like( $o->{onb_after_note}{text}, qr/PAIR-4321/, 'a pairing code on show is still there after a save' );
+    ok( $o->{onb_after_note}{attached}, '... in the editor' );
+    unlike( $o->{mfa_after_reset}{text}, qr/SECRET123/, 'a 2FA reset takes the secret it showed away (it is no longer true)' );
+    like( $o->{setup_after_reset}{text}, qr/claim\?u=bob/, 'but the setup link is still there after it' );
+    is_deeply(
+        $o->{typed},
+        { phone => '+44 7700 900', dn => 'Draft name', rename => 'newname', reassign => 'car', note => 'saved note' },
+        'text typed and not saved in other fields is still there after a save; the saved field is the saved text'
+    );
+    is( $o->{pw_after}, '', 'the password field just saved comes back empty' );
+    is( $o->{typed_after_pw}, '+44 7700 900', 'and the other typed text is still there after it' );
+    is_deeply( [ @{ $o->{focus} }{qw(id start end)} ], [ 'phone-bob', 2, 4 ], 'the focused field is focused again, with its caret' );
+    ok( $o->{focus}{fresh_node}, 'the field that has the focus is the one now on the page' );
+    is( $o->{note_fresh}, 'padded', 'the field just saved shows what the server holds, not what was typed' );
+    is_deeply( $o->{focus}{scrolls}, [250], 'and the page is put back where it was scrolled to' );
+    SKIP_NOT: {
+        if ( $o->{details_count} ) { ok( $o->{details_open}, 'an open details stays open' ) }
+        else               { pass('the editor draws no details element in this fixture') }
+    }
+};
+
+subtest 'a read that fails after a save leaves the editor as it is' => sub {
+    my $o = scenario('keep_fail');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    is( $o->{html_set_again}, 0, 'the editor is not drawn again' );
+    ok( $o->{body_same}, 'and holds what it held' );
+    is( $o->{card_display}, '', 'it is still shown' );
+    is( $o->{missing_display}, 'none', 'and no problem line takes its place' );
+    is( $o->{saved_msg}, 'Saved.', '"Saved." is not lost' );
+    is_deeply( $o->{toasts}[-1], [ 'The accounts store is busy', 'error' ], 'the problem is a message, in the server\'s words' );
+    is( scalar( grep { $_->[1] eq 'error' } @{ $o->{toasts} } ), 1, 'and the only one' );
+    ok( $o->{cred_attached}, 'the credential on show is still there' );
+    is( $o->{phone}, 'typed not saved', 'and so is the text typed and not saved' );
+    is( $o->{thrown}{saved_msg}, 'Saved.', 'a read that never answered: "Saved." is not lost' );
+    is( $o->{thrown}{card_display}, '', 'the editor stays' );
+    is( $o->{thrown}{missing_display}, 'none', 'with no problem line' );
+    like( $o->{thrown}{toasts}[0][0], qr/network down/, 'and the failure is a message' );
+    is( $o->{gone}{card_display}, '', 'an account that vanished between the save and the read: the editor stays' );
+    like( $o->{gone}{toasts}[0][0], qr/There is no account named "bob"/, 'and the message says it is gone' );
+};
+
+subtest 'the confirm before removing the last group that grants the manager interface' => sub {
+    my $o = scenario('lastgroup');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    ok( ( grep { $_ eq 'mgrs' } @{ $o->{ui_groups} } ) && ( grep { $_ eq 'subs' } @{ $o->{ui_groups} } ), 'the fixture has two groups that grant the interface' );
+    is( scalar @{ $o->{decline}{asked} }, 1, 'asked once' );
+    like( $o->{decline}{asked}[0], qr/will disable their manager interface/, 'in words about the manager interface' );
+    is_deeply( $o->{decline}{sent}, [], 'declined: nothing is sent' );
+    ok( $o->{decline}{checked}, 'and the box is put back' );
+    is( scalar @{ $o->{accept}{asked} }, 1, 'asked again' );
+    is_deeply( $o->{accept}{sent}, [ { action => 'group-remove', username => 'bob', group => 'mgrs' }, { action => 'users-page', user => 'bob' } ], 'accepted: group-remove, then the read' );
+    is_deeply( $o->{second}{asked}, [], 'with a second group that grants it: no question' );
+    is( $o->{second}{sent}[0]{action}, 'group-remove', 'and the removal is sent' );
+    is_deeply( $o->{plain}{asked}, [], 'a group that does not grant it: no question' );
+    is( $o->{plain}{sent}[0]{action}, 'group-remove', 'and the removal is sent' );
+};
+
+subtest 'the heading and the editor escape an account name that is markup' => sub {
+    my $o = scenario('heading_markup');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    is( $o->{asked}, q{<i>m</i>&"'}, 'the account asked for is the name as written' );
+    like( $o->{title}, qr/Configuring &lt;i&gt;m&lt;\/i&gt;&amp;&quot;(?:&#39;|&#x27;)/, 'the heading shows it as text' );
+    unlike( $o->{title}, qr/<i>/, 'no element is made from it in the heading' );
+    unlike( $o->{body}, qr/<i>m<\/i>/, 'nor in the editor' );
 };
 
 subtest 'an account that is not there: one line, and the way back' => sub {
@@ -345,7 +459,7 @@ const ANSWERS = {
 // ---- one page in its own world -------------------------------------------------------
 function makeEnv(which, opts) {
   opts = opts || {};
-  const env = { posts: [], gets: [], starts: [], nav: [], replaced: [], toastErrors: 0, confirms: [], fail: opts.fail || {}, hold: false, held: [],
+  const env = { scrolls: [], posts: [], gets: [], starts: [], nav: [], replaced: [], toastErrors: 0, toasts: [], winConfirms: [], winConfirm: true, confirms: [], fail: opts.fail || {}, hold: false, held: [],
     caller: opts.caller || 'boss', refuse: !!opts.refuse };
   const els = env.els = {};
   let timers = [], tid = 0, now = 0;
@@ -379,9 +493,15 @@ function makeEnv(which, opts) {
       if (to < list.length) out.next_cursor = 'c' + to;
       return out;
     }
+    if (b.action === 'rename') {
+      // cmd_rename keeps [a-zA-Z0-9_.-] of what was typed and answers the name the account now has
+      const now = String(b.to).replace(/[^a-zA-Z0-9_.-]/g, '');
+      if (!now) return { ok: false, error: 'Invalid new username' };
+      return { ok: true, user: now, message: 'Account renamed' };
+    }
     if (b.action === 'settings-set') {
       const k = b.key, v = b.value;
-      if (store[b.username]) store[b.username][k] = (k === 'ui') ? (v === 'on') : v;
+      if (store[b.username]) store[b.username][k] = (k === 'ui') ? (v === 'on') : (k === 'comment' ? String(v).trim() : v);
     }
     return ANSWERS[b.action] || { ok: true };
   }
@@ -399,37 +519,91 @@ function makeEnv(which, opts) {
     env.gets.push(url);
     return Promise.resolve(reply({ ok: true }));
   }
+  // A tiny DOM. Static elements of the page (status, account-card, ...) are made on first use,
+  // as before. What is put into an element's innerHTML on the ACCOUNT page is parsed into nodes
+  // (tag, attributes, children, parent), registered by id, so that a redraw which moves a node
+  // across, or puts typed text back, is seen to do it. No browser is in this.
+  const registry = {};
+  const VOID = { input: 1, br: 1, hr: 1, img: 1, meta: 1, link: 1, col: 1 };
+  function unregister(n) { (n.children || []).forEach(c => { if (c && c.tag) { if (c.id && registry[c.id] === c) delete registry[c.id]; unregister(c); } }); }
+  function parseInto(parent, html) {
+    unregister(parent);
+    parent.children = [];
+    const stack = [parent];
+    const rx = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9]+)\s*>|<([a-zA-Z0-9]+)((?:\s+[^\s=>\/]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?)*)\s*(\/?)>|([^<]+)/g;
+    let m;
+    while ((m = rx.exec(html))) {
+      if (m[1]) {
+        const tag = m[1].toLowerCase();
+        for (let i = stack.length - 1; i > 0; i--) { if (stack[i].tag === tag) { stack.length = i; break; } }
+      } else if (m[2]) {
+        const attrs = {}; let a; const ra = /([^\s=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+        while ((a = ra.exec(m[3] || ''))) attrs[a[1]] = a[2] !== undefined ? a[2] : a[3] !== undefined ? a[3] : a[4] !== undefined ? a[4] : '';
+        const n = mkEl(attrs.id || '');
+        n.tag = m[2].toLowerCase(); n.attrs = attrs; n.type = attrs.type || (n.tag === 'input' ? 'text' : '');
+        n.value = n.defaultValue = attrs.value !== undefined ? attrs.value : '';
+        n.checked = n.defaultChecked = 'checked' in attrs; n.open = 'open' in attrs;
+        n.parentNode = stack[stack.length - 1]; n.parentNode.children.push(n);
+        if (n.id) registry[n.id] = n;
+        if (!VOID[n.tag] && !m[4]) stack.push(n);
+      } else if (m[5]) {
+        const tn = { text: m[5], parentNode: stack[stack.length - 1] };
+        stack[stack.length - 1].children.push(tn);
+      }
+    }
+  }
+  const textOf = n => n.text !== undefined ? n.text : (n.children || []).map(textOf).join('');
   function mkEl(id) {
-    const e = { id, _text: '', style: {}, value: '', children: [], listeners: {}, className: '', checked: false, htmlSet: 0, href: '',
+    const e = { id, _text: null, style: {}, value: '', children: [], listeners: {}, className: '', checked: false, htmlSet: 0, href: '',
       addEventListener(t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); },
       appendChild(c) { this.children.push(c); return c; }, removeChild() {},
-      querySelector() { return null; }, querySelectorAll() { return []; },
-      setAttribute() {}, removeAttribute() {}, focus() {}, scrollIntoView() {}, click() {},
+      setAttribute() {}, removeAttribute() {}, scrollIntoView() {}, click() {},
+      focus() { document.activeElement = this; },
+      setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+      contains(n) { for (let x = n; x; x = x.parentNode) if (x === this) return true; return false; },
+      replaceChild(nw, old) {
+        const i = this.children.indexOf(old);
+        if (i < 0) return old;
+        this.children[i] = nw; nw.parentNode = this; old.parentNode = null;
+        if (nw.id) registry[nw.id] = nw;
+        return old;
+      },
+      querySelector() { return null; },
+      querySelectorAll(sel) {
+        const tags = String(sel).split(',').map(s => s.trim().toLowerCase());
+        const out = [];
+        (function walk(n) { (n.children || []).forEach(c => { if (c && c.tag) { if (tags.includes(c.tag)) out.push(c); walk(c); } }); })(this);
+        return out;
+      },
       classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
-      options: [], parentElement: null, dataset: {}, hidden: false, scrollTop: 0 };
-    Object.defineProperty(e, 'textContent', { get() { return this._text; }, set(v) { this._text = String(v); this.children = []; } });
+      options: [], parentElement: null, dataset: {}, hidden: false, scrollTop: 0, selectionStart: null, selectionEnd: null };
+    Object.defineProperty(e, 'textContent', {
+      get() { return this._text !== null ? this._text : (this._html !== undefined ? textOf(this) : ''); },
+      set(v) { this._text = String(v); this.children = []; this._html = undefined; } });
     let html = '';
-    Object.defineProperty(e, 'innerHTML', { get() { return html; }, set(v) { html = String(v); e.htmlSet++; } });
+    Object.defineProperty(e, 'innerHTML', { get() { return html; },
+      set(v) { html = String(v); e.htmlSet++; e._text = null; e._html = html; if (which === 'user') parseInto(e, html); } });
     return e;
   }
   const document = {
-    getElementById(id) { return els[id] || (els[id] = mkEl(id)); },
+    getElementById(id) { return registry[id] || els[id] || (els[id] = mkEl(id)); },
     createElement(t) { return mkEl('new-' + t); },
+    activeElement: null,
     querySelector() { return null; }, querySelectorAll() { return []; },
     addEventListener() {}, body: mkEl('body'), title: ''
   };
   const location = { search: opts.search || '', pathname: '/x', origin: 'https://site.example',
     set href(v) { env.nav.push(v); }, get href() { return ''; },
     replace(v) { env.replaced.push(v); }, assign(v) { env.nav.push(v); } };
-  const win = { mgJson: r => r.json(), CSS: { escape: s => String(s) }, addEventListener() {}, location,
+  const win = { mgJson: r => r.json(), CSS: { escape: s => String(s) }, addEventListener() {}, location, pageYOffset: 0, scrollTo(x, y) { env.scrolls.push(y); }, confirm(text) { env.winConfirms.push(text); return env.winConfirm; },
     mgStartPageControl(el, u) { env.starts.push(u); } };
   const sandbox = {
     document, location, window: win, CSS: win.CSS, fetch: fetchStub, history: { replaceState() {} },
     setTimeout(fn, ms) { const id = ++tid; timers.push({ id, at: now + (ms || 0), fn }); return id; },
     clearTimeout(id) { timers = timers.filter(t => t.id !== id); },
     console, navigator: {}, Promise, JSON, Object, Array, String, Number, Math, Date, RegExp,
-    encodeURIComponent, decodeURIComponent, parseInt, isNaN, Error, alert() {}, confirm() { return true; }, Blob: function() {}, URL: { createObjectURL() { return ''; }, revokeObjectURL() {} },
-    mgToast(msg, kind) { if (kind === 'error') env.toastErrors++; },
+    encodeURIComponent, decodeURIComponent, parseInt, isNaN, Error, alert() {}, confirm(text) { env.winConfirms.push(text); return env.winConfirm; }, Blob: function() {}, URL: { createObjectURL() { return ''; }, revokeObjectURL() {} },
+    mgToast(msg, kind) { env.toasts.push([msg, kind]); if (kind === 'error') env.toastErrors++; },
     mgGroupLabel: g => '@' + g, mgGroupName: s => String(s || '').replace(/^@/, ''),
     mgConfirm(text) { env.confirms.push(text); return Promise.resolve(true); },
     localStorage: { getItem() { return null; }, setItem() {} }
@@ -569,10 +743,162 @@ const scenarios = {
     let n = e.posts.length;
     await e.run("deleteUser('bob')");
     const delete_nav = e.nav.slice(), delete_after = e.posts.slice(n);
+    const renames = {}, rename_after = {};
+    for (const to of ['Robert@Example.org', 'Jo Bloggs', 'a+b@x.org', 'robert', 'Mixed.Case_1-x', '  spaced  ']) {
+      const f = await page(q('bob'));
+      n = f.posts.length;
+      f.set('rename-bob', to); await f.run("renameUser('bob')");
+      renames[to] = f.nav.slice(); rename_after[to] = f.posts.slice(n);
+    }
+    // an answer without the new field (an older tool): the text typed is used
+    const g = await page(q('bob'));
+    g.fail = {};
+    g.ctx("var __a = apiCall; apiCall = function(b) { return b.action === 'rename' ? Promise.resolve({ ok: true }) : __a(b); };");
+    g.set('rename-bob', 'plain'); await g.run("renameUser('bob')");
+    // nothing left of the text: the server refuses and the page stays
+    const h = await page(q('bob'));
+    h.set('rename-bob', '@@@'); await h.run("renameUser('bob')");
+    return { delete_nav, delete_after, renames, rename_after, no_field_nav: g.nav.slice(), refused_nav: h.nav.slice(), refused_msg: h.el('renmsg-bob').textContent };
+  },
+
+  async renamed_arrival() {
+    store.RobertExample_org = null; delete store.RobertExample_org;
+    store['RobertExample.org'] = { ui: true };
+    const e = await page('?name=RobertExample.org&typed=Robert%40Example.org');
+    const same = await page('?name=bob&typed=bob');
+    const plain = await page(q('bob'));
+    const bad = await page('?name=RobertExample.org&typed=%E0%A4%A');
+    delete store['RobertExample.org'];
+    return { toasts: e.toasts, posts: e.posts.length, asked: (e.posts[0] || {}).user, same_toasts: same.toasts, plain_toasts: plain.toasts, bad_toasts: bad.toasts };
+  },
+
+  // what a save must not destroy: the credential, the setup link, the 2FA box, typed text, focus, scroll
+  async keep() {
+    store.bob.ui = false;   // an AI account: the credential and connect panels are drawn for it
+    const e = await page(q('bob'));
+    const panelOf = env => id => { const p = env.el(id); return { text: p.innerHTML, shown: p.style.display, attached: env.el('account-body').contains(p), same_node: p === env.ctx("document.getElementById('" + id + "')") }; };
+    const panel = panelOf(e);
+    const out = {};
+    await e.run("generateCredential('bob')");
+    out.cred_made = panel('cred-bob');
+    e.set('note-bob', 'n1'); await e.run("saveComment('bob')");   out.cred_after_note = panel('cred-bob');
+    await e.run("toggleGroup('bob','editors',{checked:true})");   out.cred_after_group = panel('cred-bob');
+    e.set('email-bob', 'x@y.org'); await e.run("saveEmail('bob')"); out.cred_after_email = panel('cred-bob');
+    e.set('phone-bob', '+44 1'); await e.run("savePhone('bob')");   out.cred_after_phone = panel('cred-bob');
+    e.set('exp-bob', '2030-01-01'); await e.run("setExpiry('bob')"); out.cred_after_expiry = panel('cred-bob');
+    await e.run("wipePasskeys('bob')");                            out.cred_after_wipe = panel('cred-bob');
+    e.set('note-bob', 'n2'); await e.run("saveComment('bob')");   out.cred_after_note2 = panel('cred-bob');
+    // the connect panel with its pairing code
+    e.el('onb-bob').style.display = 'block'; e.el('onb-bob').innerHTML = '<code id="cc-bob">PAIR-4321</code>';
+    e.set('note-bob', 'n4'); await e.run("saveComment('bob')");   out.onb_after_note = panel('onb-bob');
+
+    // a human account: the setup link and the two-factor box are drawn for it
+    store.bob.ui = true;
+    const u = await page(q('bob'));
+    const upanel = panelOf(u);
+    await u.run("setupLink('bob', false)");
+    out.setup_made = upanel('setup-bob');
+    u.set('note-bob', 'n2'); await u.run("saveComment('bob')");   out.setup_after_note = upanel('setup-bob');
+    // the 2FA box (the page draws one when a secret is being enrolled)
+    u.el('mfa-bob').style.display = 'block'; u.el('mfa-bob').innerHTML = '<code id="mfasecret-bob">SECRET123</code>';
+    u.set('note-bob', 'n3'); await u.run("saveComment('bob')");   out.mfa_after_note = upanel('mfa-bob');
+    // 2FA reset: the secret it showed is no longer true, and goes
+    await u.run("disable2fa('bob')");                              out.mfa_after_reset = upanel('mfa-bob');
+    out.setup_after_reset = upanel('setup-bob');
+
+    // text typed and not saved survives a save of another field; the saved field is what the server holds
     const f = await page(q('bob'));
-    n = f.posts.length;
-    f.set('rename-bob', 'Robert@Example.org'); await f.run("renameUser('bob')");
-    return { delete_nav, delete_after, rename_nav: f.nav.slice(), rename_after: f.posts.slice(n) };
+    f.set('phone-bob', '+44 7700 900'); f.set('dn-bob', 'Draft name'); f.set('rename-bob', 'newname'); f.set('reassign-bob', 'car');
+    f.set('note-bob', 'saved note');
+    await f.run("saveComment('bob')");
+    out.typed = { phone: f.el('phone-bob').value, dn: f.el('dn-bob').value, rename: f.el('rename-bob').value, reassign: f.el('reassign-bob').value, note: f.el('note-bob').value };
+    // the field just saved shows what the server holds (it trims a note), not what was typed
+    f.set('note-bob', '  padded  '); await f.run("saveComment('bob')");
+    out.note_fresh = f.el('note-bob').value;
+    // the password field is the one just saved: it comes back empty
+    f.set('pw-bob', 'a-long-password-1'); await f.run("savePassword('bob')");
+    out.pw_after = f.el('pw-bob').value;
+    out.typed_after_pw = f.el('phone-bob').value;
+
+    // focus, caret and scroll
+    const g = await page(q('bob'));
+    g.set('phone-bob', '12345'); const ph = g.el('phone-bob'); ph.focus(); ph.setSelectionRange(2, 4);
+    g.ctx('window.pageYOffset = 250');
+    g.set('note-bob', 'z'); await g.run("saveComment('bob')");
+    const act = g.ctx('document.activeElement');
+    const now_ph = g.el('phone-bob');
+    out.focus = { id: act && act.id, fresh_node: act === now_ph, start: now_ph.selectionStart, end: now_ph.selectionEnd, scrolls: g.scrolls.slice() };
+    // an open <details> stays open
+    const h = await page(q('bob'));
+    const ds = h.el('account-body').querySelectorAll('details');
+    out.details_count = ds.length;
+    if (ds.length) { ds[0].open = true; h.set('note-bob', 'q'); await h.run("saveComment('bob')"); out.details_open = h.el('account-body').querySelectorAll('details')[0].open; }
+    return out;
+  },
+
+  // the save went through and the read after it failed: the editor stays, the problem is a message
+  async keep_fail() {
+    store.bob.ui = false;
+    const e = await page(q('bob'));
+    await e.run("generateCredential('bob')");
+    const htmlSet = e.el('account-body').htmlSet, before = e.el('account-body').innerHTML;
+    e.fail['users-page'] = 'The accounts store is busy';
+    e.set('phone-bob', 'typed not saved'); e.set('note-bob', 'kept?');
+    await e.run("saveComment('bob')");
+    const out = {
+      html_set_again: e.el('account-body').htmlSet - htmlSet,
+      body_same: e.el('account-body').innerHTML === before,
+      card_display: e.el('account-card').style.display, missing_display: e.el('account-missing').style.display,
+      saved_msg: e.el('notemsg-bob').textContent, toasts: e.toasts.slice(),
+      cred_attached: e.el('account-body').contains(e.el('cred-bob')), phone: e.el('phone-bob').value,
+    };
+    // and a read that does not answer at all
+    const f = await page(q('bob'));
+    f.ctx("var __b = apiCall; apiCall = function(b) { return b.action === 'users-page' ? Promise.reject(new Error('network down')) : __b(b); };");
+    f.set('note-bob', 'x'); await f.run("saveComment('bob')");
+    out.thrown = { saved_msg: f.el('notemsg-bob').textContent, card_display: f.el('account-card').style.display, missing_display: f.el('account-missing').style.display, toasts: f.toasts.slice() };
+    // the account gone at the re-read (deleted by someone else): the editor stays, and says so
+    const g = await page(q('bob'));
+    const keepBob = store.bob; delete store.bob;
+    g.set('note-bob', 'y'); await g.run("saveComment('bob')");
+    store.bob = keepBob;
+    out.gone = { card_display: g.el('account-card').style.display, missing_display: g.el('account-missing').style.display, toasts: g.toasts.slice() };
+    return out;
+  },
+
+  // the last group that grants the manager interface: a confirm first
+  async lastgroup() {
+    const e = await page(q('bob'));
+    const uis = e.ctx("Object.keys(uiGroups).sort()");
+    e.ctx("allGroups['mgrs'] = ['bob']; allGroups['subs'] = []; allGroups['ops'] = []");
+    const out = { ui_groups: uis };
+    e.winConfirm = false;
+    let n = e.posts.length;
+    e.ctx("globalThis.__el = { checked: false }; toggleGroup('bob', 'mgrs', __el);"); await e.settle();
+    out.decline = { asked: e.winConfirms.slice(), sent: e.posts.slice(n), checked: e.ctx('__el.checked') };
+    e.winConfirm = true; e.winConfirms.length = 0; n = e.posts.length;
+    e.ctx("globalThis.__el = { checked: false }; toggleGroup('bob', 'mgrs', __el);"); await e.settle();
+    out.accept = { asked: e.winConfirms.slice(), sent: e.posts.slice(n) };
+    // a second group that grants the interface: no question
+    e.ctx("allGroups['mgrs'] = ['bob']; allGroups['subs'] = ['bob']");
+    e.winConfirms.length = 0; n = e.posts.length;
+    e.ctx("globalThis.__el = { checked: false }; toggleGroup('bob', 'mgrs', __el);"); await e.settle();
+    out.second = { asked: e.winConfirms.slice(), sent: e.posts.slice(n) };
+    // a group that does not grant the interface: no question either
+    e.ctx("allGroups['editors'] = ['bob']; allGroups['mgrs'] = ['bob']; allGroups['subs'] = []");
+    e.winConfirms.length = 0; n = e.posts.length;
+    e.ctx("globalThis.__el = { checked: false }; toggleGroup('bob', 'editors', __el);"); await e.settle();
+    out.plain = { asked: e.winConfirms.slice(), sent: e.posts.slice(n) };
+    return out;
+  },
+
+  // the heading and the page escape an account name that is markup
+  async heading_markup() {
+    const name = '<i>m</i>&"\'';
+    store[name] = { ui: true };
+    const e = await page(q(name));
+    delete store[name];
+    return { title: e.el('account-title').innerHTML, body: e.el('account-body').innerHTML, asked: (e.posts[0] || {}).user };
   },
 
   async missing() {

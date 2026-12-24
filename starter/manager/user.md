@@ -4,6 +4,7 @@ auth: manager
 search: false
 query_params:
   - name
+  - typed
 ---
 
 <div id="status" class="mg-status"></div>
@@ -62,41 +63,105 @@ function showAccountProblem(text) {
 
 // Read the one account, then draw it. A change ends in this, so what the page shows
 // after a save is what the server holds. Resolves when drawn (or when the answer was
-// dropped or refused).
-function reloadAccount() {
+// dropped or refused). `fresh` names fields whose text is to come from the read and
+// not from what was typed (the field that was just saved).
+//
+// Two kinds of failure. Before the editor is on screen (the page was opened), a read
+// that fails leaves a problem line and no account. With the editor on screen (a
+// change was saved and the read that follows it failed) the editor stays as it is and
+// the problem is a message: the change WAS saved, and the editor still holds what the
+// person was doing.
+function reloadAccount(fresh) {
   var name = accountNameFromUrl();
   var myId = ++accountLoadId;
+  var drawn = !!account;
+  function problem(text) { if (drawn) showStatus(text, true); else showAccountProblem(text); }
   return apiCall({ action: 'users-page', user: name }).then(function(d) {
-    if (myId !== accountLoadId) return;
-    if (!d.ok) { showAccountProblem(d.error || 'The account could not be read.'); return; }
+    if (myId !== accountLoadId) return false;
+    if (!d.ok) { problem(d.error || 'The account could not be read.'); return false; }
     // SM1637: an account no page lists answers ok with no row.
     var row = (d.users || []).filter(function(r) { return r && r.user === name; })[0];
-    if (!row) { showAccountProblem('There is no account named "' + name + '".'); return; }
+    if (!row) { problem('There is no account named "' + name + '".'); return false; }
     applyUsersReply(d);
     account = row;
     accountSubs = Array.isArray(d.sub_users) ? d.sub_users : [];
     document.getElementById('account-missing').style.display = 'none';
     document.getElementById('account-card').style.display = '';
-    renderAccount();
-  }).catch(function(e) { if (myId === accountLoadId) showAccountProblem('Failed to load the account: ' + e.message); });
+    renderAccount(fresh);
+    return true;
+  }).catch(function(e) { if (myId === accountLoadId) problem('Failed to load the account: ' + e.message); return false; });
 }
 
-// (Re)draw the page from `account`.
-function renderAccount() {
+// What a redraw must not destroy. The server will not show these again, so they are
+// carried over as they are (moved, not rebuilt): the credential just made (cred-),
+// the setup link (setup-), the two-factor secret and codes (mfa-), and the connect
+// panel with its pairing code (onb-).
+var ONCE_SHOWN = ['cred-', 'setup-', 'mfa-', 'onb-'];
+
+// (Re)draw the page from `account`. ONE mechanism, used by every save: the body is
+// built again from the fresh read, and then what the person had is put back, namely
+// the once-shown panels above, the text typed in a field and not saved (every field
+// but those named in `fresh`), which <details> were open, the focused field and its
+// caret, and the scroll position.
+function renderAccount(fresh) {
   var user = account.user, s = account.settings || {};
   var ui = (s.ui === undefined || s.ui === null) ? true : !!s.ui;
   var lineage = lineageText(user, parentOfSettings(s));
+  var body = document.getElementById('account-body');
+  var skip = {};
+  (fresh || []).forEach(function(id) { skip[id] = true; });
+
+  var kept = {}, typed = {}, opened = [], focus = null;
+  var scrollY = window.pageYOffset || 0;
+  ONCE_SHOWN.forEach(function(p) {
+    var el = document.getElementById(p + user);
+    if (el && el.parentNode) kept[p + user] = el;
+  });
+  Array.prototype.forEach.call(body.querySelectorAll('input, textarea'), function(el) {
+    var type = (el.type || 'text').toLowerCase();
+    if (!el.id || skip[el.id] || type === 'checkbox' || type === 'radio' || type === 'button') return;
+    if (el.value !== el.defaultValue) typed[el.id] = el.value;
+  });
+  Array.prototype.forEach.call(body.querySelectorAll('details'), function(d, i) { if (d.open) opened.push(i); });
+  var active = document.activeElement;
+  if (active && active.id && body.contains(active)) {
+    focus = { id: active.id, start: active.selectionStart, end: active.selectionEnd };
+  }
+
   document.getElementById('account-title').innerHTML =
     'Configuring ' + escHtml(user) +
     ' <span class="mg-sheet-sub">' + (ui ? 'human' : 'AI') + ' &middot; ' + lineage + '</span>';
-  document.getElementById('account-body').innerHTML = accountSettingsHtml(account);
+  body.innerHTML = accountSettingsHtml(account);
+
+  Object.keys(kept).forEach(function(id) {
+    var fresh_el = document.getElementById(id);
+    if (fresh_el && fresh_el.parentNode) fresh_el.parentNode.replaceChild(kept[id], fresh_el);
+  });
+  Object.keys(typed).forEach(function(id) {
+    var el = document.getElementById(id);
+    if (el) el.value = typed[id];
+  });
+  if (opened.length) {
+    var ds = body.querySelectorAll('details');
+    opened.forEach(function(i) { if (ds[i]) ds[i].open = true; });
+  }
   if (window.mgStartPageControl) { mgStartPageControl(document.getElementById('start-' + user), user); }
+  if (focus) {
+    var fe = document.getElementById(focus.id);
+    if (fe && fe.focus) {
+      fe.focus();
+      if (focus.start != null && fe.setSelectionRange) { try { fe.setSelectionRange(focus.start, focus.end); } catch (e) {} }
+    }
+  }
+  if (window.scrollTo && scrollY) window.scrollTo(0, scrollY);
 }
 
-// A change was saved: draw the account again from a fresh read of it, then say what
-// happened beside the control (the redraw replaces the line the control had).
+// A change was saved: draw the account again from a fresh read of it (the field that
+// was saved shows what the server holds), then say what happened beside the control
+// (the redraw replaces the line the control had). The saved text is said whether or
+// not the read succeeded: the change was saved either way.
 function savedAs(msgId, text) {
-  return reloadAccount().then(function() {
+  return reloadAccount([msgId.replace(/msg-/, '-')]).then(function() {
     var m = document.getElementById(msgId);
     if (m && text) { m.textContent = text; m.className = 'mg-status mg-status-success'; }
   });
@@ -1148,7 +1213,15 @@ function renameUser(user) {
   var to = ((inp && inp.value) || '').trim();
   if (!to) { say('New username required.', false); return; }
   apiCall({ action: 'rename', username: user, to: to })
-    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Renamed.', true); location.href = accountUrl(to); })   // SM1653: the page of the new name
+    .then(function(d) {
+      if (!d.ok) { say(d.error, false); return; }
+      // SM1653: the server keeps only [a-zA-Z0-9_.-] of what was typed and answers the
+      // name the account NOW has; the page of THAT name is where to go. When it differs
+      // from the text, the address carries the text (`typed`) so the page can say so.
+      var now = (typeof d.user === 'string' && d.user) ? d.user : to;
+      say('Renamed.', true);
+      location.href = accountUrl(now) + (now !== to ? '&typed=' + encodeURIComponent(to) : '');
+    })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
 
@@ -1186,7 +1259,12 @@ function disable2fa(user) {
     apiCall({ action: 'mfa-disable', username: user })
     .then(function(d) {
       if (msg) { msg.textContent = d.ok ? 'Disabled.' : d.error; msg.className = 'mg-status ' + (d.ok ? 'mg-status-success' : 'mg-status-error'); }
-      if (d.ok) savedAs('mfamsg-' + user, 'Disabled.');
+      if (d.ok) {
+        // the secret and codes shown for the old setup are no longer true: they are not carried
+        var mbox = document.getElementById('mfa-' + user);
+        if (mbox) { mbox.style.display = 'none'; mbox.innerHTML = ''; }
+        savedAs('mfamsg-' + user, 'Disabled.');
+      }
     })
     .catch(function(e) {});
   });
@@ -1204,6 +1282,14 @@ if (!accountNameFromUrl()) {
 } else {
   loadChannelServices();
   reloadAccount();
+  // SM1653: arriving from a rename whose answer was not the text typed.
+  var typedAs = (location.search.match(/[?&]typed=([^&]*)/) || [])[1];
+  if (typedAs) {
+    try { typedAs = decodeURIComponent(typedAs); } catch (e) { typedAs = ''; }
+    if (typedAs && typedAs !== accountNameFromUrl()) {
+      showStatus('Renamed to "' + accountNameFromUrl() + '". An account name keeps only letters, digits, "." , "_" and "-", so the other characters of "' + typedAs + '" were dropped.', false);
+    }
+  }
 }
 </script>
 

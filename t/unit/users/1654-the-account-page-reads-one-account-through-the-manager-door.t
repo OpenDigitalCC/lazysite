@@ -13,6 +13,15 @@
 #   4. a caller who holds neither manage_users nor create_sub_users is refused, and the refusal
 #      names no account and carries no row
 #   5. the reads that ask for more than the account (limit, cursor, find) are not read with `user`
+#   6. a rename answers the name the account now has (`user`): the tool keeps only [a-zA-Z0-9_.-]
+#      of the name asked for (tools/lazysite-users.pl, cmd_rename), so 'Robert@Example.org' is
+#      'RobertExample.org', 'Jo Bloggs' is 'JoBloggs' and 'a+b' is 'ab'; the account is there under
+#      that name and not under the old one; a name with nothing left is refused and has no `user`
+#
+# To run this against a sabotaged copy of the tool, set SM1654_TOOL to the copy's path. The tool finds
+# its lib/ beside itself (<dir>/../lib), so a copy must sit in a directory <x>/tools/ with <x>/lib a
+# link to the repository's lib. (The manager session helper sets LAZYSITE_USERS_TOOL itself from its
+# own object on every call, so that variable cannot be used from outside.)
 use strict;
 use warnings;
 use Test::More;
@@ -31,6 +40,10 @@ TestHelper::cannot_run('lazysite-manager-api.pl is missing') unless -f "$root/la
 sub spit { my ( $p, $t ) = @_; open my $fh, '>', $p or die "$p: $!"; print {$fh} $t; close $fh; return }
 
 my $s = new_site( root => $root );
+if ( length( $ENV{SM1654_TOOL} // '' ) ) {
+    TestHelper::cannot_run("SM1654_TOOL names no file: $ENV{SM1654_TOOL}") unless -f $ENV{SM1654_TOOL};
+    $s->{users} = $ENV{SM1654_TOOL};
+}
 my $d = $s->docroot;
 $s->users( 'setup-sysop', '--user', 'boss' );
 $s->add_user($_) for qw(op dele plain);
@@ -125,6 +138,38 @@ subtest 'a caller who may manage neither users nor sub-users is refused, with no
     ok( !exists $r->{users} && !exists $r->{sub_users} && !exists $r->{groups}, 'no row, no sub-accounts, no groups' );
     unlike( encode_json($r), qr/\Q$parent\E|\Q$kids[0]\E/, 'and the refusal names no account' );
     like( $r->{error} // '', qr/./, 'in words the page shows' );
+};
+
+subtest 'a rename answers the name the account now has' => sub {
+    my %acct = map { $_ => 1 } grep { /\Aacct\d+\z/ } @extra;
+    my @plain = ( sort keys %acct )[ 0 .. 6 ];
+    my @cases = (
+        [ 'Robert@Example.org' => 'RobertExample.org' ],
+        [ 'Jo Bloggs'          => 'JoBloggs' ],
+        [ 'a+b'                => 'ab' ],
+        [ 'x@y z+w.org'        => 'xyzw.org' ],
+        [ 'Mixed.Case_1-x'     => 'Mixed.Case_1-x' ],
+        [ $plain[5]            => $plain[5] ],    # to its own name
+    );
+    for my $i ( 0 .. $#cases ) {
+        my ( $to, $now ) = @{ $cases[$i] };
+        my $old = $plain[$i];
+        my $r = door( 'boss', { action => 'rename', username => $old, to => $to } );
+        ok( $r->{ok}, "'$to': renamed" ) or next;
+        is( $r->{user}, $now, "'$to': the answer names the account '$now'" );
+        my $there = door( 'boss', { action => 'users-page', user => $r->{user} } );
+        is_deeply( names($there), [$now], "'$now': the account is there under that name" );
+        if ( $old ne $now ) {
+            my $gone = door( 'boss', { action => 'users-page', user => $old } );
+            is_deeply( $gone->{users}, [], "'$old': and not under the old name" );
+        }
+    }
+    my $none = door( 'boss', { action => 'rename', username => $plain[6], to => '@@@ +' } );
+    ok( !$none->{ok}, 'a name with nothing left of it is refused' );
+    ok( !exists $none->{user}, 'and answers no name' );
+    like( $none->{error} // '', qr/Invalid new username/, 'in the tool\'s words' );
+    my $still = door( 'boss', { action => 'users-page', user => $plain[6] } );
+    is_deeply( names($still), [ $plain[6] ], 'the account keeps its name' );
 };
 
 subtest 'limit, cursor and find are not read with user' => sub {

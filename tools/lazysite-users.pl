@@ -565,8 +565,8 @@ if ($API_MODE) {
                 message => 'User removed' . ( @$owned ? '. ' . _orphaned_rules_text( $req->{username}, $owned ) : '' ) };
         }
         elsif ( $action eq 'rename' ) {
-            cmd_rename( $req->{username}, $req->{to}, actor => $req->{actor} );
-            $result = { ok => 1, message => "Account renamed" };
+            my $now = cmd_rename( $req->{username}, $req->{to}, actor => $req->{actor} );
+            $result = { ok => 1, user => $now, message => "Account renamed" };
         }
         elsif ( $action eq 'list' ) {
             my %users = read_users();
@@ -1141,7 +1141,7 @@ sub cmd_rename {
     $new =~ s/[^a-zA-Z0-9_.-]//g;
     die "Invalid new username\n" unless length $new;
     if ( my $why = _reserved_reason($new) ) { die "$why\n" }
-    return if $old eq $new;
+    return $new if $old eq $new;
 
     my %users = read_users();
     die "User '$old' not found\n" unless exists $users{$old};
@@ -1178,6 +1178,7 @@ sub cmd_rename {
     log_event( 'INFO', $new, 'account renamed', from => $old );
     cli_audit( 'user-rename', $new, "from $old" );
     print "Renamed '$old' to '$new'.\n" unless $API_MODE;
+    return $new;    # SM1653: the name it now has
 }
 
 # SM1041 (ruled 2026-10-12, "Min 12, configurable"): every way this tool sets a

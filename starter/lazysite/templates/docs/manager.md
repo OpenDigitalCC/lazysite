@@ -289,8 +289,12 @@ account from the server, so it opens as quickly on a site of hundreds of
 accounts, and its address can be bookmarked or sent to someone who may manage
 users. The **Find an account** box on the list offers a link to the page of an
 exact or sole match. After a save the page shows the account as the server now
-has it; after a delete it returns to the list, and after a rename it goes to the
-page of the new name. A name no account has says so and links back to the list.
+has it, and keeps what was on screen: a credential shown once, a setup link, the
+text typed in other fields. After a delete it returns to the list. A rename keeps
+only letters, digits, `.`, `_` and `-` of the name typed, so after it the page
+goes to the name the account now has and, if that differs from what was typed,
+says that the other characters were dropped. A name no account has says so and
+links back to the list.
 The older address `/manager/users?user=<account>` still works: it goes to the
 account page.
 
