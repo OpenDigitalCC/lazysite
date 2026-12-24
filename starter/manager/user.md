@@ -4,7 +4,6 @@ auth: manager
 search: false
 query_params:
   - name
-  - typed
 ---
 
 <div id="status" class="mg-status"></div>
@@ -61,6 +60,17 @@ function showAccountProblem(text) {
   document.getElementById('account-card').style.display = 'none';
 }
 
+// Held state that decides what to do (account.settings, read by connectAs) is read
+// again first when a read after a save failed and left it stale. True when the held
+// state is the server's; when the read fails again it says so and the action is not done.
+function freshAccount() {
+  if (!accountStale) return Promise.resolve(true);
+  return reloadAccount().then(function(ok) {
+    if (!ok) showStatus('The account could not be read again, so nothing was done. Try again.', true);
+    return ok;
+  });
+}
+
 // Read the one account, then draw it. A change ends in this, so what the page shows
 // after a save is what the server holds. Resolves when drawn (or when the answer was
 // dropped or refused). `fresh` names fields whose text is to come from the read and
@@ -71,11 +81,14 @@ function showAccountProblem(text) {
 // change was saved and the read that follows it failed) the editor stays as it is and
 // the problem is a message: the change WAS saved, and the editor still holds what the
 // person was doing.
+// accountStale: a read after a save failed, so what is held of the account may not be
+// what the server has. The next action that decides from held settings reads again first.
+var accountStale = false;
 function reloadAccount(fresh) {
   var name = accountNameFromUrl();
   var myId = ++accountLoadId;
   var drawn = !!account;
-  function problem(text) { if (drawn) showStatus(text, true); else showAccountProblem(text); }
+  function problem(text) { if (drawn) { accountStale = true; showStatus(text, true); } else showAccountProblem(text); }
   return apiCall({ action: 'users-page', user: name }).then(function(d) {
     if (myId !== accountLoadId) return false;
     if (!d.ok) { problem(d.error || 'The account could not be read.'); return false; }
@@ -84,6 +97,7 @@ function reloadAccount(fresh) {
     if (!row) { problem('There is no account named "' + name + '".'); return false; }
     applyUsersReply(d);
     account = row;
+    accountStale = false;
     accountSubs = Array.isArray(d.sub_users) ? d.sub_users : [];
     document.getElementById('account-missing').style.display = 'none';
     document.getElementById('account-card').style.display = '';
@@ -93,10 +107,25 @@ function reloadAccount(fresh) {
 }
 
 // What a redraw must not destroy. The server will not show these again, so they are
-// carried over as they are (moved, not rebuilt): the credential just made (cred-),
-// the setup link (setup-), the two-factor secret and codes (mfa-), and the connect
-// panel with its pairing code (onb-).
-var ONCE_SHOWN = ['cred-', 'setup-', 'mfa-', 'onb-'];
+// carried over as they are (moved, not rebuilt): the credential just made (cred-), the
+// setup link (setup-), and the connect panel with its pairing code (onb-). (The mfa-
+// element is never filled on this page: the 2FA secret is shown to the person on their
+// own /account page, so it is not carried.)
+var ONCE_SHOWN = ['cred-', 'setup-', 'onb-'];
+
+// What a once-shown panel shows goes untrue when an action changes what it is about.
+// One helper empties and hides the panels named, so the redraw does not carry them:
+//   cred-   a password saved or a new credential made (each overwrites the credential),
+//           a setup link that revokes the credential (reset), the account disabled
+//   setup-  the link cancelled, the account disabled
+//   onb-    the account disabled (it can use no connect code or pairing brief)
+//   mfa-    2FA reset or setup cancelled
+function clearOnceShown(user, prefixes) {
+  prefixes.forEach(function(p) {
+    var box = document.getElementById(p + user);
+    if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+  });
+}
 
 // (Re)draw the page from `account`. ONE mechanism, used by every save: the body is
 // built again from the fresh read, and then what the person had is put back, namely
@@ -108,8 +137,7 @@ function renderAccount(fresh) {
   var ui = (s.ui === undefined || s.ui === null) ? true : !!s.ui;
   var lineage = lineageText(user, parentOfSettings(s));
   var body = document.getElementById('account-body');
-  var skip = {};
-  (fresh || []).forEach(function(id) { skip[id] = true; });
+  fresh = fresh || {};
 
   var kept = {}, typed = {}, opened = [], focus = null;
   var scrollY = window.pageYOffset || 0;
@@ -119,7 +147,13 @@ function renderAccount(fresh) {
   });
   Array.prototype.forEach.call(body.querySelectorAll('input, textarea'), function(el) {
     var type = (el.type || 'text').toLowerCase();
-    if (!el.id || skip[el.id] || type === 'checkbox' || type === 'radio' || type === 'button') return;
+    if (!el.id || type === 'checkbox' || type === 'radio' || type === 'button') return;
+    // A field whose own save was sent shows what the server holds, unless its text has
+    // changed since the save was sent: then the newer text is kept, unsaved.
+    if (Object.prototype.hasOwnProperty.call(fresh, el.id)) {
+      if (el.value !== fresh[el.id]) typed[el.id] = el.value;
+      return;
+    }
     if (el.value !== el.defaultValue) typed[el.id] = el.value;
   });
   Array.prototype.forEach.call(body.querySelectorAll('details'), function(d, i) { if (d.open) opened.push(i); });
@@ -157,11 +191,13 @@ function renderAccount(fresh) {
 }
 
 // A change was saved: draw the account again from a fresh read of it (the field that
-// was saved shows what the server holds), then say what happened beside the control
+// was saved, whose text was `sent`, shows what the server holds unless it was typed in since), then say what happened beside the control
 // (the redraw replaces the line the control had). The saved text is said whether or
 // not the read succeeded: the change was saved either way.
-function savedAs(msgId, text) {
-  return reloadAccount([msgId.replace(/msg-/, '-')]).then(function() {
+function savedAs(msgId, text, sent) {
+  var fresh = {};
+  if (sent !== undefined) fresh[msgId.replace(/msg-/, '-')] = sent;
+  return reloadAccount(fresh).then(function() {
     var m = document.getElementById(msgId);
     if (m && text) { m.textContent = text; m.className = 'mg-status mg-status-success'; }
   });
@@ -673,9 +709,9 @@ function savePassword(user) {
   apiCall({ action: 'passwd', username: user, password: pw })
     .then(function(d) {
       if (!d.ok) { say(d.error || 'Failed', false); return; }
-      if (inp) inp.value = '';
+      clearOnceShown(user, ['cred-']);   // the password replaced the credential it showed
       say('Password updated.', true);
-      savedAs('pwmsg-' + user, 'Password updated.');
+      savedAs('pwmsg-' + user, 'Password updated.', pw);
     })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
@@ -694,7 +730,13 @@ var CLIENT_GROUP = { web: 'mcp-ai', desktop: 'mcp-ai', code: 'agent-ai' };
 var CLIENT_CHANNEL = { web: 'mcp', desktop: 'mcp', code: 'api' };
 
 function connectAs(user, client) {
-  var hint = document.getElementById('connhint-' + user);
+  // A read after a save failed: the settings held may not be the server's. Read the
+  // account again first, and go on only when that worked.
+  if (accountStale) {
+    freshAccount().then(function(ok) { if (ok) connectAs(user, client); });
+    return;
+  }
+  var hint =document.getElementById('connhint-' + user);
   // The account's settings, from the same row the page renders from -
   // there is one source and this uses it, rather than a second cache that
   // could disagree with what is on screen.
@@ -732,7 +774,8 @@ function connectAs(user, client) {
           accountRow(user).settings[need] = true;
         }
         showStatus('Added ' + user + ' to ' + mgGroupLabel(group) + '.');
-        connectAsChannelled(user, client);
+        // the same re-read every save ends in, so the Groups ticks are what the server has
+        reloadAccount().then(function() { connectAsChannelled(user, client); });
       })
       .catch(function(e) { showStatus('Error: ' + e.message, true); });
   });
@@ -1021,6 +1064,8 @@ function toggleDisabled(user, disabled) {
     .then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }
       showStatus((disabled ? 'Enabled' : 'Disabled') + ' "' + user + '".');
+      // a disabled account can use no credential, setup link or connect code on show
+      if (!disabled) clearOnceShown(user, ['cred-', 'setup-', 'onb-']);
       reloadAccount();
     })
     .catch(function(e) { showStatus('Error: ' + e.message, true); });
@@ -1096,11 +1141,12 @@ function deleteUser(user) {
 function saveDisplayName(user) {
   var inp = document.getElementById('dn-' + user);
   var msg = document.getElementById('dnmsg-' + user);
-  apiCall({ action: 'settings-set', username: user, key: 'display_name', value: (inp && inp.value) || '' })
+  var sent = (inp && inp.value) || '';
+  apiCall({ action: 'settings-set', username: user, key: 'display_name', value: sent })
     .then(function(d) {
       if (!d.ok) { if (msg) msg.textContent = d.error || 'Failed.'; return; }
       if (msg) msg.textContent = 'Saved.';
-      savedAs('dnmsg-' + user, 'Saved.');
+      savedAs('dnmsg-' + user, 'Saved.', sent);
     })
     .catch(function(e) { if (msg) msg.textContent = 'Error: ' + e.message; });
 }
@@ -1110,8 +1156,9 @@ function saveComment(user) {
   var inp = document.getElementById('note-' + user);
   var msg = document.getElementById('notemsg-' + user);
   function say(t, ok) { if (msg) { msg.textContent = t; msg.className = 'mg-status ' + (ok ? 'mg-status-success' : 'mg-status-error'); } }
-  apiCall({ action: 'settings-set', username: user, key: 'comment', value: (inp && inp.value) || '' })
-    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Saved.', true); savedAs('notemsg-' + user, 'Saved.'); })
+  var sent = (inp && inp.value) || '';
+  apiCall({ action: 'settings-set', username: user, key: 'comment', value: sent })
+    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Saved.', true); savedAs('notemsg-' + user, 'Saved.', sent); })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
 
@@ -1120,8 +1167,9 @@ function saveEmail(user) {
   var inp = document.getElementById('email-' + user);
   var msg = document.getElementById('emailmsg-' + user);
   function say(t, ok) { if (msg) { msg.textContent = t; msg.className = 'mg-status ' + (ok ? 'mg-status-success' : 'mg-status-error'); } }
-  apiCall({ action: 'settings-set', username: user, key: 'email', value: (inp && inp.value) || '' })
-    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Saved.', true); savedAs('emailmsg-' + user, 'Saved.'); })
+  var sent = (inp && inp.value) || '';
+  apiCall({ action: 'settings-set', username: user, key: 'email', value: sent })
+    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Saved.', true); savedAs('emailmsg-' + user, 'Saved.', sent); })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
 
@@ -1130,8 +1178,9 @@ function savePhone(user) {
   var inp = document.getElementById('phone-' + user);
   var msg = document.getElementById('phonemsg-' + user);
   function say(t, ok) { if (msg) { msg.textContent = t; msg.className = 'mg-status ' + (ok ? 'mg-status-success' : 'mg-status-error'); } }
-  apiCall({ action: 'settings-set', username: user, key: 'phone', value: (inp && inp.value) || '' })
-    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Saved.', true); savedAs('phonemsg-' + user, 'Saved.'); })
+  var sent = (inp && inp.value) || '';
+  apiCall({ action: 'settings-set', username: user, key: 'phone', value: sent })
+    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Saved.', true); savedAs('phonemsg-' + user, 'Saved.', sent); })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
 
@@ -1146,6 +1195,7 @@ function setupLink(user, reset) {
   apiCall({ action: 'claim-create', username: user, revoke: reset ? 1 : 0 })
     .then(function(d) {
       if (!d.ok) { show('<span class="mg-status-error">' + escHtml(d.error) + '</span>'); return; }
+      if (reset) clearOnceShown(user, ['cred-']);   // the reset revoked the credential it showed
       var link = location.origin + '/claim?u=' + encodeURIComponent(user) + '&c=' + encodeURIComponent(d.claim);
       var what = d.purpose === 'mint-token'
         ? 'Opening the link mints this account a token.'
@@ -1168,6 +1218,7 @@ function cancelSetupLink(user) {
       .then(function(d) {
         if (!d.ok) { showStatus(d.error, true); return; }
         showStatus(d.cancelled ? ('Setup link for "' + user + '" cancelled.') : 'No outstanding link.');
+        clearOnceShown(user, ['setup-']);   // the link it showed no longer works
         reloadAccount();
       })
       .catch(function(e) { showStatus('Error: ' + e.message, true); });
@@ -1189,23 +1240,24 @@ function setExpiry(user) {
   if (!v) { say('Pick a date, or use Clear.', false); return; }
   var epoch = Math.floor(new Date(v + 'T23:59:59').getTime() / 1000);   // end of the chosen day
   apiCall({ action: 'settings-set', username: user, key: 'expires_at', value: String(epoch) })
-    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Expires ' + v + '.', true); savedAs('expmsg-' + user, 'Expires ' + v + '.'); })
+    .then(function(d) { if (!d.ok) { say(d.error, false); return; } say('Expires ' + v + '.', true); savedAs('expmsg-' + user, 'Expires ' + v + '.', v); })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
 
 function clearExpiry(user) {
   var inp = document.getElementById('exp-' + user);
   var msg = document.getElementById('expmsg-' + user);
+  var sent = (inp && inp.value) || '';
   apiCall({ action: 'settings-set', username: user, key: 'expires_at', value: '' })
     .then(function(d) {
       if (msg) { msg.textContent = d.ok ? 'No expiry.' : d.error; msg.className = 'mg-status ' + (d.ok ? 'mg-status-success' : 'mg-status-error'); }
-      if (d.ok && inp) inp.value = '';
-      if (d.ok) savedAs('expmsg-' + user, 'No expiry.');
+      if (d.ok) savedAs('expmsg-' + user, 'No expiry.', sent);
     })
     .catch(function(e) {});
 }
 
 // Rename an account (credentials, settings, groups, provenance all move).
+var RENAMED_KEY = 'lazysite-account-renamed';
 function renameUser(user) {
   var inp = document.getElementById('rename-' + user);
   var msg = document.getElementById('renmsg-' + user);
@@ -1216,11 +1268,19 @@ function renameUser(user) {
     .then(function(d) {
       if (!d.ok) { say(d.error, false); return; }
       // SM1653: the server keeps only [a-zA-Z0-9_.-] of what was typed and answers the
-      // name the account NOW has; the page of THAT name is where to go. When it differs
-      // from the text, the address carries the text (`typed`) so the page can say so.
+      // name the account NOW has; the page of THAT name is where to go.
       var now = (typeof d.user === 'string' && d.user) ? d.user : to;
+      if (now === user) {
+        // nothing is left to change: what the server kept of the text is the present name
+        say('Nothing changed. Only letters, digits, ".", "_" and "-" can be kept; what is left of what was typed is the present name.', false);
+        return;
+      }
       say('Renamed.', true);
-      location.href = accountUrl(now) + (now !== to ? '&typed=' + encodeURIComponent(to) : '');
+      // The page of the new name says what was dropped. The text typed is passed in
+      // sessionStorage (read once, then removed), not in the address: an address can be
+      // written by anyone, and it is read again at every reload.
+      try { sessionStorage.setItem(RENAMED_KEY, JSON.stringify({ to: now, typed: to })); } catch (e) {}
+      location.href = accountUrl(now);
     })
     .catch(function(e) { say('Error: ' + e.message, false); });
 }
@@ -1230,8 +1290,7 @@ function renameUser(user) {
 function cancel2fa(user) {
   apiCall({ action: 'mfa-disable', username: user })
     .then(function(d) {
-      var box = document.getElementById('mfa-' + user);
-      if (box) { box.style.display = 'none'; box.innerHTML = ''; }
+      clearOnceShown(user, ['mfa-']);
       showStatus(d.ok ? 'Two-factor setup cancelled.' : (d.error || 'Cancel failed'), !d.ok);
       reloadAccount();
     })
@@ -1261,8 +1320,7 @@ function disable2fa(user) {
       if (msg) { msg.textContent = d.ok ? 'Disabled.' : d.error; msg.className = 'mg-status ' + (d.ok ? 'mg-status-success' : 'mg-status-error'); }
       if (d.ok) {
         // the secret and codes shown for the old setup are no longer true: they are not carried
-        var mbox = document.getElementById('mfa-' + user);
-        if (mbox) { mbox.style.display = 'none'; mbox.innerHTML = ''; }
+        clearOnceShown(user, ['mfa-']);
         savedAs('mfamsg-' + user, 'Disabled.');
       }
     })
@@ -1282,13 +1340,18 @@ if (!accountNameFromUrl()) {
 } else {
   loadChannelServices();
   reloadAccount();
-  // SM1653: arriving from a rename whose answer was not the text typed.
-  var typedAs = (location.search.match(/[?&]typed=([^&]*)/) || [])[1];
-  if (typedAs) {
-    try { typedAs = decodeURIComponent(typedAs); } catch (e) { typedAs = ''; }
-    if (typedAs && typedAs !== accountNameFromUrl()) {
-      showStatus('Renamed to "' + accountNameFromUrl() + '". An account name keeps only letters, digits, "." , "_" and "-", so the other characters of "' + typedAs + '" were dropped.', false);
-    }
+  // SM1653: arriving from a rename whose answer was not the text typed. What was typed
+  // was left in sessionStorage by the page that renamed; it is read once and removed,
+  // and counts only for the name in this address. Nothing in the address says it.
+  var renamed = null;
+  try {
+    var rawRenamed = sessionStorage.getItem(RENAMED_KEY);
+    if (rawRenamed !== null) { sessionStorage.removeItem(RENAMED_KEY); renamed = JSON.parse(rawRenamed); }
+  } catch (e) { renamed = null; }
+  if (renamed && typeof renamed === 'object' && renamed.to === accountNameFromUrl()
+      && typeof renamed.typed === 'string' && renamed.typed !== renamed.to) {
+    showStatus('Renamed to "' + renamed.to + '". An account name keeps only letters, digits, ".", "_" and "-", so the other characters of "' +
+      renamed.typed.slice(0, 80) + (renamed.typed.length > 80 ? '...' : '') + '" were dropped.', false);
   }
 }
 </script>

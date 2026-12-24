@@ -17,8 +17,9 @@
 #     modal sent, recorded from the page as it was before this change (the sheet at 8fc234734)
 #   * after a save the page draws what a fresh read of that one account returns; after a refused
 #     save it asks for nothing; a delete goes to the list, a rename to the page of the name the server
-#     answers (it keeps [a-zA-Z0-9_.-] of the text; when that differs the page says so on arrival)
-#   * a save keeps the credential, setup link, 2FA secret and pairing code on show, the text typed and
+#     answers (it keeps [a-zA-Z0-9_.-] of the text; when that differs the page says so on arrival,
+#     from sessionStorage and never from the address)
+#   * a save keeps the credential, setup link and pairing code on show, the text typed and
 #     not saved, focus and scroll; a read that fails after a save leaves the editor and says so
 #   * the confirm before the last manager-interface group is removed; the heading escapes markup
 #   * an account that is not there says so and links back to the list; a read the server refuses
@@ -179,9 +180,9 @@ subtest 'a delete goes to the list, a rename to the page of the name the server 
     is_deeply( $o->{delete_after}, [ { action => 'remove', username => 'bob' } ], 'and reads nothing of the account that is gone' );
     # the server keeps [a-zA-Z0-9_.-] of what was typed (tools/lazysite-users.pl cmd_rename)
     my %want = (
-        'Robert@Example.org' => '/manager/user?name=RobertExample.org&typed=Robert%40Example.org',
-        'Jo Bloggs'          => '/manager/user?name=JoBloggs&typed=Jo%20Bloggs',
-        'a+b@x.org'          => '/manager/user?name=abx.org&typed=a%2Bb%40x.org',
+        'Robert@Example.org' => '/manager/user?name=RobertExample.org',
+        'Jo Bloggs'          => '/manager/user?name=JoBloggs',
+        'a+b@x.org'          => '/manager/user?name=abx.org',
         'robert'             => '/manager/user?name=robert',
         'Mixed.Case_1-x'     => '/manager/user?name=Mixed.Case_1-x',
         '  spaced  '         => '/manager/user?name=spaced',
@@ -190,22 +191,44 @@ subtest 'a delete goes to the list, a rename to the page of the name the server 
         is_deeply( $o->{renames}{$to}, [ $want{$to} ], "renamed with '$to': the page of the name the account now has" );
     }
     is_deeply( $o->{rename_after}{'Robert@Example.org'}, [ { action => 'rename', username => 'bob', to => 'Robert@Example.org' } ], 'with no read of the old name' );
+    for my $to ( 'Robert@Example.org', 'Jo Bloggs', 'a+b@x.org' ) {
+        unlike( $o->{renames}{$to}[0], qr/typed/, "'$to': the address carries no text typed" );
+        like( $o->{stored}{$to}{ $o->{key} }, qr/"typed":/, "'$to': what was typed is in the one storage key" );
+    }
+    is_deeply( $o->{nochange}{nav}, [], 'a rename that changes nothing on the server: the page stays' );
+    like( $o->{nochange}{msg}, qr/^Nothing changed\..*present name/, 'and says that nothing changed, and why' );
+    like( $o->{nochange}{cls}, qr/mg-status-error/, 'in the line of the rename' );
+    is_deeply( $o->{nochange}{session}, {}, 'and stores nothing' );
+    is_deeply( $o->{nochange}{toasts}, [], 'and no message of a rename' );
+    is_deeply( $o->{thrown}{nav}, ['/manager/user?name=RobertExample.org'], 'storage that throws: the page of the new name is still gone to' );
+    is( $o->{thrown}{msg}, 'Renamed.', 'and the rename is reported' );
     is_deeply( $o->{no_field_nav}, ['/manager/user?name=plain'], 'an answer without the name falls back to the text typed' );
     is_deeply( $o->{refused_nav}, [], 'a name with nothing left of it is refused and the page stays' );
     is( $o->{refused_msg}, 'Invalid new username', 'with the server\'s words' );
 };
 
-subtest 'arriving after a rename that dropped characters says so' => sub {
+subtest 'arriving after a rename that dropped characters says so, once, from storage' => sub {
     my $o = scenario('renamed_arrival');
     is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    is( $o->{asked}, 'RobertExample.org', 'the account asked for is the name in the address' );
-    is( $o->{posts}, 1, 'and nothing more is asked because of the text' );
-    is( scalar @{ $o->{toasts} }, 1, 'one message' );
-    like( $o->{toasts}[0][0], qr/Renamed to "RobertExample\.org"/, 'it names the name the account now has' );
-    like( $o->{toasts}[0][0], qr/"Robert\@Example\.org" were dropped/, 'and the text typed, whose other characters were dropped' );
-    is_deeply( $o->{same_toasts},  [], 'no message when the text is the name' );
-    is_deeply( $o->{plain_toasts}, [], 'no message without the text' );
-    is_deeply( $o->{bad_toasts},   [], 'a malformed text says nothing' );
+    is( $o->{first_asked}, 'RobertExample.org', 'the account asked for is the name in the address' );
+    is( $o->{first_posts}, 1, 'and nothing more is asked because of the text' );
+    is( scalar @{ $o->{first_toasts} }, 1, 'one message' );
+    like( $o->{first_toasts}[0][0], qr/Renamed to "RobertExample\.org"/, 'it names the name the account now has' );
+    like( $o->{first_toasts}[0][0], qr/"Robert\@Example\.org" were dropped/, 'and the text typed, whose other characters were dropped' );
+    is( $o->{left}, 0, 'what was stored is taken away on arrival' );
+    is_deeply( $o->{reload_toasts}, [], 'a reload says nothing' );
+    is_deeply( $o->{craft_toasts}, [], 'a crafted address (?typed=) says nothing' );
+    is_deeply( $o->{craft2_toasts}, [], 'not even one that names the account that was renamed' );
+    is_deeply( $o->{wrong_toasts}, [], 'a text stored for another name says nothing' );
+    is( $o->{wrong_left}, 0, '... and is taken away' );
+    is_deeply( $o->{eq_toasts}, [], 'a text that is the name says nothing' );
+    is_deeply( $o->{bad_toasts}, [], 'a malformed value says nothing' );
+    ok( $o->{bad_body}, '... and the page opens' );
+    is( scalar @{ $o->{long_toasts} }, 1, 'a long text: one message' );
+    like( $o->{long_toasts}[0][0], qr/"a\+x{78}\.\.\."/, 'cut to 80 characters' );
+    unlike( $o->{long_toasts}[0][0], qr/x{79}/, 'no more than that' );
+    is_deeply( $o->{thr_toasts}, [], 'storage that throws: no message' );
+    ok( $o->{thr_body}, '... and the page opens' );
 };
 
 subtest 'a save does not destroy what the server will not show again, nor what was typed' => sub {
@@ -223,11 +246,9 @@ subtest 'a save does not destroy what the server will not show again, nor what w
         like( $o->{$k}{text}, qr/claim\?u=bob&amp;c=c1|claim\?u=bob&c=c1/, "$k: the setup link is still in the page" );
         ok( $o->{$k}{attached}, "$k: and in the editor" );
     }
-    like( $o->{mfa_after_note}{text}, qr/SECRET123/, 'a two-factor secret on show is still there after a save' );
-    ok( $o->{mfa_after_note}{attached}, '... in the editor' );
+    is_deeply( $o->{once_shown}, [qw(cred- setup- onb-)], 'a redraw carries the credential, setup link and pairing code, and no panel that nothing fills' );
     like( $o->{onb_after_note}{text}, qr/PAIR-4321/, 'a pairing code on show is still there after a save' );
     ok( $o->{onb_after_note}{attached}, '... in the editor' );
-    unlike( $o->{mfa_after_reset}{text}, qr/SECRET123/, 'a 2FA reset takes the secret it showed away (it is no longer true)' );
     like( $o->{setup_after_reset}{text}, qr/claim\?u=bob/, 'but the setup link is still there after it' );
     is_deeply(
         $o->{typed},
@@ -364,11 +385,68 @@ subtest 'the account page is one page with one editor, and the list holds none o
         unlike( $u, qr/function \Q$fn\E\(/, "the account page does not define it again" );
         unlike( $l, qr/function \Q$fn\E\(/, "nor the list" );
     }
+    my $n_mfa   = () = $u =~ /'mfa-'/g;
+    my $n_clear = () = $u =~ /clearOnceShown\(user, \['mfa-'\]\)/g;
+    ok( $n_mfa > 0 && $n_mfa == $n_clear, 'the mfa- panel is only ever cleared on this page, never filled' );
+    unlike( $u, qr/&typed=|- typed\n/, 'the address carries no text typed (no typed parameter)' );
     unlike( $l, qr/withPinned|usersPinned|usersPinTried|focusUserFromUrl|cfg-sheet|configureUser|renderConfigSheet|closeConfig|rowsByUser|user-focus-note|showUserNote/, 'the list carries no modal and no pinned-account code' );
     unlike( $l, qr/user:\s*u\b/, 'and asks for no account by name' );
 };
 
-# ---- the list ------------------------------------------------------------------------------
+subtest 'an action that makes a once-shown panel untrue takes the panel away' => sub {
+    my $o = scenario('onceshown');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    like( $o->{cred_made}{text}, qr/shown once.*tok123/s, 'a credential is shown' );
+    like( $o->{cred_human}{text}, qr/tok123/, 'and is still there on the account when it is human' );
+    is( $o->{cred_after_password}{text}, '', 'a password saved takes the credential away (the password replaced it)' );
+    is( $o->{cred_after_password}{shown}, 'none', '... and hides the panel' );
+    like( $o->{cred_after_refused_password}{text}, qr/tok123/, 'a password refused leaves the credential' );
+    like( $o->{cred_after_link}{text}, qr/tok123/, 'a setup link that revokes nothing leaves the credential' );
+    like( $o->{setup_made}{text}, qr/claim\?u=bob/, 'a setup link is shown' );
+    is( $o->{cred_after_reset_link}{text}, '', 'a setup link that resets the credential takes the credential away' );
+    is( $o->{setup_after_cancel}{text}, '', 'a cancelled setup link is taken away' );
+    is( $o->{setup_after_cancel}{shown}, 'none', '... and hidden' );
+    like( $o->{setup_after_refused_cancel}{text}, qr/claim\?u=bob/, 'a cancel that is refused leaves it' );
+    like( $o->{before_disable}{cred}{text}, qr/tok123/, 'a credential is on show' );
+    like( $o->{before_disable}{setup}{text}, qr/claim\?u=bob/, 'and a setup link' );
+    like( $o->{cred_after_enable}{text}, qr/tok123/, 'enabling the account leaves the credential' );
+    like( $o->{setup_after_enable}{text}, qr/claim\?u=bob/, '... and the setup link' );
+    is( $o->{cred_after_disable}{text}, '', 'disabling the account takes the credential away' );
+    is( $o->{setup_after_disable}{text}, '', '... and the setup link' );
+    like( $o->{onb_after_enable}{text}, qr/PAIR-4321/, 'enabling leaves the connect panel' );
+    is( $o->{onb_after_disable}{text}, '', 'disabling takes the connect panel away' );
+    is( $o->{cred_after_disable_ai}{text}, '', '... and the credential of an AI account' );
+};
+
+subtest 'held state left stale by a failed read is read again before connectAs decides from it' => sub {
+    my $o = scenario('stale');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    ok( $o->{stale_flag}, 'a read that failed after a save leaves the page knowing it is stale' );
+    is_deeply( [ map { $_->{action} } @{ $o->{after} } ], [qw(users-page token)], 'the account is read again, and the held channel is the server\'s: no second group-add' );
+    ok( !$o->{stale_after}, 'and it is no longer stale' );
+    is_deeply( $o->{again_failed}{posts}, [ { action => 'users-page', user => 'bob' } ], 'a read that fails again: only that read is sent' );
+    is( $o->{again_failed}{confirms}, 0, '... and nothing is asked' );
+    like( $o->{again_failed}{toasts}[-1][0], qr/could not be read again, so nothing was done/, 'and the page says so' );
+    is( $o->{again_failed}{toasts}[-1][1], 'error', 'as an error' );
+    ok( $o->{again_failed}{stale}, 'and it is still stale' );
+    is_deeply( $o->{removed}, [qw(users-page group-add users-page token)], 'a group the server no longer has is asked for, after the read' );
+    is_deeply( $o->{fresh}, ['token'], 'with nothing stale, nothing is read first' );
+    is_deeply( $o->{add_seq}, [qw(group-add users-page token)], 'the group-add is followed by the re-read every save ends in' );
+};
+
+subtest 'text typed into a field while its own save is out' => sub {
+    my $o = scenario('typing');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    is( $o->{note_typed_during}, 'first and more', 'text typed during the save is kept, unsaved' );
+    is( $o->{note_msg}, 'Saved.', 'and the line says what was saved' );
+    is( $o->{note_trimmed}, 'padded', 'a saved value the server changed (a trimmed note) shows the server\'s value' );
+    is( $o->{note_same_text}, 'again', 'text typed back to what was sent shows the server\'s value' );
+    is( $o->{dn_typed_during}, 'Name Longer', 'the display name does the same' );
+    is( $o->{phone_typed_during}, '+44 12', 'the phone does the same' );
+    is( $o->{email_typed_during}, 'a@b.orgx', 'the email does the same' );
+};
+
+# ---- the list ----------------------------------------------------------------------------
 
 subtest 'the list: a row\'s Edit is a link to the account page, whatever the name' => sub {
     my $o = scenario('list_links');
@@ -459,7 +537,7 @@ const ANSWERS = {
 // ---- one page in its own world -------------------------------------------------------
 function makeEnv(which, opts) {
   opts = opts || {};
-  const env = { scrolls: [], posts: [], gets: [], starts: [], nav: [], replaced: [], toastErrors: 0, toasts: [], winConfirms: [], winConfirm: true, confirms: [], fail: opts.fail || {}, hold: false, held: [],
+  const env = { scrolls: [], posts: [], gets: [], starts: [], nav: [], replaced: [], toastErrors: 0, toasts: [], winConfirms: [], winConfirm: true, confirms: [], fail: opts.fail || {}, hold: false, holdSave: false, held: [], session: opts.session || {},
     caller: opts.caller || 'boss', refuse: !!opts.refuse };
   const els = env.els = {};
   let timers = [], tid = 0, now = 0;
@@ -499,6 +577,11 @@ function makeEnv(which, opts) {
       if (!now) return { ok: false, error: 'Invalid new username' };
       return { ok: true, user: now, message: 'Account renamed' };
     }
+    if (b.action === 'group-add' && store[b.username]) {
+      // the channel the group provides is held from then on, as on the server
+      const ch = { 'mcp-ai': 'mcp', 'agent-ai': 'api' }[b.group];
+      if (ch) store[b.username][ch] = true;
+    }
     if (b.action === 'settings-set') {
       const k = b.key, v = b.value;
       if (store[b.username]) store[b.username][k] = (k === 'ui') ? (v === 'on') : (k === 'comment' ? String(v).trim() : v);
@@ -511,7 +594,7 @@ function makeEnv(which, opts) {
       const b = JSON.parse(o.body);
       if (env.posts.length > 80) throw new Error('runaway: more than 80 requests');
       env.posts.push(b);
-      if (env.hold && b.action === 'users-page') return new Promise(resolve => env.held.push({ b, resolve: () => resolve(reply(serve(b))) }));
+      if ((env.hold && b.action === 'users-page') || (env.holdSave && b.action === 'settings-set')) return new Promise(resolve => env.held.push({ b, resolve: () => resolve(reply(serve(b))) }));
       return Promise.resolve(reply(serve(b)));
     }
     if (url.indexOf('channel-services') !== -1) { env.gets.push('channel-services'); return Promise.resolve(reply({ ok: true, services: {}, labels: {} })); }
@@ -606,7 +689,11 @@ function makeEnv(which, opts) {
     mgToast(msg, kind) { env.toasts.push([msg, kind]); if (kind === 'error') env.toastErrors++; },
     mgGroupLabel: g => '@' + g, mgGroupName: s => String(s || '').replace(/^@/, ''),
     mgConfirm(text) { env.confirms.push(text); return Promise.resolve(true); },
-    localStorage: { getItem() { return null; }, setItem() {} }
+    localStorage: { getItem() { return null; }, setItem() {} },
+    // sessionStorage: a plain stand-in, shared between pages through opts.session (one tab); or one that throws
+    sessionStorage: opts.sessionThrows
+      ? { getItem() { throw new Error('storage blocked'); }, setItem() { throw new Error('storage blocked'); }, removeItem() { throw new Error('storage blocked'); } }
+      : { getItem(k) { return Object.prototype.hasOwnProperty.call(env.session, k) ? env.session[k] : null; }, setItem(k, v) { env.session[k] = String(v); }, removeItem(k) { delete env.session[k]; } }
   };
   sandbox.mgStartPageControl = win.mgStartPageControl;
   sandbox.globalThis = sandbox;
@@ -743,13 +830,21 @@ const scenarios = {
     let n = e.posts.length;
     await e.run("deleteUser('bob')");
     const delete_nav = e.nav.slice(), delete_after = e.posts.slice(n);
-    const renames = {}, rename_after = {};
+    const renames = {}, rename_after = {}, stored = {};
     for (const to of ['Robert@Example.org', 'Jo Bloggs', 'a+b@x.org', 'robert', 'Mixed.Case_1-x', '  spaced  ']) {
       const f = await page(q('bob'));
       n = f.posts.length;
       f.set('rename-bob', to); await f.run("renameUser('bob')");
-      renames[to] = f.nav.slice(); rename_after[to] = f.posts.slice(n);
+      renames[to] = f.nav.slice(); rename_after[to] = f.posts.slice(n); stored[to] = Object.assign({}, f.session);
     }
+    // a rename that changes nothing on the server (what is left of the text is the present name)
+    const same = await page(q('bob'));
+    same.set('rename-bob', 'b@o b'); await same.run("renameUser('bob')");
+    const nochange = { nav: same.nav.slice(), msg: same.el('renmsg-bob').textContent, cls: same.el('renmsg-bob').className, session: Object.assign({}, same.session), toasts: same.toasts.slice(), card: same.el('account-card').style.display };
+    // storage that throws: the rename still goes, to the same address, with no message and no error
+    const thr = await page(q('bob'), { sessionThrows: true });
+    thr.set('rename-bob', 'Robert@Example.org'); await thr.run("renameUser('bob')");
+    const thrown = { nav: thr.nav.slice(), msg: thr.el('renmsg-bob').textContent };
     // an answer without the new field (an older tool): the text typed is used
     const g = await page(q('bob'));
     g.fail = {};
@@ -758,18 +853,41 @@ const scenarios = {
     // nothing left of the text: the server refuses and the page stays
     const h = await page(q('bob'));
     h.set('rename-bob', '@@@'); await h.run("renameUser('bob')");
-    return { delete_nav, delete_after, renames, rename_after, no_field_nav: g.nav.slice(), refused_nav: h.nav.slice(), refused_msg: h.el('renmsg-bob').textContent };
+    return { delete_nav, delete_after, renames, rename_after, stored, nochange, thrown, key: h.ctx('RENAMED_KEY'), no_field_nav: g.nav.slice(), refused_nav: h.nav.slice(), refused_msg: h.el('renmsg-bob').textContent };
   },
 
+  // the message after a rename comes from sessionStorage, once; nothing in the address says it
   async renamed_arrival() {
-    store.RobertExample_org = null; delete store.RobertExample_org;
     store['RobertExample.org'] = { ui: true };
-    const e = await page('?name=RobertExample.org&typed=Robert%40Example.org');
-    const same = await page('?name=bob&typed=bob');
-    const plain = await page(q('bob'));
-    const bad = await page('?name=RobertExample.org&typed=%E0%A4%A');
-    delete store['RobertExample.org'];
-    return { toasts: e.toasts, posts: e.posts.length, asked: (e.posts[0] || {}).user, same_toasts: same.toasts, plain_toasts: plain.toasts, bad_toasts: bad.toasts };
+    store['abx.org'] = { ui: true };
+    // the real way: rename on the page of bob, then arrive at the page of the answered name
+    const from = await page(q('bob'));
+    from.set('rename-bob', 'Robert@Example.org'); await from.run("renameUser('bob')");
+    const session = from.session;
+    const key = from.ctx('RENAMED_KEY');
+    const first = await page(q('RobertExample.org'), { session });
+    const left = Object.keys(session).length;
+    const reload = await page(q('RobertExample.org'), { session });
+    // a crafted address says nothing, whatever it carries
+    const craft = await page('?name=bob&typed=admin');
+    const craft2 = await page('?name=RobertExample.org&typed=Robert%40Example.org');
+    // the stored text is for another name: nothing is said, and it is taken away
+    const other = { [key]: JSON.stringify({ to: 'RobertExample.org', typed: 'Robert@Example.org' }) };
+    const wrong = await page(q('bob'), { session: other });
+    // the stored text is the name: nothing is said
+    const eq = await page(q('bob'), { session: { [key]: JSON.stringify({ to: 'bob', typed: 'bob' }) } });
+    // a malformed value: nothing is said, the page opens
+    const bad = await page(q('bob'), { session: { [key]: '{not json' } });
+    // a long text is cut in the message
+    const longText = 'a+' + 'x'.repeat(200);
+    const lg = await page(q('abx.org'), { session: { [key]: JSON.stringify({ to: 'abx.org', typed: longText }) } });
+    // storage that throws on arrival: the page opens, no message
+    const thr = await page(q('bob'), { sessionThrows: true });
+    delete store['RobertExample.org']; delete store['abx.org'];
+    return { stored_before: key, first_toasts: first.toasts, first_asked: (first.posts[0] || {}).user, first_posts: first.posts.length, left, reload_toasts: reload.toasts,
+      craft_toasts: craft.toasts, craft_posts: craft.posts.length, craft2_toasts: craft2.toasts, wrong_toasts: wrong.toasts, wrong_left: Object.keys(other).length,
+      eq_toasts: eq.toasts, bad_toasts: bad.toasts, bad_body: bad.el('account-body').innerHTML.length > 0, long_toasts: lg.toasts,
+      thr_toasts: thr.toasts, thr_body: thr.el('account-body').innerHTML.length > 0 };
   },
 
   // what a save must not destroy: the credential, the setup link, the 2FA box, typed text, focus, scroll
@@ -799,12 +917,11 @@ const scenarios = {
     await u.run("setupLink('bob', false)");
     out.setup_made = upanel('setup-bob');
     u.set('note-bob', 'n2'); await u.run("saveComment('bob')");   out.setup_after_note = upanel('setup-bob');
-    // the 2FA box (the page draws one when a secret is being enrolled)
-    u.el('mfa-bob').style.display = 'block'; u.el('mfa-bob').innerHTML = '<code id="mfasecret-bob">SECRET123</code>';
-    u.set('note-bob', 'n3'); await u.run("saveComment('bob')");   out.mfa_after_note = upanel('mfa-bob');
-    // 2FA reset: the secret it showed is no longer true, and goes
-    await u.run("disable2fa('bob')");                              out.mfa_after_reset = upanel('mfa-bob');
+    // a 2FA reset does not touch the setup link
+    await u.run("disable2fa('bob')");
     out.setup_after_reset = upanel('setup-bob');
+    // nothing on this page fills the mfa- box, so it is not among what a redraw carries
+    out.once_shown = u.ctx('ONCE_SHOWN.slice()');
 
     // text typed and not saved survives a save of another field; the saved field is what the server holds
     const f = await page(q('bob'));
@@ -833,6 +950,156 @@ const scenarios = {
     const ds = h.el('account-body').querySelectorAll('details');
     out.details_count = ds.length;
     if (ds.length) { ds[0].open = true; h.set('note-bob', 'q'); await h.run("saveComment('bob')"); out.details_open = h.el('account-body').querySelectorAll('details')[0].open; }
+    return out;
+  },
+
+  // an action that makes what a once-shown panel says untrue takes the panel away
+  async onceshown() {
+    const out = {};
+    const st = env => id => { const p = env.el(id); return { text: p.innerHTML, shown: p.style.display, attached: env.el('account-body').contains(p) }; };
+    // an AI account: a credential is shown, then a password is saved (a password account only: the
+    // field is on a human account, so the credential panel is asked for through the same account)
+    store.bob.ui = false;
+    store.bob.mcp = true;
+    const a = await page(q('bob'));
+    await a.run("generateCredential('bob')");
+    out.cred_made = st(a)('cred-bob');
+    store.bob.ui = true;
+    await a.run("reloadAccount()");
+    out.cred_human = st(a)('cred-bob');
+    a.set('pw-bob', 'a-new-password'); await a.run("savePassword('bob')");
+    out.cred_after_password = st(a)('cred-bob');
+    // a password refused leaves the credential
+    await a.run("generateCredential('bob')");
+    a.fail['passwd'] = 'Too short';
+    a.set('pw-bob', 'x'); await a.run("savePassword('bob')");
+    out.cred_after_refused_password = st(a)('cred-bob');
+    delete a.fail['passwd'];
+    // a reset link takes the credential away; a plain setup link leaves it
+    await a.run("setupLink('bob', false)");
+    out.cred_after_link = st(a)('cred-bob');
+    out.setup_made = st(a)('setup-bob');
+    await a.run("setupLink('bob', true)");
+    out.cred_after_reset_link = st(a)('cred-bob');
+    // the setup link, then cancelled
+    await a.run("cancelSetupLink('bob')");
+    out.setup_after_cancel = st(a)('setup-bob');
+    // the cancel refused: the link stays
+    await a.run("setupLink('bob', false)");
+    a.fail['claim-cancel'] = 'Busy';
+    await a.run("cancelSetupLink('bob')");
+    out.setup_after_refused_cancel = st(a)('setup-bob');
+    delete a.fail['claim-cancel'];
+    // a credential and a setup link on show, then the account is disabled; then enabled
+    await a.run("generateCredential('bob')");
+    out.before_disable = { cred: st(a)('cred-bob'), setup: st(a)('setup-bob') };
+    await a.run("toggleDisabled('bob', true)");
+    out.cred_after_enable = st(a)('cred-bob');
+    out.setup_after_enable = st(a)('setup-bob');
+    await a.run("toggleDisabled('bob', false)");
+    out.cred_after_disable = st(a)('cred-bob');
+    out.setup_after_disable = st(a)('setup-bob');
+    // the connect panel with a pairing code, then the account disabled
+    store.bob.ui = false;
+    const b = await page(q('bob'));
+    b.el('onb-bob').style.display = 'block'; b.el('onb-bob').innerHTML = '<code id="cc-bob">PAIR-4321</code>';
+    await b.run("generateCredential('bob')");
+    await b.run("toggleDisabled('bob', true)");
+    out.onb_after_enable = st(b)('onb-bob');
+    await b.run("toggleDisabled('bob', false)");
+    out.onb_after_disable = st(b)('onb-bob');
+    out.cred_after_disable_ai = st(b)('cred-bob');
+    store.bob.ui = true; delete store.bob.mcp;
+    return out;
+  },
+
+  // a read that failed after a save leaves what is held stale; connectAs reads again first
+  async stale() {
+    store.bob.ui = false;
+    const out = {};
+    // 1. the group is held as absent, the server has it: no second group-add
+    const e = await page(q('bob'));
+    store.bob.mcp = true;                     // the server has the channel now, the page was not told
+    e.fail['users-page'] = 'The accounts store is busy';
+    e.set('note-bob', 'x'); await e.run("saveComment('bob')");
+    out.stale_flag = e.ctx('accountStale');
+    delete e.fail['users-page'];
+    let n = e.posts.length;
+    await e.run("connectAs('bob', 'desktop')");
+    out.after = e.posts.slice(n);
+    out.stale_after = e.ctx('accountStale');
+    // 2. the read fails again: it says so and does nothing
+    const f = await page(q('bob'));
+    f.fail['users-page'] = 'The accounts store is busy';
+    f.set('note-bob', 'y'); await f.run("saveComment('bob')");
+    n = f.posts.length; const confirms = f.confirms.length;
+    await f.run("connectAs('bob', 'desktop')");
+    out.again_failed = { posts: f.posts.slice(n), confirms: f.confirms.length - confirms, toasts: f.toasts.slice(), stale: f.ctx('accountStale') };
+    // 3. the group is held as present, the server no longer has it: it is asked for
+    delete store.bob.mcp; delete e.fail['users-page'];
+    store.bob.mcp = true;
+    const g = await page(q('bob'));
+    g.fail['users-page'] = 'busy';
+    g.set('note-bob', 'z'); await g.run("saveComment('bob')");
+    delete g.fail['users-page'];
+    delete store.bob.mcp;
+    n = g.posts.length;
+    await g.run("connectAs('bob', 'desktop')");
+    out.removed = g.posts.slice(n).map(p => p.action);
+    // 4. not stale: nothing is read first
+    store.bob.mcp = true;
+    const h = await page(q('bob'));
+    n = h.posts.length;
+    await h.run("connectAs('bob', 'desktop')");
+    out.fresh = h.posts.slice(n).map(p => p.action);
+    delete store.bob.mcp;
+    // 5. connectAs adds the group, then reads the account again, and the Groups tick shows
+    const k = await page(q('bob'));
+    n = k.posts.length;
+    await k.run("connectAs('bob', 'desktop')");
+    const seq = k.posts.slice(n).map(p => p.action);
+    out.add_seq = seq;
+    store.bob.ui = true;
+    return out;
+  },
+
+  // text typed into a field while its own save is out
+  async typing() {
+    const out = {};
+    const e = await page(q('bob'));
+    e.holdSave = true;
+    e.set('note-bob', 'first'); e.ctx("saveComment('bob')"); await e.settle();
+    e.set('note-bob', 'first and more');
+    e.holdSave = false;
+    e.held.splice(0).forEach(h => h.resolve()); await e.settle();
+    out.note_typed_during = e.el('note-bob').value;
+    out.note_msg = e.el('notemsg-bob').textContent;
+    // and without typing during the save: a trimmed note shows the server's value
+    e.set('note-bob', '  padded  '); await e.run("saveComment('bob')");
+    out.note_trimmed = e.el('note-bob').value;
+    // typed during the save, but back to what was sent: the server's value
+    e.holdSave = true;
+    e.set('note-bob', '  again  '); e.ctx("saveComment('bob')"); await e.settle();
+    e.set('note-bob', '  again  '); e.holdSave = false;
+    e.held.splice(0).forEach(h => h.resolve()); await e.settle();
+    out.note_same_text = e.el('note-bob').value;
+    // another field saved while this one is typed in: the other field keeps what was typed
+    e.holdSave = true;
+    e.set('dn-bob', 'Name'); e.ctx("saveDisplayName('bob')"); await e.settle();
+    e.set('dn-bob', 'Name Longer'); e.holdSave = false;
+    e.held.splice(0).forEach(h => h.resolve()); await e.settle();
+    out.dn_typed_during = e.el('dn-bob').value;
+    // the phone, email and expiry fields do the same
+    e.holdSave = true;
+    e.set('phone-bob', '+44 1'); e.ctx("savePhone('bob')"); await e.settle();
+    e.set('phone-bob', '+44 12'); e.holdSave = false;
+    e.held.splice(0).forEach(h => h.resolve()); await e.settle();
+    out.phone_typed_during = e.el('phone-bob').value;
+    e.holdSave = true;
+    e.set('email-bob', 'a@b.org'); e.ctx("saveEmail('bob')"); await e.settle();
+    e.set('email-bob', 'a@b.orgx'); e.holdSave = false;
+    e.held.splice(0).forEach(h => h.resolve()); await e.settle();
+    out.email_typed_during = e.el('email-bob').value;
     return out;
   },
 
