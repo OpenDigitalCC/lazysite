@@ -385,6 +385,17 @@ subtest '"Move under" is a <select> from the shared picker, filled once when it 
     like( $o->{thrown}{toast}, qr/could not be listed: network down/, 'a list that never answers says so' );
 };
 
+subtest 'SM1656: "Move under" offers a delegate only itself and the accounts it manages' => sub {
+    my $o = scenario('parent_callers');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    is_deeply( $o->{dele}{after}, [ 'Mary.Smith@Example.org', 'dele', 'kid1' ], 'a delegate: the accounts the read answered, and no other' );
+    is( $o->{dele}{before}, 3, 'a delegate is offered them as the page opens' );
+    is( $o->{dele}{lists}, 0, 'and the page asks for no list of every account' );
+    is( $o->{boss}{after_count}, 682, 'the operator: every account but this one' );
+    is( $o->{boss}{lists}, 1, 'after asking for the list' );
+    is( $o->{op}{after_count}, 682, 'a manage_users holder who is not the operator: the same' );
+};
+
 subtest 'the account page is one page with one editor, and the list holds none of it' => sub {
     my $u = do { local ( @ARGV, $/ ) = $user_page; <> };
     my $l = do { local ( @ARGV, $/ ) = $users_page; <> };
@@ -579,7 +590,12 @@ function makeEnv(which, opts) {
       const base = { ok: true, me: env.caller, groups: GROUPS(env.caller) };
       if (b.user !== undefined) {
         if (!store[b.user]) return Object.assign(base, { users: [] });
-        return Object.assign(base, { users: [row(b.user)], sub_users: names.filter(n => store[n].managed_by === b.user) });
+        // SM1656: the server answers a caller's own `move_under` with the account's read: the accounts
+        // the caller may move it under (a delegate: itself and the accounts it manages, less the
+        // account and its own sub-tree). The page is shown what the server answered; the server's
+        // own working-out is tested through the manager door (t/unit/users/1656).
+        return Object.assign(base, { users: [row(b.user)], sub_users: names.filter(n => store[n].managed_by === b.user),
+          move_under: env.caller === 'dele' ? ['dele', 'kid1', 'Mary.Smith@Example.org'] : names.filter(n => n !== b.user) });
       }
       const find = b.find ? String(b.find).toLowerCase() : '';
       const list = find ? names.filter(n => n.toLowerCase().includes(find)) : names;
@@ -1291,6 +1307,21 @@ const scenarios = {
     h.ctx("var __b = apiCall; apiCall = function(b) { return b.action === 'list' ? Promise.reject(new Error('network down')) : __b(b); };");
     await h.run("loadParents('bob')");
     out.thrown = { toast: h.toasts[h.toasts.length - 1][0] };
+    return out;
+  },
+
+  // SM1656: what "Move under" offers a delegate, a manage_users holder and the operator.
+  async parent_callers() {
+    const out = {};
+    for (const who of ['boss', 'op', 'dele']) {
+      const e = await page(q('bob'), { caller: who });
+      const texts = () => e.el('reassign-bob').children.filter(c => c.tag === 'option').map(c => c.children.map(t => t.text).join(''));
+      const before = texts();
+      const n = e.posts.length;
+      await e.run("loadParents('bob')");
+      const after = texts();
+      out[who] = { before: before.length - 1, after: after.slice(1), after_count: after.length - 1, lists: e.posts.slice(n).filter(p => p.action === 'list').length };
+    }
     return out;
   },
 

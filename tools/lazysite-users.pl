@@ -681,6 +681,11 @@ if ($API_MODE) {
             # of the accounts that were once under it.
             my $subs = ( @rows && defined $req->{user} && !ref $req->{user} && length $req->{user} )
                 ? _sub_users_of( $req->{user}, \%users ) : undef;
+            # SM1656: and the accounts the CALLER may move that account under (the
+            # account page's "Move under"), worked out here so the page need not
+            # know the tree. `me` is the caller, put there by the manager door.
+            my $moves = ( $subs && defined $req->{me} && !ref $req->{me} && length $req->{me} )
+                ? _move_under_of( $req->{me}, $req->{user}, \%users ) : undef;
             undef $hold;
             $result = {
                 ok    => 1,
@@ -697,7 +702,8 @@ if ($API_MODE) {
             # store had said so.
             $result->{store_unreadable} = _group_store_unreadable_json();
 
-            $result->{sub_users} = $subs if $subs;
+            $result->{sub_users}  = $subs  if $subs;
+            $result->{move_under} = $moves if $moves;
         }
         elsif ( $action eq 'permissions-grid' ) {
             $result = cmd_permissions_grid( $req->{username} );
@@ -1413,6 +1419,18 @@ sub _sub_users_of {
             defined $p && $p eq $parent && $_ ne $parent;
         } keys %$users
     ];
+}
+
+# SM1656: the accounts $me may move $user under, as a delegate: itself and every
+# account it manages (is_ancestor, as cmd_account_reassign asks), less $user and
+# its own sub-tree (a move under those is a cycle). Empty when $me does not
+# manage $user. Only accounts the store holds.
+sub _move_under_of {
+    my ( $me, $user, $users ) = @_;
+    my $all = read_settings();
+    return [] unless is_ancestor( $me, $user, $all );
+    my %not = map { $_ => 1 } ( $user, descendants( $user, $all ) );
+    return [ sort grep { exists $users->{$_} && !$not{$_} } ( $me, descendants( $me, $all ) ) ];
 }
 
 sub _invalid {
@@ -2691,11 +2709,23 @@ sub cmd_account_reassign {
     die "Cannot reassign an account to itself\n" if $user eq $new_parent;
 
     my %users = read_users();
-    die "User '$user' not found\n"             unless exists $users{$user};
-    die "New parent '$new_parent' not found\n" unless exists $users{$new_parent};
+    die "User '$user' not found\n" unless exists $users{$user};
 
     my $all = read_settings();
     _authorise_manage( $opt{actor}, $user, $all );
+
+    # SM1656: a delegate (an actor that is no sysop) moves an account only within
+    # its own sub-tree: the new parent is the delegate itself or an account it
+    # manages, at any depth - the same is_ancestor answer _authorise_manage gives
+    # for the account moved. Asked BEFORE whether the parent exists, so a parent
+    # outside the sub-tree and one that is no account get the same words and the
+    # delegate learns nothing of accounts it cannot see.
+    my $actor = $opt{actor};
+    if ( defined $actor && length $actor && $actor ne 'local' ) {
+        die "You can move an account only under yourself or an account you manage\n"
+            unless $new_parent eq $actor || is_ancestor( $actor, $new_parent, $all );
+    }
+    die "New parent '$new_parent' not found\n" unless exists $users{$new_parent};
 
     my %desc = map { $_ => 1 } descendants( $user, $all );
     die "Cannot reassign '$user' under its own sub-tree (cycle)\n"

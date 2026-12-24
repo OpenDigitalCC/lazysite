@@ -4,8 +4,8 @@ title: "SM1656: a delegate can move its sub-account under another delegate's acc
 subtitle: "Reassigning an account checks that the caller may manage the account being moved, and does not check the caller's standing over the new parent."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - seen by the independent reviewer of SM1653 and reproduced by a probe through the manager door on main (24 December 2026): a delegate's account-reassign of its own sub-account to another delegate's account answers ok and the sub-account is then managed by the other. Not specified or built; needs a ruling on what a delegate may do."
+status: shipped
+status-note: "SHIPPED (next release) - ruled 24 December 2026: a delegate moves an account only under itself or an account it manages. cmd_account_reassign refuses any other parent, an unknown name in the same words; users-page answers move_under and the account page offers a delegate only those. Operator unchanged. Tests: t/unit/users/1656 (the door, the CLI) and 1653 (the page)."
 raised: 2026-12-24
 raised-by: "the independent reviewer of SM1653, through the lazysite dev agent, 24 December 2026"
 area: accounts
@@ -40,6 +40,15 @@ Whether a delegate may reassign at all, and if so to where: only within its own 
 1. A delegate's reassign is refused unless the new parent is the delegate itself or one of its descendants.
 2. The account page's "Move under" suggestions for a delegate offer only those accounts.
 3. A test through the manager door for the three kinds of caller.
+
+# Ruled and built
+
+Ruled by the owner on 24 December 2026, as recommended: a delegate may move a sub-account only within its own sub-tree. The account moved is one it manages (as before) and the new parent is the delegate itself or an account it manages, at any depth. An operator may still move anything anywhere. "Make top level" stays operator-only.
+
+- `cmd_account_reassign` (`tools/lazysite-users.pl`) asks `is_ancestor`, the answer `_authorise_manage` already gives for the account moved, of the new parent, BEFORE it asks whether the parent exists. The refusal, "You can move an account only under yourself or an account you manage", is the same for a parent outside the sub-tree and one that is no account, and names no account. An actor of `local` or none (the CLI on the host) is the operator.
+- Doors: the manager API injects `actor` for a caller who is neither operator nor `manage_users` holder, so a delegate is confined; the CLI `account-reassign --actor U` passes it; the CLI with no `--actor` is the operator. No MCP tool or import calls it.
+- The account page: `users-page` with `user` answers `move_under` (the caller's own name, from `me`): the caller and every account it manages, less the account moved and its own sub-tree; empty when the caller does not manage the account. A delegate is offered those and `list` is not asked; an operator is offered every account as before. This replaces the "every account name" a delegate was offered (SM1653).
+- Tests: `t/unit/users/1656` through the manager door and the CLI; `t/unit/users/1653` for the options.
 
 # Not checked
 

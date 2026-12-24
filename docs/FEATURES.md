@@ -716,7 +716,8 @@ is retired - migrated groups received their capabilities explicitly). The pages:
   token), WebDAV scope, and the **AI partner onboarding** flows (connect code
   for the web OAuth flow; pairing-key brief for Claude Code / scripts), plus
   account disable/enable/reassign. Sub-user management is scoped to the
-  actor's own subtree; an operator can **promote a sub-user to top level**
+  actor's own subtree, and a delegate moves an account only under itself or an
+  account it manages ("Move under" offers just those; SM1656); an operator can **promote a sub-user to top level**
   (clearing `managed_by`) and, separately, set an explicit `scope_independent`
   flag that lifts the `created_by` scope ceiling - the provenance stamp itself is
   never rewritten (SM194). A group change that would strip an account's last

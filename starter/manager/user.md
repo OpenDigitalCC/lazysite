@@ -34,6 +34,7 @@ query_params:
 var DAV_BASE = location.origin + '/dav';
 var account = null;       // the row of the account on the page: {user, settings, roles}
 var accountSubs = [];     // the names of the accounts directly under it
+var accountMoveUnder = [];  // SM1656: the accounts the caller may move it under, as a delegate
 var accountLoadId = 0;    // the read in flight: an answer to an older one is dropped
 
 function accountNameFromUrl() {
@@ -99,6 +100,7 @@ function reloadAccount(fresh) {
     account = row;
     accountStale = false;
     accountSubs = Array.isArray(d.sub_users) ? d.sub_users : [];
+    accountMoveUnder = Array.isArray(d.move_under) ? d.move_under : [];
     document.getElementById('account-missing').style.display = 'none';
     document.getElementById('account-card').style.display = '';
     renderAccount(fresh);
@@ -212,10 +214,20 @@ function savedAs(msgId, text, sent) {
 // them; a read that fails says so and the next focus asks again. The account itself is
 // never offered, and no group is. The server still refuses an unknown parent and a
 // cycle, in words the page shows.
+//
+// SM1656: a delegate (no one with full user management) may move an account only under
+// itself or an account it manages, so it is offered those and no others: the `move_under`
+// the account's own read answers (the server works it out, less the account and its own
+// sub-tree), with no `list` asked. The server refuses any other parent whatever the page
+// offers.
 var parentNames = null, parentLoading = false;
 var PARENT_PLACEHOLDER = 'move under (choose an account)';
+function parentChoices(user) {
+  if (!amOperator) return Array.isArray(accountMoveUnder) ? accountMoveUnder.slice() : [];
+  return parentNames ? parentNames.filter(function(n) { return n !== user; }) : [];
+}
 function parentSelectHtml(user) {
-  mgSetPrincipals(parentNames ? parentNames.filter(function(n) { return n !== user; }) : [], []);
+  mgSetPrincipals(parentChoices(user), []);
   return mgPrincipalSelect({ id: 'reassign-' + user, only: 'users', placeholder: PARENT_PLACEHOLDER,
     onfocus: 'loadParents(' + JSON.stringify(user) + ')' });
 }
@@ -223,11 +235,12 @@ function fillParents(user) {
   var sel = document.getElementById('reassign-' + user);
   if (!sel) return;
   var keep = sel.value;
-  mgSetPrincipals(parentNames.filter(function(n) { return n !== user; }), []);
+  mgSetPrincipals(parentChoices(user), []);
   sel.innerHTML = '<option value="">' + PARENT_PLACEHOLDER + '</option>' +
     mgPrincipalOptions({ only: 'users', selected: keep });
 }
 function loadParents(user) {
+  if (!amOperator) return;
   if (parentNames || parentLoading) return;
   parentLoading = true;
   var sel = document.getElementById('reassign-' + user);

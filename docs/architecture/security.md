@@ -677,7 +677,10 @@ the right on) plus a `created_by`/`managed_by` provenance tree. Account
 management (disable/enable/cascade/reassign) authorises on **ancestry**:
 the actor must be an ancestor of the target via `managed_by`. The
 manager API injects `actor=$auth_user` for these actions, so a manager
-can never manage accounts outside its own sub-tree; the operator (the
+can never manage accounts outside its own sub-tree. A reassign (SM1656)
+also confines the NEW parent: a delegate moves an account only under
+itself or an account it manages, at any depth, and a parent outside that
+sub-tree and one that is no account get the same refusal. The operator (the
 local CLI, or an account whose groups grant `manage_users`) is
 unrestricted.
 
