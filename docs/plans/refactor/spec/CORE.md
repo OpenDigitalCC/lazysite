@@ -378,9 +378,10 @@ root installer, isolated modules are refused (5.8.3).
 
 Evidence (read-only study; no root on the study host, so nothing ran in a
 unit there; MIGRATION phase 0 item 5 ran the units on a lab VM, systemd
-257.13, and 123 of 123 cases passed, 4 not covered (the vhost templates, the
-Hestia host, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`), with
-the deviations noted below:
+257.13, and 123 of 123 cases passed, 4 not covered in the spike itself (the
+vhost templates, the Hestia host, `C32-net-privatenetwork@p0a`,
+`C32-read-other-work@p0b`; the vhost check and a Hestia run were made
+afterwards, 5.15 and 5.8.3), with the deviations noted below:
 `phase0/SPIKE-ISOLATION.md` sections 1 and 6):
 
 - The pool launcher starts as root and drops to the site user before it execs
@@ -449,7 +450,10 @@ runs no supervisor process and core needs no control channel. The service:
   failed with "Failed to allocate user namespace: Operation not permitted",
   then "Failed to set up mount namespacing". A form with a static user and a
   work directory the sync step creates and binds started, and the work-area
-  module of the spike ran in it. The cause of the failure has not been found
+  module of the spike ran in it. The same failure and the same working form were
+  seen on the Hestia host; both are Debian 13 lab VMs of the same kind, so that
+  does not separate the image from the unit as the cause
+  (`phase0/HESTIA-U14.md`). The cause of the failure has not been found
   (the logs do not show it; a failure of the dynamic user's name to resolve in
   one run, with `libnss-systemd` missing as a possible cause, is unchecked), so
   this section does not choose a form: the form stays open until the cause
@@ -504,7 +508,7 @@ egress mode or limits.
 
 | Shape | Isolated modules |
 |---|---|
-| systemd host with a root installer (pool, `lazysited`, Hestia with `--pool on`) | Available. Documented in systemd 257 on the study host; run in a unit on the lab VM (systemd 257.13), 123 of 123 cases pass, 4 not covered (the vhost templates, the Hestia host, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`; phase 0, `phase0/SPIKE-ISOLATION.md` section 1). Hestia not verified (MODULE-MAP U-14; no run exists, `../PHASE-0-REPORT.md` section 2 item 2) |
+| systemd host with a root installer (pool, `lazysited`, Hestia with `--pool on`) | Available. Documented in systemd 257 on the study host; run in a unit on the lab VM (systemd 257.13), 123 of 123 cases pass, 4 not covered in the spike itself (the vhost templates, the Hestia host, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`; phase 0, `phase0/SPIKE-ISOLATION.md` section 1). On a Hestia 1.10.11 host (Debian 13.8, systemd 257.13, 23 December 2026) the second run passed 123 of 123, 4 not covered; the first run failed 10 cases, all on their controls, because Hestia mounts `/proc` with `hidepid=invisible` and the harness, as the site user, could not find the worker's process: the harness changed to read the pid and uid from systemd's record of the unit, "the ten failures were the harness's, not the isolation's" (`phase0/HESTIA-U14.md`). Core, as the site user, cannot read another uid's `/proc/PID` on such a host, so anything that has core look at a worker through `/proc` must use systemd's record or the worker's socket there; the unit's `cpu.stat` was readable. Not run on Hestia: the Hestia vhost templates and a deployed lazysite site with its pool on the same host; the VM was not restarted after Hestia's installer asked for it (MODULE-MAP U-14) |
 | systemd host, plain CGI, units installed by root | Available; the CGI process (site user) connects to the socket |
 | Docker image | Refused (D38; draft 3's D36 withdrawn). The recommended later route is one sidecar container per isolated module (its own uid, no site volume, only the socket directory shared, network per egress mode), outlined here, not specified in core API 1.0 |
 | Plain CGI without root (shared hosting) | Refused. The policy file is site-owned there, so `lazysite check` reports "security enforcement: review only" for the in-process tier too (MODULE-SPEC CAP-1) |
@@ -791,12 +795,20 @@ in the document root would be answered by the web server with none of the
 rules below; under `lazysite/`, which the deny-list refuses, every hit passes
 through core. Existing `foo.html` cache files are deleted at the switch
 (MIGRATION phase 8) and refill. Whether every vhost template refuses
-`/lazysite/` before serving a file is not verified: phase 0 did not run the
-check against a web server (a static read of the shipped templates found that
-the one-rule and container shapes are safe only while every request reaches the
-engine first; `../PHASE-0-REPORT.md` section 2 item 1), so the item stays open
-until it runs on a lab VM with Apache and one with nginx. C-31 requests a gated
-page by every URL that reaches its cache file.
+`/lazysite/` before serving a file was checked in phase 0 on Apache 2.4.72 and
+nginx 1.26.3 (lab VM, 23 December 2026, `phase0/VHOST-CHECK.md`): "no canary
+file was served by any of the nine templates, in either site state, in any of
+the 8,986 requests" (8,982 refused, four were the 301 of `/lazysite`, followed
+to a 403), and the harness was shown able to see a served canary on both
+servers. The four templates with their own block refuse in the server in the
+`no-acl` state; on Apache with an ACL store the engine refuses an existing file;
+for the one-rule shapes and the container no server rule names `/lazysite/` and
+the engine's refusal is what holds. Limits of the check: no cookies or
+credentials (the `/dav/` and manager API routes answered 401), the container
+run with the engine under the docroot and not its real layout, and a scratch
+site with one domain; the Hestia templates are not run (they need a Hestia web
+domain, and none was made). C-31 requests a gated page by every URL that
+reaches its cache file.
 
 Decision file `lazysite/cache/hot/decisions` (6.2): header
 `lazysite-hot 2 <generation> <gate_generation> <flags identity>`, then the

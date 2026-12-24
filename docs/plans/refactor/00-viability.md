@@ -41,8 +41,13 @@ In-process modules, including those whose HTTP calls core performs, remain
 trusted, reviewed Perl: their checks catch mistakes, not malice (D3, D37).
 What that costs for modules holding egress or secrets is stated, not hidden
 (MODULE-SPEC 10.1). Phase 0 has run the isolation spike (123 of 123 cases
-pass on a lab VM, 4 not covered: the vhost templates, the Hestia host,
-`C32-net-privatenetwork@p0a` and `C32-read-other-work@p0b`; in the second
+pass on a lab VM, 4 not covered in the spike itself: the vhost templates, the
+Hestia host, `C32-net-privatenetwork@p0a` and `C32-read-other-work@p0b`; the
+vhost check on Apache and nginx was run afterwards, with no canary served in
+8,986 requests, `phase0/VHOST-CHECK.md`; the spike on a Hestia 1.10.11 host
+passed 123 of 123 on its second run after a harness change for Hestia's
+`/proc` mount, `phase0/HESTIA-U14.md`; the Hestia vhost templates are not run;
+in the second
 N1 run one case failed, `X-git-credential-channel@p0b`, because "its push was
 rejected because run 1 had already pushed to the same repository and the spike
 was not torn down between the runs. It does not bear on the crossing") and the
@@ -153,9 +158,9 @@ one from. The scale, from the measured tree:
 | Hot-path regression from dispatch | 03 §6.1: an empty point costs a hash lookup; a loaded module costs compile | Decision file, preload class, budgets, bench gate on every phase (MIGRATION 2) |
 | Parity break in a frozen surface | ADR 0008 lists nine | Parity runner comparing headers, audit and access log; frozen names claimed explicitly |
 | An in-process module can do anything the site user can | Inherent to D3 for the in-process tier; since D37 this includes modules holding egress or outside-service secrets (`oidc`, `payments`, `include`, `oembed` and others), where a defect reached by remote content runs as the site user | Core performs their HTTP and decodes with allowlisted libraries; own parsers or protocol libraries force `io_deps` and isolation; checks catch mistakes; review by a second party (D22), provenance (D35) and the policy file carry the rest; ruling 210 keeps site code out of the engine |
-| Isolation unavailable on a host | CORE 5.8.3: socket-activated systemd units with a root installer (documented in systemd 257 on the study host; run in a unit on a lab VM in phase 0, 123 of 123 cases pass, 4 not covered: the vhost templates, Hestia, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`); Docker refused (D38) | The seven isolated modules are refused there (`git-sync`, `history`, `mail`, `mail-smtp`, `notify-xmpp`, `odoo`, `pandoc`); without root the in-process checks are review only, because the policy file is site-owned there; `lazysite check` says so. A Docker sidecar container is a later option |
+| Isolation unavailable on a host | CORE 5.8.3: socket-activated systemd units with a root installer (documented in systemd 257 on the study host; run in a unit on a lab VM in phase 0, 123 of 123 cases pass, 4 not covered in the spike itself: the vhost templates, Hestia, `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`; later runs: Hestia 1.10.11 host 123 of 123 on the second run, the first run's 10 failures being the harness's, not the isolation's, `phase0/HESTIA-U14.md`; Apache and nginx vhost check, no canary served, `phase0/VHOST-CHECK.md`; Hestia vhost templates not run); Docker refused (D38) | The seven isolated modules are refused there (`git-sync`, `history`, `mail`, `mail-smtp`, `notify-xmpp`, `odoo`, `pandoc`); without root the in-process checks are review only, because the policy file is site-owned there; `lazysite check` says so. A Docker sidecar container is a later option |
 | Isolation costs more than expected | Fork measured at 4.3 ms on the study host, round trip 0.29 to 0.37 ms (review 08); crossing measured end to end in phase 0 with stand-in modules: p95 8.83 to 28.64 ms on 2 vCPU, 7.86 to 12.83 ms on 4 vCPU idle (`phase0/SPIKE-ISOLATION.md` section 2) | Ceiling 13 ms p95 per crossing on lab hardware with the pre-forked form used (owner, 23 December 2026; the proposed 6 ms was not met); at most 4 crossings per page; isolated modules on no hot point; identity verdicts cached |
-| The isolation directives do not behave as documented | Read from `systemd.exec(5)` on systemd 257; run on a lab VM in phase 0: 123 of 123 cases pass, 4 not covered (see section 1), with deviations (the work-area form, `~@resources` against `RLIMIT_CPU`, `TasksMax=`; CORE 5.8.2) | The work-area form is open until the cause of the `StateDirectory=` failure is found (`PHASE-0-REPORT.md` N2) |
+| The isolation directives do not behave as documented | Read from `systemd.exec(5)` on systemd 257; run on a lab VM in phase 0: 123 of 123 cases pass, 4 not covered in the spike itself (see section 1), with deviations (the work-area form, `~@resources` against `RLIMIT_CPU`, `TasksMax=`; CORE 5.8.2) | The work-area form is open until the cause of the `StateDirectory=` failure is found (`PHASE-0-REPORT.md` N2) |
 | Runtime enforcement and the hot-path mechanisms add cost | Measured in phase 0 on stand-in code: the pooled hit's added work is 7.4 us p95; core's dispatch floor 24.09 us p95 against the 50 us `hot` ceiling; the clock cost differs from RE-1 (`phase0/MEASUREMENTS.md` items 6, 7, 13) | Hit ceiling 1.2 times today's pooled hit against the engine after SM1622, with an absolute figure added in phase 2 (CORE 5.15); core's dispatch budget gated (MODULE-SPEC P-13) |
 | The kernel exceeds its size target | Estimate 20,000 to 24,600 against draft 1's 20,000 (CORE 3) | D40; per-component budgets measured at each phase exit |
 | Security weakened during identity consolidation | Phase 7 touches every sign-in path | Own threat review and security register entry; security corpus unchanged |
@@ -226,7 +231,8 @@ did not reach the code: data's scheduled runs, the history
 commit, the boundaries of `ProtectedHistory.pm` and `DomainRewrites.pm`, backup
 participation per store, the `/.well-known/` list, payments' Odoo dependency,
 `robots.txt`, the full config key set, x402's outbound calls, app-offline's
-injection, which CLI verbs run as root, the module-worker unit on Hestia,
+injection, which CLI verbs run as root, the module-worker unit on Hestia (run in phase 0,
+`phase0/HESTIA-U14.md`; the Hestia vhost templates are not run),
 and whether any site uses the `sendmail` mail method.
 None changes the verdict; each changes one module's manifest or one deployment
 shape's isolation.

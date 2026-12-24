@@ -164,8 +164,11 @@ SM1622, with an absolute figure added in phase 2 (N4); core's per-page work gets
 a per-KB figure after the real check exists, in phase 5 (N5); the wall clock and
 the CPU clock are both sampled on one call in 16 for `hot` and `post` (N6). Not
 decided: the work-area form of CORE 5.8.2, until the cause of the
-`StateDirectory=` failure is found (N2). Not run: the vhost template check on
-Apache and nginx, and the Hestia host (item 5).
+`StateDirectory=` failure is found (N2). Run after the first report (item 5):
+the vhost template check on Apache and nginx (no canary served in 8,986
+requests, `phase0/VHOST-CHECK.md`) and the isolation spike on a Hestia host
+(second run 123 of 123, after a harness change for Hestia's `/proc` mount;
+`phase0/HESTIA-U14.md`). Not run: the Hestia vhost templates.
 
 ### Phase 1: contract and tooling
 

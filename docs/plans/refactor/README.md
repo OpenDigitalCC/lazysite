@@ -60,14 +60,18 @@ for every module.
 From `spec/MIGRATION.md` phase 0, the points the proposal depends on. Phase 0
 ran on 21 to 23 December 2026 and `PHASE-0-REPORT.md` reports it; the spec edit
 pass of 24 December 2026 carried its figures and the owner's rulings of 23
-December into the spec. Not run: item 4 (the vhost templates) and the Hestia
-host of item 1. Open: the work-area form of CORE 5.8.2, until the cause of the
+December into the spec. Not run: the Hestia vhost templates (items 1 and 4).
+Open: the work-area form of CORE 5.8.2, until the cause of the
 `StateDirectory=` failure is found.
 
 1. The isolation spike on a lab host with root: the systemd units of CORE
    5.8.2 and every C-32 case, the call-child containment of V3-C1 included.
-   123 of 123 cases pass, 4 not covered (the vhost templates, the Hestia host,
-   `C32-net-privatenetwork@p0a`, `C32-read-other-work@p0b`); in the second N1
+   123 of 123 cases pass, 4 not covered in the spike itself (the vhost
+   templates, the Hestia host, `C32-net-privatenetwork@p0a`,
+   `C32-read-other-work@p0b`). The same spike on a Hestia 1.10.11 host passed
+   123 of 123 on its second run; the first run failed 10 cases, "the
+   harness's, not the isolation's", because Hestia mounts `/proc` with
+   `hidepid=invisible` (`phase0/HESTIA-U14.md`). In the second N1
    run one case failed because "its push was rejected because run 1 had
    already pushed to the same repository and the spike was not torn down
    between the runs. It does not bear on the crossing".
@@ -81,7 +85,11 @@ host of item 1. Open: the work-area form of CORE 5.8.2, until the cause of the
    defect (SM1622) in it, so the ratio is kept against the fixed engine and an
    absolute figure is added in phase 2.
 4. Whether each vhost template refuses `/lazysite/` before serving a file, so
-   the page cache's new location is never served directly.
+   the page cache's new location is never served directly. Run on Apache
+   2.4.72 and nginx 1.26.3 for nine templates in two site states: no canary
+   file served in 8,986 requests (`phase0/VHOST-CHECK.md`; no cookies or
+   credentials, the container not in its real layout). The Hestia templates
+   are not run.
 5. Core's own dispatch cost, the tripwire's stack walk and the optree re-walk.
 6. The history commit cost under `content.changed` (D20): 62.39 ms p95
    against 20 ms; ruled a job by the owner (23 December 2026).

@@ -244,7 +244,9 @@ Where each row landed (the edit pass of 24 December 2026; section numbers of the
 14. `CORE` 5.8.4, Measurement.
 15. `CORE` 5.8.4, call child containment.
 16. `CORE` 5.8.4, Admission.
-17. `CORE` 5.8.2 evidence and 5.8.3 table; `00-viability` risks.
+17. `CORE` 5.8.2 evidence and 5.8.3 table (including the Hestia run and its `/proc` finding);
+    `MODULE-MAP` U-14; `MIGRATION` phase 0 outcome; `README`; `00-viability` risks. The vhost
+    check landed in `CORE` 5.15, `MIGRATION`, `README` and `00-viability`.
 18. `MODULE-SPEC` 8.5, rate buckets.
 19. `CORE` 5.17, shared state.
 20. `MODULE-SPEC` 17.2.
