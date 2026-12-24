@@ -998,7 +998,16 @@ when it writes. Lazysite holds no Odoo model name, field name or RPC shape -
   (a domain's binding runs only on its host, or for a caller that reaches the
   domain; the schedule runs it), the extension switch, OOM, the connection,
   the key, the operation, the binding against the operation's declaration,
-  the parameters, the caps.
+  the parameters, the caps. With `odoo_daemon` on the declaration is the one
+  stored beside the binding (`lazysite/odoo/decl/<binding>.json`), stamped with
+  the OOM version, `odoo_packs` and `odoo_pack_dirs`. A binding that fails
+  against a stored declaration (a pack's code changed at the same stamp: an
+  operation gained a parameter) is checked once against the operation as it is
+  now, the declaration is stored again and the call record says `rechecked`
+  (SM1658); the binding is refused only if it fails against that, and the
+  refusal is remembered for 60 seconds in `decl/<binding>.recheck.json` so a
+  wrong binding costs one read a minute. A parameter a pack dropped is refused
+  by the operation itself (`invalid`, naming the parameter) before anything runs.
 - **The anonymous write path** (ruled Q1): a `public` binding with
   `apply: immediate` applies a write in a visitor's request. The visitor is a
   server-minted, signed 256-bit key in an `HttpOnly; SameSite=Strict` cookie,

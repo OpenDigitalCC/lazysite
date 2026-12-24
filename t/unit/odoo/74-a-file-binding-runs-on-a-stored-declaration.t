@@ -13,8 +13,8 @@
 #     vendored oomd, is answered by the daemon on the stored declaration, and the
 #     endpoint's budget for the body is read from it too - none of Registry,
 #     Service or Odoo::Client is in %INC;
-#   * the stored file declaration is what is believed while its stamp holds (a
-#     lowered max_bytes refuses the binding's cap);
+#   * a stored file declaration the binding does not fit (a lowered max_bytes) is
+#     read again from the operation before the binding is refused (SM1658);
 #   * an operation named with a hyphen (SM1178) is found by its stored declaration.
 use strict;
 use warnings;
@@ -118,17 +118,16 @@ subtest 'a file call through oomd runs on the stored declaration and loads no OO
     note 'Odoo modules loaded: ' . join( ', ', sort keys %{ $r->{loaded} } );
 };
 
-subtest 'the stored file declaration is believed while its stamp holds' => sub {
-    my $good = read_decl();
-    my $x    = read_decl();
+subtest 'a stored file declaration the binding does not fit is read again (SM1658)' => sub {
+    my $x = read_decl();
     $x->{params}{file}{max_bytes} = 4096;
     write_decl($x);
     my $r = child();
-    ok( !$r->{ok}, 'a stored max_bytes below the binding\'s cap refuses the binding' );
-    like( $r->{error} // '', qr/file_max_kb 8 is above the 4096 bytes/, 'naming the stored max_bytes' )
+    ok( $r->{ok}, 'a stored max_bytes below the binding\'s cap does not refuse it: the operation is read again' )
         or diag explain $r;
-    write_decl($good);
-    ok( child()->{ok}, 'and with the operation\'s own declaration back it is answered again' );
+    is( last_call()->{decl}, 'rechecked', 'the record says rechecked' );
+    is( read_decl()->{params}{file}{max_bytes}, 100_000, 'and the operation\'s own max_bytes is stored again' );
+    is( $r->{via}, 'daemon', 'the call still goes to the daemon' );
 };
 
 oomd_stop($svc);

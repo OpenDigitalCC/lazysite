@@ -177,24 +177,21 @@ subtest 'no stored declaration (a binding saved before this release) is re-check
     is( last_call()->{decl}, 'stored', 'the next call uses it' );
 };
 
-subtest 'a declaration that changed with OOM is honoured' => sub {
-    # Simulate OOM changing the operation's parameters: the stored copy is of the
-    # OLD OOM (a different parameter set), so with a matching stamp it is what the
-    # request path believes - the binding no longer fits it and is refused ...
+subtest 'a stored declaration the binding does not fit is read again before the binding is refused' => sub {
+    # The stored copy has a different parameter set from the operation's own,
+    # under a matching stamp (a pack's code changed at the same OOM version,
+    # SM1658). The binding does not fit it, so the operation is read once more:
+    # the binding fits that, the call is answered and the declaration stored again.
     my $good = read_decl();
     my $x    = read_decl();
     $x->{params} = { other => { type => 'str' } };
     write_decl($x);
     my $r = child();
-    ok( !$r->{ok}, 'a stamp that matches is trusted: the binding does not fit the stored declaration' );
-    like( $r->{error}, qr/does not fit its operation/, 'and the refusal says so' ) or diag explain $r;
-    # ... and after the OOM version changes (the stamp no longer matches) the new
-    # declaration is read, and the call goes through.
-    $x->{stamp}{oom} = '0.01';
-    write_decl($x);
-    $r = child();
-    ok( $r->{ok}, 'with the stamp stale the real declaration is read and the call is answered' ) or diag explain $r;
+    ok( $r->{ok}, 'the call is answered: the operation as it is now is what decides' ) or diag explain $r;
+    is( last_call()->{decl}, 'rechecked', 'the record says rechecked' );
     is_deeply( read_decl()->{params}, $good->{params}, 'and the stored declaration is the operation\'s own again' );
+    is( child()->{ok}, 1, 'the next call is answered' );
+    is( last_call()->{decl}, 'stored', 'on the stored declaration' );
 };
 
 oomd_stop($svc);

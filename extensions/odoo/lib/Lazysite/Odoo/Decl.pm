@@ -25,6 +25,13 @@ package Lazysite::Odoo::Decl;
 # binding saved before this release), is re-checked ONCE in-process by the caller,
 # which stores the answer again; this module only reads, writes and answers.
 #
+# SM1658: THE STAMP CANNOT SEE A PACK'S CODE CHANGE at the same OOM version, packs
+# and dirs (an operation gains a parameter), and it does not try to (no mtime or
+# digest on the request path). Instead a binding that FAILS its check against a
+# stored declaration is checked once against the operation as it is now, which
+# stores the declaration again (Lazysite::Odoo::_ready); one that is still
+# refused is remembered for $RECHECK_HOLD seconds (remember_refusal).
+#
 # THE ONE THING IT COULD NOT ANSWER was OOM's check of a request's list of rows
 # (Odoo::Ops::Operation->check_rows), which lives in a class that loads the
 # registry; a request that fed a rows parameter loaded OOM for that check. SM1198:
@@ -115,6 +122,68 @@ sub store {
 sub forget {
     my ( $store, $id ) = @_;
     my $f = file( $store, $id ) or return 0;
+    forget_refusal( $store, $id );
+    return unlink($f) ? 1 : 0;
+}
+
+# SM1658: A REFUSAL THAT THE OPERATION AS IT IS NOW CONFIRMED IS REMEMBERED.
+#
+# A binding the stored declaration refuses is checked once against the operation
+# as it is now (the stamp cannot see a pack's code change). If it is still wrong
+# the answer is kept beside the declaration (<binding>.recheck.json: the stamp,
+# the operation and the time) and the same binding is not read again for
+# $RECHECK_HOLD seconds, so a binding that is wrong costs one registry read a
+# minute and not one a call. The file is read only AFTER a binding failed its
+# check; a binding that fits reads nothing more than before. Saving or deleting
+# the binding, and a changed stamp, end the hold.
+our $RECHECK_HOLD = 60;
+
+sub refusal_file {
+    my ( $store, $id ) = @_;
+    my $f = file( $store, $id ) or return undef;
+    $f =~ s/\.json\z/.recheck.json/;
+    return $f;
+}
+
+sub remember_refusal {
+    my ( $store, $b, $conn ) = @_;
+    my $f     = refusal_file( $store, $b->{id} ) or return 0;
+    my $stamp = stamp_of($conn)                  or return 0;
+    my $ok    = eval {
+        make_path( dir($store) );
+        my $tmp = "$f.tmp.$$";
+        open my $fh, '>:raw', $tmp or die "$tmp: $!\n";
+        print {$fh} JSON::PP->new->canonical->encode(
+            { format => $FORMAT, operation => $b->{operation}, stamp => $stamp, at => time } );
+        close $fh or die "$tmp: $!\n";
+        chmod 0660, $tmp;
+        rename $tmp, $f or do { unlink $tmp; die "$f: $!\n" };
+        1;
+    };
+    return $ok ? 1 : 0;
+}
+
+# Whether the binding's operation was read again and still refused it within the
+# last $RECHECK_HOLD seconds, under the same stamp.
+sub refusal_held {
+    my ( $store, $b, $conn ) = @_;
+    my $f = refusal_file( $store, $b->{id} ) or return 0;
+    open my $fh, '<:raw', $f or return 0;
+    my $raw = do { local $/; <$fh> };
+    close $fh;
+    my $m = eval { JSON::PP::decode_json($raw) };
+    return 0 unless ref $m eq 'HASH' && ref $m->{stamp} eq 'HASH' && defined $m->{at} && $m->{at} =~ /\A\d+\z/;
+    return 0 unless ( $m->{operation} // '' ) eq $b->{operation};
+    my $now = stamp_of($conn) or return 0;
+    return 0 unless ( $m->{stamp}{oom} // '' ) eq $now->{oom};
+    return 0 unless _same_list( $m->{stamp}{packs}, $now->{packs} ) && _same_list( $m->{stamp}{pack_dirs}, $now->{pack_dirs} );
+    my $age = time - $m->{at};
+    return $age >= 0 && $age < $RECHECK_HOLD ? 1 : 0;
+}
+
+sub forget_refusal {
+    my ( $store, $id ) = @_;
+    my $f = refusal_file( $store, $id ) or return 0;
     return unlink($f) ? 1 : 0;
 }
 
