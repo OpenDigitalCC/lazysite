@@ -25,10 +25,10 @@ package Lazysite::Robots;
 
 use strict;
 use warnings;
-use Cwd          ();
-use Fcntl        qw(O_WRONLY O_CREAT O_EXCL);
-use File::Path   qw(make_path);
-use Lazysite::Paths           ();
+use Cwd                        ();
+use Fcntl                      qw(O_WRONLY O_CREAT O_EXCL);
+use File::Path                 qw(make_path);
+use Lazysite::Paths            ();
 use Lazysite::Robots::Crawlers ();
 
 our $BEGIN_MARK = '# BEGIN lazysite robots';
@@ -192,7 +192,7 @@ sub block_lines {
         }
         else {
             push @l, "# $c->{label}: blocked." . ( @names ? '' : ' (no crawler of this class is listed)' );
-            push @l, map {"User-agent: $_"} @names;
+            push @l, map { "User-agent: $_" } @names;
             push @l, 'Disallow: /' if @names;
         }
     }
@@ -209,7 +209,7 @@ sub block_lines {
 sub _split_lines { return $_[0] =~ /([^\n]*\n|[^\n]+\z)/g }
 
 sub _strip { my ($s) = @_; $s =~ s/\r?\n?\z//; return $s }
-sub _term  { return $_[0] =~ /(\r?\n)\z/ ? $1 : '' }
+sub _term  { return $_[0]     =~ /(\r?\n)\z/ ? $1 : '' }
 
 sub _guess_eol {
     my ($c)  = @_;
@@ -230,7 +230,7 @@ sub scan {
         push @e, $i if $s eq $END_MARK;
     }
     my %r = ( lines => \@lines );
-    if ( !@b && !@e ) { $r{state} = 'none' }
+    if ( !@b && !@e )                             { $r{state} = 'none' }
     elsif ( @b == 1 && @e == 1 && $b[0] < $e[0] ) { @r{qw(state bi ei)} = ( 'block', $b[0], $e[0] ) }
     else {
         $r{state} = 'malformed';
@@ -248,7 +248,7 @@ sub scan {
 # the end the old END line had (none, when the file ended there without one).
 sub replace_block {
     my ( $scan, $new ) = @_;
-    my @l    = @{ $scan->{lines} };
+    my @l = @{ $scan->{lines} };
     my ( $bi, $ei ) = @{$scan}{qw(bi ei)};
     my $eol  = _term( $l[$bi] ) || "\n";
     my $last = _term( $l[$ei] );
@@ -311,7 +311,7 @@ sub _label {
 # is not written, or undef.
 sub root_info {
     my ( $docroot, $root ) = @_;
-    my %i = ( root => $root, label => _label( $docroot, $root ) );
+    my %i    = ( root => $root, label => _label( $docroot, $root ) );
     my $real = -d $root ? Cwd::realpath($root) : undef;
     my $dr   = Cwd::realpath($docroot);
     if ( !defined $real ) { $i{refused} = 'it is not a directory'; return \%i }
@@ -321,9 +321,9 @@ sub root_info {
     }
     $i{dir}  = $real;
     $i{file} = "$real/robots.txt";
-    if    ( -l $i{file} )           { $i{refused} = 'robots.txt is a symbolic link' }
-    elsif ( -d $i{file} )           { $i{refused} = 'robots.txt is a directory' }
-    elsif ( -e $i{file} && !-f _ )  { $i{refused} = 'robots.txt is not a regular file' }
+    if    ( -l $i{file} )          { $i{refused} = 'robots.txt is a symbolic link' }
+    elsif ( -d $i{file} )          { $i{refused} = 'robots.txt is a directory' }
+    elsif ( -e $i{file} && !-f _ ) { $i{refused} = 'robots.txt is not a regular file' }
     return \%i;
 }
 
@@ -332,9 +332,9 @@ sub context {
     my ($docroot) = @_;
     $docroot = _norm_docroot($docroot);
     return { error => 'No site directory given.' } unless defined $docroot && -d $docroot;
-    my $conf = _conf_keys($docroot);
-    my $org  = _root_origins( $docroot, origin( $conf->{site_url} ) );
-    my %left = map { $_ => 1 } _left($docroot);
+    my $conf  = _conf_keys($docroot);
+    my $org   = _root_origins( $docroot, origin( $conf->{site_url} ) );
+    my %left  = map { $_ => 1 } _left($docroot);
     my @roots = content_roots($docroot);
     return {
         docroot  => $docroot,
@@ -353,7 +353,7 @@ sub _lines_for {
     return block_lines(
         settings => $ctx->{settings},
         llms     => _llms_on( $ctx->{docroot}, $info->{root}, $ctx->{conf} ),
-        sitemap  => ( defined $addr && _sitemap_on( $ctx->{docroot}, $info->{root} ) ? $addr : undef ),
+        sitemap => ( defined $addr && _sitemap_on( $ctx->{docroot}, $info->{root} ) ? $addr : undef ),
     );
 }
 
@@ -375,7 +375,7 @@ sub _left_set {
     make_path($dir) unless -d $dir;
     my %seen;
     my @u = sort grep { !$seen{$_}++ } @labels;
-    return write_atomic( $file, join( '', map {"$_\n"} @u ), 0640 );
+    return write_atomic( $file, join( '', map { "$_\n" } @u ), 0640 );
 }
 
 # ---- the actions --------------------------------------------------------------
@@ -421,7 +421,7 @@ sub _summary {
     my ( $verb, @res ) = @_;
     my %n;
     $n{ $_->{state} }++ for @res;
-    my @p = map {"$n{$_} $_"} grep { $n{$_} } qw(created written unchanged deleted removed hand-written left refused absent skipped);
+    my @p = map { "$n{$_} $_" } grep { $n{$_} } qw(created written unchanged deleted removed hand-written left refused absent skipped);
     return "$verb: " . ( @p ? join( ', ', @p ) : 'no content roots' ) . '.';
 }
 
@@ -463,8 +463,8 @@ sub do_status {
         else {
             push @res, {
                 %r,
-                state     => 'hand-written',
-                why       => $s->{state} eq 'malformed' ? $s->{why} : 'it has no lazysite block',
+                state => 'hand-written',
+                why => $s->{state} eq 'malformed' ? $s->{why} : 'it has no lazysite block',
                 would_add => $lines,
             };
         }
@@ -502,11 +502,11 @@ sub do_adopt {
         }
         my $lines = eval { _lines_for( $ctx, $info ) };
         if ( !$lines ) { push @res, { %r, state => 'refused', why => $@ =~ s/\n\z//r }; next }
-        my $new  = $choice eq 'add' ? append_block( $old, $lines ) : append_block( '', $lines );
+        my $new = $choice eq 'add' ? append_block( $old, $lines ) : append_block( '', $lines );
         my $mode = ( stat $info->{file} )[2] & 07777;
         my $err  = write_atomic( $info->{file}, $new, $mode );
-        if   ($err) { push @res, { %r, state => 'refused', why => $err } }
-        else        { delete $left{ $info->{label} }; push @res, { %r, state => 'written' } }
+        if ($err) { push @res, { %r, state => 'refused', why => $err } }
+        else { delete $left{ $info->{label} }; push @res, { %r, state => 'written' } }
     }
     my $lerr = _left_set( $ctx->{docroot}, keys %left );
     my $bad  = ( grep { $_->{state} eq 'refused' } @res ) || $lerr;
@@ -538,8 +538,8 @@ sub do_remove {
         }
         my $new = remove_block($s);
         if ( $new !~ /\S/ ) {
-            if   ( unlink $info->{file} ) { push @res, { %r, state => 'deleted' } }
-            else                          { push @res, { %r, state => 'refused', why => "cannot delete robots.txt: $!" } }
+            if ( unlink $info->{file} ) { push @res, { %r, state => 'deleted' } }
+            else { push @res, { %r, state => 'refused', why => "cannot delete robots.txt: $!" } }
             next;
         }
         my $err = write_atomic( $info->{file}, $new, ( stat $info->{file} )[2] & 07777 );

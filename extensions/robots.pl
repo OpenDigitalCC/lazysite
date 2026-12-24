@@ -91,7 +91,7 @@ sub describe {
                 label   => 'Hand-written robots.txt',
                 run     => 'action',
                 choices => [
-                    { id => 'add',     label => 'Add the block at the end and keep my lines' },
+                    { id => 'add', label => 'Add the block at the end and keep my lines' },
                     { id => 'replace', label => 'Replace the file with the block alone' },
                     { id => 'leave',   label => 'Leave this file to me' },
                 ],
@@ -108,7 +108,7 @@ sub run {
     my (@argv) = @_;
     my %opt;
     for my $i ( 0 .. $#argv ) {
-        $opt{describe} = 1                    if $argv[$i] eq '--describe';
+        $opt{describe} = 1 if $argv[$i] eq '--describe';
         $opt{docroot}  = $argv[ $i + 1 ] // '' if $argv[$i] eq '--docroot';
         $opt{action}   = $argv[ $i + 1 ] // '' if $argv[$i] eq '--action';
         $opt{choice}   = $argv[ $i + 1 ] // '' if $argv[$i] eq '--choice';
@@ -118,7 +118,7 @@ sub run {
         return 0;
     }
     my $docroot = $opt{docroot} // $ENV{DOCUMENT_ROOT} // '';
-    my $what    = $opt{action} // '';
+    my $what    = $opt{action}  // '';
     my %do      = (
         status => sub { Lazysite::Robots::do_status($docroot) },
         write  => sub { Lazysite::Robots::do_write($docroot) },

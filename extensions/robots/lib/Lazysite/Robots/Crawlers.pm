@@ -52,51 +52,51 @@ my @CLASSES = (
 # makes one, kept so the manager and the documents can say so.
 my $PAGE_OPENAI    = 'https://developers.openai.com/api/docs/bots';
 my $PAGE_ANTHROPIC = 'https://support.claude.com/en/articles/8896518';
-my $PAGE_GOOGLE    = 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers';
-my $PAGE_GOOGLE_U  = 'https://developers.google.com/search/docs/crawling-indexing/google-user-triggered-fetchers';
-my $PAGE_APPLE     = 'https://support.apple.com/en-us/119829';
+my $PAGE_GOOGLE = 'https://developers.google.com/search/docs/crawling-indexing/google-common-crawlers';
+my $PAGE_GOOGLE_U = 'https://developers.google.com/search/docs/crawling-indexing/google-user-triggered-fetchers';
+my $PAGE_APPLE      = 'https://support.apple.com/en-us/119829';
 my $PAGE_PERPLEXITY = 'https://docs.perplexity.ai/guides/bots';
-my $PAGE_META      = 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers';
-my $PAGE_AMAZON    = 'https://developer.amazon.com/amazonbot';
-my $PAGE_MISTRAL   = 'https://docs.mistral.ai/robots';
+my $PAGE_META    = 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers';
+my $PAGE_AMAZON  = 'https://developer.amazon.com/amazonbot';
+my $PAGE_MISTRAL = 'https://docs.mistral.ai/robots';
 
 my @LIST = (
 
     # Training.
-    { name => 'GPTBot',             vendor => 'OpenAI',    class => 'training', url => $PAGE_OPENAI,  read => '2026-12-24' },
-    { name => 'ClaudeBot',          vendor => 'Anthropic', class => 'training', url => $PAGE_ANTHROPIC, read => '2026-12-24' },
-    { name => 'MistralAI-Training', vendor => 'Mistral',   class => 'training', url => $PAGE_MISTRAL, read => '2026-12-24' },
+    { name => 'GPTBot', vendor => 'OpenAI', class => 'training', url => $PAGE_OPENAI, read => '2026-12-24' },
+    { name => 'ClaudeBot', vendor => 'Anthropic', class => 'training', url => $PAGE_ANTHROPIC, read => '2026-12-24' },
+    { name => 'MistralAI-Training', vendor => 'Mistral', class => 'training', url => $PAGE_MISTRAL, read => '2026-12-24' },
 
     # A control name with no crawler of its own: the vendor describes it as the
     # control for training use.
-    { name => 'Google-Extended',    vendor => 'Google',    class => 'training', url => $PAGE_GOOGLE,  read => '2026-12-24' },
-    { name => 'Applebot-Extended',  vendor => 'Apple',     class => 'training', url => $PAGE_APPLE,   read => '2026-12-24' },
+    { name => 'Google-Extended', vendor => 'Google', class => 'training', url => $PAGE_GOOGLE, read => '2026-12-24' },
+    { name => 'Applebot-Extended', vendor => 'Apple', class => 'training', url => $PAGE_APPLE, read => '2026-12-24' },
 
     # One name for several uses, training among them: the stricter choice rules,
     # so each follows the training setting.
-    { name => 'meta-externalagent', vendor => 'Meta',      class => 'training', url => $PAGE_META,    read => '2026-12-24' },
-    { name => 'Amazonbot',          vendor => 'Amazon',    class => 'training', url => $PAGE_AMAZON,  read => '2026-12-24' },
+    { name => 'meta-externalagent', vendor => 'Meta', class => 'training', url => $PAGE_META, read => '2026-12-24' },
+    { name => 'Amazonbot', vendor => 'Amazon', class => 'training', url => $PAGE_AMAZON, read => '2026-12-24' },
 
     # Agents.
     {
-        name   => 'ChatGPT-User', vendor => 'OpenAI', class => 'agents', url => $PAGE_OPENAI, read => '2026-12-24',
+        name => 'ChatGPT-User', vendor => 'OpenAI', class => 'agents', url => $PAGE_OPENAI, read => '2026-12-24',
         caveat => 'the vendor says robots.txt rules may not apply to it',
     },
     { name => 'Claude-User', vendor => 'Anthropic', class => 'agents', url => $PAGE_ANTHROPIC, read => '2026-12-24' },
     {
-        name   => 'Google-Agent', vendor => 'Google', class => 'agents', url => $PAGE_GOOGLE_U, read => '2026-12-24',
+        name => 'Google-Agent', vendor => 'Google', class => 'agents', url => $PAGE_GOOGLE_U, read => '2026-12-24',
         caveat => 'the vendor says it generally ignores robots.txt rules',
     },
     {
-        name   => 'Perplexity-User', vendor => 'Perplexity', class => 'agents', url => $PAGE_PERPLEXITY, read => '2026-12-24',
+        name => 'Perplexity-User', vendor => 'Perplexity', class => 'agents', url => $PAGE_PERPLEXITY, read => '2026-12-24',
         caveat => 'the vendor says it generally ignores robots.txt rules',
     },
     {
-        name   => 'meta-externalfetcher', vendor => 'Meta', class => 'agents', url => $PAGE_META, read => '2026-12-24',
+        name => 'meta-externalfetcher', vendor => 'Meta', class => 'agents', url => $PAGE_META, read => '2026-12-24',
         caveat => 'the vendor says it may bypass robots.txt',
     },
     {
-        name   => 'Amzn-User', vendor => 'Amazon', class => 'agents', url => $PAGE_AMAZON, read => '2026-12-24',
+        name => 'Amzn-User', vendor => 'Amazon', class => 'agents', url => $PAGE_AMAZON, read => '2026-12-24',
         caveat => 'the vendor says it may not follow all robots.txt directives',
     },
     { name => 'MistralAI-User', vendor => 'Mistral', class => 'agents', url => $PAGE_MISTRAL, read => '2026-12-24' },
@@ -105,10 +105,10 @@ my @LIST = (
 sub release { return $RELEASE }
 
 # The classes, as a list of fresh hashes (a caller cannot change the table).
-sub classes { return map { {%$_} } @CLASSES }
+sub classes { return map { { %$_ } } @CLASSES }
 
 # The entries, as a list of fresh hashes.
-sub list { return map { {%$_} } @LIST }
+sub list { return map { { %$_ } } @LIST }
 
 # Why one entry cannot be in the list: a list of sentences, empty when it can.
 # The name is the dangerous field - it is written on a line of the file - so it is
