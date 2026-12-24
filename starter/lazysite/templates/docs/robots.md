@@ -79,24 +79,48 @@ The guidance for agents:
 
 A file that has no block is yours. Switching the extension on, or saving its settings,
 does not change it. The extension's status says which files it has left alone, and the
-lines it would add. You then choose, for the files left alone:
+lines it would add.
+
+The settings page has a button for them, `Hand-written robots.txt`. Pressing it changes
+nothing: it lists each hand-written file that is still undecided, with the reason it counts
+as hand-written and what each choice would do to it, and offers the choices. The page can
+show only a sentence and one line for each file, so the lines the block would add are in the
+status and not in that list. The choice you press applies to every undecided hand-written
+file at once, in every content root; a file cannot be decided on its own.
 
 `Add the block at the end and keep my lines`
 : Your file is kept byte for byte and the block is added after it. A last line with no
-  line break gets one, so the block starts on a line of its own.
+  line end gets one, so the block starts on a line of its own.
 
-`Replace the file with the block alone`
-: The file becomes the block. Your lines are gone.
+`Replace the file with the block alone (a copy is kept)`
+: The file becomes the block. Before that, your old file is copied, byte for byte, to
+  `lazysite/robots/replaced/<root>-<UTC time>.txt` in the extension's own storage (the
+  document root is `docroot`). If the copy cannot be made, that file is not replaced.
+  The answer names the copy.
 
-`Leave this file to me`
-: The extension records that this file is yours and skips it without remark. Choosing
-  Add or Replace later takes it back.
+`Leave these files to me`
+: The extension records that these files are yours and skips them without remark. Add and
+  Replace do not touch a file that was left.
+
+`Decide again: forget every Leave`
+: Forgets every Leave, so those files are undecided again, and lists them as the button does.
+
+A Leave goes stale by itself: it is dropped when its root is no longer one of the site's
+content roots, when its `robots.txt` is gone, or when the file now holds one well-formed
+block. The label of the document root is `.`; any other root is named by its path below
+the document root.
 
 A file that holds two blocks, a BEGIN line with no END line, an END line with no BEGIN
 line, or an END line before its BEGIN line is treated as hand-written too, and the status
 says which. It can be replaced, and the block is not added to it.
 
-A file with CRLF line ends keeps them, and the block is written with them.
+A file with CRLF or lone CR line ends keeps them, and the block is written with them.
+
+The block names crawlers in `User-agent:` lines. If your own lines also have a group for a
+listed crawler, a crawler that follows RFC 9309 combines your group with the written one.
+
+Writing, adopting and removing hold one lock for their whole run, so a save and a click
+cannot interleave. One that cannot get the lock in a few seconds says so and changes nothing.
 
 ## Roots the extension will not write
 
@@ -110,8 +134,10 @@ nothing and says why, and the other roots are written:
 ## Switching it off
 
 Switching the extension off takes the block out of each file. Your lines stay, and a file
-left with nothing but whitespace is deleted. The status stays available while the
-extension is off.
+left with nothing but whitespace is deleted. A file whose last line had no line end when the
+block was added keeps the one line end that was added. The status stays available while the
+extension is off. The removal is what switching off does: while the extension is on it is
+refused.
 
 ## The crawler list
 

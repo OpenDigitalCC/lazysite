@@ -1140,10 +1140,21 @@ position on AI readers and writes `robots.txt` from it. Its code is
   `robots.txt` that is a symbolic link or a directory, and a content root outside the
   docroot, are refused for that root and the others are still written.
 - **Actions.** `write` (also the enable and save hooks), `status` (a read, answers while
-  the extension is off), `adopt` with the choices `add`, `replace` and `leave` for a
-  hand-written file, and `remove` (the disable hook: the block goes, and a file left with
-  nothing but whitespace is deleted). The write action asks `lazysite.conf` whether the
-  extension is on, since a hook is not gated.
+  the extension is off), `adopt` for hand-written files, and `remove` (the disable hook:
+  the block goes, and a file left with nothing but whitespace is deleted; a file whose last
+  line had no line end keeps the one added). The write action asks `lazysite.conf` whether
+  the extension is on, since a hook is not gated; `remove` is refused while it is on.
+- **Adopting.** `adopt` with no choice changes nothing and answers `needs_choice` with a
+  sentence and one list item for each undecided hand-written root (the root, why it counts
+  as hand-written, what Add, Replace and Leave would do), which is all the settings page
+  shows of an answer; the lines each would be given are in `status`. The choices are `add`,
+  `replace`, `leave` and `ask`, and the one pressed applies to every undecided hand-written
+  root at once. `replace` first copies the old file to `lazysite/robots/replaced/` and is
+  refused for that root if it cannot. `add` and `replace` skip a root that was left; `ask`
+  forgets every leave. A leave is dropped when its root is gone, its file is gone, or the
+  file now holds one well-formed block. `write`, `adopt` and `remove` hold one lock
+  (`lazysite/robots/lock`) for their whole run. An operator's own group naming a listed
+  crawler is combined with the written one by a crawler following RFC 9309.
 - **Guidance for agents.** A comment naming `/.well-known/ai-partner` (the engine answers
   it on every site), one naming `/llms.txt` when `llms_txt` is not off and the site has a
   summary, and a `Sitemap:` line when the site has a sitemap and its `site_url` is written

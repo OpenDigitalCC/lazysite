@@ -28,6 +28,7 @@ use Test::More;
 use JSON::PP   qw(decode_json);
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use Fcntl      qw(:flock);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
@@ -66,7 +67,31 @@ sub ext {
 
 sub act {
     my ( $action, $d, @more ) = @_;
+
+    # `remove` is the on_disable hook, which the manager runs after the extension's
+    # entry has gone from lazysite.conf; so the rig takes the entry out first, and
+    # the refusal while it is on is its own test (raw()).
+    if ( $action eq 'remove' ) {
+        my $c = t_slurp("$d/lazysite/lazysite.conf");
+        $c =~ s/extensions:\n  - extensions\/robots\.pl\n//;
+        t_spit( "$d/lazysite/lazysite.conf", $c );
+    }
     return ext( '--action', $action, @more, '--docroot', $d );
+}
+
+# The labels in the left list, as the extension keeps them.
+sub _left {
+    my ($d) = @_;
+    my $c = t_slurp("$d/lazysite/robots/left.list");
+    return () unless defined $c;
+    return grep { length } split /\n/, $c;
+}
+
+# The conf entry back, as the manager's enable leaves it.
+sub on_again {
+    my ($d) = @_;
+    my $c = t_slurp("$d/lazysite/lazysite.conf");
+    t_spit( "$d/lazysite/lazysite.conf", $c . "extensions:\n  - extensions/robots.pl\n" ) unless $c =~ /robots\.pl/;
 }
 
 # A site: its conf (the extension on, unless said), a sitemap template, a summary
@@ -113,7 +138,7 @@ my $END   = '# END lazysite robots';
     my %a = map { $_->{id} => $_ } @{ $desc->{actions} };
     ok( $a{status}{read}, 'status is a declared read (it answers while the extension is off)' );
     is( $a{status}{run}, 'action', 'status runs in action mode' );
-    is_deeply( [ map { $_->{id} } @{ $a{adopt}{choices} } ], [qw(add replace leave)], 'adopt has the choices add, replace, leave' );
+    is_deeply( [ map { $_->{id} } @{ $a{adopt}{choices} } ], [qw(add replace leave ask)], 'adopt has the choices add, replace, leave, ask' );
     is( $desc->{on_enable},  'write',  'on_enable writes' );
     is( $desc->{on_save},    'write',  'on_save writes' );
     is( $desc->{on_disable}, 'remove', 'on_disable removes the block' );
@@ -304,6 +329,7 @@ for my $t ( 0, 1 ) {
     my $rm = act( 'remove', $d );
     is( $rm->{roots}[0]{state}, 'hand-written', 'remove leaves a malformed file alone too' );
     is( t_slurp("$d/robots.txt"), $open, 'and does not change it' );
+    on_again($d);
     my $ad = act( 'adopt', $d, '--choice', 'add' );
     is( $ad->{roots}[0]{state}, 'refused', 'adopt add refuses a malformed file (it would be a second block)' );
     is( t_slurp("$d/robots.txt"), $open, 'and does not change it' );
@@ -340,12 +366,21 @@ for my $t ( 0, 1 ) {
     unlike( $w->{message}, qr/hand-written/, 'leave: without remark' );
     is( t_slurp("$f/robots.txt"), $hand, 'leave: and the file is still the operator\'s' );
     is( act( 'status', $f )->{roots}[0]{state}, 'left', 'leave: status says so' );
+    my $skip = act( 'adopt', $f, '--choice', 'add' );
+    is( $skip->{roots}[0]{state}, 'left', 'a root that was left is not touched by add' );
+    is( t_slurp("$f/robots.txt"), $hand, 'and its file is the operator\'s still' );
+    my $skipr = act( 'adopt', $f, '--choice', 'replace' );
+    is( $skipr->{roots}[0]{state}, 'left', 'nor by replace' );
+    is( t_slurp("$f/robots.txt"), $hand, 'and its file is the operator\'s still' );
+    my $q = act( 'adopt', $f );
+    ok( $q->{ok} && !$q->{needs_choice}, 'with every root left, adopt has nothing to ask' );
+    like( $q->{message}, qr/Left to you: \.\./, 'and names the root left, by its label' );
+    my $ask = act( 'adopt', $f, '--choice', 'ask' );
+    ok( $ask->{ok} && $ask->{needs_choice}, 'ask forgets the leave and asks again' ) or diag explain $ask;
     my $take = act( 'adopt', $f, '--choice', 'add' );
-    is( $take->{roots}[0]{state}, 'written', 'leave is undone by a later add' );
+    is( $take->{roots}[0]{state}, 'written', 'after ask, add acts on the root' );
     is( act( 'write', $f )->{roots}[0]{state}, 'unchanged', 'and write then manages the root' );
 
-    my $none = act( 'adopt', $f );
-    ok( !$none->{ok}, 'adopt with no choice is refused' );
     my $bad = act( 'adopt', $f, '--choice', 'delete' );
     ok( !$bad->{ok}, 'adopt with a choice it does not offer is refused' );
 }
@@ -604,6 +639,251 @@ for my $t ( 0, 1 ) {
 
     my $s2 = Lazysite::Manager::Extensions::action_extension_save( 'robots', $K, { allow_training => 'true' } );
     is( t_slurp("$site/robots.txt"), "mine\n", 'a save after disabling writes nothing' );
+}
+
+# --- adopt with no choice answers as the manager page draws it ---------------------------------------------------------------
+{
+    my $d = mksite( conf => "alias_hosts: shop.example.org\nalias.shop.example.org.content_root: shop\n" );
+    make_path("$d/shop");
+    my $hand = "User-agent: *\nDisallow: /a/\n";
+    my $open = "$BEGIN\nx\n";
+    t_spit( "$d/robots.txt",      $hand );
+    t_spit( "$d/shop/robots.txt", $open );
+    my $r = act( 'adopt', $d );
+    ok( $r->{ok}, 'adopt with no choice is answered, not refused' ) or diag explain $r;
+    ok( $r->{needs_choice}, 'the answer asks for a choice (needs_choice)' );
+    is( scalar @{ $r->{conflicts} }, 2, 'one conflict line for each hand-written root' );
+    like( $r->{conflicts}[0], qr/\A\.: hand-written - it has no lazysite block \(2 lines of yours\)\. Add: keeps your lines/, 'the first names its root, why, and what Add does' );
+    like( $r->{conflicts}[0], qr/Replace: writes the block alone and keeps a copy of your file in lazysite\/robots\/replaced\/\. Leave: keeps it yours and skips it\.\z/, 'and what Replace and Leave do' );
+    like( $r->{conflicts}[1], qr/\Ashop: hand-written - it has a BEGIN lazysite robots line and no END line\. Add: not possible here/, 'a malformed root says why and that Add cannot be done' );
+    like( $r->{message}, qr/\A2 hand-written robots\.txt files wait for a choice: \., shop\. The choice applies to all of them at once/, 'the message names the roots and that a choice applies to all' );
+    is_deeply( [ map { $_->{root} } @{ $r->{roots} } ], [ '.', 'shop' ], 'roots, for a caller that reads JSON' );
+    is( $r->{roots}[0]{would_add}[0], $BEGIN, 'with the lines each would be given' );
+    is( t_slurp("$d/robots.txt"),      $hand, 'nothing is written by the question' );
+    is( t_slurp("$d/shop/robots.txt"), $open, 'in either root' );
+
+    # What the page reads of an action's answer (starter/manager/extension-config.md):
+    #   if (data.needs_choice && action.choices && action.choices.length) {  - runAction_go
+    #   renderActionChoice(extension, action, data);
+    #   '<div class="mg-extension-desc">' + esc(data.message || 'A choice is needed.') + '</div>'
+    #   data.conflicts.forEach(function(c) { html += '<li>' + esc(c) + '</li>'; });
+    #   (action.choices || []).forEach(... one button per declared choice ...)
+    # The page shows `message` and one list item for each of `conflicts`, and
+    # nothing else of the answer: the lines `would_add` are in `status`, and a
+    # `conflicts` item carries the root, the reason and what each choice does.
+    my $page = t_slurp("$ROOT/starter/manager/extension-config.md");
+    like( $page, qr/if \(data\.needs_choice && action\.choices && action\.choices\.length\)/, 'the page still draws choices on needs_choice' );
+    like( $page, qr/esc\(data\.message \|\| 'A choice is needed\.'\)/, 'and shows the message' );
+    like( $page, qr/data\.conflicts\.forEach\(function\(c\) \{ html \+= '<li>' \+ esc\(c\)/, 'and one item for each conflict' );
+    my $desc = ext('--describe');
+    my ($adopt) = grep { $_->{id} eq 'adopt' } @{ $desc->{actions} };
+    ok( $adopt->{choices} && @{ $adopt->{choices} }, 'adopt declares the choices the page draws' );
+    is_deeply( [ map { $_->{id} } @{ $adopt->{choices} } ], [qw(add replace leave ask)], 'add, replace, leave and ask' );
+    ok( !$adopt->{hidden}, 'and it is a button on the page' );
+    is_deeply( [ sort grep { $_ ne 'ok' } keys %$r ], [qw(conflicts message needs_choice roots)], 'the answer holds only the fields above' );
+
+    # A choice then acts on every undecided hand-written root at once.
+    my $go = act( 'adopt', $d, '--choice', 'leave' );
+    is( $go->{roots}[0]{state}, 'left', 'leave: the first root' );
+    is( $go->{roots}[1]{state}, 'left', 'leave: and the second, at once' );
+    my $none = act( 'adopt', $d );
+    ok( $none->{ok} && !$none->{needs_choice} && !@{ $none->{conflicts} || [] }, 'once all are left there is nothing to ask' );
+}
+
+# --- adopt after leave, across two roots -----------------------------------------------------------------------------------
+{
+    my $d = mksite( conf => "alias_hosts: shop.example.org\nalias.shop.example.org.content_root: shop\n" );
+    make_path("$d/shop");
+    my $hand = "mine\n";
+    t_spit( "$d/robots.txt", $hand );
+    act( 'adopt', $d, '--choice', 'leave' );
+    is( join( '|', _left($d) ), '.', 'the docroot is left' );
+    t_spit( "$d/shop/robots.txt", "shop's own\n" );    # a second hand-written file, new
+    my $r = act( 'adopt', $d, '--choice', 'add' );
+    my %by = map { $_->{root} => $_ } @{ $r->{roots} };
+    is( $by{'.'}{state},   'left',    'add leaves the root the operator left' );
+    is( $by{shop}{state},  'written', 'and acts on the undecided one' );
+    is( t_slurp("$d/robots.txt"), $hand, 'the left file is the operator\'s' );
+    like( t_slurp("$d/shop/robots.txt"), qr/\Ashop's own\n\Q$BEGIN\E\n/, 'the other has the block after its lines' );
+    my $r2 = act( 'adopt', $d, '--choice', 'ask' );
+    ok( $r2->{needs_choice}, 'ask: the forgotten root is undecided again' );
+    like( $r2->{message}, qr/Every Leave is forgotten \(1\)/, 'and says how many were forgotten' );
+    is( join( '|', _left($d) ), '', 'the left list is empty' );
+    my $r3 = act( 'adopt', $d, '--choice', 'replace' );
+    is( $r3->{roots}[0]{state}, 'written', 'replace now acts on it' );
+}
+
+# --- replace keeps what it replaces ------------------------------------------------------------------------------------------
+{
+    my $d    = mksite();
+    my $hand = "User-agent: *\nDisallow: /p/\r\nlast";
+    t_spit( "$d/robots.txt", $hand );
+    my $r = act( 'adopt', $d, '--choice', 'replace' );
+    ok( $r->{ok}, 'replace ok' ) or diag explain $r;
+    my $k = $r->{roots}[0]{kept};
+    like( $k, qr{\Alazysite/robots/replaced/docroot-\d{8}T\d{6}Z\.txt\z}, 'the answer names the kept copy, by label and UTC time' );
+    is( t_slurp("$d/$k"), $hand, 'the copy is the old file, byte for byte' );
+    is( ( stat "$d/$k" )[2] & 07777, 0600, 'the copy is 0600' );
+    is( ( stat "$d/lazysite/robots/replaced" )[2] & 07777, 0700, 'and its folder 0700' );
+    like( $r->{message}, qr/\Q$k\E/, 'the message names it too' );
+    unlike( t_slurp("$d/robots.txt"), qr/Disallow: \/p\//, 'the file itself is the block alone' );
+
+    my $e = mksite();
+    t_spit( "$e/lazysite/robots/replaced", "a file where the folder should be\n" );
+    t_spit( "$e/robots.txt",               $hand );
+    my $f = act( 'adopt', $e, '--choice', 'replace' );
+    ok( !$f->{ok}, 'a copy that cannot be kept refuses the replace' );
+    is( $f->{roots}[0]{state}, 'refused', 'for that root' );
+    like( $f->{roots}[0]{why}, qr/not replaced/, 'saying so' );
+    is( t_slurp("$e/robots.txt"), $hand, 'and the file is as it was' );
+}
+
+# --- leave goes stale ------------------------------------------------------------------------------------------------------------
+{
+    my $d = mksite( conf => "alias_hosts: a.example.org,b.example.org,c.example.org\nalias.a.example.org.content_root: a..b\n"
+            . "alias.b.example.org.content_root: b\nalias.c.example.org.content_root: c\n" );
+    make_path( "$d/a..b", "$d/b", "$d/c" );
+    t_spit( "$d/$_", "mine\n" ) for qw(robots.txt a..b/robots.txt b/robots.txt c/robots.txt);
+    act( 'adopt', $d, '--choice', 'leave' );
+    is( join( '|', _left($d) ), '.|a..b|b|c', 'a root named a..b is a valid label, and all four are left' );
+    ok( !Lazysite::Robots::label_ok($_), "'$_' is not a label" ) for ( '..', '../x', 'a/../b', '/abs', 'a//b', '' );
+    ok( Lazysite::Robots::label_ok($_), "'$_' is a label" ) for ( '.', 'a..b', 'a/b', '..a' );
+
+    unlink "$d/b/robots.txt";                                         # its file is gone
+    t_spit( "$d/a..b/robots.txt", "$BEGIN\nx\n$END\n" );             # it now holds one block
+    unlink "$d/c/robots.txt";
+    rmdir "$d/c";                                                     # its root is gone
+    open my $lf, '>>', "$d/lazysite/robots/left.list" or die;
+    print {$lf} "..\n../etc\nghost\n/abs\n";                          # entries that name no root
+    close $lf;
+    my $st = act( 'status', $d );
+    ok( $st->{ok}, 'status ok' ) or diag explain $st;
+    is( t_slurp("$d/lazysite/robots/left.list"), ".\n", 'status dropped every stale entry and kept the live one' );
+    my %by = map { $_->{root} => $_ } @{ $st->{roots} };
+    is( $by{'.'}{state}, 'left', 'the live one is still left' );
+
+    t_spit( "$d/lazysite/robots/left.list", ".\nb\nghost\n" );
+    unlink "$d/robots.txt";
+    act( 'write', $d );
+    is( t_slurp("$d/lazysite/robots/left.list"), '', 'write drops an entry whose file is gone' );
+    t_spit( "$d/robots.txt", "mine\n" );
+    act( 'adopt', $d, '--choice', 'leave' );
+    t_spit( "$d/lazysite/robots/left.list", ".\nzzz\n" );
+    act( 'adopt', $d, '--choice', 'add' );
+    is( t_slurp("$d/lazysite/robots/left.list"), ".\n", 'adopt drops an entry that names no root' );
+}
+
+# --- one lock ----------------------------------------------------------------------------------------------------------------------
+{
+    my $d    = mksite();
+    my $hand = "mine\n";
+    t_spit( "$d/robots.txt", $hand );
+    open my $lk, '>>', "$d/lazysite/robots/lock" or die "lock: $!";
+    flock( $lk, LOCK_EX ) or die;
+    {
+        local $ENV{LAZYSITE_ROBOTS_LOCK_WAIT} = 1;
+        for my $a ( [ 'write' ], [ 'adopt', '--choice', 'leave' ] ) {
+            my $r = act( $a->[0], $d, @{$a}[ 1 .. $#$a ] );
+            ok( !$r->{ok} && $r->{refused}, "$a->[0] is refused while the lock is held" ) or diag explain $r;
+            like( $r->{error}, qr/Another robots action is running/, 'with a plain sentence' );
+        }
+        t_spit( "$d/robots.txt", $hand );
+    }
+    is( join( '|', _left($d) ), '', 'and nothing was changed' );
+
+    # Two runs that wait their turn: neither is lost.
+    local $ENV{LAZYSITE_ROBOTS_LOCK_WAIT} = 20;
+    my @pid;
+    for my $job ( [ 'out1', 'adopt', '--choice', 'leave' ], [ 'out2', 'write' ] ) {
+        my ( $out, $action, @more ) = @$job;
+        my $pid = fork;
+        die "fork: $!" unless defined $pid;
+        if ( !$pid ) {
+            open STDOUT, '>', "$d/$out" or exit 127;
+            exec $^X, $EXTENSION, '--action', $action, @more, '--docroot', $d or exit 127;
+        }
+        push @pid, $pid;
+    }
+    select( undef, undef, undef, 0.5 );    # let both reach the lock
+    flock( $lk, LOCK_UN );
+    waitpid( $_, 0 ) for @pid;
+    my $o1 = eval { decode_json( t_slurp("$d/out1") ) } || {};
+    my $o2 = eval { decode_json( t_slurp("$d/out2") ) } || {};
+    ok( $o1->{ok} && $o2->{ok}, 'both runs completed once the lock was free' ) or diag explain [ $o1, $o2 ];
+    is( join( '|', _left($d) ), '.', 'the leave was kept' );
+    is( t_slurp("$d/robots.txt"), $hand, 'and the left file is the operator\'s' );
+    close $lk;
+}
+
+# --- remove is the disable hook: refused while the extension is on --------------------------------------------------------------------
+{
+    my $d = mksite();
+    act( 'write', $d );
+    my $before = t_slurp("$d/robots.txt");
+    my $r = ext( '--action', 'remove', '--docroot', $d );
+    ok( !$r->{ok}, 'remove while the extension is on is refused' );
+    like( $r->{error}, qr/switched off/, 'saying when it is done' );
+    is( t_slurp("$d/robots.txt"), $before, 'and the file is as it was' );
+}
+
+# --- a site_url that is not an address -------------------------------------------------------------------------------------------------
+for my $u ( 'https://exa mple.org', 'https://example.org #x', 'https://example.org#frag', "https://exa\rmple.org", 'https://example.org\nDisallow: /', 'ftp://example.org', 'https://-bad.example.org/x y' ) {
+    my $d = mksite( site_url => $u );
+    act( 'write', $d );
+    my $c = t_slurp("$d/robots.txt");
+    ( my $show = $u ) =~ s/\r/\\r/g;
+    unlike( $c, qr/^Sitemap:/m, "site_url '$show': no Sitemap line" );
+    my @bad = grep { !( /\A#/ || /\AUser-agent: [A-Za-z0-9][A-Za-z0-9._-]*\z/ || /\ADisallow: \/\z/ || /\A\z/ ) } split /\n/, $c;
+    is_deeply( \@bad, [], "site_url '$show': every line is one the block writes" );
+}
+
+# --- an unwritable root --------------------------------------------------------------------------------------------------------------------
+{
+    my $d = mksite( conf => "alias_hosts: shop.example.org\nalias.shop.example.org.content_root: shop\n" );
+    make_path("$d/shop");
+    act( 'write', $d );
+    my $shop = t_slurp("$d/shop/robots.txt");
+    t_spit( "$d/lazysite/robots/robots.conf", "allow_training: true\n" );
+    isnt( $>, 0, 'the test runs as a user a directory mode binds' );
+    chmod 0555, "$d/shop";
+    my $r = act( 'write', $d );
+    chmod 0755, "$d/shop";
+    my %by = map { $_->{root} => $_ } @{ $r->{roots} };
+    is( $by{shop}{state}, 'refused', 'a root whose directory cannot be written is refused' );
+    like( $by{shop}{why}, qr/temporary file/, 'and the reason is named' );
+    is( t_slurp("$d/shop/robots.txt"), $shop, 'its old file is intact' );
+    opendir my $dh, "$d/shop" or die;
+    my @tmp = grep { /\.tmp\z/ } readdir $dh;
+    closedir $dh;
+    is_deeply( \@tmp, [], 'no temporary file is left' );
+    is( $by{'.'}{state}, 'written', 'the other root is still written' );
+    ok( !$r->{ok}, 'and the answer is not ok' );
+}
+
+# --- a file with lone CR line ends ------------------------------------------------------------------------------------------------------------
+{
+    my $d  = mksite();
+    my $cr = "User-agent: *\rDisallow: /a\r";
+    t_spit( "$d/robots.txt", $cr );
+    act( 'adopt', $d, '--choice', 'add' );
+    my $x = t_slurp("$d/robots.txt");
+    is( substr( $x, 0, length $cr ), $cr, 'CR: the original bytes are kept' );
+    my $blk = substr( $x, length $cr );
+    unlike( $blk, qr/\n/, 'CR: the block has no line feed' );
+    like( $blk, qr/\A\Q$BEGIN\E\r/, 'CR: it opens with the BEGIN line and a CR' );
+    is( act( 'status', $d )->{roots}[0]{state}, 'written', 'CR: the block is found' );
+    t_spit( "$d/lazysite/robots/robots.conf", "allow_training: true\n" );
+    act( 'write', $d );
+    my $y = t_slurp("$d/robots.txt");
+    is( substr( $y, 0, length $cr ), $cr, 'CR: a rewrite keeps the operator\'s lines' );
+    unlike( $y, qr/\n/, 'CR: and still no line feed' );
+    act( 'remove', $d );
+    is( t_slurp("$d/robots.txt"), $cr, 'CR: remove leaves exactly the operator\'s bytes' );
+
+    my $e = mksite();
+    t_spit( "$e/robots.txt", "a\rb" );
+    act( 'adopt', $e, '--choice', 'add' );
+    like( t_slurp("$e/robots.txt"), qr/\Aa\rb\r\Q$BEGIN\E\r/, 'CR: a last line with no end gets a CR' );
 }
 
 # --- the document that said regenerate-registries clears robots.txt -------------------------------------------------------------------------------

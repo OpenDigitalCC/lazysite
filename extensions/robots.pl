@@ -56,7 +56,8 @@ sub describe {
             . 'The crawler names come from a list that ships with each release and cites '
             . 'each vendor\'s own page; it is never fetched. Every line outside the block is '
             . 'yours and is never changed. A robots.txt that has no block is treated as hand-written and is '
-            . 'left alone until you choose to add the block, replace the file or leave it. '
+            . 'left alone until you choose to add the block, replace the file (a copy of it is kept '
+            . 'in the extension\'s storage) or leave it. '
             . 'Switching the extension off removes the block and deletes a file left empty.',
         contract      => 1,
         config_file   => 'lazysite/robots/robots.conf',
@@ -92,9 +93,12 @@ sub describe {
                 run     => 'action',
                 choices => [
                     { id => 'add', label => 'Add the block at the end and keep my lines' },
-                    { id => 'replace', label => 'Replace the file with the block alone' },
-                    { id => 'leave',   label => 'Leave this file to me' },
+                    { id => 'replace', label => 'Replace the file with the block alone (a copy is kept)' },
+                    { id => 'leave', label => 'Leave these files to me' },
+                    { id => 'ask',   label => 'Decide again: forget every Leave' },
                 ],
+                note => 'Lists the hand-written robots.txt files waiting for a choice and what each choice does; '
+                    . 'the choice you press applies to all of them at once.',
             },
             { id => 'remove', label => 'Remove the block', run => 'action', hidden => JSON::PP::true() },
         ],
@@ -126,7 +130,7 @@ sub run {
         remove => sub { Lazysite::Robots::do_remove($docroot) },
     );
     if ( !$do{$what} ) {
-        print encode_json( { ok => 0, error => 'usage: --describe | --action status|write|adopt|remove [--choice add|replace|leave] --docroot DIR' } );
+        print encode_json( { ok => 0, error => 'usage: --describe | --action status|write|adopt|remove [--choice add|replace|leave|ask] --docroot DIR' } );
         return 0;
     }
     require Lazysite::Robots;

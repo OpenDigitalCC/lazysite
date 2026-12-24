@@ -6,28 +6,35 @@ package Lazysite::Robots;
 # WHAT IT WRITES. One marked block in the robots.txt of each content root of the
 # site, from two settings (allow_training, allow_agents), the list of crawler names
 # (Lazysite::Robots::Crawlers) and the site's own configured address. Nothing from
-# a request reaches the file: this module reads no request, no environment and no
-# CGI variable.
+# a request reaches the file: this module reads no request and no CGI variable.
 #
 # THE FILE IS THE OPERATOR'S. Every byte outside the block is kept as it was: a file
-# with no final newline gets one line break added (so the BEGIN line starts on a line
-# of its own) and nothing else changes; a file with CRLF line ends keeps them, and
-# the block is written with the same ends. A file that has no block is hand-written
-# and is never changed by a write; one with two blocks, a BEGIN with no END, an END
-# with no BEGIN or an END before its BEGIN is hand-written too, because there is no
-# telling which lines are ours.
+# whose last line has no line end gets one added (so the BEGIN line starts on a line
+# of its own) and nothing else changes; a file with CRLF, LF or CR line ends keeps
+# them, and the block is written with the file's own. A file that has no block is
+# hand-written and is never changed by a write; one with two blocks, a BEGIN with no
+# END, an END with no BEGIN or an END before its BEGIN is hand-written too, because
+# there is no telling which lines are ours.
 #
 # THE FILE IS REPLACED, NOT EDITED IN PLACE: written to a temporary name in the
 # same directory and renamed, so a reader sees the old file or the new and never
 # half of one. A symbolic link at robots.txt, a robots.txt that is a directory,
 # and a content root that is not inside the docroot are refused for that root, and
 # the other roots are still written.
+#
+# ONE LOCK. write, adopt and remove hold an exclusive flock on lazysite/robots/lock
+# from reading the files to the last rename and the rewrite of left.list, so two
+# runs (a save and a click, two clicks) cannot interleave and lose a decision.
+#
+# THE LABEL OF A ROOT is `.` for the docroot and its path below the docroot for any
+# other (`shop`, `sites/a`). left.list holds labels, one a line.
 
 use strict;
 use warnings;
 use Cwd                        ();
-use Fcntl                      qw(O_WRONLY O_CREAT O_EXCL);
+use Fcntl                      qw(O_WRONLY O_CREAT O_EXCL :flock);
 use File::Path                 qw(make_path);
+use Time::HiRes                ();
 use Lazysite::Paths            ();
 use Lazysite::Robots::Crawlers ();
 
@@ -205,17 +212,22 @@ sub block_lines {
     return \@l;
 }
 
-# Split a file into lines that keep their ends. (CR LF, LF, or none on the last.)
-sub _split_lines { return $_[0] =~ /([^\n]*\n|[^\n]+\z)/g }
+# Split a file into lines that keep their ends: CR LF, LF or a lone CR, or none on
+# the last line. The pieces joined again are the file, byte for byte.
+sub _split_lines { return $_[0] =~ /([^\r\n]*(?:\r\n|\n|\r)|[^\r\n]+\z)/g }
 
-sub _strip { my ($s) = @_; $s =~ s/\r?\n?\z//; return $s }
-sub _term  { return $_[0]     =~ /(\r?\n)\z/ ? $1 : '' }
+sub _strip { my ($s) = @_; $s =~ s/(?:\r\n|\n|\r)?\z//; return $s }
+sub _term  { return $_[0]     =~ /(\r\n|\n|\r)\z/ ? $1 : '' }
 
+# The line end a file uses most (CRLF, LF, lone CR); a tie, and an empty file, is LF.
 sub _guess_eol {
     my ($c)  = @_;
     my $crlf = () = $c =~ /\r\n/g;
     my $lf   = () = $c =~ /(?<!\r)\n/g;
-    return $crlf > $lf ? "\r\n" : "\n";
+    my $cr   = () = $c =~ /\r(?!\n)/g;
+    return "\r\n" if $crlf > $lf && $crlf >= $cr;
+    return "\r"   if $cr > $lf   && $cr > $crlf;
+    return "\n";
 }
 
 # What the file holds about the block: { state => 'none' | 'block' | 'malformed',
@@ -261,7 +273,7 @@ sub replace_block {
 sub append_block {
     my ( $content, $new ) = @_;
     my $eol = _guess_eol($content);
-    my $pre = length $content && $content !~ /\n\z/ ? $eol : '';
+    my $pre = length $content && $content !~ /[\r\n]\z/ ? $eol : '';
     return $content . $pre . join( '', map { $_ . $eol } @$new );
 }
 
@@ -299,6 +311,37 @@ sub write_atomic {
     return undef;
 }
 
+# ---- the lock -----------------------------------------------------------------
+
+# How long a run waits for the lock, in seconds: 5, or the whole number in
+# LAZYSITE_ROBOTS_LOCK_WAIT (0 to 30) - the test rig's knob, never a request's.
+sub _lock_wait {
+    my $w = $ENV{LAZYSITE_ROBOTS_LOCK_WAIT};
+    return defined $w && $w =~ /\A\d{1,2}\z/ && $w <= 30 ? $w : 5;
+}
+
+# Run $code holding the exclusive lock of this site's robots storage; the answer
+# of $code, or a plain refusal when the lock cannot be had in time.
+sub with_lock {
+    my ( $docroot, $code ) = @_;
+    my $dir = _lz($docroot) . '/robots';
+    eval { make_path( $dir, { mode => 0700 } ) } unless -d $dir;
+    sysopen( my $fh, "$dir/lock", O_WRONLY | O_CREAT, 0600 )
+        or return { ok => 0, error => "The robots lock cannot be opened: $!" };
+    my $end = Time::HiRes::time() + _lock_wait();
+    until ( flock( $fh, LOCK_EX | LOCK_NB ) ) {
+        if ( Time::HiRes::time() >= $end ) {
+            close $fh;
+            return { ok => 0, refused => 1, error => 'Another robots action is running on this site. Nothing was changed; try again in a moment.' };
+        }
+        Time::HiRes::sleep(0.1);
+    }
+    my $r = eval { $code->() };
+    my $e = $@;
+    close $fh;
+    return $r // { ok => 0, error => ( $e =~ s/\n\z//r ) || 'the action failed' };
+}
+
 # ---- one root -----------------------------------------------------------------
 
 sub _label {
@@ -327,22 +370,86 @@ sub root_info {
     return \%i;
 }
 
-# Everything an action needs, or { error }.
+# ---- the roots the operator has left to themselves ----------------------------
+
+sub _left_file { return _lz( $_[0] ) . '/robots/left.list' }
+
+# A label is a path of plain components: `.` for the docroot, else components that
+# are not empty, `.` or `..` (a directory named a..b is a component like any other).
+sub label_ok {
+    my ($l) = @_;
+    return 0 unless defined $l && length $l;
+    return 1 if $l eq '.';
+    return 0 if $l =~ m{\A/};
+    for my $c ( split m{/}, $l, -1 ) {
+        return 0 if !length $c || $c eq '.' || $c eq '..';
+    }
+    return 1;
+}
+
+sub _left {
+    my ($docroot) = @_;
+    my $c = _slurp( _left_file($docroot) );
+    return () unless defined $c;
+    return grep { label_ok($_) } map { s/\r?\n\z//r } split /^/, $c;
+}
+
+sub _left_set {
+    my ( $docroot, @labels ) = @_;
+    my $file = _left_file($docroot);
+    my ($dir) = $file =~ m{\A(.*)/[^/]+\z};
+    make_path( $dir, { mode => 0700 } ) unless -d $dir;
+    my %seen;
+    my @u = sort grep { !$seen{$_}++ } @labels;
+    return write_atomic( $file, join( '', map { "$_\n" } @u ), 0600 );
+}
+
+# What a root's file is, for the actions that read it: { info, state, old, scan, why }
+# where state is refused, absent, block, none (hand-written, no block) or malformed.
+sub _inspect {
+    my ($info) = @_;
+    my %r = ( info => $info );
+    if ( $info->{refused} ) { @r{qw(state why)} = ( 'refused', $info->{refused} ); return \%r }
+    my $old = -e $info->{file} ? _slurp( $info->{file} ) : undef;
+    if ( -e $info->{file} && !defined $old ) { @r{qw(state why)} = ( 'refused', 'robots.txt cannot be read' ); return \%r }
+    if ( !defined $old || !length $old ) { $r{state} = 'absent'; return \%r }
+    $r{old}   = $old;
+    $r{scan}  = scan($old);
+    $r{state} = $r{scan}{state};
+    $r{why} = $r{state} eq 'malformed' ? $r{scan}{why} : 'it has no lazysite block' if $r{state} ne 'block';
+    return \%r;
+}
+
+# Everything an action needs, or { error }. The left list is checked against the
+# site as it is: an entry stays only while its root is one of the site's roots, its
+# robots.txt is there, and that file does not now hold one well-formed block.
 sub context {
     my ($docroot) = @_;
     $docroot = _norm_docroot($docroot);
     return { error => 'No site directory given.' } unless defined $docroot && -d $docroot;
     my $conf  = _conf_keys($docroot);
     my $org   = _root_origins( $docroot, origin( $conf->{site_url} ) );
-    my %left  = map { $_ => 1 } _left($docroot);
-    my @roots = content_roots($docroot);
+    my @roots = map { root_info( $docroot, $_ ) } content_roots($docroot);
+    my %seen;
+    my @kept;
+    my %have = map { $_->{label} => $_ } @roots;
+    my @was  = _left($docroot);
+    for my $l ( grep { !$seen{$_}++ } @was ) {
+        my $i = $have{$l} or next;
+        next unless defined $i->{file} && -e $i->{file};
+        my $c = -f $i->{file} ? _slurp( $i->{file} ) : undef;
+        next if defined $c && length $c && scan($c)->{state} eq 'block';
+        push @kept, $l;
+    }
+    my $raw = _slurp( _left_file($docroot) );
     return {
         docroot  => $docroot,
         settings => settings($docroot),
         conf     => $conf,
         origins  => $org,
-        left     => \%left,
-        roots    => [ map { root_info( $docroot, $_ ) } @roots ],
+        left     => { map { $_ => 1 } @kept },
+        stale => ( defined $raw && join( '', map { "$_\n" } sort @kept ) ne $raw ) ? 1 : 0,
+        roots => \@roots,
     };
 }
 
@@ -357,25 +464,13 @@ sub _lines_for {
     );
 }
 
-# ---- the roots the operator has left to themselves ----------------------------
-
-sub _left_file { return _lz( $_[0] ) . '/robots/left.list' }
-
-sub _left {
-    my ($docroot) = @_;
-    my $c = _slurp( _left_file($docroot) );
-    return () unless defined $c;
-    return grep { length && !m{\.\.} } map { s/\r?\n\z//r } split /^/, $c;
-}
-
-sub _left_set {
-    my ( $docroot, @labels ) = @_;
-    my $file = _left_file($docroot);
-    my ($dir) = $file =~ m{\A(.*)/[^/]+\z};
-    make_path($dir) unless -d $dir;
-    my %seen;
-    my @u = sort grep { !$seen{$_}++ } @labels;
-    return write_atomic( $file, join( '', map { "$_\n" } @u ), 0640 );
+# Write the pruned left list back when it changed. Returns undef or the reason.
+sub _persist_left {
+    my ($ctx) = @_;
+    return undef unless $ctx->{stale};
+    my $e = _left_set( $ctx->{docroot}, keys %{ $ctx->{left} } );
+    $ctx->{stale} = 0 unless $e;
+    return $e;
 }
 
 # ---- the actions --------------------------------------------------------------
@@ -386,29 +481,26 @@ sub _write_root {
     return { %r, state => 'refused', why => $info->{refused} } if $info->{refused};
     return { %r, state => 'left' } if $ctx->{left}{ $info->{label} };
     my $lines = _lines_for( $ctx, $info );
-    my $old   = -e $info->{file} ? _slurp( $info->{file} ) : undef;
-    return { %r, state => 'refused', why => 'robots.txt cannot be read' } if -e $info->{file} && !defined $old;
+    my $f     = _inspect($info);
+    return { %r, state => 'refused', why => $f->{why} } if $f->{state} eq 'refused';
     my $mode = -e $info->{file} ? ( ( stat $info->{file} )[2] & 07777 ) : undef;
     my ( $new, $state );
-    if ( !defined $old || !length $old ) {
+    if ( $f->{state} eq 'absent' ) {
         $new   = append_block( '', $lines );
         $state = 'created';
     }
+    elsif ( $f->{state} eq 'block' ) {
+        $new   = replace_block( $f->{scan}, $lines );
+        $state = $new eq $f->{old} ? 'unchanged' : 'written';
+    }
     else {
-        my $s = scan($old);
-        if ( $s->{state} eq 'block' ) {
-            $new   = replace_block( $s, $lines );
-            $state = $new eq $old ? 'unchanged' : 'written';
-        }
-        else {
-            return {
-                %r,
-                state => 'hand-written',
-                why   => $s->{state} eq 'malformed'
-                ? "robots.txt is left alone: $s->{why}"
-                : 'robots.txt has no lazysite block, so it is left alone',
-            };
-        }
+        return {
+            %r,
+            state => 'hand-written',
+            why   => $f->{state} eq 'malformed'
+            ? "robots.txt is left alone: $f->{why}"
+            : 'robots.txt has no lazysite block, so it is left alone',
+        };
     }
     if ( $state ne 'unchanged' ) {
         my $err = write_atomic( $info->{file}, $new, $mode );
@@ -427,130 +519,254 @@ sub _summary {
 
 sub _off { return { ok => 1, skipped => 1, message => 'The robots extension is off, so no robots.txt was touched.' } }
 
+sub _refused_any { return scalar grep { $_->{state} eq 'refused' } @_ }
+
+sub _site {
+    my ($docroot) = @_;
+    my $d = _norm_docroot($docroot);
+    return ( undef, { ok => 0, error => 'No site directory given.' } ) unless defined $d && -d $d;
+    return ($d);
+}
+
 sub do_write {
     my ($docroot) = @_;
-    my $ctx = context($docroot);
-    return { ok => 0, error => $ctx->{error} } if $ctx->{error};
-    return _off() unless enabled( $ctx->{docroot} );
-    my @res = eval { map { _write_root( $ctx, $_ ) } @{ $ctx->{roots} } };
-    return { ok => 0, error => $@ =~ s/\n\z//r } if $@;
+    my ( $d, $err ) = _site($docroot);
+    return $err if $err;
+    return _off() unless enabled($d);
+    return with_lock(
+        $d,
+        sub {
+            my $ctx = context($d);
+            return { ok => 0, error => $ctx->{error} } if $ctx->{error};
+            my @res  = map { _write_root( $ctx, $_ ) } @{ $ctx->{roots} };
+            my $lerr = _persist_left($ctx);
+            my $bad  = _refused_any(@res) || $lerr;
+            return {
+                ok      => $bad ? 0 : 1,
+                roots   => \@res,
+                message => _summary( 'robots.txt', @res ),
+                ( $bad ? ( error => $lerr || _summary( 'robots.txt', @res ) ) : () ),
+            };
+        }
+    );
+}
+
+# status reads; with the extension on it also drops a stale entry of the left list
+# (under the lock, and only if the lock is had - the answer is the same either way).
+sub do_status {
+    my ($docroot) = @_;
+    my ( $d, $err ) = _site($docroot);
+    return $err if $err;
+    my $run = sub {
+        my $ctx = context($d);
+        return { ok => 0, error => $ctx->{error} } if $ctx->{error};
+        my $on = enabled($d) ? 1 : 0;
+        my @res;
+        for my $info ( @{ $ctx->{roots} } ) {
+            my %r = ( root => $info->{label} );
+            if ( $info->{refused} ) { push @res, { %r, state => 'refused', why => $info->{refused} }; next }
+            my $lines = eval { _lines_for( $ctx, $info ) };
+            if ( !$lines ) { push @res, { %r, state => 'refused', why => $@ =~ s/\n\z//r }; next }
+            if ( $ctx->{left}{ $info->{label} } ) { push @res, { %r, state => 'left', why => 'left to the operator' }; next }
+            my $f = _inspect($info);
+            if ( $f->{state} eq 'refused' ) { push @res, { %r, state => 'refused', why => $f->{why} } }
+            elsif ( $f->{state} eq 'absent' ) { push @res, { %r, state => 'absent' } }
+            elsif ( $f->{state} eq 'block' ) {
+                my $same = replace_block( $f->{scan}, $lines ) eq $f->{old};
+                push @res, { %r, state => $same ? 'written' : 'out-of-date' };
+            }
+            else { push @res, { %r, state => 'hand-written', why => $f->{why}, would_add => $lines } }
+        }
+        _persist_left($ctx) if $on;
+        return {
+            ok       => 1,
+            enabled  => $on,
+            settings => $ctx->{settings},
+            list     => Lazysite::Robots::Crawlers::release(),
+            roots    => \@res,
+            message  => _summary( 'robots.txt', @res ),
+        };
+    };
+    return enabled($d)
+        ? with_lock( $d, $run )
+        : $run->();
+}
+
+# The question adopt asks when it is given no choice: the roots that are hand-written
+# and undecided, in the shape the manager page draws - `message` as a sentence and
+# `conflicts` as one list item each (starter/manager/extension-config.md, the
+# renderActionChoice function) - and, for the callers that read JSON, `roots` with
+# the lines each would be given.
+sub _ask {
+    my ( $ctx, $pending, $forgot ) = @_;
+    my $kept = 'lazysite/robots/replaced/';
+    my @conf;
+    my @roots;
+    for my $f (@$pending) {
+        my $lbl = $f->{info}{label};
+        my $add = $f->{state} eq 'malformed' ? 'Add: not possible here, it would be a second block.' : 'Add: keeps your lines and puts the block after them.';
+        my $n = $f->{state} eq 'none' ? ' (' . scalar( @{ $f->{scan}{lines} } ) . ' line' . ( @{ $f->{scan}{lines} } == 1 ? '' : 's' ) . ' of yours)' : '';
+        my $replace = "Replace: writes the block alone and keeps a copy of your file in $kept.";
+        push @conf, "$lbl: hand-written - $f->{why}$n. $add $replace Leave: keeps it yours and skips it.";
+        my $lines = eval { _lines_for( $ctx, $f->{info} ) };
+        push @roots, { root => $lbl, state => 'hand-written', why => $f->{why}, ( $lines ? ( would_add => $lines ) : () ) };
+    }
+    my $lead = defined $forgot ? "Every Leave is forgotten ($forgot). " : '';
+    unless (@$pending) {
+        return {
+            ok      => 1,
+            message => $lead . 'No hand-written robots.txt is waiting for a choice.'
+                . ( %{ $ctx->{left} } ? ' Left to you: ' . join( ', ', sort keys %{ $ctx->{left} } ) . '. Choose Decide again to be asked about them.' : '' ),
+            roots => [],
+        };
+    }
+    my $n = @$pending;
     return {
-        ok      => ( grep { $_->{state} eq 'refused' } @res ) ? 0 : 1,
-        roots   => \@res,
-        message => _summary( 'robots.txt', @res ),
-        ( ( grep { $_->{state} eq 'refused' } @res ) ? ( error => _summary( 'robots.txt', @res ) ) : () ),
+        ok           => 1,
+        needs_choice => 1,
+        message => $lead . "$n hand-written robots.txt file" . ( $n == 1 ? '' : 's' ) . ' ' . ( $n == 1 ? 'waits' : 'wait' )
+            . ' for a choice: ' . join( ', ', map { $_->{info}{label} } @$pending )
+            . '. The choice applies to all of them at once; Status shows the lines each would be given.',
+        conflicts => \@conf,
+        roots     => \@roots,
     };
 }
 
-sub do_status {
-    my ($docroot) = @_;
-    my $ctx = context($docroot);
-    return { ok => 0, error => $ctx->{error} } if $ctx->{error};
-    my @res;
-    for my $info ( @{ $ctx->{roots} } ) {
-        my %r = ( root => $info->{label} );
-        if ( $info->{refused} ) { push @res, { %r, state => 'refused', why => $info->{refused} }; next }
-        my $lines = eval { _lines_for( $ctx, $info ) };
-        if ( !$lines ) { push @res, { %r, state => 'refused', why => $@ =~ s/\n\z//r }; next }
-        if ( $ctx->{left}{ $info->{label} } ) { push @res, { %r, state => 'left', why => 'left to the operator' }; next }
-        my $old = -e $info->{file} ? _slurp( $info->{file} ) : undef;
-        if ( !defined $old || !length $old ) { push @res, { %r, state => 'absent' }; next }
-        my $s = scan($old);
-        if ( $s->{state} eq 'block' ) {
-            my $same = replace_block( $s, $lines ) eq $old;
-            push @res, { %r, state => $same ? 'written' : 'out-of-date' };
+sub _keep_copy {
+    my ( $ctx, $label, $old ) = @_;
+    my $dir = _lz( $ctx->{docroot} ) . '/robots/replaced';
+    eval { make_path( $dir, { mode => 0700 } ) }                          unless -d $dir;
+    return ( undef, "the folder for the kept copy cannot be made: $dir" ) unless -d $dir;
+    ( my $name = $label eq '.' ? 'docroot' : $label ) =~ s{[^A-Za-z0-9._-]+}{_}g;
+    my @t = gmtime;
+    my $stamp = sprintf '%04d%02d%02dT%02d%02d%02dZ', $t[5] + 1900, $t[4] + 1, @t[ 3, 2, 1, 0 ];
+    for my $n ( 0 .. 99 ) {
+        my $file = "$dir/$name-$stamp" . ( $n ? "-$n" : '' ) . '.txt';
+        if ( sysopen( my $fh, $file, O_WRONLY | O_CREAT | O_EXCL, 0600 ) ) {
+            binmode $fh;
+            my $ok = ( print {$fh} $old ) && close $fh;
+            if ( !$ok ) { unlink $file; return ( undef, "the kept copy cannot be written: $!" ) }
+            return ( "lazysite/robots/replaced/" . ( $file =~ m{([^/]+)\z} )[0] );
         }
-        else {
-            push @res, {
-                %r,
-                state => 'hand-written',
-                why => $s->{state} eq 'malformed' ? $s->{why} : 'it has no lazysite block',
-                would_add => $lines,
-            };
-        }
+        return ( undef, "the kept copy cannot be created: $!" ) unless $!{EEXIST};
     }
-    return {
-        ok       => 1,
-        enabled  => enabled( $ctx->{docroot} ) ? 1 : 0,
-        settings => $ctx->{settings},
-        list     => Lazysite::Robots::Crawlers::release(),
-        roots    => \@res,
-        message  => _summary( 'robots.txt', @res ),
-    };
+    return ( undef, 'the kept copy cannot be named' );
 }
 
 sub do_adopt {
     my ( $docroot, $choice ) = @_;
     $choice //= '';
-    return { ok => 0, error => 'Choose add, replace or leave.' } unless $choice =~ /\A(?:add|replace|leave)\z/;
-    my $ctx = context($docroot);
-    return { ok => 0, error => $ctx->{error} } if $ctx->{error};
-    return _off() unless enabled( $ctx->{docroot} );
-    my %left = %{ $ctx->{left} };
-    my @res;
-    for my $info ( @{ $ctx->{roots} } ) {
-        my %r = ( root => $info->{label} );
-        if ( $info->{refused} ) { push @res, { %r, state => 'refused', why => $info->{refused} }; next }
-        my $old = -e $info->{file} ? _slurp( $info->{file} ) : undef;
-        if ( !defined $old || !length $old ) { push @res, { %r, state => 'skipped', why => 'there is no hand-written robots.txt here' }; next }
-        my $s = scan($old);
-        if ( $s->{state} eq 'block' ) { push @res, { %r, state => 'skipped', why => 'robots.txt already holds the block' }; next }
-        if ( $choice eq 'leave' ) { $left{ $info->{label} } = 1; push @res, { %r, state => 'left' }; next }
-        if ( $choice eq 'add' && $s->{state} eq 'malformed' ) {
-            push @res, { %r, state => 'refused', why => "the block is not added: $s->{why}" };
-            next;
+    return { ok => 0, error => 'Choose add, replace, leave or ask.' } unless $choice =~ /\A(?:add|replace|leave|ask)?\z/;
+    my ( $d, $err ) = _site($docroot);
+    return $err if $err;
+    return _off() unless enabled($d);
+    return with_lock(
+        $d,
+        sub {
+            my $ctx = context($d);
+            return { ok => 0, error => $ctx->{error} } if $ctx->{error};
+            my $forgot;
+            if ( $choice eq 'ask' ) {
+                $forgot       = scalar keys %{ $ctx->{left} };
+                $ctx->{left}  = {};
+                $ctx->{stale} = 1;
+            }
+            my @found = map { _inspect($_) } @{ $ctx->{roots} };
+            my @pending = grep { ( $_->{state} eq 'none' || $_->{state} eq 'malformed' ) && !$ctx->{left}{ $_->{info}{label} } } @found;
+            if ( $choice eq '' || $choice eq 'ask' ) {
+                my $lerr = _persist_left($ctx);
+                return { ok => 0, error => "The left list cannot be written: $lerr" } if $lerr;
+                return _ask( $ctx, \@pending, $forgot );
+            }
+            my %pending = map { $_->{info}{label} => 1 } @pending;
+            my @res;
+            for my $f (@found) {
+                my $info = $f->{info};
+                my %r    = ( root => $info->{label} );
+                if ( $f->{state} eq 'refused' ) { push @res, { %r, state => 'refused', why => $f->{why} }; next }
+                if ( $ctx->{left}{ $info->{label} } ) { push @res, { %r, state => 'left' }; next }
+                if ( !$pending{ $info->{label} } ) {
+                    push @res, { %r, state => 'skipped', why => $f->{state} eq 'block' ? 'robots.txt already holds the block' : 'there is no hand-written robots.txt here' };
+                    next;
+                }
+                if ( $choice eq 'leave' ) { $ctx->{left}{ $info->{label} } = 1; $ctx->{stale} = 1; push @res, { %r, state => 'left' }; next }
+                if ( $choice eq 'add' && $f->{state} eq 'malformed' ) {
+                    push @res, { %r, state => 'refused', why => "the block is not added: $f->{why}" };
+                    next;
+                }
+                my $lines = eval { _lines_for( $ctx, $info ) };
+                if ( !$lines ) { push @res, { %r, state => 'refused', why => $@ =~ s/\n\z//r }; next }
+                my $mode = ( stat $info->{file} )[2] & 07777;
+                my $kept;
+                if ( $choice eq 'replace' ) {
+                    my ( $k, $kerr ) = _keep_copy( $ctx, $info->{label}, $f->{old} );
+                    if ($kerr) { push @res, { %r, state => 'refused', why => "robots.txt is not replaced: $kerr" }; next }
+                    $kept = $k;
+                }
+                my $new = $choice eq 'add' ? append_block( $f->{old}, $lines ) : append_block( '', $lines );
+                my $werr = write_atomic( $info->{file}, $new, $mode );
+                if ($werr) { push @res, { %r, state => 'refused', why => $werr } }
+                else { push @res, { %r, state => 'written', ( defined $kept ? ( kept => $kept ) : () ) } }
+            }
+            my $lerr = _persist_left($ctx);
+            my $bad  = _refused_any(@res) || $lerr;
+            my $msg  = _summary( "robots.txt ($choice)", @res );
+            my @kept = map { "$_->{root} kept as $_->{kept}" } grep { $_->{kept} } @res;
+            $msg .= ' A copy of the replaced file: ' . join( '; ', @kept ) . '.' if @kept;
+            return {
+                ok      => $bad ? 0 : 1,
+                roots   => \@res,
+                message => $msg,
+                ( $bad ? ( error => $lerr || $msg ) : () ),
+            };
         }
-        my $lines = eval { _lines_for( $ctx, $info ) };
-        if ( !$lines ) { push @res, { %r, state => 'refused', why => $@ =~ s/\n\z//r }; next }
-        my $new = $choice eq 'add' ? append_block( $old, $lines ) : append_block( '', $lines );
-        my $mode = ( stat $info->{file} )[2] & 07777;
-        my $err  = write_atomic( $info->{file}, $new, $mode );
-        if ($err) { push @res, { %r, state => 'refused', why => $err } }
-        else { delete $left{ $info->{label} }; push @res, { %r, state => 'written' } }
-    }
-    my $lerr = _left_set( $ctx->{docroot}, keys %left );
-    my $bad  = ( grep { $_->{state} eq 'refused' } @res ) || $lerr;
-    return {
-        ok      => $bad ? 0 : 1,
-        roots   => \@res,
-        message => _summary( "robots.txt ($choice)", @res ),
-        ( $bad ? ( error => $lerr || _summary( "robots.txt ($choice)", @res ) ) : () ),
-    };
+    );
 }
 
 # The block out of each file; a file left with nothing but whitespace is deleted.
-# Not gated on the extension being on: it is what the extension does as it goes off.
+# It is the on_disable hook, which the manager runs AFTER the extension's entry has
+# gone from lazysite.conf (Manager::Extensions::action_extension_disable), so it is
+# refused while the extension is on: a click on it would take the block out of a
+# site that still says it manages it.
 sub do_remove {
     my ($docroot) = @_;
-    my $ctx = context($docroot);
-    return { ok => 0, error => $ctx->{error} } if $ctx->{error};
-    my @res;
-    for my $info ( @{ $ctx->{roots} } ) {
-        my %r = ( root => $info->{label} );
-        if ( $info->{refused} ) { push @res, { %r, state => 'refused', why => $info->{refused} }; next }
-        my $old = -e $info->{file} ? _slurp( $info->{file} ) : undef;
-        if ( !defined $old ) { push @res, { %r, state => 'absent' }; next }
-        my $s = scan($old);
-        if ( $s->{state} eq 'none' ) { push @res, { %r, state => 'unchanged', why => 'robots.txt holds no lazysite block' }; next }
-        if ( $s->{state} eq 'malformed' ) {
-            push @res, { %r, state => 'hand-written', why => "robots.txt is left alone: $s->{why}" };
-            next;
+    my ( $d, $err ) = _site($docroot);
+    return $err if $err;
+    return { ok => 0, error => 'The block is removed when the extension is switched off; it is on, so nothing was changed.' }
+        if enabled($d);
+    return with_lock(
+        $d,
+        sub {
+            my $ctx = context($d);
+            return { ok => 0, error => $ctx->{error} } if $ctx->{error};
+            my @res;
+            for my $info ( @{ $ctx->{roots} } ) {
+                my %r = ( root => $info->{label} );
+                my $f = _inspect($info);
+                if ( $f->{state} eq 'refused' ) { push @res, { %r, state => 'refused', why => $f->{why} }; next }
+                if ( $f->{state} eq 'absent' ) { push @res, { %r, state => 'absent' }; next }
+                if ( $f->{state} eq 'none' ) { push @res, { %r, state => 'unchanged', why => 'robots.txt holds no lazysite block' }; next }
+                if ( $f->{state} eq 'malformed' ) {
+                    push @res, { %r, state => 'hand-written', why => "robots.txt is left alone: $f->{why}" };
+                    next;
+                }
+                my $new = remove_block( $f->{scan} );
+                if ( $new !~ /\S/ ) {
+                    if ( unlink $info->{file} ) { push @res, { %r, state => 'deleted' } }
+                    else { push @res, { %r, state => 'refused', why => "cannot delete robots.txt: $!" } }
+                    next;
+                }
+                my $werr = write_atomic( $info->{file}, $new, ( stat $info->{file} )[2] & 07777 );
+                push @res, $werr ? { %r, state => 'refused', why => $werr } : { %r, state => 'removed' };
+            }
+            return {
+                ok      => _refused_any(@res) ? 0 : 1,
+                roots   => \@res,
+                message => _summary( 'robots.txt', @res ),
+                ( _refused_any(@res) ? ( error => _summary( 'robots.txt', @res ) ) : () ),
+            };
         }
-        my $new = remove_block($s);
-        if ( $new !~ /\S/ ) {
-            if ( unlink $info->{file} ) { push @res, { %r, state => 'deleted' } }
-            else { push @res, { %r, state => 'refused', why => "cannot delete robots.txt: $!" } }
-            next;
-        }
-        my $err = write_atomic( $info->{file}, $new, ( stat $info->{file} )[2] & 07777 );
-        push @res, $err ? { %r, state => 'refused', why => $err } : { %r, state => 'removed' };
-    }
-    return {
-        ok      => ( grep { $_->{state} eq 'refused' } @res ) ? 0 : 1,
-        roots   => \@res,
-        message => _summary( 'robots.txt', @res ),
-        ( ( grep { $_->{state} eq 'refused' } @res ) ? ( error => _summary( 'robots.txt', @res ) ) : () ),
-    };
+    );
 }
 
 1;
