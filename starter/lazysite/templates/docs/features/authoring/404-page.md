@@ -41,6 +41,13 @@ When a request matches no `.md` or `.url` file, the processor:
 The response always returns HTTP status `404 Not Found` regardless of
 whether a custom page exists.
 
+The page that is kept as `404.html` is rendered at its own address,
+`/404`, whatever address was asked for. Nothing of the request is in it:
+a layout's breadcrumb, `request_uri`, `page_url`, `client_ip` and a menu's
+current item read the same for every missing address, and the same file
+is served to every later visitor. A layout cannot show the missing
+address on this page.
+
 A request for `<path>/` where `<path>` is a page, and no folder index
 answers it, is not a 404: it is a `301` to `<path>` with the query
 string kept.

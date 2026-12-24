@@ -28,7 +28,8 @@ package main;
 #         log_event (the script and its parts); Template->new and make_path
 #         (loaded by the script's `use`, before its parts load).
 # READS   $DOCROOT, $LAZYSITE_DIR, $TT_COMPILE_DIR, %AUTH_CONTEXT,
-#         %PAYMENT_CONTEXT, %PREVIEW_CONTEXT; SETS $RESPONSE_LANG (the
+#         %PAYMENT_CONTEXT, %PREVIEW_CONTEXT, $NEUTRAL_RENDER (output.pm's: a
+#         render kept for every visitor, SM1650); SETS $RESPONSE_LANG (the
 #         script's, declared `our` there) and $RENDER_BY_ADDRESS (pipeline.pm's).
 #
 # A PART OF THE PROCESSOR, NOT A MODULE (SM944 S16). It is package main, required
@@ -37,7 +38,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $RESPONSE_LANG, $TT_COMPILE_DIR, %AUTH_CONTEXT, %PAYMENT_CONTEXT, %PREVIEW_CONTEXT, $RENDER_BY_ADDRESS );
+our ( $DOCROOT, $LAZYSITE_DIR, $RESPONSE_LANG, $TT_COMPILE_DIR, %AUTH_CONTEXT, %PAYMENT_CONTEXT, %PREVIEW_CONTEXT, $RENDER_BY_ADDRESS, $NEUTRAL_RENDER );
 
 # SM1141 (slice D of SM1134): THE TEMPLATE TEST FOR THE VISITOR'S ADDRESS.
 # [% visitor.in_profile('office') %] is true when the visitor's address is in that
@@ -470,8 +471,12 @@ sub _render_stash {
         # invented. Measured on a live site 2026-10-01: a request carrying
         # `X-Forwarded-For: 203.0.113.7` rendered 203.0.113.7. The sanitiser stays
         # as depth, on a value that is now a parsed address rather than a string.
+        #
+        # SM1650: EMPTY IN A RENDER THAT IS KEPT FOR EVERY VISITOR (the not-found
+        # page, rendered once and read by all), where it would be the address of
+        # whoever missed first.
         client_ip => do {
-            my $ip = _request_address( _trusted_proxy_spec() );
+            my $ip = $NEUTRAL_RENDER ? '' : _request_address( _trusted_proxy_spec() );
             $ip =~ s/[^0-9A-Fa-f:.\[\]]//g;
             $ip;
         },

@@ -24,7 +24,7 @@ package main;
 #         what the site's discovery document says; SM1498: which responses are
 #         the same bytes for everyone (and so public, validated, compressed and
 #         answered 304), and the sidecar that holds their validators.
-# CALLS   process_md, _system_page_md, _chrome, load_form_secret, is_fresh,
+# CALLS   process_md, _render_has_viewer, _system_page_md, _chrome, load_form_secret, is_fresh,
 #         _draft_requested, _resolve_nav_gates (SM688),
 #         confine_content_root, _cache_umask, read_file, resolve_site_vars,
 #         _request_identity, _session_renew_verdict and _lazy_lib (SM1430, the
@@ -45,7 +45,7 @@ package main;
 use strict;
 use warnings;
 
-our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, $RESPONSE_LANG, %ACCESS_REC, $FORM_TS_PLACEHOLDER, $FORM_TK_PLACEHOLDER, %MAINT, $PREVIEW_THEME, $PREVIEW_THEME_STATE, $CACHE_BASE, %AUTH_CONTEXT );
+our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, $RESPONSE_LANG, %ACCESS_REC, $FORM_TS_PLACEHOLDER, $FORM_TK_PLACEHOLDER, %MAINT, $PREVIEW_THEME, $PREVIEW_THEME_STATE, $CACHE_BASE, %AUTH_CONTEXT, $NEUTRAL_RENDER );
 
 # --- Output ---
 
@@ -985,9 +985,40 @@ sub not_found {
     my $html_path = "$croot/404.html";
 
     if ( -f $md_path ) {
-        my $page = is_fresh( $html_path, $md_path )
-            ? read_file($html_path)
-            : process_md( $md_path, $html_path );
+        my $page;
+        my $viewer = 0;
+        if ( is_fresh( $html_path, $md_path ) ) {
+            $page = read_file($html_path);
+        }
+        else {
+            # SM1650: THE KEPT 404 IS RENDERED AT ITS OWN ADDRESS.
+            #
+            # The render is kept as $html_path and read by every later missing
+            # address, and a layout builds its breadcrumb, its og:url and the mark
+            # on its menu's current item from the request - request_uri, page_url,
+            # page_url_raw, the named navs, and the address in client_ip. So the
+            # first visitor to miss decided what every other one was shown: a
+            # sites agent saw an earlier visitor's `/2011/01/....html` as the
+            # breadcrumb of an address nobody had asked for before.
+            #
+            # SM355 removed the canonical for the same reason, which was one of
+            # the places the path went; the layout's own use of it was left. The
+            # path, the query and the address are set to the not-found page's own
+            # for the render only (local, restored when the block ends), so
+            # nothing of the request is in the file or in the answer to the
+            # visitor who caused the render, and the breadcrumb is the same for
+            # every missing address.
+            #
+            # A render is still only done when the kept file is absent or stale:
+            # a 404 that finds it fresh reads it, as before, so the cost of a
+            # scanner's sweep is unchanged.
+            local $ENV{REDIRECT_URL} = '/404';
+            local $ENV{REQUEST_URI}  = '/404';
+            local $ENV{QUERY_STRING} = '';
+            local $NEUTRAL_RENDER    = 1;
+            $page   = process_md( $md_path, $html_path );
+            $viewer = _render_has_viewer() ? 1 : 0;
+        }
 
         # SM355: A MISSING PAGE HAS NO CANONICAL URL, and this one was claiming
         # somebody else's.
@@ -1015,8 +1046,12 @@ sub not_found {
         # Keep the cache honest too. The file is what the front end serves at
         # /404.html without ever consulting us, so cleaning only the response
         # would fix the path we control and leave the one we do not.
+        #
+        # SM1650: NOT when the render was made for a visitor (signed in, or a
+        # template that asked their address). process_md keeps such a render out
+        # of the file, and this write put it there when a stale file was found.
         _rewrite_if_changed( $html_path, $page )
-            if -f $html_path;
+            if -f $html_path && !$viewer;
         # SM253: through output_page, so a 404 carries the same baseline security
         # headers as every other response. It used to print its own status line
         # and content type, which made the one response most likely to be reached
