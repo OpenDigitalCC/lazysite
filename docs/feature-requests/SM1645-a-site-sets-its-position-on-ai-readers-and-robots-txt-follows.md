@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE, RULED - the owner's ruling on AI readers, relayed by the sites agent and confirmed by the owner to the dev agent on 23 December 2026. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. The five open points are ruled as recommended. Not yet specified or built."
+status-note: "CANDIDATE, RULED - the owner's ruling on AI readers, relayed by the sites agent and confirmed by the owner to the dev agent on 23 December 2026. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. The five open points are ruled as recommended. Specified on 24 December 2026, with four points for the owner. Not built."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -57,4 +57,76 @@ By the owner to the dev agent, 23 December 2026, in answer to two questions:
 
 # Not checked
 
-- No vendor's crawler documentation was read for this filing; no crawler name is given here.
+- For the filing as first written, no vendor's crawler documentation was read. The specification below rests on a reading of ten vendors' own pages on 24 December 2026.
+
+# Specification
+
+Written by the dev agent on 24 December 2026 from the ruling above, a reading of the extension mechanism on main, and the vendors' pages. Not built.
+
+## The unit
+
+- `extensions/robots.pl`, id `robots`, with `contract => 1`: off until an operator enables it, and off it does nothing.
+- Its code is `extensions/robots/lib/Lazysite/Robots.pm`. The crawler list is a Perl module beside it, `Lazysite/Robots/Crawlers.pm`: the install rules classify `<id>/lib/*.pm` and have no rule for a data file, so a module adds nothing to the packaging.
+- `owns.storage` is `lazysite/robots/`. Core is not changed: no new hook kind, no new `owns` key.
+- The files it writes are outside its storage: `robots.txt` in each content root. `owns.storage` cannot name a docroot path, so the description says it in words, as the git-sync extension's does.
+
+## The setting
+
+- Stored in `lazysite/robots/robots.conf` (`config_file`), two keys of type `boolean`, drawn as checkboxes by the existing extension settings page:
+  - `allow_training`, default `false`;
+  - `allow_agents`, default `true`.
+- One position for the site. Every content root of the site gets the same written lines (the list of roots is `Lazysite::Manager::Files::registry_roots`).
+- The settings page carries one note: the setting governs `robots.txt` only, `robots.txt` is a request, and several vendors say their agent fetcher may not follow it.
+
+## The written file
+
+- The extension owns one marked block, from a `# BEGIN lazysite robots` line to a `# END lazysite robots` line. Every line outside the block is the operator's, and is never changed.
+- For a blocked class the block holds one group: a `User-agent:` line for each name of that class, then `Disallow: /`.
+- For an allowed class the block holds a comment naming the class and nothing else. No `Allow:` is written, so a rule of the operator's own for all crawlers still governs those names.
+- Guidance: a `Sitemap:` line with the site's address when the site has a sitemap, and a comment line naming `/llms.txt` when `llms_txt` is on. How to tell whether a site answers `/.well-known/ai-partner` was not checked; the build finds out and adds that line on the same condition, or leaves it out and says so.
+- The block names the release of the list it was written from.
+- The file is written to a temporary name in the same directory and renamed.
+
+## Actions
+
+- `write` (`on_enable` and `on_save`): writes the block in each content root.
+  - A file with the block: the block is replaced, the rest kept.
+  - No file: a file holding the block is created.
+  - A file without the block (hand-written): left alone, and the answer says so for that root.
+- `status` (`read => 1`): for each root, whether the file is absent, written, out of date against the setting, or hand-written; for a hand-written file, the lines that would be added.
+- `adopt`, with `choices`: `add` puts the block at the end of the hand-written file and keeps its lines; `replace` writes a file holding only the block; `leave` records that this root is the operator's and `write` skips it without remark.
+- `on_disable`: removes the block from each file and deletes a file left empty. The operator's lines stay.
+- All of these need `manage_config`, as every extension action does.
+
+## The list
+
+Each entry holds the name as the vendor writes it, the vendor, the class, the address of the vendor's page and the date it was read. A test refuses an entry missing any of the five. The list changes only with a release.
+
+Training (blocked by default):
+
+- `GPTBot` (OpenAI), `ClaudeBot` (Anthropic), `MistralAI-Training` (Mistral).
+- `Google-Extended` (Google) and `Applebot-Extended` (Apple): each vendor describes the name as a control for training use, with no crawler of its own. `Applebot` itself serves search and training; Apple gives `Applebot-Extended` as the training opt-out, so `Applebot` is not listed.
+- `meta-externalagent` (Meta) and `Amazonbot` (Amazon): each vendor's page names training among the uses of the one name, so by the ruled stricter choice they follow the training setting.
+
+Agents (allowed by default):
+
+- `ChatGPT-User` (OpenAI), `Claude-User` (Anthropic), `Google-Agent` (Google), `Perplexity-User` (Perplexity), `meta-externalfetcher` (Meta), `Amzn-User` (Amazon), `MistralAI-User` (Mistral).
+- OpenAI, Google, Perplexity, Meta and Amazon each say their agent fetcher may not follow `robots.txt`.
+
+Not listed:
+
+- Advertising checkers (`OAI-AdsBot`, `meta-externalads`), link previews (`facebookexternalhit`), `GoogleOther` and `Google-CloudVertexBot`: none is described by its vendor as training or as fetching for a person's request.
+- ByteDance, Cohere and Microsoft: no vendor page was read, so no name is given.
+
+## Checks and documents
+
+- Tests, as a new numbered file under `t/unit/` for the extension: the default file; each of the four settings; an operator's lines before and after the block survive a write; a hand-written file is not changed by enable or save; each `adopt` choice; disable removes only the block; two content roots; a name with a line break or a `#` cannot enter the list; the file is replaced by rename.
+- `docs/FEATURES.md` gains a section; the manual gains a page for the extension.
+- A document defect found while reading: `starter/lazysite/templates/docs/ai-briefing-publishing.md` says `regenerate-registries` clears `robots.txt`. The code clears only the cached registries built from templates and never deletes a file in the docroot. The build corrects the sentence.
+
+## Points for the owner
+
+1. AI search indexers are a third class the ruling does not name: `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `meta-webindexer`, `Amzn-SearchBot`, `MistralAI-Index`, `DuckAssistBot`. Perplexity, Amazon and DuckDuckGo say on the page that the name is not used for training. The dev agent recommends a third setting, `allow_search`, default `true`.
+2. `CCBot` (Common Crawl): its page describes an open repository of crawl data and does not mention training. The dev agent recommends listing it under training, as the stricter reading of an unstated use.
+3. One position for the whole site, or one for each domain of a site with several. The dev agent recommends one for the site now.
+4. ByteDance, Cohere and Microsoft stay out until someone reads their pages. Google's page says it intends to support a `__usage_ai-training` name in early 2027; that is for a later release of the list.
