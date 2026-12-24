@@ -156,7 +156,12 @@ question. What follows from each:
   number is ruled. Run the same day, twice, on the idle machine (no applied load): the p95 is
   9.07 to 12.83 ms per-call fork and 7.86 to 11.05 ms pre-forked, the median 7.1 to 7.6 ms and
   5.8 to 6.1 ms. The 6 ms ceiling is not met on 4 vCPU either, and the runs agree far better
-  than on 2 vCPU (`phase0/SPIKE-ISOLATION.md` section 2). The number is still to rule.
+  than on 2 vCPU (`phase0/SPIKE-ISOLATION.md` section 2). **Ruled by the owner the same day,
+  given these figures: the ceiling is raised to 13 ms p95 per crossing on lab hardware, with
+  the pre-forked form used, and the design goes ahead unchanged.** The alternatives put were
+  to keep 6 ms and cut the crossings per page, or to decide after a run under an applied
+  load; no run under an applied load was made. P-13 and CORE 5.8.4 are to carry 13 ms in the
+  spec edit pass.
 - N2: the cause of the `StateDirectory=` failure on the lab image is found before a form is
   chosen. Not yet done.
 - N3: the lab has no faster core (HPS, 23 December: its compute hosts are VMs on one physical
