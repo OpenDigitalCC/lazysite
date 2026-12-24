@@ -38,6 +38,7 @@ function escHtml(x) { return String(x == null ? '' : x); }
 function sec(title, body) { return '<section data-sec="' + title + '">' + body + '</section>'; }
 function groupsForUser() { return []; }
 function orderedParentOptions() { return []; }
+function parentSelectHtml() { return ''; }    // SM1653: "Move under" is the shared picker
 function parentOfSettings() { return ''; }
 function descendantsOf() { return []; }
 function lineageText() { return ''; }
