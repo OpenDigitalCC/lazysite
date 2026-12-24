@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - the robots extension: allow_training (off) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; hand-written files kept; adopt offers add/replace (a copy is kept)/leave/ask; disable removes the block. Core unchanged. Four points for the owner open. Tests: t/unit/extensions/1645."
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; hand-written files kept; adopt offers add/replace (a copy is kept)/leave/ask; disable removes the block. Core unchanged. Five points for the owner open. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -130,6 +130,7 @@ Not listed:
 2. `CCBot` (Common Crawl): its page describes an open repository of crawl data and does not mention training. The dev agent recommends listing it under training, as the stricter reading of an unstated use.
 3. One position for the whole site, or one for each domain of a site with several. The dev agent recommends one for the site now.
 4. ByteDance, Cohere and Microsoft stay out until someone reads their pages. Google's page says it intends to support a `__usage_ai-training` name in early 2027; that is for a later release of the list.
+5. Added 24 December 2026, after the build, from a note by the sites agent: a live site's hand-written `robots.txt` carries a `Content-Signal` line (`search=yes, ai-input=yes, ai-train=yes`), and the extension writes none. Whether the block should carry such a line, set from the same two settings. The dev agent has not read the proposal that defines the line and makes no recommendation yet; a hand-written line outside the block is kept as it is.
 
 ## Built
 
