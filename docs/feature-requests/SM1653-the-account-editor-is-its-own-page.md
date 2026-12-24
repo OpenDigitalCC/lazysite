@@ -104,7 +104,7 @@ t/lint/47 (SM305: a principal is named in a `<select>` from `mgPrincipalSelect()
 
 One change to the shared picker (`starter/lazysite/manager/layout.tt`): `mgPrincipalSelect` takes an `onfocus` option, written as `onchange` is, so a page can fill a select when it is first used. Any page may use it.
 
-Size: `list` at 683 accounts through the manager door, for the operator, a `manage_users` holder and a delegate, is 28003 bytes in under a second (t/unit/users/1654). It is not scoped per caller, as `users-page` is not (SM1637): a delegate is offered every account name, and the server refuses a move outside its sub-tree as before.
+Size: `list` at 683 accounts through the manager door, for the operator, a `manage_users` holder and a delegate, is 28003 bytes in under a second (t/unit/users/1654). It is not scoped per caller, as `users-page` is not (SM1637): a delegate was offered every account name here, and SM1656 changed that: the account's own read answers a delegate the accounts it may move it under, and the server refuses a move outside its sub-tree.
 
 # Tests
 

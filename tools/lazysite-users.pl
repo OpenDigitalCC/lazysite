@@ -683,9 +683,15 @@ if ($API_MODE) {
                 ? _sub_users_of( $req->{user}, \%users ) : undef;
             # SM1656: and the accounts the CALLER may move that account under (the
             # account page's "Move under"), worked out here so the page need not
-            # know the tree. `me` is the caller, put there by the manager door.
-            my $moves = ( $subs && defined $req->{me} && !ref $req->{me} && length $req->{me} )
-                ? _move_under_of( $req->{me}, $req->{user}, \%users ) : undef;
+            # know the tree. ONLY for a confined caller: the manager door passes
+            # `actor` for a delegate and for no one unconfined (an operator, a
+            # manage_users holder, `local`, the CLI), exactly as it does for
+            # account-reassign, whose confinement this answer mirrors. For an
+            # unconfined caller the key is absent and the page asks for every
+            # account.
+            my $who = $req->{actor};
+            my $moves = ( $subs && defined $who && !ref $who && length $who && $who ne 'local' )
+                ? _move_under_of( $who, $req->{user}, \%users ) : undef;
             undef $hold;
             $result = {
                 ok    => 1,

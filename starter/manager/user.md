@@ -34,7 +34,7 @@ query_params:
 var DAV_BASE = location.origin + '/dav';
 var account = null;       // the row of the account on the page: {user, settings, roles}
 var accountSubs = [];     // the names of the accounts directly under it
-var accountMoveUnder = [];  // SM1656: the accounts the caller may move it under, as a delegate
+var accountMoveUnder = null;  // SM1656: the accounts a confined caller may move it under; null for any other
 var accountLoadId = 0;    // the read in flight: an answer to an older one is dropped
 
 function accountNameFromUrl() {
@@ -100,7 +100,7 @@ function reloadAccount(fresh) {
     account = row;
     accountStale = false;
     accountSubs = Array.isArray(d.sub_users) ? d.sub_users : [];
-    accountMoveUnder = Array.isArray(d.move_under) ? d.move_under : [];
+    accountMoveUnder = Array.isArray(d.move_under) ? d.move_under : null;
     document.getElementById('account-missing').style.display = 'none';
     document.getElementById('account-card').style.display = '';
     renderAccount(fresh);
@@ -215,15 +215,17 @@ function savedAs(msgId, text, sent) {
 // never offered, and no group is. The server still refuses an unknown parent and a
 // cycle, in words the page shows.
 //
-// SM1656: a delegate (no one with full user management) may move an account only under
-// itself or an account it manages, so it is offered those and no others: the `move_under`
-// the account's own read answers (the server works it out, less the account and its own
-// sub-tree), with no `list` asked. The server refuses any other parent whatever the page
-// offers.
+// SM1656: a delegate (a caller the server confines) may move an account only under itself
+// or an account it manages, so it is offered those and no others: the `move_under` the
+// account's own read answers (the server works it out, less the account and its own
+// sub-tree), with no `list` asked. The server says which caller it is: the key is there
+// for a confined caller and absent for any other (an operator, a manage_users holder), who
+// is offered every account by `list`, as before. The server refuses any other parent
+// whatever the page offers.
 var parentNames = null, parentLoading = false;
 var PARENT_PLACEHOLDER = 'move under (choose an account)';
 function parentChoices(user) {
-  if (!amOperator) return Array.isArray(accountMoveUnder) ? accountMoveUnder.slice() : [];
+  if (Array.isArray(accountMoveUnder)) return accountMoveUnder.slice();
   return parentNames ? parentNames.filter(function(n) { return n !== user; }) : [];
 }
 function parentSelectHtml(user) {
@@ -240,7 +242,7 @@ function fillParents(user) {
     mgPrincipalOptions({ only: 'users', selected: keep });
 }
 function loadParents(user) {
-  if (!amOperator) return;
+  if (Array.isArray(accountMoveUnder)) return;
   if (parentNames || parentLoading) return;
   parentLoading = true;
   var sel = document.getElementById('reassign-' + user);

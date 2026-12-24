@@ -47,8 +47,18 @@ Ruled by the owner on 24 December 2026, as recommended: a delegate may move a su
 
 - `cmd_account_reassign` (`tools/lazysite-users.pl`) asks `is_ancestor`, the answer `_authorise_manage` already gives for the account moved, of the new parent, BEFORE it asks whether the parent exists. The refusal, "You can move an account only under yourself or an account you manage", is the same for a parent outside the sub-tree and one that is no account, and names no account. An actor of `local` or none (the CLI on the host) is the operator.
 - Doors: the manager API injects `actor` for a caller who is neither operator nor `manage_users` holder, so a delegate is confined; the CLI `account-reassign --actor U` passes it; the CLI with no `--actor` is the operator. No MCP tool or import calls it.
-- The account page: `users-page` with `user` answers `move_under` (the caller's own name, from `me`): the caller and every account it manages, less the account moved and its own sub-tree; empty when the caller does not manage the account. A delegate is offered those and `list` is not asked; an operator is offered every account as before. This replaces the "every account name" a delegate was offered (SM1653).
+- The account page: `users-page` with `user` answers `move_under` ONLY to a confined caller, the one the manager door passes an `actor` for (exactly the condition `cmd_account_reassign` confines on; the door now passes it for `users-page` too): the caller and every account it manages, less the account moved and its own sub-tree. For any unconfined caller (the operator, an operator by the manager flag with no `manage_users`, a `manage_users` holder, `local`, the tool with no actor) the key is absent. The page offers `move_under` when the key is there and otherwise asks `list` on first focus, as before; it no longer uses `amOperator` for this, which is why an unconfined caller who is not in a `manage_users` group is not left with an empty select. This replaces the "every account name" a delegate was offered (SM1653).
 - Tests: `t/unit/users/1656` through the manager door and the CLI; `t/unit/users/1653` for the options.
+
+# From the independent review
+
+The review found the server rule sound and one regression on the page (an unconfined caller who was not `amOperator` got an empty select), fixed as above. Found and left:
+
+- For a confined caller, `users-page` answers `move_under: []` for an account that exists but that it does not manage, and omits the key for a name that does not exist. The same read already answers that account's row, so it shows nothing new.
+- A `manage_users` holder or operator can send `actor` or `me` in the request body and it is believed. It can only confine that caller or act as another account, which such a caller may already do. A delegate's `actor` is always overwritten by the door, and `me` is not read for this.
+- The "User not found" check for the account being moved runs before the confinement, as it did before this change.
+
+Held by tests: a delegate cannot move an account under its own descendant, nor can an operator (the cycle check); a delegate sending `actor` or `me` is confined as itself; an empty or missing parent is refused (no sabotage turns that one red: the parent check, the existence check and the usage check each refuse it on their own).
 
 # Not checked
 

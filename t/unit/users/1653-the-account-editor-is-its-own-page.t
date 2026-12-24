@@ -415,6 +415,8 @@ subtest 'SM1656: "Move under" offers a delegate only itself and the accounts it 
     is( $o->{boss}{after_count}, 682, 'the operator: every account but this one' );
     is( $o->{boss}{lists}, 1, 'after asking for the list' );
     is( $o->{op}{after_count}, 682, 'a manage_users holder who is not the operator: the same' );
+    is( $o->{flag}{after_count}, 682, 'an unconfined caller the page does not know as operator (no move_under answered): every account' );
+    is( $o->{flag}{lists}, 1, '... from the list asked on first focus' );
 };
 
 subtest 'the account page is one page with one editor, and the list holds none of it' => sub {
@@ -615,8 +617,11 @@ function makeEnv(which, opts) {
         // the caller may move it under (a delegate: itself and the accounts it manages, less the
         // account and its own sub-tree). The page is shown what the server answered; the server's
         // own working-out is tested through the manager door (t/unit/users/1656).
-        return Object.assign(base, { users: [row(b.user)], sub_users: names.filter(n => store[n].managed_by === b.user),
-          move_under: env.caller === 'dele' ? ['dele', 'kid1', 'Mary.Smith@Example.org'] : names.filter(n => n !== b.user) });
+        // ONLY for the delegate, as the real server does (a confined caller; any other is unconfined
+        // and gets no key, however the page decides "operator").
+        const out = Object.assign(base, { users: [row(b.user)], sub_users: names.filter(n => store[n].managed_by === b.user) });
+        if (env.caller === 'dele') out.move_under = ['dele', 'kid1', 'Mary.Smith@Example.org'];
+        return out;
       }
       const find = b.find ? String(b.find).toLowerCase() : '';
       const list = find ? names.filter(n => n.toLowerCase().includes(find)) : names;
@@ -1366,7 +1371,9 @@ const scenarios = {
   // SM1656: what "Move under" offers a delegate, a manage_users holder and the operator.
   async parent_callers() {
     const out = {};
-    for (const who of ['boss', 'op', 'dele']) {
+    // 'flag' is in no group that grants manage_users (amOperator false) and the server answers it no
+    // move_under: an operator by the manager flag, or local, whom the server does not confine.
+    for (const who of ['boss', 'op', 'flag', 'dele']) {
       const e = await page(q('bob'), { caller: who });
       const texts = () => e.el('reassign-bob').children.filter(c => c.tag === 'option').map(c => c.children.map(t => t.text).join(''));
       const before = texts();

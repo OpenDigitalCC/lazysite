@@ -501,8 +501,11 @@ sub action_users {
                 $request_body = encode_json($parsed);
             }
 
+            # SM1656: users-page too, so the answer for one account can say where a
+            # CONFINED caller may move it (move_under); the actor is the same one
+            # account-reassign is confined by, and an unconfined caller gets none.
             if ( $auth_user ne 'local'
-                && $act =~ /^(?:account-(?:create|disable|enable|reassign)|claim-create|claim-cancel|rename|passwd)$/x ) {
+                && $act =~ /^(?:account-(?:create|disable|enable|reassign)|claim-create|claim-cancel|rename|passwd|users-page)$/x ) {
                 # SM991: a manage_users holder is not the operator, and is still
                 # FULL user management - unconfined here as it was when it was
                 # the operator. A delegate (create_sub_users) is confined.

@@ -11,6 +11,10 @@
 #   3. an operator makes each of those moves; only a name that is no account is refused
 #   4. a manage_users holder who is not the operator is not confined either
 #   5. the CLI with --actor is confined as the door is; with no actor it is the operator on the host
+#   7. move_under is answered only to a confined caller: absent for the operator, for an operator by
+#      the manager flag with no manage_users, for a manage_users holder, and for the tool with no actor
+#   8. a delegate that sends actor or me naming someone else is confined as itself; no one moves an
+#      account under its own descendant; an empty or missing parent is refused
 #   6. users-page, asked for one account, answers `move_under`: the accounts the caller may move it
 #      under (the caller and its sub-tree, less the account and its own sub-tree); a delegate
 #      for an account it does not manage is answered an empty list
@@ -21,7 +25,7 @@
 use strict;
 use warnings;
 use Test::More;
-use JSON::PP qw(decode_json);
+use JSON::PP qw(encode_json decode_json);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
@@ -38,7 +42,8 @@ if ( length( $ENV{SM1656_TOOL} // '' ) ) {
 }
 my $d = $s->docroot;
 $s->users( 'setup-sysop', '--user', 'boss' );
-$s->add_user($_) for qw(d1 d2 op);
+$s->add_user($_) for qw(d1 d2 op flagop);
+grant_caps( $d, 'flagop', 'ui', 'manager' );
 grant_caps( $d, 'd1', 'ui', 'create_sub_users' );
 grant_caps( $d, 'd2', 'ui', 'create_sub_users' );
 grant_caps( $d, 'op', 'ui', 'manage_users' );
@@ -157,6 +162,58 @@ subtest 'users-page answers move_under: where the caller may move the account' =
     is_deeply( $mu->( 'd1', 't1' ), [],             'd1, for an account it does not manage: none' );
     is_deeply( $mu->( 'd2', 's3' ), [],             'd2, for d1\'s account: none' );
     is_deeply( $mu->( 'd2', 't1' ), ['d2'],         'd2, for t1: itself' );
+};
+
+subtest 'move_under is there for a confined caller and absent for any unconfined one' => sub {
+    for my $c (
+        [ boss   => 'the operator (the manager flag, and manage_users)' ],
+        [ flagop => 'an operator by the manager flag who holds no manage_users' ],
+        [ op     => 'a manage_users holder who is not the operator' ],
+      )
+    {
+        my ( $who, $label ) = @$c;
+        my $r = door( $who, { action => 'users-page', user => 's3' } );
+        ok( $r->{ok} && @{ $r->{users} || [] } == 1, "$label: the account's row is answered" ) or diag( explain $r );
+        ok( !exists $r->{move_under}, "$label: and no move_under" );
+    }
+    my $r = door( 'd1', { action => 'users-page', user => 's3' } );
+    ok( exists $r->{move_under}, 'a delegate: move_under is there' );
+    # the CLI as the host's operator: the request has no actor
+    my $req = "$d/sm1656-req.json";
+    open my $fh, '>', $req or die $!;
+    print {$fh} encode_json( { action => 'users-page', user => 's3' } );
+    close $fh;
+    my $cmd = join ' ', map { quotemeta } ( $^X, $s->{users}, '--api', '--docroot', $d );
+    my $out = qx($cmd < \Q$req\E 2>/dev/null);
+    my $cli = eval { decode_json($out) } || {};
+    ok( $cli->{ok}, 'the tool, called with no actor: answered' ) or diag($out);
+    ok( !exists $cli->{move_under}, 'and no move_under' );
+};
+
+subtest 'a delegate sending an actor or a me of its own is still confined as itself' => sub {
+    for my $extra ( { actor => 'local' }, { actor => 'boss' }, { actor => 'd2' }, { me => 'boss' }, { actor => 'local', me => 'd2' } ) {
+        my $tag = join ',', map {"$_=$extra->{$_}"} sort keys %$extra;
+        my $r = door( 'd1', { action => 'account-reassign', username => 's3', to => 'd2', %$extra } );
+        ok( !$r->{ok}, "$tag: a move under another delegate is refused" ) or diag( explain $r );
+        is( parent_of('s3'), 'd1', "$tag: s3 has not moved" );
+        my $u = door( 'd1', { action => 'users-page', user => 's3', %$extra } );
+        is_deeply( $u->{move_under}, [qw(d1 s1 s2)], "$tag: move_under is d1's own" );
+    }
+};
+
+subtest 'nobody moves an account under its own descendant, or under nothing' => sub {
+    # d1 -> s1 -> s2: s1 under s2 is a cycle
+    for my $who ( 'd1', 'boss', 'op' ) {
+        my $r = door( $who, { action => 'account-reassign', username => 's1', to => 's2' } );
+        ok( !$r->{ok}, "$who: s1 under its own child s2 is refused" ) or diag( explain $r );
+        like( $r->{error} // '', qr/cycle/, "$who: as a cycle" );
+        is( parent_of('s1'), 'd1', "$who: s1 has not moved" );
+        for my $to ( '', undef ) {
+            my $e = door( $who, { action => 'account-reassign', username => 's3', ( defined $to ? ( to => $to ) : () ) } );
+            ok( !$e->{ok}, "$who: " . ( defined $to ? 'an empty' : 'no' ) . ' parent is refused' ) or diag( explain $e );
+            is( parent_of('s3'), 'd1', "$who: s3 has not moved" );
+        }
+    }
 };
 
 done_testing;
