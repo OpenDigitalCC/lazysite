@@ -39,12 +39,23 @@ my ( $d, $fake ) = shop_ready( conf => { odoo_packs => 'LazysiteTest::OdooVary',
 # is the run, not the check, so it is counted apart.
 my $loads = 0;
 my $runs_loaded = 0;
+my $fail_read   = 0;       # the operation cannot be read again (absent, OOM missing, a registry error)
+my $hold_path;             # the hold of the binding under test, when a test watches it
+my @hold_at_read;          # whether that hold existed when the re-read started
 {
     no warnings 'redefine';
     my $orig = \&Lazysite::Odoo::_read_decl_again;
-    *Lazysite::Odoo::_read_decl_again = sub { $loads++; return $orig->(@_) };
+    *Lazysite::Odoo::_read_decl_again = sub {
+        $loads++;
+        push @hold_at_read, ( defined $hold_path && -e $hold_path ? 1 : 0 );
+        return $orig->(@_);
+    };
     my $oc = \&Lazysite::Odoo::operation_class;
-    *Lazysite::Odoo::operation_class = sub { $runs_loaded++; return $oc->(@_) };
+    *Lazysite::Odoo::operation_class = sub {
+        $runs_loaded++;
+        return ( undef, "no operation 'vary.snap' is installed" ) if $fail_read;
+        return $oc->(@_);
+    };
 }
 
 my $MAX_AGE = { max_age => { type => 'int' } };
@@ -78,16 +89,23 @@ subtest 'an operation that gained a parameter: the first call reads it again and
     ok( !exists read_json( decl_file('snap') )->{params}{max_age}, 'the stored declaration has no max_age' );
     local $LazysiteTest::OdooVary::Snap::EXTRA = $MAX_AGE;    # the pack as it is now
     $LazysiteTest::OdooVary::Snap::RUNS = 0;
-    $loads = 0;
+    $loads     = 0;
+    $hold_path = recheck_file('snap');
+    @hold_at_read = ();
+    my @in_load;
+    local $LazysiteTest::OdooVary::Snap::HOOK = sub { push @in_load, ( -e $hold_path ? 1 : 0 ) };
 
-    my ($r1) = call_it('snap');
+    my ( $r1, $log1 ) = call_it('snap');
+    is( $hold_at_read[0], 1, 'the hold was written before the operation was read again' );
+    is( $in_load[0],      1, 'and was there when the operation\'s declaration was first asked for' );
+    like( $log1, qr/stored declaration was out of date/, 'the event log says the stored declaration was out of date' );
     ok( $r1->{ok}, 'the binding naming the new parameter is answered' ) or diag explain $r1;
     is( $r1->{report}{max_age}, 60, 'and the operation saw max_age' );
     is( $LazysiteTest::OdooVary::Snap::RUNS, 1, 'the operation ran' );
     is( last_call()->{decl}, 'rechecked', 'the call record says rechecked' );
     is( $loads, 1, 'the operation was read from the registry once' );
     ok( exists read_json( decl_file('snap') )->{params}{max_age}, 'the declaration is stored again, with max_age' );
-    ok( !-e recheck_file('snap'), 'and nothing is held against the binding' );
+    ok( !-e recheck_file('snap'), 'and a binding that fits is left with no hold' );
 
     my ($r2) = call_it('snap');
     ok( $r2->{ok}, 'the second call is answered' ) or diag explain $r2;
@@ -124,7 +142,8 @@ subtest 'a binding wrong either way is refused, read once, then not for 60 secon
     bound_then_pack_changes( 'wrong', 'ghost=1', $ghost, 'ghost' );    # saved when the pack had it, then it went
     $loads = 0;
 
-    my ( $r1 ) = call_it('wrong');
+    my ( $r1, $log1 ) = call_it('wrong');
+    like( $log1, qr/refused by the operation as it is now/, 'the event log says the operation as it is now refuses it' );
     ok( !$r1->{ok} && $r1->{kind} eq 'binding', 'refused' ) or diag explain $r1;
     like( $r1->{error}, qr/does not fit its operation: parameter 'ghost'/, 'saying which parameter' );
     is( last_call()->{decl}, 'rechecked', 'the record says rechecked' );
@@ -170,6 +189,112 @@ subtest 'a parameter the pack dropped, still in the stored declaration: the oper
     is( $LazysiteTest::OdooVary::Snap::RUNS, 0, 'the operation did not run' );
     ok( ( $r->{kind} // '' ) =~ /\A[a-z-]+\z/, 'with a refusal kind the caller can read: ' . ( $r->{kind} // 'none' ) );
     diag 'the caller sees: ' . JSON::PP->new->canonical->encode( { map { $_ => $r->{$_} } grep { defined $r->{$_} } qw(ok kind error) } );
+};
+
+# A binding refused on its stored declaration, the hold written by its first call.
+sub held_binding {
+    my ($id) = @_;
+    bound_then_pack_changes( $id, 'ghost=1', { ghost => { type => 'int' } }, 'ghost' );
+    $hold_path = recheck_file($id);
+    $loads     = 0;
+    call_it($id);
+    is( $loads, 1, "$id: the first call reads the operation" );
+    ok( -e $hold_path, "$id: and leaves a hold" );
+    call_it($id);
+    is( $loads, 1, "$id: the second call, inside the minute, reads nothing" );
+    return;
+}
+
+subtest 'saving the binding ends the hold' => sub {
+    held_binding('saved');
+    my ($conn) = Lazysite::Odoo::connection();
+    ok( Lazysite::Odoo::store_decl( 'saved', 'LazysiteTest::OdooVary::Snap', 'vary.snap', $conn ), 'the binding is saved again' );
+    ok( !-e recheck_file('saved'), 'and the hold is gone' );
+};
+
+subtest 'a changed operation, OOM version, packs or pack dirs ends the hold' => sub {
+    held_binding('stamped');
+    my %change = (
+        'operation' => sub { $_[0]{operation} = 'other.op' },
+        'OOM version' => sub { $_[0]{stamp}{oom} = '0.01' },
+        'packs'       => sub { $_[0]{stamp}{packs} = ['Some::Other::Pack'] },
+        'pack_dirs'   => sub { $_[0]{stamp}{pack_dirs} = ['/nowhere/at/all'] },
+    );
+    for my $what ( 'operation', 'OOM version', 'packs', 'pack_dirs' ) {
+        my $m = read_json( recheck_file('stamped') );
+        $change{$what}->($m);
+        write_json( recheck_file('stamped'), $m );
+        my $before = $loads;
+        call_it('stamped');
+        is( $loads, $before + 1, "a hold made for another $what is not honoured: the operation is read again" );
+        call_it('stamped');
+        is( $loads, $before + 1, "and the hold that read wrote is" );
+    }
+};
+
+subtest 'a hold dated in the future is not honoured' => sub {
+    held_binding('future');
+    my $m = read_json( recheck_file('future') );
+    $m->{at} = time + 3600;
+    write_json( recheck_file('future'), $m );
+    my $before = $loads;
+    call_it('future');
+    is( $loads, $before + 1, 'the operation is read again' );
+};
+
+subtest 'a corrupt hold, one with no time and one with a time that is not a number are not holds' => sub {
+    held_binding('broken');
+    my $good = read_json( recheck_file('broken') );
+    my %bad = (
+        'a corrupt file'           => sub { open my $fh, '>', recheck_file('broken') or die $!; print {$fh} '{"at": 17, "sta'; close $fh },
+        'a record with no time'    => sub { my %m = %$good; delete $m{at}; write_json( recheck_file('broken'), \%m ) },
+        'a time that is not a number' => sub { my %m = %$good; $m{at} = 'soon'; write_json( recheck_file('broken'), \%m ) },
+    );
+    for my $what ( sort keys %bad ) {
+        $bad{$what}->();
+        my $before = $loads;
+        call_it('broken');
+        is( $loads, $before + 1, "$what is not a hold: the operation is read again" );
+    }
+};
+
+subtest 'a store that cannot be written is not read again' => sub {
+    bound_then_pack_changes( 'locked', 'ghost=1', { ghost => { type => 'int' } }, 'ghost' );
+    my $dir = "$d/lazysite/odoo/decl";
+    mkdir recheck_file('locked') or die "mkdir: $!";    # a directory where the hold goes: the hold cannot be written, as root or not
+    chmod 0555, $dir if $> != 0;                         # and, as anyone else, the directory is read-only too
+    $hold_path = recheck_file('locked');
+    $loads     = 0;
+    my @logs;
+    my @r;
+    for ( 1 .. 4 ) {
+        my ( $r, $log ) = call_it('locked');
+        push @r, $r;
+        push @logs, $log;
+    }
+    chmod 0755, $dir;
+    rmdir recheck_file('locked');
+    is( $loads, 0, 'four refused calls made no read of the operation' );
+    ok( !grep( { $_->{ok} || ( $_->{kind} // '' ) ne 'binding' } @r ), 'each is refused on the stored declaration' ) or diag explain \@r;
+    is( last_call()->{decl}, 'stored', 'the record says stored' );
+    like( $logs[0], qr/no longer read again: the Odoo store cannot be written/, 'the event log says so' );
+    is( scalar( grep { /no longer read again/ } @logs ), 1, 'once for the process' );
+};
+
+subtest 'a read that cannot be made is held like a refusal, and the log says which it was' => sub {
+    bound_then_pack_changes( 'unread', 'ghost=1', { ghost => { type => 'int' } }, 'ghost' );
+    $hold_path = recheck_file('unread');
+    $loads     = 0;
+    $fail_read = 1;
+    my ( $r1, $log1 ) = call_it('unread');
+    $fail_read = 0;
+    ok( !$r1->{ok} && $r1->{kind} eq 'binding', 'the binding is refused' ) or diag explain $r1;
+    like( $log1, qr/could not be read again/, 'the event log says the operation could not be read again' );
+    unlike( $log1, qr/refused by the operation as it is now/, 'and not that the operation refused it' );
+    ok( -e $hold_path, 'a hold is kept' );
+    is( $loads, 1, 'after one read' );
+    call_it('unread');
+    is( $loads, 1, 'and the next call inside the minute makes none' );
 };
 
 done_testing();

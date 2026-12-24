@@ -1297,19 +1297,34 @@ sub _read_decl_again {
 # pack's code change - an operation that gained a parameter - so a binding naming
 # it was refused on every call until someone deleted odoo/decl/*.json. Called by
 # _ready when check_against refused $b on a declaration that came from the store
-# ($how 'stored'); it returns the class to check again ( $class ), or undef when
-# there is nothing new to check against: the operation is not there, or this
-# binding was read again and refused within the last minute (the hold is kept in
-# lazysite/odoo/decl/<binding>.recheck.json, only read here, after a refusal).
-# $note says what happened, for the event log.
+# ($how 'stored'). It returns ( $class, $state, $why ): $class is the operation as
+# it is now, to check again, when the state is 'read'; otherwise undef and the
+# state says why there is nothing new to check against:
+#   held    this binding was read again within the last minute (the hold is kept in
+#           lazysite/odoo/decl/<binding>.recheck.json, only read here, after a refusal)
+#   off     the hold cannot be written (the store is not writable by this process),
+#           so NO read is made: an unwritable store would otherwise load the
+#           registry on every call of a binding that never fits
+#   failed  the read was made and could not be done (OOM missing, the operation
+#           absent, a registry error); $why says what
+# THE HOLD IS WRITTEN BEFORE THE READ, so calls that arrive while it runs are held
+# and a read that is cut off still leaves it. The caller removes it when the
+# binding fits. Two calls can still both pass the lookup before either writes.
+our $RECHECK_OFF_LOGGED;
+
 sub recheck_refused {
     my ( $b, $conn ) = @_;
     require Lazysite::Odoo::Decl;
     return ( undef, 'held' ) if Lazysite::Odoo::Decl::refusal_held( store_dir(), $b, $conn );
+    unless ( Lazysite::Odoo::Decl::remember_refusal( store_dir(), $b, $conn ) ) {
+        log_event( 'WARN', 'odoo', 'a refused binding is no longer read again: the Odoo store cannot be written',
+            store => store_dir() )
+            unless $RECHECK_OFF_LOGGED++;
+        return ( undef, 'off' );
+    }
     my ( $class, $why ) = _read_decl_again( $b, $conn, 'a binding the stored declaration refused' );
     return ( $class, 'read' ) if $class;
-    Lazysite::Odoo::Decl::remember_refusal( store_dir(), $b, $conn );
-    return ( undef, $why );
+    return ( undef, 'failed', $why );
 }
 
 # The declaration stored for a binding, at save: what binding_class will find.
@@ -2677,7 +2692,11 @@ sub _ready {
         # SM1658: refused on the declaration stored at some earlier time - a pack's
         # code may have changed since without moving the stamp. Check against the
         # operation as it is now, once; refuse only if it fails against that.
-        my ($now_class) = recheck_refused( $b, $conn );
+        my ( $now_class, $state, $read_why ) = recheck_refused( $b, $conn );
+        if ( $state eq 'failed' ) {
+            log_event( 'INFO', 'odoo', 'a refused binding\'s operation could not be read again',
+                binding => $b->{id}, operation => $b->{operation}, detail => $read_why );
+        }
         if ($now_class) {
             my $was = $cw;
             $rec->{decl} = 'rechecked';
@@ -2686,9 +2705,9 @@ sub _ready {
             if ( length $cw ) {
                 log_event( 'INFO', 'odoo', 'a binding is refused by the operation as it is now',
                     binding => $b->{id}, operation => $b->{operation}, detail => "read again: $cw" );
-                Lazysite::Odoo::Decl::remember_refusal( store_dir(), $b, $conn );
             }
             else {
+                Lazysite::Odoo::Decl::forget_refusal( store_dir(), $b->{id} ); # it fits: no hold
                 log_event( 'INFO', 'odoo', 'a binding\'s stored declaration was out of date',
                     binding => $b->{id}, operation => $b->{operation}, detail => "the stored declaration said: $was" );
             }

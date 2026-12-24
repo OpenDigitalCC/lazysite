@@ -30,7 +30,8 @@ package Lazysite::Odoo::Decl;
 # digest on the request path). Instead a binding that FAILS its check against a
 # stored declaration is checked once against the operation as it is now, which
 # stores the declaration again (Lazysite::Odoo::_ready); one that is still
-# refused is remembered for $RECHECK_HOLD seconds (remember_refusal).
+# read again is held for $RECHECK_HOLD seconds, the hold written before the read
+# (remember_refusal).
 #
 # THE ONE THING IT COULD NOT ANSWER was OOM's check of a request's list of rows
 # (Odoo::Ops::Operation->check_rows), which lives in a class that loads the
@@ -126,16 +127,18 @@ sub forget {
     return unlink($f) ? 1 : 0;
 }
 
-# SM1658: A REFUSAL THAT THE OPERATION AS IT IS NOW CONFIRMED IS REMEMBERED.
+# SM1658: A BINDING READ AGAIN IS HELD FOR A MINUTE.
 #
 # A binding the stored declaration refuses is checked once against the operation
-# as it is now (the stamp cannot see a pack's code change). If it is still wrong
-# the answer is kept beside the declaration (<binding>.recheck.json: the stamp,
-# the operation and the time) and the same binding is not read again for
+# as it is now (the stamp cannot see a pack's code change). BEFORE that read a
+# hold is written beside the declaration (<binding>.recheck.json: the stamp, the
+# operation and the time) and the same binding is not read again for
 # $RECHECK_HOLD seconds, so a binding that is wrong costs one registry read a
-# minute and not one a call. The file is read only AFTER a binding failed its
-# check; a binding that fits reads nothing more than before. Saving or deleting
-# the binding, and a changed stamp, end the hold.
+# minute and not one a call, and a read that cannot be made (the store is not
+# writable) is not made. The caller removes the hold when the binding fits. The
+# file is read only AFTER a binding failed its check; a binding that fits reads
+# nothing more than before. Saving or deleting the binding, and a changed stamp
+# or operation, end the hold.
 our $RECHECK_HOLD = 60;
 
 sub refusal_file {
@@ -163,8 +166,9 @@ sub remember_refusal {
     return $ok ? 1 : 0;
 }
 
-# Whether the binding's operation was read again and still refused it within the
-# last $RECHECK_HOLD seconds, under the same stamp.
+# Whether the binding's operation was read again within the last $RECHECK_HOLD
+# seconds, under the same stamp and operation. A record that is unreadable, has no
+# numeric time, or is dated in the future is not a hold.
 sub refusal_held {
     my ( $store, $b, $conn ) = @_;
     my $f = refusal_file( $store, $b->{id} ) or return 0;
@@ -176,7 +180,8 @@ sub refusal_held {
     return 0 unless ( $m->{operation} // '' ) eq $b->{operation};
     my $now = stamp_of($conn) or return 0;
     return 0 unless ( $m->{stamp}{oom} // '' ) eq $now->{oom};
-    return 0 unless _same_list( $m->{stamp}{packs}, $now->{packs} ) && _same_list( $m->{stamp}{pack_dirs}, $now->{pack_dirs} );
+    return 0 unless _same_list( $m->{stamp}{packs},     $now->{packs} );
+    return 0 unless _same_list( $m->{stamp}{pack_dirs}, $now->{pack_dirs} );
     my $age = time - $m->{at};
     return $age >= 0 && $age < $RECHECK_HOLD ? 1 : 0;
 }

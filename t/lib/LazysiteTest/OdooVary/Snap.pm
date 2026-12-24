@@ -12,12 +12,14 @@ BEGIN { eval { require Odoo::Ops::Operation; 1 } }    # absent: the file still c
 our $EXTRA = {};
 our $DROP  = [];
 our $RUNS  = 0;     # how many times the operation's report was made
+our $HOOK;          # a code ref called each time the declaration is asked for
 
 sub op_name    { 'vary.snap' }
 sub summary    { 'A snapshot whose parameters change between releases' }
 sub read_scope { return { 'x.product' => ['search_read'] } }
 
 sub params {
+    $HOOK->() if $HOOK;
     my %p = ( limit => { type => 'int', default => 20 }, %{$EXTRA} );
     delete @p{ @{$DROP} };
     return \%p;

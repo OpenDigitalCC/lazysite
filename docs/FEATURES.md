@@ -1004,9 +1004,11 @@ when it writes. Lazysite holds no Odoo model name, field name or RPC shape -
   against a stored declaration (a pack's code changed at the same stamp: an
   operation gained a parameter) is checked once against the operation as it is
   now, the declaration is stored again and the call record says `rechecked`
-  (SM1658); the binding is refused only if it fails against that, and the
-  refusal is remembered for 60 seconds in `decl/<binding>.recheck.json` so a
-  wrong binding costs one read a minute. A parameter a pack dropped is refused
+  (SM1658); the binding is refused only if it fails against that. A hold is
+  written before the read in `decl/<binding>.recheck.json` and the binding is not
+  read again for 60 seconds, whether the read showed it wrong or could not be
+  made, so a wrong binding costs one read a minute; a store the process cannot
+  write means no read is made. A parameter a pack dropped is refused
   by the operation itself (`invalid`, naming the parameter) before anything runs.
 - **The anonymous write path** (ruled Q1): a `public` binding with
   `apply: immediate` applies a write in a visitor's request. The visitor is a
