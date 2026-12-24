@@ -118,7 +118,8 @@ Work:
    the cost of the runtime counters, the `ualarm` deadline and the
    `CORE::GLOBAL` tripwire per call (MODULE-SPEC 11.3, 17.2); the `$ctx->rate`
    cost per `hit`; the clock reads of RE-1 on the pool host (study host: 0.13
-   us monotonic, 2.1 us thread CPU, `tmp/v3-clock.pl`); the breaker slot file
+   us monotonic, 2.1 us thread CPU, `tmp/v3-clock.pl`; measured on the bench
+   VM: 0.98 us and 0.80 us, `phase0/MEASUREMENTS.md` item 6); the breaker slot file
    under CGI; the deny-set `stat` at 100,000 files; the cache hit with every
    mechanism enabled against its ceiling (CORE 5.15); the `page.output`
    differential check; the load-time optree re-walk (MODULE-SPEC 17.1); the
@@ -137,8 +138,11 @@ Work:
    a connection to the worker socket from another uid and from the other
    worker; a `svc` frame with another call's token; a call child that forks,
    calls `accept` and changes process group (V3-C1). Also: the crossing per
-   call and per `svc` on an idle host against the proposed 6 ms ceiling, and,
-   if over it, the pre-forked variant with `Socket::MsgHdr` (CORE 5.8.4);
+   call and per `svc` on an idle host against the ceiling (proposed 6 ms;
+   13 ms p95 per crossing on lab hardware, with the pre-forked variant used,
+   ruled by the owner on 23 December 2026, CORE 5.8.4), and the pre-forked
+   variant with `Socket::MsgHdr` (CORE 5.8.4; the spike passed the C-32 cases
+   with `syscall(sendmsg/recvmsg)`, `phase0/SPIKE-ISOLATION.md` section 6 item 8);
    socket activation and idle exit; whether core can read the unit's cgroup
    `cpu.stat`; the kill-at-deadline path with a concurrent call; whether the
    vhost templates refuse `/lazysite/` before serving a file (CORE 5.15); the
@@ -150,6 +154,18 @@ Work:
 Exit: rulings recorded in the decision register; the budget table and the
 runtime-enforcement defaults updated from measurement; the isolation and lint
 spikes reported; the classification file committed; no runtime change.
+
+Outcome (reported in `../PHASE-0-REPORT.md`; the spec edit pass of 24 December
+2026 carried it into the spec). Rulings of the owner of 23 December 2026: the
+crossing ceiling is 13 ms p95 per crossing on lab hardware with the pre-forked
+form used, and the design goes ahead unchanged (N1); the history commit is a
+job (N3, D20); the 1.2 times pooled-hit ratio stays against the engine after
+SM1622, with an absolute figure added in phase 2 (N4); core's per-page work gets
+a per-KB figure after the real check exists, in phase 5 (N5); the wall clock and
+the CPU clock are both sampled on one call in 16 for `hot` and `post` (N6). Not
+decided: the work-area form of CORE 5.8.2, until the cause of the
+`StateDirectory=` failure is found (N2). Not run: the vhost template check on
+Apache and nginx, and the Hestia host (item 5).
 
 ### Phase 1: contract and tooling
 
@@ -181,7 +197,9 @@ Work:
 1. `Lazysite::Core` with the context object (read-only contexts, observed
    effects), the dispatcher (security slots, deadlines, counters and breakers),
    the hot path module with gate flags and the address deny-set, the decision
-   file, refusal kinds and the generated capability and config tables (CORE 5).
+   file, refusal kinds and the generated capability and config tables (CORE 5);
+   the first hot-path measurement sets the absolute pooled-hit ceiling that
+   goes beside the 1.2 times ratio (CORE 5.15, N4).
 2. The core services the modules of phases 3 and 4 need: storage (CORE 5.9),
    content (5.10), secrets, the HTTP and socket broker (`$ctx->http`,
    `$ctx->net`), `$ctx->rate` and `$ctx->gates`, `request.done` dispatch, the
@@ -190,7 +208,9 @@ Work:
    generated worker units, the worker parent and the IPC contract (CORE 5.8),
    with the kit's simulated worker; the installer installs module code in
    versioned write-once directories with the release manifest (CORE 5.8.5).
-   No module account is created (`DynamicUser`).
+   No module account is created (`DynamicUser`), except that the form of a
+   `work` area is open (CORE 5.8.2, N2: a static uid may be needed for it); the
+   `TasksMax=` term from the exec profile is set here (CORE 5.8.2).
 4. The dynamic half of `Lazysite::Module::Test` and the bench scenarios it
    generates; baselines for adopted modules recorded by the gate job.
 5. The CGI and FastCGI adapters calling the kernel for the routes it owns; at
@@ -266,7 +286,11 @@ capability gate block goes.
 
 Exit: parity green; every one of the 206 actions (05) and 108 MCP tools reached
 through the registry; the audit row for every mutating action written by core,
-compared row for row by the parity runner; manager p99 within the 2 s SLO.
+compared row for row by the parity runner; manager p99 within the 2 s SLO
+(phase 0 measured p95 only: manager-api pooled wall 951.7 ms; p99 was not
+measured, MODULE-SPEC 6.2). The per-KB figure for core's per-page work (the
+`page.output` differential check and the sanitiser, MODULE-SPEC P-13) is set
+here, once the real check exists (N5).
 
 Deleted: the 235-branch `if/elsif` chain; `Declared`; the MCP gate block; the
 hand-kept `%ACTION` table (generated from manifests from 5a); lints 22, 57
@@ -285,7 +309,11 @@ Work: the module-defined points `handlers.type`, `mail.transport`,
 (today's tokens stop verifying at the switch; a token lives at most two
 hours); `forms/smtp.conf` moves to `mail-smtp/` with a `pre` migration and
 value maps (MODULE-SPEC 12.4); the stats rollup job leaves `Daemon/Jobs.pm`; the stats installer
-lines become the module's lifecycle; the history commit settles U-3 (D20);
+lines become the module's lifecycle; the history commit is a job (D20, ruled
+23 December 2026; U-3), keeping the contract of
+`t/unit/lib/18-git-guarantee.t` (one commit per write operation, a failed
+commit reported in the same state by every surface), and how a queued job keeps
+it is phase 6 work;
 history's repository moves from `lazysite/git/` to its `work` area with a
 `pre` copy, and its bundle job feeds backups (MODULE-SPEC ST-9); `git-sync`
 takes its own mirror (D41); legacy `extension-action` calls (`script`,
@@ -389,6 +417,6 @@ legacy descriptor code in `extensions/*.pl`; the seams.
 | Bench drift accumulating within the margin over phases | Baseline re-recorded only by owner ruling; drift reported per phase |
 | Phase 5 too large to review | Split 5a/5b; 5a is mechanical and generated |
 | Identity consolidation (phase 7) weakens a control | Separate threat review; the security corpus and journey tests unchanged |
-| History commit cost (U-3) breaks the background budget | Decided in phase 0 (D20) before phase 6 starts |
+| History commit cost (U-3) breaks the background budget | Ruled a job on 23 December 2026 (D20; 62.39 ms p95 against 20 ms, `phase0/MEASUREMENTS.md` item 5); how the queued job keeps the guarantee of `t/unit/lib/18-git-guarantee.t` is phase 6 work |
 | Isolation unavailable or too costly on a deployment shape | Phase 0 spike; the first isolated module starts in phase 4, after the worker units have run in CI since phase 2; where unavailable (no systemd with a root installer, Docker) the seven isolated modules are refused (00-viability section 6) |
 | The kernel grows past its target | Per-row budgets of CORE 3 measured at every phase exit; the target itself is D40 |

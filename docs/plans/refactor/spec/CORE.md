@@ -302,7 +302,12 @@ site from `install.pl` and `lazysite upgrade`, with the migration context
 interrupted run resumes at the first unfinished script.
 
 Registry decoding: the registry is JSON. `JSON::PP` decoded a 60 KB index in
-65 ms against 0.62 ms for `Cpanel::JSON::XS` (SM1552, 03 §2). Core uses
+65 ms against 0.62 ms for `Cpanel::JSON::XS` (SM1552, 03 §2). Phase 0
+confirmed the direction on today's 146,881-byte index: the first decode in a
+fresh perl took 2.10 ms with XS against 141.5 ms with `JSON::PP` (ratio 67.35),
+and load plus first parse about 10.6 against 172.6 ms; the absolute `JSON::PP`
+figure is 2.2 times the quoted one, and the index is larger than the 60 KB
+one (`phase0/MEASUREMENTS.md` item 4; one run). Core uses
 `Cpanel::JSON::XS` when present; owner decision D9 asks to make it a hard
 dependency.
 
@@ -372,7 +377,9 @@ One route, systemd (owner decision D38). Where there is no systemd with a
 root installer, isolated modules are refused (5.8.3).
 
 Evidence (read-only study; no root on the study host, so nothing ran in a
-unit; MIGRATION phase 0 item 5 runs it):
+unit there; MIGRATION phase 0 item 5 ran the units on a lab VM, systemd
+257.13, and 123 of 123 cases passed, with the deviations noted below:
+`phase0/SPIKE-ISOLATION.md` sections 1 and 6):
 
 - The pool launcher starts as root and drops to the site user before it execs
   the processor (`tools/lazysite-pool.pl:221-245`, exec at `:427`); the daemon
@@ -389,7 +396,10 @@ and `.service`, written by the root sync step (below) from root-owned inputs
 only. The socket unit listens on `/run/lazysite/mod/<site>/<id>.sock`
 (directory `root:root 0711`, `SocketUser=` the site user, `SocketMode=0600`)
 and starts the service on the first connection (`Accept=no`). The service
-exits after 60 s without a call and systemd restarts it on failure
+exits after 60 s without a call (measured: it left at 60 s, and its socket
+stayed active; the first call after activation took 275.38 and 236.84 ms, the
+call after an idle exit 252.26 and 306.73 ms on the lab VM, `phase0/SPIKE-ISOLATION.md`
+section 3) and systemd restarts it on failure
 (`Restart=on-failure` with back-off); systemd is the supervisor, so lazysite
 runs no supervisor process and core needs no control channel. The service:
 
@@ -399,7 +409,8 @@ runs no supervisor process and core needs no control channel. The service:
   `BindReadOnlyPaths=` for `/usr`, `/lib`, `/lib64` (where present),
   `/etc/ssl/certs` and the module's code directory of the active version
   (5.8.5); with a `work` area (MODULE-SPEC ST-9) `StateDirectory=` bound at
-  `/work`, owned by the dynamic uid; `/etc/resolv.conf` only with
+  `/work`, owned by the dynamic uid (**open: this form did not start on the
+  lab image, see "Work area" below**); `/etc/resolv.conf` only with
   `isolation.dns: direct`; nothing of the site tree;
 - hardening: `NoNewPrivileges=yes`, `CapabilityBoundingSet=` (empty),
   `PrivatePIDs=yes`, `ProtectProc=invisible`, `ProcSubset=pid`,
@@ -408,16 +419,41 @@ runs no supervisor process and core needs no control channel. The service:
   `ProtectHostname=yes`, `RestrictSUIDSGID=yes`, `LockPersonality=yes`,
   `MemoryDenyWriteExecute=yes`, `RestrictNamespaces=yes`,
   `SystemCallFilter=@system-service` with `~@privileged @resources @mount
-  @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete`,
+  @debug @module @raw-io @reboot @swap @cpu-emulation @obsolete` and a second
+  `SystemCallFilter=` line that re-allows `setrlimit` and `prlimit64`, which
+  the per-call `RLIMIT_CPU` of 5.8.4 needs (with `~@resources` alone,
+  `prlimit64` killed the call child with SIGSYS; which syscall group lists
+  `prlimit64` was not checked: `phase0/SPIKE-ISOLATION.md` section 6 item 2),
   `SystemCallArchitectures=native`, `KillMode=control-group`; `LimitCPU=`,
   `LimitAS=`, `LimitNOFILE=`, `TasksMax=` (four per `max_concurrent` slot plus
-  two, so a module that runs programs can start them);
+  two, plus a term from the module's exec profile so a module that runs
+  programs can start them: 10 for `max_concurrent` 2 was enough for a module
+  with no program and not for one running `git push`, which needed 24;
+  the term's value is not set and is settled when phase 2 builds the units;
+  `phase0/SPIKE-ISOLATION.md` section 6 item 6);
 - network per `isolation.egress`: `none` and `brokered`: `PrivateNetwork=yes`,
   `RestrictAddressFamilies=AF_UNIX`; `direct`: `RestrictAddressFamilies=AF_UNIX
   AF_INET AF_INET6`, `IPAddressDeny=any`, `IPAddressAllow=` the addresses the
   sync step resolved for the declared hosts (plus the resolvers with
   `isolation.dns: direct`). Ports are not limited by the OS in `direct`
-  (residual, MODULE-SPEC T-2).
+  (residual, MODULE-SPEC T-2). A module that connects to an address outside
+  `IPAddressAllow=` sees a timeout, not a refusal: the probe's connect ended in
+  ETIMEDOUT at its 2 s limit (`phase0/SPIKE-ISOLATION.md` section 6 item 3), so
+  core's connect timeout for the module has to be short (an inference from the
+  timeout: the filter drops the packet).
+- work area, open. `DynamicUser=yes` with `StateDirectory=` bound at `/work`
+  did not start on the lab image: every form that used `StateDirectory=`
+  failed with "Failed to allocate user namespace: Operation not permitted",
+  then "Failed to set up mount namespacing". A form with a static user and a
+  work directory the sync step creates and binds started, and the work-area
+  module of the spike ran in it. The cause of the failure has not been found
+  (the logs do not show it; a failure of the dynamic user's name to resolve in
+  one run, with `libnss-systemd` missing as a possible cause, is unchecked), so
+  this section does not choose a form: the form stays open until the cause
+  is found. The `bound` form needs a static uid per work-area module, which D29
+  and the scale paragraph below (a uid only while the unit runs) did not plan
+  (`phase0/SPIKE-ISOLATION.md` section 6 item 1; `../PHASE-0-REPORT.md` section
+  3.4, N2).
 
 On every accepted connection the worker reads `SO_PEERCRED` and closes it
 unless the peer uid is the site user's (passed in the unit); mode 0600 already
@@ -429,7 +465,9 @@ range holds 4,336 ids (`systemd.exec(5)`), so with all seven isolated modules
 active at once a host serves at most 619 sites; idle exit makes the usual load
 the modules in use in the last minute. Memory: one resident parent per active
 module and site, an estimated 10 to 20 MB each (a Perl interpreter with core
-libraries; not measured on a lazysite worker; phase 0 measures). `lazysite
+libraries; not measured on a lazysite worker; the phase 0 spike did not record
+it, `phase0/SPIKE-ISOLATION.md` end of section 6). A static uid for a work-area
+module does not follow this argument (work area, above). `lazysite
 check` reports active workers per host and WARNs at 80% of the id range.
 
 **Sync step.** `lazysite-modworkers --sync <site>`, run as root by a path unit
@@ -463,7 +501,7 @@ egress mode or limits.
 
 | Shape | Isolated modules |
 |---|---|
-| systemd host with a root installer (pool, `lazysited`, Hestia with `--pool on`) | Available. Documented in systemd 257 on the study host; not run in a unit (phase 0). Hestia not verified (MODULE-MAP U-14) |
+| systemd host with a root installer (pool, `lazysited`, Hestia with `--pool on`) | Available. Documented in systemd 257 on the study host; run in a unit on the lab VM (systemd 257.13), 123 cases pass (phase 0, `phase0/SPIKE-ISOLATION.md` section 1). Hestia not verified (MODULE-MAP U-14; no run exists, `../PHASE-0-REPORT.md` section 2 item 2) |
 | systemd host, plain CGI, units installed by root | Available; the CGI process (site user) connects to the socket |
 | Docker image | Refused (D38; draft 3's D36 withdrawn). The recommended later route is one sidecar container per isolated module (its own uid, no site volume, only the socket directory shared, network per egress mode), outlined here, not specified in core API 1.0 |
 | Plain CGI without root (shared hosting) | Refused. The policy file is site-owned there, so `lazysite check` reports "security enforcement: review only" for the in-process tier too (MODULE-SPEC CAP-1) |
@@ -493,14 +531,19 @@ in the unit's PID namespace (`PrivatePIDs`, so `/proc` lists only the
 worker's own processes) other than itself and the process groups of live
 calls, which catches a descendant that changed group. No process started for a
 call outlives it, and none holds the listener. The child's `RLIMIT_CPU` is the
-class's hard deadline rounded up to the next second.
+class's hard deadline rounded up to the next second. Measured on the lab VM
+(`phase0/SPIKE-ISOLATION.md` section 5): a call with a 1,500 ms deadline was
+killed 15 to 19 ms after it, a concurrent call of the same module completed
+(0.83 and 0.84 s), and the killed call's descendant was gone.
 
 Admission (V3-M7). A connection over `max_concurrent` is answered at once with
 `{ "t": "busy" }`, which core turns into `service_unavailable`; that is not a
 fault (MODULE-SPEC RE-3). One slot is held for calls that are not anonymous
 requests (signed-in callers, gates, identity, jobs, `content.changed`): an
 anonymous request holds at most `max_concurrent - 1` slots, and a module with
-a public route has `max_concurrent` of at least 2.
+a public route has `max_concurrent` of at least 2. Measured: a third call with
+two in flight (`max_concurrent` 2) was answered `busy` in 15 and 20 ms
+(`phase0/SPIKE-ISOLATION.md` section 5).
 
 Frames: a 4-byte big-endian length, a 1-byte type, then the payload; type `J`
 is UTF-8 JSON (at most 4 MiB), type `B` a binary chunk of at most 1 MiB that
@@ -566,22 +609,47 @@ Measurement (F-MAJ-1). Core measures each call's wall time and crossing;
 unit's cgroup `cpu.stat` usage, which core reads at each window end and
 divides by the window's calls: a mean over the budget times the factor is a
 budget breach (MODULE-SPEC RE-2), as for in-process modules. The hard bounds
-are the deadline kill and `RLIMIT_CPU`.
+are the deadline kill and `RLIMIT_CPU`. Measured: the site user can read the
+unit's `cpu.stat`, and five calls of a 200 ms spin raised `usage_usec` by
+1,172,802 and 1,185,380 against 1,000,000 expected, 17 to 19 percent above the
+spin, which is the calls' own cost and is not separated in the rows. The
+per-window division by calls is core code and was not tested
+(`phase0/SPIKE-ISOLATION.md` section 4).
 
 Cost (V3-M6). Probe `tmp/v4-fork.pl` on the study host at load average about
 11 (an upper bound): fork from a 20 MB parent 4.3 ms median, 5.3 to 5.6 ms
-p95; a framed JSON round trip 0.29 to 0.37 ms median. A call costs about 1 to
-5 ms of wall time plus 0.3 ms per `svc`; a call may send at most 64 `svc`
-frames (proposed), and the next dies `service_unavailable` and is counted as a
-fault, so core-side `svc` work per call is bounded. Core charges this as the
-**crossing** (MODULE-SPEC P-13: a wall-time ceiling per call, proposed 6 ms
-p95, calibrated on an idle lab host in phase 0) and shows the count per page
-in `Server-Timing`. If phase 0 measures the per-call fork above that ceiling,
-the worker pre-forks instead: the parent keeps up to `max_concurrent` idle
+p95; a framed JSON round trip 0.29 to 0.37 ms median. This draft's line "a
+call costs about 1 to 5 ms of wall time plus 0.3 ms per `svc`" did not hold in
+the phase 0 spike (stand-in modules, lab VMs; `phase0/SPIKE-ISOLATION.md`
+sections 2, 3 and 6 item 7). Per call, p50: 7.22 to 14.83 ms with a fork per
+call and 6.22 to 14.77 ms pre-forked; per `svc`, p50: 0.60 to 1.40 ms with a
+fork per call and 1.23 to 1.69 ms pre-forked (two runs, two modules, on 2
+vCPU). The first call after idle costs 237 to 307 ms of wall time (Perl start
+and preload), which the per-call figures do not include. The same module's p95
+differed 2.6 to 3.2 times between two runs on 2 vCPU. A call may send at most
+64 `svc` frames (proposed), and the next dies `service_unavailable` and is
+counted as a fault, so core-side `svc` work per call is bounded; 66 sent were 64
+answered and 2 `service_unavailable` (section 1). Core charges the call as the
+**crossing** (MODULE-SPEC P-13: a wall-time ceiling per call, **13 ms p95 per
+crossing on lab hardware, with the pre-forked form used, ruled by the owner on
+23 December 2026 and the design goes ahead unchanged**; `../PHASE-0-REPORT.md`
+section 3.4, N1) and shows the count per page in `Server-Timing`. The 6 ms
+proposed here earlier was not met: p95 was 8.83 to 28.64 ms on 2 vCPU, and on
+the 4 vCPU bench VM, idle, in two runs, 9.07 to 12.83 ms with a fork per call
+and 7.86 to 11.05 ms pre-forked (no run under an applied load was made). The
+worker pre-forks: the parent keeps up to `max_concurrent` idle
 children that have already closed the listener, hands each accepted
-connection to one over a socket pair (`Socket::MsgHdr`, D26) and forks a
-replacement after the call ends, so the fork leaves the latency path and each
-child still serves exactly one call. Isolated modules contribute to no `hot`
+connection to one over a socket pair (`Socket::MsgHdr`, D26; the spike passed
+the C-32 cases with `syscall(sendmsg/recvmsg)` instead, and whether that is fit
+for production is not shown) and forks a
+replacement after the call ends, and each
+child still serves exactly one call. The pre-fork is in the design by that
+ruling, and this section no longer states as a measured fact that it takes the
+fork out of the latency path: on 2 vCPU the p50 was 7.6 and 6.2 ms pre-forked
+against 7.2 and 7.2 ms with a fork per call (run c11) with no change at p95,
+and on the 4 vCPU bench VM the median was 5.8 to 6.1 ms pre-forked against 7.1
+to 7.6 ms (section 2). No row separates the fork from the rest of the round
+trip. Isolated modules contribute to no `hot`
 point, and on the page-render points (`page.source`, `markdown.block`,
 `template.var`) a page makes at most 4 crossings (proposed); beyond that core
 renders the point's error marker and the render is degraded (5.15).
@@ -611,7 +679,8 @@ Per module, per declared area: a directory under the site's `lazysite/` tree
 policy (`lazysite/` 2775, files 0660, 01 §6.2), owned by the site user for
 both tiers (isolated workers reach their areas only through core, 5.8.4). The
 exception is kind `work` (MODULE-SPEC ST-9): a directory outside the site
-tree, owned by the worker's dynamic uid, the only place an isolated module
+tree, owned by the worker's uid (a dynamic uid or a static one: the form is
+open, 5.8.2), the only place an isolated module
 writes itself, never in site backups. An area of kind `templates` is scanned
 at write time (MODULE-SPEC 17.3) and is the only kind `render` reads layouts
 and theme templates from (N-m3). Core
@@ -719,8 +788,12 @@ in the document root would be answered by the web server with none of the
 rules below; under `lazysite/`, which the deny-list refuses, every hit passes
 through core. Existing `foo.html` cache files are deleted at the switch
 (MIGRATION phase 8) and refill. Whether every vhost template refuses
-`/lazysite/` before serving a file is not verified; phase 0 checks it, and
-C-31 requests a gated page by every URL that reaches its cache file.
+`/lazysite/` before serving a file is not verified: phase 0 did not run the
+check against a web server (a static read of the shipped templates found that
+the one-rule and container shapes are safe only while every request reaches the
+engine first; `../PHASE-0-REPORT.md` section 2 item 1), so the item stays open
+until it runs on a lab VM with Apache and one with nginx. C-31 requests a gated
+page by every URL that reaches its cache file.
 
 Decision file `lazysite/cache/hot/decisions` (6.2): header
 `lazysite-hot 2 <generation> <gate_generation> <flags identity>`, then the
@@ -751,6 +824,28 @@ pooled hit (proposed; MODULE-SPEC P-1, C-29). The CGI hit's target is set by
 phase 0 (D2). Its added work per hit: the decision file (memoised on identity
 in the pool), one `stat` of `flags.json`, one `stat` for the deny-set.
 
+Measured in phase 0 (`phase0/MEASUREMENTS.md` items 12 and 13; mechanism rows
+on one run, the added work only, a floor: the decision file's parse, the
+visitor-token page and the 403 path of a deny-set hit are not in it, and the
+hit with every mechanism enabled needs phase 1 code). The added work is 2.0
+us for the `flags.json` `stat`, 2.0 us for the decision-file `stat` and 1.1 us
+for the ten-prefix check (means), and 7.4 us p95 in all with the deny-set
+`stat`, which is 0.04 percent of today's hit. The deny-set `stat` is 2.58 us
+(present) and 1.53 us (absent) at 100,000 files, with no growth from 1,000;
+dentries were cached, and a cold dentry cache was not measured. The baseline
+the ratio is taken against is the finding. Today's pooled hit on the bench VM
+(4 vCPU, `phase0/MEASUREMENTS.md` item 13) was 13.15 ms mean CPU and 19.54 ms
+p95 against the 0.4 ms of the spec, which is about 1.6 ms on that host at its
+3.9 times CPU ratio to the study host (`tools/bench.pl` 241.2 against 62.2 ms).
+Part of the gap is a defect since fixed (SM1622: its probe took the hit from
+12.32 to 2.60 ms), not all of it. The ratio therefore stays at 1.2 times and
+is taken against the engine after SM1622 (owner, 23 December 2026;
+`../PHASE-0-REPORT.md` section 3.4, N4); the pooled hit is to be re-measured on
+that engine (it was not, in phase 0), and **an absolute ceiling is added in
+phase 2 from the first hot-path measurement**. On the pre-fix baseline 1.2
+times the hit is 23.451 ms, met by construction; near the probe's 2.6 ms it
+would be near 3 ms, and the added work would still be within it.
+
 Degraded renders (V3-M9). `render` marks a render degraded when any handler on
 it faulted, timed out, was refused by an open breaker or a `busy` worker, hit
 an egress failure, or exceeded the crossing cap (5.8.4). A degraded page is
@@ -780,10 +875,16 @@ non-blocking take of the decision lock, at most once per 10 s per site, and
 logs one WARN (V3-m6); until then no hit is served (HP-2).
 
 Under CGI the hot path is what makes a cache hit cheap: today a hit compiles the
-processor and its 21 parts (01 §6.3; 81 modules, 210 ms CPU on `page/cgi`,
-03 §1). The target for `page/cgi` hits is set by phase 0 measurement and the
-budget gate (owner decision D2), replacing the "no `Lazysite::` modules on the
-render path" rule.
+processor and its 21 parts (01 §6.3; study figures 81 modules, 210 ms CPU on
+`page/cgi`, 03 §1; phase 0 measured 86 modules in `%INC` and 404.5 ms CPU mean
+(p95 511.4) with today's twenty extensions, 338.8 ms with none, 244 ms of it
+compile, on the bench VM, `phase0/MEASUREMENTS.md` items 1 and 2, run D). The
+twenty extensions add about 66 ms CPU to a CGI request; a pooled page request
+shows no measurable change; a pooled cache hit costs 2.0 ms more CPU on
+average and 6.0 ms more at p95 (11.14 to 13.15 and 13.52 to 19.54 ms; one run).
+The target for `page/cgi` hits is set from that baseline and the
+budget gate (owner decision D2, phase 8), replacing the "no `Lazysite::` modules
+on the render path" rule.
 
 ### 5.16 Security primitives
 
@@ -845,8 +946,10 @@ file under the deny lock and set its mtime; `lazysite/gates/deny.count` (live
 entries per module) is updated under the same lock for the quotas. Expired
 files are removed by the daemon's hourly sweep and by writers (at most 1,000
 per write). The cap of 100,000 entries (proposed) is a directory that ext4
-looks up by hashed name, not by scan (phase 0 measures the `stat` at that
-size). Listing (`gates->denied_list`, `lazysite check`) reads the directory and
+looks up by hashed name, not by scan (phase 0 measured the `stat` at that
+size: 2.58 us present and 1.53 us absent at 100,000 files, no growth from
+1,000, on the filesystem of the bench host with the dentries cached; a cold
+dentry cache was not measured, `phase0/MEASUREMENTS.md` item 12). Listing (`gates->denied_list`, `lazysite check`) reads the directory and
 is never on the request path.
 
 Safeguards, checked by core in `deny_address` (each refusal dies
@@ -888,10 +991,22 @@ unreadable. Gate responses are served with `Cache-Control: no-store` and
 Per MODULE-SPEC 11.3, with owner decision D31 (amending D25):
 
 - Clocks. Wall time per call from `Time::HiRes::clock_gettime(CLOCK_MONOTONIC)`
-  (0.13 us per read on the study host, Perl loop included); CPU time from
-  `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (2.1 us per read here; it is a
-  system call, not a vDSO read), taken on every call of `warm`, `cold` and
-  `background` classes and on one call in 16 of `hot` and `post` classes.
+  (0.13 us per read on the study host, Perl loop included; 0.98 us measured on
+  the bench VM, 7.5 times that); CPU time from
+  `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` (2.1 us per read on the study host,
+  where it is a system call, not a vDSO read; 0.80 us measured on the bench VM,
+  0.38 times that: `phase0/MEASUREMENTS.md` items 6 and "How fast this host is").
+  Both clocks are read on every call of `warm`, `cold` and
+  `background` classes and, for `hot` and `post`, **both on the same one call in
+  16** (owner, 23 December 2026; `../PHASE-0-REPORT.md` section 3.4, N6; the
+  wall clock was read on every call in draft 4). The measured overhead of a
+  call, on the bench VM and with the wall clock read on every call: sampled 2.36
+  us (the draft's figure was about 0.3 us, about 8 times less), 4.7 percent of
+  the 50 us `hot` ceiling; measured 4.07 us (the draft's was about 4.5 us), 8.1
+  percent. The sampled figure for the form ruled here, with the wall clock on the
+  same one call in 16, was not measured; the figures are one run on one host
+  (the mechanism rows are stand-in wrappers, not core's dispatcher; the real
+  counters need phase 1 code, `phase0/MEASUREMENTS.md` items 6 and 14).
   `times` is not used (10 ms resolution, N-M1). Probe: `tmp/v3-clock.pl`.
 - Windows. Per module and point, per 60 s window: calls, faults, summed CPU
   and the maximum, kept per process and merged at flush; budgets are judged on
@@ -908,6 +1023,12 @@ Per MODULE-SPEC 11.3, with owner decision D31 (amending D25):
   every 1 s or 500 calls in the pool. Dispatch reads the slot's state with one
   `stat` of the file and a positioned read when its mtime changed. CGI
   processes therefore trip and see breakers like pool workers do (N-M2).
+  Cost under CGI (measured on stand-in code; the real file and contention need
+  phase 1 code, `phase0/MEASUREMENTS.md` item 8): the first read 119.6 us and
+  the end-of-request flush 69.9 us mean (p95 246.3 and 163.8 us). That is small
+  against a CGI request of about 400 ms CPU (0.05 percent for both at the
+  mean); no ceiling is stated here to compare it with, and the flush is within
+  the 300 us `post` ceiling (MODULE-SPEC 6.2).
 - Deadlines. In-process, one interval timer per process owned by core's
   deadline stack: every deadline (a module call, `WarmFork`'s request timeout,
   today `WarmFork.pm:283`, a route's `timeout_s`) is pushed with its expiry,

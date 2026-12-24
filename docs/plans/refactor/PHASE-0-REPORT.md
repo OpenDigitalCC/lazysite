@@ -6,11 +6,12 @@ December 2026. The detail is in `phase0/MEASUREMENTS.md`, `phase0/SPIKE-ISOLATIO
 file and row.
 
 **In short.** Of the six work items, items 3, 4 and 6 are done, item 1 is done for what blocks
-phase 0, and items 2 and 5 are done except for the parts listed in section 2. One of the six
-Exit criteria rows in the table of section 1 is not met: the budget table and enforcement
-defaults are not yet updated from the measurements. The isolation spike row is met, with one
-check not run (the Hestia vhost templates); the vhost check on Apache and nginx and the spike on a
-Hestia host have since been run (section 2). Four findings change
+phase 0, and items 2 and 5 are done except for the parts listed in section 2. When this report was written
+one of the six Exit criteria rows in the table of section 1 was not met: the budget table and
+enforcement defaults were not yet updated from the measurements. The spec edit pass of 24
+December 2026 did that (section 1, section 4), so all six rows are met, the isolation spike
+row with one check not run (the Hestia vhost templates); the vhost check on Apache and nginx
+and the spike on a Hestia host have since been run (section 2). Four findings change
 the spec:
 
 - the crossing of an isolated call is 8.8 to 28.6 ms at p95 against a 6 ms ceiling, with and
@@ -36,7 +37,7 @@ the classification file committed; no runtime change."
 | Exit criterion | State | Where, or what it needs |
 |---|---|---|
 | Rulings recorded in the decision register | Done for what blocks phase 0 and for the order of work; the rest stays open for phase 1 | `DECISIONS.md`: the twelve phase-0 decisions ruled 18 December 2026; "phase 1 follows phase 0" (20 December); the rulings of 21 December on stable and freeze, added with this report. The decisions that block phase 1 are not yet ruled (section 3) |
-| The budget table and the runtime-enforcement defaults updated from measurement | **Not done.** The measurements exist; `MODULE-SPEC` 6.2, 11.3 and `CORE` 5.15, 5.17 are not edited | Needs the owner's ruling on the three values that moved (crossing ceiling, `content.changed`, the pooled-hit baseline) and one edit pass over the spec from the list in section 4 |
+| The budget table and the runtime-enforcement defaults updated from measurement | **Done on 24 December 2026.** The owner ruled the three values that moved on 23 December (section 3.4), and the edit pass over the spec from the list in section 4 is made: `MODULE-SPEC` 6.2, 11.2 and 11.3 and `CORE` 5.8, 5.15, 5.17 carry the figures; section 4 says where each row landed. Open after the pass: the work-area form (N2), the Hestia vhost templates, and the items listed in section 4 as unsettled | The pass is a documents-only change under `docs/plans/refactor/` (the spec files, `README.md` and `00-viability.md`) |
 | The isolation spike reported | **Done, with one check not run** | `phase0/SPIKE-ISOLATION.md`: 123 of 123 cases pass, 4 not covered. The vhost template check on Apache and nginx was run afterwards (`phase0/VHOST-CHECK.md`), and the spike on a Hestia host (`phase0/HESTIA-U14.md`: 123 of 123 after a harness change for Hestia's `/proc` mount). Not run: the Hestia vhost templates (section 2) |
 | The lint spike reported | Done | `phase0/SPIKE-LINT.md`, `phase0/lint-spike.pl`, `phase0/lint-spike-hits.tsv`: 806 hits, 20 false positives (2.5 percent) |
 | The classification file committed | Done | `phase0/test-classification.tsv` (2,197 rows), `test-classification-judged.tsv`, `classify-tests.pl`; the parity corpus `phase0/parity-corpus.jsonl` (763 lines) and `parity-corpus-gaps.tsv` |
@@ -175,12 +176,18 @@ question. What follows from each:
   3.1 stands as recorded.
 - N6: the wall clock and the CPU clock are both sampled on one call in 16 for `hot` and `post`.
 
-The spec edit pass that carries these into the spec files is not yet done.
+The spec edit pass that carries these into the spec files is done (24 December
+2026): N1 in `CORE` 5.8.4 and `MODULE-SPEC` P-13; N3 in `MODULE-SPEC` 6.2,
+`MODULE-MAP` U-3 and `MIGRATION` phases 0 and 6; N4 in `CORE` 5.15 and
+`MODULE-SPEC` P-1; N5 in `MODULE-SPEC` P-13 and `MIGRATION` phase 5; N6 in
+`CORE` 5.17 and `MODULE-SPEC` RE-1. N2 is not decided, and `CORE` 5.8.2 says
+so.
 
 ## 4. Revisions to the spec
 
 Each row names the statement, what the figure says, and whether it confirms or changes it.
-The spec files are not edited by this report.
+This report did not edit the spec files; the edit pass of 24 December 2026 did, and the list
+after the table says where each row landed.
 
 | # | Statement (where) | Figure | Effect |
 |---|---|---|---|
@@ -212,10 +219,55 @@ The spec files are not edited by this report.
 | 26 | MODULE-SPEC 11.1 `compile_cpu_ms` cap 30 | `optree.compile` mean 49.16 ms wall per file, p95 94.33 ms | **Unsettled**: wall in a fresh perl including shared engine modules, not CPU of the module's own compile (C-23 measures that) |
 | 27 | The hot path's `post` ceiling 300 us | Breaker flush p95 163.8 us under CGI | Within |
 
+Where each row landed (the edit pass of 24 December 2026; section numbers of the files named):
+
+1. `MODULE-SPEC` 6.2, the note after the basis paragraph; `00-viability` section 2 item 4 and
+   the runtime table of section 4.
+2. `CORE` 5.15, hit-path ceiling; `MODULE-SPEC` P-1; `MIGRATION` phase 2 work item 1.
+3. `CORE` 5.15, the measured paragraph; `CORE` 5.16, address deny-set.
+4. `CORE` 5.17, clocks; `MODULE-SPEC` 11.3 RE-1; `MIGRATION` phase 0 item 2.
+5. `MODULE-SPEC` 6.2 note; `MODULE-MAP` U-3; `MIGRATION` phase 6 and the risks of section 7;
+   `00-viability` risks and D20.
+6. `MODULE-SPEC` P-13 (no number; a per-KB figure after the real check exists); `MIGRATION`
+   phase 5.
+7. `CORE` 5.8.4, Cost; `MODULE-SPEC` P-13; `MIGRATION` phase 0 item 5; `00-viability` risks;
+   `README`.
+8. `CORE` 5.8.4, Cost (the pre-fork stays by the ruling; the claim is no longer stated as
+   measured).
+9. `CORE` 5.8.2 (the work-area bullet and the identity and view bullet), 5.8.2 scale
+   paragraph and 5.9: stated as open (N2); `MIGRATION` phase 2 work item 3.
+10. `CORE` 5.8.2, hardening.
+11. `CORE` 5.8.2, `TasksMax=`; `MIGRATION` phase 2 work item 3.
+12. `CORE` 5.8.2, network.
+13. `CORE` 5.8.2, Units; `CORE` 5.8.4, Cost (first call after idle).
+14. `CORE` 5.8.4, Measurement.
+15. `CORE` 5.8.4, call child containment.
+16. `CORE` 5.8.4, Admission.
+17. `CORE` 5.8.2 evidence and 5.8.3 table; `00-viability` risks.
+18. `MODULE-SPEC` 8.5, rate buckets.
+19. `CORE` 5.17, shared state.
+20. `MODULE-SPEC` 17.2.
+21. `MODULE-SPEC` 17.1.
+22. `MODULE-SPEC` F-23 (the pure lists) and 17.1 (imports, anonymous subs). Left open: whether
+    `flock`, `umask`, `waitpid` and `pipe` join the op list or the source scan covers them;
+    `SPIKE-LINT.md` offers both and phase 1 builds the lint.
+23. `CORE` 5.6, registry decoding.
+24. `CORE` 5.15, the CGI paragraph.
+25. `MODULE-SPEC` 6.2 note; `MIGRATION` phase 5 exit.
+26. `MODULE-SPEC` P-6 (unsettled until C-23, from phase 2).
+27. `MODULE-SPEC` 6.2 note; `CORE` 5.17, shared state.
+
+The rulings: N1 in `CORE` 5.8.4 and `MODULE-SPEC` P-13 (13 ms p95 per crossing on lab hardware,
+pre-forked form used); N2 in `CORE` 5.8.2, work area (open, nothing chosen); N3 in
+`MODULE-SPEC` 6.2, `MODULE-MAP` U-3 and `MIGRATION` phases 0 and 6; N4 in `CORE` 5.15 and
+`MODULE-SPEC` P-1; N5 in `MODULE-SPEC` P-13 and `MIGRATION` phase 5; N6 in `CORE` 5.17 and
+`MODULE-SPEC` RE-1.
+
 ## 5. What phase 1 starts from
 
-- The measurements and the spike results are in `phase0/`; the spec is unchanged until the
-  edit pass of section 4 and the rulings N1 to N6 are made.
+- The measurements and the spike results are in `phase0/`; the spec carries them and the
+  rulings N1, N3 to N6 since the edit pass of 24 December 2026 (section 4); N2, the work-area
+  form, is not decided.
 - The lint spike gives the first work item of phase 1 (`lazysite module lint`): the walk, the
   judge rules and 806 labelled hits are an input corpus, and the list of core functions
   modules call is the first draft of the `$ctx` surface.

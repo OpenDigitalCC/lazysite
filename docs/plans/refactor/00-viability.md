@@ -40,8 +40,12 @@ breakers that never switch a security module off and hard deadlines (D31).
 In-process modules, including those whose HTTP calls core performs, remain
 trusted, reviewed Perl: their checks catch mistakes, not malice (D3, D37).
 What that costs for modules holding egress or secrets is stated, not hidden
-(MODULE-SPEC 10.1). The design is unproven until phase 0 runs the isolation
-spike and the cache-hit and crossing measurements (MIGRATION phase 0).
+(MODULE-SPEC 10.1). Phase 0 has run the isolation spike (123 of 123 cases
+pass on a lab VM; the vhost templates and the Hestia host not run) and the
+cache-hit and crossing measurements (`phase0/MEASUREMENTS.md`,
+`phase0/SPIKE-ISOLATION.md`); the owner ruled on 23 December 2026 that the
+design goes ahead unchanged with a crossing ceiling of 13 ms p95 on lab
+hardware (`PHASE-0-REPORT.md` section 3.4).
 
 Stay on Perl and the current deployment (CGI, the FastCGI pool, warm-fork).
 No framework port. No compiled executor now; its contract is specified so it
@@ -71,8 +75,11 @@ can be built later without changing the core.
    sockets or runs programs runs in a worker the operating system confines;
    the rest are checked by capability, lint and review, which catch mistakes
    rather than malice (MODULE-SPEC 10.1).
-4. **Performance stays where it is.** The pooled hit (0.4-0.5 ms, 03 summary 4)
-   is kept by a hot-path module and a decision file that loads no module code
+4. **Performance stays where it is.** The pooled hit (0.4-0.5 ms, 03 summary 4;
+   13.15 ms mean CPU on the bench VM in phase 0, about 1.6 ms at its 3.9 times
+   CPU ratio for the 0.4 ms, with a since-fixed defect, SM1622, part of the
+   gap: `phase0/MEASUREMENTS.md` item 13) is kept by a hot-path module and a
+   decision file that loads no module code
    for a cacheable anonymous hit; modules on hot points must preload in the pool
    and fit a per-handler budget; everything else loads lazily on its point
    (MODULE-SPEC 11, CORE 5.15).
@@ -100,7 +107,7 @@ can be built later without changing the core.
 
 | Option | Answer | Reason |
 |---|---|---|
-| Perl, current deployment | **Recommended** | The pooled hit is already 0.4-0.5 ms; the measured problems are cold starts, relays under host load and Odoo waits (03 summary 3-4), which modularisation with lazy loading and declared execution addresses |
+| Perl, current deployment | **Recommended** | The pooled hit is already 0.4-0.5 ms (phase 0 measured 13.15 ms mean CPU on the bench VM, part of it a defect since fixed, SM1622, and the baseline is to be re-run: `phase0/MEASUREMENTS.md` item 13); the measured problems are cold starts, relays under host load and Odoo waits (03 summary 3-4), which modularisation with lazy loading and declared execution addresses |
 | Mojolicious / Dancer2 / Plack port | **Not recommended** (D8) | No gain over the pool on the hot path; rewrite of about 1.5 MB of glue; its daemon-behind-proxy model conflicts with "nothing added to nginx" and Hestia unless run under a FastCGI adapter, which discards most of its value (03 summary 5, §3). A PSGI adapter for the kernel stays possible (CORE 5.1) if a host ever needs one |
 | Compiled executor (Rust or C) | **Deferred** (D7) | Could cut a hit from about 400 us to tens of us and idle memory from about 43 MB per site (03 summary 6), but re-implements security decisions in a second language, which lint 42 shows drifting even between two Perl copies (03 §4 cost); a new toolchain needs an owner ruling; no figure in the tree shows hot-path CPU to be the binding cost. The kernel's hot path and its decision file are specified as the contract an executor would read (CORE 6.5), so the option stays open at no cost now |
 
@@ -141,15 +148,15 @@ one from. The scale, from the measured tree:
 | Hot-path regression from dispatch | 03 §6.1: an empty point costs a hash lookup; a loaded module costs compile | Decision file, preload class, budgets, bench gate on every phase (MIGRATION 2) |
 | Parity break in a frozen surface | ADR 0008 lists nine | Parity runner comparing headers, audit and access log; frozen names claimed explicitly |
 | An in-process module can do anything the site user can | Inherent to D3 for the in-process tier; since D37 this includes modules holding egress or outside-service secrets (`oidc`, `payments`, `include`, `oembed` and others), where a defect reached by remote content runs as the site user | Core performs their HTTP and decodes with allowlisted libraries; own parsers or protocol libraries force `io_deps` and isolation; checks catch mistakes; review by a second party (D22), provenance (D35) and the policy file carry the rest; ruling 210 keeps site code out of the engine |
-| Isolation unavailable on a host | CORE 5.8.3: socket-activated systemd units with a root installer (documented in systemd 257 on the study host; not run); Docker refused (D38) | The seven isolated modules are refused there (`git-sync`, `history`, `mail`, `mail-smtp`, `notify-xmpp`, `odoo`, `pandoc`); without root the in-process checks are review only, because the policy file is site-owned there; `lazysite check` says so. A Docker sidecar container is a later option |
-| Isolation costs more than expected | Fork measured at 4.3 ms on the study host, round trip 0.29 to 0.37 ms (review 08); crossing unmeasured end to end | Phase 0 spike against a 6 ms p95 ceiling with a pre-forked fallback; at most 4 crossings per page; isolated modules on no hot point; identity verdicts cached |
-| The isolation directives do not behave as documented | Read from `systemd.exec(5)` on systemd 257, not run (no root on the study host) | Phase 0 spike runs C-32 on a lab host before phase 2 builds the units (MIGRATION phase 0 item 5) |
-| Runtime enforcement and the hot-path mechanisms add cost | Unmeasured | Phase 0 measures; hit ceiling 1.2 times today's pooled hit (CORE 5.15); core's dispatch budget gated (MODULE-SPEC P-13) |
+| Isolation unavailable on a host | CORE 5.8.3: socket-activated systemd units with a root installer (documented in systemd 257 on the study host; run in a unit on a lab VM in phase 0, 123 of 123 cases pass; Hestia not run); Docker refused (D38) | The seven isolated modules are refused there (`git-sync`, `history`, `mail`, `mail-smtp`, `notify-xmpp`, `odoo`, `pandoc`); without root the in-process checks are review only, because the policy file is site-owned there; `lazysite check` says so. A Docker sidecar container is a later option |
+| Isolation costs more than expected | Fork measured at 4.3 ms on the study host, round trip 0.29 to 0.37 ms (review 08); crossing measured end to end in phase 0 with stand-in modules: p95 8.83 to 28.64 ms on 2 vCPU, 7.86 to 12.83 ms on 4 vCPU idle (`phase0/SPIKE-ISOLATION.md` section 2) | Ceiling 13 ms p95 per crossing on lab hardware with the pre-forked form used (owner, 23 December 2026; the proposed 6 ms was not met); at most 4 crossings per page; isolated modules on no hot point; identity verdicts cached |
+| The isolation directives do not behave as documented | Read from `systemd.exec(5)` on systemd 257; run on a lab VM in phase 0: 123 of 123 cases pass, with deviations (the work-area form, `~@resources` against `RLIMIT_CPU`, `TasksMax=`; CORE 5.8.2) | The work-area form is open until the cause of the `StateDirectory=` failure is found (`PHASE-0-REPORT.md` N2) |
+| Runtime enforcement and the hot-path mechanisms add cost | Measured in phase 0 on stand-in code: the pooled hit's added work is 7.4 us p95; core's dispatch floor 24.09 us p95 against the 50 us `hot` ceiling; the clock cost differs from RE-1 (`phase0/MEASUREMENTS.md` items 6, 7, 13) | Hit ceiling 1.2 times today's pooled hit against the engine after SM1622, with an absolute figure added in phase 2 (CORE 5.15); core's dispatch budget gated (MODULE-SPEC P-13) |
 | The kernel exceeds its size target | Estimate 20,000 to 24,600 against draft 1's 20,000 (CORE 3) | D40; per-component budgets measured at each phase exit |
 | Security weakened during identity consolidation | Phase 7 touches every sign-in path | Own threat review and security register entry; security corpus unchanged |
 | The migration stalls half-way with two systems | Strangler projects do | Every phase ships and deletes; adopted modules make the registry complete from phase 1, so a stall leaves one registry, not two |
 | Budgets set wrongly | Values are proposals | Calibrated in phase 0 (D6) |
-| History commit cost under content.changed | Unmeasured (MODULE-MAP U-3) | Ruled before phase 6 (D20) |
+| History commit cost under content.changed | Measured in phase 0: 62.39 ms p95 against the 20 ms ceiling (`phase0/MEASUREMENTS.md` item 5; MODULE-MAP U-3) | Ruled a job (D20, 23 December 2026); how a queued job keeps the guarantee of `t/unit/lib/18-git-guarantee.t` is phase 6 work |
 | Agents work around a missing point | 04 §3.1 | Points enumerated in the schema; lint forbids the workarounds; guide tells them to stop |
 
 ## 7. Decisions for the owner
@@ -179,7 +186,7 @@ Each has a recommendation. Spec sections that depend on one cite it.
 | D17 | Strangler sequencing (MIGRATION) and the removal of legacy descriptors and shims in phase 9 | Yes |
 | D18 | Test-estate classification in phase 0; white-box tests rewritten or replaced as code moves | Yes |
 | D19 | CRA technical documentation restamped at phase 9, before CE marking is due (11 December 2027) | Yes; earlier if phase 9 slips past mid-2027 |
-| D20 | History's git commit: synchronous with the save or a job | Measure in phase 0; prefer a job if over the content.changed ceiling, provided `t/unit/lib/18-git-guarantee.t`'s guarantee can be kept another way |
+| D20 | History's git commit: synchronous with the save or a job | Measure in phase 0; prefer a job if over the content.changed ceiling, provided `t/unit/lib/18-git-guarantee.t`'s guarantee can be kept another way. **Ruled a job on 23 December 2026** (62.39 ms p95 against 20 ms; `PHASE-0-REPORT.md` section 3.4) |
 | D21 | **Amended by D37.** Trust model with two tiers: in-process modules are trusted, reviewed code whose checks catch mistakes, not malice; any module holding egress, `net.socket`, `process.exec`, outside-service secrets or `io_deps` runs in an OS-isolated module worker (own uid, no new privileges, filesystem view of its own areas, network per its egress mode, resource limits, killed at its deadline), started by a root supervisor and reached over the IPC contract (MODULE-SPEC 10.1, 10.3; CORE 5.8) | Yes; one in-process exception, `render`, whose egress is only through core's broker and whose path cannot pay a process crossing per page |
 | D22 | Gates and review owned by core: the conformance file generated and not editable; the gate runs core's kit, fixtures and bench, never the module's; baselines held in core's tree and changed only by an owner-reviewed commit; every module change approved by a second party that is not the authoring agent, from a generated checklist; elevated, tier, `system` and `auto_install` changes need an owner ruling (MODULE-SPEC 10.5, 14.3) | Yes; the second party is the owner or a reviewer the owner names, never the agent that wrote the change |
 | D23 | Isolation waiver where a host cannot isolate (plain CGI without root, dev server) | **Superseded: amended by D30, which D37 withdraws; no waivers.** Draft 2: refuse isolated-tier modules by default; allow an operator waiver per module and site, recorded in `modules.state.json` and the audit log |

@@ -556,6 +556,32 @@ under 2 s (05 §4); the session check of three hook calls measured 3.3 ms warm
 (03 §6.1). The ceilings are gates on CPU counters measured by core's CI
 (14.3) and watched at run time (11.3), not on wall time under load (03 §6.2).
 
+Phase 0 measured these bases on the bench VM (4 vCPU; CPU-bound Perl about 3.9
+times slower than on the study host, `tools/bench.pl` 241.2 against 62.2 ms;
+`phase0/MEASUREMENTS.md`, "How fast this host is"), and the bases change:
+
+- The pooled cache hit was 13.15 ms mean CPU (p95 19.54), not 0.4-0.5 ms (0.4
+  ms is about 1.6 ms at that ratio), and page/pool 13.74 ms (run D), not 5.5
+  ms. A defect since fixed (SM1622) inflated the hit: its probe took the hit
+  from 12.32 to 2.60 ms, so the baseline is to be re-run on the fixed engine
+  (`phase0/MEASUREMENTS.md` items 1 and 13; `../PHASE-0-REPORT.md` section 4
+  row 1, section 3.4 N4).
+- Manager and DAV SLO p99 under 2 s: measured at p95 only, manager-api pooled
+  wall 951.7 ms, manager-page CGI wall 1,511 ms, dav pooled wall 771.7 ms; these
+  are consistent with the SLO at p95, and p99 was not measured (item 1).
+- `content.changed` 20 ms: today's history commit is 45.97 ms mean and 62.39 ms
+  p95 on the bench VM (git children 37.17 ms), over the ceiling by 3.1 times at
+  p95; scaled by the 3.9 times ratio it would be about 16 ms, but the lab has no
+  faster core, so the figure could not be re-measured (`phase0/MEASUREMENTS.md`
+  item 5). **The owner ruled the history commit a job (23 December 2026, D20,
+  `../DECISIONS.md`; `../PHASE-0-REPORT.md` section 3.4, N3).** The job keeps
+  the contract of `t/unit/lib/18-git-guarantee.t`: version recording can never
+  silently cease (one commit per write operation, and a failed commit reported
+  in the same state by every surface); how a queued job keeps it is phase 6 work
+  (MODULE-MAP U-3, MIGRATION phase 6).
+- `post` 300 us: the breaker slot flush under CGI is 69.9 us mean and 163.8 us
+  p95, within (item 8).
+
 ### 6.3 The catalogue
 
 Columns: **Kind**; **Fires** (where and when); **Args** (the `$args` hash; the
@@ -1090,7 +1116,10 @@ small positioned read and write on a handle each process keeps open; the count
 is the sliding-window estimate from the current and previous window. Memory and
 disk are bounded by `max_keys`; when two keys share a slot the older entry is
 replaced, so a count can be low, never high. Shared by every process of the
-site. Cost: tens of microseconds per `hit` (estimate; phase 0 measures).
+site. Cost: tens of microseconds per `hit` (estimate; phase 0 measured 20.71
+us mean and 40.73 us p95 with the handle kept open, and 30.19 and 64.64 us
+with a fresh handle, on stand-in code; contention and the real bucket need
+phase 1 code, `phase0/MEASUREMENTS.md` item 8).
 
 The address deny-set is one core-owned file per denied address (at most
 100,000, proposed), each with the module, reason and expiry; lookup is one
@@ -1519,19 +1548,19 @@ a module worker. This keeps the property 03 §6.3 calls the engine's strongest:
 
 | Id | Requirement | Enforced by |
 |---|---|---|
-| P-1 | An anonymous cache hit makes zero module calls and loads no module code: the hot path reads only core data (decision file with gate flags and page-gate keys, address deny-set); its CPU p95 with every mechanism enabled is at most 1.2 times today's pooled hit (proposed, `CORE.md` 5.15) | dispatcher counter; C-29; no point fires in phase 4 (CORE 5.2) |
+| P-1 | An anonymous cache hit makes zero module calls and loads no module code: the hot path reads only core data (decision file with gate flags and page-gate keys, address deny-set); its CPU p95 with every mechanism enabled is at most 1.2 times today's pooled hit, taken against the engine after SM1622, with an absolute figure added in phase 2 from the first hot-path measurement (proposed, `CORE.md` 5.15; the added work measured in phase 0 is 7.4 us p95, `phase0/MEASUREMENTS.md` item 13) | dispatcher counter; C-29; no point fires in phase 4 (CORE 5.2) |
 | P-2 | A module adds 0 to `modules`, `execs` and `failed_stats` on `page/pool` and `page/cgi` hits | bench counters (exact, SM1496 margins); C-21 |
 | P-3 | `cgi_modules_hot` is 0 in core API 1.x | schema; C-21 |
 | P-4 | A module adds no program start to a page request (`execs_per_request` 0, measured as no increase over core's baseline, which today has `page/cgi` execs 1); a program runs only in a job, a service, a CLI verb, or a route or action in a worker, `warm_fork` or `relay` | schema; C-21 |
 | P-5 | Each handler's CPU p95 (thread CPU clock) over at least 200 calls on core-generated fixtures, worst-case-state fixtures (C-35) and the module's own is within its `budget.hooks` value; the sum over all enabled handlers at a point is within the point's aggregate, or the registry build refuses | R-6; registry builder; C-22 |
-| P-6 | Compile CPU of the module in a fresh process (with its `io_deps` loaded, for isolated modules) is within `compile_cpu_ms`; RSS delta of a worker after preload and after 500 requests within `rss_kb` | C-23 |
+| P-6 | Compile CPU of the module in a fresh process (with its `io_deps` loaded, for isolated modules) is within `compile_cpu_ms`; RSS delta of a worker after preload and after 500 requests within `rss_kb` (phase 0 measured wall time of a `require` in a fresh perl, including the engine modules each file loads: 49.16 ms mean and 94.33 ms p95 per file on 60 payload files, against the cap of 30; that is not the CPU of the module's own compile, so the cap is **unsettled** until C-23 measures it, from phase 2, `MIGRATION.md` section 2; memory at 500 requests was not measured; `phase0/MEASUREMENTS.md` items 11 and 16) | C-23 |
 | P-7 | File-scope state is `none`, or `registered` (declared to core's per-request reset); no `our` or file-scope `my` holds request data | lint F-15; C-24 (two requests with different identities in one process; the second sees nothing of the first) |
 | P-8 | Every hook carries `when` (R-18); the builder prints each warm and cold hook's estimated firing rate against the site's recent access log, and the review checklist flags a warm hook matching over 10% of requests (proposed) | R-18; review |
 | P-9 | Output-producing handlers declare cacheability: `blocks[].bakes`, `per_viewer`; a per-viewer output is never written to the shared cache; a page with a page-gate key, or a degraded render (a handler faulted, timed out or was refused), is never written to it | C-25; C-31 |
 | P-10 | No egress on `hot` and `post` points; on `warm` points only where the catalogue allows it, within the egress budget | lint F-17; EG-3; catalogue |
 | P-11 | Slow patterns are refused on hot and warm handlers: a pattern compiled per call from variable text, a read of a whole store without `cached`, a loop over the content tree | lint F-18 (best effort, 17.1) |
 | P-12 | A module that is not preloaded is compiled on its first dispatch only | dispatcher; C-29 |
-| P-13 | Core's own dispatch cost (context construction, `when` evaluation, the `storage_nonempty` stat, clock reads and counters, the breaker slot read), its per-page work for modules (the `page.output` differential check, the sanitiser) and the isolation crossing (a wall-time ceiling per call, proposed 6 ms p95, judged per window; at most 4 crossings per page on render points, `CORE.md` 5.8.4) are core budgets measured in phase 0 and gated on core changes, not charged to modules' CPU budgets | bench; `Server-Timing`; MIGRATION phase 0 |
+| P-13 | Core's own dispatch cost (context construction, `when` evaluation, the `storage_nonempty` stat, clock reads and counters, the breaker slot read), its per-page work for modules (the `page.output` differential check, the sanitiser) and the isolation crossing (a wall-time ceiling per call, 13 ms p95 per crossing on lab hardware with the pre-forked form used, ruled by the owner on 23 December 2026 and measured at 7.86 to 11.05 ms p95 pre-forked on the 4 vCPU bench VM, idle, in two runs, `phase0/SPIKE-ISOLATION.md` section 2; judged per window; at most 4 crossings per page on render points, `CORE.md` 5.8.4) are core budgets gated on core changes, not charged to modules' CPU budgets. Phase 0 measured the crossing and core's dispatch floor (`phase0/MEASUREMENTS.md` item 7), and gave no number for core's per-page work: its lower bound is the `page.output` differential stand-in (regex only, no sanitiser) at 1.08, 1.79 and 8.45 ms p95 at 5, 20 and 100 KB (about 80 us per KB there, item 10), and **the per-page figure is a per-KB figure set after the real check exists (phase 5; owner, 23 December 2026, N5)** | bench; `Server-Timing`; MIGRATION phase 0 |
 | P-14 | Runtime: every handler call is measured in production; budget breaches are reported on window percentiles; faulting modules are degraded by core's breakers, security points never (11.3) | 11.3; C-34 |
 
 ### 11.3 Runtime enforcement
@@ -1540,15 +1569,23 @@ Owner decision D31 (amending D25). Values marked proposed are calibrated in
 phase 0.
 
 - RE-1 Measure. Core times every module handler call in production: wall time
-  with `Time::HiRes::clock_gettime(CLOCK_MONOTONIC)` on every call; own CPU
-  time with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)` on every call of the
-  `warm`, `cold` and `background` classes and on one call in 16 of the `hot`
-  and `post` classes (a per-process counter, not random); egress waits
+  with `Time::HiRes::clock_gettime(CLOCK_MONOTONIC)` and own CPU
+  time with `clock_gettime(CLOCK_THREAD_CPUTIME_ID)`, both on every call of the
+  `warm`, `cold` and `background` classes and, for the `hot` and `post`
+  classes, both on the same one call in 16 (a per-process counter, not random;
+  owner, 23 December 2026, `../PHASE-0-REPORT.md` section 3.4 N6; draft 4 read
+  the wall clock on every call); egress waits
   separately. `times` is not used: its resolution is 10 ms (`CLK_TCK` 100 on
   the study host), coarser than every per-call ceiling. Cost on the study host:
   0.13 us per monotonic read and 2.1 us per thread-CPU read, Perl loop included
-  (`tmp/v3-clock.pl`), so a sampled hot call pays about 0.3 us and a measured
-  call about 4.5 us (P-13 carries it). For an isolated module, core measures
+  (`tmp/v3-clock.pl`). Measured on the bench VM in phase 0 (stand-in wrappers,
+  one run, with the wall clock read on every call; `phase0/MEASUREMENTS.md` item
+  6): 0.98 us per monotonic read (7.5 times the study host's) and 0.80 us per
+  thread-CPU read (0.38 times); a sampled hot call pays 2.36 us (4.7 percent of
+  the 50 us `hot` ceiling), about 8 times the 0.3 us this draft stated, and a
+  measured call 4.07 us (8.1 percent), which holds against the 4.5 us stated;
+  the sampled figure for the form ruled here was not measured (P-13 carries
+  it). For an isolated module, core measures
   wall time, the crossing and egress per call; the worker's `cpu_us` is
   advisory, and the unit's cgroup CPU read per window is the measure RE-2
   judges.
@@ -2004,7 +2041,7 @@ F-21 to F-23.
 | F-20 | Logging a secret, a token, a password or a whole request body | log fields that are names, not values |
 | F-21 | `time`, `localtime`, `gmtime` without an argument | `$ctx->now`; pass the time into pure code |
 | F-22 | `BEGIN`, `UNITCHECK`, `CHECK`, `INIT`, `END` blocks (other than the implicit ones of `use`) | |
-| F-23 | `use` or `require` of a module not on the allowlist, and any call of a function of an allowed module that is not on its function list. The list is by function for modules that contain I/O or process functions: `POSIX` (`POSIX::floor`, `POSIX::ceil`, `POSIX::strftime` only; `use POSIX ()` or an import list of those three; any other `POSIX::` call, `open`, `read`, `write`, `mkfifo` and the rest, is refused by the optree walk, which sees every `entersub` of a named function) and `Encode` (`encode`, `decode`, `encode_utf8`, `decode_utf8`, `is_utf8`); by package for pure modules: `strict`, `warnings`, `utf8`, `constant`, `List::Util`, `Scalar::Util`, `Time::Local`, `Unicode::Normalize`, `MIME::Base64`; `Digest::SHA` by function (`sha1_hex`, `sha256_hex`, `sha256_base64`, `sha512_hex` only: `addfile` opens a named file, V3-m1); plus `Lazysite::Module::API`, the module's own packages, its `deps.perl` entries and, in isolated modules, its `io_deps` entries | declare a reviewed `deps.perl` entry |
+| F-23 | `use` or `require` of a module not on the allowlist, and any call of a function of an allowed module that is not on its function list. The list is by function for modules that contain I/O or process functions: `POSIX` (`POSIX::floor`, `POSIX::ceil`, `POSIX::strftime` only; `use POSIX ()` or an import list of those three; any other `POSIX::` call, `open`, `read`, `write`, `mkfifo` and the rest, is refused by the optree walk, which sees every `entersub` of a named function) and `Encode` (`encode`, `decode`, `encode_utf8`, `decode_utf8`, `is_utf8`); by package for pure modules: `strict`, `warnings`, `utf8`, `constant`, `List::Util`, `Scalar::Util`, `Time::Local`, `Unicode::Normalize`, `MIME::Base64`, and, added after the phase 0 lint spike, `File::Basename` (`basename`, `dirname`, `fileparse`) and `version` (`parse`, `new`, `declare`, comparison), which were the whole false-positive set on today's extensions (`phase0/SPIKE-LINT.md`, "What 17.1 would need to change" item 1); `Digest::SHA` by function (`sha1_hex`, `sha256_hex`, `sha256_base64`, `sha512_hex`, and the raw `sha1`, `sha256`, `sha512` added after the spike, only: `addfile` opens a named file, V3-m1); plus `Lazysite::Module::API`, the module's own packages, its `deps.perl` entries and, in isolated modules, its `io_deps` entries | declare a reviewed `deps.perl` entry |
 | F-24 | A constant regular expression with a quantified group that contains an unbounded quantifier (`(a+)+`, `(\w*)*`, `(?:x+y?)*`), in any handler; and, in `hot`, `warm` and `post` handlers and `request.unmatched`, any match of a non-constant pattern | a single-level pattern; parse in steps; length-cap the subject first |
 
 ### 17.1 How the lint works
@@ -2041,7 +2078,33 @@ The loader repeats the optree walk of pass 1 at load, in the process that
 compiled the module, before the module's first dispatch (for isolated modules,
 in the worker parent before it accepts a call); a refused op quarantines the
 module. So the check is not only a CI step (F-CRIT-1 (b)). Its cost is part of
-the module's compile budget and is measured in phase 0.
+the module's compile budget. Phase 0 measured the by-name walk of 60 payload
+files (108,940 ops): 1.74 ms mean and 4.35 ms p95 per file, 1.08 us per op,
+which fits `compile_cpu_ms` 30 (`phase0/MEASUREMENTS.md` item 11); the walk with
+the argument checks, as the loader runs it, is a phase 1 row
+(`optree.walk_at_load`), and `compile_cpu_ms` itself needs a CPU measure (P-6;
+today's libraries take 49 ms wall to `require`).
+
+What the phase 0 lint spike changes in this section (`phase0/SPIKE-LINT.md`,
+run over 60 files of today's extensions and `lib/Lazysite/Remap.pm`, 806 hits,
+20 of them false positives, 2.5 percent; one run, the verdicts assigned by
+rule by the agent that wrote the spike, not by a human reviewer):
+
+- An imported function is judged by the package that defines it, not the
+  package that imports it; the walk needs that resolution to get any of the
+  422 named-function hits right, because an imported name otherwise looks like
+  the module's own function and passes.
+- Anonymous subs are walked, by the `anoncode` op and the pad; they carry 4.6
+  percent of the ops in those files. Method calls on a non-constant invocant
+  and calls through a code reference are not seen (the 17.1 text above says so
+  for the first).
+- 93 uses of `flock`, `umask`, `waitpid` and `pipe` in those files are ops
+  the F-rules forbid in effect and the op list above does not name. Whether
+  they join the list or the source scan covers them is not settled here; it is
+  settled when phase 1 builds the lint (`lazysite module lint`,
+  `../PHASE-0-REPORT.md` section 5).
+- The false positives were all `File::Basename`, `version->parse` and the raw
+  forms of `Digest::SHA`; F-23 now lists them.
 
 F-15, F-17, F-18 and F-19 are flow properties; the lint checks them by a
 best-effort static analysis (calls within the module's own packages followed,
@@ -2064,9 +2127,14 @@ computed class name) is therefore refused, which the draft-3 check of the
 immediate caller missed (F-CRIT-1). The sensitive core entry points (secrets,
 session mint, users, ACL writes) refuse the same way. This is a tripwire for
 mistakes and for code that slipped past the lint, not a sandbox: XS code and
-ops that cannot be overridden bypass it. Phase 0 tests each override on perl
-5.40 and measures its cost (a stack walk per overridden call) on core's own
-calls.
+ops that cannot be overridden bypass it. Phase 0 was to test each override on
+perl 5.40 and to measure its cost (a stack walk per overridden call) on core's
+own calls. The cost was measured on stand-in code, one run: a `require` adds
+2.75 us at stack depth 3 and 9.21 us at depth 25, an `open` 3.93 us at depth 3
+and 10.92 us at depth 25 (the `open` rows carry the noise of their bare rows;
+`phase0/MEASUREMENTS.md` item 9), a small cost. The per-override test on perl
+5.40 was not done, and the sources name no phase for it (`../PHASE-0-REPORT.md`
+section 2 item 4).
 
 ### 17.3 Non-Perl files
 

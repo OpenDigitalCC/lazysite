@@ -6,7 +6,7 @@ control, with every feature (core features included) as a module that declares
 what it contributes in a static manifest. It is a study of lazysite 0.17.13,
 read only; nothing here changes the lazysite tree.
 
-Status: **spec draft 4; the twelve phase-0 decisions ruled 18 December 2026 as recommended; phase 1 follows phase 0 (owner, 20 December 2026); the next stable decision is at the end of refactor phase 5 and there is no feature freeze (owner, 21 December 2026); the rest open.**
+Status: **spec draft 4; the twelve phase-0 decisions ruled 18 December 2026 as recommended; phase 1 follows phase 0 (owner, 20 December 2026); the next stable decision is at the end of refactor phase 5 and there is no feature freeze (owner, 21 December 2026); phase 0 is reported (`PHASE-0-REPORT.md`) and its rulings of 23 December 2026 (N1, N3 to N6) are carried into the spec by the edit pass of 24 December 2026, with N2 (the work-area form) not decided; the rest open.**
 The owner's requirement it is written to: security and performance enforceable
 for every module.
 
@@ -55,19 +55,30 @@ for every module.
 | 3 | `review/09` blind author (`git-sync`) | 34 guesses, 5 blocking (program modules under-specified) |
 | 3 | `review/10` revision log, draft 4 | See its summary: isolated tier cut to seven modules and one route; all items resolved or ruled |
 
-## What phase 0 must measure before anything is built
+## What phase 0 measured before anything is built
 
-From `spec/MIGRATION.md` phase 0, the points the proposal depends on and has
-not run:
+From `spec/MIGRATION.md` phase 0, the points the proposal depends on. Phase 0
+ran on 21 to 23 December 2026 and `PHASE-0-REPORT.md` reports it; the spec edit
+pass of 24 December 2026 carried its figures and the owner's rulings of 23
+December into the spec. Not run: item 4 (the vhost templates) and the Hestia
+host of item 1. Open: the work-area form of CORE 5.8.2, until the cause of the
+`StateDirectory=` failure is found.
 
 1. The isolation spike on a lab host with root: the systemd units of CORE
    5.8.2 and every C-32 case, the call-child containment of V3-C1 included.
+   123 of 123 cases pass.
 2. The crossing per isolated call on an idle host against the proposed 6 ms
-   p95 ceiling, and the pre-forked fallback if over it.
+   p95 ceiling, and the pre-forked fallback if over it. The 6 ms was not met;
+   the owner ruled 13 ms p95 per crossing on lab hardware, with the pre-forked
+   form used (23 December 2026).
 3. The anonymous cache hit with every mechanism on (decision file, deny-set
-   `stat`, gate flags) against 1.2 times today's pooled hit.
+   `stat`, gate flags) against 1.2 times today's pooled hit. The added work
+   is 7.4 us p95; today's hit measured 13.15 ms mean CPU with a since-fixed
+   defect (SM1622) in it, so the ratio is kept against the fixed engine and an
+   absolute figure is added in phase 2.
 4. Whether each vhost template refuses `/lazysite/` before serving a file, so
    the page cache's new location is never served directly.
 5. Core's own dispatch cost, the tripwire's stack walk and the optree re-walk.
-6. The history commit cost under `content.changed` (D20).
+6. The history commit cost under `content.changed` (D20): 62.39 ms p95
+   against 20 ms; ruled a job by the owner (23 December 2026).
 7. The calibration of the proposed budgets and limits (D6, D25).
