@@ -98,12 +98,16 @@ subtest 'ACTOR_FORBIDDEN still governs the verbs it was written for' => sub {
 subtest 'the page reads the field the payload now provides' => sub {
     # Both halves of one fact, in two files that cannot see each other. This is
     # the join that was missing, so it is the join worth asserting.
-    my $page = do {
-        open my $fh, '<', "$root/starter/manager/users.md" or die $!;
+    # SM1653: the reading of the payload is in the script both pages share, the control it gates
+    # is on the account page.
+    my $slurp = sub {
+        open my $fh, '<', $_[0] or die $!;
         local $/;
         <$fh>;
     };
-    like( $page, qr/ME = d\.partner \|\| d\.me/,
+    my $shared = $slurp->("$root/starter/lazysite/manager/assets/manager-users.js");
+    my $page   = $slurp->("$root/starter/manager/user.md");
+    like( $shared, qr/ME = d\.partner \|\| d\.me/,
         'the page reads partner-or-me from the payload' );
     like( $page, qr/amOperator && !s\.top_level/,
         'and the promote control is gated on being an operator' )

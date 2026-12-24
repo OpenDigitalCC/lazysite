@@ -28,7 +28,7 @@ use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
 
 my $root = repo_root();
-my $page = "$root/starter/manager/users.md";
+my $page = "$root/starter/lazysite/manager/assets/manager-users.js";    # SM1653: the script both pages share
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );

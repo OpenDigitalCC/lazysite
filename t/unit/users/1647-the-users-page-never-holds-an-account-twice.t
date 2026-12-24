@@ -22,9 +22,11 @@
 #   find_mid    text typed in the find box while a "Show more" is out
 #   reload      a reload after pages were loaded asks limit = min(500, loaded) and holds the same
 #               accounts, once
-#   deeplink    ?user= for an account on the last page, and for one that is not shown
-#   deeplink_click  "Show more accounts" clicked while a ?user= link is being looked for
 #   stuck       a server that ignores the cursor: no account twice, and the page stops asking
+#
+# SM1653: the page no longer asks for an account named by ?user= (that address goes to the account
+# page, t/unit/users/1653), so the deeplink scenarios this file had are gone with the code they ran.
+# The page's script is loaded with the script both manager pages share (manager-users.js).
 use strict;
 use warnings;
 use Test::More;
@@ -56,7 +58,7 @@ my $harness = "$dir/harness.js";
 sub scenario {
     my ($name) = @_;
     my $src = $ENV{SM1646_PAGE} || $page;
-    my $r   = run_child( [ $node, $harness, $src, $name ], stderr => 'inherit' );
+    my $r   = run_child( [ $node, $harness, $src, repo_root() . '/starter/lazysite/manager/assets', $name ], stderr => 'inherit' );
     my $o   = eval { decode_json( $r->{out} // '' ) };
     return ref $o eq 'HASH' ? $o : { error => "no answer: " . ( $r->{out} // '' ) };
 }
@@ -119,20 +121,6 @@ subtest 'reload: asks for as many as are loaded, holds the same accounts once' =
     is_deeply( $o->{loaded}, $o->{first_names}, 'the first 150 of the list' );
 };
 
-subtest 'deeplink: ?user= for an account on the last page, and for one not shown' => sub {
-    for my $s (qw(deeplink_last deeplink_none)) {
-        my $o = scenario($s);
-        sound( $o, $s ) or next;
-        cmp_ok( scalar @{ asks($o) }, '<=', 15, "$s: the page asked at most once per page of the list (" . scalar @{ asks($o) } . ' requests)' );
-    }
-};
-
-subtest 'deeplink_click: "Show more accounts" clicked while a ?user= link is being looked for' => sub {
-    my $o = scenario('deeplink_click');
-    sound( $o, 'deeplink_click' ) or return;
-    cmp_ok( scalar @{ asks($o) }, '<=', 16, 'at most one request per page of the list, and the one for the account (' . scalar @{ asks($o) } . ' requests)' );
-};
-
 subtest 'stuck: a server that ignores the cursor' => sub {
     my $o = scenario('stuck');
     sound( $o, 'stuck' ) or return;
@@ -145,10 +133,12 @@ done_testing;
 __DATA__
 'use strict';
 const fs = require('fs'), vm = require('vm');
-const [, , pagePath, scenarioName] = process.argv;
+const [, , pagePath, assetDir, scenarioName] = process.argv;
 const src = fs.readFileSync(pagePath, 'utf8');
 let js = '', m; const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
 while ((m = re.exec(src))) { if (m[1].length > js.length) js = m[1]; }
+const assets = [], rs = /<script[^>]*\bsrc="\/manager\/assets\/([^"?]+)/g;
+while ((m = rs.exec(src))) assets.push(m[1]);
 
 // ---- the fake server: 683 accounts of mixed names, in the plain string sort ----
 const raw = [];
@@ -281,8 +271,8 @@ function rawDrawn() { return (document.getElementById('user-list').innerHTML.mat
 const ctx = code => vm.runInContext(code, sandbox);
 async function boot(search) {
   location.search = search || '';
-  ctx(js.replace(/\n\s*loadUsers\(\);\s*$/, '\n'));
-  ctx('configureUser = function(u) {};');
+  assets.forEach(a => ctx(fs.readFileSync(assetDir + '/' + a, 'utf8')));
+  ctx(js.replace(/\n\s*if \(!legacyUserRedirect\(\)\) loadUsers\(\);\s*$/, '\n'));
   ctx('loadUsers();');
   await settle();
 }
@@ -365,22 +355,6 @@ const scenarios = {
     ctx('loadUsers();'); await settle();
     const r = requests[before];
     return out({ first_names, reload_limit: r.limit, ...(r.cursor ? { reload_cursor: r.cursor } : {}) });
-  },
-  async deeplink_last() { await boot('?user=' + encodeURIComponent(LAST)); return out(); },
-  async deeplink_none() { await boot('?user=nobody'); return out(); },
-  // a ?user= link for an account that is not shown, and "Show more accounts" clicked while the
-  // page is still looking for it (on a page that brings in the next page by itself, that is two
-  // chains of loads, each answer of one starting the next load of the other)
-  async deeplink_click() {
-    hold = true;
-    await boot('?user=nobody');
-    await release(heldIds(b => !b.cursor && !b.user)[0]);
-    const btn = moreButton();
-    clickButton(btn); await settle();
-    for (let i = 0; i < 120 && held.length; i++) await release(held[0].id);
-    hold = false;
-    await settle();
-    return out();
   },
   async stuck() {
     await boot();

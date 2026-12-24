@@ -170,11 +170,15 @@ is( signed_in( $d, $c{A} ), '', 'and every session of the member ends - the mana
 
 # --- the Users page cannot show a secret any more ----------------------------------------------
 {
-    open my $fh, '<', "$root/starter/manager/users.md" or die $!;
-    my $page = do { local $/; <$fh> };
+    # SM1653: the account editor is the account page; the list holds no 2FA control at all
+    my $page = '';
+    for my $f (qw(users.md user.md)) {
+        open my $fh, '<', "$root/starter/manager/$f" or die $!;
+        $page .= do { local $/; <$fh> };
+    }
     unlike( $page, qr/mfa-enroll|mfa-confirm|otpauth|recovery_codes/,
-        'the Users page asks for no enrolment and shows no secret or code' );
-    like( $page, qr/Reset 2FA/, 'and keeps the reset' );
+        'the Users pages ask for no enrolment and show no secret or code' );
+    like( $page, qr/Reset 2FA/, 'and keep the reset' );
 }
 
 done_testing;

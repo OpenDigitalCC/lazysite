@@ -20,7 +20,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use TestHelper qw(repo_root);
 
-my $page = repo_root() . '/starter/manager/users.md';
+my $page = repo_root() . '/starter/manager/user.md';    # SM1653: the account editor is its own page
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;
@@ -43,7 +43,7 @@ function descendantsOf() { return []; }
 function lineageText() { return ''; }
 function expiryDate() { return ''; }
 var DAV_BASE = 'https://example.test/dav/';
-var allGroups = {}, uiGroups = {}, rowsByUser = {};
+var allGroups = {}, uiGroups = {}, rowsByUser = {}, accountSubs = [];
 var amOperator = false;
 
 $fn

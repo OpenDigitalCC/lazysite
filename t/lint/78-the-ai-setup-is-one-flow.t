@@ -26,7 +26,7 @@ use FindBin;
 use lib "$FindBin::Bin/../lib";
 use TestHelper qw(repo_root);
 
-my $page = repo_root() . '/starter/manager/users.md';
+my $page = repo_root() . '/starter/manager/user.md';    # SM1653: the account editor is its own page
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 my $src = do { open my $fh, '<', $page or die $!; local $/; <$fh> };
 
@@ -97,7 +97,7 @@ subtest 'a missing role group is reported, not substituted' => sub {
 
 subtest 'the page stops disagreeing with itself' => sub {
     my ($fn) = $src =~ /function connectAs\(user, client\) \{(.*?)\nfunction /s;
-    like( $fn, qr/rowsByUser\[user\]\.settings\[need\] = true/,
+    like( $fn, qr/accountRow\(user\)\.settings\[need\] = true/,
         'the local view is updated after the grant' )
         or diag( 'Leaving it stale is the original complaint: a page that '
             . 'silently disagrees with what you just did.' );

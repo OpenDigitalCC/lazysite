@@ -70,10 +70,10 @@ subtest 'the API (the manager\'s account delete) answers the rules too' => sub {
     my $none = decode_json( run_child( [ $^X, $script, '--api', '--docroot', $d ],
             stdin => encode_json( { action => 'remove', username => 'alice' } ), stderr => 'discard' )->{out} );
     is_deeply( $none->{orphaned_rules}, ['/content/alice-area', '/content/alice-page.md'], 'alice\'s two' );
-    open my $fh, '<', "$root/starter/manager/users.md" or die $!;
+    open my $fh, '<', "$root/starter/manager/user.md" or die $!;    # SM1653: the delete is on the account page
     my $page = do { local $/; <$fh> };
     close $fh;
-    like( $page, qr/d\.orphaned_rules && d\.orphaned_rules\.length/, 'the Users page shows the message when there are any' );
+    like( $page, qr/d\.orphaned_rules && d\.orphaned_rules\.length/, 'the account page shows the message when there are any' );
 };
 
 done_testing;

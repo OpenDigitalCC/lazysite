@@ -359,7 +359,8 @@ for my $fault (@faults) {
             return;
         }
         my %prow = map { $_->{user} => $_ } @{ $page->{users} };
-        my $rest = sub { my %h = %{ $_[0] }; delete @h{qw(users total limit next_cursor)}; return \%h };
+        # sub_users (SM1653, t/unit/users/1654) is the account's sub-accounts, in a `user` answer only
+        my $rest = sub { my %h = %{ $_[0] }; delete @h{qw(users total limit next_cursor sub_users)}; return \%h };
         is_deeply( $rest->($find), $rest->($page), 'find: every field but the rows and the paging is the page\'s' );
         is_deeply( $rest->($user), $rest->($page), 'user: every field but the rows and the paging is the page\'s' );
         is_deeply( names($find), [ grep { index( $_, 'acct00' ) >= 0 } @{ names($page) } ], 'find: the matches among the names the page lists' );

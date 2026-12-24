@@ -43,7 +43,9 @@ my %CEILING = (
     'domains.md' => 13,        'edit.md' => 7,           'files.md' => 27,
     'groups.md' => 6,          'index.md' => 0,          'nav.md' => 9,
     'extension-config.md' => 18,  'extensions.md' => 0,        'sessions.md' => 0,
-    'stats.md' => 2,           'themes.md' => 0,         'users.md' => 36,
+    'stats.md' => 2,           'themes.md' => 0,         'users.md' => 2,
+    # SM1653: the account editor moved from users.md (33 undeclared) to user.md, with its share
+    'user.md' => 31,
 );
 
 my @pages = sort glob("$root/starter/manager/*.md");

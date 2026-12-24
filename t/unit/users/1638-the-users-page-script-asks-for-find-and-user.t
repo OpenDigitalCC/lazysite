@@ -17,14 +17,14 @@
 #     moment the text changes until the new answer is drawn, and a click on the old button asks
 #     for nothing
 #   * an answer that arrives after a later request was made is dropped: a "Show more" answer
-#     after the text changed, the first find's answer after the second's, a ?user= answer after
-#     a reload
-#   * /manager/users?user=NAME for an account beyond the loaded part asks for it by name, once
-#     (also when the selector never finds the drawn row), draws it first and opens it; a name
-#     that is not shown gives one plain line; while the find box holds a text the account is
-#     neither asked for nor pinned, and clearing the box brings it back; a malformed %-sequence
-#     is no user
+#     after the text changed, the first find's answer after the second's
+#   * a malformed %-sequence in ?user= is no user: the list loads as usual
 #   * a find that fails leaves no rows of the older text under the new one
+#
+# SM1653: /manager/users?user=NAME no longer asks for the account by name and pins it to the list:
+# the account is its own page (t/unit/users/1653 runs that, and the redirect), so this file's
+# scenarios of the pinned account are gone. The page's script is loaded with the script both
+# manager pages share (manager-users.js), as the layout loads it.
 use strict;
 use warnings;
 use Test::More;
@@ -55,7 +55,7 @@ my $harness = "$dir/harness.js";
 sub scenario {
     my ($name) = @_;
     my $src = $ENV{SM1637_PAGE} || $page;
-    my $r   = run_child( [ $node, $harness, $src, $name ], stderr => 'inherit' );
+    my $r   = run_child( [ $node, $harness, $src, repo_root() . '/starter/lazysite/manager/assets', $name ], stderr => 'inherit' );
     my $o   = eval { decode_json( $r->{out} // '' ) };
     return ref $o eq 'HASH' ? $o : { error => "no answer: " . ( $r->{out} // '' ) };
 }
@@ -159,25 +159,6 @@ subtest 'the first find\'s answer released after the second\'s is dropped' => su
     is_deeply( $o->{drawn}, acct( 110 .. 119 ), 'and stay so when the first text\'s answer comes after' );
 };
 
-# A3 and A4
-subtest 'A3: a ?user= answer that arrives after a reload is dropped' => sub {
-    my $o = scenario('a3');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    ok( !( grep { $_ eq 'acct110' } @{ $o->{drawn_after_stale} } ), 'the pinned row of the answer released after the reload was made is not drawn' );
-    is( $o->{drawn}[0], 'acct110', 'the reload\'s own ask brings the account in the end' );
-    is( scalar( grep { ( $_->{user} // '' ) eq 'acct110' } @{ asks($o) } ), 2, 'asked for twice: before the reload and after it' );
-};
-
-subtest 'A4: while the find box holds a text the ?user= account is not asked for or pinned' => sub {
-    my $o = scenario('a4');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    is( $o->{user_asks_while_text}, 0, 'no request names the account while the box holds a text' );
-    ok( !( grep { $_ eq 'acct110' } @{ $o->{drawn_while_text} } ), 'the account is not drawn above the matches' );
-    is( $o->{note_while_text}, '', 'and there is no note' );
-    is( $o->{drawn}[0], 'acct110', 'clearing the box brings the account back, on top' );
-    is( scalar( grep { ( $_->{user} // '' ) eq 'acct110' } @{ asks($o) } ), 2, 'by the ordinary ask (the first, and one after the box was cleared)' );
-};
-
 # A5
 subtest 'A5: a find that fails leaves no rows of the older text under the new one' => sub {
     my $o = scenario('a5');
@@ -199,65 +180,17 @@ subtest 'A6: a malformed percent sequence in ?user= is no user' => sub {
     is( $o->{status_errors}, 0, 'with no error raised out of the render' );
 };
 
-subtest '?user= for an account beyond the loaded part asks for it by name' => sub {
-    my $o = scenario('deeplink_far');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    my $a = asks($o);
-    is( scalar @$a, 2, 'the first load, and one request for the account' );
-    is( $a->[1]{user}, 'acct110', 'asked by name' );
-    ok( !( grep { exists $_->{cursor} } @$a ), 'no page after page' );
-    is( $o->{drawn}[0], 'acct110', 'the account is at the top of the list' );
-    is( scalar @{ $o->{drawn} }, 51, 'above the 50 loaded' );
-    is_deeply( $o->{opened}, ['acct110'], 'and its editor is opened, as a deep link does' );
-};
-
-subtest '?user= for an account already loaded asks for nothing more' => sub {
-    my $o = scenario('deeplink_near');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    is( scalar @{ asks($o) }, 1, 'only the first load' );
-    is_deeply( $o->{opened}, ['acct007'], 'opened' );
-};
-
-subtest '?user= for an account that is not shown: one plain line, the list as usual' => sub {
-    my $o = scenario('deeplink_none');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    my $a = asks($o);
-    is( scalar @$a, 2, 'asked once' );
-    like( $o->{note}, qr/^No such account is shown: nobody/, 'one plain line' );
-    is( $o->{noteHtmlSet}, 0, 'set as text' );
-    is( scalar @{ $o->{drawn} }, 50, 'the list is as usual' );
-    is_deeply( $o->{opened}, [], 'nothing opened' );
-    my $x = scenario('deeplink_markup');
-    like( $x->{note}, qr/^No such account is shown: <script>x/, 'a name with markup is carried as text' );
-    is( $x->{noteHtmlSet}, 0, '... never through innerHTML' );
-};
-
-# B4: the guard that asks once, with a selector that never finds the row
-subtest 'a pinned row the selector cannot find is asked for once, not on every render' => sub {
-    my $o = scenario('blind');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    is( scalar( grep { ( $_->{user} // '' ) eq 'odd"name' } @{ asks($o) } ), 1, 'one fetch of the account, not two or more' );
-    is( $o->{drawn}[0], 'odd&quot;name', 'it was drawn first all the same' );
-    is( $o->{renders}, 2, 'the list was rendered twice (the first load, the pin)' );
-};
-
-subtest 'a name that needs escaping in a selector is found with CSS.escape and opened' => sub {
-    my $o = scenario('escname');
-    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    is( scalar( grep { ( $_->{user} // '' ) eq 'odd"name' } @{ asks($o) } ), 1, 'one fetch' );
-    is_deeply( $o->{opened}, ['odd"name'], 'opened' );
-    ok( $o->{css_escape_called}, 'the script went through CSS.escape' );
-};
-
 done_testing;
 
 __DATA__
 'use strict';
 const fs = require('fs'), vm = require('vm');
-const [, , pagePath, scenarioName] = process.argv;
+const [, , pagePath, assetDir, scenarioName] = process.argv;
 const src = fs.readFileSync(pagePath, 'utf8');
 let js = '', m; const re = /<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/g;
 while ((m = re.exec(src))) { if (m[1].length > js.length) js = m[1]; }
+const assets = [], rs = /<script[^>]*\bsrc="\/manager\/assets\/([^"?]+)/g;
+while ((m = rs.exec(src))) assets.push(m[1]);
 
 // ---- the fake server --------------------------------------------------------
 const N = 120;
@@ -391,9 +324,8 @@ function drawn() {
 const ctx = code => vm.runInContext(code, sandbox);
 async function boot(search) {
   location.search = search || '';
-  ctx(js.replace(/\n\s*loadUsers\(\);\s*$/, '\n'));    // define everything; the first load is started below, after the hooks
-  sandbox.__opened = opened;
-  ctx('configureUser = function(u) { __opened.push(u); };');
+  assets.forEach(a => ctx(fs.readFileSync(assetDir + '/' + a, 'utf8')));
+  ctx(js.replace(/\n\s*if \(!legacyUserRedirect\(\)\) loadUsers\(\);\s*$/, '\n'));
   ctx('var __ru = renderUsers; renderUsers = function(rows) { __renders(); return __ru(rows); };');
   sandbox.__renders = () => { renders++; };
   ctx('loadUsers();');
@@ -511,35 +443,6 @@ const scenarios = {
     return out({ drawn_after_second });
   },
 
-  // A3: a ?user= answer after a reload is dropped; the reload asks again
-  async a3() {
-    hold = true;
-    await boot('?user=acct110');
-    await release(heldIds(b => b.action === 'users-page' && !b.user)[0]);       // the first load
-    const pin1 = heldIds(b => b.user === 'acct110')[0];                           // the ask for the account
-    ctx('loadUsers();'); await settle();                                          // a reload
-    const reload = heldIds(b => !b.user)[0];
-    await release(pin1);                                                          // answered after the reload was made
-    const drawn_after_stale = drawn();
-    await release(reload);
-    const pin2 = heldIds(b => b.user === 'acct110')[0];
-    if (pin2 !== undefined) await release(pin2);
-    hold = false;
-    return out({ drawn_after_stale });
-  },
-
-  // A4: with a text in the box the account is neither asked for nor pinned
-  async a4() {
-    await boot('?user=acct110');
-    const asksBefore = requests.filter(r => r.user).length;
-    await typeAndPause('ct0');
-    const user_asks_while_text = requests.filter(r => r.user).length - asksBefore;
-    const drawn_while_text = drawn();
-    const note_while_text = document.getElementById('user-focus-note')._text;
-    await typeAndPause('');
-    return out({ user_asks_while_text, drawn_while_text, note_while_text });
-  },
-
   // A5: a failed find leaves no rows of the older text
   async a5() {
     await boot();
@@ -558,12 +461,6 @@ const scenarios = {
   // A6
   async a6() { await boot('?user=%E0%A4%A'); return out(); },
 
-  async deeplink_far() { await boot('?user=acct110'); return out(); },
-  async deeplink_near() { await boot('?user=acct007'); return out(); },
-  async deeplink_none() { await boot('?user=nobody'); return out(); },
-  async deeplink_markup() { await boot('?user=%3Cscript%3Ex'); return out(); },
-  async blind() { blind = true; await boot('?user=odd%22name'); return out(); },
-  async escname() { await boot('?user=odd%22name'); return out({ css_escape_called: cssEscapeCalled }); },
 };
 
 (async () => {

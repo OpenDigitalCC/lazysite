@@ -42,6 +42,10 @@ The control API's action reference lists `find` and `user` for the `users` actio
 
 Tests: `t/unit/users/1637-the-users-page-finds-one-account-without-paging` (at 300 accounts: `user` equals the same row of an ordinary page, on the first page and far beyond it; unlisted names; `find` matches, order, paging, `total`, the cursor tied to the text, the length limit, regex characters taken literally, case ignored; the fields empty equal no fields; the stores opened a small constant number of times for `user` and `find`, the bound of t/unit/users/1628; values that are not text, whitespace, NUL and newline, non-ASCII and upper-case non-ASCII text; `user` with a bad cursor; the account store and the group and settings stores unreadable, answered as a page answers) and `t/unit/users/1638-the-users-page-script-asks-for-find-and-user` (the page script run in node against a fake document, a fake clock and a fake manager API whose answers the test releases in the order it chooses: the requests the box and a `?user=` link make, the races above, and what is drawn).
 
+# Changed by SM1653 (24 December 2026)
+
+The part of this filing where `/manager/users?user=<name>` opened the account in the list's modal is replaced by SM1653: the account editor is its own page, `/manager/user?name=<name>`, and the older address redirects to it. The list no longer pins an account, asks for one by name or holds a modal; the `user` parameter of `users-page`, and the `find` box, remain. The "Known limits" below about a pinned `?user=` row no longer apply.
+
 # Known limits
 
 - `users-page` has no per-row scope for a caller who may ask it: the manager's own check decides who asks (a sub-user manager included), and the page lists every account for them. `user` returns a row for exactly the names an ordinary page lists and no others (an account in the settings store alone gets nothing); it adds no reach and takes none away.

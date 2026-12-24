@@ -134,7 +134,7 @@ function auditUserLink(u) {
     return '<span class="mg-muted" title="not an account - the name a request '
          + 'claimed, kept as evidence">' + aesc(u) + '</span>';
   }
-  return '<a href="/manager/users?user=' + encodeURIComponent(u) + '">' + aesc(u) + '</a>';
+  return '<a href="/manager/user?name=' + encodeURIComponent(u) + '">' + aesc(u) + '</a>';
 }
 function auditTargetLink(e) {
   var t = e.target || '';

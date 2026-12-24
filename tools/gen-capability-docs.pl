@@ -207,7 +207,8 @@ sub render_actions {
         . "sent with another text, or none, it is refused as `invalid`, `field` "
         . "`cursor`. `user` is one account's name: `users` holds that account's row, "
         . "built as a page builds it, and is empty for a name no page lists; "
-        . "`limit`, `cursor` and `find` are not read with it.\n\n";
+        . "`limit`, `cursor` and `find` are not read with it. The reply also names "
+        . "the account's sub-accounts, `sub_users`, when it holds the row.\n\n";
     push @o, "`next_cursor`\n: in the reply, when entries remain past this page. "
         . "Absent at the end of the list, which is how a caller knows it has "
         . "reached it.\n\n";

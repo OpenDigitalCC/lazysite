@@ -52,12 +52,13 @@ is_deeply( [ sort keys %grid ], [ sort @cap_keys ],
 }
 
 # --- Users page: PERM_LABELS read-only grid ------------------------------------
-my $users = slurp("$root/starter/manager/users.md");
+# SM1653: PERM_LABELS is in the script the Users list and the account page share.
+my $users = slurp("$root/starter/lazysite/manager/assets/manager-users.js");
 my ($pl) = $users =~ /var PERM_LABELS = \{(.*?)\};/s;
-ok( $pl, 'users.md defines PERM_LABELS' );
+ok( $pl, 'manager-users.js defines PERM_LABELS' );
 my %perm = map { $_ => 1 } ( ( $pl // '' ) =~ /([a-z0-9_]+)\s*:/g );
 is_deeply( [ sort keys %perm ], [ sort @cap_keys ],
-    'users.md PERM_LABELS lists exactly @CAP_KEYS - every capability is shown in the per-user grid' )
+    'manager-users.js PERM_LABELS lists exactly @CAP_KEYS - every capability is shown in the per-user grid' )
     or diag "labels-only: @{[ sort grep { !$is_cap{$_} } keys %perm ]} | caps-missing: @{[ sort grep { !$perm{$_} } @cap_keys ]}";
 
 done_testing;

@@ -117,7 +117,7 @@ function renderSessions(d) {
     var badge = s.current ? ' <span class="mg-tag mg-tag-on">this session</span>' : '';
     h += '<tr>' +
       '<td><input type="checkbox" class="sess-reauth" value="' + escHtml(s.sid) + '" aria-label="Select this session"></td>' +
-      '<td><a href="/manager/users?user=' + encodeURIComponent(s.user) + '">' + escHtml(s.user) + '</a>' + badge + '</td>' +
+      '<td><a href="/manager/user?name=' + encodeURIComponent(s.user) + '">' + escHtml(s.user) + '</a>' + badge + '</td>' +
       '<td>' + escHtml(when) + '</td>' +
       '<td>' + escHtml(s.ip || '') + '</td>' +
       '<td class="mg-muted mg-cell-ua" title="' +
@@ -315,7 +315,7 @@ function renderKeys(d) {
       // `Key for` stays strictly about what the KEY opens. The manager is not
       // listed there because the key does not open it - saying so would be
       // false in the direction that matters.
-      '<td><a href="/manager/users?user=' + encodeURIComponent(k.user) + '">' + escHtml(k.user) + '</a>' +
+      '<td><a href="/manager/user?name=' + encodeURIComponent(k.user) + '">' + escHtml(k.user) + '</a>' +
       (k.interactive
         ? '<br><span class="mg-tag mg-tag-auto" title="This account also signs in to the manager. That is a browser session, listed under Active sessions above - it is not this key, and revoking a key would not end it.">also signs in</span>'
         : '') +

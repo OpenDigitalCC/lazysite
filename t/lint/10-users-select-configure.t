@@ -3,9 +3,11 @@
 # two distinct surfaces - field feedback was that operators could not tell
 # whether they were editing a top-level or a sub-user account, and that nesting
 # shrank the editor. The fix is structural: the tree carries only summaries +
-# an identity banner + a Configure button (NO inline settings), and editing
-# happens in a single full-width editor sheet with a coloured header naming the
-# account - identical size at any tree depth. This gate pins the load-bearing
+# an identity banner + an Edit control (NO inline settings), and editing
+# happens in a single full-width editor with a header naming the account -
+# identical size at any tree depth. SM1653: that editor is its own page
+# (starter/manager/user.md, /manager/user?name=NAME) and the row's Edit is a
+# link to it, not a sheet over the list. This gate pins the load-bearing
 # markers so a refactor that puts settings back inline (re-introducing the
 # shrinking-and-ambiguous panels) fails the build.
 use strict;
@@ -19,31 +21,37 @@ my $page = repo_root() . '/starter/manager/users.md';
 open my $fh, '<', $page or TestHelper::cannot_run("cannot read $page: $!");
 my $src = do { local $/; <$fh> };
 close $fh;
+my $acct = repo_root() . '/starter/manager/user.md';
+open my $af, '<', $acct or TestHelper::cannot_run("cannot read $acct: $!");
+my $asrc = do { local $/; <$af> };
+close $af;
 
-# Selecting: ONE line per account (name + role + lineage), with the Configure
-# button on the row itself - no expand-to-reveal step - and sub-users nested.
+# Selecting: ONE line per account (name + role + lineage), with the Edit link
+# on the row itself - no expand-to-reveal step - and sub-users nested.
 like( $src, qr/mg-acc-line/, 'accounts render as a single line' );
 like( $src, qr/mg-acc-kids/, 'sub-users nest as an indented tree' );
 like( $src, qr/mg-acc-leaf/, 'a leaf account is a plain one-line row (no disclosure)' );
-like( $src, qr/sub-user of /, 'lineage names a sub-user\'s parent' );
-like( $src, qr/mg-configbtn[^>]*data-cfg=/, 'Configure button carries the account it opens' );
-like( $src, qr/event\.stopPropagation\(\);configureUser\(/,
-    'Configure opens the sheet without toggling the subtree' );
+like( $asrc, qr/sub-user of /, 'lineage names a sub-user\'s parent' );
+like( $src, qr/mg-configbtn" data-cfg="[^>]*href="/, 'the Edit link carries the account it opens, and the address of its page' );
+like( $src, qr/<a class="mg-btn[^"]*mg-configbtn"[^>]*onclick="event\.stopPropagation\(\)"/,
+    'Edit goes to the account page without toggling the subtree' );
+unlike( $src, qr/configureUser|cfg-sheet|renderConfigSheet/, 'the list opens no editor over itself' );
 
 # The tree row must NOT build the settings inline - those ids belong only in the
-# sheet (accountSettingsHtml).
+# editor (accountSettingsHtml, on the account page).
 my ($rowfn) = $src =~ /function renderUserRow\(.*?\n\}/s;
 ok( defined $rowfn, 'renderUserRow is present' );
 unlike( $rowfn // '', qr/id="note-|id="scope-|sec\('Account'/,
-    'the tree row renders NO settings fields (they live in the sheet only)' );
+    'the tree row renders NO settings fields (they live on the account page only)' );
+unlike( $src, qr/function accountSettingsHtml\(/, 'the list does not build the editor' );
 
-# Configuring: a single full-width sheet with a coloured header, filled on demand.
-like( $src, qr/id="cfg-sheet"/, 'the editor sheet element exists' );
-like( $src, qr/class="mg-sheet-head"/, 'the sheet has a header bar' );
-like( $src, qr/function accountSettingsHtml\(/, 'settings are built by a dedicated function' );
-like( $src, qr/function renderConfigSheet\(/, 'the sheet is filled by renderConfigSheet' );
-like( $src, qr/Configuring ' \+ escHtml\(user\)/, 'the sheet header names the account being configured' );
-like( $src, qr/function closeConfig\(/, 'the sheet can be closed' );
+# Configuring: one page of its own, with a header naming the account, filled from the one account.
+like( $asrc, qr/id="account-card"/, 'the account page has its card' );
+like( $asrc, qr/id="account-title"/, 'with a header' );
+like( $asrc, qr/function accountSettingsHtml\(/, 'settings are built by a dedicated function' );
+like( $asrc, qr/function renderAccount\(/, 'the page is filled by renderAccount' );
+like( $asrc, qr/Configuring ' \+ escHtml\(user\)/, 'the header names the account being configured' );
+like( $asrc, qr/href="\/manager\/users"/, 'and the way back to the list is there' );
 
 # Hierarchy reads from the nesting indent (no row tint - removed as a distraction).
 like( $src, qr/mg-acc-kids/, 'sub-users nest under an indented tree container' );

@@ -57,7 +57,8 @@ my %CEILING = (
     'stats.md'          => 12,
     'style-guide.md'    => 4,
     'themes.md'         => 0,
-    'users.md'          => 28,
+    'users.md'          => 8,     # SM1653: the account editor moved to user.md, with its share of the debt (27 -> 8 + 20)
+    'user.md'           => 20,
 );
 
 my $total = 0;

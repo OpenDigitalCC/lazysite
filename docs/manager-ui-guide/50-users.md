@@ -9,6 +9,23 @@ Governing capability: `manage_users`. A delegate holding `create_sub_users`
 reaches a subset, and the ceiling on that subset is the most important thing on
 this page to test.
 
+## Open an account (SM1653)
+
+Where
+: Access -> Users -> the Edit link on a row, or the link under "Find an account"
+
+Do
+: Open an account. Reload the page. Open `/manager/user?name=<an account>` from a
+  typed address, and the same with a name that is no account, and then
+  `/manager/users?user=<an account>`.
+
+Expect
+: The account's settings are on a page of their own, not over the list, and the
+  page is not in the menu. It reads that one account, so it opens at once on a
+  site of hundreds. A name no account has says so and links back to the list. The
+  old `?user=` address goes to the account page. A delegate sees the controls it
+  had in the sheet, and nothing more.
+
 ## Add and remove an account
 
 Where

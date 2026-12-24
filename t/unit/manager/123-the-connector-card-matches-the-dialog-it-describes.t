@@ -26,7 +26,7 @@ use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use TestHelper ();
 
-my $page = "$FindBin::Bin/../../../starter/manager/users.md";
+my $page = "$FindBin::Bin/../../../starter/manager/user.md";    # SM1653: the account editor is its own page
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $page ) unless -f $page;
 chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;

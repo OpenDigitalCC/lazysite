@@ -106,11 +106,13 @@ my $page = do {
 like( $page, qr/setLabel\(/, 'and the Groups page now offers an editor for it' );
 like( $page, qr/Display name/, 'labelled as a display name' );
 
-my $users = do {
-    open my $fh, '<', "$root/starter/manager/users.md" or die $!;
+# SM1653: the editor (saveDisplayName) is on the account page, the list shows the login beside it
+my $users = '';
+for my $f (qw(users.md user.md)) {
+    open my $fh, '<', "$root/starter/manager/$f" or die $!;
     local $/;
-    <$fh>;
-};
+    $users .= <$fh>;
+}
 like( $users, qr/saveDisplayName\(/, 'the Users page offers one too' );
 like( $users, qr/mg-muted">\(' \+ ue \+ '\)/,
     'and the list shows the LOGIN beside it - never hidden from the person '

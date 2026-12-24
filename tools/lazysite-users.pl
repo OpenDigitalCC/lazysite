@@ -675,6 +675,12 @@ if ($API_MODE) {
                 my $eff = _derive_settings($u);
                 +{ user => $u, settings => $eff, roles => _roles_of( $u, $eff ) }
             } @$names;
+            # SM1653: the account page asks for ONE account by name and shows its
+            # sub-accounts: their names, from the settings read the hold keeps. Only
+            # for an account the answer holds, so a name no page lists says nothing
+            # of the accounts that were once under it.
+            my $subs = ( @rows && defined $req->{user} && !ref $req->{user} && length $req->{user} )
+                ? _sub_users_of( $req->{user}, \%users ) : undef;
             undef $hold;
             $result = {
                 ok    => 1,
@@ -690,6 +696,8 @@ if ($API_MODE) {
             # technical name, and every backend group as assignable, as if the
             # store had said so.
             $result->{store_unreadable} = _group_store_unreadable_json();
+
+            $result->{sub_users} = $subs if $subs;
         }
         elsif ( $action eq 'permissions-grid' ) {
             $result = cmd_permissions_grid( $req->{username} );
@@ -1389,6 +1397,21 @@ sub _accounts_view {
     return ( \@match, { total => scalar @match }, undef ) unless $pg;
     my ( $page, $extra ) = Lazysite::Paging::slice( $pg, \@match );
     return ( $page, $extra, undef );
+}
+
+# SM1653: the accounts directly under $parent in the management tree (managed_by,
+# else created_by; an explicit empty managed_by is no parent), by name. %$users is
+# the account store, so a settings entry with no account is not one.
+sub _sub_users_of {
+    my ( $parent, $users ) = @_;
+    my $all = read_settings();
+    return [
+        sort grep {
+            my $s = $all->{$_} || {};
+            my $p = exists $s->{managed_by} ? $s->{managed_by} : $s->{created_by};
+            defined $p && $p eq $parent && $_ ne $parent;
+        } keys %$users
+    ];
 }
 
 sub _invalid {

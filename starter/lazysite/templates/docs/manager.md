@@ -279,12 +279,20 @@ tree: one line per account - its name, a *human* or *AI* tag, a `(+N)` count
 of sub-users, *disabled* / *expired* where they apply, and an **Edit** button.
 Clicking the name expands or collapses its sub-users, nested beneath it; the
 parent is read from the nesting, so it is not repeated on the row. Editing is a
-deliberate second step: press **Edit** to open that account's settings in a
-full-width **editor sheet** whose head names the account and states what it is
-(*human · top-level account · 2 sub-users*). The sheet is the same size and
-position however deep the account sits in the tree, so nesting never shrinks it
-and it is never ambiguous whose settings are on screen. Close it with Esc, the
-× button, or a click outside.
+deliberate second step: press **Edit** to go to that account's own page,
+`/manager/user?name=<account>`, which is not in the menu. Its head names the
+account and states what it is (*human · top-level account · 2 sub-users*), and
+under it are the display name, groups and roles, the capability grid, password
+and reset, credentials and keys, disable and enable, rename, move under another
+account, delete, and the sub-accounts as links. The page reads only that one
+account from the server, so it opens as quickly on a site of hundreds of
+accounts, and its address can be bookmarked or sent to someone who may manage
+users. The **Find an account** box on the list offers a link to the page of an
+exact or sole match. After a save the page shows the account as the server now
+has it; after a delete it returns to the list, and after a rename it goes to the
+page of the new name. A name no account has says so and links back to the list.
+The older address `/manager/users?user=<account>` still works: it goes to the
+account page.
 
 ### Groups
 

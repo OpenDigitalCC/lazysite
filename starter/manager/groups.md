@@ -945,7 +945,7 @@ function memberPillsHtml(members, ge) {
     // so a nested group is not mistaken for a user. SM1014: and name it @name,
     // as every page names a group; the member list stores the plain name.
     var isGroup = Object.prototype.hasOwnProperty.call(allGroups, m);
-    var href = isGroup ? '/manager/groups' : '/manager/users?user=' + encodeURIComponent(m);
+    var href = isGroup ? '/manager/groups' : '/manager/user?name=' + encodeURIComponent(m);
     var shown = isGroup ? mgGroupLabel(m) : m;
     var tip = isGroup ? ' title="a nested group — its members inherit this group’s access"' : '';
     return '<span class="mg-token"><a href="' + href + '"' + tip + '>' + escHtml(shown) + '</a>' +

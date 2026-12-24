@@ -34,10 +34,20 @@ for my $f ( sort glob "$root/starter/manager/*.md" ) {
     next unless defined $js;
     $js =~ s{//[^\n]*}{}g;    # a name in a comment is not a call
 
+    # SM1653: a page may load the script the manager's pages share
+    # (/manager/assets/NAME.js); what that defines, the page has.
+    my $shared = '';
+    for my $asset ( $src =~ m{<script[^>]*\bsrc="/manager/assets/([A-Za-z0-9_.-]+\.js)} ) {
+        my $af = "$root/starter/lazysite/manager/assets/$asset";
+        next unless -f $af;
+        $shared .= do { open my $afh, '<', $af or die $!; local $/; <$afh> };
+    }
+    $shared =~ s{//[^\n]*}{}g;
+
     for my $n (@names) {
         next if $global{$n};
         next unless $js =~ /(?<![\w.])\Q$n\E\s*\(/;          # called here
-        next if $js =~ /function\s+\Q$n\E\s*\(/;             # defined here
+        next if "$js\n$shared" =~ /function\s+\Q$n\E\s*\(/;  # defined here (or in the shared script)
         next if $js =~ /(?:var|let|const)\s+\Q$n\E\s*=/;     # or assigned here
         push @bad, "$page: calls $n() and does not define it";
     }
