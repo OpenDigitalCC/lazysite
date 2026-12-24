@@ -90,6 +90,14 @@ A delegate (`create_sub_users`) moving its own sub-account under another delegat
 
 Left as they are: the earlier of two quick saves loses its "Saved." line when the later redraw comes; `cmd_rename` answers ok for old equal to new on a missing account (old behaviour, before the existence check; leaks nothing).
 
+## From the third review
+
+Verdict of the independent review of the "Move under" picker: fit to release, no defect in the code, no injection route. It found three gaps in the test, each now closed and seen red in t/unit/users/1653:
+
+1. The test never fired the select's `onfocus`: it matched the prefix of the attribute and called `loadParents('bob')` itself, so `JSON.stringify(user)` changed to a bare `user` (the attribute `loadParents(bob)`, which throws on focus) left it green. It now takes the attribute from the markup the page generates, un-escapes it as a browser does and evaluates it in the page's scope, for a plain name and for one carrying a quote, markup and an ampersand, and expects `loadParents` to be called with that name.
+2. Nothing aimed at the escaping of the `onfocus` attribute in `mgPrincipalSelect` (`starter/lazysite/manager/layout.tt`): removing `esc()` was caught by chance in an unrelated subtest. The attribute of a name carrying `"` and `<` is now asserted to hold `&quot;` and `&lt;` and no raw quote or angle bracket.
+3. The guard against a second ask while one is out (`parentLoading`) was untested. A scenario focuses twice while `list` is pending and expects one request.
+
 ## From the full lint run
 
 t/lint/47 (SM305: a principal is named in a `<select>` from `mgPrincipalSelect()`, never a datalist) refused the "Move under" datalist. No exemption was added. "Move under" is now `mgPrincipalSelect({ only: 'users' })`. The helper makes no request: it builds from the lists a page gives `mgSetPrincipals`. The page draws the select with only its empty option, and the first time it is focused (`onfocus` runs `loadParents`) asks once, `list` (names only, no paging, no settings), shows "Loading..." meanwhile, sets the names (the account itself left out, no groups) and fills the options. A read that fails puts the empty option back and says so in the server's words, and the next focus asks again. The choice made stays through a redraw, and the names are not asked for again. Opening the page still makes its three requests. The server still refuses an unknown parent and a cycle, and its words are shown. The operator-only "Make top level" button stays. The `find` suggestions for the parent and their code are gone.

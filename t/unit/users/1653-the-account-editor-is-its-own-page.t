@@ -385,6 +385,27 @@ subtest '"Move under" is a <select> from the shared picker, filled once when it 
     like( $o->{thrown}{toast}, qr/could not be listed: network down/, 'a list that never answers says so' );
 };
 
+subtest 'the select\'s onfocus attribute runs, and is escaped, for any name' => sub {
+    my $o = scenario('parent_attr');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    for my $k (qw(plain odd)) {
+        my $c = $o->{$k};
+        ok( defined $c->{raw}, "$k: the select has an onfocus attribute" ) or next;
+        is( $c->{threw}, undef, "$k: evaluating the attribute as the browser does throws nothing" );
+        is( $c->{got},   $c->{name}, "$k: and it calls loadParents with the account's name" );
+        ok( !$c->{unescaped_markup}, "$k: no markup of the name is in the page as markup" );
+    }
+    like( $o->{odd}{raw}, qr/&quot;/, 'a quote in the name is &quot; in the attribute' );
+    like( $o->{odd}{raw}, qr/&lt;/,   'a < in the name is &lt; in the attribute' );
+    unlike( $o->{odd}{raw}, qr/[<>"]/, 'and no raw quote or angle bracket is' );
+};
+
+subtest 'a second focus while the names are being asked for asks nothing more' => sub {
+    my $o = scenario('parent_pending');
+    is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
+    is( $o->{asks}, 1, 'two focuses while `list` is pending: one request' );
+};
+
 subtest 'SM1656: "Move under" offers a delegate only itself and the accounts it manages' => sub {
     my $o = scenario('parent_callers');
     is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
@@ -1308,6 +1329,38 @@ const scenarios = {
     await h.run("loadParents('bob')");
     out.thrown = { toast: h.toasts[h.toasts.length - 1][0] };
     return out;
+  },
+
+  // The select's onfocus attribute, taken from the markup the page generates, un-escaped as a
+  // browser does, and evaluated in the page's scope: for a plain name and for one carrying a
+  // quote, markup and an ampersand. loadParents is replaced by a recorder, so what the attribute
+  // calls it WITH is what is read.
+  async parent_attr() {
+    const unesc = s => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+    const e = await page(q('bob'));
+    e.ctx("var __got = []; loadParents = function(u) { __got.push(u); };");
+    const out = {};
+    for (const [k, nm] of [['plain', 'bob'], ['odd', 'a"b<i>&\'c']]) {
+      const html = e.ctx("parentSelectHtml(" + JSON.stringify(nm) + ")");
+      const m = /onfocus="([^"]*)"/.exec(html);
+      const o = out[k] = { name: nm, raw: m ? m[1] : null, unescaped_markup: /<i>/.test(html), threw: null, got: null };
+      if (m) {
+        try { e.ctx(unesc(m[1])); } catch (err) { o.threw = String(err); }
+        const all = JSON.parse(e.ctx("JSON.stringify(__got)"));
+        o.got = all[all.length - 1];
+      }
+    }
+    return out;
+  },
+
+  // A second focus while the names are still being asked for asks nothing more.
+  async parent_pending() {
+    const e = await page(q('bob'));
+    e.ctx("var __n = 0; var __a = apiCall; apiCall = function(b) { if (b.action === 'list') { __n++; return new Promise(function() {}); } return __a(b); };");
+    e.ctx("loadParents('bob')");
+    e.ctx("loadParents('bob')");
+    await e.settle();
+    return { asks: e.ctx("__n") };
   },
 
   // SM1656: what "Move under" offers a delegate, a manage_users holder and the operator.
