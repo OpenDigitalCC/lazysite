@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE, RULED - the owner's ruling on AI readers, relayed by the sites agent and confirmed by the owner to the dev agent on 23 December 2026. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. The five open points are ruled as recommended. Specified on 24 December 2026, with four points for the owner. Not built."
+status-note: "CANDIDATE, RULED - the owner's ruling on AI readers, relayed by the sites agent and confirmed by the owner to the dev agent on 23 December 2026. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. The five open points are ruled as recommended. Specified 24 December 2026; four points open. Not built."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
