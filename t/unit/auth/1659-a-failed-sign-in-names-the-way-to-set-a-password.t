@@ -102,10 +102,36 @@ like( $mail, qr/If you have not set a password on this site yet, use &quot;Forgo
     'with mail: the hint names Forgot password' );
 like( $mail, qr{href="/forgot"}, 'and the page does offer that link' );
 
-# the text is the page's for every failure: ?error=<anything else> reads the same
-my $other = run_processor( $site, '/login', QUERY_STRING => 'error=2' );
-my ($a) = $mail  =~ m{(<p class="auth-error">.*?</p>)}s;
-my ($b) = $other =~ m{(<p class="auth-error">.*?</p>)}s;
-is( $b, $a, 'any other error value shows the same text' );
+# Every error value OTHER than the six the page names shows the one text. Those
+# six keep their own texts, unchanged from main (the strings below are main's
+# page's, checked against `git show main:` when this was written).
+sub error_para {
+    my ($value) = @_;
+    my $page = run_processor( $site, '/login', QUERY_STRING => "error=$value" );
+    my ($p) = $page =~ m{(<p class="auth-error">.*?</p>)}s;
+    return $p;
+}
+my ($shared) = $mail =~ m{(<p class="auth-error">.*?</p>)}s;
+for my $v ( 'rate', '2', 'nonsense' ) {
+    is( error_para($v), $shared, "error=$v shows the one text" );
+}
+is( error_para(''), undef, 'an empty error value shows no error text (as on main)' );
+
+my %named = (
+    mfa => '<p class="auth-error">Enter your two-factor code to finish signing in.</p>',
+    unavailable =>
+        '<p class="auth-error">Sign-in is unavailable: the site cannot read its account records. This is a fault on the server, not your password. The site operator can see the cause in the site log.</p>',
+    address => '<p class="auth-error">Sign-in is not available from your address.</p>',
+    'passkey-only' =>
+        '<p class="auth-error">Your account signs in with a passkey. Use "Sign in with a passkey" below.</p>',
+    passkey => '<p class="auth-error">That passkey was not accepted. Try again, or sign in another way.</p>',
+    'passkey-unavailable' =>
+        '<p class="auth-error">This site cannot check passkeys at the moment (a library is missing on the server). Sign in another way.</p>',
+);
+for my $v ( sort keys %named ) {
+    my $got = error_para($v) // '';
+    $got =~ s/&quot;/"/g;
+    is( $got, $named{$v}, "error=$v keeps its own text, as on main" );
+}
 
 done_testing();

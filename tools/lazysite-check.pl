@@ -3626,12 +3626,20 @@ sub report_preview_marker_account {
 # that they can use themselves (a claim link made by hand is the one way). The
 # reset request for such an account is answered like any other, and the sign-in
 # page cannot say so, so this is where the operator is told. A disabled account and
-# a token-only one (ui off) are not counted: neither is meant to sign in here.
+# a token-only one (ui off), an expired one and one holding a passkey are not
+# counted: none is meant to, or needs to, sign in by password here.
 sub report_accounts_no_way_in {
     # no store, or an unreadable one: the auth checks report that
     open my $fh, '<', "$LZ/auth/users" or return;
     my ( $settings, $state ) = _read_json_state("$LZ/auth/user-settings.json");
-    $settings = {} unless $state eq 'ok';
+    $settings = {} if $state eq 'absent';
+    if ( $state ne 'ok' && $state ne 'absent' ) {
+        # An unreadable or undecodable store is reported by its own checks (SM1024
+        # and the permission sweep); without it no account's address is known, so
+        # no count is made, and this says only that.
+        report( 'INFO', 'accounts with no password and no email address were not counted: user-settings.json cannot be read' );
+        return;
+    }
     my @stuck;
     while ( my $l = <$fh> ) {
         next if $l =~ /^\s*(?:#|$)/;
@@ -3639,9 +3647,15 @@ sub report_accounts_no_way_in {
         my ( $name, $hash ) = split /:/, $l, 2;
         next unless defined $name && length $name && defined $hash && !length $hash;
         my $s = ref $settings->{$name} eq 'HASH' ? $settings->{$name} : {};
-        next if length( $s->{email} // '' );
+        # as _resolve_account reads it: an email of "0" is none
+        next if $s->{email};
         next if $s->{disabled};
         next if exists $s->{ui} && !$s->{ui};
+
+        # account_expired's reading, and a registered passkey is a way in
+        next if $s->{expires_at} && time() > $s->{expires_at};
+
+        next if ref $s->{passkeys} eq 'ARRAY' && @{ $s->{passkeys} };
         push @stuck, $name;
     }
     close $fh;

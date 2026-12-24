@@ -91,11 +91,62 @@ for my $smtp ( 1, 0 ) {
 }
 
 # --- the check's count --------------------------------------------------------
+sub set_settings {
+    my ( $d, %by ) = @_;
+    my $f = "$d/lazysite/auth/user-settings.json";
+    my $all = -f $f ? decode_json( slurp($f) ) : {};
+    $all->{$_} = { %{ $all->{$_} // {} }, %{ $by{$_} } } for keys %by;
+    open my $w, '>', $f or die $!;
+    print {$w} encode_json($all);
+    close $w;
+}
+
+# --- the guards of the operator's note: a disabled and a token-only account ----
+subtest 'a disabled or token-only account with no email leaves no note' => sub {
+    my $d = build(1);
+    open my $uf, '>>', "$d/lazysite/auth/users" or die $!;
+    print {$uf} "off1:\ntokenonly:\n";
+    close $uf;
+    users_api( $d, { action => 'account-disable', username => 'off1' } );
+    set_settings( $d, tokenonly => { ui => JSON::PP::false } );
+    my ($unknown) = forgot( $d, 'ghost' );
+    for my $name (qw(off1 tokenonly)) {
+        my ( $out, $err ) = forgot( $d, $name );
+        is( $out, $unknown, "$name: the whole answer is the unknown account's" );
+        unlike( $err, qr/\Q$name\E.*no email address/, "$name: no log line" );
+    }
+    unlike( slurp("$d/lazysite/logs/audit.log"), qr/off1|tokenonly/, 'and no audit row for either' );
+    my ( undef, $err ) = forgot( $d, 'noemail' );
+    like( $err, qr/no email address/, 'while an active one beside them is noted' );
+};
+
+# --- the check's count --------------------------------------------------------
 my $c = build(1);
+open my $cu, '>>', "$c/lazysite/auth/users" or die $!;
+print {$cu} "zero:\npk:\nexp:\nuioff:\n";
+close $cu;
 users_api( $c, { action => 'account-disable', username => 'another' } );
+set_settings(
+    $c,
+    zero  => { email      => '0' },
+    pk    => { passkeys   => [ { id => 'x' } ] },
+    exp   => { expires_at => 1 },
+    uioff => { ui         => JSON::PP::false },
+);
 my $out = qx($^X \Q$check\E --docroot \Q$c\E 2>&1);
-like( $out, qr/1 account has no password and no email address \(noemail\)/,
-    'check counts the active account with neither (a disabled one is not counted)' ) or diag $out;
+like( $out, qr/2 accounts have no password and no email address \(noemail, zero\)/,
+    'check counts the active accounts with neither; an email of "0" is none, as the reset reads it' ) or diag $out;
+unlike( $out, qr/\b(?:another|pk|exp|uioff)\b[^\n]*no password/, 'a disabled, passkey, expired or token-only account is not counted' );
+
+my $bad = build(1);
+open my $bw, '>', "$bad/lazysite/auth/user-settings.json" or die $!;
+print {$bw} '{"human": {';
+close $bw;
+my $skipped = qx($^X \Q$check\E --docroot \Q$bad\E 2>&1);
+like( $skipped, qr/were not counted: user-settings\.json cannot be read/, 'an undecodable settings store: the count is skipped, in one line' );
+unlike( $skipped, qr/accounts? ha(?:s|ve) no password and no email address/, 'and no count is made' );
+my %lines = map { $_ => 1 } grep { /no email address were not counted/ } split /\n/, $skipped;
+is( scalar( keys %lines ), 1, 'said in one line' );
 my $none = build(1);
 open my $uf, '>', "$none/lazysite/auth/users" or die $!;
 print {$uf} "human:\$x\n";
