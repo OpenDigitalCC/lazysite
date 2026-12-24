@@ -1117,6 +1117,44 @@ together with the `feedback` capability.
   template, and staff results carry `untrusted`; the manager page writes it with
   `textContent`.
 
+## The robots extension (SM1645)
+
+`extensions/robots.pl`, a contract extension (installed disabled), lets a site set its
+position on AI readers and writes `robots.txt` from it. Its code is
+`extensions/robots/lib/Lazysite/Robots.pm`, its list of crawler names
+`Lazysite/Robots/Crawlers.pm` beside it. Core is not changed. Page: `/docs/robots`.
+
+- **Two settings**, kept in `lazysite/robots/robots.conf` and drawn as checkboxes by the
+  extension settings page: `allow_training` (default off) and `allow_agents` (default
+  on). One position for the whole site. Each setting carries the same note: it governs
+  `robots.txt` only, `robots.txt` is a request, and several vendors say their agent
+  fetcher may not follow it.
+- **One marked block** from a `# BEGIN lazysite robots` line to a `# END lazysite robots`
+  line, in the `robots.txt` of each content root (the roots of
+  `Lazysite::Manager::Files::registry_roots`). A blocked class is one group, a
+  `User-agent:` line for each name of the class and `Disallow: /`; an allowed class is a
+  comment. Every byte outside the block is kept, a file with no final newline or with CRLF
+  line ends included. A file with no block, two blocks, or a BEGIN with no END is treated
+  as hand-written and left alone; `status` says which and why.
+- **The file is replaced by rename** from a temporary name in the same directory. A
+  `robots.txt` that is a symbolic link or a directory, and a content root outside the
+  docroot, are refused for that root and the others are still written.
+- **Actions.** `write` (also the enable and save hooks), `status` (a read, answers while
+  the extension is off), `adopt` with the choices `add`, `replace` and `leave` for a
+  hand-written file, and `remove` (the disable hook: the block goes, and a file left with
+  nothing but whitespace is deleted). The write action asks `lazysite.conf` whether the
+  extension is on, since a hook is not gated.
+- **Guidance for agents.** A comment naming `/.well-known/ai-partner` (the engine answers
+  it on every site), one naming `/llms.txt` when `llms_txt` is not off and the site has a
+  summary, and a `Sitemap:` line when the site has a sitemap and its `site_url` is written
+  out in full. An address filled from the request is never written.
+- **The list** ships with each release, is never fetched, and holds for each name the
+  vendor, the class, the vendor's page and the date it was read. A name that holds a line
+  break, a `#`, a `:` or a space fails the list test. Training: `GPTBot`, `ClaudeBot`,
+  `MistralAI-Training`, `Google-Extended`, `Applebot-Extended`, `meta-externalagent`,
+  `Amazonbot`. Agents: `ChatGPT-User`, `Claude-User`, `Google-Agent`, `Perplexity-User`,
+  `meta-externalfetcher`, `Amzn-User`, `MistralAI-User`.
+
 ## The payments extension (SM1158)
 
 `extensions/payments.pl`, a contract extension in lazysite-common (installed

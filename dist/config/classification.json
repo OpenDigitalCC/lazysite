@@ -924,6 +924,26 @@
       "path": "{DOCROOT}/../extensions/oidc/lib/Lazysite/Ext",
       "mode": "0755",
       "why": "as ../lib - Lazysite::Ext::OIDC, the shape ruling 68 gives an extension's modules"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/robots",
+      "mode": "0755",
+      "why": "as ../extensions - SM1645, the robots extension's payload beside its descriptor. Code and read-only; its store is {LAZYSITE}/robots (the settings and the roots left to the operator), created by the extension when first used"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/robots/lib",
+      "mode": "0755",
+      "why": "as ../lib - the robots extension's own modules (its payload lib, the X1 layout)"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/robots/lib/Lazysite",
+      "mode": "0755",
+      "why": "as ../lib"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/robots/lib/Lazysite/Robots",
+      "mode": "0755",
+      "why": "as ../lib - SM1645, the crawler list (Lazysite::Robots::Crawlers)"
     }
   ]
 }

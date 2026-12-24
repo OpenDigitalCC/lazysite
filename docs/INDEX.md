@@ -244,8 +244,9 @@ SHIPPED. The engine's /docs manual, installed into every site's engine tree and 
 | [`payment.md`](payment.md) - Payment: the full guide | Gate content behind x402 payments with member bypass. |
 | [`reference.md`](reference.md) - Reference | Front matter keys, TT variables, configuration keys, and file locations. |
 | [`remote-content.md`](remote-content.md) - Remote content | Using JSON indexes and .url files for remote-sourced pages. |
+| [`robots.md`](robots.md) - The robots extension | A site sets its position on AI readers, and robots.txt follows. |
 | [`troubleshooting.md`](troubleshooting.md) - Troubleshooting & migrating | Diagnosing problems, and moving content in from other tools. |
 
 ---
 
-*132 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*
+*133 documents indexed, across 11 trees. The feature-request corpus is listed by `tools/backlog.pl`.*

@@ -114,8 +114,11 @@ and gets the rendering.
 
 ### Refreshing the generated registries
 
-`?action=regenerate-registries` clears `sitemap.xml`, `llms.txt`, `robots.txt`
-and the feeds so they rebuild from current content. Use it after deleting or
+`?action=regenerate-registries` clears the cached copies of the registries the
+site builds from its templates - `sitemap.xml`, `llms.txt` and the feeds -
+so they rebuild from current content. It never deletes a file in the document
+root, and a `robots.txt` there is not touched: it is a file of the site's own,
+written by hand or by the robots extension. Use it after deleting or
 renaming a page **when you want to verify the result**: the delete takes effect
 immediately but a registry is rebuilt lazily, so reading the sitemap straight
 afterwards can still show the old URL and look like the delete failed.

@@ -4,8 +4,8 @@ title: "SM1645: a site sets its position on AI readers, and robots.txt follows"
 subtitle: "A robots management extension: each site chooses whether training crawlers and agent fetchers may read it, and the engine writes robots.txt from that choice and a maintained list of crawler names."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE, RULED - the owner's ruling on AI readers, relayed by the sites agent and confirmed by the owner to the dev agent on 23 December 2026. Per site: training crawlers and agent fetchers each allowed or blocked; default block training, allow agents, with guidance for agents. The five open points are ruled as recommended. Specified 24 December 2026; four points open. Not built."
+status: shipped
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; hand-written files kept, add/replace/leave to adopt, disable removes the block. Core unchanged. Four points for the owner open. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -130,3 +130,26 @@ Not listed:
 2. `CCBot` (Common Crawl): its page describes an open repository of crawl data and does not mention training. The dev agent recommends listing it under training, as the stricter reading of an unstated use.
 3. One position for the whole site, or one for each domain of a site with several. The dev agent recommends one for the site now.
 4. ByteDance, Cohere and Microsoft stay out until someone reads their pages. Google's page says it intends to support a `__usage_ai-training` name in early 2027; that is for a later release of the list.
+
+## Built
+
+Built on 24 December 2026 as the Specification says, with the four Points for the owner not ruled: two settings only, `CCBot` and every search indexer left out, one position for the site.
+
+What was built:
+
+- `extensions/robots.pl` (id `robots`, `contract => 1`) and its payload `extensions/robots/lib/Lazysite/Robots.pm` and `Lazysite/Robots/Crawlers.pm`; the directory entries in `dist/config/classification.json`; the manual page `/docs/robots`, a section in `docs/FEATURES.md`. Nothing under `lib/`, `lazysite-processor.pl`, `lazysite-auth.pl` or `tools/` changed. The mechanism did everything the Specification asks.
+- The list has fourteen names, each with its vendor, class, the vendor's page and the date read. Two page addresses were written from the fetch agent's table with the part after `...` filled in as the vendor's own sibling page (Anthropic's article by its number, Google's `google-user-triggered-fetchers`); the table's entry for each was cut short.
+- The classes are a table in `Crawlers.pm` (setting, default, label), and the list is entries naming a class: a third class is one more entry in each. A test shows it, and the descriptor must name the same settings as the table.
+- Actions: `write` (the enable and save hooks), `status` (a read), `adopt` with `add`, `replace` and `leave`, and `remove` (the disable hook, hidden). A hook is not gated by the manager, so `write` and `adopt` ask `lazysite.conf` whether the extension is on and do nothing while it is off; `remove` runs as the extension goes off, and `status` answers while it is off.
+- Hand-written means no block, two blocks, a BEGIN with no END, an END with no BEGIN or an END before its BEGIN; `status` says which. `adopt` acts on every hand-written root at once (the manager passes one choice and no root); `add` refuses a malformed file. `leave` records the root in `lazysite/robots/left.list`, which an `add` or `replace` later clears.
+- A file with no final newline gets one line break added before the block and nothing else changes; removing the block leaves that break. A file with CRLF line ends is written with CRLF. The block never replaces a byte outside it.
+- Where the file is written: `robots.txt` in each root of `Lazysite::Manager::Files::registry_roots` (the docroot and each domain's content root that is a directory), by a temporary name in the same directory and a rename, in the old file's mode. A symbolic link or directory at `robots.txt`, and a root whose real path is not inside the docroot, are refused for that root.
+- Guidance. `/.well-known/ai-partner` is answered by the processor on every site, from configuration alone (`lazysite-processor.pl`, the `ai-partner` route, "always served"), so its line is written always. The `/llms.txt` line is written when `llms_txt` is not off and the site ships the summary template or a file of its own. The `Sitemap:` line is written when the site ships the sitemap template or has its own `sitemap.xml`, and the root's address is written out in full in `site_url` (the main address for the docroot; an alias host's own `site_url` for its content root). An address with `${...}` in it is filled from the request, so it is not written.
+- The note on each setting says the setting governs `robots.txt` only, that `robots.txt` is a request, and that several vendors say their agent fetcher may not follow it. No manager page changed.
+- `regenerate-registries` is described correctly in `ai-briefing-publishing.md`: it clears the cached registries built from templates, and never deletes a file in the docroot.
+
+Left out and why:
+
+- A third setting for AI search indexers, `CCBot`, per-domain positions, and ByteDance, Cohere and Microsoft: the Points for the owner above are not ruled.
+- An `Allow:` line, a block by user agent at the server, and a fetch of the list: the ruling excludes each.
+- An address for a domain whose `site_url` is inherited from the main site: it names the main host, so that root gets no `Sitemap:` line.

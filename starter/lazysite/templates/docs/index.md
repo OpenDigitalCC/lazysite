@@ -94,6 +94,9 @@ MCP client, step by step, and how a client connects and authenticates.
 [The Odoo extension](/docs/odoo)
 : Running named Odoo operations from pages, forms, the schedule and agents, and what bounds each.
 
+[The robots extension](/docs/robots)
+: Setting a site's position on AI training crawlers and agent fetchers, and the `robots.txt` written from it.
+
 [Payment](/docs/payment)
 : The x402 payment flow: a page that asks a wallet for an on-chain payment.
 
