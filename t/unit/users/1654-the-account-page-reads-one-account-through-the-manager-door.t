@@ -180,4 +180,22 @@ subtest 'limit, cursor and find are not read with user' => sub {
     }
 };
 
+# The "Move under" select is filled by one `list` (names only), asked when the control
+# is first used. At this size: every name once, small, and quick, for each caller.
+subtest '"Move under" is filled by `list`: 683 names, a small answer, quickly' => sub {
+    for my $who ( [ boss => 'the operator' ], [ op => 'a manage_users holder' ], [ dele => 'a delegate' ] ) {
+        my ( $user, $label ) = @$who;
+        my $t0 = time;
+        my $r  = $s->call( $user, 'users', body => { action => 'list' } );
+        my $dt = time - $t0;
+        ok( $r->{ok}, "$label: the list answered" ) or diag( explain $r );
+        is( scalar @{ $r->{users} || [] }, 683, "$label: every account, once" );
+        ok( !ref( $r->{users}[0] ), "$label: names, not rows" );
+        my $bytes = length encode_json($r);
+        ok( $bytes < 40_000, "$label: a small answer ($bytes bytes)" );
+        ok( $dt < 5, "$label: quickly (${dt} s)" );
+        diag("list at 683 accounts, $label: $bytes bytes in ${dt} s");
+    }
+};
+
 done_testing;

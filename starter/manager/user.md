@@ -140,6 +140,7 @@ function renderAccount(fresh) {
   fresh = fresh || {};
 
   var kept = {}, typed = {}, opened = [], focus = null;
+  var pickEl = document.getElementById('reassign-' + user), picked = pickEl ? pickEl.value : '';
   var scrollY = window.pageYOffset || 0;
   ONCE_SHOWN.forEach(function(p) {
     var el = document.getElementById(p + user);
@@ -175,6 +176,7 @@ function renderAccount(fresh) {
     var el = document.getElementById(id);
     if (el) el.value = typed[id];
   });
+  if (picked) { var ps = document.getElementById('reassign-' + user); if (ps) ps.value = picked; }
   if (opened.length) {
     var ds = body.querySelectorAll('details');
     opened.forEach(function(i) { if (ds[i]) ds[i].open = true; });
@@ -203,23 +205,46 @@ function savedAs(msgId, text, sent) {
   });
 }
 
-// Suggestions for the "move under" name: the accounts whose name contains what is
-// typed (users-page `find`, ten of them), after a pause. An answer to an older text
-// is dropped.
-var suggestTimer = null, suggestSeq = 0;
-function suggestParents(user, text) {
-  clearTimeout(suggestTimer);
-  var seq = ++suggestSeq;
-  text = String(text || '').trim();
-  var list = document.getElementById('reassign-list-' + user);
-  if (!text) { if (list) list.innerHTML = ''; return; }
-  suggestTimer = setTimeout(function() {
-    apiCall({ action: 'users-page', find: text, limit: 10 }).then(function(d) {
-      if (seq !== suggestSeq || !d.ok || !list) return;
-      list.innerHTML = (d.users || []).filter(function(r) { return r && r.user !== user; })
-        .map(function(r) { return '<option value="' + escHtml(r.user) + '"></option>'; }).join('');
-    }).catch(function() {});
-  }, 300);
+// "Move under" is a <select> built by mgPrincipalSelect (SM305: a principal is named in
+// a <select>, never typed). The page holds one account, so the accounts to pick from
+// are not read when it opens: the first time the control is focused it asks once for
+// the names (`list`, names only, no paging, no settings) and fills the options from
+// them; a read that fails says so and the next focus asks again. The account itself is
+// never offered, and no group is. The server still refuses an unknown parent and a
+// cycle, in words the page shows.
+var parentNames = null, parentLoading = false;
+var PARENT_PLACEHOLDER = 'move under (choose an account)';
+function parentSelectHtml(user) {
+  mgSetPrincipals(parentNames ? parentNames.filter(function(n) { return n !== user; }) : [], []);
+  return mgPrincipalSelect({ id: 'reassign-' + user, only: 'users', placeholder: PARENT_PLACEHOLDER,
+    onfocus: 'loadParents(' + JSON.stringify(user) + ')' });
+}
+function fillParents(user) {
+  var sel = document.getElementById('reassign-' + user);
+  if (!sel) return;
+  var keep = sel.value;
+  mgSetPrincipals(parentNames.filter(function(n) { return n !== user; }), []);
+  sel.innerHTML = '<option value="">' + PARENT_PLACEHOLDER + '</option>' +
+    mgPrincipalOptions({ only: 'users', selected: keep });
+}
+function loadParents(user) {
+  if (parentNames || parentLoading) return;
+  parentLoading = true;
+  var sel = document.getElementById('reassign-' + user);
+  if (sel) sel.innerHTML = '<option value="">Loading...</option>';
+  function failed(text) {
+    parentLoading = false;
+    var s = document.getElementById('reassign-' + user);
+    if (s) s.innerHTML = '<option value="">' + PARENT_PLACEHOLDER + '</option>';
+    showStatus('The accounts to move under could not be listed: ' + text, true);
+  }
+  apiCall({ action: 'list' }).then(function(d) {
+    if (!d.ok || !Array.isArray(d.users)) { failed(d.error || 'no answer'); return; }
+    parentLoading = false;
+    parentNames = d.users.map(function(r) { return typeof r === 'string' ? r : r && r.user; })
+      .filter(function(n) { return typeof n === 'string' && n.length; });
+    fillParents(user);
+  }).catch(function(e) { failed(e.message); });
 }
 
 // (Re)load the read-only channel x capability grid for a user. Fetches fresh
@@ -585,16 +610,13 @@ function accountSettingsHtml(row) {
     // listed from the rows of a loaded list as the modal did (every loaded account,
     // in tree order, its own sub-tree left out). The new parent is NAMED: the server
     // refuses a name that is no account and a name inside the account's own
-    // sub-tree (a cycle), as it did for the list. What is typed is helped by
-    // suggestions the server gives (users-page find, one short page).
+    // sub-tree (a cycle), as it did for the list. The parent is picked in a <select>
+    // from mgPrincipalSelect (SM305), filled when the control is first used.
     // SM194: "promote to top level" (clear managed_by) is an operator-only choice,
     // offered only when the account is not already top-level.
     ac += '<div class="mg-line"><span class="mg-line-lbl">Parent</span>' +
       '<code class="mg-code">' + escHtml(owner) + '</code>' +
-      '<input type="text" class="mg-inp" id="reassign-' + ue + '" list="reassign-list-' + ue + '" ' +
-      'placeholder="move under (an account name)" maxlength="100" autocomplete="off" ' +
-      'oninput="suggestParents(\'' + ue + '\', this.value)">' +
-      '<datalist id="reassign-list-' + ue + '"></datalist>' +
+      parentSelectHtml(u) +
       '<button class="mg-btn mg-btn-sm" onclick="reassignUser(\'' + ue + '\')">Move</button>' +
       ( (amOperator && !s.top_level)
         ? '<button class="mg-btn mg-btn-sm" onclick="promoteUser(\'' + ue + '\')">&uarr; Make top level (no parent)</button>' : '' ) +
@@ -1078,7 +1100,7 @@ function toggleDisabled(user, disabled) {
 function reassignUser(user) {
   var inp = document.getElementById('reassign-' + user);
   var to = ((inp && inp.value) || '').trim();
-  if (!to) { showStatus('Enter a parent username to reassign to.', true); return; }
+  if (!to) { showStatus('Choose an account to move under.', true); return; }
   apiCall({ action: 'account-reassign', username: user, to: to })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }

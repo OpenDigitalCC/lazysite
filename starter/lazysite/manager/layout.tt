@@ -661,6 +661,7 @@
       return '<select class="mg-inp mg-principal-pick' + (opts.cls ? ' ' + opts.cls : '') + '"'
         + (opts.id ? ' id="' + esc(opts.id) + '"' : '')
         + (opts.onchange ? ' onchange="' + esc(opts.onchange) + '"' : '')
+        + (opts.onfocus ? ' onfocus="' + esc(opts.onfocus) + '"' : '')
         + (opts.style ? ' style="' + esc(opts.style) + '"' : '')
         + '>'
         + '<option value="">' + esc(opts.placeholder || '+ add person or @group…') + '</option>'

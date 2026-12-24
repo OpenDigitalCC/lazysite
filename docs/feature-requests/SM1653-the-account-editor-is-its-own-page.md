@@ -31,7 +31,7 @@ Three requests: one `users-page` with `user` (the account, the groups and who is
 
 Everything the sheet did is on the page, and each sends the request the sheet sent: display name, type, note, email, phone, start page, groups and roles, the capability grid and scope ceiling, password, setup link, expiry, passkeys, two-factor, disable and enable, rename, delete, and move under another account. The requests of 30 controls were recorded from the sheet before it was moved and are held in t/unit/users/1653 as data; the new page sends the same ones.
 
-Two things differ by design. Move under another account was a select of the loaded rows; the page holds one account, so it is a named field with suggestions from `users-page` `find`, and "Make top level" (operator only) is its own button. The server still refuses an unknown parent and a cycle. And the account's sub-accounts are listed as links to their pages.
+Two things differ by design. Move under another account was a select of the loaded rows; the page holds one account, so it is a `<select>` built by `mgPrincipalSelect()` (SM305) and filled by one `list` the first time it is focused (see "From the full lint run"), and "Make top level" (operator only) is its own button. The server still refuses an unknown parent and a cycle. And the account's sub-accounts are listed as links to their pages.
 
 After a save the page reads that one account again and shows it, without destroying what was on screen (see "From the independent review"). After a delete it goes to the list; after a rename it goes to the page of the name the server answers, which can differ from the text typed (see the same section). A name no account has says so and links back to the list; a refused read shows the server's words and no account data.
 
@@ -58,7 +58,7 @@ The test of the server side (1654) can be pointed at a sabotaged copy of the too
 ## Corrections to the first commit's records
 
 - Lint 108 (inline styles): across the two pages they went from 27 to 28; the ceilings were moved, not raised: `users.md` 8 and `user.md` 20, the sum unchanged at 28. Lint 109 (undeclared controls): `users.md` 2 and `user.md` 31, against 36 before.
-- Move under another account is free text (a named field with suggestions from `users-page` `find`). The server refuses a name that is no account ("New parent 'X' not found"), the account itself ("Cannot reassign an account to itself") and a name inside the account's own sub-tree ("(cycle)") (`cmd_account_reassign`, `tools/lazysite-users.pl` line 2686).
+- Move under another account is a select of account names, read when it is first used. The server refuses a name that is no account ("New parent 'X' not found"), the account itself ("Cannot reassign an account to itself") and a name inside the account's own sub-tree ("(cycle)") (`cmd_account_reassign`, `tools/lazysite-users.pl` line 2686).
 
 ## Account names: what create accepts and what rename keeps
 
@@ -90,7 +90,15 @@ A delegate (`create_sub_users`) moving its own sub-account under another delegat
 
 Left as they are: the earlier of two quick saves loses its "Saved." line when the later redraw comes; `cmd_rename` answers ok for old equal to new on a missing account (old behaviour, before the existence check; leaks nothing).
 
+## From the full lint run
+
+t/lint/47 (SM305: a principal is named in a `<select>` from `mgPrincipalSelect()`, never a datalist) refused the "Move under" datalist. No exemption was added. "Move under" is now `mgPrincipalSelect({ only: 'users' })`. The helper makes no request: it builds from the lists a page gives `mgSetPrincipals`. The page draws the select with only its empty option, and the first time it is focused (`onfocus` runs `loadParents`) asks once, `list` (names only, no paging, no settings), shows "Loading..." meanwhile, sets the names (the account itself left out, no groups) and fills the options. A read that fails puts the empty option back and says so in the server's words, and the next focus asks again. The choice made stays through a redraw, and the names are not asked for again. Opening the page still makes its three requests. The server still refuses an unknown parent and a cycle, and its words are shown. The operator-only "Make top level" button stays. The `find` suggestions for the parent and their code are gone.
+
+One change to the shared picker (`starter/lazysite/manager/layout.tt`): `mgPrincipalSelect` takes an `onfocus` option, written as `onchange` is, so a page can fill a select when it is first used. Any page may use it.
+
+Size: `list` at 683 accounts through the manager door, for the operator, a `manage_users` holder and a delegate, is 28003 bytes in under a second (t/unit/users/1654). It is not scoped per caller, as `users-page` is not (SM1637): a delegate is offered every account name, and the server refuses a move outside its sub-tree as before.
+
 # Tests
 
-- `t/unit/users/1653-the-account-editor-is-its-own-page`: the page and the list in node. Open by name asks for the one account and nothing else; names with `@`, dots, capitals, a plus and encoded spaces; every control's request against those of the sheet; the fresh read after a save; an older answer dropped; delete and rename go where they should; a missing account; a refused read; the three callers; the parent suggestions; the list's links, the redirect and the find match.
+- `t/unit/users/1653-the-account-editor-is-its-own-page`: the page and the list in node. Open by name asks for the one account and nothing else; names with `@`, dots, capitals, a plus and encoded spaces; every control's request against those of the sheet; the fresh read after a save; an older answer dropped; delete and rename go where they should; a missing account; a refused read; the three callers; the parent select (not asked for on open, one `list` on first focus, no account itself, no group, a failed fill, the refusals shown); the list's links, the redirect and the find match.
 - `t/unit/users/1654-the-account-page-reads-one-account-through-the-manager-door`: 683 accounts, the operator, a `manage_users` holder and a delegate: one row, `me`, groups, `sub_users`, no paging fields; an unlisted name; a caller with no right is refused.

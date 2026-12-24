@@ -25,7 +25,7 @@
 #   * an account that is not there says so and links back to the list; a read the server refuses
 #     shows the server's words and none of the account's data
 #   * the controls shown to the operator, to a manage_users holder, and to a delegate
-#   * the "move under" suggestions ask `find` with limit 10 and never page
+#   * "move under" is a <select> from mgPrincipalSelect (SM305), filled by one `list` when it is first focused
 # The list
 #   * a row's Edit and the find box's match are links to the account page; ?user=NAME (the SM1637
 #     address) goes there and loads nothing; the list carries no editor and no pinned-account code
@@ -345,27 +345,44 @@ subtest 'the controls shown to the operator, a manage_users holder and a delegat
     my $mgr  = $o->{op}{handlers};
     my $dele = $o->{dele}{handlers};
     is_deeply( $mgr, $ops, 'a manage_users holder who is not the operator sees what the operator sees' );
-    is_deeply( $ops, [ qw(cancelSetupLink clearExpiry copyText deleteUser disable2fa loadPermGrid promoteUser reassignUser renameUser saveComment saveDisplayName saveEmail savePassword savePhone setExpiry setUserType setupLink suggestParents toggleDisabled toggleGroup toggleScopeIndependent wipePasskeys) ], 'the operator: every control of the modal' );
-    is_deeply( $dele, [ qw(cancelSetupLink clearExpiry copyText deleteUser disable2fa loadPermGrid reassignUser renameUser saveComment saveDisplayName saveEmail savePassword savePhone setExpiry setUserType setupLink suggestParents toggleDisabled toggleGroup wipePasskeys) ], 'a delegate: the same, but not the operator-only ones (top level, scope ceiling)' );
+    is_deeply( $ops, [ qw(cancelSetupLink clearExpiry copyText deleteUser disable2fa loadParents loadPermGrid promoteUser reassignUser renameUser saveComment saveDisplayName saveEmail savePassword savePhone setExpiry setUserType setupLink toggleDisabled toggleGroup toggleScopeIndependent wipePasskeys) ], 'the operator: every control of the modal' );
+    is_deeply( $dele, [ qw(cancelSetupLink clearExpiry copyText deleteUser disable2fa loadParents loadPermGrid reassignUser renameUser saveComment saveDisplayName saveEmail savePassword savePhone setExpiry setUserType setupLink toggleDisabled toggleGroup wipePasskeys) ], 'a delegate: the same, but not the operator-only ones (top level, scope ceiling)' );
     ok( $o->{boss}{top_level_button}, 'the operator is offered "top level" for an account that has a parent' );
     ok( $o->{boss}{scope_ceiling}, '... and the scope ceiling' );
     ok( !$o->{dele}{top_level_button} && !$o->{dele}{scope_ceiling}, 'a delegate is offered neither' );
     ok( !$o->{boss_top}{top_level_button}, 'an account already at top level is not offered "top level"' );
     # Measured against the modal on 8fc234734 for the same three callers: the same controls, but
     # "top level" was an option of the move-under list (so no promoteUser handler of its own) and
-    # there were no suggestions (suggestParents).
+    # the parent picker was a list of the rows loaded.
 };
 
-subtest 'the "move under" name is suggested by find, ten at a time, and an old answer is dropped' => sub {
-    my $o = scenario('suggest');
+subtest '"Move under" is a <select> from the shared picker, filled once when it is first used' => sub {
+    my $o = scenario('parent');
     is( $o->{error}, undef, 'the script ran' ) or return diag( explain $o );
-    is_deeply( $o->{asks}, [ { action => 'users-page', find => 'Name', limit => 10 } ], 'one ask, after the pause, with find and limit 10, and no cursor' );
-    is( scalar @{ $o->{options} }, 10, 'ten suggestions' );
-    ok( !( grep { $_ eq 'bob' } @{ $o->{options} } ), 'the account itself is not offered' );
-    ok( ( !grep { !/Name/ } @{ $o->{options} } ), 'each is an account whose name holds the text' );
-    ok( scalar @{ $o->{zed} } && ( !grep { !/^ZED_/ } @{ $o->{zed} } ), 'the later text\'s answer is what is offered' );
-    is_deeply( $o->{after_older}, $o->{zed}, 'an answer to the earlier text arriving after it changes nothing' );
-    is( $o->{cleared}, '', 'an empty text clears the suggestions' );
+    is_deeply( $o->{open_actions}, ['users-page'], 'opening the page asks nothing for the select' );
+    like( $o->{select_html}, qr/<select class="mg-inp mg-principal-pick" id="reassign-bob" onfocus="loadParents\(/, 'it is the shared picker\'s select' );
+    unlike( $o->{body}, qr/<datalist|list="reassign/, 'no datalist' );
+    is( $o->{options_before}, 1, 'with only its empty option before it is used' );
+    is( $o->{loading}, 'Loading...', 'a plain Loading... while the names come' );
+    is_deeply( $o->{list_asks}, [ { action => 'list' } ], 'opening the control asks once, for the names, with no paging' );
+    is( $o->{opened_twice}, 1, 'and focusing it again asks nothing more' );
+    is( $o->{option_count}, 682, 'the options are the accounts of the site but the account itself (683 less one)' );
+    ok( !$o->{has_self}, 'the account itself is not offered' );
+    ok( !$o->{has_group}, 'no group is offered' );
+    is( $o->{first_option}, 'move under (choose an account)', 'with an empty first option' );
+    is_deeply( $o->{move}, [ { action => 'account-reassign', username => 'bob', to => 'acct003' } ], 'a move sends the account chosen' );
+    is( $o->{kept_pick}, 'acct004', 'the choice stays after a save of another field' );
+    is( $o->{kept_lists}, 1, '... without asking for the names again' );
+    is( $o->{empty_requests}, 0, 'a move with nothing chosen sends nothing' );
+    like( $o->{empty_toast}, qr/Choose an account/, '... and says so' );
+    for my $w ( 'Cannot reassign an account to itself', "New parent 'ghost' not found", 'Cannot reassign: cycle' ) {
+        ok( ( grep { $_->[0] eq $w && $_->[1] eq 'error' } @{ $o->{refusals} } ), "the server's refusal is shown: $w" );
+    }
+    is( $o->{failed}{restored}, 'move under (choose an account)', 'a list that fails puts the empty option back' );
+    like( $o->{failed}{toast}, qr/could not be listed: The accounts store is busy/, '... and says so, in the server\'s words' );
+    is( $o->{failed}{again}, 2, 'the next focus asks again' );
+    is( $o->{failed}{options}, 682, '... and fills' );
+    like( $o->{thrown}{toast}, qr/could not be listed: network down/, 'a list that never answers says so' );
 };
 
 subtest 'the account page is one page with one editor, and the list holds none of it' => sub {
@@ -571,6 +588,7 @@ function makeEnv(which, opts) {
       if (to < list.length) out.next_cursor = 'c' + to;
       return out;
     }
+    if (b.action === 'list') return { ok: true, users: names.slice() };
     if (b.action === 'rename') {
       // cmd_rename keeps [a-zA-Z0-9_.-] of what was typed and answers the name the account now has
       const now = String(b.to).replace(/[^a-zA-Z0-9_.-]/g, '');
@@ -705,6 +723,14 @@ function makeEnv(which, opts) {
   const assets = [], rs = /<script[^>]*\bsrc="\/manager\/assets\/([^"?]+)/g;
   while ((m = rs.exec(src))) assets.push(m[1]);
   env.start = async () => {
+    if (which === 'user') {
+      // the shared principal picker as the layout has it (the text between its two markers)
+      const lay = fs.readFileSync(assetDir + '/../layout.tt', 'utf8');
+      const a = lay.indexOf('var USERS = [], GROUPS = [];'), b = lay.indexOf('/* SM678');
+      if (a < 0 || b < a) throw new Error('the principal picker is not in the layout');
+      ctx('(function(){' + lay.slice(a, b) + '})()');
+      ['mgSetPrincipals', 'mgPrincipalOptions', 'mgPrincipalSelect'].forEach(k => { sandbox[k] = win[k]; });
+    }
     assets.forEach(a => ctx(fs.readFileSync(assetDir + '/' + a, 'utf8')));
     ctx(js);
     await settle();
@@ -719,7 +745,7 @@ function makeEnv(which, opts) {
 const page = async (search, opts) => makeEnv('user', Object.assign({ search }, opts)).start();
 const list = async (search, opts) => makeEnv('users', Object.assign({ search }, opts)).start();
 const q = name => '?name=' + encodeURIComponent(name);
-const handlers = html => { const s = {}; let m; const rx = /\bon(?:click|change|input|toggle)="([A-Za-z0-9_]+)\(/g; while ((m = rx.exec(html))) s[m[1]] = 1; return Object.keys(s).sort(); };
+const handlers = html => { const s = {}; let m; const rx = /\bon(?:click|change|input|toggle|focus)="([A-Za-z0-9_]+)\(/g; while ((m = rx.exec(html))) s[m[1]] = 1; return Object.keys(s).sort(); };
 
 const scenarios = {
   async open() {
@@ -1200,29 +1226,72 @@ const scenarios = {
     return out;
   },
 
-  async suggest() {
+  async parent() {
+    const out = {};
     const e = await page(q('bob'));
-    const opts = () => (e.el('reassign-list-bob').innerHTML.match(/value="([^"]*)"/g) || []).map(s => s.slice(7, -1));
+    out.open_actions = e.posts.map(p => p.action);
+    out.body = e.el('account-body').innerHTML;
+    out.select_html = (/<select[^>]*id="reassign-bob"[^>]*>/.exec(e.ctx("accountSettingsHtml(account)")) || [''])[0];
+    const optsOf = () => e.el('reassign-bob').children.filter(c => c.tag === 'option');
+    out.options_before = optsOf().length;
+    // the names come: Loading... until they do
+    e.ctx("var __r; var __a = apiCall; apiCall = function(b) { return b.action === 'list' ? new Promise(function(r) { __r = r; }) : __a(b); };");
+    e.ctx("loadParents('bob')"); await e.settle();
+    out.loading = optsOf().map(c => c.children.map(t => t.text).join(''))[0];
+    e.ctx("__r({ ok: true, users: " + JSON.stringify(names) + " })"); await e.settle();
+    e.ctx("apiCall = __a");
     let n = e.posts.length;
-    e.ctx("suggestParents('bob','Na')");
-    await e.advance(100);
-    e.ctx("suggestParents('bob','Name')");   // typed over before the pause was over: one ask
-    await e.advance(300);
-    const asks = e.posts.slice(n);
-    const options = opts();
-    // two asks out: the later text's answer comes first, the earlier one's after it
-    e.hold = true;
-    e.ctx("suggestParents('bob','Mary')"); await e.advance(300);
-    e.ctx("suggestParents('bob','ZED')"); await e.advance(300);
-    const pair = e.held.splice(0, 2);
-    pair[1].resolve(); await e.settle();
-    const zed = opts();
-    pair[0].resolve(); await e.settle();
-    const after_older = opts();
-    e.hold = false;
-    e.ctx("suggestParents('bob','')");
-    await e.advance(10);
-    return { asks, options, zed, after_older, cleared: e.el('reassign-list-bob').innerHTML };
+    e.ctx("loadParents('bob')"); await e.settle();
+    out.opened_twice = 1 + e.posts.slice(n).filter(p => p.action === 'list').length;
+    const texts = optsOf().map(c => c.children.map(t => t.text).join(''));
+    out.option_count = texts.length - 1;
+    out.has_self = texts.indexOf('bob') >= 0;
+    out.has_group = texts.some(x => x.charAt(0) === '@');
+    out.first_option = texts[0];
+    // the list asked once (the stand-in of apiCall above did not post): ask again for the request
+    const f = await page(q('bob'));
+    await f.run("loadParents('bob')");
+    out.list_asks = f.posts.filter(p => p.action === 'list');
+    // choose, move
+    f.set('reassign-bob', 'acct003');
+    await f.run("reassignUser('bob')");
+    out.move = f.posts.filter(p => p.action === 'account-reassign');
+    // the choice stays after a save of another field, with no second ask
+    f.set('reassign-bob', 'acct004');
+    f.set('note-bob', 'n'); await f.run("saveComment('bob')");
+    out.kept_pick = f.el('reassign-bob').value;
+    out.kept_lists = f.posts.filter(p => p.action === 'list').length;
+    // nothing chosen
+    f.set('reassign-bob', '');
+    n = f.posts.length; const t0 = f.toasts.length;
+    await f.run("reassignUser('bob')");
+    out.empty_requests = f.posts.slice(n).length;
+    out.empty_toast = (f.toasts[t0] || [''])[0];
+    // the server's refusals, in its words
+    out.refusals = [];
+    for (const w of ['Cannot reassign an account to itself', "New parent 'ghost' not found", 'Cannot reassign: cycle']) {
+      f.fail['account-reassign'] = w; f.set('reassign-bob', 'acct003');
+      const k = f.toasts.length;
+      await f.run("reassignUser('bob')");
+      out.refusals.push(f.toasts[k]);
+    }
+    // a list that fails, then works
+    const g = await page(q('bob'));
+    g.fail['list'] = 'The accounts store is busy';
+    await g.run("loadParents('bob')");
+    const gopts = () => g.el('reassign-bob').children.filter(c => c.tag === 'option');
+    const txt = c => c.children.map(t => t.text).join('');
+    out.failed = { restored: gopts().map(txt)[0], toast: g.toasts[g.toasts.length - 1][0] };
+    delete g.fail['list'];
+    await g.run("loadParents('bob')");
+    out.failed.again = g.posts.filter(p => p.action === 'list').length;
+    out.failed.options = gopts().length - 1;
+    // a list that never answers
+    const h = await page(q('bob'));
+    h.ctx("var __b = apiCall; apiCall = function(b) { return b.action === 'list' ? Promise.reject(new Error('network down')) : __b(b); };");
+    await h.run("loadParents('bob')");
+    out.thrown = { toast: h.toasts[h.toasts.length - 1][0] };
+    return out;
   },
 
   async list_links() {
