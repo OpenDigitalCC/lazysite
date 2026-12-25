@@ -1125,9 +1125,9 @@ position on AI readers and writes `robots.txt` from it. Its code is
 `extensions/robots/lib/Lazysite/Robots.pm`, its list of crawler names
 `Lazysite/Robots/Crawlers.pm` beside it. Core is not changed. Page: `/docs/robots`.
 
-- **Two settings**, kept in `lazysite/robots/robots.conf` and drawn as checkboxes by the
-  extension settings page: `allow_training` (default off) and `allow_agents` (default
-  on). One position for the whole site. Each setting carries the same note: it governs
+- **Three settings**, kept in `lazysite/robots/robots.conf` and drawn as checkboxes by the
+  extension settings page: `allow_training` (default off), `allow_search` (default on,
+  the AI search indexers) and `allow_agents` (default on). One position for the whole site. Each setting carries the same note: it governs
   `robots.txt` only, `robots.txt` is a request, and several vendors say their agent
   fetcher may not follow it.
 - **One marked block** from a `# BEGIN lazysite robots` line to a `# END lazysite robots`
