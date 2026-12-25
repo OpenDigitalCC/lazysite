@@ -58,6 +58,8 @@ The specification starts by reading the providers' and platforms' own documents 
 3. Refunds and cancellations over tools: the dev agent recommends leaving them out of this item.
 4. Who reviews it. It touches money; the dev agent recommends an independent review of the specification before the build and of the build before release.
 
+Ruled by the owner on 25 December 2026, on point 1: the pilot's test mode is a simulated provider that calls no one, and the pilot does not wait for Stripe test keys ("Simulated provider"). Points 2 to 4 are open.
+
 # Not checked
 
 - Stripe's or Meta's documents on payments started by an AI.

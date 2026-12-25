@@ -64,6 +64,8 @@ A booking request (SM1544) is the alternative task. It is not built, so the pilo
 1. Purchase first, as written, or wait for the booking request (SM1544) and pilot that.
 2. Which general MCP client the tester uses. The dev agent has not checked which clients call a tool with no token.
 
+Ruled by the owner on 25 December 2026, on point 1: the purchase is piloted first ("Purchase first"). Point 2 is open.
+
 # Related
 
 - SM1639, SM1662, SM1663, SM1631 (whose world-face pilot is separate).

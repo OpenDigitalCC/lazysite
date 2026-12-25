@@ -5,7 +5,7 @@ subtitle: "The live layout is read-only, a partner token confined to one domain 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Confirmed on main: layout-activate is an instance-wide action needing manage_layouts, and the only tool that calls the activation function is the site-create tool. The WebDAV refusal and the token refusal are as reported. One point for the owner."
+status-note: "CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Confirmed on main: layout-activate is an instance-wide action needing manage_layouts, and the only tool that calls the activation function is the site-create tool. The WebDAV refusal and the token refusal are as reported. Ruled 25 December: both ways."
 raised: 2026-12-24
 raised-by: "the lazysite sites agent, 24 December 2026"
 area: manager
@@ -37,6 +37,8 @@ One of these, or both:
 # Point for the owner
 
 Which of the two. The dev agent recommends the first now: it adds no new permission, and an operator with a shell on the host already holds more than the action gives. The second changes who may change a site's appearance and deserves its own assessment.
+
+Ruled by the owner on 25 December 2026: both ("Both"). The host command is built first; the grant confined to one domain is a separate item with its own assessment.
 
 # Not checked
 

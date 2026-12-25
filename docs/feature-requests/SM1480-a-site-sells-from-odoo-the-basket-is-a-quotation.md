@@ -97,6 +97,10 @@ Ruling 332 adopts the gap review's recommendations (`docs/review/0.17.9-gap/`). 
   order and token to the existing start route (`lazysite-pay.pl?start=1`). It carries no amount: the amount is A1's.
   The test is `t/unit/payments/103`.
 
+# How old a public price may be (owner, 22 and 25 December 2026)
+
+A price shown on a public catalogue or product page may be up to 60 seconds old. The basket, the order, the checkout and its price lines are always read live. The owner said this on 22 December 2026 ("public prices ok 60s as long as basket is current") and confirmed on 25 December 2026 that it stands in place of any longer figure ("Yes, 60 seconds"). The dev agent asked that question against a 10-minute figure it then could not find in this filing; no other figure in this filing is changed by it.
+
 # Rulings 337 and 338 (2026-11-30)
 
 - The Odoo is 18.0 Community, run on the cluster (ruling 337). OOM's shop pack is `series: [16]` today and is to be made for 18.0, where `website_sale_delivery` does not exist (its parts are in `website_sale` and `delivery`).

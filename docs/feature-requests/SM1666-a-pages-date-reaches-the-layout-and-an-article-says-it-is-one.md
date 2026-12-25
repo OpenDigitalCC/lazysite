@@ -37,6 +37,8 @@ Stopgaps on that site: the blog app writes a second key, `published:` (ISO 8601)
 
 Whether the article JSON-LD belongs in core beside the table JSON-LD of SM1357, or in an extension (ruling 370). The dev agent recommends beside SM1357: it is the same generic output from page metadata and names no extension.
 
+Ruled by the owner on 25 December 2026: the article JSON-LD is written by an extension ("An extension"), against the dev agent's recommendation. Core's part is then items 1 and 2 only, the page's date and author reaching the layout; item 4 as written (the engine writes the JSON-LD) is replaced by an extension that writes it from the page's front matter. Which hook the extension uses is to be specified.
+
 # Not checked
 
 - The site, the layouts repository, and the handling of `date` in the front-matter reader.

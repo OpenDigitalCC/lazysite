@@ -51,6 +51,8 @@ These are how the door behaves today for accounts. They become limits once a cal
 4. Default limits for a public caller. The dev agent recommends starting from the form handler's limits and the payment start's (10 for each visitor and 200 for the site in an hour).
 5. Whether any AI platform's requirements should be read at the source before this is specified. SM1639 records that Meta's own pages were not read.
 
+Ruled by the owner on 25 December 2026, on point 1: a visitor's AI with no identity may do what an anonymous visitor's browser can, public forms included, under the same rate limits and spam checks ("Yes, as a browser can"). Points 2 to 5 are open.
+
 # Not checked
 
 - Meta's or any other platform's connector requirements at the source.
