@@ -1,8 +1,9 @@
 #!/usr/bin/perl
 # extensions/robots.pl - the robots extension (SM1645).
 #
-# A site sets its position on AI readers - may training crawlers read it, may agent
-# fetchers (an assistant fetching for a person) read it - and robots.txt follows.
+# A site sets its position on AI readers - may training crawlers read it, may AI
+# search indexers read it, may agent fetchers (an assistant fetching for a person)
+# read it - and robots.txt follows.
 # The extension writes one marked block into the robots.txt of each content root of
 # the site from that position, a list of crawler names that ships with each release
 # (every name a vendor's own, with the page it was read on), and the site's own
@@ -36,7 +37,7 @@ BEGIN {
 
 exit run(@ARGV) if !caller;
 
-# The one note both settings carry (the settings page shows it beside each).
+# The one note every setting carries (the settings page shows it beside each).
 sub _note {
     return 'This setting governs robots.txt only. robots.txt is a request that a '
         . 'crawler may ignore, and several vendors say their agent fetcher may not '
@@ -48,9 +49,10 @@ sub describe {
         id          => 'robots',
         name        => 'Robots (AI readers)',
         description => 'Sets the site\'s position on AI readers and writes robots.txt from it. '
-            . 'Two choices: whether training crawlers may read the site (default no) and '
-            . 'whether agent fetchers - an assistant fetching a page for a person - may '
-            . '(default yes). The extension writes one marked block, from a BEGIN to an END '
+            . 'Three choices: whether training crawlers may read the site (default no), '
+            . 'whether AI search indexers - a vendor\'s index for its AI search results - may '
+            . '(default yes) and whether agent fetchers - an assistant fetching a page for a '
+            . 'person - may (default yes). The extension writes one marked block, from a BEGIN to an END '
             . 'lazysite robots line, into the robots.txt of every content root of the site; '
             . 'those files are in the document root, outside the extension\'s own storage. '
             . 'The crawler names come from a list that ships with each release and cites '
@@ -67,6 +69,13 @@ sub describe {
                 label   => 'Allow AI training crawlers',
                 type    => 'boolean',
                 default => 'false',
+                note    => _note(),
+            },
+            {
+                key     => 'allow_search',
+                label   => 'Allow AI search indexers',
+                type    => 'boolean',
+                default => 'true',
                 note    => _note(),
             },
             {

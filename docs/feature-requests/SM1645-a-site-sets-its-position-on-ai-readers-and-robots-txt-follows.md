@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - the robots extension: allow_training (off) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; hand-written files kept; adopt offers add/replace (a copy is kept)/leave/ask; disable removes the block. Core unchanged. Owner points ruled 25 December. Tests: t/unit/extensions/1645."
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on, seven AI search indexers) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; CCBot follows training. Points 1 and 2 built 25 December; ByteDance, Cohere and Microsoft could not be read and stay out; point 5 is with the dev agent. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -140,7 +140,7 @@ Ruled by the owner on 25 December 2026, asked point by point:
 - Point 4: the pages of ByteDance, Cohere and Microsoft are read, then their names added ("Read them, then add").
 - Point 5: the proposal that defines the `Content-Signal` line is read first, and the point comes back with a recommendation ("Read the proposal first").
 
-None of this is built: the extension as shipped has two settings, no search indexers and no `CCBot`.
+Points 1 and 2 were built on 25 December 2026 (see "Built on 25 December 2026" below). The first build, of 24 December, had two settings, no search indexers and no `CCBot`.
 
 ## Built
 
@@ -167,3 +167,14 @@ Left out and why:
 - A third setting for AI search indexers, `CCBot`, per-domain positions, and ByteDance, Cohere and Microsoft: the Points for the owner above are not ruled.
 - An `Allow:` line, a block by user agent at the server, and a fetch of the list: the ruling excludes each.
 - An address for a domain whose `site_url` is inherited from the main site: it names the main host, so that root gets no `Sitemap:` line.
+
+## Built on 25 December 2026
+
+The owner's rulings on points 1, 2 and 4 of 25 December 2026, built:
+
+- A third class, `search`, with the setting `allow_search` (default on; label "AI search indexers (a vendor's index for its AI search results)"), written between training and agents in the block. Seven names, each read on the vendor's own page: `OAI-SearchBot`, `Claude-SearchBot`, `PerplexityBot`, `meta-webindexer`, `Amzn-SearchBot`, `MistralAI-Index` (read 25 December) and `DuckAssistBot` (read 24 December). None carries a caveat. `Applebot` stays out: Apple uses one name for search and training and gives `Applebot-Extended`, already listed, as the training control.
+- `CCBot` (Common Crawl, page `https://commoncrawl.org/ccbot`, read 25 December) under training, by the ruling, as the stricter reading of a page that describes an open repository of crawl data and does not mention training. The vendor's FAQ says the crawler checks `robots.txt` first.
+- ByteDance, Cohere and Microsoft: their pages were tried on 25 December and none could be read (`bytespider.bytedance.com` does not resolve, the TikTok and Bing pages returned no text, Cohere's documentation names no crawler). No name of theirs is added, and the header of `Crawlers.pm` says so.
+- The list is of `2026-12-25` and holds twenty-two names. A site whose block was written from the previous list is shown by `status` as out of date, and the next `write`, enable or save rewrites it; nothing rewrites it on its own when the release arrives. A test shows both.
+- The class table, the descriptor and the manual page `/docs/robots` name three settings. Core is unchanged. `docs/FEATURES.md` (the robots section) and `docs/SECURITY.md` (the SM1645 entry) still say two settings and fourteen names; they are outside this build's files.
+- Point 5, the `Content-Signal` line, is still with the dev agent: the proposal is read first and the point returns with a recommendation. Point 3 stands as ruled.

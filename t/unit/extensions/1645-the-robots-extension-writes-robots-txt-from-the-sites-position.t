@@ -9,9 +9,12 @@
 # reach the file.
 #
 # What is held:
-#   - the descriptor: a contract unit, two boolean settings and no third, the note,
-#     the hooks, the one read, the choices;
-#   - the default file, and each of the four settings;
+#   - the descriptor: a contract unit, three boolean settings (training, search
+#     indexers, agents), the note, the hooks, the one read, the choices;
+#   - the default file, and each of the eight combinations of the three settings;
+#   - the search class: allow_search off writes the seven indexers and changes
+#     nothing else; CCBot is a training crawler; the list holds no name twice;
+#   - a block of the previous release is out of date, and a write replaces it;
 #   - an operator's lines before and after the block survive, byte for byte,
 #     including a file with no final newline and one with CRLF line ends;
 #   - a hand-written file (no block; two blocks; a BEGIN with no END) is not changed
@@ -124,8 +127,12 @@ my $END   = '# END lazysite robots';
     is_deeply( $desc->{owns}{storage}, ['lazysite/robots/'], 'describe: it owns lazysite/robots/ and nothing else' );
     is( $desc->{config_file}, 'lazysite/robots/robots.conf', 'describe: the config file' );
     my @keys = map { $_->{key} } @{ $desc->{config_schema} };
-    is_deeply( \@keys, [qw(allow_training allow_agents)], 'describe: two settings only - no third class' );
+    is_deeply( \@keys, [qw(allow_training allow_search allow_agents)], 'describe: three settings - training, search indexers, agents' );
     my %f = map { $_->{key} => $_ } @{ $desc->{config_schema} };
+    is( $f{allow_search}{type},    'boolean', 'allow_search is a boolean' );
+    is( $f{allow_search}{default}, 'true',    'allow_search defaults to true' );
+    like( $desc->{description}, qr/Three choices/, 'the description says three choices' );
+    unlike( $desc->{description}, qr/Two choices/, 'and no longer two' );
     is( $f{allow_training}{type},    'boolean', 'allow_training is a boolean' );
     is( $f{allow_training}{default}, 'false',   'allow_training defaults to false' );
     is( $f{allow_agents}{type},      'boolean', 'allow_agents is a boolean' );
@@ -162,6 +169,9 @@ my $END   = '# END lazysite robots';
     like( $c, qr/crawler list of \Q@{[ Lazysite::Robots::Crawlers::release() ]}\E/, 'the block names the release of the list' );
     for my $n ( names('training') ) { like( $c, qr/^User-agent: \Q$n\E$/m, "default: $n is blocked" ) }
     for my $n ( names('agents') )   { unlike( $c, qr/\Q$n\E/, "default: $n is not named (agents are allowed)" ) }
+    for my $n ( names('search') )   { unlike( $c, qr/\Q$n\E/, "default: $n is not named (search indexers are allowed)" ) }
+    like( $c, qr/^User-agent: CCBot$/m, 'default: CCBot is blocked with the training crawlers' );
+    like( $c, qr/^# AI search indexers[^\n]*: allowed\.$/m, 'the allowed search class is a comment naming it' );
     is( scalar( () = $c =~ /^Disallow: \/$/mg ), 1, 'one Disallow, for the one blocked class' );
     unlike( $c, qr/^Allow:/m, 'no Allow line is written' );
     like( $c, qr/^# AI agent fetchers[^\n]*: allowed\.$/m, 'the allowed class is a comment naming it' );
@@ -204,21 +214,70 @@ my $END   = '# END lazysite robots';
     unlike( t_slurp("$d5/robots.txt"), qr{/llms\.txt}, 'a site that serves no summary names none' );
 }
 
-# --- each of the four settings ----------------------------------------------------------------
+# --- each of the eight settings ----------------------------------------------------------------
 for my $t ( 0, 1 ) {
-    for my $a ( 0, 1 ) {
-        my $d = mksite( settings => 'allow_training: ' . ( $t ? 'true' : 'false' ) . "\nallow_agents: " . ( $a ? 'true' : 'false' ) . "\n" );
-        act( 'write', $d );
-        my $c   = t_slurp("$d/robots.txt");
-        my $tag = "training " . ( $t ? 'allowed' : 'blocked' ) . ', agents ' . ( $a ? 'allowed' : 'blocked' );
-        for my $n ( names('training') ) {
-            ok( $t ? $c !~ /\Q$n\E/ : $c =~ /^User-agent: \Q$n\E$/m, "$tag: $n" );
+    for my $s ( 0, 1 ) {
+        for my $a ( 0, 1 ) {
+            my $d = mksite( settings => 'allow_training: ' . ( $t ? 'true' : 'false' )
+                    . "\nallow_search: " . ( $s ? 'true' : 'false' ) . "\nallow_agents: " . ( $a ? 'true' : 'false' ) . "\n" );
+            act( 'write', $d );
+            my $c   = t_slurp("$d/robots.txt");
+            my $tag = "training " . ( $t ? 'allowed' : 'blocked' ) . ', search ' . ( $s ? 'allowed' : 'blocked' ) . ', agents ' . ( $a ? 'allowed' : 'blocked' );
+            for my $n ( names('training') ) {
+                ok( $t ? $c !~ /\Q$n\E/ : $c =~ /^User-agent: \Q$n\E$/m, "$tag: $n" );
+            }
+            for my $n ( names('search') ) {
+                ok( $s ? $c !~ /\Q$n\E/ : $c =~ /^User-agent: \Q$n\E$/m, "$tag: $n" );
+            }
+            for my $n ( names('agents') ) {
+                ok( $a ? $c !~ /\Q$n\E/ : $c =~ /^User-agent: \Q$n\E$/m, "$tag: $n" );
+            }
+            is( scalar( () = $c =~ /^Disallow: \/$/mg ), ( $t ? 0 : 1 ) + ( $s ? 0 : 1 ) + ( $a ? 0 : 1 ), "$tag: one Disallow for each blocked class" );
         }
-        for my $n ( names('agents') ) {
-            ok( $a ? $c !~ /\Q$n\E/ : $c =~ /^User-agent: \Q$n\E$/m, "$tag: $n" );
-        }
-        is( scalar( () = $c =~ /^Disallow: \/$/mg ), ( $t ? 0 : 1 ) + ( $a ? 0 : 1 ), "$tag: one Disallow for each blocked class" );
     }
+}
+
+# --- the search class on its own: allow_search off changes nothing else ------------------------------
+{
+    my $on  = mksite();
+    my $off = mksite( settings => "allow_search: false\n" );
+    act( 'write', $on );
+    act( 'write', $off );
+    my $c_on  = t_slurp("$on/robots.txt");
+    my $c_off = t_slurp("$off/robots.txt");
+    my @s     = names('search');
+    is( scalar @s, 7, 'seven search indexers are listed' );
+    for my $n (@s) {
+        is( scalar( () = $c_off =~ /^User-agent: \Q$n\E$/mg ), 1, "allow_search off: $n is on a User-agent line of its own" );
+        unlike( $c_on, qr/\Q$n\E/, "allow_search on: $n is not named" );
+    }
+    for my $n ( names('training') ) { like( $c_off, qr/^User-agent: \Q$n\E$/m, "allow_search off: $n is still blocked" ) }
+    for my $n ( names('agents') )   { unlike( $c_off, qr/\Q$n\E/, "allow_search off: $n is still not named" ) }
+    is( scalar( () = $c_off =~ /^Disallow: \/$/mg ), 2, 'allow_search off: two Disallow lines (training and search)' );
+
+    # Taking the search group out of the file with search off gives the file with search on.
+    ( my $cut = $c_off ) =~ s/^# AI search indexers[^\n]*: blocked\.\n(?:User-agent: [^\n]+\n)+Disallow: \/\n/# AI search indexers (a vendor's index for its AI search results): allowed.\n/m;
+    is( $cut, $c_on, 'nothing else changes: the two files differ only in the search group' );
+
+    # The three classes are written in the table's order.
+    my @pos = map { index( $c_on, $_ ) } ( '# AI training crawlers', '# AI search indexers', '# AI agent fetchers' );
+    ok( $pos[0] >= 0 && $pos[0] < $pos[1] && $pos[1] < $pos[2], 'the block writes training, then search, then agents' );
+}
+
+# --- a block written by the previous release is out of date, and a write brings it up to date ---------
+{
+    my $d = mksite();
+    act( 'write', $d );
+    my $new = t_slurp("$d/robots.txt");
+    ( my $old = $new ) =~ s/crawler list of \d{4}-\d\d-\d\d/crawler list of 2026-12-24/;
+    $old =~ s/^# AI search indexers[^\n]*\n\n//m;
+    $old =~ s/^User-agent: CCBot\n//m;
+    isnt( $old, $new, 'a block of the previous release is built for the test' );
+    t_spit( "$d/robots.txt", $old );
+    is( act( 'status', $d )->{roots}[0]{state}, 'out-of-date', 'status: a block of an older release is out of date' );
+    my $r = act( 'write', $d );
+    is( $r->{roots}[0]{state}, 'written', 'a write replaces the old block' );
+    is( t_slurp("$d/robots.txt"), $new, 'with the block of this release' );
 }
 
 # --- an operator's lines before and after the block survive -------------------------------------
@@ -524,7 +583,12 @@ for my $t ( 0, 1 ) {
 {
     my @list = Lazysite::Robots::Crawlers::list();
     is_deeply( [ Lazysite::Robots::Crawlers::list_problems(@list) ], [], 'the shipped list passes the list test' );
-    cmp_ok( scalar @list, '>=', 14, 'the list holds the fourteen names read' );
+    cmp_ok( scalar @list, '==', 22, 'the list holds the twenty-two names read' );
+    is( Lazysite::Robots::Crawlers::release(), '2026-12-25', 'the release is 2026-12-25' );
+    my %seen;
+    my @twice = grep { $seen{ lc $_->{name} }++ } @list;
+    is_deeply( [ map { $_->{name} } @twice ], [], 'no name is in the list twice' );
+    is_deeply( [ map { $_->{id} } Lazysite::Robots::Crawlers::classes() ], [qw(training search agents)], 'the class table holds three classes' );
     for my $e (@list) {
         for my $f (qw(name vendor class url read)) {
             ok( defined $e->{$f} && length $e->{$f}, "$e->{name} has a $f" );
@@ -532,13 +596,24 @@ for my $t ( 0, 1 ) {
         like( $e->{url}, qr{\Ahttps://}, "$e->{name}: the vendor's page is an https address" );
     }
     my %have = map { $_->{name} => 1 } @list;
-    for my $not (qw(CCBot OAI-SearchBot Claude-SearchBot PerplexityBot meta-webindexer Amzn-SearchBot MistralAI-Index DuckAssistBot
-        Applebot Bytespider GoogleOther OAI-AdsBot meta-externalads facebookexternalhit Google-CloudVertexBot)) {
+    for my $not (qw(Applebot Bytespider GoogleOther OAI-AdsBot meta-externalads facebookexternalhit Google-CloudVertexBot
+        Cohere-ai cohere-training-data-crawler bingbot Bingbot Bytedance TikTokSpider)) {
         ok( !$have{$not}, "$not is not in the list" );
     }
-    my %expect = map { $_ => 1 } qw(GPTBot ClaudeBot MistralAI-Training Google-Extended Applebot-Extended meta-externalagent Amazonbot
+    my %expect = map { $_ => 1 } qw(GPTBot ClaudeBot MistralAI-Training Google-Extended Applebot-Extended meta-externalagent Amazonbot CCBot
+        OAI-SearchBot Claude-SearchBot PerplexityBot meta-webindexer Amzn-SearchBot MistralAI-Index DuckAssistBot
         ChatGPT-User Claude-User Google-Agent Perplexity-User meta-externalfetcher Amzn-User MistralAI-User);
-    is_deeply( [ sort keys %have ], [ sort keys %expect ], 'exactly the fourteen names the vendor table gives' );
+    is_deeply( [ sort keys %have ], [ sort keys %expect ], 'exactly the twenty-two names the vendor table gives' );
+    my %by = map { $_->{name} => $_ } @list;
+    is( $by{CCBot}{class},  'training',                       'CCBot is under training' );
+    is( $by{CCBot}{vendor}, 'Common Crawl',                   'CCBot: the vendor' );
+    is( $by{CCBot}{url},    'https://commoncrawl.org/ccbot',  'CCBot: the vendor\'s page' );
+    is( $by{CCBot}{read},   '2026-12-25',                     'CCBot: the date read' );
+    is( $by{DuckAssistBot}{url},  'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot', 'DuckAssistBot: the vendor\'s page' );
+    is( $by{DuckAssistBot}{read}, '2026-12-24', 'DuckAssistBot: the date read' );
+    is_deeply( [ sort( names('search') ) ], [ sort qw(OAI-SearchBot Claude-SearchBot PerplexityBot meta-webindexer Amzn-SearchBot MistralAI-Index DuckAssistBot) ],
+        'the search class holds the seven indexers' );
+    ok( !( grep { $_->{caveat} } grep { $_->{class} eq 'search' } @list ), 'no search indexer carries a caveat' );
 
     my %ok = ( name => 'GoodBot', vendor => 'V', class => 'training', url => 'https://example.org/p', read => '2026-12-24' );
     is_deeply( [ Lazysite::Robots::Crawlers::entry_problems( {%ok} ) ], [], 'a plain entry passes' );
@@ -562,13 +637,13 @@ for my $t ( 0, 1 ) {
     ok( !$ok, 'block_lines refuses a list with a bad entry' );
     like( $@, qr/cannot be used/, 'and says so' );
 
-    # a third class is one entry in a table
+    # a further class is one entry in a table
     my $lines = Lazysite::Robots::block_lines(
-        settings => { allow_training => 1, allow_agents => 1, allow_search => 0 },
-        classes  => [ Lazysite::Robots::Crawlers::classes(), { id => 'search', setting => 'allow_search', default => 1, label => 'AI search' } ],
-        list     => [ Lazysite::Robots::Crawlers::list(), { %ok, name => 'SearchBotX', class => 'search' } ],
+        settings => { allow_training => 1, allow_search => 1, allow_agents => 1, allow_extra => 0 },
+        classes  => [ Lazysite::Robots::Crawlers::classes(), { id => 'extra', setting => 'allow_extra', default => 1, label => 'AI extra' } ],
+        list     => [ Lazysite::Robots::Crawlers::list(), { %ok, name => 'ExtraBotX', class => 'extra' } ],
     );
-    ok( ( grep { $_ eq 'User-agent: SearchBotX' } @$lines ), 'a third class is one more entry in each table' );
+    ok( ( grep { $_ eq 'User-agent: ExtraBotX' } @$lines ), 'a further class is one more entry in each table' );
 }
 
 # --- off means off -----------------------------------------------------------------------------------------------------------------------
@@ -1040,6 +1115,18 @@ for my $u ( 'https://exa mple.org', 'https://example.org #x', 'https://example.o
     t_spit( "$e/robots.txt", "a\rb" );
     act( 'adopt', $e, '--choice', 'add' );
     like( t_slurp("$e/robots.txt"), qr/\Aa\rb\r\Q$BEGIN\E\r/, 'CR: a last line with no end gets a CR' );
+}
+
+# --- the document names three settings, the search names and CCBot --------------------------------------------------------------
+{
+    my $doc = t_slurp("$ROOT/starter/lazysite/templates/docs/robots.md");
+    like( $doc, qr/There are three choices/, 'the document says three choices' );
+    unlike( $doc, qr/There are two choices/, 'and no longer two' );
+    for my $k (qw(allow_training allow_search allow_agents)) { like( $doc, qr/^`\Q$k\E` \(default: (?:on|off)\)$/m, "the document names $k with its default" ) }
+    like( $doc, qr/^`allow_search` \(default: on\)$/m, 'allow_search is on by default in the document' );
+    for my $n ( names('search'), 'CCBot' ) { like( $doc, qr/`\Q$n\E`/, "the document names $n" ) }
+    like( $doc, qr/2026-12-25/, 'the document shows the release of the list' );
+    like( $doc, qr/ByteDance, Cohere and Microsoft/, 'the document says where the three vendors stand' );
 }
 
 # --- the document that said regenerate-registries clears robots.txt -------------------------------------------------------------------------------

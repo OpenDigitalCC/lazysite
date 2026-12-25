@@ -4,7 +4,7 @@ package Lazysite::Robots;
 # is, what it owns, the actions it offers); this is what the actions do.
 #
 # WHAT IT WRITES. One marked block in the robots.txt of each content root of the
-# site, from two settings (allow_training, allow_agents), the list of crawler names
+# site, from three settings (allow_training, allow_search, allow_agents), the list of crawler names
 # (Lazysite::Robots::Crawlers) and the site's own configured address. Nothing from
 # a request reaches the file: this module reads no request and no CGI variable.
 #
@@ -78,7 +78,7 @@ sub enabled {
 
 # ---- the settings -------------------------------------------------------------
 
-# { allow_training => 0|1, allow_agents => 0|1 }, from the extension's config file
+# { allow_training => 0|1, allow_search => 0|1, allow_agents => 0|1 }, from the extension's config file
 # (lazysite/robots/robots.conf), the defaults where a key is not there.
 sub settings {
     my ($docroot) = @_;

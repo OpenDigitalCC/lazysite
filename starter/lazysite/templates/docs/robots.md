@@ -8,12 +8,17 @@ register:
 ## Overview
 
 The robots extension lets each site choose what it asks of AI readers, and writes
-`robots.txt` from that choice. There are two choices, and they are settings of the
+`robots.txt` from that choice. There are three choices, and they are settings of the
 site and not of the product:
 
 `allow_training` (default: off)
 : Training crawlers may read the site. Off, the written file asks every training
   crawler in the list to stay away.
+
+`allow_search` (default: on)
+: AI search indexers may read the site. An AI search indexer builds a vendor's index
+  for its AI search results. Off, the written file asks every search indexer in the
+  list to stay away.
 
 `allow_agents` (default: on)
 : Agent fetchers may read the site. An agent fetcher is an assistant fetching a
@@ -47,13 +52,15 @@ With the defaults, a site at `https://example.org` that ships a sitemap and a su
 gets:
 
     # BEGIN lazysite robots
-    # Written by the lazysite robots extension from its crawler list of 2026-12-24. Change the extension's settings, not this block; lines outside it are yours.
+    # Written by the lazysite robots extension from its crawler list of 2026-12-25. Change the extension's settings, not this block; lines outside it are yours.
 
     # AI training crawlers: blocked.
     User-agent: GPTBot
     User-agent: ClaudeBot
     (one line for each training crawler in the list)
     Disallow: /
+
+    # AI search indexers (a vendor's index for its AI search results): allowed.
 
     # AI agent fetchers (an assistant fetching for a person): allowed.
 
@@ -167,16 +174,30 @@ never fetched, so a site's published position never changes between releases wit
 acting.
 
 Training: `GPTBot` (OpenAI), `ClaudeBot` (Anthropic), `MistralAI-Training` (Mistral),
-`Google-Extended` (Google), `Applebot-Extended` (Apple), `meta-externalagent` (Meta) and
-`Amazonbot` (Amazon). `Google-Extended` and `Applebot-Extended` are controls and not
-crawlers; `Applebot` itself serves search and training, and Apple gives
+`Google-Extended` (Google), `Applebot-Extended` (Apple), `meta-externalagent` (Meta),
+`Amazonbot` (Amazon) and `CCBot` (Common Crawl). `Google-Extended` and `Applebot-Extended`
+are controls and not crawlers; `Applebot` itself serves search and training, and Apple gives
 `Applebot-Extended` as the training opt-out, so `Applebot` is not listed. Meta's and
 Amazon's pages name training among the uses of the one name, so by the stricter choice
-they follow the training setting.
+they follow the training setting. Common Crawl's page describes an open repository of
+crawl data and does not mention training; `CCBot` is listed under training as the
+stricter reading of an unstated use. Common Crawl's FAQ says the crawler checks
+`robots.txt` first.
+
+Search indexers: `OAI-SearchBot` (OpenAI), `Claude-SearchBot` (Anthropic), `PerplexityBot`
+(Perplexity), `meta-webindexer` (Meta), `Amzn-SearchBot` (Amazon), `MistralAI-Index`
+(Mistral) and `DuckAssistBot` (DuckDuckGo). Each is a name the vendor gives to the crawler
+that builds the index behind its AI search results.
 
 Agents: `ChatGPT-User` (OpenAI), `Claude-User` (Anthropic), `Google-Agent` (Google),
 `Perplexity-User` (Perplexity), `meta-externalfetcher` (Meta), `Amzn-User` (Amazon) and
 `MistralAI-User` (Mistral).
 
-Not listed: the crawlers of AI search indexers, advertising checkers and link previews;
-and vendors whose crawler pages have not been read (ByteDance, Cohere, Microsoft).
+Not listed: advertising checkers and link previews; and ByteDance, Cohere and Microsoft.
+Their pages were tried on 25 December 2026 and none could be read (ByteDance's crawler
+page does not resolve, the TikTok and Bing pages returned no text, and Cohere's
+documentation names no crawler), so no name of theirs is given.
+
+A site whose extension was already on keeps the block it has until the next write: the
+status shows the file as out of date against the new list, and switching the extension
+on again, or saving its settings, writes the block of this release.

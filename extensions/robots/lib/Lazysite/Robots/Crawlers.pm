@@ -7,14 +7,18 @@ package Lazysite::Robots::Crawlers;
 # EVERY NAME IS A VENDOR'S OWN, read on the vendor's own page on the date the
 # entry carries. A name is added only after somebody has read the vendor's page:
 # the names below are the ones read, and a vendor whose page was not read is not
-# here (ByteDance, Cohere and Microsoft were not read). The list changes with a
+# here. ByteDance, Cohere and Microsoft are not listed: on 25 December 2026 their
+# pages were tried and none could be read (bytespider.bytedance.com does not
+# resolve, the TikTok and Bing pages returned no text, and Cohere's documentation
+# names no crawler), so no name of theirs is given. The list changes with a
 # release and is never fetched: a list that changed between releases would change
 # a site's published position without the operator acting.
 #
 # THE CLASSES ARE A TABLE. A class of crawler is one entry in @CLASSES (its setting,
 # its default, the sentence the written file uses) and its crawlers are the entries
-# of @LIST that name it. A third class is one more entry in each, and the unit's
-# descriptor gains the setting it names.
+# of @LIST that name it. A further class is one more entry in each, and the unit's
+# descriptor gains the setting it names. There are three: training, search (the
+# indexers behind a vendor's AI search results) and agents.
 #
 # A name must be safe to write as `User-agent: <name>` on a line of its own, so it
 # is held to a plain token (entry_problems): no line break, no `#`, no `:`, no
@@ -27,17 +31,28 @@ use Exporter 'import';
 our @EXPORT_OK = qw(classes list release entry_problems list_problems list_problems_in);
 
 # The release of the list, written into every block (the date it was last read).
-our $RELEASE = '2026-12-24';
+our $RELEASE = '2026-12-25';
 
 # The classes, in the order the block writes them. `setting` is the key of the
 # unit's settings; `default` is 1 when the class is allowed by default; `label`
 # is the phrase the written comment uses.
+#
+# The order is training, search, agents: the block reads from the use that is
+# blocked by default to the two that are allowed, and search (a vendor's own index,
+# built ahead of any question) comes before agents (a fetch for a person who is
+# asking now), the order of how directly a person is involved.
 my @CLASSES = (
     {
         id      => 'training',
         setting => 'allow_training',
         default => 0,
         label   => 'AI training crawlers',
+    },
+    {
+        id      => 'search',
+        setting => 'allow_search',
+        default => 1,
+        label   => 'AI search indexers (a vendor\'s index for its AI search results)',
     },
     {
         id      => 'agents',
@@ -59,6 +74,8 @@ my $PAGE_PERPLEXITY = 'https://docs.perplexity.ai/guides/bots';
 my $PAGE_META    = 'https://developers.facebook.com/docs/sharing/webmasters/web-crawlers';
 my $PAGE_AMAZON  = 'https://developer.amazon.com/amazonbot';
 my $PAGE_MISTRAL = 'https://docs.mistral.ai/robots';
+my $PAGE_COMMONCRAWL = 'https://commoncrawl.org/ccbot';
+my $PAGE_DUCKDUCKGO  = 'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot';
 
 my @LIST = (
 
@@ -76,6 +93,23 @@ my @LIST = (
     # so each follows the training setting.
     { name => 'meta-externalagent', vendor => 'Meta', class => 'training', url => $PAGE_META, read => '2026-12-24' },
     { name => 'Amazonbot', vendor => 'Amazon', class => 'training', url => $PAGE_AMAZON, read => '2026-12-24' },
+
+    # The page describes an open repository of crawl data and does not mention
+    # training; it is listed under training by the owner's ruling of 25 December
+    # 2026, as the stricter reading of an unstated use. The vendor's FAQ says the
+    # crawler checks robots.txt first.
+    { name => 'CCBot', vendor => 'Common Crawl', class => 'training', url => $PAGE_COMMONCRAWL, read => '2026-12-25' },
+
+    # Search indexers: a vendor's index for its AI search results, not training.
+    # Applebot is not here: Apple uses the one name for search and for training and
+    # gives Applebot-Extended (listed under training) as the training control.
+    { name => 'OAI-SearchBot', vendor => 'OpenAI', class => 'search', url => $PAGE_OPENAI, read => '2026-12-25' },
+    { name => 'Claude-SearchBot', vendor => 'Anthropic', class => 'search', url => $PAGE_ANTHROPIC, read => '2026-12-25' },
+    { name => 'PerplexityBot', vendor => 'Perplexity', class => 'search', url => $PAGE_PERPLEXITY, read => '2026-12-25' },
+    { name => 'meta-webindexer', vendor => 'Meta', class => 'search', url => $PAGE_META, read => '2026-12-25' },
+    { name => 'Amzn-SearchBot', vendor => 'Amazon', class => 'search', url => $PAGE_AMAZON, read => '2026-12-25' },
+    { name => 'MistralAI-Index', vendor => 'Mistral', class => 'search', url => $PAGE_MISTRAL, read => '2026-12-25' },
+    { name => 'DuckAssistBot', vendor => 'DuckDuckGo', class => 'search', url => $PAGE_DUCKDUCKGO, read => '2026-12-24' },
 
     # Agents.
     {
