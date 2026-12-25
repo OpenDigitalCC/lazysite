@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - the robots extension: allow_training (off) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; hand-written files kept; adopt offers add/replace (a copy is kept)/leave/ask; disable removes the block. Core unchanged. Points ruled 25 Dec; not built. Tests: t/unit/extensions/1645."
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; hand-written files kept; adopt offers add/replace (a copy is kept)/leave/ask; disable removes the block. Core unchanged. Owner points ruled 25 December. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
