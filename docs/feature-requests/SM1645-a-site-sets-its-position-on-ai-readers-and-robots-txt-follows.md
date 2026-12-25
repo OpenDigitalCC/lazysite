@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on, seven AI search indexers) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; CCBot follows training. Points 1 and 2 built 25 December; ByteDance, Cohere and Microsoft could not be read and stay out; point 5 is with the dev agent. Tests: t/unit/extensions/1645."
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; CCBot follows training. ByteDance, Cohere and Microsoft could not be read and stay out; point 5 is with the dev agent. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions

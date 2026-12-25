@@ -75,7 +75,7 @@ my $PAGE_META    = 'https://developers.facebook.com/docs/sharing/webmasters/web-
 my $PAGE_AMAZON  = 'https://developer.amazon.com/amazonbot';
 my $PAGE_MISTRAL = 'https://docs.mistral.ai/robots';
 my $PAGE_COMMONCRAWL = 'https://commoncrawl.org/ccbot';
-my $PAGE_DUCKDUCKGO  = 'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot';
+my $PAGE_DUCKDUCKGO = 'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot';
 
 my @LIST = (
 
