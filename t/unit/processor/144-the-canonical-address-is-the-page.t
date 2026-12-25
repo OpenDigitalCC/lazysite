@@ -32,6 +32,7 @@ spit( "$d/lazysite/layouts/test/layout.tt",
 spit( "$d/about.md", "---\ntitle: About\n---\nAbout.\n" );
 spit( "$d/bare.md",  "---\ntitle: Bare\n---\nBare.\n" );
 spit( "$d/it's.md",  "---\ntitle: Quote\n---\nQuote.\n" );
+spit( "$d/fish&chips.md", "---\ntitle: Fish\n---\nFish.\n" );
 
 # A front end that sets REDIRECT_URL to the path, and one that sets only the raw
 # REQUEST_URI (the edge's case): both must come out the same.
@@ -75,10 +76,27 @@ for my $mode ( [ redirect => \&get_redirect ], [ raw => \&get_raw ] ) {
 subtest 'page_url_raw is the address for JSON-LD, through | json' => sub {
     my $o = get_redirect( '/about', '' );
     like( $o, qr{<script type="application/ld\+json">\{"url":"https://site\.test/about"\}</script>}, 'a plain address, as JSON' );
+
+    # The address must carry a character the markup escapes and an address may
+    # hold: an ampersand. (This used to ask for `/it's`, and passed on the 404
+    # page, which was rendered at the first missing address. An apostrophe is
+    # refused in an address by sanitise_uri, so no page of that name is served.)
+    my $q = get_redirect( q{/fish&chips}, '' );
+    like( $q, qr{content="https://site\.test/fish&amp;chips"},  'page_url is escaped for markup' );
+    like( $q, qr{\{"url":"https://site\.test/fish\\u0026chips"\}}, 'page_url_raw through | json is the address itself (the ampersand as JSON writes it)' );
+    unlike( $q, qr{"url":"https://site\.test/fish&amp;chips"}, 'and no entity reaches the JSON' );
+};
+
+# SM1650: the cause of the red this file had. A page named with an apostrophe is
+# never served - sanitise_uri refuses a quote in an address, as it always did -
+# so `/it's` is the site's 404, and the 404 page is the kept one rendered at its
+# own address: it carries nothing of the address asked for.
+subtest 'an address with an apostrophe is the 404, which carries no visitor address' => sub {
     my $q = get_redirect( q{/it's}, '' );
-    like( $q, qr{content="https://site\.test/it&#39;s"},    'page_url is escaped for markup' );
-    like( $q, qr{\{"url":"https://site\.test/it's"\}},     'page_url_raw through | json is the address itself' );
-    unlike( $q, qr{"url":"https://site\.test/it&#39;s"}, 'and no entity reaches the JSON' );
+    like( $q, qr{\AStatus: 404 }, 'an apostrophe in an address is refused: 404' );
+    unlike( $q, qr/Quote\./, 'the page it\'s.md is not served' );
+    unlike( $q, qr{it(?:'|&#39;)s}, 'and the 404 page names no address the visitor asked for' );
+    like( $q, qr{content="https://site\.test/404"}, 'it is rendered at its own address' );
 };
 
 subtest 'a cached hit opened with another query carries no query' => sub {

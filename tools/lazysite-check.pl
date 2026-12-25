@@ -4462,7 +4462,8 @@ sub _only_settings_files {
     return 0 unless defined $dir && -d $dir && !-l $dir;
     my ( $files, $other ) = ( 0, 0 );
     require File::Find;
-    File::Find::find(
+    find_noting(
+        'the settings-only check of lazysite/ in the document root',
         {
             no_chdir => 1,
             wanted   => sub {
