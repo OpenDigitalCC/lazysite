@@ -2,9 +2,9 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
 [% FOREACH page IN pages %]
   <url>
-    <loc>[% site_url %][% page.url %]</loc>
+    <loc>[% site_url | html %][% page.url | html %]</loc>
 [% IF page.modified_iso %]    <lastmod>[% page.modified_iso | html %]</lastmod>
-[% END %][% FOREACH l IN page.alternates %][% IF l.exists %]    <xhtml:link rel="alternate" hreflang="[% l.lang %]" href="[% l.url %]"/>
+[% END %][% FOREACH l IN page.alternates %][% IF l.exists %]    <xhtml:link rel="alternate" hreflang="[% l.lang | html %]" href="[% l.url | html | url_safe %]"/>
 [% END %][% END %]  </url>
 [% END %]
 </urlset>

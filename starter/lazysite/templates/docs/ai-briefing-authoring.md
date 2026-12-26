@@ -524,7 +524,13 @@ engine sets these three names, and a front-matter key of the same name is replac
 The shipped `sitemap.xml` writes `<lastmod>` from `modified_iso`, and `llms.txt`
 shows `date_iso` and `author_line` and lists dated pages first, newest first. A
 site that has its own copy of either template keeps it; its entries gain the three
-fields and nothing else changes.
+fields and nothing else changes. Two more are set the same way, `title_line` (the
+title on one line, with square and angle brackets, backslashes, backticks and
+format characters removed, cut at 200 characters) and `desc_line` (the description,
+`meta_desc` else `subtitle`, on one line with backslashes, backticks and format
+characters removed and its brackets kept, cut at 500); the shipped `llms.txt`
+writes these and not `title` and `meta_desc`, which are unchanged. `author_line` has
+the same removals as `title_line`.
 
 ## Tasks
 

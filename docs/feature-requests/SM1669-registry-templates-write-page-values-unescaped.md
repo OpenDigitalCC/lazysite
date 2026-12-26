@@ -5,7 +5,7 @@ subtitle: "A page's title and description go into llms.txt as written, and a pag
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - read from the code on 26 December 2026 during the review of SM1665. Both behaviours are older than SM1665 and were left unchanged there. Neither was reproduced by a run."
+status-note: "CANDIDATE - read from the code on 26 December 2026 during the review of SM1665. Built 26 December: llms.txt writes a cleaned title and description (title_line, desc_line); the sitemap writes its addresses through the html filter. Open: the two feed templates write title, subtitle and address unescaped into XML."
 raised: 2026-12-26
 raised-by: "the lazysite dev agent, from the review of SM1665, 26 December 2026"
 area: registries
@@ -40,3 +40,25 @@ Each needs someone who can already write a page of the site, or name a page file
 # Related
 
 - SM1665, SM825, SM299.
+
+# Built on 26 December 2026
+
+Points 1, 2 and 3 are built. The feeds, found under "Not checked", are not changed, and the address in llms.txt is not (below). `status` stays `candidate`.
+
+What was built:
+
+- `scan_pages` (`lazysite-processor/registries.pm`) puts two more fields on each page: `title_line` (the title on one line: format characters, `[` `]`, `<` `>`, backslashes and backticks removed, control, line-break and space characters one space, cut at 200 and trimmed again after the cut) and `desc_line` (the description a registry publishes, `meta_desc` else `subtitle`, with format characters, backslashes and backticks removed, control, line-break and space characters one space, cut at 500; brackets kept, since the description is outside the link). A description can therefore still hold a Markdown link of the author's own; that is accepted. One helper, `_one_line`, does the cleaning for the author as well, so `author_line` loses the same characters as `title_line`. The backslash goes because it escapes the next character (a title ending in one turned `]` into text), the backtick because it opens a code span over the link, and `<` `>` because `<http://...>` is an autolink. They come from the front matter already parsed; no page is read again. `title` and `meta_desc` are unchanged, so a site's own template reads what it read. A front-matter key named `title_line` or `desc_line` is replaced, as `author_line` is.
+- `llms.txt.tt` writes `title_line` and `desc_line`. A page whose cleaned title is empty still gives `- [](address)`, as an empty title did before.
+- `sitemap.xml.tt` writes `site_url` and `page.url` in `<loc>`, and `l.lang` and `l.url` in the alternate link, through `| html` (the `href` also ends in `| url_safe`, as lint 213 requires of a whole link target).
+- Test: `t/unit/processor/1670-registry-templates-write-a-pages-values-cleaned-and-escaped.t`. No test in this tree uses an XML parser, so well-formedness is checked from the escaped text: every `&` begins an entity and no `<loc>` holds `<`, `>` or `"`.
+
+Answers to "Not checked":
+
+- The reader delivers a carriage return, vertical tab, form feed, NEL (U+0085), the Unicode line and paragraph separators and a tab inside a title, subtitle, meta_title or meta_desc (a double-quoted value, run through the real processor). It does not deliver `\n`, as it splits the front matter on it, and it does no escape processing, so `\n` typed in a value stays two characters. A viewer that treats the other breaks as a line end could therefore see a second entry.
+- A page file named with `&`, `<`, `>` or `"` (or with `%` or a space) is listed; its `url` holds the characters as the file has them, with no percent-encoding anywhere before the template. So `<loc>` was not well-formed XML for those names.
+- The other shipped registry templates: `feed.rss.tt` and `feed.atom.tt` write `page.title`, `page.subtitle` and `[% site_url %][% page.url %]` (`<link>`, `<guid>`, `<id>`, `href`) with no filter, and `site_url` in the channel's `<link>`, `<id>` and `href`. A `<` or `&` in a title or a file name gives a feed that does not parse. Not changed here.
+
+Seen and left:
+
+- `llms.txt.tt` writes `[% site_url %][% src %]` into the link's parentheses unescaped: a page file named with a space or `)` still gives an entry whose link is cut short. The address is a file name, not front matter.
+- A site's own registry template is kept on upgrade, so it gains `title_line` and `desc_line` but must use them itself.

@@ -238,7 +238,14 @@ from `modified_iso`; `llms.txt` shows `date_iso` and `author_line` after the tit
 lists the pages that give a date first, newest first, and then the rest in their
 order. The order is made by the engine (one sort of the dated pages), as the feeds'
 is. A site's own `sitemap.xml.tt` or `llms.txt.tt` is kept as it is; its entries
-gain the three fields and nothing else changes. A registry is regenerated when its
+gain the three fields and nothing else changes. Two more fields are set the same
+way (SM1669): `title_line` (the title on one line, with the square brackets,
+angle brackets, backslashes, backticks and format characters removed and the other
+control and space characters turned to a space, cut at 200 characters) and
+`desc_line` (the description, `meta_desc` else `subtitle`, on one line with format
+characters, backslashes and backticks removed, keeping its brackets, cut at 500);
+`llms.txt` writes these two, and `title` and `meta_desc` are unchanged. The same
+removals now apply to `author_line`. A registry is regenerated when its
 file is older than the registry TTL, so a changed page shows its new `<lastmod>` at
 the next regeneration and not at once. A site whose seeded `sitemap.xml.tt`
 predates this release gains the field but not the `<lastmod>` line until it takes

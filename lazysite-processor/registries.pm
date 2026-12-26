@@ -605,12 +605,25 @@ sub _front_matter_byline {
     my $au = $meta->{author};
     return '' unless defined $au;
     my @v = ref $au eq 'ARRAY' ? @$au : ($au);
-    my $s = join ', ', grep { defined && !ref } @v;
-    $s =~ s/[\p{Cf}\[\]]+//g;
+    return _one_line( join( ', ', grep { defined && !ref } @v ), 200, 1 );
+}
+
+# SM1669: a front-matter value as ONE line of a text file (the cleaning
+# _front_matter_byline describes): format characters, backslashes and backticks
+# removed (a backslash escapes the next Markdown character, a backtick opens a
+# code span); when $strict is true (a link's text) the square brackets and < >
+# too (an angle-bracket autolink); control, line break and space characters one
+# space; cut at $max characters, and trimmed again after the cut.
+sub _one_line {
+    my ( $s, $max, $strict ) = @_;
+    return '' if !defined $s || ref $s;
+    $s =~ s/[\p{Cf}\\`]+//g;
+    $s =~ s/[\[\]<>]+//g if $strict;
     $s =~ s/[\p{Cc}\p{Zs}\x{2028}\x{2029}]+/ /g;
     $s =~ s/\s+/ /g;
     $s =~ s/\A | \z//g;
-    $s = substr( $s, 0, 200 ) if length $s > 200;
+    $s = substr( $s, 0, $max ) if length $s > $max;
+    $s =~ s/ \z//;
     return $s;
 }
 
@@ -1733,11 +1746,16 @@ sub scan_pages {
                     modified_iso => _page_modified_iso($path),
                     date_iso     => _front_matter_day($meta),
                     author_line  => _front_matter_byline($meta),
-                    url          => $url,
-                    title        => $meta->{title}    || '',
-                    subtitle     => $meta->{subtitle} || '',
-                    date         => $date,
-                    tags         => _page_tags($meta),
+
+                    # SM1669: the title and the description as one clean line,
+                    # for llms.txt. `title` and `meta_desc` stay as written.
+                    title_line => _one_line( $meta->{title}, 200, 1 ),
+                    desc_line => _one_line( $meta->{meta_desc} // $meta->{subtitle}, 500, 0 ),
+                    url       => $url,
+                    title    => $meta->{title}    || '',
+                    subtitle => $meta->{subtitle} || '',
+                    date     => $date,
+                    tags     => _page_tags($meta),
                     register => ( ref $meta->{register} eq 'ARRAY' ? $meta->{register} : [] ),
                     _listable => _registry_listable($meta),
                     _default  => $default,

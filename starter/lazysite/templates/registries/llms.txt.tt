@@ -36,5 +36,5 @@ a sign-in to read answers these the way it answers any other request.
     # so on a content-rooted domain it carries the sites/<name>/ prefix, which is
     # part of no public URL.
     src = page.url.search('/$') ? page.url _ 'index.md' : page.url _ '.md' -%]
-- [[% page.title %]]([% site_url %][% src %])[% IF page.date_iso || page.author_line %] ([% page.date_iso %][% IF page.date_iso && page.author_line %], [% END %][% IF page.author_line %]by [% page.author_line %][% END %])[% END %][% IF page.meta_desc %]: [% page.meta_desc %][% END %]
+- [[% page.title_line %]]([% site_url %][% src %])[% IF page.date_iso || page.author_line %] ([% page.date_iso %][% IF page.date_iso && page.author_line %], [% END %][% IF page.author_line %]by [% page.author_line %][% END %])[% END %][% IF page.desc_line %]: [% page.desc_line %][% END %]
 [% END %]
