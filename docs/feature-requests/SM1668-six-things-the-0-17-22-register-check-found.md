@@ -57,3 +57,9 @@ Points 1, 2, 5 and 6 are built, one commit each with its own test, each seen red
 6. Closed. `_normal_config_file` (new, `lib/Lazysite/Manager/Extensions.pm`) collapses repeated slashes, drops `.` segments and the leading slash, and refuses a `..` segment, with no filesystem call. The save's choice of the site's own conf, `_remove_stray_extension_conf` and `_extension_conf_path` all use it. One finding beyond the filing: `./lazysite/lazysite.conf` was resolved under the docroot and not under the settings folder, and now resolves as the plain spelling does. Test: t/unit/manager/1668.
 
 Other temporary-file writes in `extensions/odoo/lib/Lazysite/Odoo/` that follow the same pattern and are left, because each is a plain `open` then `rename` in code beyond the filing's scope and not the same three lines: `Daemon.pm` (two writes, near lines 368 and 459), `Odoo.pm` (near lines 549, 2140, 3974 and 4135, the last three with `secure_write_perms` by name). They want the same helper in a later change.
+
+From the check of this build by a second agent, read from the code (26 December 2026):
+
+- Point 1: a link in place of the declaration folder itself (`decl` under the store) is still followed by `make_path`, as it was before; only the temporary name is held.
+- Point 2: someone who can plant a link at the lock name now switches the lock off, where before the link's target was created. Calls then run without a lock and may redo each other's work; each says so on STDERR.
+- Point 6: a settings-file name of `.` or `/` is now refused, where before it resolved to the docroot itself. No descriptor in the tree uses either.
