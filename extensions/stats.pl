@@ -1735,8 +1735,10 @@ sub _lock_open {
 
     # A lock file another unix user made (the daily job beside the web user) may not be
     # writable here; a flock is as good on a read-only handle, so that is tried too.
-    unless ( sysopen( $fh, _lock_path(), Fcntl::O_RDWR() | Fcntl::O_CREAT(), 0666 )
-        || sysopen( $fh, _lock_path(), Fcntl::O_RDONLY() ) )
+    # SM1668: neither open follows a link at the name (a link makes both fail and the
+    # call runs without a lock, as it does when the lock cannot be had at all).
+    unless ( sysopen( $fh, _lock_path(), Fcntl::O_RDWR() | Fcntl::O_CREAT() | Fcntl::O_NOFOLLOW(), 0666 )
+        || sysopen( $fh, _lock_path(), Fcntl::O_RDONLY() | Fcntl::O_NOFOLLOW() ) )
     {
         _lock_unavailable("cannot open: $!");
         return undef;
