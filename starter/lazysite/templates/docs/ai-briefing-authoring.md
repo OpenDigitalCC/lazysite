@@ -530,7 +530,10 @@ format characters removed, cut at 200 characters) and `desc_line` (the descripti
 `meta_desc` else `subtitle`, on one line with backslashes, backticks and format
 characters removed and its brackets kept, cut at 500); the shipped `llms.txt`
 writes these and not `title` and `meta_desc`, which are unchanged. `author_line` has
-the same removals as `title_line`.
+the same removals as `title_line`. `src_link` is the address of the page's Markdown
+source (`<folder>/index.md` for an index page, `<url>.md` for any other),
+percent-encoded; the shipped `llms.txt` writes each link from it, and `url` is
+unchanged.
 
 ## Tasks
 

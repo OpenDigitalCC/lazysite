@@ -26,15 +26,10 @@ a sign-in to read answers these the way it answers any other request.
 ## Pages
 
 [% FOREACH page IN pages %]
-[%- # SM299: the source file's URL, which is NOT always the page URL plus ".md".
-    # An index page's URL already ends in a slash, so appending ".md" produced
-    # "<dir>/.md" - not a file. The homepage is an index page, so this was the
-    # FIRST entry of every site's llms.txt, and the one an AI client is most
-    # likely to follow.
-    #
-    # page.path looks like an easier answer and is wrong: it is docroot-relative,
-    # so on a content-rooted domain it carries the sites/<name>/ prefix, which is
-    # part of no public URL.
-    src = page.url.search('/$') ? page.url _ 'index.md' : page.url _ '.md' -%]
-- [[% page.title_line %]]([% site_url %][% src %])[% IF page.date_iso || page.author_line %] ([% page.date_iso %][% IF page.date_iso && page.author_line %], [% END %][% IF page.author_line %]by [% page.author_line %][% END %])[% END %][% IF page.desc_line %]: [% page.desc_line %][% END %]
+[%- # SM299, SM1669: page.src_link is the address of the page's Markdown source
+    # (`<folder>/index.md` for an index page, `<url>.md` for any other), percent-
+    # encoded by the engine, so a file named with a space or a bracket still
+    # gives one whole link. page.url plus ".md" is no file for an index page, and
+    # page.path carries a content root that is part of no public URL. -%]
+- [[% page.title_line %]]([% site_url %][% page.src_link %])[% IF page.date_iso || page.author_line %] ([% page.date_iso %][% IF page.date_iso && page.author_line %], [% END %][% IF page.author_line %]by [% page.author_line %][% END %])[% END %][% IF page.desc_line %]: [% page.desc_line %][% END %]
 [% END %]

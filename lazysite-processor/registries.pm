@@ -642,6 +642,25 @@ sub _xml_text {
     return $s;
 }
 
+# SM1669: the address of a page's Markdown source, as the path a link carries.
+# The source of an index page is `<folder>/index.md` and of any other page
+# `<url>.md` (SM299: a page's URL plus ".md" is no file for an index page, and
+# the file's own path carries a content root that is part of no public URL).
+# A page's URL is its file's name as written, so a name with a space or a `)`
+# cut a Markdown link short. Every byte outside the unreserved set, `/` and the
+# sub-delimiters that mean nothing to Markdown is written as %XX, of the
+# name's UTF-8 bytes: the result is ASCII, and a web server decodes it to the
+# address the page list gives. `&` is encoded too: a Markdown parser reads
+# `&amp;` in a link's address as an entity.
+sub _src_link {
+    my ($url) = @_;
+    return '' if !defined $url || ref $url;
+    my $s = $url =~ m{/\z} ? $url . 'index.md' : $url . '.md';
+    utf8::encode($s) if utf8::is_utf8($s);
+    $s =~ s{([^A-Za-z0-9\-._~/:!\$'*+,;=\@])}{sprintf '%%%02X', ord $1}ge;
+    return $s;
+}
+
 # SM1665: llms.txt's page order - the pages that give a date first, newest first,
 # then the rest in the order they came. One sort of the dated pages and one pass
 # over the list; the position is the tie-break, so equal dates keep their order.
@@ -1768,6 +1787,10 @@ sub scan_pages {
                     # for llms.txt. `title` and `meta_desc` stay as written.
                     title_line => _one_line( $meta->{title}, 200, 1 ),
                     desc_line => _one_line( $meta->{meta_desc} // $meta->{subtitle}, 500, 0 ),
+
+                    # SM1669: the address of the page's Markdown source, percent-
+                    # encoded, for a link in llms.txt. `url` stays as written.
+                    src_link => _src_link($url),
 
                     # SM1669: the title and the subtitle as XML text, for the feeds.
                     title_xml    => _xml_text( $meta->{title} ),

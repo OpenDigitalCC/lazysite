@@ -5,7 +5,7 @@ subtitle: "A page's title and description go into llms.txt as written, and a pag
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - llms.txt writes a cleaned title and description (title_line, desc_line); the sitemap and both feeds write every page value and address through the html filter; the feeds' titles, subtitles and dates also lose the control characters XML forbids (title_xml, subtitle_xml). Left: the address in an llms.txt link. Tests: t/unit/processor/1670 and 1671."
+status-note: "SHIPPED (next release) - llms.txt writes a cleaned title and description (title_line, desc_line); the sitemap and both feeds write every page value and address through the html filter; the feeds' titles, subtitles and dates also lose the control characters XML forbids (title_xml, subtitle_xml); an llms.txt link is written percent-encoded (src_link). Tests: t/unit/processor/1670, 1671 and 1672."
 raised: 2026-12-26
 raised-by: "the lazysite dev agent, from the review of SM1665, 26 December 2026"
 area: registries
@@ -83,3 +83,17 @@ Test: `t/unit/processor/1671-the-feeds-write-a-pages-values-escaped.t`, for both
 `site_name` and `site_url` come from the operator's `lazysite.conf`, not from a page: the feeds write them escaped (`html`) and not cleaned of forbidden control characters.
 
 Seen and left: a page file whose own name holds a control character gives an address that is not text XML allows; the address is the file's name and the page is not reachable by it.
+
+# Built on 26 December 2026: the address in an llms.txt link
+
+The first item under "Seen and left" is built.
+
+- `scan_pages` puts one more field on each page: `src_link` (`_src_link`), the address of the page's Markdown source, `<folder>/index.md` for an index page and `<url>.md` for any other, with every byte outside letters, digits and `-._~/:!$'*+,;=@` written as `%XX`. A name outside ASCII is written as the `%XX` of its UTF-8 bytes, so the address is ASCII. It is set after the page's own keys, so a page's own `src_link:` key does not replace it.
+- The starter `llms.txt.tt` writes `[% site_url %][% page.src_link %]`. It built the same address from `page.url` in the template before, as the file is named.
+- `url` is unchanged, so the sitemap, the feeds and a site's own templates read what they read before. A site with its own `llms.txt.tt` keeps it and may use the field.
+
+Test: `t/unit/processor/1672-llms-txt-links-a-page-file-named-with-a-space-or-bracket.t`, seen red before the change. It asks the engine for each address, percent-decoded as a web server does, and gets the page's Markdown.
+
+Not shown: a request through a web server. The test decodes the address itself; no web server was started.
+
+Seen and left: a page file named with `<`, `>`, `"`, `'` or a backslash is listed in `llms.txt`, the sitemap and the feeds, and the engine answers no request for it (`sanitise_uri` refuses those characters). The entry is whole and leads to a 404. `site_url` is the operator's own setting and is written as set.

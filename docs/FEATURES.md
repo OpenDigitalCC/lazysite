@@ -251,7 +251,10 @@ control and space characters turned to a space, cut at 200 characters) and
 `desc_line` (the description, `meta_desc` else `subtitle`, on one line with format
 characters, backslashes and backticks removed, keeping its brackets, cut at 500);
 `llms.txt` writes these two, and `title` and `meta_desc` are unchanged. The same
-removals now apply to `author_line`. A registry is regenerated when its
+removals now apply to `author_line`. Each link in `llms.txt` is written from
+`src_link`, the address of the page's Markdown source percent-encoded (a space is
+`%20`, a bracket `%28` or `%29`, an `&` `%26`, a letter outside ASCII its UTF-8 bytes), so a
+page file named with a space or a bracket gives one whole link; `url` is unchanged. A registry is regenerated when its
 file is older than the registry TTL, so a changed page shows its new `<lastmod>` at
 the next regeneration and not at once. A site whose seeded `sitemap.xml.tt`
 predates this release gains the field but not the `<lastmod>` line until it takes
