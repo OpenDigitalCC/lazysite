@@ -43,6 +43,8 @@ package Lazysite::Odoo::Decl;
 use strict;
 use warnings;
 use JSON::PP       ();
+use Errno          qw(EEXIST);
+use Fcntl          qw(O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
 use File::Path     qw(make_path);
 use Lazysite::Util qw(log_event);
 
@@ -99,6 +101,33 @@ sub capture {
     return $ok ? $d : undef;
 }
 
+# SM1668: the one write of a file in the declaration folder. The bytes go to
+# FILE.tmp.PID, created with O_EXCL|O_NOFOLLOW at mode 0660 (the mode set on the
+# handle, so the umask does not narrow it), then renamed into place. A name
+# already there (a link someone planted, or the leftover of a dead process that
+# had this pid) makes the create fail with EEXIST; it is removed (unlink never
+# follows a link, so a link's target is not touched) and the create is made once
+# more. A second refusal, or any other failure, dies, and the caller treats it as
+# a store that cannot be written (store: 0 and a WARN; remember_refusal: 0).
+sub _write_through_tmp {
+    my ( $f, $bytes ) = @_;
+    my $tmp = "$f.tmp.$$";
+    my $fh;
+    my $flags = O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW;
+    unless ( sysopen $fh, $tmp, $flags, 0660 ) {
+        my $err = $!;
+        die "$tmp: $err\n" unless $err == EEXIST;
+        unlink $tmp;
+        sysopen $fh, $tmp, $flags, 0660 or die "$tmp: $!\n";
+    }
+    binmode $fh, ':raw';
+    chmod 0660, $fh;
+    print {$fh} $bytes;
+    close $fh or do { unlink $tmp; die "$tmp: $!\n" };
+    rename $tmp, $f or do { unlink $tmp; die "$f: $!\n" };
+    return 1;
+}
+
 # store( $store_dir, $id, \%declaration ) -> 1 or 0. Atomic: a request never
 # reads half a file.
 sub store {
@@ -107,12 +136,7 @@ sub store {
     return 0 unless ref $d eq 'HASH';
     my $ok = eval {
         make_path( dir($store) );
-        my $tmp = "$f.tmp.$$";
-        open my $fh, '>:raw', $tmp or die "$tmp: $!\n";
-        print {$fh} JSON::PP->new->canonical->encode($d);
-        close $fh or die "$tmp: $!\n";
-        chmod 0660, $tmp;
-        rename $tmp, $f or do { unlink $tmp; die "$f: $!\n" };
+        _write_through_tmp( $f, JSON::PP->new->canonical->encode($d) );
         1;
     };
     log_event( 'WARN', 'odoo', 'a binding\'s operation declaration cannot be stored', binding => $id, error => "$@" )
@@ -154,13 +178,8 @@ sub remember_refusal {
     my $stamp = stamp_of($conn)                  or return 0;
     my $ok    = eval {
         make_path( dir($store) );
-        my $tmp = "$f.tmp.$$";
-        open my $fh, '>:raw', $tmp or die "$tmp: $!\n";
-        print {$fh} JSON::PP->new->canonical->encode(
-            { format => $FORMAT, operation => $b->{operation}, stamp => $stamp, at => time } );
-        close $fh or die "$tmp: $!\n";
-        chmod 0660, $tmp;
-        rename $tmp, $f or do { unlink $tmp; die "$f: $!\n" };
+        _write_through_tmp( $f,
+            JSON::PP->new->canonical->encode( { format => $FORMAT, operation => $b->{operation}, stamp => $stamp, at => time } ) );
         1;
     };
     return $ok ? 1 : 0;
