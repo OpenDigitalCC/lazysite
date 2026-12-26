@@ -5,7 +5,7 @@ subtitle: "Writes and locks that would follow a planted link, two settings read 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - found on 24 December 2026 while the register entries for 0.17.22 were drafted and checked against the code. Each is named in its register entry as residual risk. None was exploited or reproduced by a run; each is read from the code. To be fixed one by one."
+status-note: "CANDIDATE - found 24 December 2026 from the check of the 0.17.22 register entries. Points 1, 2, 5 and 6 are built (26 December 2026, held branch), each with a test seen red first. Points 3 (two environment reads) and 4 (restore_asides) and the archive rename are left for a later branch."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the check of the 0.17.22 register entries, 24 December 2026"
 area: security
@@ -46,3 +46,14 @@ Also seen, in SM1632's own branch: the backup archive's rename re-opens its dire
 # Related
 
 - SM1658, SM1643, SM1645, SM1630, SM1632, SM1649, SM1641, SM1609, SM1621.
+
+# Built on 26 December 2026
+
+Points 1, 2, 5 and 6 are built, one commit each with its own test, each seen red against the code before the change and green after. The status stays `candidate`: points 3 and 4 and the archive rename are open.
+
+1. Closed. `Lazysite::Odoo::Decl::_write_through_tmp` (new, `extensions/odoo/lib/Lazysite/Odoo/Decl.pm`) creates `FILE.tmp.PID` with `sysopen` and `O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW` at mode 0660 (mode set on the handle, so the umask does not narrow it), then renames. A name already there, a planted link or the leftover of a dead process with the same pid, makes the create fail with EEXIST; it is removed once (`unlink` never follows a link, so a link's target is untouched) and the create is made again, because a leftover of a dead process is garbage and the pid cannot be told apart from a planter's guess. A second refusal dies and the caller treats it as a store that cannot be written, as before (`remember_refusal` answers 0, `store` answers 0 with its WARN); no new failure a caller can see. `store`, the same three lines in the same module, uses the helper too. Test: t/unit/odoo/1668.
+2. Closed. `_lock_open` in `extensions/stats.pl` opens the lock with `O_NOFOLLOW` on both opens, the read-write create and the read-only fallback. A link at the name makes both fail; the caller then does what it does when the lock cannot be had at all (SM1665): the call goes on without a lock, says so once on STDERR and answers. Test: t/unit/extensions/1668 (a link to a path that does not exist leaves the target uncreated).
+5. Closed. `_trailing_slash_redirect` in `lazysite-processor/pipeline.pm` logs the percent-encoded path and nothing of the query string; the `Location` header is as before. No module is added to the render path. Test: t/integration/1668.
+6. Closed. `_normal_config_file` (new, `lib/Lazysite/Manager/Extensions.pm`) collapses repeated slashes, drops `.` segments and the leading slash, and refuses a `..` segment, with no filesystem call. The save's choice of the site's own conf, `_remove_stray_extension_conf` and `_extension_conf_path` all use it. One finding beyond the filing: `./lazysite/lazysite.conf` was resolved under the docroot and not under the settings folder, and now resolves as the plain spelling does. Test: t/unit/manager/1668.
+
+Other temporary-file writes in `extensions/odoo/lib/Lazysite/Odoo/` that follow the same pattern and are left, because each is a plain `open` then `rename` in code beyond the filing's scope and not the same three lines: `Daemon.pm` (two writes, near lines 368 and 459), `Odoo.pm` (near lines 549, 2140, 3974 and 4135, the last three with `secure_write_perms` by name). They want the same helper in a later change.
