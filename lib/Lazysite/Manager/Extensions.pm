@@ -52,9 +52,27 @@ sub _lz { return Lazysite::Paths::lazysite_dir($DOCROOT) }
 # that climbs out of the site.
 sub _extension_conf_path {
     my ($config_file) = @_;
-    return undef unless defined $config_file && length $config_file;
-    return undef if $config_file =~ m{(?:\A|/)\.\.(?:/|\z)};
-    return Lazysite::Paths::site_path( $DOCROOT, $config_file );
+    my $rel = _normal_config_file($config_file);
+    return undef unless defined $rel && length $rel;
+    return Lazysite::Paths::site_path( $DOCROOT, $rel );
+}
+
+# SM1668: A SETTINGS FILE'S NAME, COMPARED AS A PATH AND NOT AS TEXT.
+#
+# `lazysite//lazysite.conf` and `lazysite/./lazysite.conf` name the same file as
+# `lazysite/lazysite.conf` and passed the string compares that tell the site's own
+# conf from an extension's file. The name is normalised first: repeated slashes
+# collapsed, `.` segments dropped, the leading slash dropped. LEXICAL, with no
+# filesystem call (the descriptor's name is a site-relative name, and the real
+# path is resolved afterwards by Paths::site_path as before). A `..` segment is
+# refused (undef), as it always was for the path itself. Returns the relative
+# name, '' for a name with nothing in it, or undef.
+sub _normal_config_file {
+    my ($config_file) = @_;
+    return undef unless defined $config_file;
+    my @seg = grep { length $_ && $_ ne '.' } split m{/}, $config_file;
+    return undef if grep { $_ eq '..' } @seg;
+    return join '/', @seg;
 }
 
 # SM1641: the copy an earlier save left INSIDE the docroot, on a site whose
@@ -90,8 +108,8 @@ sub _real_folder_below {
 
 sub _remove_stray_extension_conf {
     my ( $config_file, $real ) = @_;
-    return '' unless defined $config_file && $config_file =~ m{\A/*lazysite/};
-    ( my $rel = $config_file ) =~ s{\A/+}{};
+    my $rel = _normal_config_file($config_file);
+    return '' unless defined $rel && $rel =~ m{\Alazysite/};
     return '' if $rel eq 'lazysite/lazysite.conf';
     my $doc = $DOCROOT;
     $doc =~ s{/+\z}{};
@@ -1607,7 +1625,7 @@ sub action_extension_save {
             return $content;
         };
 
-        if ( $config_file =~ m{\A/*lazysite/lazysite\.conf\z} ) {
+        if ( ( _normal_config_file($config_file) // '' ) eq 'lazysite/lazysite.conf' ) {
             my $before;
             my $msg = 'edit lazysite/lazysite.conf (' . join( ', ', sort keys %safe, keys %rec_prep ) . ')';
             my ( $wok, $werr ) = _write_conf_mutate(
