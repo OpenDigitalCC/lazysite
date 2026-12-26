@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom">
-  <title>[% site_name %]</title>
-  <link href="[% site_url %]"/>
-  <link href="[% site_url %]/feed.atom" rel="self"/>
-  <id>[% site_url %]/</id>
+  <title>[% site_name | html %]</title>
+  <link href="[% site_url | html | url_safe %]"/>
+  <link href="[% site_url | html %]/feed.atom" rel="self"/>
+  <id>[% site_url | html %]/</id>
 [% IF feed_updated %]
-  <updated>[% feed_updated %]</updated>
+  <updated>[% feed_updated | html %]</updated>
 [% END %]
 [% FOREACH page IN pages %]
   <entry>
-    <title>[% page.title %]</title>
-    <link href="[% site_url %][% page.url %]"/>
-    <id>[% site_url %][% page.url %]</id>
-[% IF page.subtitle %]
-    <summary>[% page.subtitle %]</summary>
+    <title>[% page.title_xml | html %]</title>
+    <link href="[% site_url | html %][% page.url | html %]"/>
+    <id>[% site_url | html %][% page.url | html %]</id>
+[% IF page.subtitle_xml %]
+    <summary>[% page.subtitle_xml | html %]</summary>
 [% END %]
-    <updated>[% page.date %]</updated>
+    <updated>[% page.date | html %]</updated>
   </entry>
 [% END %]
 </feed>

@@ -627,6 +627,21 @@ sub _one_line {
     return $s;
 }
 
+# SM1669: a front-matter value as the text of an XML element (the feeds): only
+# the characters XML 1.0 forbids are removed, because a feed that holds one does
+# not parse even when the value is escaped. Exactly: U+0000-U+0008, U+000B,
+# U+000C, U+000E-U+001F, the surrogates U+D800-U+DFFF (the lax :utf8 layer the
+# page reader uses turns the bytes ED A0 80 into U+D800), U+FFFE, U+FFFF and
+# every code point above U+10FFFF. The class is a regex range, which raises no
+# `surrogate` or `non_unicode` warning. Nothing else changes, so a title keeps
+# its brackets and its line breaks; the feed template escapes & < > " with `html`.
+sub _xml_text {
+    my ($s) = @_;
+    return '' if !defined $s || ref $s;
+    $s =~ s/[\x00-\x08\x0B\x0C\x0E-\x1F\x{D800}-\x{DFFF}\x{FFFE}\x{FFFF}\x{110000}-\x{7FFFFFFF}]+//gx;
+    return $s;
+}
+
 # SM1665: llms.txt's page order - the pages that give a date first, newest first,
 # then the rest in the order they came. One sort of the dated pages and one pass
 # over the list; the position is the tie-break, so equal dates keep their order.
@@ -1260,7 +1275,9 @@ sub _registry_stale {
                     my $fmt = $rss ? $r822 : $r3339;
                     +{ %$_,
                         date_raw => $_->{date},
-                        ( defined $fmt ? ( date => $fmt ) : () ),
+                        # SM1669: a date the engine cannot format goes into the
+                        # feed as the author wrote it, less what XML forbids.
+                        date => ( defined $fmt ? $fmt : _xml_text( $_->{date} ) ),
                     };
                 } @registered;
 
@@ -1751,11 +1768,15 @@ sub scan_pages {
                     # for llms.txt. `title` and `meta_desc` stay as written.
                     title_line => _one_line( $meta->{title}, 200, 1 ),
                     desc_line => _one_line( $meta->{meta_desc} // $meta->{subtitle}, 500, 0 ),
-                    url       => $url,
-                    title    => $meta->{title}    || '',
-                    subtitle => $meta->{subtitle} || '',
-                    date     => $date,
-                    tags     => _page_tags($meta),
+
+                    # SM1669: the title and the subtitle as XML text, for the feeds.
+                    title_xml    => _xml_text( $meta->{title} ),
+                    subtitle_xml => _xml_text( $meta->{subtitle} ),
+                    url          => $url,
+                    title        => $meta->{title}    || '',
+                    subtitle     => $meta->{subtitle} || '',
+                    date         => $date,
+                    tags         => _page_tags($meta),
                     register => ( ref $meta->{register} eq 'ARRAY' ? $meta->{register} : [] ),
                     _listable => _registry_listable($meta),
                     _default  => $default,

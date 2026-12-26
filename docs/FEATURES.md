@@ -222,7 +222,13 @@ passed through to the feed verbatim and sorts last rather than above every real
 date. `feed_items` caps the item count (default **50**; `0` means all of them), and
 the templates receive `feed_updated` - the newest item's date - for `<lastBuildDate>`
 and Atom's feed-level `<updated>`. The shipped templates use it; an older site keeps
-its own template and gains the order and the cap without those two elements.
+its own template and gains the order and the cap without those two elements. The
+shipped feed templates write every page value and address through the `html` filter
+(SM1669), and the title and subtitle they write are `title_xml` and `subtitle_xml`,
+two fields the engine sets beside `title_line` (the `title:` and `subtitle:` with
+only the characters XML 1.0 forbids removed, so a page title keeps its brackets);
+`title` and `subtitle` are unchanged, and a site's own feed template must apply the
+filters itself.
 
 **The sitemap carries `<lastmod>`, and `llms.txt` carries dates and authors**
 (SM1665). Each page the registries list also gains three fields the engine sets:

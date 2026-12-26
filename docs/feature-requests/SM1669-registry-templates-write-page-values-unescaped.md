@@ -4,8 +4,8 @@ title: "SM1669: the shipped registry templates write a page's values unescaped"
 subtitle: "A page's title and description go into llms.txt as written, and a page's address goes into the sitemap as written, so a `]` can close a link and an `&` gives XML that does not parse."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - read from the code on 26 December 2026 during the review of SM1665. Built 26 December: llms.txt writes a cleaned title and description (title_line, desc_line); the sitemap writes its addresses through the html filter. Open: the two feed templates write title, subtitle and address unescaped into XML."
+status: shipped
+status-note: "SHIPPED (next release) - llms.txt writes a cleaned title and description (title_line, desc_line); the sitemap and both feeds write every page value and address through the html filter; the feeds' titles, subtitles and dates also lose the control characters XML forbids (title_xml, subtitle_xml). Left: the address in an llms.txt link. Tests: t/unit/processor/1670 and 1671."
 raised: 2026-12-26
 raised-by: "the lazysite dev agent, from the review of SM1665, 26 December 2026"
 area: registries
@@ -62,3 +62,24 @@ Seen and left:
 
 - `llms.txt.tt` writes `[% site_url %][% src %]` into the link's parentheses unescaped: a page file named with a space or `)` still gives an entry whose link is cut short. The address is a file name, not front matter.
 - A site's own registry template is kept on upgrade, so it gains `title_line` and `desc_line` but must use them itself.
+
+# Built on 26 December 2026: the feeds
+
+The feeds, the last item under "Not checked", are built. Every point of the filing is now built, so `status` is `shipped`. What remains is the address in an llms.txt link ("Seen and left"), which is not a point of the filing.
+
+What each feed wrote, and what it writes now (every value is escaped with `| html`; neither template has a CDATA section, so `]]>` in a value becomes `]]&gt;` and cannot close one):
+
+- `site_name` (channel title, RSS description): was unfiltered, now `html`.
+- `site_url` (channel link, the self link's href, Atom `<id>`, both `href`s, each item's link and guid or id): was unfiltered, now `html`; the Atom whole-target `href="[% site_url | html | url_safe %]"`, as lint 213 requires.
+- `page.url` (item link, guid, id, href): was unfiltered, now `html`.
+- `page.title` and `page.subtitle`: were unfiltered; the feeds now write `page.title_xml` and `page.subtitle_xml` through `html`.
+- `page.date` and `feed_updated` (pubDate, updated, lastBuildDate): the formatted date is plain ASCII; a date the engine cannot format is passed through as written, so it is now written through `html` and, in the feed only, loses the forbidden control characters. The dates, the order and the pages listed are unchanged.
+- Tags and author are not written by either feed.
+
+The decision on control characters: `title_line` and `desc_line` are not used. They drop brackets, backslashes and backticks from a title (and flatten line breaks), which a feed does not need, and `desc_line` takes `meta_desc` before `subtitle` while the feeds write the subtitle. `scan_pages` gains `title_xml` and `subtitle_xml` beside them (`_xml_text`, from the front matter already parsed: it removes exactly U+0000-U+0008, U+000B, U+000C, U+000E-U+001F, the surrogates U+D800-U+DFFF, U+FFFE, U+FFFF and every code point above U+10FFFF, and nothing else; the surrogates matter because the page reader's lax `:utf8` layer turns the bytes ED A0 80 into U+D800, and the class is a regex range that raises no `surrogate` or `non_unicode` warning). The feed date a page gives that the engine cannot format goes through the same helper. `title`, `subtitle`, `meta_desc`, `title_line` and `desc_line` are unchanged, so a site's own feed template still reads the raw title. A site with its own feed template, or one seeded from an earlier release, keeps it and must apply the filters (and may use the two new fields) itself.
+
+Test: `t/unit/processor/1671-the-feeds-write-a-pages-values-escaped.t`, for both feeds, seen red before the change.
+
+`site_name` and `site_url` come from the operator's `lazysite.conf`, not from a page: the feeds write them escaped (`html`) and not cleaned of forbidden control characters.
+
+Seen and left: a page file whose own name holds a control character gives an address that is not text XML allows; the address is the file's name and the page is not reachable by it.

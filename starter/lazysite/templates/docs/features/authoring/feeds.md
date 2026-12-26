@@ -32,15 +32,21 @@ The starter includes two feed templates in `registries/`:
 
 Both templates use these page fields:
 
-- `page.title` - entry title
+- `page.title_xml` - entry title (the `title:` with the characters XML forbids removed)
 - `page.url` - entry link (combined with `site_url`)
-- `page.subtitle` - entry description/summary (optional)
+- `page.subtitle_xml` - entry description/summary (optional; the `subtitle:` likewise)
 - `page.date` - publication date
 
 And these site variables from `lazysite.conf`:
 
 - `site_name` - feed title
 - `site_url` - base URL for absolute links
+
+The templates write every one of these through the `html` filter, so a `&`, `<`,
+`>` or `"` in a title, a name or an address is escaped and the feed stays well
+formed. `page.title` and `page.subtitle` are unchanged, as the page wrote them. A
+site with its own feed template, or one installed before this was added, keeps it
+and must apply `| html` (and may use `title_xml` and `subtitle_xml`) itself.
 
 ### Example
 

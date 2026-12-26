@@ -1,22 +1,22 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>[% site_name %]</title>
-    <link>[% site_url %]</link>
-    <description>[% site_name %] - RSS Feed</description>
-    <atom:link href="[% site_url %]/feed.rss" rel="self" type="application/rss+xml"/>
+    <title>[% site_name | html %]</title>
+    <link>[% site_url | html %]</link>
+    <description>[% site_name | html %] - RSS Feed</description>
+    <atom:link href="[% site_url | html %]/feed.rss" rel="self" type="application/rss+xml"/>
 [% IF feed_updated %]
-    <lastBuildDate>[% feed_updated %]</lastBuildDate>
+    <lastBuildDate>[% feed_updated | html %]</lastBuildDate>
 [% END %]
 [% FOREACH page IN pages %]
     <item>
-      <title>[% page.title %]</title>
-      <link>[% site_url %][% page.url %]</link>
-[% IF page.subtitle %]
-      <description>[% page.subtitle %]</description>
+      <title>[% page.title_xml | html %]</title>
+      <link>[% site_url | html %][% page.url | html %]</link>
+[% IF page.subtitle_xml %]
+      <description>[% page.subtitle_xml | html %]</description>
 [% END %]
-      <pubDate>[% page.date %]</pubDate>
-      <guid>[% site_url %][% page.url %]</guid>
+      <pubDate>[% page.date | html %]</pubDate>
+      <guid>[% site_url | html %][% page.url | html %]</guid>
     </item>
 [% END %]
   </channel>
