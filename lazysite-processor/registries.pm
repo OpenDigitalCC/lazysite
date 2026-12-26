@@ -569,6 +569,67 @@ sub _page_date {
     return $date;
 }
 
+# SM1665: when the file last changed, as YYYY-MM-DD in the host's local time -
+# the same value and the same clock as the page's own `page_modified_iso`
+# (pipeline.pm), so the sitemap and the page agree. One stat. '' when the file
+# cannot be stat-ed, and the template then writes no <lastmod>.
+sub _page_modified_iso {
+    my ($path) = @_;
+    my @st = stat($path);
+    return '' unless @st;
+    my @t = localtime( $st[9] );
+    return sprintf( "%04d-%02d-%02d", $t[5] + 1900, $t[4] + 1, $t[3] );
+}
+
+# SM1665: the page's own `date:` as YYYY-MM-DD, or '' when it has none or what it
+# says does not begin with a date ("yesterday"; month 01-12 and day 01-31 only). Unlike `date` (which falls back
+# to the file's mtime), '' here means the page author gave no date. Only the ten
+# characters are kept, so nothing else the author wrote can reach llms.txt.
+sub _front_matter_day {
+    my ($meta) = @_;
+    my $d = $meta->{date};
+    return '' if !defined $d || ref $d;
+    return $d =~ /\A\s*(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))(?!\d)/ ? $1 : '';
+}
+
+# SM1665: the page's `author:` on ONE line, for a text file whose lines are
+# entries. Format characters (zero-width and bidi-override ones) and the two
+# square brackets are removed, so a value cannot be a live Markdown link or
+# reorder the line's display. Line breaks, every other control character, the
+# Unicode line and paragraph separators and any space character (a no-break
+# space too) become an ordinary space and runs of space collapse, so an author
+# cannot start a second entry. A list is joined with ", "; a longer value is cut
+# at 200 characters.
+sub _front_matter_byline {
+    my ($meta) = @_;
+    my $au = $meta->{author};
+    return '' unless defined $au;
+    my @v = ref $au eq 'ARRAY' ? @$au : ($au);
+    my $s = join ', ', grep { defined && !ref } @v;
+    $s =~ s/[\p{Cf}\[\]]+//g;
+    $s =~ s/[\p{Cc}\p{Zs}\x{2028}\x{2029}]+/ /g;
+    $s =~ s/\s+/ /g;
+    $s =~ s/\A | \z//g;
+    $s = substr( $s, 0, 200 ) if length $s > 200;
+    return $s;
+}
+
+# SM1665: llms.txt's page order - the pages that give a date first, newest first,
+# then the rest in the order they came. One sort of the dated pages and one pass
+# over the list; the position is the tie-break, so equal dates keep their order.
+# Done here and not in the template, as the feeds' order is (SM942): a template
+# has no sort, and the registry templates are the site's own once installed.
+sub _llms_order {
+    my (@pages) = @_;
+    my ( @dated, @undated );
+    my $i = 0;
+    for my $p (@pages) {
+        if ( length( $p->{date_iso} // '' ) ) { push @dated, [ $i++, $p ] }
+        else                                  { push @undated, $p }
+    }
+    return ( ( map { $_->[1] } sort { $b->[1]{date_iso} cmp $a->[1]{date_iso} || $a->[0] <=> $b->[0] } @dated ), @undated );
+}
+
 # A page's URL: the path with the scanned root, the .md suffix and a trailing
 # /index stripped, in that order (PR-5). The other half of the same pair -
 # resolve_scan feeds it a path already mapped back to its PUBLIC spelling
@@ -1107,6 +1168,8 @@ sub _registry_stale {
                 _public_page_set_registry($registry_name)
                 ? _public_page_set(@pages)
                 : grep { _registry_lists( $registry_name, $_ ) } @pages;
+
+            @registered = _llms_order(@registered) if $registry_name eq 'llms.txt'; # SM1665
 
             # SM179 P3: for a language set, attach each page's hreflang alternates
             # so the sitemap can advertise its siblings (xhtml:link). Copy each
@@ -1661,11 +1724,20 @@ sub scan_pages {
                 # it, less the engine-private keys; and its tags, as a list.
                 push @pages, {
                     %{ _front_matter_custom( $meta, $reserved, $private ) },
-                    url      => $url,
-                    title    => $meta->{title}    || '',
-                    subtitle => $meta->{subtitle} || '',
-                    date     => $date,
-                    tags     => _page_tags($meta),
+
+                    # SM1665: what the sitemap's <lastmod> and llms.txt's dates and
+                    # authors are written from. Taken from the front matter parsed
+                    # above and the one stat of the file; no page is read again.
+                    # Named so that no page's own custom key is replaced (they are
+                    # set after the custom keys, and a same-named one would lose).
+                    modified_iso => _page_modified_iso($path),
+                    date_iso     => _front_matter_day($meta),
+                    author_line  => _front_matter_byline($meta),
+                    url          => $url,
+                    title        => $meta->{title}    || '',
+                    subtitle     => $meta->{subtitle} || '',
+                    date         => $date,
+                    tags         => _page_tags($meta),
                     register => ( ref $meta->{register} eq 'ARRAY' ? $meta->{register} : [] ),
                     _listable => _registry_listable($meta),
                     _default  => $default,

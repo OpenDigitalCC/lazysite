@@ -5,7 +5,7 @@ subtitle: "Three gaps in what a site publishes for search engines and AI readers
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. The sitemap has no lastmod; llms.txt has no date or author and prints an internal reference; the .md alternate is reported to return the title alone. The first two are confirmed in the templates on main."
+status-note: "CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Built 26 December: the sitemap carries lastmod (the file's modified date); llms.txt shows date and author, dated pages newest first, and no internal reference. Open: the .md alternate returns title and subtitle only by an allowlist, and adding date and author needs the owner's ruling."
 raised: 2026-12-24
 raised-by: "the lazysite sites agent, 24 December 2026"
 area: registries
@@ -46,3 +46,30 @@ Stopgaps on that site: a page at `/sitemap.xml.md` and one at `/llms.txt.md` ove
 # Related
 
 - SM1357 (JSON-LD, every public page in the sitemap, `llms.txt` on by default), SM825 (the source alternate), SM1631 and SM1639 (the machine face), SM1666, SM1667.
+
+# Built on 26 December 2026
+
+Items 1 and 2 and the sentence under "Also reported" are built. Item 3 is not, and is the open question below. `status` stays `candidate`.
+
+What was built:
+
+- `scan_pages` (`lazysite-processor/registries.pm`) puts three fields on each page it lists: `modified_iso` (the file's modified date as `YYYY-MM-DD`, local time, the value and the clock of the page's own `page_modified_iso`), `date_iso` (the page's own `date:` when it begins `YYYY-MM-DD` with month 01-12 and day 01-31, else empty) and `author_line` (its `author:` on one line). They are named apart from any plain word so that a page's own `modified:`, `dated:` or `byline:` key still reaches a registry template unchanged; a front-matter key of one of these three names is replaced. No page is added to any list.
+- `sitemap.xml.tt` writes `<lastmod>` from `modified_iso`. The date is the modified date alone, so the sitemap and the page agree; a front-matter `date:` does not change it.
+- `llms.txt.tt` no longer names SM825, no longer calls every site documentation, and shows date and author after the title. `_llms_order` lists the pages with a `date_iso` first, newest first, then the rest in their order: one sort of the dated pages, in the engine as the feeds' order is, since a registry template has no sort.
+- A `date:` that does not begin with a real-looking `YYYY-MM-DD` (month 01-12, day 01-31) is undated. `author:` has format characters (zero-width, bidi-override) and the square brackets removed, and line breaks, other control characters, the Unicode line and paragraph separators and any space character (a no-break space too) turned to an ordinary space, and is cut at 200 characters, so a value cannot start a second entry, be a live Markdown link or reorder the line.
+- One sentence in `ai-briefing-authoring.md` on `p.item('mod')`, and a paragraph on the three fields there and in `docs/FEATURES.md`.
+- Test: `t/unit/processor/1669-the-sitemap-carries-lastmod-and-llms-txt-dates-and-authors.t`.
+
+Answers to "Not checked":
+
+- The page list a registry template receives is `scan_pages`: it reads each `.md` once, parses its front matter once, and already carried `url`, `title`, `subtitle`, `date` (the front matter's, else the mtime), `tags`, `meta_desc`, `meta_title`, every custom front-matter key (so `author` was already there, as it was written) and `register`. Its order is the sorted file names, walking the directories as they come. The new fields cost one `stat` per page and no second read.
+- A site's own `llms.txt.tt` or `sitemap.xml.tt` does override the shipped one: the engine renders the copy in the site's `lazysite/templates/registries/`, which the installer seeds once and an upgrade does not replace. A site with its own copy keeps it and sees none of this; a site with the shipped copy from an earlier release also keeps that copy, and gains the fields, not the new text.
+- `<loc>` in the shipped sitemap is not XML-escaped (no filter is used for it). The new `<lastmod>` goes through `| html`; `<loc>` is left as it was and is not part of this filing.
+
+Seen and left (before this change, and not changed here):
+
+- `title` and `meta_desc` are written to llms.txt unsanitised: a line break or `]` in either can forge an entry or close the link.
+- `<loc>` in the sitemap is unescaped, so a page file named with `&` gives malformed XML.
+- An `author_line` of `0` is not shown, because the template tests it as a true value.
+
+Open: item 3. `_source_alternate` (`lazysite-processor/pipeline.pm`) builds its front matter from an allowlist, `@SOURCE_ALTERNATE_KEYS` (`title subtitle description`, line 558), read from single-line scalars. So it returns title and subtitle where the page has them (`description` is a key the engine does not read, so a page has none), and date and author are withheld by construction. The keys a page may hold that must never be published: `auth`, `auth_groups`, `payment` and `payment_*`, `form`, `query_params`, `tt_page_var` (it can carry `${ENV}` and `url:` sources), `sections`, `api`, `raw`, `content_type`, `ttl`, `redirect`, `register`, anything named `tt_*` or `_*`, and any custom key, whose meaning the engine does not know. Adding `date` and `author` to the allowlist is the change; it needs an owner's ruling on the allowlist, since SM825's ruling of 29 September 2026 fixed it at three.

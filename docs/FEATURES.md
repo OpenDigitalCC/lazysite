@@ -224,6 +224,26 @@ the templates receive `feed_updated` - the newest item's date - for `<lastBuildD
 and Atom's feed-level `<updated>`. The shipped templates use it; an older site keeps
 its own template and gains the order and the cap without those two elements.
 
+**The sitemap carries `<lastmod>`, and `llms.txt` carries dates and authors**
+(SM1665). Each page the registries list also gains three fields the engine sets:
+`modified_iso` (the file's modified date as `YYYY-MM-DD`, the same value as the
+page's `page_modified_iso`), `date_iso` (the page's own `date:` as `YYYY-MM-DD`,
+month 01-12 and day 01-31, or empty when it has none or says something that does
+not begin with such a date) and `author_line` (its `author:` on one line: format
+characters and square brackets are removed, line breaks, other control characters
+and space characters of any kind become an ordinary space, and the value is cut at
+200 characters). These three names are set by the engine, and a front-matter key
+of the same name is replaced in the registries. `sitemap.xml` writes `<lastmod>`
+from `modified_iso`; `llms.txt` shows `date_iso` and `author_line` after the title,
+lists the pages that give a date first, newest first, and then the rest in their
+order. The order is made by the engine (one sort of the dated pages), as the feeds'
+is. A site's own `sitemap.xml.tt` or `llms.txt.tt` is kept as it is; its entries
+gain the three fields and nothing else changes. A registry is regenerated when its
+file is older than the registry TTL, so a changed page shows its new `<lastmod>` at
+the next regeneration and not at once. A site whose seeded `sitemap.xml.tt`
+predates this release gains the field but not the `<lastmod>` line until it takes
+the new template.
+
 The **`scan:` directive** turns
 `scan:/path/**/*.md filter=… sort=…` into an array of page objects (url, title,
 date, tags, excerpt, searchable) usable in any template - the basis for blog

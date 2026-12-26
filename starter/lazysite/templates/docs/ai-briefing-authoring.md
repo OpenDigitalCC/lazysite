@@ -102,6 +102,10 @@ them from colliding with a site variable and guarantees every layout emits them
 safely without needing a `| html` filter. Scalars only; use `tt_page_var` when
 you want a list or a structure.
 
+A field named like a template keyword (`mod`, `div`, `and`, `or`, `not`) cannot be
+read as `p.mod`, because the template language takes the word as an operator; read
+it as `p.item('mod')`.
+
 ```yaml
 ---
 title: Ship the loader
@@ -510,6 +514,17 @@ Common registries: `sitemap.xml`, `llms.txt`, `feed.rss`, `feed.atom`.
 Each name maps to a Template Toolkit template in
 `lazysite/templates/registries/`. Registries regenerate after their
 TTL expires (default 4 hours).
+
+Each page a registry template receives carries `modified_iso` (the file's modified
+date, `YYYY-MM-DD`), `date_iso` (the page's `date:` as `YYYY-MM-DD`, empty when it
+has none or says no valid date) and `author_line` (its `author:` on one line, with
+brackets and format characters removed, other control and space characters turned
+to a space, and cut at 200 characters), beside `url`, `title` and `meta_desc`. The
+engine sets these three names, and a front-matter key of the same name is replaced.
+The shipped `sitemap.xml` writes `<lastmod>` from `modified_iso`, and `llms.txt`
+shows `date_iso` and `author_line` and lists dated pages first, newest first. A
+site that has its own copy of either template keeps it; its entries gain the three
+fields and nothing else changes.
 
 ## Tasks
 

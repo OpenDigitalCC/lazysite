@@ -1,11 +1,11 @@
 # [% site_name %]
 
-> [% site_name %] documentation and site pages.
+> The pages of [% site_name %]. Pages that give a date are listed first, newest
+> first, then the rest.
 
 Each link below is the page's Markdown source rather than its rendered HTML -
-the same words without the markup, and the same access rules (SM825). A page
-that needs a sign-in to read answers these the way it answers any other
-request.
+the same words without the markup, and the same access rules. A page that needs
+a sign-in to read answers these the way it answers any other request.
 [%- # SM1357: the organisation entry, from the site's own details in
     # lazysite.conf (site_type, site_address, site_phone, site_email, and
     # site_hours naming a schedule). Absent on a site that states none. %]
@@ -36,5 +36,5 @@ request.
     # so on a content-rooted domain it carries the sites/<name>/ prefix, which is
     # part of no public URL.
     src = page.url.search('/$') ? page.url _ 'index.md' : page.url _ '.md' -%]
-- [[% page.title %]]([% site_url %][% src %])[% IF page.meta_desc %]: [% page.meta_desc %][% END %]
+- [[% page.title %]]([% site_url %][% src %])[% IF page.date_iso || page.author_line %] ([% page.date_iso %][% IF page.date_iso && page.author_line %], [% END %][% IF page.author_line %]by [% page.author_line %][% END %])[% END %][% IF page.meta_desc %]: [% page.meta_desc %][% END %]
 [% END %]
