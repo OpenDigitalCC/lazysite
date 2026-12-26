@@ -795,10 +795,14 @@ sub _trailing_slash_redirect {
     # control character.
     ( my $loc = $path )     =~ s{([^A-Za-z0-9\-._~/])}{sprintf '%%%02X', ord $1}ge;
     ( my $q   = $qs // '' ) =~ s/[\x00-\x1f\x7f]//g;
+
+    # SM1668: the log line names the path as the Location carries it and nothing of
+    # the query string, which is the visitor's.
+    my $loc_path = $loc;
     $loc .= "?$q" if length $q;
 
     $ACCESS_REC{s} = 301;
-    log_event( 'INFO', $path, 'trailing slash redirect', to => $loc );
+    log_event( 'INFO', $path, 'trailing slash redirect', to => $loc_path );
     my $loc_h = _esc_html($loc);
     print "Status: 301 Moved Permanently\r\n";
     print "$_\r\n" for _security_headers();
