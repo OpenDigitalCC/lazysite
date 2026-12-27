@@ -140,7 +140,7 @@ Every public call, a read included, writes one line to the audit log: empty user
 
 **C5. Classes published and held true.** The annotations table gains `sensitive`. `tools/list` publishes for every tool `title` where the row has one, and for a sensitive tool `destructiveHint: true` and `sensitiveHint: true`. A tool with `mutates` is never published as read only. A lint holds: every `PUBLIC` row has a title and a class, and no `PUBLIC` row takes a parameter named `method`.
 
-**C8. A refusal may say it can be retried.** The door marks every refusal as not to be retried unless its kind is in a fixed list. A handler's refusal may carry `retryable`, and the door passes it on. The door's own limit refusal (C4) is retryable. Found by the review of SM1663; built with C3.
+**C8. A refusal may say it can be retried.** The door marks every refusal as not to be retried unless its kind is in a fixed list. A handler's refusal may carry `retryable`, and the handler's value wins over the door's own. The door's own limit refusal (C4) is retryable. Found by the review of SM1663; built with C3.
 
 ## Core, second step: scopes and registration
 
