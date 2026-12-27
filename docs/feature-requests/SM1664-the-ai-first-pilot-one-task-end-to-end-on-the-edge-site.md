@@ -5,7 +5,7 @@ subtitle: "What the pilot is, what must exist before it, how it is run and what 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - the pilot the owner accepted on SM1639 (23 December 2026): one bookable thing or one product, end to end over MCP on the edge site, with a general MCP client; no application for the Muse preview before it completes a task without a browser. Specified here; depends on SM1662 and SM1663. Two points for the owner."
+status-note: "CANDIDATE - the pilot the owner accepted on SM1639 (23 December 2026): one bookable thing or one product, end to end over MCP on the edge site, with a general MCP client; no application for the Muse preview before it completes a task without a browser. Specified here; depends on SM1662 and SM1663. Purchase first (ruled); the client proposed is the MCP Inspector in its command-line mode."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -67,6 +67,28 @@ A booking request (SM1544) is the alternative task. It is not built, so the pilo
 Ruled by the owner on 25 December 2026, on point 1: the purchase is piloted first ("Purchase first"). Point 2 is open.
 
 Ruled by the owner on 27 December 2026, on point 2: the dev agent checks which general MCP clients call a tool with no token, then proposes a named client to the owner before the pilot ("I check, then propose"). The client is not chosen yet.
+
+# Point 2: what was checked, and the client proposed (27 December 2026)
+
+Read on 27 December 2026, each at its publisher's own page:
+
+- The MCP specification, authorization page, revisions 2025-06-18 and 2026-07-28 (`modelcontextprotocol.io/specification/.../basic/authorization`). Both say authorization is optional for an MCP implementation. A server that needs it answers `401` with a `WWW-Authenticate` header, and the client starts its sign-in from that answer. The pages describe a first request "without token"; they do not say in so many words that a client goes on calling tools with no token when no `401` comes. That is the reading taken here, and the pilot is what shows it.
+- The MCP Inspector's README and its command-line README (`github.com/modelcontextprotocol/inspector`). It is the protocol project's own test client. It has a mode with no browser, `--cli`. The README gives, for a remote server, `npx @modelcontextprotocol/inspector --cli https://my-mcp-server.example.com/mcp --method tools/list`, and `--transport http` for an address that does not end in `/mcp`. A tool is called with `--method tools/call --tool-name NAME --tool-arg key=value` (the README's example of a call is against a local server; its options table gives the same options for any target). A header is an option (`--header`), not a requirement. `--stored-auth-only` makes it fail with `auth_required` where it would otherwise start an interactive sign-in. The README asks for Node 22.23.4, 24.22.1 or 26.12.1 and later, stated for its development setup. It states no version or release date.
+- The Claude Code MCP page (`code.claude.com/docs/en/mcp`). A remote server is added with `claude mcp add --transport http NAME URL`, and a header is optional. The page documents no command that calls one named tool from a shell; a tool is reached through a session with the model.
+
+Proposed: the MCP Inspector in `--cli` mode, with `--stored-auth-only`.
+
+- It is written by the protocol's own project and not by this one, so a pass shows the endpoint is read by a client the product did not shape.
+- It needs no browser and no model: each of the six steps of the task is one command with a named tool and named arguments, and the output can be kept. A client that works through a model adds the model's own choices to every step.
+- With `--stored-auth-only`, a tool the site has not declared public fails as `auth_required` and nothing interactive starts, which is the pass condition "a tool not declared public answers as it does today for a caller with no token".
+
+What it needs: Node of one of the versions above, and the package from the public registry. The development host has Node 20.19.2, so the tester runs it where a newer Node can be had (the build machine's image or a lab machine); that is a request to make when the build exists.
+
+A second run with a client that works through a model (Claude Code with the server added, no header) is worth having after the first passes: it shows that a model finds and orders the tools from their descriptions. It is not the pilot's pass condition.
+
+Not shown: that the Inspector, given a server that answers no `401`, calls a tool with no `Authorization` header. Nothing was run. The first step of the pilot shows it, and the server's audit log shows what the request carried.
+
+For the owner: the client is the MCP Inspector in `--cli` mode unless ruled otherwise.
 
 # Related
 
