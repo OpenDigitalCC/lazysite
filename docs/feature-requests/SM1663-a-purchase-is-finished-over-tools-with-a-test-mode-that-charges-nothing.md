@@ -60,6 +60,8 @@ The specification starts by reading the providers' and platforms' own documents 
 
 Ruled by the owner on 25 December 2026, on point 1: the pilot's test mode is a simulated provider that calls no one, and the pilot does not wait for Stripe test keys ("Simulated provider"). Points 2 to 4 are open.
 
+Ruled by the owner on 27 December 2026, on points 2 to 4. Point 2: a guest purchase over tools follows the site's own setting for the web ("Follow the web setting"). Point 3: refunds and cancellations over tools are left out of this item ("Leave them out"). Point 4: an independent reviewer reads the specification before the build and the build before release, and the owner sees both reports before anything lands ("Independent, twice"). No point is open; the design question above is.
+
 # Not checked
 
 - Stripe's or Meta's documents on payments started by an AI.

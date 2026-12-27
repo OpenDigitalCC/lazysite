@@ -66,6 +66,8 @@ A booking request (SM1544) is the alternative task. It is not built, so the pilo
 
 Ruled by the owner on 25 December 2026, on point 1: the purchase is piloted first ("Purchase first"). Point 2 is open.
 
+Ruled by the owner on 27 December 2026, on point 2: the dev agent checks which general MCP clients call a tool with no token, then proposes a named client to the owner before the pilot ("I check, then propose"). The client is not chosen yet.
+
 # Related
 
 - SM1639, SM1662, SM1663, SM1631 (whose world-face pilot is separate).

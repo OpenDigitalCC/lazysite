@@ -53,6 +53,8 @@ These are how the door behaves today for accounts. They become limits once a cal
 
 Ruled by the owner on 25 December 2026, on point 1: a visitor's AI with no identity may do what an anonymous visitor's browser can, public forms included, under the same rate limits and spam checks ("Yes, as a browser can"). Points 2 to 5 are open.
 
+Ruled by the owner on 27 December 2026, on points 2 to 5. Point 2: the public read tools are an extension, and core gains only the public gate value and the scope check ("An extension"). Point 3: the public tools answer on the present MCP address, and the caller's class decides what it lists ("Present address"). Point 4: the default limits for a public caller start from the form handler's and the payment start's, 10 for each visitor and 200 for the site in an hour, and the operator can change them ("Form and payment limits"). Point 5: the AI platforms' own requirements are read at the source before this is specified ("Read first"). No point is open.
+
 # Not checked
 
 - Meta's or any other platform's connector requirements at the source.

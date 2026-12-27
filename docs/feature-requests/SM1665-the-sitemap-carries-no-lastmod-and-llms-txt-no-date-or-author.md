@@ -73,3 +73,7 @@ Seen and left (before this change, and not changed here):
 - An `author_line` of `0` is not shown, because the template tests it as a true value.
 
 Open: item 3. `_source_alternate` (`lazysite-processor/pipeline.pm`) builds its front matter from an allowlist, `@SOURCE_ALTERNATE_KEYS` (`title subtitle description`, line 558), read from single-line scalars. So it returns title and subtitle where the page has them (`description` is a key the engine does not read, so a page has none), and date and author are withheld by construction. The keys a page may hold that must never be published: `auth`, `auth_groups`, `payment` and `payment_*`, `form`, `query_params`, `tt_page_var` (it can carry `${ENV}` and `url:` sources), `sections`, `api`, `raw`, `content_type`, `ttl`, `redirect`, `register`, anything named `tt_*` or `_*`, and any custom key, whose meaning the engine does not know. Adding `date` and `author` to the allowlist is the change; it needs an owner's ruling on the allowlist, since SM825's ruling of 29 September 2026 fixed it at three.
+
+# Ruled on 27 December 2026
+
+Ruled by the owner on item 3: `date` and `author` join the source alternate's allowlist, so it returns title, subtitle, date and author; every other key stays withheld ("Add date and author"). This changes SM825's ruling of 29 September 2026, which fixed the allowlist at three keys. Not built yet.

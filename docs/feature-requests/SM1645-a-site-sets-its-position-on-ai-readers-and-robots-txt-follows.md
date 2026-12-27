@@ -178,3 +178,7 @@ The owner's rulings on points 1, 2 and 4 of 25 December 2026, built:
 - The list is of `2026-12-25` and holds twenty-two names. A site whose block was written from the previous list is shown by `status` as out of date, and the next `write`, enable or save rewrites it; nothing rewrites it on its own when the release arrives. A test shows both.
 - The class table, the descriptor and the manual page `/docs/robots` name three settings. Core is unchanged. `docs/FEATURES.md` (the robots section) and `docs/SECURITY.md` (the SM1645 entry) say three settings and twenty-two names.
 - Point 5, the `Content-Signal` line, is still with the dev agent: the proposal is read first and the point returns with a recommendation. Point 3 stands as ruled.
+
+# Ruled on 27 December 2026
+
+Ruled by the owner on point 5: the robots extension writes one Content-Signal line inside its block, from the site's three settings, without the proposal's legal preamble ("Yes, no preamble"). Not built yet.
