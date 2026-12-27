@@ -196,11 +196,11 @@ subtest 'SM943 stage 2: the MCP tables are built from the declaration' => sub {
         'regenerate_registries is audited here, though its API twin is not' );
 
     # The hints, from the act.
-    is_deeply( $ANN{set_permissions}, [ 0, 0, 0, 1 ],
+    is_deeply( $ANN{set_permissions}, [ 0, 0, 0, 1, 0 ],
         "set_permissions moves the read boundary, as acl-set does" );
-    is_deeply( $ANN{site_apply}, [ 0, 1, 1, 0 ], 'site_apply is destructive, as site-backup-apply is' );
-    is_deeply( $ANN{connector_call}, [ 0, 0, 1, 0 ], 'connector_call is open-world' );
-    is_deeply( $ANN{read_notices},   [ 1, 0, 0, 0 ], 'read_notices is read-only' );
+    is_deeply( $ANN{site_apply}, [ 0, 1, 1, 0, 0 ], 'site_apply is destructive, as site-backup-apply is' );
+    is_deeply( $ANN{connector_call}, [ 0, 0, 1, 0, 0 ], 'connector_call is open-world' );
+    is_deeply( $ANN{read_notices},   [ 1, 0, 0, 0, 0 ], 'read_notices is read-only' );
 };
 
 # SM943 stage 3: THE ONE COMPLETENESS CHECK. With every per-action table derived

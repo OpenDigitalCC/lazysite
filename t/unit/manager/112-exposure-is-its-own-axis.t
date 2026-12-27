@@ -158,7 +158,7 @@ like( $mcp, qr/changesAccessHint/,
 like( $mcp, qr/^my \%ANNOTATE\s*=\s*Lazysite::ControlApi::Actions::mcp_annotations\(\);/m,
     'the %ANNOTATE table starts from the declaration' );
 my %twin_ann = Lazysite::ControlApi::Actions::mcp_annotations();
-is_deeply( $twin_ann{set_permissions}, [ 0, 0, 0, 1 ],
+is_deeply( $twin_ann{set_permissions}, [ 0, 0, 0, 1, 0 ],
     'set_permissions is annotated as changing access' );
 
 done_testing();

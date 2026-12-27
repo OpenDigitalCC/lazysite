@@ -2748,6 +2748,7 @@ my %TOOLS = (
             inputSchema => $d->{inputSchema},
             cap         => $d->{cap},
             ( exists $d->{cap_also} ? ( cap_also => $d->{cap_also} ) : () ),
+            ( defined $d->{title}   ? ( title    => $d->{title} )    : () ),
             run => sub { my ( $a, $user, $caps ) = @_; _run_declared( $action, $a, $user, $caps ) },
         };
     }
@@ -4572,7 +4573,7 @@ sub _rename_page {
 # derived from the annotations now.)
 my %TRANSIENT = ( 'lock-held' => 1, 'locked' => 1, 'rate-limited' => 1, 'busy' => 1 );
 
-# MCP tool annotation hints [readOnly, destructive, openWorld, changesAccess].
+# MCP tool annotation hints [readOnly, destructive, openWorld, changesAccess, sensitive].
 # The first three are the MCP spec's own hints, required by ChatGPT (they drive
 # its per-call approval + read/write gating) and good practice for every client.
 # openWorld = the action publishes to / changes the live site.
@@ -4599,6 +4600,10 @@ my %TRANSIENT = ( 'lock-held' => 1, 'locked' => 1, 'rate-limited' => 1, 'busy' =
 # row there for a twin is refused at load rather than allowed to override.
 # The fourth slot may be omitted - an absent value is 0, as it is for a tool
 # that moves no read boundary, which is nearly all of them.
+#
+# SM1662: the FIFTH slot is sensitive, which only a declared row sets (it needs
+# mutates). tools/list publishes it as `sensitiveHint`, and a sensitive tool is
+# published `destructiveHint` too. An absent fifth slot is 0.
 my %ANNOTATE     = Lazysite::ControlApi::Actions::mcp_annotations();
 my %OWN_ANNOTATE = (
     whoami                 => [ 1, 0, 0 ],
@@ -4847,7 +4852,7 @@ sub tool_list {
         else {
             next unless $INTROSPECTION_TOOLS{$name};
         }
-        my $a = $ANNOTATE{$name} || [ 0, 0, 1, 0 ];
+        my $a = $ANNOTATE{$name} || [ 0, 0, 1, 0, 0 ];
 
         # SM653: the listing could say "yes" or "no" and the truth was
         # "yes, on some paths". It is said in the DESCRIPTION rather than as a
@@ -4869,15 +4874,20 @@ sub tool_list {
                 . " Reaching other paths needs the $TOOLS{$name}{cap} capability.";
         }
 
+        # SM1662: a row's title is published as the tool's title and as the
+        # annotation's; a tool with none keeps its name there, as before.
+        my $title     = $TOOLS{$name}{title};
+        my $ann_title = defined $title ? $title : $name;
         push @list, {
             name         => $name,
+            ( defined $title ? ( title => $title ) : () ),
             description  => $desc,
             inputSchema  => $TOOLS{$name}{inputSchema},
             outputSchema => { type => 'object' },
             annotations  => {
-                title           => $name,
+                title           => $ann_title,
                 readOnlyHint    => $a->[0] ? JSON::PP::true : JSON::PP::false,
-                destructiveHint => $a->[1] ? JSON::PP::true : JSON::PP::false,
+                destructiveHint => ( $a->[1] || $a->[4] ) ? JSON::PP::true : JSON::PP::false,
                 openWorldHint   => $a->[2] ? JSON::PP::true : JSON::PP::false,
 
                 # SM587: lazysite's own axis, named in the house style of its
@@ -4886,6 +4896,9 @@ sub tool_list {
                 # which no MCP hint says and which `destructive` deliberately
                 # does not mean.
                 changesAccessHint => $a->[3] ? JSON::PP::true : JSON::PP::false,
+
+                # SM1662: a tool that handles personal or payment data.
+                sensitiveHint => $a->[4] ? JSON::PP::true : JSON::PP::false,
             },
         };
     }

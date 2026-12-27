@@ -1412,7 +1412,13 @@ only over TLS. No Odoo is in it.
   and `refusal_kinds`; the index's `declared` view is built from every installed
   extension's descriptor by the same validation, which refuses a row with no gate, an
   ALWAYS row with no reason, a name not prefixed by the extension's id, a core name
-  shadowed, a cookie gate weaker than the token gate. One mirror fills `@CAP_KEYS`, the
+  shadowed, a cookie gate weaker than the token gate. SM1662 step 1 adds the gate
+  `PUBLIC` (with a `public_reason`, as ALWAYS has `always_reason`; it needs `mcp`,
+  `title`, `description` and `input_schema`, takes no `cookie_cap` and no parameter
+  named `method`), the row keys `title` (one line, 1 to 80 characters, on any row
+  with `mcp`) and `sensitive` (0 or 1, needs `mutates`), and a tool name of at most 64
+  characters. A PUBLIC row is gated as an ALWAYS row until the door's public caller
+  is built. One mirror fills `@CAP_KEYS`, the
   capability map, `%GATE`/`%ACTION` and the refusal statuses once per process, so every
   declared row meets the rules a core row does; a declared action runs only through
   `Lazysite::Extensions::Declared::run_action`, with the extension on at the call.

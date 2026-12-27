@@ -75,7 +75,10 @@ subtest 'the control API rows are what 0.16.7 published, declared by the extensi
         for my $f (qw(mutates destructive instance_wide mcp_open_world)) {
             is( $is->{$f} ? 1 : 0, $was->{$f} ? 1 : 0, "$a: $f" );
         }
-        is_deeply( $ann{ $was->{mcp} }, $captured_rows->{annotations}{ $was->{mcp} }, "$was->{mcp}: the hints" );
+        # SM1662: the fifth slot (sensitive) is new since 0.16.7 and is 0 here.
+        my @hints = @{ $ann{ $was->{mcp} } };
+        is( pop @hints, 0, "$was->{mcp}: not sensitive" );
+        is_deeply( \@hints, $captured_rows->{annotations}{ $was->{mcp} }, "$was->{mcp}: the hints" );
     }
     is( scalar( grep { /\Aodoo-/ } keys %Lazysite::ControlApi::Actions::ACTION ), 13, 'ten rows of 0.16.7, and the three of the read cache (SM1513), no more' );
     is_deeply( [ Lazysite::Capabilities::top_up_from('manage_odoo') ], ['manage_connectors'],
@@ -166,6 +169,11 @@ subtest 'the same grant is offered the same tools, after the top-up ruling 71 gi
     my @odoo = sort { $a->{name} cmp $b->{name} } grep { $_->{name} =~ /\Aodoo_/ && $_->{name} !~ /\Aodoo_readcache_/ } @{ $list->{result}{tools} || [] };
     is( scalar( grep { $_->{name} =~ /\Aodoo_readcache_/ } @{ $list->{result}{tools} || [] } ), 3, 'and the read cache\'s three' );
     is( scalar @odoo, scalar @$captured_tools, 'the ten Odoo tools are offered' ) or diag explain [ map { $_->{name} } @{ $list->{result}{tools} || [] } ];
+    # SM1662: sensitiveHint is a new field since the 0.16.7 capture; it is present and false
+    # on every Odoo tool, then set aside so the rest is compared with the capture as it was.
+    is( scalar( grep { exists $_->{annotations}{sensitiveHint} && !$_->{annotations}{sensitiveHint} } @odoo ),
+        scalar @odoo, 'every Odoo tool carries sensitiveHint, false' );
+    delete $_->{annotations}{sensitiveHint} for @odoo;
     is_deeply( \@odoo, [ sort { $a->{name} cmp $b->{name} } @$captured_tools ],
         'and each is what 0.16.7 listed: name, description, input schema, hints' )
         or diag $J->pretty->encode( \@odoo );

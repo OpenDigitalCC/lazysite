@@ -1262,14 +1262,22 @@ sub call_hook {
 #   mcp            the MCP twin's name; it starts with the id and an underscore
 #   handler        Module::Name::function, in the payload lib; called as
 #                  handler( \%params, \%ctx ) and answers the result hash the door sends
-#   gate           a list of capabilities (any one admits the caller), or 'ALWAYS'
+#   gate           a list of capabilities (any one admits the caller), 'ALWAYS' or 'PUBLIC'
 #   always_reason  why an ALWAYS row needs no capability (required with ALWAYS, as core rows say it)
+#   public_reason  why a PUBLIC row may be offered to a caller with no account (required with PUBLIC)
 #   params         [ { name, in => query|body|query_or_body, required => 0|1, note } ]
 #   description    the twin's description, for tools/list (required with mcp)
 #   input_schema   the twin's JSON Schema (required with mcp); its properties are
 #                  declared params, and it requires exactly the params marked required
+#   title          the twin's one-line title, 1 to 80 characters (required with PUBLIC)
 #   mutates, destructive, open_world, instance_wide, cookie_cap - as %ACTION's
 #                  mutates, destructive, mcp_open_world, instance_wide and cookie_cap
+#   sensitive      0 or 1: the twin handles personal or payment data; needs mutates
+#
+# A PUBLIC row is gated as an ALWAYS row is today (SM1662 step 1): a verified
+# account, and on the MCP door the mcp capability. It must have mcp, title,
+# description and input_schema, no cookie_cap, and no parameter named method.
+# A tool name is at most 64 characters.
 #
 # A capability's info: section (one of Capabilities' @SECTIONS), label (the grid's
 # short name), title, grants, unlocks => { ui => [ sentences ] } - its api and mcp
@@ -1366,9 +1374,9 @@ sub _validate_capability_info {
     return @bad;
 }
 
-my %ROW_KEY = map { $_ => 1 } qw(name mcp handler gate always_reason params description input_schema
-    mutates destructive open_world instance_wide cookie_cap);
-my %FLAG = map { $_ => 1 } qw(mutates destructive open_world instance_wide);
+my %ROW_KEY = map { $_ => 1 } qw(name mcp handler gate always_reason public_reason title params description
+    input_schema mutates destructive sensitive open_world instance_wide cookie_cap);
+my %FLAG = map { $_ => 1 } qw(mutates destructive sensitive open_world instance_wide);
 
 sub _validate_api_actions {
     my ( $id, $rows ) = @_;
@@ -1404,22 +1412,37 @@ sub _validate_api_actions {
                 push @bad, _err( $id, $k, "$where: a tool's name starts with the extension's id ('${id}_')" )
                     unless defined $id && $r->{mcp} =~ /\A\Q$id\E_./;
                 push @bad, _err( $id, $k, "$where: the tool '$r->{mcp}' is named by two rows" ) if $seen_mcp{ $r->{mcp} }++;
+                push @bad, _err( $id, $k, "$where: mcp tool name '$r->{mcp}' is longer than 64 characters" )
+                    if length $r->{mcp} > 64;
             }
             push @bad, _err( $id, $k, "$where: a row with an mcp twin carries the twin's description" )
                 unless _nonempty( $r->{description} );
+            push @bad, _err( $id, $k, "$where: title must be one line of 1 to 80 characters, with no control characters" )
+                if exists $r->{title} && !( _plain( $r->{title} ) && $r->{title} =~ /\A[^\x00-\x1f\x7f-\x9f]{1,80}\z/ );
             if ( ref $r->{input_schema} ne 'HASH' || ( $r->{input_schema}{type} // '' ) ne 'object' ) {
                 push @bad, _err( $id, $k, "$where: a row with an mcp twin carries the twin's input_schema, a JSON Schema of type object" );
             }
         }
         else {
             push @bad, _err( $id, $k, "$where: $_ belongs to the mcp twin, and the row names none" )
-                for grep { exists $r->{$_} } qw(description input_schema open_world);
+                for grep { exists $r->{$_} } qw(description input_schema open_world title);
         }
         push @bad, _err( $id, $k, "$where must name its handler, a fully qualified function in the payload lib" )
             unless parse_function( $r->{handler} );
         my $g = $r->{gate};
         if ( !defined $g ) {
-            push @bad, _err( $id, $k, "$where has no gate row: a list of capabilities, or 'ALWAYS' with its always_reason" );
+            push @bad, _err( $id, $k, "$where has no gate row: a list of capabilities, 'ALWAYS' with its always_reason, or 'PUBLIC' with its public_reason" );
+        }
+        elsif ( !ref $g && $g eq 'PUBLIC' ) {
+            push @bad, _err( $id, $k, "$where is gated PUBLIC and gives no public_reason - a PUBLIC row says why a caller with no account may be offered it" )
+                unless _nonempty( $r->{public_reason} );
+            push @bad, _err( $id, $k, "$where: public_reason must be one line, with no control characters" )
+                if _nonempty( $r->{public_reason} ) && $r->{public_reason} =~ /[\x00-\x1f\x7f-\x9f]/;
+            push @bad, _err( $id, $k, "$where: always_reason belongs to an ALWAYS gate" ) if exists $r->{always_reason};
+            push @bad, _err( $id, $k, "$where: cookie_cap names a capability, and a PUBLIC row has none" ) if exists $r->{cookie_cap};
+            push @bad, _err( $id, $k, "$where: a PUBLIC row must have $_" ) for grep { !exists $r->{$_} } qw(mcp title);
+            push @bad, _err( $id, $k, "$where: a PUBLIC row must have $_" )
+                for grep { !exists $r->{mcp} && !exists $r->{$_} } qw(description input_schema);
         }
         elsif ( !ref $g && $g eq 'ALWAYS' ) {
             push @bad, _err( $id, $k, "$where is gated ALWAYS and gives no always_reason - a core row says why it needs no capability, and so does this one" )
@@ -1436,12 +1459,15 @@ sub _validate_api_actions {
             }
         }
         else {
-            push @bad, _err( $id, $k, "$where: gate must be a non-empty list of capability names, or 'ALWAYS'" );
+            push @bad, _err( $id, $k, "$where: gate must be a non-empty list of capability names, 'ALWAYS' or 'PUBLIC'" );
         }
+        push @bad, _err( $id, $k, "$where: public_reason belongs to a PUBLIC gate" )
+            if exists $r->{public_reason} && !( defined $g && !ref $g && $g eq 'PUBLIC' );
         for my $f ( grep { exists $r->{$_} } sort keys %FLAG ) {
             push @bad, _err( $id, $k, "$where: $f must be 0 or 1" ) unless _plain( $r->{$f} ) && $r->{$f} =~ /\A[01]\z/;
         }
         push @bad, _err( $id, $k, "$where: destructive needs mutates" ) if $r->{destructive} && !$r->{mutates};
+        push @bad, _err( $id, $k, "$where: sensitive needs mutates" ) if $r->{sensitive} && !$r->{mutates};
         my %param;
         if ( exists $r->{params} ) {
             if ( ref $r->{params} ne 'ARRAY' ) {
@@ -1465,6 +1491,8 @@ sub _validate_api_actions {
                 }
             }
         }
+        push @bad, _err( $id, $k, "$where: a PUBLIC row takes no parameter named method" )
+            if $param{method} && defined $g && !ref $g && $g eq 'PUBLIC';
         if ( ref $r->{input_schema} eq 'HASH' ) {
             my $s     = $r->{input_schema};
             my $props = ref $s->{properties} eq 'HASH' ? $s->{properties} : {};

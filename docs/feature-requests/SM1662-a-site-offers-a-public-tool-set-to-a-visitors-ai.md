@@ -5,7 +5,7 @@ subtitle: "Read tools that return what a visitor with no account can see, write 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (a public tool set separate from the management tools). States what exists, what is asked, and three things the door needs first. All five points are ruled; Meta's and Anthropic's connector pages were read and the specification written on 27 December, with two points for the owner. Not built."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (a public tool set separate from the management tools). Specified 27 December 2026. Step 1 (C1 and C5: the PUBLIC gate, title and sensitive keys, fifth annotation slot, lint) is built on a branch; who may list or call a tool is unchanged, and tools/list gains a sensitiveHint field. Steps 2 to 5 are not built."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -201,6 +201,28 @@ Each is its own branch, reviewed by a separate verifier from the code alone. Ste
 
 1. **A separate limit for reads.** The ruling gives 10 for each visitor and 200 for the site in an hour. Applied to every call, the pilot's own task (search, read, basket, read, start, several status checks, confirmation) passes ten. This specification applies the ruled figures to writes and sets 120 and 2,000 for reads. If the ruled figures are meant for every call, the pilot needs them raised on the edge site.
 2. **Scopes after the pilot.** C6 and C7 are placed last, since a caller with no token needs no scope. If they are wanted before any public tool is switched on anywhere, they move ahead of step 2.
+
+# Built on 27 December 2026: step 1 (C1 and C5)
+
+Built on the branch `claude/sm1662-an-extension-tool-can-be-declared-public`. Who may list or call a tool is unchanged, and `tools/list` carries a new `sensitiveHint` field on every tool. For a caller with no account: `tools/list` with no bearer lists the two introspection tools, and `tools/call` with no bearer answers the `401` of today, the same for a public tool, a capability tool and a name that does not exist.
+
+Built:
+
+- A gate value `PUBLIC` on an `api_actions` row, with a `public_reason`, in `_validate_api_actions` (`Lazysite::Extensions::Hooks`) and in `declare_action` (`Lazysite::ControlApi::Actions`, the second wall). A `PUBLIC` row must have `mcp`, `title`, `description` and `input_schema`, takes no `cookie_cap` and no parameter named `method`; `public_reason` without `PUBLIC` and `always_reason` with it are refused.
+- Row keys `title` (one line, 1 to 80 characters, no control character, only on a row with `mcp`) and `sensitive` (0 or 1, needs `mutates`). A tool name of more than 64 characters is refused on every row.
+- A `PUBLIC` row is gated as an `ALWAYS` row on both doors: `%GATE` holds `ALWAYS`, `caps` is empty, so a verified account is needed and on the MCP door the `mcp` capability. `declared_tools` carries `public`, `title` and `sensitive` on the tool for the next step.
+- The annotations table (`mcp_annotations`, the default row and the comment on `%OWN_ANNOTATE` in `lazysite-mcp.pl`) has a fifth slot, `sensitive`. `tools/list` publishes `title` (as the tool's and as `annotations.title`) where the row has one, `sensitiveHint` on every tool, and `destructiveHint: true` on a sensitive tool. A tool with `mutates` is not published read only; the test holds it.
+- Lint `t/lint/1037` holds every `PUBLIC` row to a title, a `public_reason`, no `sensitive` without `mutates`, and no `method` parameter, and proves itself on fixture rows.
+- Tests: `t/unit/extensions/1662`. Pins of the annotation shape in `t/unit/extensions/72`, `t/unit/lib/200` and `t/unit/manager/112` gain the fifth slot. `t/unit/odoo/136` now asserts that every Odoo tool carries `sensitiveHint`, false, then sets it aside so the rest is compared with the 0.16.7 capture as it was.
+
+Not built: C2, C3, C4, C6, C7, C8 and the extension. No shipped extension declares a `PUBLIC` row.
+
+Seen and left:
+
+- `Lazysite::Extensions::Declared::check_declared` reads a gate only when it is a list of capabilities, so it needed no change for `PUBLIC`.
+- `sensitive` is a declared row's flag only: core's own actions carry `0` in the fifth slot, and a core action cannot declare it.
+- Lints 14 and 23 class a declared row with no capability by its `always_reason`, so the first shipped `PUBLIC` row will need them extended, with `public_reason` held to the same length check. That belongs to step 2.
+- The brief's wording for the lint, "has both no `mutates` and `sensitive`", was read as `sensitive` without `mutates`, since a plain read has neither and is a valid class.
 
 # Not checked
 

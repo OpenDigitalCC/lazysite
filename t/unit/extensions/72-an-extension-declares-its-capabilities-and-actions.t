@@ -234,7 +234,7 @@ subtest 'enabled, the declaration is indexed, and the mirror fills the tables fr
     my %twins = Lazysite::ControlApi::Actions::mcp_twins();
     is( $twins{'probe-echo'}, 'probe_echo', 'and the twin' );
     my %ann = Lazysite::ControlApi::Actions::mcp_annotations();
-    is_deeply( $ann{probe_echo}, [ 0, 0, 0, 0 ], 'with its hints derived' );
+    is_deeply( $ann{probe_echo}, [ 0, 0, 0, 0, 0 ], 'with its hints derived (five slots, SM1662)' );
     my %tools = Lazysite::ControlApi::Actions::declared_tools();
     is( $tools{probe_echo}{cap}, 'probe_things', 'the tool row carries the gate' );
     is( $tools{probe_who}{cap},  undef,          'and an ALWAYS row is channel-only' );

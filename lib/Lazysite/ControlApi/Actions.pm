@@ -1080,11 +1080,14 @@ my %FIELD = map { $_ => 1 } qw(
     cookie_cap cookie_gates_itself cookie_only_reason mcp mcp_open_world
     instance_wide content_write self member_content
     extension handler always_reason description input_schema
+    public public_reason title sensitive
 );
 # SM1369 X2: the five fields only a declared row carries - whose it is, the
 # function that runs it, why an ALWAYS gate needs nothing, and the twin's
 # description and schema (which core's twins keep in lazysite-mcp.pl's table).
-my %DECLARED_FIELD = map { $_ => 1 } qw(extension handler always_reason description input_schema);
+# SM1662: and four more - public, public_reason, title and sensitive.
+my %DECLARED_FIELD = map { $_ => 1 } qw(extension handler always_reason description input_schema
+    public public_reason title sensitive);
 # SM1414 (rulings 169, 173): the member content door's set, closed. A new action joins
 # it by a ruling and an edit here, never by a declaration alone.
 my %MEMBER_CONTENT_SET = map { $_ => 1 } qw(read list save mkdir move delete);
@@ -1188,6 +1191,39 @@ sub core_actions     { return map { $_ => 1 } sort keys %CORE_ACTION }
 sub extension_of     { return $DECLARED{ $_[0] // '' } }
 sub declared_actions { return map { $_ => $DECLARED{$_} } sort keys %DECLARED }
 
+# SM1662 step 1 (C1): the second wall's half of what a PUBLIC row, a title and
+# a sensitive flag must say, as the index build says it. The problem as one
+# sentence, or undef.
+sub _public_row_fault {
+    my ( $name, $r, $pub ) = @_;
+    my $has = sub { defined $r->{ $_[0] } && ( ref $r->{ $_[0] } || length $r->{ $_[0] } ) };
+    return "'$name' has a public_reason and is not gated PUBLIC" if exists $r->{public_reason} && !$pub;
+    if ($pub) {
+        return "'$name' is gated PUBLIC without a public_reason"
+            unless defined $r->{public_reason} && !ref $r->{public_reason} && length $r->{public_reason};
+        return "'$name': public_reason must be one line, with no control characters"
+            if $r->{public_reason} =~ /[\x00-\x1f\x7f-\x9f]/;
+        return "'$name': always_reason belongs to an ALWAYS gate" if exists $r->{always_reason};
+        return "'$name': cookie_cap names a capability, and a PUBLIC row has none" if exists $r->{cookie_cap};
+        for my $k (qw(mcp title description input_schema)) {
+            return "'$name': a PUBLIC row must have $k" unless $has->($k);
+        }
+        return "'$name': input_schema must be a JSON Schema object" unless ref $r->{input_schema} eq 'HASH';
+        return "'$name': a PUBLIC row takes no parameter named method"
+            if grep { ref $_ eq 'HASH' && ( $_->{name} // '' ) eq 'method' } @{ ref $r->{params} eq 'ARRAY' ? $r->{params} : [] };
+    }
+    if ( exists $r->{title} ) {
+        return "'$name': title belongs to the mcp twin, and the row names none" unless defined $r->{mcp};
+        return "'$name': title must be one line of 1 to 80 characters, with no control characters"
+            unless !ref $r->{title} && defined $r->{title} && $r->{title} =~ /\A[^\x00-\x1f\x7f-\x9f]{1,80}\z/;
+    }
+    if ( exists $r->{sensitive} ) {
+        return "'$name': sensitive must be 0 or 1" unless !ref $r->{sensitive} && defined $r->{sensitive} && $r->{sensitive} =~ /\A[01]\z/;
+        return "'$name': sensitive needs mutates" if $r->{sensitive} && !$r->{mutates};
+    }
+    return undef;
+}
+
 # One declared row into the two tables. Returns the problems, as sentences;
 # a row with one is left out (the build is where it was refused with its
 # reasons, this is the second wall).
@@ -1200,13 +1236,18 @@ sub declare_action {
     return ("'$name' is already declared by $DECLARED{$name}") if exists $DECLARED{$name} && $DECLARED{$name} ne $id;
     return ("'$name' does not start with the extension's id") unless $name =~ /\A\Q$id\E-./;
     my $gate = $r->{gate};
+    my $pub  = defined $gate && !ref $gate && $gate eq 'PUBLIC' ? 1 : 0;
+    my $caps_ok = ref $gate eq 'ARRAY' && @$gate && !grep { ref $_ || !/\A[a-z][a-z0-9_]*\z/ } @$gate;
     return ("'$name' has no gate row")
-        unless defined $gate && ( ( !ref $gate && $gate eq 'ALWAYS' ) || ( ref $gate eq 'ARRAY' && @$gate ) );
+        unless defined $gate && ( ( !ref $gate && $gate =~ /\A(?:ALWAYS|PUBLIC)\z/ ) || $caps_ok );
     return ("'$name' is gated ALWAYS without an always_reason")
-        if !ref $gate && !( defined $r->{always_reason} && length $r->{always_reason} );
+        if !ref $gate && !$pub && !( defined $r->{always_reason} && length $r->{always_reason} );
+    my $why = _public_row_fault( $name, $r, $pub );
+    return ($why) if defined $why;
     my $t = $r->{mcp};
     if ( defined $t ) {
         return ("'$name': '$t' is not a tool name") unless !ref $t && $t =~ /\A[a-z][a-z0-9_]*\z/;
+        return ("'$name': mcp tool name '$t' is longer than 64 characters") if length $t > 64;
         return ("'$name': '$t' is a core tool") if $CORE_TOOL{$t};
         return ("'$name': '$t' does not start with the extension's id") unless $t =~ /\A\Q$id\E_./;
         my ($other) = grep { defined $ACTION{$_}{mcp} && $ACTION{$_}{mcp} eq $t && $_ ne $name } keys %ACTION;
@@ -1217,13 +1258,15 @@ sub declare_action {
         handler   => $r->{handler},
         params => [ map { { %{$_} } } @{ ref $r->{params} eq 'ARRAY' ? $r->{params} : [] } ],
         ( defined $t ? ( mcp => $t, description => $r->{description}, input_schema => $r->{input_schema} ) : () ),
+        ( defined $t && defined $r->{title} ? ( title => $r->{title} ) : () ),
+        ( $pub ? ( public => 1, public_reason => $r->{public_reason} ) : () ),
         ( $r->{open_world} && defined $t ? ( mcp_open_world => 1 ) : () ),
-        ( map { $r->{$_} ? ( $_ => 1 ) : () } qw(mutates destructive instance_wide) ),
+        ( map { $r->{$_} ? ( $_ => 1 ) : () } qw(mutates destructive sensitive instance_wide) ),
         ( defined $r->{cookie_cap}    ? ( cookie_cap    => $r->{cookie_cap} )    : () ),
         ( defined $r->{always_reason} ? ( always_reason => $r->{always_reason} ) : () ),
     );
     $spec{caps}      = ref $gate ? [ @{$gate} ] : [];
-    $GATE{$name}     = ref $gate ? [ @{$gate} ] : 'ALWAYS';
+    $GATE{$name}     = ref $gate ? [ @{$gate} ] : 'ALWAYS';    # PUBLIC is ALWAYS, for now
     $ACTION{$name}   = \%spec;
     $DECLARED{$name} = $id;
     return ();
@@ -1300,7 +1343,10 @@ sub declared_tools {
             description => $s->{description},
             inputSchema => $s->{input_schema},
             cap         => ( @caps ? $caps[0] : undef ),
-            ( @caps > 1 ? ( cap_also => [ @caps[ 1 .. $#caps ] ] ) : () ),
+            ( @caps > 1           ? ( cap_also  => [ @caps[ 1 .. $#caps ] ] ) : () ),
+            ( $s->{public}        ? ( public    => 1 )                        : () ),
+            ( defined $s->{title} ? ( title     => $s->{title} )              : () ),
+            ( $s->{sensitive}     ? ( sensitive => 1 )                        : () ),
         };
     }
     return %t;
@@ -1367,12 +1413,14 @@ sub unaudited { return map { $_ => 1 } grep { !audited($_) } sort keys %ACTION }
 # this; it used to keep its own %PAIR.
 sub mcp_twins { return _valued('mcp') }
 
-# tool => [ readOnly, destructive, openWorld, changesAccess ] for every twin, in
+# tool => [ readOnly, destructive, openWorld, changesAccess, sensitive ] for every twin, in
 # the shape of lazysite-mcp.pl's %ANNOTATE, which takes these rows as they are.
 # Three of the four hints are facts about the ACT, so they come from the action's
 # own entry: a twin is read-only exactly when the action does not mutate, and
 # destructive and access-changing exactly when the action is. The fourth,
 # openWorld, has no meaning on the control API and is declared beside `mcp`.
+# SM1662: the fifth slot, sensitive, is a declared row's own flag (it needs
+# mutates); core's twins carry 0.
 sub mcp_annotations {
     my %ann;
     for my $name ( sort keys %ACTION ) {
@@ -1383,6 +1431,7 @@ sub mcp_annotations {
             $s->{destructive}    ? 1 : 0,
             $s->{mcp_open_world} ? 1 : 0,
             $s->{changes_access} ? 1 : 0,
+            $s->{sensitive}      ? 1 : 0,
         ];
     }
     return %ann;
