@@ -12,7 +12,8 @@
 # title, subtitle and description - the three keys the rendering already
 # publishes - and the emitter BUILDS its front matter from that list rather than
 # filtering the input, so a key added next year is withheld without anybody
-# remembering to withhold it.
+# remembering to withhold it. (SM1665, ruled 27 December 2026, adds date and
+# author to the list; t/unit/processor/1673 covers them.)
 #
 # Driven through the real request path on a site with an ACL store, the same rig
 # t/unit/processor/74 uses for SM797's denylist - the two are about the same

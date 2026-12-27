@@ -556,7 +556,11 @@ BEGIN { %STATIC_DENY = map { $_ => 1 } qw(
 # request and the emitter would publish no metadata at all - silently, and with
 # every test that calls the sub directly still passing.
 my @SOURCE_ALTERNATE_KEYS;
-BEGIN { @SOURCE_ALTERNATE_KEYS = qw(title subtitle description) }
+#
+# SM1665 item 3, ruled 27 December 2026: `date` and `author` join the three keys
+# SM825 fixed, because llms.txt shows both and links here. They go last, so what
+# the alternate wrote before is unchanged up to them.
+BEGIN { @SOURCE_ALTERNATE_KEYS = qw(title subtitle description date author) }
 
 # Does this request ask for the source rather than the rendering?
 #

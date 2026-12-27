@@ -5,7 +5,7 @@ subtitle: "Three gaps in what a site publishes for search engines and AI readers
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (0.17.22): CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Built 26 December: the sitemap carries lastmod (the file's modified date); llms.txt shows date and author, dated pages newest first, and no internal reference. Open: the .md alternate returns title and subtitle only by an allowlist, and adding date and author needs the owner's ruling."
+status-note: "SHIPPED (0.17.22): CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Built 26 December: the sitemap carries lastmod (the file's modified date); llms.txt shows date and author, dated pages newest first, and no internal reference. Built 27 December: the .md alternate returns date and author too."
 raised: 2026-12-24
 raised-by: "the lazysite sites agent, 24 December 2026"
 area: registries
@@ -76,4 +76,13 @@ Open: item 3. `_source_alternate` (`lazysite-processor/pipeline.pm`) builds its 
 
 # Ruled on 27 December 2026
 
-Ruled by the owner on item 3: `date` and `author` join the source alternate's allowlist, so it returns title, subtitle, date and author; every other key stays withheld ("Add date and author"). This changes SM825's ruling of 29 September 2026, which fixed the allowlist at three keys. Not built yet.
+Ruled by the owner on item 3: `date` and `author` join the source alternate's allowlist, so it returns title, subtitle, date and author; every other key stays withheld ("Add date and author"). This changes SM825's ruling of 29 September 2026, which fixed the allowlist at three keys.
+
+# Built on 27 December 2026: item 3
+
+- `@SOURCE_ALTERNATE_KEYS` (`lazysite-processor/pipeline.pm`) is `title subtitle description date author`. `description` stays, as SM825 had it; the two new keys go last, so what the alternate wrote before is unchanged up to them.
+- Each is read as the others are: a one-line value, its own quoting undone once, a template directive removed, written double-quoted with `"` and `\` escaped. A value written as a block (a list under `author:`) is left out.
+- A key that only begins with `date` or `author` (`author_email`, `date_internal`) is withheld, as every other key is.
+- Test: `t/unit/processor/1673-the-markdown-alternate-returns-date-and-author.t`, seen failing on the old list.
+
+Not shown: the date is written as the page has it, so a `date:` that is not a date travels as written.
