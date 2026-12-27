@@ -5,7 +5,7 @@ subtitle: "The payments extension gains tools for price and terms, starting a pa
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (checkout as tools in the payments extension, with a no-charge test mode). All four points are ruled. Specified on 27 December 2026 with the simulated provider only; three points for the owner. Touches money: an independent review of the specification comes before any build."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (checkout as tools in the payments extension, with a no-charge test mode). All four points are ruled. Specified on 27 December 2026, simulated provider only; an independent review found five blockers and a second version answers them. Five points for the owner. Not built."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: extensions
@@ -74,94 +74,135 @@ Stripe's own pages were read on 27 December 2026 through a page fetch: `https://
 
 So the second route of the three above exists at one provider, as a preview. Meta's page (SM1662) says nothing of how a payment method is passed. **This item builds the purchase over tools with the simulated provider only**, and shapes the start so that a payment token is one more argument later. Charging a real token is a separate item, filed when the owner wants it and a platform is known to send one.
 
-# Specification (27 December 2026)
+# Specification, second version (27 December 2026)
 
-From the rulings of 25 and 27 December, SM1662's specification and a read of main at db75a9223 by a search agent on 27 December 2026. Each code fact is re-read where it is changed. **Nothing here is built until an independent reviewer has read it and the owner has seen the report.**
+From the rulings of 25 and 27 December, SM1662's specification and a read of main at db75a9223. The first version was read by an independent reviewer on 27 December 2026, who found it not ready to build: five blockers and twenty-one further findings. The report is kept whole for the owner at `tmp/review-s1663-spec-20261227.md` in the project. This version answers each finding; the section "What the review changed" says where. **Nothing here is built until the reviewer has read this version and the owner has seen both reports.**
 
 ## How payment works today, where this touches it
 
-- `lazysite-pay.pl` answers a start, a status and a webhook. The start reads what is paid for from configuration (the fixed order) or from Odoo (the visitor's basket as a quotation), never an amount from the request, and answers an address on the provider's hosted page.
-- The payer is `account:<name>` or `visitor:<id>`, the second from a signed cookie. The start limits count accepted starts for that payer and for the site in the last hour.
-- The key sent to the provider is the attempt's id. An open attempt for the same order, payer, mode and provider is reused when amount, currency and version match.
+- `lazysite-pay.pl` answers a start, a status and a webhook. The start reads what is paid for from one of three places: the fixed order in configuration; on a site with `payments_order_binding`, an order and its token from the request (a pay link); or the visitor's basket as a quotation, found by the Odoo extension's own cookie. No amount is read from the request. It answers an address on the provider's hosted page.
+- The payer is `account:<name>` (a session whose token verifies) or `visitor:<id>` from a signed cookie; the record accepts no other form. The start limits count accepted starts for that payer and for the site in the last hour, read before the start lock is taken.
+- The key sent to the provider is the attempt's id. An attempt that is open for the same order, payer, mode and provider is reused when its amount, currency and stored address still hold.
 - The status route is not bound to the payer: whoever holds the attempt's id reads `code` and `refund`, and nothing else.
-- An attempt moves to paid only through `Record::apply_event`, from a signed webhook or from the sweep's own read of the provider.
-- On paid, a hand-off settles the payment in Odoo and confirms the order.
-- There is a provider seam (`Lazysite::Payments::Provider`, ten required methods), and Stripe is the one module behind it. The start needs a secret for the mode from the provider's slot.
-- No setting says whether a visitor with no account may pay: on the web a guest always may. By the ruling of 27 December the tools follow that: a guest may.
-- Lazysite sends the payer no receipt. Odoo sends its own confirmation where the site has switched that on.
+- An attempt moves to paid only through `Record::apply_event`. Every move to paid there sets a pending hand-off and tells the Odoo basket store the order is paid, which ends the visitor's basket.
+- The hand-off runs only for an attempt that has an `order_version`, which a fixed-order attempt has not.
+- The webhook, the sweep and the hand-off use the provider named in the configuration, not the one recorded on the attempt.
+- The sweep reads only attempts that are open with a session, older than an hour.
+- There is a provider seam (`Lazysite::Payments::Provider`, ten required methods), and Stripe is the one module behind it.
+- No setting says whether a visitor with no account may pay: on the web a guest always may. By the ruling of 27 December the tools follow that.
 
 ## The simulated provider
 
 A second module behind the seam, `Lazysite::Payments::Simulated`, id `simulated`.
 
-- **It is chosen by `payments_provider: simulated` and is refused with `payments_mode: live`**, when the configuration is loaded and again at the start. A site cannot take a real order through it by setting one key.
-- It makes no network call and holds no secret. The seam gains one optional method by which a provider says it needs no secret; the start asks it and otherwise behaves as today.
-- A start creates the attempt as today and then decides its outcome by the setting `payments_simulated_outcome`: `paid` (the default), `failed`, or `pending` (the attempt stays in processing until the sweep's next read, then paid). The outcome is applied through `Record::apply_event` with an event of the simulator's own, as the sweep already does, so the state machine, the event markers and the audit lines are the real ones.
-- **It makes no hand-off to Odoo.** No payment is recorded and no order is confirmed in Odoo for a simulated attempt; its hand-off state is `simulated` and the sweep leaves it. The visitor's basket is not ended. See the first point for the owner.
-- Every answer about a simulated attempt carries `test: true` and the sentence that no charge was made, over the tools and on the web status route.
-- It has no hosted page. On the web a start with this provider answers the site's own return page for the attempt.
+- **Chosen by `payments_provider: simulated`. Refused with `payments_mode: live`** by the configuration's load (so by every reader of it) and again at the start.
+- **It answers on the tools only.** A web start on a site whose provider is `simulated` is refused with `payments-config`. No web visitor can complete a simulated purchase.
+- **It has no webhook.** `?webhook=simulated` answers not-found before any body is read. Its `verify_webhook` refuses every delivery and its `key_ok` refuses every value; it has no `retrieve_session`, no `retrieve_payment` and no `handoff_fields`.
+- It makes no network call and holds no secret. The seam gains two optional methods: one by which a provider says it needs no secret (asked by the start, by `lazysite check` and by the status line, which otherwise report missing secrets), and one by which it says its attempts are never handed off.
+- A start makes the attempt and applies one event of the simulator's own through `Record::apply_event`, under the attempt's lock. The event's id is fixed for the attempt (`sim_<attempt>`), so applying it twice changes nothing, and it carries the attempt's amount and currency. The attempt does not pass through open.
+- The outcome is the setting `payments_simulated_outcome`: `paid` (the default), `failed` or `processing`. `processing` stays in processing and never resolves; it exists to test a caller that must wait.
+- **No hand-off and no basket event.** `apply_event` asks the attempt's provider whether its attempts are handed off; for one that says no it sets no hand-off record and sends no basket event. An attempt with no hand-off record is not due, not late, raises no notice and no `lazysite check` failure, and is shown in the manager's list as simulated.
+- **Retention.** A simulated attempt, its key file and its marker are pruned after `payments_simulated_keep_days`, 7 by default.
+- Every answer about a simulated attempt carries `test: true` and the sentence that no charge was made.
+
+## The attempt's own provider
+
+Today's code follows the configured provider. With a second provider that becomes a fault, so, as part of this item:
+
+- The webhook route answers for the provider named in the address when that provider is Stripe-like (has a webhook), whether or not it is the one configured now, so a paid notice for an attempt made before a change is still taken.
+- The sweep and the hand-off choose the module from each attempt's `provider`, and skip with a logged line an attempt whose module cannot do the step.
+- A start is refused with `payments-config`, and `lazysite check` fails, while the configured provider is `simulated` and any attempt of another provider is started, open, in processing, or paid with its hand-off not done. The message says how many.
 
 ## The tools
 
-Four `PUBLIC` rows of the payments extension (SM1662 C1), offered only when the extension is on and the site's `mcp_public` switch is on.
+Four `PUBLIC` rows of the payments extension (SM1662 C1), offered only when the extension is on and the site's `mcp_public` switch is on. On the control API all four are refused with a named refusal: they are tools only.
 
 ```datatable
 columns: Tool | Class | Arguments | Answer
-widths: 3.6cm | 1.9cm | 4cm | X
+widths: 3.6cm | 1.9cm | 3.4cm | X
 bold: 1
 ---
-`payments_quote` | read | `order` (omitted for the fixed order), `basket_key` where the site sells from a basket | seller, order reference, lines where there is a basket, total and currency, recurring charges (always none), terms and refund policy, `version`, `test`
-`payments_start` | sensitive write | `version`, `key`, the same `order` or `basket_key` | `attempt`, `attempt_key`, `state`, total and currency, `test`
-`payments_status` | read | `attempt`, `attempt_key` | `state`, `refund`, `test`
-`payments_confirmation` | read | `attempt`, `attempt_key` | for a paid attempt only: order reference, amount and currency, when it was paid, the provider's reference, `test`
+`payments_quote` | read | none | seller, order reference, total and currency, recurring charges (always none), refund policy, `version`, `test`
+`payments_start` | sensitive write | `version`, `key` | `attempt`, `state`, total and currency, `test`
+`payments_status` | read | `attempt`, `key` | `state`, `refund`, `test`
+`payments_confirmation` | read | `attempt`, `key` | for a paid attempt only: order reference, amount and currency, when it was paid, the reference, `test`
 ```
 
-**The amount.** No tool has an amount or a currency among its arguments, and the schema allows no other property, so a call that carries one is refused before the handler runs. The price is read by the server as the web start reads it.
+**What they pay.** The fixed order only. On a site with `payments_order_binding` the quote and the start are refused with `no-basket-tools`, and no tool has an `order` or a basket argument, until basket tools exist (SM1514's path, their own item).
 
-**What was approved is what is charged.** `payments_start` must carry the `version` that `payments_quote` answered. The server reads the price again; a version that differs is refused with `changed` and no attempt is made. The fixed order gains a version, a digest of its reference, amount and currency.
+**The amount.** No tool has an amount or a currency among its arguments, and the door refuses an argument a tool does not declare before the handler runs.
 
-**Idempotency.** `key` is the caller's, 16 to 64 characters of letters, digits, `-` and `_`. The first start with a key records it against the attempt, in a file made exclusively under the start lock. A later start with the same key from the same caller answers the same attempt and its present state, and starts nothing. The same key with a different order or version is refused with `key-reused`.
+**Shapes.** The door checks names only, so the handler checks every argument: a string, of the stated length and characters, and nothing else. A handler never dies with an argument in its message.
 
-**Who may read an attempt.** `payments_start` answers `attempt_key`, 256 random bits, once. The attempt holds only its digest. `payments_status` and `payments_confirmation` need both the id and the key, compared in constant time; a wrong key and an unknown id answer the same not-found. The web status route is left as it is.
+**The key.** `key` is the caller's own, made from at least 128 random bits: 32 to 64 characters of letters, digits, `-` and `_`. It is the idempotency key and the only credential for the attempt. **No secret is issued in an answer.** The attempt holds the key's digest under the extension's own secret; `payments_status` and `payments_confirmation` need the attempt's id and the key, compared in constant time. A wrong key, an unknown id, an attempt made on the web and an unreadable record all answer the same not-found. The key is not bound to an address: a retry from another address with the same key reaches the same attempt.
 
-**The payer.** With no account the payer is `public:` and a digest of the caller's address, so the start limits (10 for a payer and 200 for the site in an hour) count as on the web. The door's own limit for a sensitive write (SM1662 C4) applies first. A verified account is `account:<name>` as on the web.
+**The order of a start,** which is what makes a retry safe:
 
-**Confirmed means settled.** `payments_confirmation` answers only for state paid, which only `apply_event` sets. For any other state it answers the state and no reference. `payments_start` never answers "confirmed": it answers the state, and for the simulator's `paid` outcome that is paid with `test: true`.
+1. The shapes.
+2. A lock chosen by the key's digest, held to the end.
+3. The key's file, `lazysite/payments/idem/<digest>`, mode 0660. If it exists the call is a replay: it answers the attempt recorded there, in its present state, **whatever has changed since** (price, seller, limits, configuration), writes no accepted line and counts against no limit. If the file names an attempt that is absent or still started (a crash), the same attempt id is made or resumed and the simulator's event applied again.
+4. Only for a new key: the provider and mode checks, seller and refund policy set, the price read, `version` compared (a difference is `changed`), the limits counted under the lock, then the key file written with a new attempt id, the attempt made, the event applied.
 
-**Seller and terms.** Two new settings, `payments_seller_name` and `payments_refund_policy` (a sentence or an address on the site). With either unset, `payments_quote` and `payments_start` are refused over the tools with a named refusal, and the web is unchanged.
+**The version** is a digest of the provider, the mode, the seller, the refund policy, the order reference, the amount and the currency: what the person was shown. It is kept on the attempt as `quote_version`. It is never stored as `order_version`, so the hand-off rules for fixed-order attempts on a Stripe site do not change.
 
-**Records.** The call log's line gains `channel` (`web` or `mcp`). The attempt gains `channel`, the key's digest and the idempotency key's digest. No argument of a start is written to the audit log. A payment token, when one is later accepted, is never written anywhere.
+**The payer and the limits.** The payer is `public:` and 16 hex characters of a keyed digest (the extension's visitor secret) of the caller's address, an IPv6 address taken by its /64. The record's payer form is widened to accept it. Limits, all counted under the lock: 10 an hour for a payer; and a count for the tools of their own, `payments_tools_rate_per_hour`, 200 by default, so that tool callers cannot stop web checkouts and the reverse. Only a new attempt counts. A verified account that calls is treated as the same public payer: an account over tools is an agent's, not a customer's. Many people behind one address share the 10; see the points for the owner.
 
-**One start for both doors.** The start's steps move from `lazysite-pay.pl` into a module of the extension that the endpoint and the tool both call. The endpoint's answers stay byte for byte the same, held by the tests that exist.
+**The state answered** is the page's code (paid, processing, failed, expired, refused), not the raw state. On `failed` the answer says a new start needs a new key; on `processing` it says to ask again, no more than once in five seconds.
 
-**The basket.** `basket_key` is issued by basket tools in the Odoo extension (add, change, contact, read), which are their own item on SM1514's path and not specified here. Until they exist the tools pay the fixed order only, and that is what the pilot (SM1664) uses first.
+**Confirmed means settled.** `payments_confirmation` answers only for paid, which only `apply_event` sets, and otherwise the state with no reference. The reference is the attempt's id.
+
+**Refusals.** `rate` and `busy` say they may be retried (SM1662 C8); `changed`, `key-reused` (the key with another version), `payments-config`, `no-basket-tools`, the seller refusal and extension-off do not. With the extension or the `mcp_public` switch turned off in the middle of a purchase, the tools are gone and the attempt keeps its state; it is readable again when they return.
+
+**Seller and terms.** Two new settings, `payments_seller_name` and `payments_refund_policy`. With either unset the quote and the start are refused over the tools.
+
+**Records.** The call log's field set gains `channel`; a test shows the accepted line is written with it, since a line with an unknown field is dropped and the limit with it. The attempt gains `channel`, `quote_version` and the key's digest. The audit line's actor for the simulator's event is `simulated`. No argument of a start is written to the audit log or to an error line.
+
+**The web route and tool attempts.** The web status route answers not-found for an attempt whose channel is `mcp`. Every other web answer is unchanged.
+
+**One start for both doors.** The start's steps move into a module of the extension that takes the payer, the address, the scheme and the host as arguments and returns data. Reading the body, `post_guard`, every cookie, the redirect and the printing stay in the endpoint. Over the tools no cookie is read and no return address is built. Before the move, a first commit captures the endpoint's whole answers for the existing cases, since today's tests compare only the status and the kind; the move then holds them byte for byte.
+
+## Core: one more generic change (recorded in SM1662 as C8)
+
+The MCP door marks every refusal as not to be retried unless its kind is in a fixed list. A handler's refusal may say it is retryable, and the door passes that on. It names no extension.
 
 ## Order of building, each with its own test seen red first
 
-1. The simulated provider, on the web alone: the seam's optional method, the refusal in live mode, the three outcomes, no hand-off.
-2. The start as a module, with the endpoint unchanged.
-3. `payments_quote`, `payments_start` with the idempotency key and the attempt key, `payments_status`, `payments_confirmation`.
+1. The endpoint's whole answers captured.
+2. The attempt's own provider: webhook, sweep, hand-off.
+3. The simulated provider: the two optional seam methods, the refusals, the outcomes, no hand-off, no basket event, retention, `lazysite check`.
+4. The start as a module.
+5. The four tools. Needs SM1662's steps 1 and 2 and C8.
 
-Step 3 needs SM1662's steps 1 and 2. Each step is its own branch, checked by a separate verifier from the code alone; the whole build is then read by the independent reviewer before release.
+Each step is its own branch, checked by a separate verifier from the code alone; the whole build is read by the independent reviewer before release.
 
 ## What a test must show
 
-- `payments_provider: simulated` with `payments_mode: live` is refused at load and at start.
-- A simulated start makes no network call (the transport hook records none) and no Odoo call.
-- An argument named `amount` is refused. A start with a stale `version` is refused and leaves no attempt.
-- Two starts with one key give one attempt; two at the same moment give one attempt; the key with another version is refused.
-- Status and confirmation with a wrong key, with no key, and with an unknown id answer alike.
-- Confirmation answers nothing for started, open, processing, failed, expired and refused.
-- The eleventh start in an hour from one address is refused.
-- Every answer about a simulated attempt says it is a test.
-- With seller or refund policy unset the two tools are refused.
-- The web start, status and webhook answer as before, compared whole.
+- `simulated` with `live` is refused at load and at start. A web start with `simulated` is refused. A POST to `?webhook=simulated` changes nothing.
+- A simulated start makes no network call and no Odoo call, sets no hand-off, leaves a basket record alone, raises no late notice and no check failure, and is pruned after its days.
+- With `simulated` configured and a Stripe attempt open, a start is refused; Stripe's signed paid notice for that attempt is still taken; the sweep and the hand-off never ask the simulator about it.
+- An argument named `amount` is refused; an argument of the wrong type is refused.
+- A stale `version` is refused and leaves no attempt and no key file.
+- One key twice gives one attempt; twice at one moment gives one; from a second address gives one, and status then works from that address; after a price change it still answers the first attempt; after a crash between the key file and the attempt it gives one paid attempt.
+- The key with another version is `key-reused`. A replay writes no accepted line.
+- Status and confirmation with a wrong key, an unknown id and a web attempt's id answer alike; the web status route answers not-found for a tool attempt.
+- Confirmation answers no reference for any state but paid.
+- The eleventh new start in an hour from one address is refused; two at one moment at nine give one accepted; web starts are not counted against the tools' count.
+- On a site with an order binding the quote and the start are refused.
+- The four are refused on the control API.
+- On a Stripe site a fixed-order attempt's hand-off behaviour is unchanged.
+- The web start, status and webhook answer as captured.
+
+## What the review changed
+
+By the report's finding numbers. 1 and 11: no secret is issued; the caller's key is the credential and is not bound to an address. 2 and 16: the order of a start, the replay first, the crash case. 3: the attempt's own provider. 4, 17 and 18: `processing` never resolves; no hand-off record and no basket event; check, notice, list and prune. 5: no webhook. 6 and 7: `quote_version`, and what it covers. 8: the payer's digest, the record's payer form, the call line, the tools' own count, counting under the lock. 9 and 21: fixed order only, as a point for the owner. 10: the web route refuses tool attempts. 12: C8. 13, 14 and 15: the module's edges, the captured answers, the web unchanged. 19: tools only. 20 and 24: shapes and error lines. 22 and 25: the corrected account of today's code, the state answered, the refusals. 23: tools only, not the web. 26: settled above, except where the settings form enforces the live refusal, which the build shows.
 
 ## Points for the owner
 
-1. **A simulated purchase leaves Odoo untouched.** It records no payment and confirms no order, so the pilot ends at a confirmation marked as a test and the order stays a quotation. The other choice is to confirm the order in a test Odoo, which writes to it.
-2. **Charging for real over tools is a later item.** It needs Stripe's shared payment token, which the pages show as a preview, and an AI platform that sends one. Nothing in this item charges anyone.
-3. **Seller name and refund policy become required for the tools.** Meta's guidelines ask for both before a commitment; a site that has not set them cannot offer the two tools.
+1. **A simulated purchase leaves Odoo untouched.** No payment is recorded, no order confirmed and no basket ended. The pilot ends at a confirmation marked as a test.
+2. **The tools pay the fixed order only, for now.** A purchase from an Odoo basket over tools needs basket tools, which are their own item. The pilot on a shop site therefore either uses a fixed order or waits for them.
+3. **Charging for real over tools is a later item.** It needs Stripe's shared payment token, shown as a preview, and an AI platform that sends one.
+4. **Seller name and refund policy become required for the tools.**
+5. **The payer is the caller's address.** A hosted assistant's users may share one, and then share ten starts an hour. The figure is the operator's to raise.
 
 # Not checked
 

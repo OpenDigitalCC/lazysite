@@ -117,7 +117,7 @@ Written from the rulings of 25 and 27 December and the two platforms' pages abov
 - `/.well-known/ai-partner` is built by `_ai_partner_doc` (`lazysite-processor/output.pm`); no hook adds to it.
 - The rules for what a visitor with no account may read live in the processor's parts (`_scan_hidden`, `check_auth`, `_source_alternate`, `resolve_scan`). They have no twin in the `Lazysite::` tree, and ADR 0001 keeps it so. Tables do: `Lazysite::Data::Access::may_read`.
 
-## Core: five generic changes, none naming an extension
+## Core: six generic changes, none naming an extension
 
 **C1. A gate value `PUBLIC`.** An `api_actions` row may say `gate => 'PUBLIC'` with a `public_reason`, as `ALWAYS` has `always_reason`. A `PUBLIC` row must have `mcp`, `title`, `description` and `input_schema`. Two new row keys: `title` (one line, at most 80 characters) and `sensitive` (0 or 1; needs `mutates`). The tool name is at most 64 characters. Both validators (`_validate_api_actions`, `declare_action`) refuse a row that breaks these. On the control API a `PUBLIC` row behaves as `ALWAYS`: a verified caller, as today.
 
@@ -139,6 +139,8 @@ Written from the rulings of 25 and 27 December and the two platforms' pages abov
 Every public call, a read included, writes one line to the audit log: empty user, action `public-call`, the tool, the address, `ok` or `fail`, origin `mcp`. A refusal by the limit is written once for an address in an hour. Arguments are not written. The count is kept in a file of the engine's own under `lazysite/`, written under a lock and pruned by the hour; a count that cannot be read refuses the call.
 
 **C5. Classes published and held true.** The annotations table gains `sensitive`. `tools/list` publishes for every tool `title` where the row has one, and for a sensitive tool `destructiveHint: true` and `sensitiveHint: true`. A tool with `mutates` is never published as read only. A lint holds: every `PUBLIC` row has a title and a class, and no `PUBLIC` row takes a parameter named `method`.
+
+**C8. A refusal may say it can be retried.** The door marks every refusal as not to be retried unless its kind is in a fixed list. A handler's refusal may carry `retryable`, and the door passes it on. The door's own limit refusal (C4) is retryable. Found by the review of SM1663; built with C3.
 
 ## Core, second step: scopes and registration
 
