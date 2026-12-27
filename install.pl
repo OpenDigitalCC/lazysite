@@ -2524,35 +2524,37 @@ sub cmd_verify {
 # `git log --follow -- starter/lazysite/forms/smtp.conf.example`, is below; a site's file with exactly
 # these bytes is replaced on upgrade, and any other bytes are an edit and are left alone.
 # (A sub, not a file-scoped my: the main flow runs before this point of the file is reached.)
+#
+# SM1671: THE REGISTRY TEMPLATES, every version a release shipped before 0.17.22. A site whose
+# copies have no state entry (laid by the hand-run Hestia hook, or copied in) was kept at its first
+# upgrade and at every one after, so it never received a later template, though nobody had changed
+# it. In each list the versions are oldest first: llms.txt.tt from 0.1.0, 0.10.9, 0.15.1 and 0.16.8;
+# sitemap.xml.tt from 0.1.0 and 0.7.27; the two feeds from 0.1.0 and 0.15.2. Each sha is of a file
+# under t/fixtures/registry-templates-shipped/, named by it; t/tools/1671 holds the two together.
+# WHEN A TEMPLATE CHANGES AGAIN, the version it replaces joins this list.
 sub _old_shipped_sha {
     return (
         'starter/lazysite/forms/smtp.conf.example' => {
             '6e30b9dccc2554015b77a4ea46e11c837cbee09bb5864c2e64ae9f829b5f4f1b' => 1,
         },
 
-        # SM1671: THE REGISTRY TEMPLATES, every version a release shipped before 0.17.22. A
-        # site whose copies have no state entry (laid by the hand-run Hestia hook, or copied in)
-        # was kept at its first upgrade and at every one after, so it never received a later
-        # template, though nobody had changed it. Each sha is of a file under
-        # t/fixtures/registry-templates-shipped/, named by it; t/tools/1671 holds the two
-        # together. WHEN A TEMPLATE CHANGES AGAIN, the version it replaces joins this list.
         'starter/lazysite/templates/registries/llms.txt.tt' => {
-            '09d879bca1c59bfd992905b41d32f59169d87d019416184507c3ec145f1a0242' => 1,    # 0.1.0
-            'a34f5547510a6f00d2c909e8c9861e0b8f8e7f486a0331b9b4b32722ed2204d0' => 1,    # 0.10.9
-            'f3e1fe72321c6a2d777add9f254234ccbeae16838fd886c5731a4723110be97c' => 1,    # 0.15.1
-            '714fd2a99ebb1b2d2ba00d10b82bd71b953038278df09486364f77f08c5a2c3d' => 1,    # 0.16.8
+            '09d879bca1c59bfd992905b41d32f59169d87d019416184507c3ec145f1a0242' => 1,
+            'a34f5547510a6f00d2c909e8c9861e0b8f8e7f486a0331b9b4b32722ed2204d0' => 1,
+            'f3e1fe72321c6a2d777add9f254234ccbeae16838fd886c5731a4723110be97c' => 1,
+            '714fd2a99ebb1b2d2ba00d10b82bd71b953038278df09486364f77f08c5a2c3d' => 1,
         },
         'starter/lazysite/templates/registries/sitemap.xml.tt' => {
-            '68cfa51940635774e3a1d5237492b502b7f9de978c2c600799a8693c657c9919' => 1,    # 0.1.0
-            '6420a356d8ec899b63234b276eab2e29f200abaec23931e4796044c9dea98257' => 1,    # 0.7.27
+            '68cfa51940635774e3a1d5237492b502b7f9de978c2c600799a8693c657c9919' => 1,
+            '6420a356d8ec899b63234b276eab2e29f200abaec23931e4796044c9dea98257' => 1,
         },
         'starter/lazysite/templates/registries/feed.rss.tt' => {
-            '9aa1818c48bf37ce0c1ef2659c438cff1ebe6babf3737fa6f82c07f8c125ad94' => 1,    # 0.1.0
-            '0dc9ba4c1026ac0009cad2c8fb9c92c009baa0ab672f165976cfdf4bf3a5e37e' => 1,    # 0.15.2
+            '9aa1818c48bf37ce0c1ef2659c438cff1ebe6babf3737fa6f82c07f8c125ad94' => 1,
+            '0dc9ba4c1026ac0009cad2c8fb9c92c009baa0ab672f165976cfdf4bf3a5e37e' => 1,
         },
         'starter/lazysite/templates/registries/feed.atom.tt' => {
-            '64a9d097c42887ad567bf217364c9008ad115cef0fb14740312a07ce09ac91a3' => 1,    # 0.1.0
-            'a44d7d642c658627efb28d0deaf290883c6d208a6a12214ccd3a6734e8cbe76f' => 1,    # 0.15.2
+            '64a9d097c42887ad567bf217364c9008ad115cef0fb14740312a07ce09ac91a3' => 1,
+            'a44d7d642c658627efb28d0deaf290883c6d208a6a12214ccd3a6734e8cbe76f' => 1,
         },
     );
 }

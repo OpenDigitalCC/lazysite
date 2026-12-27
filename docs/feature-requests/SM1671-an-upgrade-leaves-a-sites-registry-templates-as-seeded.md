@@ -5,7 +5,7 @@ subtitle: "An upgrade replaces a registry template the installer laid and the si
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - raised by the testing agent from the edge site on 27 December 2026. Corrected the same day: install.pl replaces a recorded, unchanged registry template on upgrade, so the first reading (no upgrade ever replaces one) was wrong. Built 27 December: a copy that is byte for byte an earlier shipped template is replaced with or without a record, with a test. Open: lazysite check does not report a differing template."
+status-note: "CANDIDATE - raised by the testing agent from the edge site on 27 December 2026; the first reading (no upgrade replaces a registry template) was wrong and is corrected. Built 27 December: a copy that is byte for byte an earlier shipped template is replaced with or without a state entry, with a test. Open: lazysite check does not report a differing template."
 raised: 2026-12-27
 raised-by: "the lazysite testing agent, from the edge site, 27 December 2026"
 area: installers
