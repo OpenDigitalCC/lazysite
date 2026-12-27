@@ -5,7 +5,7 @@ subtitle: "An upgrade replaces a registry template the installer laid and the si
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - raised by the testing agent from the edge site on 27 December 2026. Corrected the same day: install.pl replaces a recorded, unchanged registry template on upgrade, so the first reading (no upgrade ever replaces one) was wrong. Open: a copy with no record stays at an earlier text; the 0.17.22 notes overstate what is kept; no test names a registry template."
+status-note: "CANDIDATE - raised by the testing agent from the edge site on 27 December 2026. Corrected the same day: install.pl replaces a recorded, unchanged registry template on upgrade, so the first reading (no upgrade ever replaces one) was wrong. Built 27 December: a copy that is byte for byte an earlier shipped template is replaced with or without a record, with a test. Open: lazysite check does not report a differing template."
 raised: 2026-12-27
 raised-by: "the lazysite testing agent, from the edge site, 27 December 2026"
 area: installers
@@ -45,9 +45,19 @@ So:
 3. `lazysite check` reports a registry template that differs from the release's own, so an operator can see that a site writes its registries from an older or a changed template.
 4. The release notes are corrected. The 0.17.22 entries for SM1665 and SM1669, and `UPGRADE.md` (line 703), say a site seeded from an earlier release keeps its template. That holds only for a changed copy or one with no state entry.
 
+# Built on 27 December 2026: asks 1, 2 and 4
+
+- `_old_shipped_sha` in `install.pl` gains the four templates: ten checksums, every version a release shipped before 0.17.22 (`llms.txt.tt` four, the other three two each), taken from `git log --follow` of each file. The three intermediate versions of 26 December 2026 were never in a release and are not listed.
+- The ten files are fixtures under `t/fixtures/registry-templates-shipped/NAME/`, each named by its sha256.
+- Test `t/tools/1671-an-upgrade-replaces-a-registry-template-left-at-an-earlier-text.t`, by the real `install.pl`: the list and the fixtures are one set and the shipped template is not in it; each of the ten with no state entry is replaced, keeps its mode and is named in the summary; the same with the entry an older install wrote and with a baseline a preserve moved; a changed copy is kept with or without an entry; a missing template is laid. On the installer before the change 24 of its 79 checks fail (the list, the copies with no entry, the moved baseline); the copies with an older install's entry were already replaced.
+- `UPGRADE.md` and a new changelog entry say what is replaced and what is kept. The 0.17.22 entries are left as released.
+- When a template changes again, the version it replaces must join the list. Nothing enforces that yet.
+
+Not built: ask 3, the `lazysite check` report.
+
 # Not shown
 
-- No upgrade of a site with a registry template was run for this filing. The above is read from the code.
+- An upgrade on a real host. Test 1671 runs the real installer on a scratch site.
 - How the edge site's templates were laid, and whether its state file has entries for them. The testing agent's pass after the upgrade to 0.17.22 will show whether the four registries change.
 - How many sites were first laid by the older hook.
 

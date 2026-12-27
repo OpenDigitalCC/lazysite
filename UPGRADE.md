@@ -700,9 +700,11 @@ out of the docroot. To keep a
 page out, give it `search: false`, or a `register:` list that does not name the
 registry. `llms.txt` is on by default (a site that had no page registered for it now
 has one listing its pages); `llms_txt: off` in `lazysite.conf` turns it off. An existing
-site's `llms.txt.tt` is its own and is not replaced: the *About* section the new
-template prints from the organisation details appears on a site only once its template
-is taken from the starter (`starter/lazysite/templates/registries/llms.txt.tt`).
+site's `llms.txt.tt` is replaced by an upgrade only when the site has not changed it
+(from SM1671, also when the installer has no record of it but it is byte for byte a
+version a release shipped); a changed one is kept, and the *About* section the new
+template prints from the organisation details appears on such a site only once its
+template is taken from the starter (`starter/lazysite/templates/registries/llms.txt.tt`).
 
 **Row changes are recorded (SM1355).** From this release every row save, delete and
 switch is recorded in the data store, in a table named `_row_changes` that the first
