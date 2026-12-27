@@ -5,7 +5,7 @@ subtitle: "Read tools that return what a visitor with no account can see, write 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (a public tool set separate from the management tools). States what exists, what is asked, and three things the door needs first. All five points are ruled; Meta's and Anthropic's connector pages were read on 27 December. Not specified or built."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (a public tool set separate from the management tools). States what exists, what is asked, and three things the door needs first. All five points are ruled; Meta's and Anthropic's connector pages were read and the specification written on 27 December, with two points for the owner. Not built."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -100,6 +100,105 @@ Two things for the owner to know, not to rule now:
 
 - **Refunds and cancellations.** Meta asks for them "where your product offers them". SM1663 leaves them out by the ruling of 27 December; a later item adds them before an application to Meta.
 - **The Claude directory and a checkout tool.** Its criteria do not accept a connector that transfers money. A site with checkout tools may not be listable there; it can still be added by a person as a custom connector. This does not change the build.
+
+# Specification (27 December 2026)
+
+Written from the rulings of 25 and 27 December and the two platforms' pages above. The code facts are from a read of main at db75a9223 by a search agent on 27 December 2026; each is re-read where it is changed, and the line numbers are a guide.
+
+## How the door works today
+
+- `tools/call` verifies the bearer before it looks the tool up, and answers `401` with no user (`lazysite-mcp.pl`, `verify_bearer` then `send_401`, about lines 5029 to 5047). The order is deliberate (SM521): a name that exists and one that does not answer alike.
+- `tools/list` with no caller lists `whoami` and `describe_capabilities` (`%INTROSPECTION_TOOLS`, `tool_list`).
+- An extension's row with `gate => 'ALWAYS'` becomes a tool that needs the `mcp` capability and nothing else; it still needs a verified account (`declared_tools` in `lib/Lazysite/ControlApi/Actions.pm`, `_tool_callable`).
+- A row's keys are a fixed set (`%ROW_KEY`, `lib/Lazysite/Extensions/Hooks.pm`), checked when the hook index is built and again when the row is declared. There is no key for a title, and none for sensitive.
+- A token record holds `partner`, `exp`, `refresh_hash` and `refresh_exp` (`lib/Lazysite/Auth/OAuth.pm`). `scope => 'mcp'` is a literal in the token answer; nothing stores or compares it.
+- `send_401` writes no audit line.
+- The visitor's address has one reader, `Lazysite::Util::request_address` with the site's `trusted_proxies`.
+- `/.well-known/ai-partner` is built by `_ai_partner_doc` (`lazysite-processor/output.pm`); no hook adds to it.
+- The rules for what a visitor with no account may read live in the processor's parts (`_scan_hidden`, `check_auth`, `_source_alternate`, `resolve_scan`). They have no twin in the `Lazysite::` tree, and ADR 0001 keeps it so. Tables do: `Lazysite::Data::Access::may_read`.
+
+## Core: five generic changes, none naming an extension
+
+**C1. A gate value `PUBLIC`.** An `api_actions` row may say `gate => 'PUBLIC'` with a `public_reason`, as `ALWAYS` has `always_reason`. A `PUBLIC` row must have `mcp`, `title`, `description` and `input_schema`. Two new row keys: `title` (one line, at most 80 characters) and `sensitive` (0 or 1; needs `mutates`). The tool name is at most 64 characters. Both validators (`_validate_api_actions`, `declare_action`) refuse a row that breaks these. On the control API a `PUBLIC` row behaves as `ALWAYS`: a verified caller, as today.
+
+**C2. A switch, `mcp_public`, in `lazysite.conf`, off by default.** With it off every answer of the door is byte for byte what it is today, and a test holds that. `/.well-known/ai-partner` gains one key, `public_tools`, true or false, from the switch.
+
+**C3. The public caller at the door.** With the switch on:
+
+- `tools/list` with no bearer lists the two introspection tools and every `PUBLIC` tool of an enabled extension. A verified account with `mcp` sees them too.
+- `tools/call` with **no bearer at all**, naming a `PUBLIC` tool of an enabled extension, runs it. Any other name answers the `401` of today, the same for a tool that exists and one that does not. The public names are the ones `tools/list` already publishes, so nothing new can be learned from the difference.
+- A request that **carries a bearer that does not verify** answers `401` as today and is never run as public. A broken credential is not quietly made anonymous.
+- The handler's context is `user => ''`, `caps => {}`, `groups => []`, `reach => {}`, `public => 1`, `ip`, `channel => 'mcp'`. No account's groups are loaded. A verified account calling a `PUBLIC` tool gets the same context with its `user`; the handler grants it nothing more.
+- The maintenance answer, argument validation and the disabled-extension refusal apply as for any tool.
+
+**C4. A limit at the door, and an audit line.** Before a public call runs, core counts the calls of the last hour for the caller's address and for the site, by class, and refuses through `Lazysite::Egress::within_caps` with a refusal of kind `rate`. Defaults, in `lazysite.conf`, changeable by the operator:
+
+- a write or a sensitive write: 10 for each address and 200 for the site in an hour (as ruled);
+- a read: 120 for each address and 2,000 for the site in an hour (see the first point below).
+
+Every public call, a read included, writes one line to the audit log: empty user, action `public-call`, the tool, the address, `ok` or `fail`, origin `mcp`. A refusal by the limit is written once for an address in an hour. Arguments are not written. The count is kept in a file of the engine's own under `lazysite/`, written under a lock and pruned by the hour; a count that cannot be read refuses the call.
+
+**C5. Classes published and held true.** The annotations table gains `sensitive`. `tools/list` publishes for every tool `title` where the row has one, and for a sensitive tool `destructiveHint: true` and `sensitiveHint: true`. A tool with `mutates` is never published as read only. A lint holds: every `PUBLIC` row has a title and a class, and no `PUBLIC` row takes a parameter named `method`.
+
+## Core, second step: scopes and registration
+
+**C6. A scope that is stored and checked.** A token record gains `scope`. The authorisation request may ask for `mcp`, `public:read` or `public:write`; a record with none is `mcp`. At `tools/call` a token's scope must cover the tool: `mcp` covers the account's tools and the public ones, `public:write` the public tools, `public:read` the public reads. Outside its scope the call is refused with a named refusal. The metadata lists the three. A caller with no token needs no scope; these exist for a platform that insists on a credential.
+
+**C7. Registration is bounded.** Dynamic client registration refuses a redirect address that is neither `https` nor a loopback address, refuses past a number of registrations from one address in an hour and past a total for the site, and writes its audit line as today.
+
+C6 and C7 are built after C1 to C5 and the extension, and are not needed by the pilot.
+
+## The extension: `publictools`
+
+Off by default, as every extension. It declares `PUBLIC` rows and holds no rule of its own about what is public.
+
+**How it reads.** It asks the site's own engine, as a child process, the request an anonymous browser would make: no cookie, no credential, the caller's address as the peer. What comes back is by construction what the web face returns, through the page's own gates, the ACL store, drafts and `search: false`. A page that answers anything but `200` to that request is answered as not found, with no reason. This keeps one copy of the rules, in the processor, and loads nothing of the processor into the manager's process.
+
+```datatable
+columns: Tool | Class | What it asks | What it returns
+widths: 4.2cm | 1.8cm | 4.5cm | X
+bold: 1
+---
+`publictools_search` | read | `/search-results` data for `q`, by the engine's own scan | at most 20 hits: address, title, description, date
+`publictools_read_page` | read | `<page>.md`, the source alternate | title, subtitle, date, author and the prose, cut at a stated length with a mark that it was cut
+`publictools_list_tables` | read | the tables marked public | name and columns of each
+`publictools_read_table` | read | `Lazysite::Data::Tables::resolve_binding` as a caller with no user and no groups | rows, with a row limit and a mark that more exist
+`publictools_site` | read | the site's organisation entry and `site_url` | name, address, contact as published in the site's JSON-LD
+`publictools_submit_form` | write | a POST to the form handler as a browser makes it | the handler's answer: accepted, held for confirmation, or refused with the field
+```
+
+- A read returns content, never only a link. Each answer carries the page's address as a field beside the content.
+- `publictools_submit_form` reaches only a form the operator lists in the extension's settings. The handler's validation, spam checks, confirmation step and rate limit apply unchanged, counted against the caller's address. The door's write limit applies first.
+- No tool takes a file path, a method or an address outside the site.
+- Answers are cut to a stated size, well below a client's limit for a tool answer.
+
+Extensions add their own `PUBLIC` rows through the same hook: the payments extension's price, start, status and confirmation (SM1663), a booking request (SM1544).
+
+## Order of building, each with its own test seen red first
+
+1. C1 and C5: the gate value, the two row keys, the validators, the annotations, the lint.
+2. C2, C3 and C4: the switch, the public caller, the limit, the audit line, the `public_tools` key.
+3. The extension's five read tools.
+4. `publictools_submit_form`.
+5. C6 and C7.
+
+Each is its own branch, reviewed by a separate verifier from the code alone. Steps 1 to 4 are what the pilot (SM1664) needs.
+
+## What a test must show
+
+- Switch off: every door answer equals today's, compared whole.
+- No bearer and a public tool: it runs. No bearer and a tool that is not public, and a name that does not exist: the same `401`.
+- A bearer that does not verify and a public tool: `401`.
+- A page with `auth`, `auth_groups`, a payment, an address rule, an ACL rule, a draft, and `search: false`: none is found by search or read by `publictools_read_page`. A table not marked public is not listed or read.
+- The eleventh write in an hour from one address is refused; so is the write past the site's limit; a count that cannot be read refuses.
+- The audit log holds one line for each public call, with the address and the tool and no argument.
+- A form not listed in the settings cannot be submitted; a listed form's own limit still refuses.
+- With the extension off, each of its tools says the extension is off.
+
+## Points for the owner
+
+1. **A separate limit for reads.** The ruling gives 10 for each visitor and 200 for the site in an hour. Applied to every call, the pilot's own task (search, read, basket, read, start, several status checks, confirmation) passes ten. This specification applies the ruled figures to writes and sets 120 and 2,000 for reads. If the ruled figures are meant for every call, the pilot needs them raised on the edge site.
+2. **Scopes after the pilot.** C6 and C7 are placed last, since a caller with no token needs no scope. If they are wanted before any public tool is switched on anywhere, they move ahead of step 2.
 
 # Not checked
 
