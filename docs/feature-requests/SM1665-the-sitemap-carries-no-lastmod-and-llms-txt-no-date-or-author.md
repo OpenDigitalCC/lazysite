@@ -85,4 +85,8 @@ Ruled by the owner on item 3: `date` and `author` join the source alternate's al
 - A key that only begins with `date` or `author` (`author_email`, `date_internal`) is withheld, as every other key is.
 - Test: `t/unit/processor/1673-the-markdown-alternate-returns-date-and-author.t`, seen failing on the old list.
 
+- From the review of this build: a key whose own line holds only a block marker (`author: |`, `date: >-`) is left out, for all five keys. It travelled as `"|"`; that was so for `title` since SM825.
+
 Not shown: the date is written as the page has it, so a `date:` that is not a date travels as written.
+
+Seen and left: a comment after a value on the key's line (`author: Ada # note`) travels as part of the value, as it does for `title`. An author's own backslash escapes inside a quoted value are written escaped again, not decoded.

@@ -596,6 +596,12 @@ sub _source_alternate {
             # Captured before any later match clobbers it, and the author's own
             # quoting undone exactly once - it is re-quoted on the way out below.
             my $v = $1;
+
+            # `key: |` or `key: >-` opens a block: the marker is on this line
+            # and the value is below it, which this reader does not take. The
+            # marker is not the value, so the key is left out (it travelled as
+            # "|" before SM1665).
+            next if $v =~ /\A[|>][0-9+\-]{0,2}\z/;
             $v =~ s/\A(['"])(.*)\1\z/$2/s;
 
             # One shipped page carries `[% client_ip %]` inside its subtitle.

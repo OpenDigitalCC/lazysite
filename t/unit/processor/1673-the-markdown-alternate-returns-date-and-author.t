@@ -88,6 +88,15 @@ subtest 'a date or author written as a block is not read' => sub {
     put( 'block.md', "---\ntitle: Block\nauthor:\n  - SECRET-LIST-ITEM\n---\n\nProse.\n" );
     my $b = body_of('/block.md');
     unlike( $b, qr/SECRET-LIST-ITEM|^author:/m, 'a block value is left out' );
+
+    # `author: |` has the block's marker on the key's own line. The marker is
+    # not the value, so the key is left out, where it travelled as "|".
+    put( 'scalar.md',
+        "---\ntitle: Scalar\nauthor: |\n  SECRET-BODY\ndate: >-\n  SECRET-DATE\nsubtitle: |2+\n  SECRET-SUB\n---\n\nProse.\n" );
+    my $s = body_of('/scalar.md');
+    like( $s, qr/^title: "Scalar"$/m, 'the one-line title travels' );
+    unlike( $s, qr/^(?:author|date|subtitle):/m, 'a key whose value is a block marker is left out' );
+    unlike( $s, qr/SECRET-(?:BODY|DATE|SUB)/, 'and so is the block' );
 };
 
 done_testing();
