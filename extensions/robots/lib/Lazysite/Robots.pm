@@ -215,8 +215,9 @@ sub block_lines {
             . '. Change the extension\'s settings, not this block; lines outside it are yours.',
     );
 
-    # The Content-Signal line goes BEFORE the first User-agent line of the block, so it joins no
-    # group the block opens (it would otherwise read as part of a blocked crawler's group).
+    # The Content-Signal line goes BEFORE the first User-agent line of the
+    # block, so it joins no group the block opens (it would otherwise read
+    # as part of a blocked crawler's group).
     push @l, '',
         '# What a reader may do with this content, as a Content-Signal line: ai-train is training a model, ai-input is use in an AI answer.',
         content_signal($set);
