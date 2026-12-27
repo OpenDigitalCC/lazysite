@@ -54,6 +54,9 @@ gets:
     # BEGIN lazysite robots
     # Written by the lazysite robots extension from its crawler list of 2026-12-25. Change the extension's settings, not this block; lines outside it are yours.
 
+    # What a reader may do with this content, as a Content-Signal line: ai-train is training a model, ai-input is use in an AI answer.
+    Content-Signal: ai-input=yes, ai-train=no
+
     # AI training crawlers: blocked.
     User-agent: GPTBot
     User-agent: ClaudeBot
@@ -72,6 +75,21 @@ gets:
 A class that is blocked is one group of `User-agent:` lines and `Disallow: /`. A class
 that is allowed is a comment naming it and nothing else. No `Allow:` line is written,
 so a rule of your own for all crawlers still governs the names of an allowed class.
+
+The `Content-Signal` line states what a reader may do with the content once it has it.
+It is a stated preference, set from the same three settings, and it blocks nothing:
+
+- `ai-train` is training a model. It follows `allow_training`.
+- `ai-input` is content used to make an AI answer, which both the search indexers and
+  the agent fetchers do. It is `yes` when `allow_search` and `allow_agents` are both on,
+  `no` when both are off, and left out when they differ.
+- `search`, the signal for an ordinary search engine, is never written: the extension
+  has no setting for one.
+
+The line sits above the block's first `User-agent:` line. If the last lines of your own
+file above the block are a group for one crawler, a reader may take the line as part of
+that group; a blank line and a comment separate them, and the block's rules are not
+affected. A `Content-Signal` line of your own outside the block is kept as it is.
 
 The guidance for agents:
 

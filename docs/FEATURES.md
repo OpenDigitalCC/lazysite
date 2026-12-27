@@ -1173,7 +1173,10 @@ position on AI readers and writes `robots.txt` from it. Its code is
   line, in the `robots.txt` of each content root (the roots of
   `Lazysite::Manager::Files::registry_roots`). A blocked class is one group, a
   `User-agent:` line for each name of the class and `Disallow: /`; an allowed class is a
-  comment. Every byte outside the block is kept, a file with no final newline or with CRLF
+  comment. Above the first group the block carries one `Content-Signal` line from the same
+  settings (SM1645 point 5): `ai-train` follows `allow_training`; `ai-input` is `yes` when
+  `allow_search` and `allow_agents` are both on, `no` when both are off, and left out when
+  they differ; `search` is never written. It states a preference and blocks nothing. Every byte outside the block is kept, a file with no final newline or with CRLF
   line ends included. A file with no block, two blocks, or a BEGIN with no END is treated
   as hand-written and left alone; `status` says which and why.
 - **The file is replaced by rename** from a temporary name in the same directory. A

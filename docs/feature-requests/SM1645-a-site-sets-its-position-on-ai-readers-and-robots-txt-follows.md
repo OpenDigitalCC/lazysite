@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; CCBot follows training. ByteDance, Cohere and Microsoft could not be read and stay out; point 5 is with the dev agent. Tests: t/unit/extensions/1645."
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; CCBot follows training. ByteDance, Cohere and Microsoft could not be read and stay out; point 5, the Content-Signal line, is built. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -181,4 +181,24 @@ The owner's rulings on points 1, 2 and 4 of 25 December 2026, built:
 
 # Ruled on 27 December 2026
 
-Ruled by the owner on point 5: the robots extension writes one Content-Signal line inside its block, from the site's three settings, without the proposal's legal preamble ("Yes, no preamble"). Not built yet.
+Ruled by the owner on point 5: the robots extension writes one Content-Signal line inside its block, from the site's three settings, without the proposal's legal preamble ("Yes, no preamble").
+
+# Built on 27 December 2026: point 5
+
+What was read, on 27 December 2026: the publisher's announcement of the proposal (`https://blog.cloudflare.com/content-signals-policy/`, published 24 September 2025, changed 15 July 2026). The proposal's own site (`https://contentsignals.org/`) returned no text to the fetch and was not read. From the announcement: the line is `Content-Signal:` followed by signals separated by a comma and a space, each `yes` or `no`; the signals are `search` (a search index and its results, AI summaries excluded), `ai-input` (content put into an AI model, as in retrieval or grounding) and `ai-train` (training or fine-tuning a model); a signal left out states no preference; the line states a preference about use and is not an access rule. The announcement shows the line both inside a `User-agent: *` group followed by `Allow: /` and on its own; it states no placement rule, and does not say the preamble is needed for the line to count.
+
+How the three settings become the line (`content_signal` in `extensions/robots/lib/Lazysite/Robots.pm`):
+
+- `ai-train` follows `allow_training`.
+- `ai-input` is what both the search indexers and the agent fetchers do, by the proposal's definition. It is `yes` when `allow_search` and `allow_agents` are both on, `no` when both are off, and left out when they differ, since one line cannot say both.
+- `search` is never written. The proposal's `search` is an ordinary search engine, and the extension's `allow_search` is the AI search indexers; writing `search=no` from it would state a position on ordinary search that the site never set.
+
+This is the dev agent's reading of "from the site's three settings". The question put to the owner named the three settings and no mapping; a signal for each setting, one to one, does not fit the proposal's definitions. It is for the owner to change if a one-to-one line is wanted.
+
+Where the line sits: above the block's first `User-agent:` line, after a comment. No `User-agent: *` group and no `Allow:` line is written: an empty group for every crawler could displace the site's own group for every crawler in a reader that takes one group only, and `Allow: /` could override a `Disallow: /` of the site's own. If the site's own lines above the block end in a group for one crawler, a reader may take the line as part of that group; the block's rules are not affected.
+
+A site whose extension is on keeps its block until the next write; `status` shows it as out of date, as after a change of the crawler list.
+
+Test: `t/unit/extensions/1645`, the eight combinations of the three settings, the line's place, and that no `search` signal, group for every crawler, `Allow:` line or legal text is written. The manual page `/docs/robots` and `docs/FEATURES.md` describe the line.
+
+Not shown: whether any crawler reads the line. The proposal's own site was not read, so a rule it states and the announcement does not is not known.

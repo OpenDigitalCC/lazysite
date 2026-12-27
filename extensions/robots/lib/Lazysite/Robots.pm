@@ -180,6 +180,27 @@ sub content_roots {
 
 # The lines of the block, without line ends. Dies, naming the problem, when the
 # list cannot be used: nothing is written from a list with a bad entry.
+# SM1645 point 5 (ruled 27 December 2026): ONE Content-Signal LINE FROM THE THREE SETTINGS, without
+# the proposal's legal preamble. The proposal (read 27 December 2026 from its publisher's
+# announcement) defines three signals, each yes or no, comma and space between them; a signal left
+# out states no preference.
+#   ai-train  training or fine-tuning a model: the training setting.
+#   ai-input  content put into a model to answer (retrieval, grounding): both the search indexers
+#             and the agent fetchers do this, so yes when both are allowed, no when neither is,
+#             and left out when the two settings differ - one line cannot say both.
+#   search    an ordinary search index and its results, AI summaries excluded. No setting of this
+#             extension speaks for that, so it is never written.
+# The line states a preference about use; it blocks nothing, and the User-agent rules are unchanged.
+sub content_signal {
+    my ($set) = @_;
+    $set ||= {};
+    my @s;
+    my ( $search, $agents ) = map { $set->{$_} ? 1 : 0 } qw(allow_search allow_agents);
+    push @s, 'ai-input=' . ( $search ? 'yes' : 'no' ) if $search == $agents;
+    push @s, 'ai-train=' . ( $set->{allow_training} ? 'yes' : 'no' );
+    return 'Content-Signal: ' . join ', ', @s;
+}
+
 sub block_lines {
     my (%a)     = @_;
     my @list    = $a{list}    ? @{ $a{list} }    : Lazysite::Robots::Crawlers::list();
@@ -193,6 +214,12 @@ sub block_lines {
             . Lazysite::Robots::Crawlers::release()
             . '. Change the extension\'s settings, not this block; lines outside it are yours.',
     );
+
+    # The Content-Signal line goes BEFORE the first User-agent line of the block, so it joins no
+    # group the block opens (it would otherwise read as part of a blocked crawler's group).
+    push @l, '',
+        '# What a reader may do with this content, as a Content-Signal line: ai-train is training a model, ai-input is use in an AI answer.',
+        content_signal($set);
     for my $c (@classes) {
         my @names = map { $_->{name} } grep { $_->{class} eq $c->{id} } @list;
         push @l, '';
