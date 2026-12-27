@@ -4,8 +4,8 @@ title: "SM1668: six things the check of the 0.17.22 register entries found in th
 subtitle: "Writes and locks that would follow a planted link, two settings read from the environment in production code, a log line that carries a visitor's query string, and a guard that compares a path as text."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - found 24 December 2026 from the check of the 0.17.22 register entries. Points 1, 2, 5 and 6 are built (26 December 2026, held branch), each with a test seen red first. Points 3 (two environment reads) and 4 (restore_asides) and the archive rename are left for a later branch."
+status: shipped
+status-note: "SHIPPED (0.17.22): CANDIDATE - found 24 December 2026 from the check of the 0.17.22 register entries. Points 1, 2, 5 and 6 are built (26 December 2026, held branch), each with a test seen red first. Points 3 (two environment reads) and 4 (restore_asides) and the archive rename are left for a later branch."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the check of the 0.17.22 register entries, 24 December 2026"
 area: security

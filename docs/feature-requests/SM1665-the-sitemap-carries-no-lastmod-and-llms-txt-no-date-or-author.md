@@ -4,8 +4,8 @@ title: "SM1665: the generated sitemap carries no lastmod, and llms.txt and the s
 subtitle: "Three gaps in what a site publishes for search engines and AI readers, found on a news site of about 1,750 posts. Each has a stopgap on that site and none in the product."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Built 26 December: the sitemap carries lastmod (the file's modified date); llms.txt shows date and author, dated pages newest first, and no internal reference. Open: the .md alternate returns title and subtitle only by an allowlist, and adding date and author needs the owner's ruling."
+status: shipped
+status-note: "SHIPPED (0.17.22): CANDIDATE - reported by the lazysite sites agent on 24 December 2026 from a site on 0.17.20. Built 26 December: the sitemap carries lastmod (the file's modified date); llms.txt shows date and author, dated pages newest first, and no internal reference. Open: the .md alternate returns title and subtitle only by an allowlist, and adding date and author needs the owner's ruling."
 raised: 2026-12-24
 raised-by: "the lazysite sites agent, 24 December 2026"
 area: registries

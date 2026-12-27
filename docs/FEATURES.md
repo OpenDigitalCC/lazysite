@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.21"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.22"
 brand: plain
 ---
 
@@ -2523,6 +2523,30 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.22** (2026-12-27, edge) - **The account editor is its own page, a site
+  sets its position on AI readers, and the visitor statistics answer in bounded
+  time.** The manager's account editor is a page of its own at /manager/user,
+  the Users page finds one account without paging and moves forward through the
+  accounts, and a delegate moves a sub-account only within its own sub-tree
+  (SM1637, SM1646, SM1653, SM1656). A new robots extension writes robots.txt
+  from a site's position on AI training crawlers, AI search indexers and agent
+  fetchers (SM1645). The generated sitemap carries a lastmod for each page, and
+  llms.txt shows a page's date and author, dated pages first (SM1665).
+  llms.txt, the sitemap and both feeds write a page's title, description and
+  address cleaned or escaped, so a bracket, an ampersand or a space in a title
+  or a file name no longer breaks a link or gives XML that does not parse
+  (SM1669). The visitor statistics answer in bounded time on a large log
+  (SM1643). A failed sign-in names the way to set a password, and a reset for
+  an account with no email is told to the operator (SM1659). The front door
+  refuses /lazysite/ however the path is spelt (SM1638), a page's address with
+  a trailing slash answers 301 (SM1649), and the cached not-found page carries
+  no visitor's address (SM1650). The container lays a pool conf for each site
+  (SM1629); the installer puts back a page it left aside and its renames,
+  unlinks and mkdirs do not follow a planted link (SM1630, SM1632). A refused
+  Odoo binding is checked once against the pack as it is now (SM1658). Four
+  findings of the register check are closed: two writes refuse a planted link,
+  the trailing-slash log line carries no query string, and an extension's
+  settings file is compared as a path (SM1668).
 - **0.17.21** (2026-12-22, edge) - **Large account imports apply in batches,
   the container is healthy only when every site is served, and the installer's
   writes refuse a planted link.** A large account import applies in batches,
