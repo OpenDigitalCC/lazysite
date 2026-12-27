@@ -276,6 +276,8 @@ for my $t ( 0, 1 ) {
     ( my $old = $new ) =~ s/crawler list of \d{4}-\d\d-\d\d/crawler list of 2026-12-24/;
     $old =~ s/^# AI search indexers[^\n]*\n\n//m;
     $old =~ s/^User-agent: CCBot\n//m;
+    $old =~ s/^# What a reader may do[^\n]*\nContent-Signal: [^\n]*\n\n//m;
+    unlike( $old, qr/Content-Signal/, 'and it holds no Content-Signal line, as the previous release wrote none' );
     isnt( $old, $new, 'a block of the previous release is built for the test' );
     t_spit( "$d/robots.txt", $old );
     is( act( 'status', $d )->{roots}[0]{state}, 'out-of-date', 'status: a block of an older release is out of date' );

@@ -88,8 +88,8 @@ It is a stated preference, set from the same three settings, and it blocks nothi
 
 The line sits above the block's first `User-agent:` line. If the last lines of your own
 file above the block are a group for one crawler, a reader may take the line as part of
-that group; a blank line and a comment separate them, and the block's rules are not
-affected. A `Content-Signal` line of your own outside the block is kept as it is.
+that group, since a blank line or a comment does not end a group. The block's rules are
+not affected. A `Content-Signal` line of your own outside the block is kept as it is.
 
 The guidance for agents:
 

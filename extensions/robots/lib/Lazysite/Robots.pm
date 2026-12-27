@@ -178,8 +178,6 @@ sub content_roots {
 
 # ---- the block ----------------------------------------------------------------
 
-# The lines of the block, without line ends. Dies, naming the problem, when the
-# list cannot be used: nothing is written from a list with a bad entry.
 # SM1645 point 5 (ruled 27 December 2026): ONE Content-Signal LINE FROM THE THREE SETTINGS, without
 # the proposal's legal preamble. The proposal (read 27 December 2026 from its publisher's
 # announcement) defines three signals, each yes or no, comma and space between them; a signal left
@@ -201,6 +199,8 @@ sub content_signal {
     return 'Content-Signal: ' . join ', ', @s;
 }
 
+# The lines of the block, without line ends. Dies, naming the problem, when the
+# list cannot be used: nothing is written from a list with a bad entry.
 sub block_lines {
     my (%a)     = @_;
     my @list    = $a{list}    ? @{ $a{list} }    : Lazysite::Robots::Crawlers::list();
