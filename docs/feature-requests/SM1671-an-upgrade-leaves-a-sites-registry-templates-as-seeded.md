@@ -51,6 +51,7 @@ So:
 - The ten files are fixtures under `t/fixtures/registry-templates-shipped/NAME/`, each named by its sha256.
 - Test `t/tools/1671-an-upgrade-replaces-a-registry-template-left-at-an-earlier-text.t`, by the real `install.pl`: the list and the fixtures are one set and the shipped template is not in it; each of the ten with no state entry is replaced, keeps its mode and is named in the summary; the same with the entry an older install wrote and with a baseline a preserve moved; a changed copy is kept with or without an entry; a missing template is laid. On the installer before the change 24 of its 79 checks fail (the list, the copies with no entry, the moved baseline); the copies with an older install's entry were already replaced.
 - `UPGRADE.md` and a new changelog entry say what is replaced and what is kept. The 0.17.22 entries are left as released.
+- A site that kept an earlier shipped template on purpose, byte for byte, loses it at the next upgrade, reinstall or provision: the installer cannot tell it from an untouched copy (ruling 354, n953). The summary names the file. One changed line keeps it.
 - When a template changes again, the version it replaces must join the list. Nothing enforces that yet.
 
 Not built: ask 3, the `lazysite check` report.

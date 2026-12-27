@@ -2544,7 +2544,7 @@ sub _old_shipped_sha {
         },
         'starter/lazysite/templates/registries/sitemap.xml.tt' => {
             '68cfa51940635774e3a1d5237492b502b7f9de978c2c600799a8693c657c9919' => 1,    # 0.1.0
-            '6420a356d8ec899b63234b276eab2e29f200abaec23931e4796044c9dea98257' => 1,    # 0.9.1
+            '6420a356d8ec899b63234b276eab2e29f200abaec23931e4796044c9dea98257' => 1,    # 0.7.27
         },
         'starter/lazysite/templates/registries/feed.rss.tt' => {
             '9aa1818c48bf37ce0c1ef2659c438cff1ebe6babf3737fa6f82c07f8c125ad94' => 1,    # 0.1.0
