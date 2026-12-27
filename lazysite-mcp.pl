@@ -591,10 +591,16 @@ sub _briefs {
 # door, and the grant's reach (E-Q1) - never a visitor. The arguments the
 # schema admitted are passed by the row's parameter names.
 sub _run_declared {
-    my ( $action, $a, $user, $caps ) = @_;
+    my ( $action, $a, $user, $caps, $public ) = @_;
     my $spec = $Lazysite::ControlApi::Actions::ACTION{$action};
     my %p = map { $_->{name} => $a->{ $_->{name} } } grep { exists $a->{ $_->{name} } } @{ $spec->{params} || [] };
     no warnings 'once';
+    # SM1662 (C3): a caller with no account is handed no account's groups and no
+    # reach, and says it is public. Every other caller's context is as it was.
+    return Lazysite::Extensions::Declared::run_action(
+        $DOCROOT, $action, \%p,
+        { user => '', caps => {}, groups => [], reach => {}, public => 1, ip => _request_ip(), channel => 'mcp' } )
+        if $public;
     return Lazysite::Extensions::Declared::run_action(
         $DOCROOT, $action, \%p,
         { user => $user, caps => $caps || {}, groups => [@Lazysite::Auth::Acl::user_groups],
@@ -2747,9 +2753,12 @@ my %TOOLS = (
             description => $d->{description},
             inputSchema => $d->{inputSchema},
             cap         => $d->{cap},
-            ( exists $d->{cap_also} ? ( cap_also => $d->{cap_also} ) : () ),
-            ( defined $d->{title}   ? ( title    => $d->{title} )    : () ),
-            run => sub { my ( $a, $user, $caps ) = @_; _run_declared( $action, $a, $user, $caps ) },
+            ( exists $d->{cap_also} ? ( cap_also  => $d->{cap_also} ) : () ),
+            ( defined $d->{title}   ? ( title     => $d->{title} )    : () ),
+            ( $d->{public}          ? ( public    => 1 )              : () ),
+            ( $d->{sensitive}       ? ( sensitive => 1 )              : () ),
+            ( $d->{public} ? ( public_enabled => sub { Lazysite::Extensions::Declared::action_enabled( $DOCROOT, $action ) } ) : () ),
+            run => sub { my ( $a, $user, $caps, $public ) = @_; _run_declared( $action, $a, $user, $caps, $public ) },
         };
     }
     # SM1369 X4 (ruling 192): a capability a declared handler type names opens the
@@ -4836,7 +4845,7 @@ sub _listing_reduced_because {
 }
 
 sub tool_list {
-    my ($caps) = @_;
+    my ( $caps, $public ) = @_;
     my $reduced = _listing_reduced_because($caps);
 
     # SM196: when $caps is defined (a resolved session), filter to the tools this
@@ -4846,11 +4855,16 @@ sub tool_list {
     # unchanged either way (tools/call still gates); this only aligns discovery.
     my @list;
     for my $name ( sort keys %TOOLS ) {
+        my $is_public = 0;
         if ( defined $caps ) {
             next unless _tool_callable( $name, $TOOLS{$name}, $caps );
         }
+        elsif ( $INTROSPECTION_TOOLS{$name} ) { }
+        elsif ( $public && _public_tool_open( $TOOLS{$name} ) ) {
+            $is_public = 1;    # SM1662: a public tool is listed as itself
+        }
         else {
-            next unless $INTROSPECTION_TOOLS{$name};
+            next;
         }
         my $a = $ANNOTATE{$name} || [ 0, 0, 1, 0, 0 ];
 
@@ -4860,7 +4874,7 @@ sub tool_list {
         # silently, and the caller this is for is a language model reading the
         # description. One place, not two.
         my $desc = $TOOLS{$name}{description};
-        if ( defined $reduced ) {
+        if ( defined $reduced && !$is_public ) {
             $desc = "THIS LISTING IS REDUCED TO INTROSPECTION: $reduced. "
                 . 'The tools named in the connector instructions and in '
                 . 'describe_capabilities exist on this server; they appear here once '
@@ -4905,6 +4919,230 @@ sub tool_list {
     return \@list;
 }
 
+# SM1662 (C2, C3): THE PUBLIC CALLER. A caller with no account, on a site that has
+# switched `mcp_public` on, may list and call the tools an extension declares
+# public. It is told apart from every other caller by ONE fact, kept here: no
+# Authorization header was sent at all. A header that was sent and does not
+# verify is never a public caller - a broken credential is not quietly made
+# anonymous - so the test is on the header, not on the outcome of verifying it.
+{
+    my $on;
+
+    sub _public_switch_on {
+        $on = Lazysite::Util::service_enabled( $DOCROOT, 'mcp_public' ) ? 1 : 0 unless defined $on;
+        return $on;
+    }
+}
+
+sub _auth_header_sent {
+    return scalar grep { defined $_ && length $_ } $ENV{HTTP_AUTHORIZATION}, $ENV{REDIRECT_HTTP_AUTHORIZATION};
+}
+
+# Is this tool one a caller with no account may reach: declared public, its
+# extension on now. A tool that is missing, or not public, or whose extension is
+# off, is the same answer: no.
+sub _public_tool_open {
+    my ($tool) = @_;
+    return 0 unless ref $tool eq 'HASH' && $tool->{public} && ref $tool->{public_enabled} eq 'CODE';
+    return $tool->{public_enabled}->() ? 1 : 0;
+}
+
+# May a request with NO verified account be a public caller for this tool?
+sub _public_caller_may {
+    my ($tool) = @_;
+    return 0 unless _public_switch_on();
+    return 0 if _auth_header_sent();
+    return _public_tool_open($tool);
+}
+
+# Does tools/list for this request carry the public tools? With the switch on and
+# no header sent, which is when a call would run.
+sub _public_listing { return _public_switch_on() && !_auth_header_sent() ? 1 : 0 }
+
+# What the instructions and the discovery document add when the switch is on.
+sub _mcp_public_note {
+    return '' unless _public_switch_on();
+    return ' This site offers PUBLIC TOOLS: with no credential at all, tools/list shows them '
+        . 'beside whoami and describe_capabilities, and you may call them with no credential. '
+        . 'A request that carries a credential which does not verify is refused, never '
+        . 'run as public.';
+}
+
+# SM1662 (C4): the refusal of a public call by its limit, in the shape of the
+# door's other refusals: a JSON-RPC error whose data names the kind and says
+# whether to retry. A count that could not be taken is the other kind (a fault
+# of the site, which waiting does not mend).
+sub _send_public_refusal {
+    my ( $id, $c ) = @_;
+    if ( $c->{cannot_tell} ) {
+        my $busy = $c->{busy} ? 1 : 0;
+        binmode STDOUT;
+        print "Status: 503 Service Unavailable\r\n";
+        print "Content-Type: application/json\r\n";
+        print "MCP-Protocol-Version: $PROTOCOL\r\n";
+        print _door_headers();
+        print "\r\n";
+        print encode_json( { jsonrpc => '2.0', id => $id,
+                error => { code => -32003,
+                    message => ( $busy
+                        ? 'Public calls are being counted for other visitors just now. Try again in a few seconds.'
+                        : 'Public calls cannot be counted on this site just now, so none is accepted. Tell the site operator.' ),
+                    data => { kind => ( $busy ? 'busy' : 'cannot-tell' ), retryable => ( $busy ? JSON::PP::true : JSON::PP::false ),
+                        ( $busy ? ( retry_after => 10 ) : () ) } } } );
+        exit 0;
+    }
+    my $mins = int( ( $c->{retry_after} + 59 ) / 60 );
+    $mins = 1 if $mins < 1;
+    send_json( { jsonrpc => '2.0', id => $id,
+            error => { code => -32005,
+                message => 'Too many public calls from ' . ( $c->{axis} eq 'site' ? 'all visitors to this site' : 'this address' )
+                    . " in the last hour. Try again in about $mins minute" . ( $mins == 1 ? '' : 's' ) . '.',
+                data => { kind => 'rate', retryable => JSON::PP::true, retry_after => $c->{retry_after} } } } );
+}
+
+# The public caller's call, from the door. Exits. Reached only when
+# _public_caller_may said yes: the switch is on, no Authorization header was sent,
+# and the tool is public with its extension on.
+#
+# EVERY PER-ACCOUNT GATE THAT RUNS BETWEEN VERIFY_BEARER AND THE RUN, read one by
+# one (t/unit/mcp/1662 holds the ones that apply):
+#   interactive manager account  - cannot apply: no account, no capability.
+#   the `mcp` channel capability - replaced: the tool is public and its extension is on.
+#   the tool's capability        - cannot apply: a public row has no capability
+#                                  (declared_tools gives cap undef, check_declared reads
+#                                  no gate for it), and no cap_also, no cap_path.
+#   the path-aware carve-outs    - cannot apply: a declared tool is never path_aware and
+#                                  has no path_args.
+#   the dav scope pass           - cannot apply for the same reason; the globals it
+#                                  would set are set below to the confined, empty value.
+#   instance_wide                - APPLIED: refused for this caller.
+#   data and file globals        - APPLIED: confined, no scope, no caps.
+#   validate_args                - APPLIED, after the limit, so it cannot be used to flood.
+#   maintenance                  - APPLIED, with no capability held.
+sub _public_call {
+    my ( $id, $name, $tool, $params ) = @_;
+    Lazysite::Timing::to('render');
+    my $args = $params->{arguments} || {};
+    rpc_error( $id, -32602, "The arguments for $name must be a JSON object." ) unless ref $args eq 'HASH';
+
+    my %iw      = Lazysite::ControlApi::Actions::instance_wide();
+    my %twin    = Lazysite::ControlApi::Actions::mcp_twins();
+    my %iw_tool = map { $twin{$_} => $_ } grep { defined $twin{$_} } keys %iw;
+    rpc_error( $id, -32002,
+        "'$name' changes the whole instance, and a caller with no account changes no "
+            . 'instance-wide setting. Do not retry.' )
+        if $iw_tool{$name};
+
+    send_maintenance( $id, {} );
+
+    my $ip    = _request_ip();
+    my $class = ( $ANNOTATE{$name} || [] )->[0] ? 'read' : 'write';
+    require Lazysite::PublicCalls;
+    my $c = Lazysite::PublicCalls::charge( lazysite_dir => $LAZYSITE_DIR, ip => $ip, class => $class );
+    unless ( $c->{ok} ) {
+        audit_log( '', 'public-call', $name, $ip, 'fail', 'mcp', "rate limit: $c->{why}" )
+            if $c->{first_refusal};
+
+        # A count that cannot be taken is said to the audit trail once an hour.
+        audit_log( '', 'public-call', $name, $ip, 'fail', 'mcp', 'the call counter cannot be used' )
+            if $c->{cannot_tell} && Lazysite::PublicCalls::once_an_hour( $LAZYSITE_DIR, 'audit-cannot-tell' );
+        _send_public_refusal( $id, $c );
+    }
+
+    # What the caller sent is not written down: the trail says only that it was refused.
+    if ( my $bad = validate_args( $name, $tool, $args ) ) {
+        audit_log( '', 'public-call', $name, $ip, 'fail', 'mcp', 'invalid arguments' );
+        rpc_error( $id, -32602, $bad );
+    }
+
+    # The same context an account's call is run in, for nobody: setup_context sets
+    # the site's roots and an empty actor on every manager module, and the ACL
+    # module's DOCROOT, an empty user and token_auth (never an operator), and
+    # no groups: the store has none for the empty name.
+    setup_context('');
+    no warnings 'once';
+
+    # The data and file surfaces see a confined caller that reaches no domain.
+    local $CALL_SCOPES = [];
+    @Lazysite::Manager::Data::CALLER_SCOPES   = ();
+    $Lazysite::Manager::Data::CALLER_CONFINED = 1;
+    $Lazysite::Manager::Files::CALLER_SCOPES  = [];
+    $Lazysite::Manager::Files::CALLER_CAPS    = {};
+    %Lazysite::Auth::Acl::token_caps          = ();
+
+    Lazysite::Timing::to( $READ{$name} ? 'render' : 'write' );
+    my $out = eval { $tool->{run}->( $args, '', {}, 1 ) };
+    if ($@) {
+        # Not the error: it can carry what the call carried.
+        log_event( 'ERROR', 'mcp', 'tool died', tool => $name, public => 1 );
+        audit_log( '', 'public-call', $name, $ip, 'fail', 'mcp', 'crashed: the handler failed' );
+        rpc_error( $id, -32603, "Tool error: $name" );
+    }
+    my $aok = ref $out eq 'HASH' && $out->{ok} ? 1 : 0;
+    log_event( 'INFO', 'mcp', 'tool call', tool => $name, user => '', public => 1, ok => $aok );
+    delete $out->{audit_target} if ref $out eq 'HASH';
+    my $kind = ref $out eq 'HASH' && defined $out->{kind} && !ref $out->{kind} && $out->{kind} =~ /\A[A-Za-z0-9_-]{1,40}\z/ ? $out->{kind} : '';
+    audit_log( '', 'public-call', $name, $ip, ( $aok ? 'ok' : 'fail' ), 'mcp', ( $aok ? '' : $kind ) );
+    _tool_answer( $id, $out );
+}
+
+# What a tool call answers, from the result the tool gave. Shared by the account
+# path and the public caller.
+#
+# SM101: tell the agent whether a retry could ever succeed, so it backs off on a
+# permanent refusal (permission, blocked, bad path, already-exists, ...) instead
+# of hammering. Only a small set of kinds is genuinely transient.
+#
+# SM1662 (C8): A HANDLER'S REFUSAL MAY SAY IT CAN BE RETRIED. `retryable` of 0 or 1
+# in the result is the handler's own word and wins over the door's rule (which
+# knows only kinds); a refusal that carries none, or one that is not 0 or 1, is
+# marked by the rule as before. It names no extension: any handler may say it.
+sub _handler_retryable {
+    my ($out) = @_;
+    my $v = $out->{retryable};
+    return undef unless defined $v;
+    if ( ref $v ) {
+        return undef unless Scalar::Util::blessed($v) && $v->isa('JSON::PP::Boolean');
+        return $v ? 1 : 0;
+    }
+    return $v =~ /\A[01]\z/ ? 0 + $v : undef;
+}
+
+sub _tool_answer {
+    my ( $id, $out ) = @_;
+    if ( ref $out eq 'HASH' && !$out->{ok} ) {
+        my $own   = _handler_retryable($out);
+        my $retry = defined $own ? $own : ( $TRANSIENT{ $out->{kind} // '' } ? 1 : 0 );
+        $out->{retryable} = $retry ? JSON::PP::true : JSON::PP::false;
+        $out->{hint} = 'Do not retry - this will not succeed unless the request changes '
+            . 'or the sysop grants access.'
+            if !$retry && !defined $out->{hint};
+    }
+
+    my $is_err = ( ref $out eq 'HASH' && $out->{ok} ) ? JSON::PP::false : JSON::PP::true;
+
+    # SM353: `ok` is a boolean here too, coerced at the one point every tool
+    # result passes through rather than in each handler. MCP was not internally
+    # consistent either - describe_capabilities emitted true and validate_page
+    # emitted 1 - so this is not the API being brought into line with MCP, it is
+    # both surfaces being given a rule where there was none. Mirrors
+    # Lazysite::Manager::Common::respond; t/lint/57 pins the pair.
+    $out->{ok} = $out->{ok} ? JSON::PP::true : JSON::PP::false
+        if ref $out eq 'HASH' && exists $out->{ok};
+
+    # The text part is $out re-serialised to JSON. encode_json emits UTF-8 BYTES;
+    # decode them back to characters so the OUTER encode_json (in send_json)
+    # encodes them exactly once - otherwise non-ASCII in the text part is
+    # double-encoded into mojibake (the structuredContent part is already fine).
+    my $text = encode_json($out);
+    utf8::decode($text);
+    rpc_result( $id, {
+            content           => [ { type => 'text', text => $text } ],
+            structuredContent => $out,
+            isError           => $is_err,
+    } );
+}
+
 # --- request handling -----------------------------------------------------
 
 # Service killswitch (0.9.0): the MCP surface is OFF unless the sysop enables
@@ -4945,6 +5183,12 @@ my $method = $req->{method} // '';
 if ( !defined $id ) {
     send_status( 202, 'Accepted' );
 }
+
+# SM1662: `params`, when sent, is an object. Anything else was a crash here
+# (a HASH read of a string or a list) before any credential was looked at; it is
+# refused for every method, and what it held is not written anywhere.
+rpc_error( $id, -32602, 'params must be a JSON object.' )
+    if defined $req->{params} && ref $req->{params} ne 'HASH';
 
 # SM179 P7: when this instance is a language set, append a paragraph to the
 # connector instructions stating the invariant, the rule, the pointer and the
@@ -5019,6 +5263,7 @@ if ( $method eq 'initialize' ) {
                 . 'hits out of the HUMAN visitor counts - they are recorded as '
                 . 'bot traffic rather than dropped, so a sysop can still see '
                 . 'what their tooling did.'
+                . _mcp_public_note()
                 . _mcp_language_note(),
     } );
 }
@@ -5037,7 +5282,7 @@ elsif ( $method eq 'tools/list' ) {
     my ( $lu, $lcaps ) = verify_bearer();
     Lazysite::Timing::operator(1) if defined $lu;    # SM1144: a verified connector
     Lazysite::Timing::to('render');
-    rpc_result( $id, { tools => tool_list( defined $lu ? $lcaps : undef ) } );
+    rpc_result( $id, { tools => tool_list( ( defined $lu ? $lcaps : undef ), ( defined $lu ? 0 : _public_listing() ) ) } );
 }
 elsif ( $method eq 'tools/call' ) {
     my $params = $req->{params} || {};
@@ -5051,7 +5296,15 @@ elsif ( $method eq 'tools/call' ) {
     Lazysite::Timing::to('identity');    # SM1144
     my ( $user, $caps ) = verify_bearer();
     send_cannot_tell( $id, $BEARER_CANNOT_TELL ) if length $BEARER_CANNOT_TELL;
-    send_401($id)                                   unless defined $user;
+    # SM1662 (C3): with the switch on, a request that sent NO Authorization header
+    # and names a public tool of an extension that is on runs as the public caller.
+    # Every other request with no verified account - a name that is not public, a
+    # public tool of an extension that is off, a name that does not exist, and any
+    # header that was sent and did not verify - is the one 401 of today.
+    unless ( defined $user ) {
+        _public_call( $id, $name, $tool, $params ) if _public_caller_may($tool);
+        send_401($id);
+    }
     send_maintenance( $id, $caps );    # SM1118: after the credential, before any tool
     Lazysite::Timing::operator(1);    # SM1144: a verified connector is shown the phases
     Lazysite::Timing::to('render');
@@ -5372,39 +5625,7 @@ elsif ( $method eq 'tools/call' ) {
 
     }
 
-    # SM101: tell the agent whether a retry could ever succeed, so it backs off on a
-    # permanent refusal (permission, blocked, bad path, already-exists, ...) instead
-    # of hammering. Only a small set of kinds is genuinely transient.
-    if ( ref $out eq 'HASH' && !$out->{ok} ) {
-        my $retry = $TRANSIENT{ $out->{kind} // '' } ? 1 : 0;
-        $out->{retryable} = $retry ? JSON::PP::true : JSON::PP::false;
-        $out->{hint} = 'Do not retry - this will not succeed unless the request changes '
-            . 'or the sysop grants access.'
-            if !$retry && !defined $out->{hint};
-    }
-
-    my $is_err = ( ref $out eq 'HASH' && $out->{ok} ) ? JSON::PP::false : JSON::PP::true;
-
-    # SM353: `ok` is a boolean here too, coerced at the one point every tool
-    # result passes through rather than in each handler. MCP was not internally
-    # consistent either - describe_capabilities emitted true and validate_page
-    # emitted 1 - so this is not the API being brought into line with MCP, it is
-    # both surfaces being given a rule where there was none. Mirrors
-    # Lazysite::Manager::Common::respond; t/lint/57 pins the pair.
-    $out->{ok} = $out->{ok} ? JSON::PP::true : JSON::PP::false
-        if ref $out eq 'HASH' && exists $out->{ok};
-
-    # The text part is $out re-serialised to JSON. encode_json emits UTF-8 BYTES;
-    # decode them back to characters so the OUTER encode_json (in send_json)
-    # encodes them exactly once - otherwise non-ASCII in the text part is
-    # double-encoded into mojibake (the structuredContent part is already fine).
-    my $text = encode_json($out);
-    utf8::decode($text);
-    rpc_result( $id, {
-            content           => [ { type => 'text', text => $text } ],
-            structuredContent => $out,
-            isError           => $is_err,
-    } );
+    _tool_answer( $id, $out );
 }
 else {
     rpc_error( $id, -32601, "Method not found: $method" );

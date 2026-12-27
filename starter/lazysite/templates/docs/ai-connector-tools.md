@@ -591,6 +591,69 @@ The end-to-end recipe (`migrate-site`) is in `describe_capabilities` under
 `tasks`: **site_backup on the source -> (download + site-backup-upload if a
 different instance) -> site_apply on the target -> verify.**
 
+## Public tools
+
+An extension may declare a tool public (a row with `gate => 'PUBLIC'`). It is
+for what a site already offers every visitor: a search, a page, a price. It is
+off unless the operator sets `mcp_public: true` in `lazysite.conf`; with it off
+nothing here applies and every answer of the endpoint is as described above.
+
+With it on:
+
+- `tools/list` with no `Authorization` header lists `whoami`,
+  `describe_capabilities` and every public tool of an extension that is on, with
+  its real description. A verified account sees what it sees without the switch.
+- `tools/call` with no `Authorization` header, naming such a tool, runs it with
+  no account: the handler is told the user is empty, holds no capability or
+  group, and that the call is `public`. Any other name with no header (a tool
+  that is not public, one of an extension that is off, one that does not exist)
+  answers the same `401`.
+- A request that carries an `Authorization` header that does not verify is
+  refused with `401` and is never run as public.
+- The site's maintenance answer applies, and so do the tool's argument checks.
+
+A public call is counted, once it is past the maintenance and instance-wide checks, for the visitor's address (an IPv6 address by its
+/64) and for the site, in the last hour, as a read or a write (a tool that
+changes something, a sensitive one included). Past a limit the call is a
+JSON-RPC error with `error.data.kind` `rate`, `retryable` true and `retry_after`
+in seconds. The limits are set in `lazysite.conf`, whole numbers from 1 to
+100000, and each takes its default when the value is anything else:
+
+| Setting | Default |
+|---|---|
+| `mcp_public_write_per_address_hour` | 10 |
+| `mcp_public_write_per_hour` | 200 |
+| `mcp_public_read_per_address_hour` | 120 |
+| `mcp_public_read_per_hour` | 2000 |
+
+The count is kept in `lazysite/logs/public-calls.tsv`. If it cannot be read or
+written the call is refused (`error.data.kind` `cannot-tell`, not retryable) and
+the operator's log says why, once an hour. A call that cannot have the count's
+lock within ten seconds is refused as `busy`, which is retryable.
+
+A call that reaches the count writes one audit line (action `public-call`, the
+tool, the address, `ok` or `fail`, origin `mcp`) with no argument in it: one that
+ran, one the handler refused, one refused for its arguments, a crash. A refusal
+by a limit is written once for an address, class and hour, and a count that
+cannot be taken once an hour. A call refused for maintenance, for `instance_wide`
+or for arguments that are not an object is not counted and not written, and
+neither is a name answered with the `401`. With `audit_trail: off` none is
+written. `/.well-known/ai-partner` carries `public_tools`, true only when
+`mcp_enabled` and `mcp_public` are both on.
+
+The address counted is the request address. Behind a front proxy it is the
+visitor's only when the proxy is named in `trusted_proxies`. With no
+`trusted_proxies` line the engine believes `X-Forwarded-For` from any private
+peer (10/8, 172.16/12, 192.168/16) and ignores it from a public one. A site
+whose web server reaches the engine from a private address that is not its
+proxy must set `trusted_proxies` (a list, or `none`), or a visitor can change
+the address it is counted under and evade the per-address limit; only the
+site limit then holds.
+
+A handler's own refusal may carry `retryable` (0 or 1), which the endpoint
+passes on; without it the endpoint marks a refusal retryable only for the
+kinds `lock-held`, `locked`, `rate-limited` and `busy`.
+
 ## Error model
 
 A failed tool result is `{ ok: 0, error, kind }`. The `kind` lets an agent tell

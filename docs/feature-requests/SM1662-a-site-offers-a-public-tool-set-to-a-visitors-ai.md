@@ -5,7 +5,7 @@ subtitle: "Read tools that return what a visitor with no account can see, write 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (a public tool set separate from the management tools). Specified 27 December 2026. Step 1 (C1 and C5: the PUBLIC gate, title and sensitive keys, fifth annotation slot, lint) is built on a branch; who may list or call a tool is unchanged, and tools/list gains a sensitiveHint field. Steps 2 to 5 are not built."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built on branches: step 1 (the PUBLIC gate, title, sensitive) and step 2 (the mcp_public switch, the public caller at the MCP door, the hourly limits and audit line, retryable on a refusal). Steps 3 to 5 (the extension, its form tool, scopes) are not built."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -136,7 +136,7 @@ Written from the rulings of 25 and 27 December and the two platforms' pages abov
 - a write or a sensitive write: 10 for each address and 200 for the site in an hour (as ruled);
 - a read: 120 for each address and 2,000 for the site in an hour (see the first point below).
 
-Every public call, a read included, writes one line to the audit log: empty user, action `public-call`, the tool, the address, `ok` or `fail`, origin `mcp`. A refusal by the limit is written once for an address in an hour. Arguments are not written. The count is kept in a file of the engine's own under `lazysite/`, written under a lock and pruned by the hour; a count that cannot be read refuses the call.
+A call that reaches the count, a read included, writes one line to the audit log: empty user, action `public-call`, the tool, the address, `ok` or `fail`, origin `mcp`. A refusal by the limit is written once for an address in an hour. Arguments are not written. The count is kept in a file of the engine's own under `lazysite/`, written under a lock and pruned by the hour; a count that cannot be read refuses the call.
 
 **C5. Classes published and held true.** The annotations table gains `sensitive`. `tools/list` publishes for every tool `title` where the row has one, and for a sensitive tool `destructiveHint: true` and `sensitiveHint: true`. A tool with `mutates` is never published as read only. A lint holds: every `PUBLIC` row has a title and a class, and no `PUBLIC` row takes a parameter named `method`.
 
@@ -223,6 +223,57 @@ Seen and left:
 - `sensitive` is a declared row's flag only: core's own actions carry `0` in the fifth slot, and a core action cannot declare it.
 - Lints 14 and 23 class a declared row with no capability by its `always_reason`, so the first shipped `PUBLIC` row will need them extended, with `public_reason` held to the same length check. That belongs to step 2.
 - The brief's wording for the lint, "has both no `mutates` and `sensitive`", was read as `sensitive` without `mutates`, since a plain read has neither and is a valid class.
+
+# Built on 27 December 2026: step 2 (C2, C3, C4, C8)
+
+Built on the branch `claude/sm1662-a-caller-with-no-account-may-call-a-public-tool`, on top of step 1. With `mcp_public` off (the default) every answer of the door is what it was; `t/unit/mcp/1675-the-door-with-the-public-switch-off-answers-as-before.t` holds thirty-two answers whole, captured from the unchanged door in the branch's first commit.
+
+Built:
+
+- C2. The switch `mcp_public` in `lazysite.conf`, read by `Lazysite::Util::service_enabled` as `mcp_enabled` is. `/.well-known/ai-partner` (`_ai_partner_doc`) gains `public_tools`, true or false, read by `_conf_flag_enabled` as its other flags are, so the processor loads nothing of the `Lazysite::` tree. The `initialize` instructions and `modes.mcp` gain a sentence only when the switch is on; with it off their text is as it was, and it is true.
+- C3. In `lazysite-mcp.pl`: the loader copies `public` and `sensitive` to the tool, and a `public_enabled` closure that asks `Lazysite::Extensions::Declared::action_enabled` (new; `run_action` uses the same `_extension_state`). `tools/list` with no `Authorization` header lists the public tools of enabled extensions with their real descriptions; an account's listing is unchanged, and so is the listing for a header that does not verify. `tools/call` with no header, naming a public tool of an enabled extension, runs `_public_call`; every other request with no verified account is the one `send_401`, and any header sent that does not verify (tested on the header, not on the outcome, so `0` and an empty-looking `Bearer` count) is never public. The handler is run through `_run_declared` with `user => ''`, `caps => {}`, `groups => []`, `reach => {}`, `public => 1`, the address and `mcp`.
+- C4. `lib/Lazysite/PublicCalls.pm` (new; own test) counts the last hour for the address (an IPv6 address by its /64) and the site, by class, in `lazysite/logs/public-calls.tsv` under a sidecar lock, and refuses through `within_caps`. Settings `mcp_public_write_per_address_hour` 10, `mcp_public_write_per_hour` 200, `mcp_public_read_per_address_hour` 120, `mcp_public_read_per_hour` 2000, whole numbers 1 to 100000, else the default (said in the log once an hour). A counter that cannot be read or written refuses with kind `cannot-tell`. The refusal for a limit is a JSON-RPC error with `data.kind` `rate`, `retryable` true and `retry_after`. One `public-call` audit line for each call that reaches the count (one that ran, one the handler refused, one refused for its arguments, a crash); the refusal by a limit is written once for an address, class and hour, and a count that cannot be taken once an hour. Not written: a call refused for maintenance, for `instance_wide` or for arguments that are not an object, a `401`, and anything with `audit_trail: off`. The module is listed under the `logs` store in `Lazysite::Stores`.
+- C8. `_tool_answer` takes a handler's `retryable` (0 or 1) over the door's rule by kind; any other value is ignored and the rule stands. The account path shares the function.
+- Lint 23 classes a declared row with no capability by its `always_reason` or its `public_reason`, held to the same length, with the classing shown on fixture rows. Lint 14 reads no reason: it reads the gate tables, in which a `PUBLIC` row is `ALWAYS`, so it needed no change.
+- Documents: `docs/SECURITY.md` (a register entry), `docs/FEATURES.md` (Part VII), `ai-connector-tools.md` (a section "Public tools") and `ai-connector-setup.md`.
+
+Every per-account gate between `verify_bearer` and the run, and what the public caller gets:
+
+```datatable
+columns: Gate | For the public caller
+widths: 5cm | X
+bold: 1
+---
+The interactive manager account (`manager_ui` and `ui`) | Cannot apply: there is no account and no capability.
+The `mcp` channel capability | Replaced by the test that the tool is public and its extension is on.
+The tool's capability (`cap`, `cap_also`, `cap_path`) | Cannot apply: a `PUBLIC` row has no capability, so `declared_tools` gives `cap` undef; a declared tool has no `cap_also` or `cap_path`.
+The path-aware gate and the carve-outs (`path_aware`, `path_args`) | Cannot apply: a declared tool is never `path_aware` and declares no `path_args`.
+The scope pass (`dav_scopes`, `$CALL_SCOPES`) | Cannot apply for the same reason; `$CALL_SCOPES` is set to an empty list, so a walk that reads it reaches no domain.
+`instance_wide` | Applied: refused for the public caller, before the count, with `-32002` and no audit line.
+The data and file globals (`CALLER_SCOPES`, `CALLER_CONFINED`, `CALLER_CAPS`, `token_caps`) | Applied: set to a confined caller with no scope and no capability.
+`setup_context` | Called with an empty user. It sets, for nobody: `Manager::Files` (`DOCROOT`, `LOCK_DIR`, `auth_user` empty, `action`), `Themes`, `Nav`, `Layouts`, `Domains`, `Data` (`DOCROOT`, `auth_user` empty), `Common` (`DOCROOT`, `action`), `SitePackage`, `Extensions`, `Notices`, `Handlers`, `Artifact` (each its root) and the access module (`DOCROOT`, `auth_user` empty, `token_auth` 1: never an operator). `@user_groups` is emptied after it. No account's settings are loaded and the users tool is not run. A verifier found the first build left the access module's `token_auth` unset, so `_is_operator` and `may_read_any_rule` answered yes; a test now holds 0 and 0 on a site with and without a manager group.
+`validate_args` | Applied, after the count (so a call with bad arguments spends the budget and is logged), with a constant detail in the audit line.
+The maintenance answer | Applied with no capability held, before the count.
+```
+
+Not built: C6, C7, any extension.
+
+The per-address count is only as true as `trusted_proxies`; see the point for the owner under Seen and left.
+
+Seen and left:
+
+- The brief's order for the run was validate, maintenance, then the handler. The count is placed before validation so a flood of calls with bad arguments is counted and logged as any other; maintenance and `instance_wide` refusals come before the count, and write no audit line. Whoever reviews this may want either ordering held by a test; the present one is.
+- The filing's C3 says a verified account calling a `PUBLIC` tool gets the same context as the public caller, with its `user`. The step's brief says unchanged path. It is unchanged: that account's context has no `public` key and carries its groups and reach.
+- `Lazysite::Extensions::Hooks::call_hook` logs a handler's death message at WARN; a handler that puts its argument in its own `die` text writes it there. For a public caller the answer says only that the tool cannot run now.
+- The 401 for a header that is present is decided by whether `HTTP_AUTHORIZATION` or `REDIRECT_HTTP_AUTHORIZATION` holds anything. `verify_bearer` and `send_401` use `||`, so a header of `0` is read there as none; the door's new test does not.
+- `public_tools` in ai-partner is true only when `mcp_enabled` and `mcp_public` are both on (a verifier's point; the first build followed the switch alone). With `mcp_enabled` off a POST to the endpoint is a 200 with -32601, not a 404.
+- For the owner: the per-address count reads the one address reader, `Lazysite::Util::request_address`, which under the default trust set believes `X-Forwarded-For` from any private peer. A site whose web server reaches the engine from a private address that is not its proxy must set `trusted_proxies`, or a visitor can change the address it is counted under, the per-address limit is evaded and only the site limit holds. A test pins both halves (a public peer's header is ignored, a private peer's believed); the manual and `docs/SECURITY.md` say it. Whether the default trust set should stay is the owner's.
+- `log_event` now makes every control character in an extra's value a space and cuts a value at 1000 characters; a public call's hook death is logged with no death text. A public tool counts as open only when `Hooks::hook_ready` (shared with `call_hook`) says it would run.
+- A counter's torn last line is dropped, a read error or a file over 16 MiB refuses, the lock is waited ten seconds and then a retryable `busy`, the settings' maximum is 100000, and the counter's log lines are written once an hour.
+- `params` that is not an object is refused with -32602 for every method before authentication.
+- `audit_trail: off` also stops the `public-call` lines.
+- Left by the second security read, each smaller than a fault that holds the step: a public tool whose module does not compile is still listed and counted, and answers `cannot run now` (readiness cannot know without loading it); the once-an-hour record of what was logged is rewritten with no lock, so calls at one moment can say a line more than once an hour; `log_event` cleans C0 controls and DEL only, so U+0085, U+009B and U+2028 pass in an account's death text; a held counter lock keeps a worker up to ten seconds for each public call; and `call_hook` reads `public` from its last argument, so a sign-in provider's session record with a truthy `public` field would lose its death text in the log.
+- Uncertain tests do not skip: the one line the door writes when a tool's run dies (`tool died`) cannot be provoked through a handler, since the loader catches a handler's death, so the test reads the source of `_public_call` for it.
 
 # Not checked
 

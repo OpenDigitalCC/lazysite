@@ -153,7 +153,8 @@ MCP
   [Tools](/docs/ai-connector-tools#tools)). `initialize` and `tools/list` are
   open (discovery); a `tools/call` requires authentication. An unauthenticated tool call returns
   HTTP 401 with a `WWW-Authenticate` challenge so an OAuth client starts the
-  sign-in flow.
+  sign-in flow. That is what the endpoint does unless the operator has set
+  `mcp_public: true` in `lazysite.conf` (see [Public tools](/docs/ai-connector-tools#publictools)).
 
 WebDAV
 : `https://YOUR-SITE/dav/` - content, assets, layout/theme files, and

@@ -185,6 +185,7 @@ my @STORES = (
         modules => [ 'lazysite-manager-api.pl', 'extensions/stats.pl', 'lib/Lazysite/Notify.pm',
             'lib/Lazysite/Manager/Notices.pm',
             'lib/Lazysite/Manager/AuditTrail.pm',    # SM944 S31: the audit trail's reader
+            'lib/Lazysite/PublicCalls.pm',
         ],
     },
     { dir => 'backups',

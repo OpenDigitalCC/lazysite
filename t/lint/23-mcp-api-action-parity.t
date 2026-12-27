@@ -67,10 +67,31 @@ my %CONNECTOR_GATED = map { $_ => 1 } qw(connector-call connector_call);
 # (`always_reason`, refused at the index build without one) - the same
 # discipline as this file's lists, written where the row is. Each such row and
 # its twin has no capability home for the reason it gives.
+#
+# SM1662: so does a PUBLIC row (gated as ALWAYS), by its `public_reason`. The
+# classing is one sub, shown on fixture rows below because no shipped extension
+# declares a PUBLIC row yet.
+sub no_capability_reason {
+    my ($s) = @_;
+    return ( 'ALWAYS', $s->{always_reason} ) if defined $s->{always_reason};
+    return ( 'PUBLIC', $s->{public_reason} ) if defined $s->{public_reason};
+    return;
+}
+{
+    my $long = 'it reads only what the site already shows every visitor';
+    is_deeply( [ no_capability_reason( { always_reason => $long } ) ], [ 'ALWAYS', $long ], 'an ALWAYS row is classed by its always_reason' );
+    is_deeply( [ no_capability_reason( { public_reason => $long } ) ], [ 'PUBLIC', $long ], 'a PUBLIC row is classed by its public_reason' );
+    is_deeply( [ no_capability_reason( { caps => ['x'] } ) ], [], 'a row with a capability is classed by neither' );
+    my ( undef, $short ) = no_capability_reason( { public_reason => 'because' } );
+    ok( !( length $short > 40 ), 'and a short public_reason would fail the length check the loop applies' );
+}
 for my $a ( keys %Lazysite::ControlApi::Actions::ACTION ) {
     my $s = $Lazysite::ControlApi::Actions::ACTION{$a};
-    next unless defined $s->{extension} && defined $s->{always_reason};
-    cmp_ok( length $s->{always_reason}, '>', 40, "$a (declared by $s->{extension}) gives its ALWAYS reason" );
+    # SM1662: a PUBLIC row is gated as an ALWAYS row and carries its reason as
+    # `public_reason`; it is classed by that, and held to the same length.
+    my ( $kind, $why ) = no_capability_reason($s);
+    next unless defined $s->{extension} && defined $kind;
+    cmp_ok( length $why, '>', 40, "$a (declared by $s->{extension}) gives its $kind reason" );
     $CONNECTOR_GATED{$a} = 1;
     $CONNECTOR_GATED{ $s->{mcp} } = 1 if defined $s->{mcp};
 }

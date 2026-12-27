@@ -8,7 +8,9 @@ package Lazysite::Util;
 # attributed to the right component.
 
 use strict;
-use Fcntl ();    # SM961: store_lock
+use Errno       ();
+use Time::HiRes ();
+use Fcntl       ();    # SM961: store_lock
 use warnings;
 use Lazysite::Paths ();
 use POSIX           ();
@@ -973,11 +975,29 @@ sub detach {
 # LAZYSITE_LOG_FORMAT. Component comes from $COMPONENT. Emitted diagnostics are
 # ALSO forwarded to syslog - at WARN and above unless forward_diagnostics says
 # otherwise, SM932 (see below). STDERR alone is not a sink this code can verify.
+# SM1662: AN EXTRA'S VALUE IS ONE LINE OF AT MOST 1000 CHARACTERS (_log_value_max). A value
+# can carry what a caller sent (a handler's die text, a path, a name), and a
+# newline in it began a line of its own - one a reader of the log, or of the
+# syslog copy, takes for the engine's. Every control character (C0, DEL) becomes
+# a space, and a value past the bound is cut and says so. The key and the
+# message are the engine's own words and are not touched.
+sub _log_value_max { return 1000 }
+
+sub _log_value {
+    my ($v) = @_;
+    return '' unless defined $v;
+    $v = "$v";
+    $v =~ s/[\x00-\x1f\x7f]/ /g;
+    $v = substr( $v, 0, _log_value_max() ) . q{...} if length $v > _log_value_max();
+    return $v;
+}
+
 sub log_event {
     my ( $level, $context, $message, %extra ) = @_;
     my $min_level = $ENV{LAZYSITE_LOG_LEVEL} // 'INFO';
     my %rank      = ( DEBUG => 0, INFO => 1, WARN => 2, ERROR => 3 );
     return if ( $rank{$level} // 1 ) < ( $rank{$min_level} // 1 );
+    $extra{$_} = _log_value( $extra{$_} ) for keys %extra;
     my $ts     = POSIX::strftime( '%Y-%m-%d %H:%M:%S', localtime );
     my $format = $ENV{LAZYSITE_LOG_FORMAT} // 'text';
     no warnings 'uninitialized';    # helper subs in unit tests may pass undef
@@ -1280,14 +1300,25 @@ sub Lazysite::Util::UmaskGuard::DESTROY {
     return;
 }
 
+# store_lock($path, [$wait_seconds]): with a wait, the lock is tried until the
+# time is up and then undef is returned with $! set to ETIMEDOUT; without, it
+# blocks as it always did.
 sub store_lock {
-    my ($path) = @_;
-    my ( $dir, $base ) = $path =~ m{\A(.*)/([^/]+)\z} ? ( $1, $2 ) : ( '.', $path );
+    my ( $path, $wait ) = @_;
+    my ( $dir,  $base ) = $path =~ m{\A(.*)/([^/]+)\z} ? ( $1, $2 ) : ( '.', $path );
     my $_store_umask = store_umask();
     open my $lk, '>>', "$dir/.$base.lock" or return undef;
     # T-115 (ruling 215): a lock beside a store in forms/ or auth/ takes the
     # store's mode, set rather than left to the umask (best effort).
     chmod 0660, "$dir/.$base.lock" if ( ( stat $lk )[2] & 07777 ) != 0660;
+    if ( defined $wait ) {
+        my $until = Time::HiRes::time() + $wait;
+        until ( flock( $lk, Fcntl::LOCK_EX() | Fcntl::LOCK_NB() ) ) {
+            if ( Time::HiRes::time() >= $until ) { $! = Errno::ETIMEDOUT(); return undef }
+            Time::HiRes::usleep(50_000);
+        }
+        return $lk;
+    }
     flock( $lk, Fcntl::LOCK_EX() ) or return undef;
     return $lk;
 }

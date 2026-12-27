@@ -1174,6 +1174,44 @@ sub _log {
 # failure with its reason, never an exception into the caller.
 sub call_hook {
     my ( $docroot, $id, $function, @args ) = @_;
+    my ( $ready, @r ) = hook_ready( $docroot, $id, $function );
+    return ( 0, @r ) unless $ready;
+    my ( $descriptor, $rel, $module, $fn ) = @r;
+
+    # SM1662: a caller with no account hands the hook a context that says so
+    # (`public`). What it carried is not logged when the hook dies, nor is it
+    # returned: the death text can hold a value that caller sent.
+    my $public = ref $args[-1] eq 'HASH' && $args[-1]{public} ? 1 : 0;
+
+    Lazysite::Extensions::add_payload_lib($descriptor);
+    unless ( eval { require $rel; 1 } ) {
+        my $why = $@ =~ s/\s+\z//r;
+        _log( 'WARN', 'a hook module did not load', extension => $id, module => $module, why => $why );
+        return ( 0, "$module did not load" );
+    }
+    my $code = $module->can($fn);
+    return ( 0, "$module has no function $fn" ) unless $code;
+
+    my @out;
+    unless ( eval { @out = $code->(@args); 1 } ) {
+        my $why = $@ =~ s/\s+\z//r;
+        if ($public) {
+            _log( 'WARN', 'a hook died', extension => $id, function => $function );
+            return ( 0, "$function died" );
+        }
+        _log( 'WARN', 'a hook died', extension => $id, function => $function, why => $why );
+        return ( 0, "$function died: $why" ); # SM1369 X3: the reason travels, so a caller's own line is complete
+    }
+    return ( 1, @out );
+}
+
+# IS THIS HOOK READY TO RUN NOW. The checks call_hook makes before it loads
+# anything, in one place so a caller that must know without running it (the MCP
+# door, listing a tool a caller with no account may call) asks the same question
+# call_hook does and the two cannot drift. ( 1, $descriptor, $file, $module, $fn )
+# or ( 0, $why ).
+sub hook_ready {
+    my ( $docroot, $id, $function ) = @_;
     return ( 0, 'no site' ) unless defined $docroot && length $docroot;
     my $lz    = Lazysite::Paths::lazysite_dir($docroot);
     my $entry = read_index($lz)->{extensions}{ $id // '' };
@@ -1205,22 +1243,7 @@ sub call_hook {
     return ( 0, "$module is already loaded from outside the extension" )
         if defined $INC{$rel} && $INC{$rel} ne "$lib/$rel";
 
-    Lazysite::Extensions::add_payload_lib($descriptor);
-    unless ( eval { require $rel; 1 } ) {
-        my $why = $@ =~ s/\s+\z//r;
-        _log( 'WARN', 'a hook module did not load', extension => $id, module => $module, why => $why );
-        return ( 0, "$module did not load" );
-    }
-    my $code = $module->can($fn);
-    return ( 0, "$module has no function $fn" ) unless $code;
-
-    my @out;
-    unless ( eval { @out = $code->(@args); 1 } ) {
-        my $why = $@ =~ s/\s+\z//r;
-        _log( 'WARN', 'a hook died', extension => $id, function => $function, why => $why );
-        return ( 0, "$function died: $why" ); # SM1369 X3: the reason travels, so a caller's own line is complete
-    }
-    return ( 1, @out );
+    return ( 1, $descriptor, $rel, $module, $fn );
 }
 
 # ---------------------------------------------------------------------------

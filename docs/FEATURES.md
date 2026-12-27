@@ -1887,6 +1887,23 @@ incomplete" vs "credential expired/revoked". A token client is never an operator
 per-file ACLs bind it as over WebDAV; each tool declares a required capability;
 reads are not audited unless refused or failed, writes are recorded as material events.
 
+**Public tools (SM1662, off by default).** With `mcp_public: true` in `lazysite.conf`,
+a request that sends no `Authorization` header at all is listed, and may call, the
+tools an extension declares public (`gate => 'PUBLIC'`), and only those: any other
+name answers the same `401`, and a header that does not verify is refused, never
+run as public. The handler is told the user is empty and the call is `public`. Each
+public call is counted for the visitor's address (an IPv6 address by its /64) and for
+the site, as a read or a write, over the last hour, and refused with a retryable `rate`
+error past `mcp_public_write_per_address_hour` (10), `mcp_public_write_per_hour` (200),
+`mcp_public_read_per_address_hour` (120) and `mcp_public_read_per_hour` (2000); a count
+that cannot be taken refuses the call. A call that reaches the count writes one
+`public-call` audit line with no argument (a limit refusal once for an address, class and
+hour; none for maintenance, `instance_wide`, non-object arguments or with
+`audit_trail: off`). `/.well-known/ai-partner` carries `public_tools`, true only with
+`mcp_enabled` and `mcp_public` both on. The per-address count believes `X-Forwarded-For`
+from a private peer unless `trusted_proxies` says otherwise. A handler's refusal may say
+`retryable`, which the endpoint passes on.
+
 The tools, by group (unauthenticated `tools/list` is filtered to the invocable
 subset - see connector reliability below):
 

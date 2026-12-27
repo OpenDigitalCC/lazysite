@@ -762,6 +762,11 @@ sub _ai_partner_doc {
     my $control  = _conf_flag_enabled('control_api_enabled');
     my $exchange = _conf_flag_enabled('token_exchange_enabled');
 
+    # SM1662 (C2): whether the MCP door offers public tools to a caller with no
+    # account. Read as the other switches are; the processor loads nothing of the
+    # Lazysite:: tree for it (ADR 0001).
+    my $public = $mcp && _conf_flag_enabled('mcp_public');
+
     my %endpoints;
     $endpoints{webdav}  = "$base/dav/"                            if $webdav;
     $endpoints{control} = "$base/cgi-bin/lazysite-manager-api.pl" if $control;
@@ -783,12 +788,20 @@ sub _ai_partner_doc {
         . 'the presenting credential may call: with no credential, or an account '
         . 'without the mcp capability, it lists only whoami and describe_capabilities, '
         . 'and their descriptions say why (SM714).'
+        . (
+        $public
+        ? ' This site also offers public tools: a request that sends no credential at all '
+            . 'is shown them as well, and may call them; a credential that does not verify '
+            . 'is refused, never run as public.'
+        : ''
+        )
         if $mcp;
 
     return {
-        site      => $base,
-        endpoints => \%endpoints,
-        modes     => \%modes,
+        site         => $base,
+        endpoints    => \%endpoints,
+        modes        => \%modes,
+        public_tools => ( $public ? JSON::PP::true() : JSON::PP::false() ),
 
         # SM910 WK2: WHY `endpoints` IS EMPTY, WHICH IT WOULD NOT SAY.
         #

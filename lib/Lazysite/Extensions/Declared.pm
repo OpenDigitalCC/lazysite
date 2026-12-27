@@ -26,7 +26,7 @@ use Exporter 'import';
 use Lazysite::Paths             ();
 use Lazysite::Extensions::Hooks ();
 
-our @EXPORT_OK = qw(check_declared mirror mirror_index unmirror run_action);
+our @EXPORT_OK = qw(check_declared mirror mirror_index unmirror run_action action_enabled);
 
 sub _err {
     my ( $id, $key, $why ) = @_;
@@ -183,6 +183,35 @@ sub mirror {
     return 1;
 }
 
+# Would this action's handler RUN now? Asked by the MCP door of a caller with no
+# account, which must not reach run_action for a tool that cannot run (it
+# answers that caller the 401 it answers for a name that does not exist). It is
+# the readiness call_hook itself requires - the extension on, what it requires
+# on, installed, its index current, its module its own - from the same code
+# (Hooks::hook_ready), so the two cannot drift.
+sub action_enabled {
+    my ( $docroot, $name ) = @_;
+    require Lazysite::ControlApi::Actions;
+    no warnings 'once';
+    my $spec = $Lazysite::ControlApi::Actions::ACTION{ $name // '' };
+    my $id   = ref $spec eq 'HASH' ? $spec->{extension} : undef;
+    return 0 unless defined $id && defined $spec->{handler};
+    my ($ready) = Lazysite::Extensions::Hooks::hook_ready( $docroot, $id, $spec->{handler} );
+    return $ready ? 1 : 0;
+}
+
+# ( on, the name to show ) for an extension id, from the site's index.
+sub _extension_state {
+    my ( $docroot, $id ) = @_;
+    my $lz    = Lazysite::Paths::lazysite_dir($docroot);
+    my $index = Lazysite::Extensions::Hooks::read_index($lz);
+    my $decl  = ref $index->{declared} eq 'HASH' ? $index->{declared}{$id} : undef;
+    my $key   = ref $decl eq 'HASH'              ? $decl->{key}            : undef;
+    my $label = ref $decl eq 'HASH' && _plain( $decl->{name} ) ? $decl->{name} : $id;
+    my $on = defined $key && Lazysite::Extensions::Hooks::enabled_keys($lz)->{$key} ? 1 : 0;
+    return ( $on, $label );
+}
+
 # RUN ONE DECLARED ACTION, from either door. $name is the control-API action
 # (the twin's row is the same row); \%params are its declared parameters as the
 # door read them; \%ctx is who is asking (user, caps, groups, ip, channel,
@@ -196,18 +225,22 @@ sub run_action {
     my $spec = $Lazysite::ControlApi::Actions::ACTION{ $name // '' };
     my $id   = ref $spec eq 'HASH' ? $spec->{extension} : undef;
     return { ok => 0, kind => 'not-found', error => 'Unknown action: ' . ( $name // '' ) } unless defined $id;
-    my $lz    = Lazysite::Paths::lazysite_dir($docroot);
-    my $index = Lazysite::Extensions::Hooks::read_index($lz);
-    my $decl  = ref $index->{declared} eq 'HASH' ? $index->{declared}{$id}     : undef;
-    my $key   = ref $decl eq 'HASH'              ? $decl->{key}                : undef;
-    my $label = ref $decl eq 'HASH' && _plain( $decl->{name} ) ? $decl->{name} : $id;
-    unless ( defined $key && Lazysite::Extensions::Hooks::enabled_keys($lz)->{$key} ) {
+    my ( $on, $label ) = _extension_state( $docroot, $id );
+    unless ($on) {
         return { ok => 0, kind => 'disabled',
             error => "This extension ($label) is off, so $name cannot run - a sysop can enable it on the Extensions page." };
     }
     my ( $ok, @out ) = Lazysite::Extensions::Hooks::call_hook( $docroot, $id, $spec->{handler}, $params // {},
         { %{ $ctx || {} }, docroot => $docroot, extension => $id, action => $name } );
     unless ($ok) {
+        # SM1662: a caller with no account is not told why. The reason is a Perl
+        # message that may hold a path or what the call carried; the hook's own
+        # WARN has it, and the operator reads it there.
+        if ( ref $ctx eq 'HASH' && $ctx->{public} ) {
+            require Lazysite::Util;
+            Lazysite::Util::log_event( 'WARN', 'extension-hook', 'a public tool could not run', action => $name, reason => $out[0] );
+            return { ok => 0, kind => 'cannot-tell', error => "$name cannot run now." };
+        }
         return { ok => 0, kind => 'cannot-tell',
             error => "$name cannot run now: $out[0]. Enabling, saving or upgrading the extension rebuilds its index." };
     }
