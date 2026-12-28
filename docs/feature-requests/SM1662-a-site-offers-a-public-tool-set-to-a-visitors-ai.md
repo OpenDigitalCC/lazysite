@@ -5,7 +5,7 @@ subtitle: "Read tools that return what a visitor with no account can see, write 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built on branches: step 1 (the PUBLIC gate, title, sensitive), step 2 (the mcp_public switch and the public caller) and step 3 (the publictools extension's five read tools). Steps 4 and 5 (its form tool, scopes) are not built."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built on branches: steps 1 to 4 (the PUBLIC gate, the mcp_public switch, the publictools read tools, and its form tool). Step 5 (scopes) is not built. For the owner: a submission holds a worker about 3 s; a form's fields are learned from its page; no uploads."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -312,3 +312,35 @@ Seen and left:
 - The engine writes its own log lines for the child's request (a refusal by address names the request path). The path is validated to safe characters; the search term is not logged by the engine at the default level (shown by the test). The extension writes nothing.
 - A verified account's call runs the same code with `ctx.user` set; nothing reads it. A change that did would be caught by the account-as-public subtest and the sabotage of passing the name to the engine.
 - Left by the security read of this step, none a fault that holds it: the source alternate returns a public page's text as authored, so template conditions and comments in it come back, as they do to a browser that asks for `/page.md`; nothing bounds how many engine processes public calls start at one moment beyond the hourly counts and the web server's own worker limit; an absent page answers some tens of milliseconds slower than a gated one, which tells a caller only that the page exists, as the web's own `302`, `402` and `403` do; and a child that starts a session of its own would escape the group kill (not probed).
+
+# Built on 28 December 2026: step 4 (`publictools_submit_form`)
+
+Built on the branch `claude/sm1662-a-visitors-ai-submits-a-form-the-operator-listed`, on top of step 3. Core is not changed, and neither is the form handler (`extensions/form-handler.pl`): the tool is one more client of it, and every rule the handler applies to a browser applies to the tool. With the extension off (the default), `mcp_public` off, or no form listed, nothing a caller can do changes.
+
+Built:
+
+- One more `PUBLIC` row in `extensions/publictools.pl`, `publictools_submit_form`: `mutates` (class write, so the door's write limit is charged before it runs), not `sensitive`, with a title and a `public_reason`. Arguments `page` and `fields`, no other. A new setting, `publictools_forms` in `lazysite/publictools.conf`: the names of the forms offered, empty by default (the tool then answers every call as a page that does not exist and runs no child), at most 50 names of letters, digits, `_` and `-`; a malformed list is a reported fault, as the other settings are (`cannot-tell`).
+- The tool makes a browser's two requests as child processes (`Lazysite::Publictools::Child`, extended with a POST: a method, a content type, a body as the child's STDIN through an unnamed temporary file, an `Accept`; the allow-list, the time limit, the output cap and the group kill are unchanged). First the rendered page, anonymous, through the engine; anything but a `200` of `text/html` is the same `not-found` step 3 gives. From its HTML it takes the form's hidden `_form`, `_page`, `_ts`, `_tk` and its action. Then it waits until the token is three seconds old (a sleep of at most four seconds), and posts to the form handler, found by `Lazysite::Extensions::locate` as the handler's other callers find it, the protocol fields exactly as the page gave them, `_hp` empty and the caller's fields. No cookie, no `Authorization`, no forwarded header; `REMOTE_ADDR` is the caller's address as the door worked it out; `HTTP_ACCEPT` asks for JSON.
+- `fields` is validated before anything runs: an object of at most 50 fields, a name of `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}` (so no name begins with an underscore and the caller cannot set `_hp`, `_form`, `_ts`, `_tk` or `_page`), a value a text of at most 5000 characters with no control character but tab and line breaks, the whole at most 50000 characters; a number, boolean, list or null is refused. One fixed sentence that repeats no argument. `page` goes through the same function as `publictools_read_page`.
+- A page with no engine form is refused `no-form`, with more than one `several-forms`, with an action that is not exactly `/cgi-bin/form-handler.pl` (method POST) `unavailable`, all with fixed sentences and before any POST. A form whose `_form` is not in the list is `not-found`, the same answer as an absent page (compared whole in the test); so is a gated page.
+- The answer is `accepted`; `held` (a confirmation message was sent, nothing is delivered until its link is followed); or a refusal of kind `invalid` (with `field`, the field the handler named, and its sentence), `rate` (with `retry_after` in minutes and `retry_unit`), `maintenance` or `unavailable`. A token failure is the tool's fault and is `unavailable` and retryable. A POST that timed out is `unavailable` and not retryable (it may have been delivered). The token, the handler's raw output, a header and a redirect target are never returned.
+- Documents: the security register, the features list, the connector manuals, one CHANGELOG line. Lints 58, 92 and 98 name the sixth row (98's token-reachable count moves from 179 to 180). Test 1677's `tools/list` assertion names six tools.
+- Test: `t/unit/extensions/1678-a-visitors-ai-submits-a-listed-form-as-a-browser-would.t`, against the real door, the real engine and the real form handler, with a stub engine and a stub handler where the child itself is under test; four sabotages, each seen red and restored.
+
+Not built: C6 and C7 (step 5).
+
+Points for the owner:
+
+- The tool waits about three seconds in a worker for each submission. The handler refuses a submission younger than three seconds, and the tool does not change that. One worker is held for the wait; the door's write limit (10 an address and 200 a site an hour) bounds how often.
+- A form's fields are learned by reading its page (`publictools_read_page` returns its text, with the form block). The tool does not describe a form.
+- File uploads are not offered, and a form's own hidden fields (a `type: hidden` field the author gave a value) are not sent: the tool posts the protocol fields and what the caller sent.
+
+Seen and left:
+
+- The brief said a page with more than one form is refused. Every page the starter's layout renders holds the layout's own search `<form action="/search-results">`, so counting every `<form>` would refuse every page. The tool counts the forms the engine wrote, which are those that hold the hidden `_form` field; other forms are ignored and nothing is posted to them.
+- The brief names a refusal kind `spam`. The handler never refuses for spam: a suspect submission is stored, flagged as quarantined, and answered as accepted, as a browser is thanked. So `spam` is never returned and a quarantined submission is `accepted`. The handler's honeypot and token refusals say only "An error occurred", the sentence every non-`USER:` rejection carries (a missing method, a form that is not configured too), so those are answered `unavailable` and retryable.
+- The handler's JSON carries a sentence and no code (its no-JavaScript redirect carries the code). The tool matches the sentence whole against the handler's own table (`%REFUSAL_SAID`), and the test reads that table from the handler's source and fails if a code is added that it has not decided. A sentence that matches none is `unavailable`. Asking for the redirect form instead would give exact codes but not the sentence; the brief chose JSON.
+- `retry_after` is in minutes, as the brief says, and says so in `retry_unit`; the door's own `retry_after` on its rate error is in seconds.
+- The setting is `publictools_forms`, not `forms`: every other key of this extension begins with `publictools_`, and the brief's `forms` was given the same prefix.
+- In maintenance the door refuses a public call before the tool runs (`send_maintenance`), so the handler's own maintenance refusal is reached only if maintenance begins between the door's check and the handler's. The test holds the door's refusal (no child, nothing stored) and the mapping of the handler's maintenance sentence separately.
+- A checklist's quantity fields (`field~qty~option`) cannot be sent, because a name holds no `~`.

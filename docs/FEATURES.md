@@ -1925,6 +1925,27 @@ only asks for a payment (its title and an excerpt); reading that page is answere
 found. Settings:
 `publictools_page_chars` (20000, up to 100000), `publictools_rows` (50, up to 200).
 
+**A visitor's AI submits a listed form (SM1662 step 4, `publictools_submit_form`).** The
+public tools extension gains a sixth tool, a write, for a caller with no account. It takes
+`page` (the address of the page that holds the form) and `fields` (an object of names to
+texts: at most 50, no name beginning with an underscore, each text at most 5000
+characters; no file is sent). It makes a browser's two requests, as child processes: the
+rendered page, asked of the site's own engine as a browser with no account would, from
+which it reads the form's hidden fields and its action; and, once the form's time token is
+three seconds old (the tool waits in its worker, up to four seconds), a POST to the form
+handler with no cookie and no identity. The handler is the one a browser reaches and is not
+changed: its honeypot, token, maintenance refusal, rate limit for each form and address,
+validation, spam assessment, confirmation hold and delivery apply, and a verified account
+that calls the tool gets no waiver and is no actor. Only a form the operator lists in
+`publictools_forms` (names separated by commas or spaces; none by default) can be
+submitted; any other form, a page that needs a sign-in and an absent page read alike. The
+answer is `accepted`, `held` (a message was sent to the address given and nothing is
+delivered until its link is followed) or a refusal: `invalid` with the field the handler
+named, `rate` with `retry_after` in minutes, `maintenance`, or `unavailable`. A page with
+no form, with more than one form of the engine's own, or whose form posts anywhere but the
+site's own handler is refused. The door's write limit (10 an address, 200 a site, an hour)
+applies first.
+
 The tools, by group (unauthenticated `tools/list` is filtered to the invocable
 subset - see connector reliability below):
 

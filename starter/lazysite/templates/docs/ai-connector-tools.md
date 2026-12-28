@@ -657,7 +657,7 @@ kinds `lock-held`, `locked`, `rate-limited` and `busy`.
 ### The public tools extension
 
 The `publictools` extension (off until an operator switches it on on the Extensions
-page) declares five public read tools. It needs `mcp_public: true` as well before a
+page) declares five public read tools and one that submits a form (see Submitting a form, below). It needs `mcp_public: true` as well before a
 caller with no credential can reach them; a verified account may call them too, and
 is answered exactly as a visitor with no account is. Its rights are never used.
 
@@ -698,6 +698,42 @@ cut and `truncated` is true. A request the engine does not answer in time is ref
 `unavailable` and may be retried; an answer larger than the output cap is refused as
 `too-large`. Each call runs the engine once, so it counts against the limits above; the
 engine treats that request as it treats any request from the caller's address.
+
+#### Submitting a form
+
+The sixth public tool, `publictools_submit_form`, writes: it submits a form on the site
+as a visitor's browser would.
+
+| Argument | Meaning |
+|---|---|
+| `page` | the address of the page that holds the form, such as `/contact` |
+| `fields` | an object of the form's field names to texts: at most 50 fields, each name of letters, digits, `_`, `.` or `-` and not beginning with `_`, each text at most 5000 characters |
+
+Read the page first (`publictools_read_page`) to learn the form's fields. No file can be
+sent. The answer is one of:
+
+| `outcome` | Meaning |
+|---|---|
+| `accepted` | the site took the form and delivered it as it delivers a browser's |
+| `held` | the form asks the submitter to confirm: a message was sent to the address given and nothing is delivered until its link is followed |
+| `refused` | with `kind`: `invalid` (and `field`, the field the form named, with its own sentence), `rate` (and `retry_after`, in minutes, with `retry_unit`), `maintenance`, or `unavailable` |
+
+The form's own rules apply unchanged, because the tool asks for the page and posts to
+the site's own form handler as a browser does, with no cookie and no identity: required
+fields and formats, the limit on how often one address may submit that form, the spam
+checks, the confirmation step, and where the form delivers. A verified account that calls
+the tool has no exemption and is not recorded as the submitter. The site's operator lists
+the forms an AI may submit in `publictools_forms` (`lazysite/publictools.conf` or the
+Extensions page: names separated by commas or spaces; none by default). A form that is not
+listed, a page that needs a sign-in and a page that does not exist are all answered
+`not-found`. A page that holds no form is refused as `no-form`, a page with more than one
+as `several-forms`, and a form that posts anywhere but the site's own handler as
+`unavailable`. The call waits about three seconds before it posts, because the form
+handler refuses a form that is submitted sooner, so one call holds a worker that long. The
+public write limit (`mcp_public_write_per_address_hour`, 10 by default, and
+`mcp_public_write_per_hour`, 200) counts each call. A submission that timed out may have
+been received: it is answered `unavailable` and is not to be sent again without asking the
+person.
 
 ## Error model
 
