@@ -74,7 +74,10 @@ sub save_store {
     make_path($dir) unless -d $dir;
     # SM1183: the temp is created 0660 from the start. This was open + print +
     # chmod, so the tokens sat in a umask-mode (0664) file until the chmod.
-    my ($ok) = write_private_atomic( $p, JSON::PP->new->canonical->encode($m), 0660 );
+    # SM1674: ->utf8, the pair of load_store's decode_json. Encoded to characters, a
+    # name with a letter such as U+00E9 was written as one raw byte and the store no
+    # longer decoded.
+    my ($ok) = write_private_atomic( $p, JSON::PP->new->canonical->utf8->encode($m), 0660 );
     return $ok ? 1 : 0;
 }
 
