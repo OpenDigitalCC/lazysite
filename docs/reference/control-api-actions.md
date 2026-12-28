@@ -278,6 +278,12 @@ tone: medium
 `preview-public` | manage_content | path (query)
 `principals` | cookie only |  
 `protected-sections` | cookie only | path (query)
+`publictools-list-tables` | any authenticated |  
+`publictools-read-page` | any authenticated | page (query)
+`publictools-read-table` | any authenticated | table (query), limit (query), offset (query)
+`publictools-search` | any authenticated | q (query)
+`publictools-site` | any authenticated |  
+`publictools-submit-form` | any authenticated | page (body), fields (body)
 `read` | cookie only | path (query)
 `recent-changes` | cookie only | window (query)
 `regenerate-registries` | manage_content |  
