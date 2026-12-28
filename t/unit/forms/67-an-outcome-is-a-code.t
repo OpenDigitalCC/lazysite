@@ -29,6 +29,13 @@ my $handler = "$root/extensions/form-handler.pl";
 my $docroot = site_tempdir();
 my $SECRET  = 'c' x 64;
 
+# SM1673: the token a page carries is bound to its form and page, and a token of the old kind
+# is taken only from before the moment the new code first ran. A stamp of right now is the new
+# kind's, so these submissions carry the handler's own token function's (lifted, not copied).
+my $hsrc = do { open my $hf, '<', $handler or die $!; local $/; <$hf> };
+my $tokcode = join "\n", map { $hsrc =~ /^(sub $_ \{.*?^\})/ms ? $1 : die "no $_" } qw(_token_bytes form_token);
+eval "package SM1673Tok; use Digest::SHA qw(hmac_sha256_hex); $tokcode\n1" or die "compile: $@";
+
 make_path( "$docroot/lazysite/forms", "$docroot/lazysite/auth" );
 sub put {
     my ( $path, $text ) = @_;
@@ -50,12 +57,13 @@ put( "$docroot/lazysite/forms/.secret", $SECRET );
 sub submit {
     my (%o)  = @_;
     my $ts   = defined $o{ts} ? $o{ts} : time - 10;
-    my $tk   = hmac_sha256_hex( $ts, $SECRET );
+    my $tk   = SM1673Tok::form_token( $ts, $SECRET, $o{form} // 'contact', '/contact' );
     my %f    = ( _form => $o{form} // 'contact', _hp => '', _ts => $ts, _tk => $tk,
         _page => '/contact', %{ $o{fields} // { name => 'x' } } );
     my $body = join '&', map { "$_=$f{$_}" } sort keys %f;
     my $bf   = "$docroot/.body";
     put( $bf, $body );
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => 'POST',

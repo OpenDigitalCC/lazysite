@@ -39,7 +39,7 @@ sub site {
     make_path( "$d/lazysite/forms/templates", "$d/lazysite/logs" );
     spit( "$d/lazysite/forms/.secret", "$SECRET\n" );
     spit( "$d/lazysite/lazysite.conf",
-        "site_name: Bakery\nsite_url: https://bakery.example.org\nextensions:\n  - extensions/form-smtp.pl\n" );
+        "site_name: Bakery\nsite_url: https://bakery.example.org\nextensions:\n  - extensions/form-smtp.pl\n  - extensions/form-handler.pl\n" );
     my $out  = "$d/mail.out";
     my $mock = "$d/sendmail";
     spit( $mock,

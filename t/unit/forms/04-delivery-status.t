@@ -5,6 +5,9 @@ use JSON::PP qw(decode_json);
 use Digest::SHA qw(hmac_sha256_hex);
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # SM1673: list_form_handler
 
 # A form submission must only report success when a target actually accepted it.
 # If every target is disabled / unknown / failed (e.g. the delivery extension is
@@ -38,6 +41,7 @@ sub post {
     my $body = "_form=contact&_ts=$ts&_tk=$tk&_hp=$fields";
     my $bf = "$d/.body";
     open my $w, '>:raw', $bf or die $!; print {$w} $body; close $w;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local $ENV{DOCUMENT_ROOT}  = $d;
     local $ENV{REQUEST_METHOD} = 'POST';
     local $ENV{CONTENT_TYPE}   = 'application/x-www-form-urlencoded';

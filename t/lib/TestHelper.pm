@@ -23,7 +23,7 @@ our @EXPORT_OK = qw(
     run_processor run_script run_dav
     setup_dav_site dav_users_tool setup_multi_domain_site
     grant_caps add_account revoke_caps
-    env_passthrough
+    env_passthrough list_form_handler
     repo_manifest_guard repo_root_lock cannot_run
     run_cmd run_child child_timeout feed_child reap_child
     time_scale wait_until
@@ -552,6 +552,29 @@ sub repo_manifest_guard {
         close $self->{fh} if $self->{fh};    # flock releases on close
         return;
     }
+}
+
+# SM1673 (ruled by the owner, 28 December 2026): THE FORM HANDLER IS ON WHEN IT IS LISTED. A site
+# the installer made lists `extensions/form-handler.pl` in lazysite.conf; a test site built by
+# hand lists it through this, called before the handler is run. It adds the entry when it is not
+# there (under an existing `extensions:` list, or as a new one) and touches nothing else.
+sub list_form_handler {
+    my ($docroot) = @_;
+    my $conf = "$docroot/lazysite/lazysite.conf";
+    make_path("$docroot/lazysite");
+    my @lines;
+    if ( open my $in, '<', $conf ) { @lines = <$in>; close $in }
+    return if grep { /^\s+-\s+extensions\/form-handler\.pl\s*$/ } @lines;
+    my ($at) = grep { $lines[$_] =~ /^extensions\s*:\s*$/ } 0 .. $#lines;
+    if ( defined $at ) { splice @lines, $at + 1, 0, "  - extensions/form-handler.pl\n" }
+    else {
+        $lines[-1] .= "\n" if @lines && $lines[-1] !~ /\n\z/;
+        push @lines, "extensions:\n", "  - extensions/form-handler.pl\n";
+    }
+    open my $out, '>', $conf or die "$conf: $!";
+    print {$out} @lines;
+    close $out;
+    return;
 }
 
 # Coverage passthrough (review D3): a test that rebuilds %ENV from scratch for

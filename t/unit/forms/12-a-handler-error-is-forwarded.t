@@ -47,6 +47,7 @@ sub rig {
     open my $b, '>', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT        => $d,
         REQUEST_METHOD       => 'POST',
@@ -66,6 +67,7 @@ sub rig {
 # --- form-smtp: --pipe with no input is an ERROR ----------------------------
 {
     my ( $d, $dump ) = rig('fs');
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT        => $d,
         LAZYSITE_SYSLOG_DUMP => $dump,
@@ -105,6 +107,7 @@ sub rig {
     open my $b, '>', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT        => $d,
         REQUEST_METHOD       => 'POST',
@@ -132,6 +135,7 @@ sub rig {
     open my $b, '>', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT        => $d,
         REQUEST_METHOD       => 'POST',

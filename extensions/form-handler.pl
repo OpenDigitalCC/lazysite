@@ -4,7 +4,7 @@ use strict;
 use warnings;
 use POSIX       qw(strftime);
 use Digest::SHA qw(hmac_sha256_hex);
-use Fcntl       qw(:flock O_RDWR O_CREAT);
+use Fcntl       qw(:flock O_RDWR O_CREAT O_WRONLY O_EXCL);
 use DB_File;
 use File::Path     qw(make_path);
 use File::Basename qw(dirname);
@@ -21,7 +21,8 @@ if ( grep { $_ eq '--describe' } @ARGV ) {
             # handler-list and configured on the Handlers page - rather than
             # this extension's to declare. It receives a POST and hands it on.
             description => 'Receives form submissions and hands each to the handlers its form '
-                . 'names. Delivery is configured on the Handlers page.',
+                . 'names. Delivery is configured on the Handlers page. Switched off, the '
+                . 'site\'s forms stop: the handler answers not found.',
             version       => '2.0',
             config_file   => '',
             config_schema => [],
@@ -203,6 +204,19 @@ my %PROTOCOL_KEY = map { $_ => 1 } qw(_form _page _hp _ts _tk);
 
 # --- Main ---
 
+# SM1673 (ruled by the owner, 28 December 2026): THE HANDLER IS ON WHEN IT IS LISTED.
+#
+# The installer lists `extensions/form-handler.pl` in lazysite.conf once, on install and on
+# the first upgrade that knows of it, like the login rate limiter; an operator who removes
+# the line has switched the site's forms off. Off, this program answers every request as a
+# path that does not exist, before it reads the body, the query string or the form's
+# configuration, and changes nothing. The engine's own not-found answer is a rendered page
+# of the site; a program with no layout answers the plain 404.
+unless ( _handler_enabled() ) {
+    print "Status: 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nNot Found\n";
+    exit 0;
+}
+
 # SM761: the confirm link is a GET (or the page's POST) on this CGI, with the
 # token in the query - it never reaches the form pipeline below.
 if ( ( $ENV{QUERY_STRING} // '' ) =~ /(?:\A|&)verify=([^&]*)/ ) {
@@ -223,9 +237,14 @@ eval {
     # SM415: capture where a native post goes back to, BEFORE any check can
     # die - the redirect answers refusals too. Validation is the whole guard
     # against an open redirect: same-site absolute path or nothing.
+    #
+    # SM1676: a browser reads `/\evil.example` as `//evil.example` and strips a tab
+    # or newline from a URL wherever it stands, so a backslash or any control
+    # character (C0, DEL) makes a value that is not a path on this site. Such a
+    # value is not redirected to; the answer is the one for no page at all.
     {
         my $pg = $form{_page} // '';
-        if ( $pg =~ m{\A/} && $pg !~ m{\A//} && $pg !~ /[\r\n]/ && length($pg) <= 500 ) {
+        if ( $pg =~ m{\A/} && $pg !~ m{\A//} && $pg !~ /[\\\x00-\x1f\x7f]/ && length($pg) <= 500 ) {
             $REDIRECT_PAGE = $pg;
             $REDIRECT_FORM = $name;
         }
@@ -265,8 +284,11 @@ eval {
     my $conf = load_form_conf($name);
 
     check_honeypot( $form{_hp} // '' );
+    # SM1673: the token vouches for the form name and the page it was issued with, so both
+    # ride into the check; the old kind (a stamp alone) is judged against the moment this
+    # code first ran on the site.
     check_timestamp( $form{_ts} // '', $form{_tk} // '', load_form_secret(),
-        $conf->{timestamp_window} );
+        $conf->{timestamp_window}, $name, $form{_page} // '', _old_token_cutoff() );
 
     # SM425: a signed-in member is not the traffic the anonymous rate limit
     # exists to stop, and meeting it mid-form reads as the site being broken.
@@ -622,7 +644,7 @@ sub handle_verify {
 sub _verify_redirect {
     my ($path) = @_;
     return _verify_page( 200, 'Done', 'Thank you.' )
-        unless defined $path && $path =~ m{\A/(?!/)[^\s\\]{0,499}\z};
+        unless defined $path && $path =~ m{\A/(?!/)[^\s\\\x00-\x1f\x7f]{0,499}\z};
     print "Status: 303 See Other\r\n";
     print "Location: $path\r\n";
     print "Cache-Control: no-store\r\n";
@@ -1802,6 +1824,25 @@ sub _fold_quantities {
     return;
 }
 
+# SM1673: IS THIS EXTENSION LISTED? The reading is the engine's (Lazysite::Manager::Extensions,
+# _enabled_map): an entry under the `extensions:` header of lazysite.conf, the list ending at the
+# first line that does not begin with a space. It is written out here because the handler loads
+# no more of the engine than it needs. Where the engine tree cannot be found the handler cannot
+# say, and answers as it always has (its refusal for want of the modules, below).
+sub _handler_enabled {
+    return 1 unless defined $LAZYSITE_DIR;
+    open( my $fh, '<:utf8', "$LAZYSITE_DIR/lazysite.conf" ) or return 0;
+    my ( $in, $on ) = ( 0, 0 );
+    while ( my $l = <$fh> ) {
+        chomp $l;
+        if ( $l =~ /^extensions\s*:\s*$/ ) { $in = 1; next }
+        if ( $in && $l =~ /^\s+-\s+(.+)$/ ) { ( my $e = $1 ) =~ s/\s+$//; $on = 1 if $e eq 'extensions/form-handler.pl' }
+        elsif ( $in && $l !~ /^\s/ ) { $in = 0 }
+    }
+    close $fh;
+    return $on;
+}
+
 # --- Security ---
 
 sub check_honeypot {
@@ -1809,12 +1850,109 @@ sub check_honeypot {
     reject( 'Spam detected', 'honeypot' ) if defined $hp && length $hp;
 }
 
+# SM1673: A FORM'S TIME TOKEN IS BOUND TO ITS FORM AND ITS PAGE.
+#
+# The token was an HMAC of the stamp alone, so one taken from any public page was good for
+# any form's name - a form on a gated page included. It is now an HMAC over a versioned
+# encoding of three values, each written as a four byte big-endian length and then its
+# bytes (pack N/a*), after the fixed tag `lazysite-form-token`, a NUL, `v2` and a NUL.
+#
+#   - The length comes first and counts bytes, so where one value ends and the next begins
+#     is fixed by the message and not by what a value holds: a form `ab` on page `c` and a
+#     form `a` on page `bc` are different messages, and so are values that hold a NUL or
+#     any separator one might have chosen.
+#   - The tag makes the message start with a letter. The old kind's message was the stamp,
+#     digits only, so no message of one kind is a message of the other.
+#   - Text is taken as UTF-8 bytes (a decoded string is encoded, a byte string is left), so
+#     the render, which has the page's bytes, and this handler, which has decoded them, make
+#     the same message for the same page.
+#
+# The render path makes the same token in lazysite-processor/output.pm (_form_token); it
+# loads no module, so the two are written out twice, and t/unit/forms/1690 holds that they
+# agree.
+sub _token_bytes {
+    my ($s) = @_;
+    $s = '' unless defined $s;
+    utf8::encode($s) if utf8::is_utf8($s);
+    return $s;
+}
+
+sub form_token {
+    my ( $ts, $secret, $form, $page ) = @_;
+    my $msg = "lazysite-form-token\0v2\0" . pack( 'N/a* N/a* N/a*', map { _token_bytes($_) } $ts, $form, $page );
+    return hmac_sha256_hex( $msg, $secret );
+}
+
+# Equal text in a time that does not depend on where the first difference is.
+sub _same_token {
+    my ( $x, $y ) = @_;
+    return 0 unless defined $x && defined $y && length $x == length $y;
+    my $d = 0;
+    $d |= ord( substr $x, $_, 1 ) ^ ord( substr $y, $_, 1 ) for 0 .. length($x) - 1;
+    return $d == 0 ? 1 : 0;
+}
+
+# SM1673: TOKENS OF THE OLD KIND ARE GOOD FOR THE WINDOW AFTER AN UPGRADE, AND NO LONGER.
+#
+# A page open in a browser across the upgrade carries a token made by the old code. The
+# code cannot know when it was upgraded, so it records the moment it FIRST RUNS on the
+# site, once, in a small file in this handler's own store, and an old-kind token is taken
+# only when its stamp is earlier than that moment. The new render makes no old-kind token,
+# so none can be later than it. An old-kind token is also taken only while now is no later
+# than the record plus the form's window (check_timestamp), or plus 7200 seconds when the
+# window is 0: that setting turns the age ceiling off, and an old token must not be kept
+# good for ever by it. So old tokens stop working one window (two hours by default) after
+# the record.
+#
+# The record is written under a temporary name and linked into place, so a second request
+# cannot overwrite the first's. A record that cannot be read or written is a fault, and
+# the answer to a fault is no old tokens: undef here, never a guess.
+sub _old_token_cutoff {
+    return undef unless defined $FORMS_DIR;
+    my $path = "$FORMS_DIR/.token-binding-since";
+    unless ( -e $path ) {
+        my $tmp = "$path.$$";
+        my $old = umask 007;    # a store file is 0660 at most (SM1518)
+        _ensure_dir_for($path);
+        my $made = sysopen( my $fh, $tmp, O_WRONLY | O_CREAT | O_EXCL, 0660 );
+        umask $old;
+        if ($made) {
+            my $ok = print {$fh} time() . "\n";
+            $ok = close($fh) && $ok;
+            link( $tmp, $path ) if $ok;    # fails when another request got there first
+            unlink $tmp;
+        }
+        log_event( 'WARN', 'form-token', 'the first-run record could not be written; old-kind tokens are refused', error => "$!" )
+            unless -f $path;
+    }
+    return undef unless -f $path && open( my $in, '<', $path );
+    my $line = <$in>;
+    close $in;
+    return defined $line && $line =~ /\A(\d{1,12})\s*\z/ ? $1 + 0 : undef;
+}
+
 sub check_timestamp {
-    my ( $ts, $tk, $secret, $window ) = @_;
+    my ( $ts, $tk, $secret, $window, $form, $page, $old_before ) = @_;
     reject( 'Invalid submission', 'token' ) unless $ts && $tk;
     reject( 'Invalid submission', 'token' ) unless $ts =~ /^\d+$/;
-    my $expected = hmac_sha256_hex( $ts, $secret );
-    reject( 'Invalid submission', 'token' ) unless $tk eq $expected;
+
+    # SM1673: the token is the one made for THIS form and THIS page. The old kind
+    # (the stamp alone) is taken only for a stamp before the recorded moment
+    # ($old_before, undef when it cannot be read), and only while now is no later
+    # than that moment plus the form's window, or plus 7200 when the window is 0:
+    # a window of 0 switches the age ceiling off, which must not keep a token of
+    # the old kind good for ever. The same span bounds its age at the record (a
+    # first run writes the record now, so a token of any age was "before" it).
+    # Both kinds are worked out, so the time taken does not say which matched.
+    my $bound  = _same_token( $tk, form_token( $ts, $secret, $form, $page ) );
+    my $legacy = _same_token( $tk, hmac_sha256_hex( $ts, $secret ) );
+    reject( 'Invalid submission', 'token' )
+        unless $bound
+        || ( $legacy
+        && defined $old_before
+        && $ts < $old_before
+        && $ts >= $old_before - ( $window || 7200 )
+        && time() <= $old_before + ( $window || 7200 ) );
     my $age = time() - $ts;
 
     # SM888 A7: THE TIMING REFUSALS ARE SHOWN; THE TOKEN ONES ARE NOT.

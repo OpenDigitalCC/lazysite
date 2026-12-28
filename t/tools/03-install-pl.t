@@ -1147,6 +1147,201 @@ subtest 'the login rate limit extension is switched on once, and only once' => s
     like( $out3, qr/switched on the login rate limit extension/, 'saying so' );
 };
 
+# --- SM1673 (ruled 28 December 2026): the form handler is listed ONCE, like the limiter ---
+#
+# The handler answers not-found when its extension is not listed, and no site has ever
+# listed it, so the installer lists it on a fresh install and on the first upgrade that
+# knows of it, records that it did, and never again: an operator who removes the line has
+# switched the site's forms off, and the next upgrade does not put it back.
+subtest 'the form handler is listed once on install, and a removed line stays removed' => sub {
+    my ( $docroot, $cgibin ) = fresh_docroot();
+    my ( $rc1, $out1 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc1, 0, 'fresh ok' ) or diag $out1;
+    my $conf = "$docroot/lazysite/lazysite.conf";
+    like( slurp($conf), qr/^  - extensions\/form-handler\.pl$/m, 'a fresh site lists the form handler' );
+    is( scalar( () = slurp($conf) =~ /form-handler\.pl/g ), 1, 'once' );
+    ok( ( grep { $_ eq 'form-handler-on' } @{ load_state($docroot)->{once} || [] } ),
+        'and the install state records that it was done' );
+
+    my $off = slurp($conf) =~ s/^  - extensions\/form-handler\.pl\n//mr;
+    open my $w, '>', $conf or die $!;
+    print {$w} $off;
+    close $w;
+    my ( $rc2, $out2 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc2, 0, 'the next upgrade succeeds' ) or diag $out2;
+    unlike( slurp($conf), qr/form-handler/, 'and leaves it removed - the step is not done twice' );
+
+    # A site from before the step existed: no record, no line.
+    my $sp    = "$docroot/lazysite/.install-state.json";
+    my $state = JSON::PP::decode_json( slurp($sp) );
+    $state->{once} = [ grep { $_ ne 'form-handler-on' } @{ $state->{once} || [] } ];
+    open my $sw, '>', $sp or die $!;
+    print {$sw} JSON::PP::encode_json($state);
+    close $sw;
+    my ( $rc3, $out3 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc3, 0, 'an upgrade of such a site succeeds' ) or diag $out3;
+    like( slurp($conf), qr/^  - extensions\/form-handler\.pl$/m, 'and lists the handler, so its forms keep working' );
+    like( $out3, qr/switched on the form handler extension/, 'saying so' );
+    my ( $rc4, $out4 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( scalar( () = slurp($conf) =~ /form-handler\.pl/g ), 1, 'and a later upgrade adds nothing' );
+};
+
+# --- SM1673, third pass: the splice ends the line it follows, and a full restore runs the once-steps ---
+
+# What the engine reads as on, by its own reader (Lazysite::Manager::Extensions), for a docroot.
+sub engine_reads {
+    my ($docroot) = @_;
+    require Lazysite::Manager::Extensions;
+    local $Lazysite::Manager::Extensions::DOCROOT = $docroot;
+    return Lazysite::Manager::Extensions::_enabled_map();
+}
+
+sub write_file {
+    my ( $p, $text ) = @_;
+    open my $w, '>:raw', $p or die "$p: $!";
+    print {$w} $text;
+    close $w;
+    return;
+}
+
+# Drop named once records from a site's install state.
+sub drop_once {
+    my ( $docroot, @names ) = @_;
+    my $sp    = "$docroot/lazysite/.install-state.json";
+    my $state = JSON::PP::decode_json( slurp($sp) );
+    my %gone  = map { $_ => 1 } @names;
+    $state->{once} = [ grep { !$gone{$_} } @{ $state->{once} || [] } ];
+    write_file( $sp, JSON::PP::encode_json($state) );
+    return;
+}
+
+subtest 'the step ends the line it follows, so no entry is run into another' => sub {
+    my @shapes = (
+        [ 'a list whose last entry has no line end',
+            "site_name: T\nextensions:\n  - extensions/login-rate-limit.pl",
+            [qw(form-handler-on)], ["extensions/login-rate-limit.pl"] ],
+        [ 'a bare header as the last line, with no line end',
+            "site_name: T\nextensions:",
+            [qw(form-handler-on)], [] ],
+        [ 'the same with CRLF and no final line end',
+            "site_name: T\r\nextensions:\r\n  - extensions/login-rate-limit.pl",
+            [qw(form-handler-on)], ["extensions/login-rate-limit.pl"] ],
+        [ 'both steps due, on a bare header with no line end',
+            "site_name: T\nextensions:",
+            [qw(form-handler-on login-rate-limit-on)], [] ],
+    );
+    for my $s (@shapes) {
+        my ( $name, $conf_text, $drop, $others ) = @$s;
+        my ( $docroot, $cgibin ) = fresh_docroot();
+        my ( $rc1, $out1 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+        is( $rc1, 0, "$name: fresh ok" ) or diag $out1;
+        write_file( "$docroot/lazysite/lazysite.conf", $conf_text );
+        drop_once( $docroot, @$drop );
+        my ( $rc2, $out2 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+        is( $rc2, 0, "$name: the upgrade exits 0" ) or diag $out2;
+        my $read = engine_reads($docroot);
+        ok( $read->{'extensions/form-handler.pl'}, "$name: the engine reads the form handler as on" )
+            or diag slurp("$docroot/lazysite/lazysite.conf");
+        ok( $read->{$_}, "$name: and $_ as on" ) for @$others;
+        ok( $read->{'extensions/login-rate-limit.pl'}, "$name: and the rate limiter as on" )
+            if grep { $_ eq 'login-rate-limit-on' } @$drop;
+        my $text = slurp("$docroot/lazysite/lazysite.conf");
+        unlike( $text, qr/\.pl[ \t]+- extensions|:[ \t]+- extensions/, "$name: no entry is run into another line" );
+        if ( $conf_text =~ /\r\n/ ) {
+            unlike( $text, qr/(?<!\r)\n/, "$name: a CRLF conf stays CRLF throughout" );
+        }
+    }
+};
+
+# A full backup: the docroot as the manager's "full" backup takes it.
+sub full_backup_of {
+    my ($docroot) = @_;
+    my $arch = tempdir( 'lazysite-full-arch-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+    my $tb   = "$arch/full.tar.gz";
+    system( 'tar', 'czf', $tb, '-C', $docroot, '--exclude=./lazysite/backups', '.' ) == 0 or die "tar failed";
+    return $tb;
+}
+
+sub restore_full_into_new {
+    my ($tb) = @_;
+    my $dst    = tempdir( 'lazysite-full-dst-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+    my $dstcgi = tempdir( 'lazysite-full-cgi-XXXXXX', TMPDIR => 1, CLEANUP => 1 );
+    my ( $rc, $out ) = run_install( '--restore-full', $tb, '--docroot', $dst, '--cgibin', $dstcgi );
+    return ( $dst, $rc, $out );
+}
+
+subtest '--restore-full of a backup from before the step lists the form handler, once' => sub {
+    my ( $docroot, $cgibin ) = fresh_docroot();
+    my ( $rc1, $out1 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc1, 0, 'fresh ok' ) or diag $out1;
+    my $conf = "$docroot/lazysite/lazysite.conf";
+    write_file( $conf, slurp($conf) =~ s/^  - extensions\/form-handler\.pl\n//mr );
+    drop_once( $docroot, 'form-handler-on' );
+    my $tb = full_backup_of($docroot);
+
+    my ( $dst, $rc, $out ) = restore_full_into_new($tb);
+    ok( $rc == 0 || $rc == 4, 'the restore runs' ) or diag $out;
+    ok( engine_reads($dst)->{'extensions/form-handler.pl'}, 'the restored site has working forms: the handler is listed' )
+        or diag slurp("$dst/lazysite/lazysite.conf");
+    like( $out, qr/switched on the form handler extension/, 'and the restore says so' );
+    ok( ( grep { $_ eq 'form-handler-on' } @{ load_state($dst)->{once} || [] } ), 'the state records the step' );
+    is( scalar( () = slurp("$dst/lazysite/lazysite.conf") =~ /form-handler\.pl/g ), 1, 'listed once' );
+};
+
+subtest '--restore-full of a backup that records the step and lacks the line keeps the forms off' => sub {
+    my ( $docroot, $cgibin ) = fresh_docroot();
+    my ( $rc1, $out1 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc1, 0, 'fresh ok' ) or diag $out1;
+    my $conf = "$docroot/lazysite/lazysite.conf";
+    write_file( $conf, slurp($conf) =~ s/^  - extensions\/form-handler\.pl\n//mr );
+    my $tb = full_backup_of($docroot);
+
+    my ( $dst, $rc, $out ) = restore_full_into_new($tb);
+    ok( $rc == 0 || $rc == 4, 'the restore runs' ) or diag $out;
+    ok( !engine_reads($dst)->{'extensions/form-handler.pl'}, 'the operator\'s choice stands: the handler stays off' );
+    unlike( $out, qr/switched on the form handler extension/, 'and nothing says it was switched on' );
+};
+
+subtest '--restore-full names the once-steps it did not run, or runs them all' => sub {
+    my ( $docroot, $cgibin ) = fresh_docroot();
+    my ( $rc1, $out1 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc1, 0, 'fresh ok' ) or diag $out1;
+    drop_once( $docroot, 'login-rate-limit-on', 'form-handler-on' );
+    my $conf = "$docroot/lazysite/lazysite.conf";
+    write_file( $conf, slurp($conf) =~ s/^  - extensions\/(?:form-handler|login-rate-limit)\.pl\n//mgr );
+    my ( $dst, $rc, $out ) = restore_full_into_new( full_backup_of($docroot) );
+    my $read = engine_reads($dst);
+    ok( $read->{'extensions/login-rate-limit.pl'}, 'the rate limiter is listed again, as an upgrade lists it' );
+    ok( $read->{'extensions/form-handler.pl'},     'and the form handler' );
+};
+
+subtest '--restore (an install backup) puts back the old state, and the conf is not part of it: the two stay consistent' => sub {
+    my ( $docroot, $cgibin ) = fresh_docroot();
+    my ( $rc1, $out1 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc1, 0, 'fresh ok' ) or diag $out1;
+    my $conf = "$docroot/lazysite/lazysite.conf";
+
+    # A site from before the step: no line, no record. The upgrade backs it up, then lists it.
+    write_file( $conf, slurp($conf) =~ s/^  - extensions\/form-handler\.pl\n//mr );
+    drop_once( $docroot, 'form-handler-on' );
+    edit_engine_file($cgibin);
+    my ( $rc2, $out2 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc2, 0, 'the upgrade succeeds' ) or diag $out2;
+    ok( engine_reads($docroot)->{'extensions/form-handler.pl'}, 'and lists the handler' );
+
+    my ( $rc3, $out3 ) = run_install( '--docroot', $docroot, '--restore' );
+    is( $rc3, 0, '--restore succeeds' ) or diag $out3;
+    # The backup holds the files the state tracks, and the state; lazysite.conf is the site's own and is not laid back.
+    ok( engine_reads($docroot)->{'extensions/form-handler.pl'}, 'the conf is the site\'s own and keeps its line: the forms stay on' );
+    ok( !( grep { $_ eq 'form-handler-on' } @{ load_state($docroot)->{once} || [] } ),
+        'and the old state is back, without the record' );
+    my ( $rc4, $out4 ) = run_install( '--docroot', $docroot, '--cgibin', $cgibin );
+    is( $rc4, 0, 'the next upgrade succeeds' ) or diag $out4;
+    ok( engine_reads($docroot)->{'extensions/form-handler.pl'}, 'and the handler is listed' );
+    is( scalar( () = slurp($conf) =~ /form-handler\.pl/g ), 1, 'once: the step finds the line and only records itself' );
+    ok( ( grep { $_ eq 'form-handler-on' } @{ load_state($docroot)->{once} || [] } ), 'and the record is back' );
+};
+
 # --- SM865: a fresh install seeds NO account ---------------------------------
 #
 # The installer copied lazysite/auth/users and auth/groups from their .example

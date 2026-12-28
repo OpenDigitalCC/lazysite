@@ -178,6 +178,7 @@ SKIP: {
             '_tk=' . hmac_sha256_hex( $ts, $SECRET ), '_hp=', 'email=fay@example.org',
             'name=Fay';
         $spit->( "$d/post.txt", $body );
+        TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
         {
             local $ENV{REQUEST_METHOD} = 'POST';
             local $ENV{CONTENT_TYPE}   = 'application/x-www-form-urlencoded';

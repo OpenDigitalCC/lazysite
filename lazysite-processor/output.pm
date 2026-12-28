@@ -7,6 +7,7 @@ package main;
 #         timing token minted fresh per response over the cached
 #         placeholders; forbidden() and not_found() (the 404 page through
 #         output_page, with _sanitise_not_found and _rewrite_if_changed);
+#         _form_token and _form_attr_text (SM1673, the token bound to its form and page),
 #         _security_headers, _content_security_policy, _inline_script_hashes,
 #         _stale_marker_clear (SM1430);
 #         _csp_mode and _is_manager_request (the ADR 0001 copy of
@@ -49,6 +50,29 @@ our ( $DOCROOT, $LAZYSITE_DIR, $REQUEST_CROOT, $RESPONSE_LANG, %ACCESS_REC, $FOR
 
 # --- Output ---
 
+# SM1673: the form time token, bound to its form and page. The same message as
+# `form_token` in extensions/form-handler.pl, which explains it: a fixed tag, then the stamp,
+# the form's name and the page each as a four byte big-endian length and its bytes. The two
+# are written out twice because the render path loads no module (lint 215); t/unit/forms/1690
+# holds that they agree.
+sub _form_token {
+    my ( $ts, $secret, $form, $page ) = @_;
+    my @v = map { my $s = defined $_ ? $_ : ''; utf8::encode($s) if utf8::is_utf8($s); $s } $ts, $form, $page;
+    return hmac_sha256_hex( "lazysite-form-token\0v2\0" . pack( 'N/a* N/a* N/a*', @v ), $secret );
+}
+
+# SM1673: the text of an attribute value as the browser reads it, which is what it posts back:
+# the named entities the engine writes and any numeric one. A form name `a&amp;b` is posted as
+# `a&b` and the handler cleans it to `ab`, so the token is made for that and not for `aampb`.
+sub _form_attr_text {
+    my ($s) = @_;
+    my %ent = ( amp => '&', lt => '<', gt => '>', quot => '"', apos => "'" );
+    $s =~ s{&(?:(amp|lt|gt|quot|apos)|\#x([0-9A-Fa-f]{1,6})|\#([0-9]{1,7}));}{
+        defined $1 ? $ent{$1} : do { my $n = defined $2 ? hex $2 : $3; $n > 0 && $n < 0x110000 ? chr $n : '' }
+    }gex;
+    return $s;
+}
+
 sub output_page {
     # SM253: $status lets a non-200 response (the 404 path) share this function,
     # and therefore the baseline security headers. Optional and last, so every
@@ -88,10 +112,24 @@ sub output_page {
     my $ph_tk    = $FORM_TK_PLACEHOLDER;
     my $has_form = defined $content && index( $content, $ph_ts ) >= 0;
     if ($has_form) {
-        my $ts = time();
-        my $tk = hmac_sha256_hex( $ts, load_form_secret() );
+        my $ts     = time();
+        my $secret = load_form_secret();
+
+        # SM1673: THE TOKEN IS MADE FOR ITS FORM AND ITS PAGE. Each form the engine
+        # wrote is four hidden fields in one fixed order (_form, _page, _ts, _tk).
+        # The form's name and page are read from the cached text here, so a page
+        # cached before this change carries bound tokens from its next response,
+        # with no rebuild. A placeholder not in that shape is replaced by nothing,
+        # and the handler refuses an empty token.
+        $content =~ s{(name="_form"\s+value="([^"]*)">\s*<input\s+type="hidden"\s+name="_page"\s+value="([^"]*)">\s*<input\s+type="hidden"\s+name="_ts"\s+value=")\Q$ph_ts\E(">\s*<input\s+type="hidden"\s+name="_tk"\s+value=")\Q$ph_tk\E}{
+            my ( $pre, $form, $page, $mid ) = ( $1, $2, $3, $4 );
+            $page = _form_attr_text($page);
+            $form = _form_attr_text($form);
+            $form =~ s/[^a-zA-Z0-9_-]//g;
+            $pre . $ts . $mid . _form_token( $ts, $secret, $form, $page );
+        }gex;
         $content =~ s/\Q$ph_ts\E/$ts/g;
-        $content =~ s/\Q$ph_tk\E/$tk/g;
+        $content =~ s/\Q$ph_tk\E//g;
     }
 
     # SM688: a nav item gated to named viewers is a token in the page, cached once

@@ -9450,3 +9450,48 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-28 - SM1673 (0.17.23, PENDING): a form's time token is bound to its form and its page
+
+Assessment drafted by the developer agent (SM1673); awaiting the release manager's confirmation. Changes `extensions/form-handler.pl` (`check_timestamp`, `form_token`, the first-run record) and `lazysite-processor/output.pm` (`_form_token`, where the token is made for each response). No new interface and no new network access.
+
+what changed
+: `_tk` was an HMAC of `_ts` alone under the site's form secret. It is now an HMAC over `lazysite-form-token`, a NUL, `v2` and a NUL, then the stamp, the form name and the page, each written as a four byte length and its bytes, so one value cannot be read as part of another; the handler compares in constant time against the `_form` and `_page` it received. A token of the old kind is accepted only for a stamp earlier than the moment the new handler first ran on the site, recorded once in `lazysite/forms/.token-binding-since` (written under a temporary name and linked into place, mode 0660); a record that cannot be read or written refuses old tokens. Old tokens are also taken only while the present time is no later than that moment plus the form's window (7200 seconds when the window is 0, which turns the age ceiling off), so they stop working one window (two hours by default) after the first run. A page cached before the upgrade gets bound tokens from its first response after it.
+: The ruling of the same day that followed asked that the handler also refuse when its extension is off. `install.pl` lists `extensions/form-handler.pl` under `extensions:` in `lazysite.conf` once (the step `form-handler-on`, on install and on the first upgrade, in every mode, as it does for `login-rate-limit.pl`) and `starter/lazysite.conf.example` lists it; the handler reads that list as the engine does and, when it is not listed, answers every request `404 Not Found` before it reads the body, the query string or any form configuration, and changes nothing. `publictools_submit_form` answers as for an absent page and makes no POST. An operator who removes the line has switched the site's forms off, and the next upgrade does not put it back.
+
+threat delta
+: Before, a token from any public page, got by one GET, was good for any form's name for the window, so a form that sits only on a gated page (a sign-in, a payment, an address rule) could be posted to by anyone who knew its name. Now a token is good only for the form and page it was made for, and is made only in a response to a request for that page, so a gated page's form needs the gate met to get one. The handler's other checks (honeypot, rate limit, validation, spam assessment, confirmation hold) are unchanged. For one window after the upgrade the old kind is still accepted for stamps before the record, so the weakness remains for that long for a token that existed before the upgrade, and no token of the old kind can be made after it without the secret.
+
+controls
+: `t/unit/forms/1693` (not listed, no conf, another extension listed, or the name only in a comment: a POST and the confirmation link answer 404 and nothing is stored, rate counted or recorded; listed: it works; the manager lists and switches it), `t/tools/03-install-pl.t` (listed once on install and on the first upgrade, a removed line stays removed) and `t/unit/extensions/1678` (handler off: not-found, no POST), besides `t/unit/forms/1690-a-form-token-is-bound-to-its-form-and-page.t`: the render's token is the handler's own of the stamp, form and page, from the cache too; a token for form F on page A is accepted for F on A and refused for form G, for F on page B and with no page; an old-kind token before the record is accepted, at or after it refused, and refused with the record unreadable or not a time; the record is written once. Sabotage seen red and restored (recorded in the filing).
+
+residual risk
+: A token is still good for several posts inside its window, within the form's rate limit, and can be passed from a visitor who met a page's gate to one who did not, until it expires. A site whose conf cannot be written by the installer has no line until a later upgrade lists it, and its forms answer not found meanwhile; a full restore runs the one-time steps, so a full backup from before the step is listed on restore. The handler's not-found answer is a plain 404, not the site's own 404 page. An old-kind token is taken only if its stamp lies within the form's window (7200 seconds when it is 0) before the record and the present is no later than the record plus that window, so a form that widened `timestamp_window` keeps them that much longer, and a first run with a window of 0 does not take a token of any age.
+
+ADR 0007 trigger
+: None: no new interface, data store or egress; one small file in an existing store. The release manager confirms.
+
+verdict
+: awaiting the release manager's confirmation.
+
+### 2026-12-28 - SM1676 (0.17.23, PENDING): the form handler's redirect after a post is refused for a value a browser reads as another host
+
+Assessment drafted by the developer agent (SM1676, found while verifying SM1673; the behaviour is as old as SM415); awaiting the release manager's confirmation. Changes `extensions/form-handler.pl` only (the check on `_page`, and the character class of the confirmation link's path). No new interface and no new network access.
+
+what changed
+: A post made without JavaScript is answered `303 See Other` with `Location: <_page>?form=<form>&outcome=<code>`, a refusal included. `_page` was taken when it began with one `/` and not two, held no CR or LF and was at most 500 characters. It is now refused for a redirect when it also holds a backslash or any control character (C0 or DEL); the answer is then the one for a post that names no page, the JSON answer, with no `Location`. The path the confirmation link redirects to (`verify_done`, set by the operator) already refused a backslash and any space; it refuses a control character as well.
+
+threat delta
+: A browser reads `/\evil.example` as `//evil.example` and removes a tab or newline from a URL wherever it stands, so a `_page` of `/\evil.example`, or a slash, a tab and `/evil.example`, sent the visitor's browser to another host from an address of this site. The handler is public, reads no identity and the redirect carries nothing of the visitor's, so the harm was the redirect itself (a link on this site that ends on another, and a form on another site that posts here to make it). Now such a value is not redirected to. Nothing is removed that a page's own path could hold: a space, a `%` sequence and any other printable character are as they were.
+
+controls
+: `t/unit/forms/1692-a-refused-post-redirects-only-to-a-path-a-browser-reads-as-one.t` posts, as a browser does, a plain page (303 back to it) and a path with a space (as before), a backslash after the slash and further in, a tab between the slashes and after the first, a vertical tab, an escape, a NUL and a DEL (no `Location`, the JSON refusal), and the values refused before (two slashes, a line break, no slash, a scheme), and runs the handler's own confirmation-path sub on a plain path and on control characters, a backslash, a space and two slashes. It fails on the code before the change at the first backslash. A sabotage (the backslash taken out of the refusal) was seen red and restored.
+
+residual risk
+: A value with a `#` or `?` makes the outcome part of the fragment or query of the visitor's own page, not another host. A refused value gets the JSON answer, so the form's page does not show the outcome banner for it, as for a post with no page.
+
+ADR 0007 trigger
+: None: no new interface, data store or egress. The release manager confirms.
+
+verdict
+: awaiting the release manager's confirmation.

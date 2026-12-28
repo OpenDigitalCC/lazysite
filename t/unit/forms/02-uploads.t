@@ -5,6 +5,9 @@ use JSON::PP qw(decode_json);
 use Digest::SHA qw(hmac_sha256_hex);
 use File::Temp qw(tempdir);
 use File::Path qw(make_path);
+use FindBin;
+use lib "$FindBin::Bin/../../lib";
+use TestHelper ();    # SM1673: list_form_handler
 
 # Binary uploads on the form handler: multipart files are parsed binary-safe,
 # validated against the form's upload constraints, stored in a per-submission
@@ -51,6 +54,7 @@ sub post {
     my ($body) = @_;
     my $bf = "$d/.body";
     open my $w, '>:raw', $bf or die $!; print {$w} $body; close $w;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local $ENV{DOCUMENT_ROOT}  = $d;
     local $ENV{REQUEST_METHOD} = 'POST';
     local $ENV{CONTENT_TYPE}   = "multipart/form-data; boundary=$BOUNDARY";

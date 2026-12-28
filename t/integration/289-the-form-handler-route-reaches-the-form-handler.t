@@ -42,7 +42,7 @@ sub spit {
     close $fh;
     return;
 }
-spit( "$d/lazysite/lazysite.conf", "site_name: T\n" );
+spit( "$d/lazysite/lazysite.conf", "site_name: T\nextensions:\n  - extensions/form-handler.pl\n" );    # SM1673: the handler is on when it is listed
 spit( "$d/index.md",               "---\ntitle: Home\n---\nHOME BODY\n" );
 
 # cgi-bin exactly as install.pl makes it: the surfaces, plus the extension links.
@@ -128,6 +128,20 @@ subtest 'a form POST reaches the form handler' => sub {
         or diag( $r->{stdout} );
     like( req( { REDIRECT_URL => '/' } )->{stdout}, qr/HOME BODY/,
         'and the worker answers the next request' );
+};
+
+subtest 'a form POST reaches the handler, and with its extension not listed the handler answers not found' => sub {
+    # SM1673: the route still reaches the handler; the handler's own answer is a plain 404,
+    # not the site's 404 page and not its JSON refusal.
+    spit( "$d/lazysite/lazysite.conf", "site_name: T\n" );
+    my $r = post( '/cgi-bin/form-handler.pl', '_form=no-such-form&x=1' );
+    like( $r->{stdout}, qr/Status: 404 Not Found\r\nContent-Type: text\/plain; charset=utf-8\r\n\r\nNot Found\n/,
+        'the handler answered, not found, in its own plain text' )
+        or diag( $r->{stdout} );
+    unlike( $r->{stdout}, qr/"ok":0/, 'and read nothing of the form' );
+    spit( "$d/lazysite/lazysite.conf", "site_name: T\nextensions:\n  - extensions/form-handler.pl\n" );
+    like( post( '/cgi-bin/form-handler.pl', '_form=no-such-form&x=1' )->{stdout}, qr/"ok":0/,
+        'listed again, the handler answers in its own JSON refusal' );
 };
 
 subtest 'a page request still reaches the processor' => sub {

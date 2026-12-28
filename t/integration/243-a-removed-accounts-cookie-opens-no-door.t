@@ -125,6 +125,7 @@ sub data_token {
 # ( row owner or undef when no row, rate limit waived? )
 sub form_post {
     my ( $d, $c, $comment ) = @_;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     my $ts = time - 10;
     my $b = "_form=comment&post=p1&comment=$comment&_hp=&_ts=$ts&_tk=" . hmac_sha256_hex( $ts, 'b' x 64 );
     my ( undef, undef, $err ) = run( [$form], { DOCUMENT_ROOT => $d, REQUEST_METHOD => 'POST',

@@ -62,9 +62,10 @@ print $fc "targets:\n  - handler: jsonl\n";
 close $fc;
 
 # --- 1. Render the form to harvest a valid _ts/_tk pair ---
-my ( $ts, $tk );
+my ( $ts, $tk, $page );
 {
     my $proc = "$root/lazysite-processor.pl";
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = (
         DOCUMENT_ROOT  => $docroot,
         REDIRECT_URL   => '/contact',
@@ -77,6 +78,8 @@ my ( $ts, $tk );
     like( $out, qr/name="_tk"/, '_tk hidden field present' );
     ( $ts ) = $out =~ /name="_ts"\s+value="(\d+)"/;
     ( $tk ) = $out =~ /name="_tk"\s+value="([0-9a-f]{64})"/;
+    # SM1673: the token is bound to the form and the page, so the page rides back as a browser sends it.
+    ( $page ) = $out =~ /name="_page"\s+value="([^"]*)"/;
     ok( $ts && $tk, 'extracted ts and tk from rendered form' );
 }
 
@@ -86,7 +89,7 @@ sleep 4;
 # --- 2. POST to form-handler ---
 {
     my $body = join '&',
-        "_form=contact",
+        "_form=contact", "_page=$page",
         "_ts=$ts",
         "_tk=$tk",
         "_hp=",
@@ -94,9 +97,11 @@ sleep 4;
         "email=ada\@example.com",
         "message=Hello+world";
 
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = (
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => 'POST',
+        HTTP_ACCEPT    => 'application/json',    # SM1673: the page now rides back, which alone asks for a redirect
         CONTENT_LENGTH => length($body),
         CONTENT_TYPE   => 'application/x-www-form-urlencoded',
         REMOTE_ADDR    => '127.0.0.1',
@@ -143,12 +148,14 @@ sleep 4;
 #         and does NOT ring the notification bell ---
 {
     my $body = join '&',
-        "_form=contact", "_ts=$ts", "_tk=$tk", "_hp=",
+        "_form=contact", "_page=$page", "_ts=$ts", "_tk=$tk", "_hp=",
         "name=Spammer", "email=seo\@x.com",
         "message=Great+site+visit+https://a.example+and+https://b.example+for+backlinks";
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = (
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => 'POST',
+        HTTP_ACCEPT    => 'application/json',    # SM1673: the page now rides back, which alone asks for a redirect
         CONTENT_LENGTH => length($body),
         CONTENT_TYPE   => 'application/x-www-form-urlencoded',
         REMOTE_ADDR    => '127.0.0.9',
@@ -176,10 +183,12 @@ sleep 4;
 #        but token-lockout is not enforced - this test just documents
 #        current behaviour, not a claim about idempotency) ---
 {
-    my $body = "_form=contact&_ts=$ts&_tk=$tk&_hp=&name=X&email=x\@x.com&message=Y";
+    my $body = "_form=contact&_page=$page&_ts=$ts&_tk=$tk&_hp=&name=X&email=x\@x.com&message=Y";
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = (
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => 'POST',
+        HTTP_ACCEPT    => 'application/json',    # SM1673: the page now rides back, which alone asks for a redirect
         CONTENT_LENGTH => length($body),
         CONTENT_TYPE   => 'application/x-www-form-urlencoded',
         REMOTE_ADDR    => '127.0.0.1',
@@ -196,10 +205,12 @@ sleep 4;
 
 # --- 5. Honeypot non-empty → rejected ---
 {
-    my $body = "_form=contact&_ts=$ts&_tk=$tk&_hp=GOT+YOU&name=X&email=x\@x.com&message=Y";
+    my $body = "_form=contact&_page=$page&_ts=$ts&_tk=$tk&_hp=GOT+YOU&name=X&email=x\@x.com&message=Y";
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = (
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => 'POST',
+        HTTP_ACCEPT    => 'application/json',    # SM1673: the page now rides back, which alone asks for a redirect
         CONTENT_LENGTH => length($body),
         CONTENT_TYPE   => 'application/x-www-form-urlencoded',
         REMOTE_ADDR    => '127.0.0.1',

@@ -560,6 +560,17 @@ sub submit_form {
     my %listed = map { $_ => 1 } @{ $cfg->{publictools_forms} };
     return _no_page() unless %listed;
 
+    # SM1673: with the form handler switched off (not listed under `extensions:`,
+    # the engine's own reading) the site takes no form, so every call is answered
+    # as a page that does not exist and nothing is asked of the site, as the
+    # handler itself answers not found.
+    {
+        require Lazysite::Manager::Extensions;
+        no warnings 'once';
+        local $Lazysite::Manager::Extensions::DOCROOT = $ctx->{docroot};
+        return _no_page() unless Lazysite::Manager::Extensions::extension_enabled('extensions/form-handler.pl');
+    }
+
     # The form handler, found as the site's own finder finds it (the dev extension dirs, a
     # shared engine, the site's extensions directory beside its docroot).
     require Lazysite::Extensions;

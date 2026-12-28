@@ -58,6 +58,7 @@ sub post {
     open my $b, '>:raw', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => 'POST',

@@ -651,6 +651,24 @@ subtest 'an argument with a newline and a forged log line reaches no log, at the
     is_deeply( \@stray, [], 'every line of the syslog copy is a line of the engine\'s own' );
 };
 
+# ---- the form handler off (SM1673, ruled 28 December 2026) -----------------------------------------------------------------------------------------
+
+subtest 'with the form handler switched off a listed form answers as an absent page, and no POST is made' => sub {
+    reset_state();
+    stub_page( 'contact', form => 'contact' );
+    set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact' );
+    ok( toggle( \&action_extension_disable, 'extensions/form-handler.pl' )->{ok}, 'the form handler is switched off' );
+    my ($absent) = submit( undef, '/no-such-page-at-all', $GOOD, env => \%STUB );
+    my ($j)      = submit( undef, '/contact',             $GOOD, env => \%STUB );
+    is( res($j)->{kind}, 'not-found', 'the answer is not-found' ) or diag explain $j;
+    is_deeply( answer($j), answer($absent), 'the same as a page that does not exist' );
+    ok( !-e "$d/handler-ran", 'the handler was not run, so no POST was made' );
+    ok( toggle( \&action_extension_enable, 'extensions/form-handler.pl' )->{ok}, 'the form handler is switched on again' );
+    my ($on) = submit( undef, '/contact', $GOOD, env => \%STUB );
+    ok( res($on)->{ok}, 'and with it on the form is submitted again' ) or diag explain $on;
+    ok( -e "$d/handler-ran", 'by a POST to the handler' );
+};
+
 # ---- the extension off ---------------------------------------------------------------------------------------------------------------------------
 
 subtest 'with the extension off the tool is the door\'s ordinary 401, and with it on tools/list names it as a write' => sub {

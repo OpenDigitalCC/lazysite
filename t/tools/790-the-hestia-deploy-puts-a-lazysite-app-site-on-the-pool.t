@@ -899,7 +899,7 @@ subtest 'SM1534: a form post, a manager call and a signed-in page reach the pool
 
     # The site: a form, an operator, a page.
     my $SECRET = 'e' x 64;
-    spit( "$site/lazysite/lazysite.conf", "site_name: T\nmanager: enabled\nextensions:\n  - extensions/data.pl\n" );
+    spit( "$site/lazysite/lazysite.conf", "site_name: T\nmanager: enabled\nextensions:\n  - extensions/data.pl\n  - extensions/form-handler.pl\n" );    # SM1673: the handler is on when it is listed
     spit( "$site/lazysite/auth/.secret", "$SECRET\n", 0600 );
     spit( "$site/lazysite/forms/.secret", ( 'b' x 64 ) . "\n", 0600 );
     spit( "$site/lazysite/forms/handlers.conf", "handlers:\n  - id: store\n    type: file\n    name: Store\n" );

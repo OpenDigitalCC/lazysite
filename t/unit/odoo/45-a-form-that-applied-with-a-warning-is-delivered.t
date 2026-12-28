@@ -50,6 +50,7 @@ sub submit {
         _page => '/expo', product => 2 );
     my $body = join '&', map { "$_=$f{$_}" } sort keys %f;
     put( "$d/.body", $body );
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT  => $d,
         REQUEST_METHOD => 'POST',

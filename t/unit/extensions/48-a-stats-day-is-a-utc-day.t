@@ -139,6 +139,7 @@ subtest 'a form outcome is recorded on the UTC day' => sub {
     open my $b, '>', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     my $out = do {
         local %ENV = ( env_passthrough(),
             TZ             => $EAST,

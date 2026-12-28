@@ -86,7 +86,7 @@ sub build_site {
     put( "$LZ/lazysite.conf",
         "site_name: $name\nsite_url: http://localhost\nlayout: $lay\nserver_timing: on\n"
             . "manager: enabled\ncontrol_api_enabled: true\nmcp_enabled: true\nwebdav_enabled: true\n"
-            . "extensions:\n  - extensions/odoo.pl\n" . ( $sqlite ? "  - extensions/data.pl\n" : '' ) );
+            . "extensions:\n  - extensions/odoo.pl\n  - extensions/form-handler.pl\n" . ( $sqlite ? "  - extensions/data.pl\n" : '' ) );
     put( "$LZ/layouts/$lay/layout.tt",
         '<!DOCTYPE html><html><head><title>[% page_title %]</title></head><body>[% content %]</body></html>' );
     put( "$docroot/index.md",

@@ -65,10 +65,15 @@ update_policy: manual
 # Extensions are auto-discovered from cgi-bin/ and tools/.
 # Scripts with --describe support appear in the manager.
 # Use the manager Extensions page to enable or disable them.
-# To pre-enable extensions without using the manager:
-# extensions:
+# To pre-enable extensions without using the manager, list them here.
+# The form handler is listed because it answers not found when it is not:
+# take the line out and the site's forms stop. The installer lists it once,
+# on install and on the first upgrade that knows of it, and never puts it back.
+# Others, for example:
 #   - extensions/form-smtp.pl
 #   - extensions/audit.pl
+extensions:
+  - extensions/form-handler.pl
 
 # Manager limits (defaults shown).
 # manager_upload_max_mb caps a single multipart upload request.

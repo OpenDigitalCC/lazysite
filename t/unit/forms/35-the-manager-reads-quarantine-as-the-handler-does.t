@@ -47,6 +47,7 @@ sub held_by_handler {
     local $ENV{REQUEST_METHOD} = 'POST';
     local $ENV{CONTENT_TYPE}   = 'application/x-www-form-urlencoded';
     local $ENV{CONTENT_LENGTH} = length $body;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local $ENV{DOCUMENT_ROOT}  = $d;
     local $ENV{REMOTE_ADDR}    = "10.0.$ip.1";
     local $ENV{HTTP_ACCEPT}    = 'application/json';

@@ -878,6 +878,17 @@ sub cmd_restore_full {
     $main::NO_STARTER = 1 if ( $old->{starter} // '' ) eq 'none';
     %main::DIRS_LEFT  = ref $old->{dirs_left} eq 'HASH' ? %{ $old->{dirs_left} } : ();
     my @once = ref $old->{once} eq 'ARRAY' ? @{ $old->{once} } : ();
+
+    # SM1673: a full backup from before a once-step comes back as an upgraded
+    # site does: every step not in its state runs now (a step it records is
+    # not run, so a line the operator removed stays removed). None is left
+    # out: each reads and writes only this site's conf, auth store and
+    # templates, and the engine laid above is this release's.
+    {
+        my @rwarn;
+        run_once_steps( $o, \@once, \%subs, { orphaned => [] }, \@rwarn );
+        print {*STDERR} "install.pl: restore: $_\n" for @rwarn;
+    }
     my %files = ( %{ ref $old->{files} eq 'HASH' ? $old->{files} : {} }, %{ $engine_files || {} } );
     write_state( $state_path, $manifest->{version}, \%files, \@once );
 
@@ -1120,6 +1131,74 @@ our ( $NO_STARTER, $STARTER_SKIPPED, %STARTER_SKIPPED_URL );
 # Recorded ONLY on creation and carried forward from the previous state, so a
 # directory that pre-dates the installer is never claimed as its output.
 our %DIRS_LEFT;
+
+# SM798 and after: THE ONE-TIME STEPS, in one place. An upgrade (cmd_install) and a full
+# restore (cmd_restore_full, SM1673) both run them, so a site laid back from a backup
+# that predates a step gets it as an upgraded site does: a step recorded in the state is
+# not run again (an operator's later choice stands), one not recorded is. $once is the
+# state's list, added to; $warnings is added to.
+sub run_once_steps {
+    my ( $o, $once, $subs, $plan_stats, $warnings ) = @_;
+    my %subs = %$subs;
+    # extensions-rename (SM1142): before the step below, which writes into the
+    # list this converts.
+    unless ( grep { $_ eq 'extensions-rename' } @$once ) {
+        my ( $changed, $warn ) = extensions_rename( $o->{docroot}, $o->{cgibin}, \%subs );
+        _drop_old_dir_orphans( $plan_stats, $warnings, \%subs );
+        info("  extensions: $_") for @$changed;
+        $plan_stats->{extensions_rename} = $changed;
+        push @$warnings, @$warn;
+        push @$once,     'extensions-rename' unless @$warn;
+    }
+
+    unless ( grep { $_ eq 'login-rate-limit-on' } @$once ) {
+        my ( $added, $err ) = enable_extension_in_conf( _conf_path( $o->{docroot} ),
+            'extensions/login-rate-limit.pl' );
+        if ( defined $err ) {
+            push @$warnings, "RATE LIMIT: could not switch the login rate limit extension on ($err) - "
+                . 'switch it on in the manager\'s extensions list, or this site has no login rate limiting';
+        }
+        else {
+            info('  conf:      switched on the login rate limit extension (SM798)') if $added;
+            push @$once, 'login-rate-limit-on';
+        }
+    }
+
+    # form-handler-on (SM1673, ruled by the owner on 28 December 2026): the
+    # form handler answers not found when its extension is not listed, and no
+    # site has ever listed it, so it is listed here the same way and once: on a
+    # fresh install and on the first upgrade that knows of it. An operator who
+    # removes the line has switched the site's forms off, and the next upgrade
+    # does not put it back.
+    unless ( grep { $_ eq 'form-handler-on' } @$once ) {
+        my ( $added, $err ) = enable_extension_in_conf( _conf_path( $o->{docroot} ),
+            'extensions/form-handler.pl' );
+        if ( defined $err ) {
+            push @$warnings, "FORMS: could not switch the form handler extension on ($err) - "
+                . 'switch it on in the manager\'s extensions list, or this site\'s forms answer not found';
+        }
+        else {
+            info('  conf:      switched on the form handler extension (SM1673)') if $added;
+            push @$once, 'form-handler-on';
+        }
+    }
+
+    # address-profiles-converted (SM1345): each address list becomes an address
+    # profile of the same name (convert_address_profiles_store, above), and the
+    # site's template calls take the new method names (rewrite_template_calls).
+    # On every mode: a new site has nothing to convert and records the step; a
+    # site whose old store will not convert is told, and tried again at the next
+    # upgrade.
+    unless ( grep { $_ eq 'address-profiles-converted' } @$once ) {
+        my ( $changed, $warn, $done ) = convert_address_profiles_store( $o->{docroot} );
+        my ( $tchanged, $twarn ) = rewrite_template_calls( $o->{docroot} );
+        info("  auth:      $_") for @$changed;
+        info("  template:  $_") for @$tchanged;
+        push @$warnings, @$warn, @$twarn;
+        push @$once, 'address-profiles-converted' if $done && !@$twarn;
+    }
+    return;
+}
 
 sub cmd_install {
     my ($o) = @_;
@@ -1371,44 +1450,7 @@ sub cmd_install {
     # upgrade that knows about it; switched off afterwards, it stays off.
     my @once = ( $state && ref $state->{once} eq 'ARRAY' ) ? @{ $state->{once} } : ();
 
-    # extensions-rename (SM1142): before the step below, which writes into the
-    # list this converts.
-    unless ( grep { $_ eq 'extensions-rename' } @once ) {
-        my ( $changed, $warn ) = extensions_rename( $o->{docroot}, $o->{cgibin}, \%subs );
-        _drop_old_dir_orphans( $plan_stats, $warnings, \%subs );
-        info("  extensions: $_") for @$changed;
-        $plan_stats->{extensions_rename} = $changed;
-        push @$warnings, @$warn;
-        push @once,      'extensions-rename' unless @$warn;
-    }
-
-    unless ( grep { $_ eq 'login-rate-limit-on' } @once ) {
-        my ( $added, $err ) = enable_extension_in_conf( _conf_path( $o->{docroot} ),
-            'extensions/login-rate-limit.pl' );
-        if ( defined $err ) {
-            push @$warnings, "RATE LIMIT: could not switch the login rate limit extension on ($err) - "
-                . 'switch it on in the manager\'s extensions list, or this site has no login rate limiting';
-        }
-        else {
-            info('  conf:      switched on the login rate limit extension (SM798)') if $added;
-            push @once, 'login-rate-limit-on';
-        }
-    }
-
-    # address-profiles-converted (SM1345): each address list becomes an address
-    # profile of the same name (convert_address_profiles_store, above), and the
-    # site's template calls take the new method names (rewrite_template_calls).
-    # On every mode: a new site has nothing to convert and records the step; a
-    # site whose old store will not convert is told, and tried again at the next
-    # upgrade.
-    unless ( grep { $_ eq 'address-profiles-converted' } @once ) {
-        my ( $changed, $warn, $done ) = convert_address_profiles_store( $o->{docroot} );
-        my ( $tchanged, $twarn ) = rewrite_template_calls( $o->{docroot} );
-        info("  auth:      $_") for @$changed;
-        info("  template:  $_") for @$tchanged;
-        push @$warnings, @$warn, @$twarn;
-        push @once, 'address-profiles-converted' if $done && !@$twarn;
-    }
+    run_once_steps( $o, \@once, \%subs, $plan_stats, $warnings );
 
     # ---- the extension hook index (SM1369 X1) ----
     #
@@ -2287,15 +2329,49 @@ sub enable_extension_in_conf {
 
     my ( $head, $last, @entries ) = _extensions_block( \@lines );
     return ( 0, undef ) if grep { $_ eq $script } @entries;
+
+    # SM1673: the line the new entry follows is ended first, in the file's
+    # own line end (CRLF when the file uses it). A last line with no line end,
+    # spliced after, ran two entries into one line, or the header into the
+    # entry, and the engine read neither.
+    my $eol = join( '', @lines ) =~ /\r\n/ ? "\r\n" : "\n";
     if ( defined $head ) {
-        splice @lines, $last + 1, 0, "  - $script\n";
+        $lines[$last] .= $eol if $lines[$last] !~ /\n\z/;
+        splice @lines, $last + 1, 0, "  - $script$eol";
     }
     else {
-        $lines[-1] .= "\n" if @lines && $lines[-1] !~ /\n\z/;
-        push @lines, "extensions:\n", "  - $script\n";
+        $lines[-1] .= $eol if @lines && $lines[-1] !~ /\n\z/;
+        push @lines, "extensions:$eol", "  - $script$eol";
     }
     my ( $ok, $why ) = _replace_conf( $conf, \@lines );
-    return $ok ? ( 1, undef ) : ( 0, $why );
+    return ( 0, $why ) unless $ok;
+
+    # Read back as the engine reads it: success is the engine seeing the entry as on.
+    return ( 0, "written, but the engine's reading of $conf does not list $script" )
+        unless engine_lists_extension( $conf, $script );
+    return ( 1, undef );
+}
+
+# Is $script on, by the engine's own reading of lazysite.conf
+# (Lazysite::Manager::Extensions::_enabled_map, mirrored: this installer loads no
+# module)? A line `extensions:`, then each `  - entry`; the list ends at the first
+# line that does not begin with a space.
+sub engine_lists_extension {
+    my ( $conf, $script ) = @_;
+    open my $in, '<:utf8', $conf or return 0;
+    my $in_list = 0;
+    my $found   = 0;
+    while ( my $l = <$in> ) {
+        chomp $l;
+        if ( $l =~ /^extensions\s*:\s*$/ ) { $in_list = 1; next }
+        if ( $in_list && $l =~ /^\s+-\s+(.+)$/ ) {
+            ( my $e = $1 ) =~ s/\s+$//;
+            $found = 1 if $e eq $script;
+        }
+        elsif ( $in_list && $l !~ /^\s/ ) { $in_list = 0 }
+    }
+    close $in;
+    return $found;
 }
 
 # old-name: begin (SM1142, the migration names what it migrates)
@@ -4233,7 +4309,7 @@ sub post_plan_steps_may_act {
     local $_;
     my ( $state, $o, $subs ) = @_;
     my %once = map { $_ => 1 } ( ref( $state->{once} ) eq 'ARRAY' ? @{ $state->{once} } : () );
-    for my $name (qw(extensions-rename login-rate-limit-on address-profiles-converted)) {
+    for my $name (qw(extensions-rename login-rate-limit-on form-handler-on address-profiles-converted)) {
         return 1 unless $once{$name};
     }
     return 1 if -e lazysite_dir_for( $o->{docroot} ) . '/auth/address-lists.json';

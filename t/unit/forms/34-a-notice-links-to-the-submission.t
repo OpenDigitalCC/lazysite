@@ -63,6 +63,7 @@ sub submit {
     local $ENV{REQUEST_METHOD} = 'POST';
     local $ENV{CONTENT_TYPE}   = "multipart/form-data; boundary=$BOUNDARY";
     local $ENV{CONTENT_LENGTH} = length $body;
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local $ENV{DOCUMENT_ROOT}  = $d;
     local $ENV{REMOTE_ADDR}    = '203.0.113.7';
     local $ENV{HTTP_HOST}      = 'example.com';

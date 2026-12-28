@@ -36,7 +36,7 @@ my $d    = site_tempdir();
 my $base = File::Basename::dirname($d);
 my $lz   = Lazysite::Paths::external_lazysite_dir($d);
 make_path( $d, "$lz/db/tables", "$lz/forms", "$lz/logs" );
-spit( "$lz/lazysite.conf",        "site_name: T\nextensions:\n  - extensions/data.pl\n" );
+spit( "$lz/lazysite.conf",        "site_name: T\nextensions:\n  - extensions/data.pl\n  - extensions/form-handler.pl\n" );    # SM1673: the handler is on when it is listed
 spit( "$lz/db/tables/leads.yaml", "public: true\nfields:\n  name:\n    type: text\n" );
 spit( "$lz/forms/.secret",        'b' x 64 );
 spit( "$lz/forms/join.conf", "spam_dwell: off\nrate_limit: off\ntargets:\n  - handler: leads\n" );

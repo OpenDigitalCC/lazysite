@@ -45,6 +45,13 @@ my $handler = "$root/extensions/form-handler.pl";
 TestHelper::cannot_run( 'a file the repository ships is missing: ' . $handler ) unless -f $handler;
 my $SECRET = 'b' x 64;
 
+# SM1673: the token a page carries is bound to its form and page, and a token of the old kind
+# is taken only from before the moment the new code first ran. A stamp of right now is the new
+# kind's, so these submissions carry the handler's own token function's (lifted, not copied).
+my $hsrc = do { open my $hf, '<', $handler or die $!; local $/; <$hf> };
+my $tokcode = join "\n", map { $hsrc =~ /^(sub $_ \{.*?^\})/ms ? $1 : die "no $_" } qw(_token_bytes form_token);
+eval "package SM1673Tok; use Digest::SHA qw(hmac_sha256_hex); $tokcode\n1" or die "compile: $@";
+
 # A FRESH SITE PER CASE. The events file is append-only by design, so a shared
 # docroot would let one case read another's line and pass on it - which is the
 # kind of accident that makes a counting test agree with whatever it is given.
@@ -72,7 +79,7 @@ sub site {
 sub submit {
     my ( $docroot, %o ) = @_;
     my $ts = defined $o{ts} ? $o{ts} : time - 10;
-    my $tk = defined $o{tk} ? $o{tk} : hmac_sha256_hex( $ts, $SECRET );
+    my $tk = defined $o{tk} ? $o{tk} : SM1673Tok::form_token( $ts, $SECRET, ( defined $o{form} ? $o{form} : 'contact' ), '' );
     my %f = ( _form => ( defined $o{form} ? $o{form} : 'contact' ),
         name => 'x', _hp => ( defined $o{hp} ? $o{hp} : '' ), _ts => $ts, _tk => $tk );
     # SM934: extra visible fields, for the cases that need a value to be wrong
@@ -83,6 +90,7 @@ sub submit {
     open my $b, '>', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT  => $docroot,
         REQUEST_METHOD => ( defined $o{method} ? $o{method} : 'POST' ),

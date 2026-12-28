@@ -30,6 +30,8 @@ my $src = do { open my $f, '<', $fh_p or die $!; local $/; <$f> };
 # The check, lifted and compiled - not reimplemented. A local copy would pass
 # with the shipped one deleted.
 my ($sub) = $src =~ /(sub check_timestamp \{.*?\n\})/s;
+# SM1673: the token it checks is the handler's own, bound to the form and page - lifted too.
+my $tok = join "\n", map { $src =~ /^(sub $_ \{.*?^\})/ms ? $1 : TestHelper::cannot_run("no $_") } qw(_token_bytes form_token _same_token);
 ok( $sub, 'check_timestamp was extracted' ) or TestHelper::cannot_run('nothing to test');
 
 # SM1124: the timing refusals are raised through `refuse`, which builds the
@@ -56,7 +58,7 @@ my $pkg = q{
     use Digest::SHA qw(hmac_sha256_hex);
     sub reject      { push @main::rejected, $_[0]; die "rejected\n" }
     sub reject_user { push @main::rejected, $_[0]; die "rejected\n" }
-} . $table . "\n" . $rtext . "\n" . $refuse . "\n" . $sub;
+} . $table . "\n" . $rtext . "\n" . $refuse . "\n" . $tok . "\n" . $sub;
 # NOTE: reject() above pushes to @main::rejected. Declaring `my @rejected` here
 # instead creates a DIFFERENT array that never receives anything, so every call
 # appears to be accepted and the permissive assertions pass while the refusals
@@ -68,7 +70,7 @@ sub try {
     my ( $age, $window ) = @_;
     @rejected = ();
     my $ts = time() - $age;
-    my $tk = hmac_sha256_hex( $ts, $SECRET );
+    my $tk = SM501Probe::form_token( $ts, $SECRET, undef, undef );
     eval { SM501Probe::check_timestamp( $ts, $tk, $SECRET, $window ) };
     return $rejected[0] // '';
 }

@@ -60,6 +60,7 @@ sub post {
     my $body = "_form=comment&post=p1&comment=$comment&_hp=&_ts=$ts&_tk=$tk";
     my $bf   = "$d/.body";
     spit( $bf, $body );
+    TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         DOCUMENT_ROOT  => $d,
         REQUEST_METHOD => 'POST',

@@ -67,6 +67,7 @@ sub submit {
     open my $b, '>', $bf or die $!;
     print {$b} $body;
     close $b;
+    TestHelper::list_form_handler($docroot);    # SM1673: the handler is on when it is listed
     local %ENV = ( env_passthrough(),
         # env_passthrough drops PERL5OPT; the resilience subtest needs its
         # @INC hook to reach the CHILD, or the blocker blocks nothing.
