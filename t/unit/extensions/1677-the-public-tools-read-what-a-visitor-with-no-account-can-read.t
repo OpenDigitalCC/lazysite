@@ -111,7 +111,7 @@ spit( "$d/quoted.md", "---\ntitle: 'Say \"hi\" \\ bye'\n---\n\nA short page.\n" 
 spit( "$d/nosearch.md", "---\ntitle: Hidden From Search\nsearch: false\n---\n\nA zebrafish page kept out of search but open to read.\n" );
 spit( "$d/auth.md",     "---\ntitle: Needs Sign-in\nauth: required\n---\n\nThe zebrafish of the members, signed in only.\n" );
 spit( "$d/groups.md",   "---\ntitle: Staff Only\nauth: required\nauth_groups:\n  - staff\n---\n\nThe zebrafish of the staff room.\n" );
-spit( "$d/pay.md", "---\ntitle: Paid\npayment: required\npayment_amount: 0.05\npayment_currency: USD\npayment_network: base\npayment_address: 0x0000000000000000000000000000000000000000\n---\n\nThe zebrafish behind a payment.\n" );
+spit( "$d/pay.md", "---\ntitle: Paid\nsubtitle: Buy the guide\ndate: 2026-11-05\npayment: required\npayment_amount: 0.05\npayment_currency: USD\npayment_network: base\npayment_address: 0x0000000000000000000000000000000000000000\n---\n\nThe zebrafish behind a payment.\n" );
 spit( "$d/drafts/page.md", "---\ntitle: A Draft\n---\n\nThe zebrafish of an unfinished page.\n" );
 spit( "$d/internal/page.md", "---\ntitle: Office Only\n---\n\nThe zebrafish of the office network.\n" );
 spit( "$d/members/page.md",  "---\ntitle: Members Only\n---\n\nThe zebrafish of the members rule.\n" );
@@ -286,16 +286,13 @@ subtest 'search: false and every gated page but the paid one is absent from sear
     my @addr = map { $_->{address} } @{ res($s)->{hits} };
     ok( scalar(@addr) >= 1, 'search finds the public page' );
 
-    # THE PAID PAGE IS LEFT OUT OF THIS LIST ON PURPOSE, and the brief's "none is found
-    # by search" is false for it: the engine's own scan (_scan_hidden) does not consider
-    # `payment`, so /search-results lists a payment-gated page, with a body excerpt, to a
-    # browser with no account, and the tool returns what the engine lists. It is said in
-    # the report and the filing; no assertion here settles it either way. Reading the
-    # paid page is held below: it is answered as an absent page.
-    for my $g ( '/nosearch', grep { $_ ne '/pay' } @GATED ) {
+    # SM1672 (ruled 28 December 2026, "list, no excerpt"): a paid page is not found by a
+    # word only its body holds, so it is absent from this list as every gated page is.
+    # It is listed by its title (held in the next subtest), never by its text.
+    for my $g ( '/nosearch', @GATED ) {
         ok( !grep( { $_ eq $g } @addr ), "$g is not found" );
     }
-    is_deeply( [ grep { $_ ne '/pay' } @addr ], ['/public'], 'apart from the paid page, only the public page is found' ) or diag explain \@addr;
+    is_deeply( \@addr, ['/public'], 'only the public page is found' ) or diag explain \@addr;
 
     # The control: the same words, asked of the engine WITH an identity, find the
     # members' page, and a request from the office's address reads the office page. So
@@ -311,6 +308,22 @@ subtest 'search: false and every gated page but the paid one is absent from sear
     like( $office, qr/zebrafish of the office network/, 'control: the office address reads the office page' );
     my $other = run_processor( $d, '/internal/page', REMOTE_ADDR => '192.0.2.77' );
     unlike( $other, qr/zebrafish of the office network/, 'and another address does not' );
+};
+
+# ---- a paid page is listed by its title and by nothing of its text (SM1672) ----------------
+
+subtest 'a paid page is found by its title, shown with its subtitle and date, and no body text' => sub {
+    my ($s) = call( undef, 'publictools_search', { q => 'Paid' } );
+    my $r = res($s);
+    ok( $r->{ok}, 'the search answers' ) or diag explain $s;
+    my %hit = map { $_->{address} => $_ } @{ $r->{hits} || [] };
+    ok( $hit{'/pay'}, 'the paid page is found by a word of its title' ) or diag explain $r;
+    is( $hit{'/pay'}{title},       'Paid',          'with its title' );
+    is( $hit{'/pay'}{description}, 'Buy the guide', 'its description the author\'s subtitle, no excerpt' );
+    is( $hit{'/pay'}{date},        '2026-11-05',    'and its date' );
+    unlike( encode_json($r), qr/zebrafish|behind a payment/, 'no text of its body is anywhere in the answer' );
+    my ($b) = call( undef, 'publictools_search', { q => 'zebrafish' } );
+    ok( !grep( { $_->{address} eq '/pay' } @{ res($b)->{hits} || [] } ), 'a word only its body holds does not find it' );
 };
 
 # ---- a gated page is answered as an absent page ----------------------------------------------
@@ -372,7 +385,7 @@ subtest 'identity in the door\'s environment does not reach the child, and the c
         is_deeply( answer($j), answer($absent), "$g: still not found with identity in the door's environment" ) or diag explain $j;
     }
     my ($s) = call( undef, 'publictools_search', { q => 'zebrafish' }, env => \%ident );
-    is_deeply( [ grep { $_ ne '/pay' } map { $_->{address} } @{ res($s)->{hits} } ], ['/public'], 'and search finds only the public page (the paid page aside, see above)' );
+    is_deeply( [ map { $_->{address} } @{ res($s)->{hits} } ], ['/public'], 'and search finds only the public page' );
 
     # The stub engine: what the child's environment is, whole.
     reset_state();

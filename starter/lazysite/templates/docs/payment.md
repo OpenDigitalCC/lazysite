@@ -172,6 +172,16 @@ Demo payments expire after 1 hour.
 The dev server auto-detects the demo script and routes requests
 through it when present.
 
+## Search and lists
+
+A paid page is still listed by the site's search, so a visitor can find it and buy it.
+The search shows its title, subtitle and date, and no text of its body: no excerpt is cut,
+and the body is not searched, so a match cannot reveal what the body holds. A paid page is
+found by words in its title, subtitle or tags. This holds for every visitor, a visitor who
+has paid included, and for the same page in `/search-index` and in any `scan:` list. The
+subtitle and any description you write in the front matter are your own words for display
+and are shown.
+
 ## Cache behaviour
 
 Payment-gated pages are never cached to disk and always include

@@ -32,7 +32,7 @@ package main;
 #         when it is regenerated; the content type it is served as.
 # CALLS   parse_yaml_front_matter, _scan_hidden, _registry_hidden, _scan_scalar, _system_page_names,
 #         _draft_requested,
-#         peek_search_default, peek_conf_key, _language_set, resolve_site_vars,
+#         peek_search_default, peek_payment, peek_conf_key, _language_set, resolve_site_vars,
 #         confine_content_root, _content_rel, _private_twin, _path_under_content,
 #         _declared_content_roots, _conf_value, _security_headers (its own
 #         status line), _tt_dep, _cache_umask, read_file, log_event (the script
@@ -920,9 +920,21 @@ sub resolve_scan {
         # above never parsed - a page whose front matter is UTF-8 and whose body
         # is not died here, and every page whose scan reached it answered 500.
         # Left out and logged, as for its front matter.
+        #
+        # SM1672 (ruled 28 December 2026, "list, no excerpt"): a page marked
+        # `payment: required` is listed with its title, subtitle and date and with
+        # no text of its body, so nothing is cut for it - for every reader, one who
+        # has paid included, because the scan has no payment check and builds none
+        # (the check needs the request's identity and the site's payment headers).
+        # With no excerpt _scan_score matches the page on title, subtitle and tags
+        # only: a match the body alone gave would show that the body holds the words.
+        #
+        # `paid` is asked of peek_payment, the reader the serving gate uses
+        # (check_payment), so the scan and the 402 cannot disagree on what is paid.
+        my $paid    = ( peek_payment($path)->{payment} // '' ) eq 'required';
         my $excerpt = '';
         eval {
-            if ( $raw =~ /^---\n.*?\n---\n(.+)/s ) {
+            if ( !$paid && $raw =~ /^---\n.*?\n---\n(.+)/s ) {
                 $excerpt = $1;
                 # Drop <style>/<script> blocks and HTML comments so their CSS/JS/markup
                 # never leaks into the public search excerpt (a page often opens with an

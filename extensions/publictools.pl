@@ -55,7 +55,8 @@ sub describe {
             . 'tables a visitor may read, read one, and say what the site is; and one that submits a form the '
             . 'operator has listed, as the form\'s own page would. They answer what a visitor with '
             . 'no account sees on the web: a page that needs a sign-in, a payment, a group, an address, or is a '
-            . 'draft, is answered as a page that does not exist; search lists what the site\'s own search lists. They are offered to a caller with no '
+            . 'draft, is answered as a page that does not exist; search lists what the site\'s own search lists, and lists '
+            . 'a page behind a payment by its title only, which cannot be read. They are offered to a caller with no '
             . 'credential only when the site\'s public tools switch (mcp_public) is also on. Off by default.',
         version => '0.1',
 
@@ -108,7 +109,7 @@ sub hooks {
                 params => [ { name => 'q', in => 'query', required => 1, note => 'the words to look for' } ],
                 description => 'Search this site\'s pages for some words, as a visitor with no account would. Returns at most 20 hits, '
                     . 'each with its address, title, a short description and its date. Then read a hit with publictools_read_page. '
-                    . 'A page that needs a sign-in is not listed. A page behind a payment may be listed, as the site\'s own search lists it, '
+                    . 'A page that needs a sign-in is not listed. A page behind a payment is listed by its title only, '
                     . 'and cannot be read.',
                 input_schema => {
                     type => 'object', properties => { q => $str->('the words to look for: up to 8 words and 200 characters') },

@@ -705,7 +705,10 @@ USDC on Base by default), rendering a custom `402.md` if present. Authenticated
 members of a page's `auth_groups` bypass payment entirely - membership substitutes
 for per-article payment, reusing the auth-group machinery. A working demo ships
 (`payment-demo.pl`). This gate protects a page; taking a **card payment for an
-order** is a different feature, the payments extension in Part V.
+order** is a different feature, the payments extension in Part V. The site's search and
+every `scan:` list show a paid page by its title, subtitle and date with no text of its
+body (SM1672): no excerpt is cut, and the body is not searched, so a paid page is found by
+its title, subtitle and tags only.
 
 ---
 
@@ -1920,9 +1923,9 @@ not exist. The child's environment is built from a short allow-list, so no ident
 variable reaches it; it runs for at most `publictools_child_seconds` (10, up to 30) and
 at most `publictools_output_kb` (1024, up to 4096) kilobytes are read from it. A verified
 account that calls the tools is answered as a visitor with no account. Search returns what
-the engine's own `/search-results` shows such a visitor, which today includes a page that
-only asks for a payment (its title and an excerpt); reading that page is answered as not
-found. Settings:
+the engine's own `/search-results` shows such a visitor, which includes a page that only
+asks for a payment, by its title, subtitle and date and with no text of its body (SM1672);
+reading that page is answered as not found. Settings:
 `publictools_page_chars` (20000, up to 100000), `publictools_rows` (50, up to 200).
 
 **A visitor's AI submits a listed form (SM1662 step 4, `publictools_submit_form`).** The
