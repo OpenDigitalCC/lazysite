@@ -1818,3 +1818,11 @@ The agent-facing deny set (the dav enforcement, `/.well-known/ai-partner`, the
 onboarding brief, and `whoami`) is held identical by
 `t/integration/06-deny-consistency.t`, so the advertised and enforced sets
 cannot drift.
+
+- **An OAuth token's scope** (SM1662 step 5). An OAuth record (code, token, refresh) holds
+  one of `mcp`, `public:write`, `public:read`. A record with no scope is `mcp`; a record
+  whose scope is none of the three is no access. `Lazysite::Auth::OAuth::validate_token`
+  turns a token into an account only for `mcp`; the MCP door asks `validate_token_scope`
+  and runs a `public:*` token's calls as the public caller. The control API, WebDAV and the
+  sign-in CGI read no OAuth token. Dynamic client registration is bounded in shape, per
+  address and in total, under the store's lock.

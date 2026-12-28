@@ -60,6 +60,13 @@ you use, have the assistant call `whoami` first to confirm the grant.
 7. Claude.ai shows a sign-in pop-up; paste the **connect code**. Done - the Users
    panel flips to connected and gives you the prompt to paste.
 
+**Scopes.** A connector that asks for no scope is given `mcp`: the account's own tools. A
+connector may ask for `public:read` or `public:write` instead; the consent page says what
+it allows. Such a token reaches only the site's public tools (when the operator has
+switched public tools on), as a visitor with no account, and nothing else on the site.
+Registration accepts https redirect addresses and http addresses on `localhost`,
+`127.0.0.1` or `[::1]`, and limits how many a site and an address may register.
+
 ::: widebox
 **If Authentication shows "None - Detected".** Claude.ai probed the server and
 found no OAuth, which means `oauth_enabled` is off on this instance. Turn it on

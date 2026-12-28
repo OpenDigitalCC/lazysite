@@ -1973,6 +1973,20 @@ destination (`save_handler`); it never sets a credential, and it can *read* form
 submissions through the least-privilege `read_submissions` capability
 (`read_form_submissions`) without holding the broader `manage_forms`.
 
+**Scopes on an OAuth token, and bounded registration (SM1662 step 5).** The authorisation
+request may ask for a `scope`: `mcp` (the default, and what every token issued before
+scopes holds), `public:write` or `public:read`; the consent page says what it allows, and
+the metadata lists the three. A `public:*` token is good at the MCP door only, and there it
+is a visitor with no account: it lists and calls only the public tools of extensions that
+are on (`public:read` only the reads that are not sensitive), counted by the same hourly
+limits as an anonymous caller, and anything else it asks for is refused with one fixed
+answer. A refresh keeps the scope and cannot widen it. Dynamic client registration accepts a
+redirect address that is https, or http on `127.0.0.1`, `[::1]` or `localhost`, and refuses
+the rest; it allows `oauth_register_per_address_hour` (10) registrations an hour from one
+address and `oauth_register_total` (500) clients, and when the total is reached it first
+removes an unused client older than `oauth_register_unused_days` (7). The Keys page shows
+each OAuth grant's scope.
+
 **Connector reliability** (0.9.13). `tools/list` is now **capability-aware**: an
 authenticated caller sees only the tools it can actually invoke (SM196), and
 connected-detection flips at authorise time so a paired connector reports itself
