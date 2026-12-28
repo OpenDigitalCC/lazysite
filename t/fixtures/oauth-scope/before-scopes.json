@@ -1,0 +1,1734 @@
+{
+   "authorize" : {
+      "body" : "",
+      "headers" : [
+         "Location: https://claude.ai/api/mcp/auth_callback?code=CODE&state=xyz",
+         "Cache-Control: no-store"
+      ],
+      "status" : "302"
+   },
+   "consent" : {
+      "body" : "<!doctype html><html><head><meta charset=\"utf-8\">\n<title>Authorise connection</title>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<style>body{font-family:system-ui,sans-serif;max-width:30rem;margin:3rem auto;padding:0 1rem}\ninput[type=text]{width:100%;padding:.5rem;font-size:1rem;box-sizing:border-box}\nbutton{padding:.5rem 1rem;font-size:1rem;margin-top:.8rem}.m{color:#666;font-size:.9rem}</style>\n</head><body>\n<h2>Authorise this connection</h2>\n<p>An application (claude.ai) is asking to\nconnect to this site as a publishing partner.</p>\n\n<p class=\"m\">Enter the one-time <b>connect code</b> your operator generated for\nthis site (Users page &rarr; the partner &rarr; <i>Set up Claude.ai</i>).</p>\n<form method=\"post\" action=\"?action=authorize\">\n<input type=\"hidden\" name=\"client_id\" value=\"CLIENTID\">\n<input type=\"hidden\" name=\"redirect_uri\" value=\"https://claude.ai/api/mcp/auth_callback\">\n<input type=\"hidden\" name=\"code_challenge\" value=\"CHALLENGE\">\n<input type=\"hidden\" name=\"state\" value=\"xyz\">\n<input type=\"text\" name=\"connect_code\" placeholder=\"lzo_...\" autofocus autocomplete=\"off\">\n<button type=\"submit\">Authorise</button>\n</form>\n</body></html>\n",
+      "headers" : [
+         "Content-Type: text/html; charset=utf-8",
+         "Cache-Control: no-store",
+         "X-Content-Type-Options: nosniff",
+         "X-Frame-Options: SAMEORIGIN",
+         "Referrer-Policy: strict-origin-when-cross-origin",
+         "Permissions-Policy: accelerometer=(), browsing-topics=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=(), xr-spatial-tracking=()",
+         "Cross-Origin-Opener-Policy: same-origin-allow-popups",
+         "Content-Security-Policy-Report-Only: default-src 'self'; base-uri 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; media-src 'self' https:; frame-src 'self' https:; font-src 'self' data:; connect-src 'self'; script-src 'self'"
+      ],
+      "status" : "200"
+   },
+   "door_denied" : {
+      "body" : {
+         "error" : {
+            "code" : -32002,
+            "message" : "Insufficient capability for set_nav (needs manage_nav). Do not retry; ask the sysop to grant it. Call describe_capabilities to see what your account currently holds and what each capability unlocks."
+         },
+         "id" : "N",
+         "jsonrpc" : "2.0"
+      },
+      "headers" : [
+         "Content-Type: application/json",
+         "MCP-Protocol-Version: 2025-11-25",
+         "Cache-Control: no-store, private"
+      ],
+      "status" : "200"
+   },
+   "door_list" : {
+      "body" : {
+         "id" : "N",
+         "jsonrpc" : "2.0",
+         "result" : {
+            "tools" : [
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "audit_site"
+                  },
+                  "description" : "Audit the whole site: broken internal links, orphan pages (nothing links to them), pages missing a title, stale generated HTML (no source), duplicate content blocks (the same paragraph on multiple pages), broken forms (hand-authored form HTML with no handler, or a :::form never bound to a handler), raw HTML pages (a raw:/api: page declaring an HTML content type, which is served as plain text), and STARTER pages - the shipped demo content, still published and possibly still advertised in the sitemap, which is worth checking before a site goes public. Returns lists per category, plus starter_in_sitemap as a count. On a site whose auth_default is required or optional it also returns unprotected_static_files: files with no page source, which the web server hands to anyone who knows the path REGARDLESS of the site-wide auth setting - so a site that looks closed can still be publishing private assets. It also returns acl_keys_matching_nothing: per-path ACL entries whose key matches no file or folder, which is what a URL-shaped key looks like on a content-rooted domain - ACL keys are relative to the docroot, not to a domain's URLs, and an inert rule looks exactly like a protecting one until somebody tries the URL. The page checks walk at most 1,000 pages: \"truncated\" says whether they stopped there, and when they did \"page_cap\" is that limit and \"pages\" and every per-page list cover only the pages walked. A grant confined to a scope is audited within it (\"scope_roots\"): a link whose target is outside the scope is listed in \"outside_scope_links\", never as broken.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {},
+                     "type" : "object"
+                  },
+                  "name" : "audit_site",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "connector_call"
+                  },
+                  "description" : "Send a payload through a connector the operator has configured, and get back what the remote answered. You cannot name a URL - only a connector by its id - and the connector decides whether this account may call it and how often. Give either `payload` (the fields to send) or `row` (a key in the connector's own row table, whose row_map decides which columns are sent).",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "id" : {
+                           "type" : "string"
+                        },
+                        "payload" : {
+                           "type" : "object"
+                        },
+                        "row" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "id"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "connector_call",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "copy_file"
+                  },
+                  "description" : "Copy a text file to a new path - templating a new page from an existing one. Refuses a destination that already exists (use write_file to replace a file). The destination starts with a fresh ACL.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "from" : {
+                           "type" : "string"
+                        },
+                        "to" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "from",
+                        "to"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "copy_file",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "copy_page"
+                  },
+                  "description" : "Take a private copy of a page to change before it goes live. The copy is written at lazysite/copies/pages/<page path> (the answer names it): change it there with write_file or replace_text, look at it with preview_page path:<copy path> - it renders exactly as the page would, with its layout, theme, navigation and data - and then publish_copy (needs publish_copies) or discard_copy. Only people who may change the page can read or write its copy; it has no public address and is in no navigation, search, sitemap or cache. One open copy per page: a second is refused, naming the first.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "The page to copy, e.g. /about.md",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "copy_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "create_form"
+                  },
+                  "description" : "THE way to add a form to a page - never hand-write <form>/<input> HTML (it has no delivery handler and ships dead). Inserts a native :::form block into the page and sets its \"form: NAME\" front matter. Give fields as \"name | Label | rules\" strings (rules: required, email, textarea, select:A,B,C, max:N); omit to scaffold a name/email/message contact form. The form RENDERS after this but does NOT deliver until you bind it: next call list_handlers, then bind_form(form: NAME, handler: ID).",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "fields" : {
+                           "description" : "Field lines \"name | Label | rules\"; omit for a contact form",
+                           "items" : {
+                              "type" : "string"
+                           },
+                           "type" : "array"
+                        },
+                        "name" : {
+                           "description" : "Form name (a-z0-9_-), used in front matter + bind_form",
+                           "type" : "string"
+                        },
+                        "path" : {
+                           "description" : "Page to add the form to (created if absent)",
+                           "type" : "string"
+                        },
+                        "submit" : {
+                           "description" : "Submit button label (default \"Send\")",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path",
+                        "name"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "create_form",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "create_page"
+                  },
+                  "description" : "Create a new page from front-matter fields (title, subtitle, register list) + Markdown body. Errors if the page already exists (use write_file to overwrite). Higher-level than assembling front matter by hand. FOR A FORM: never hand-write <form>/<input> HTML (it ships with no delivery handler - a dead form). Use the create_form tool, or put a native :::form block in the body (fields as \"name | Label | rules\" lines) plus \"form: NAME\" front matter, then wire delivery with bind_form.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "body" : {
+                           "description" : "Markdown body",
+                           "type" : "string"
+                        },
+                        "register" : {
+                           "description" : "registries by output name, e.g. [\"sitemap.xml\",\"llms.txt\"] (a bare stem like \"sitemap\" is resolved to its template output name)",
+                           "items" : {
+                              "type" : "string"
+                           },
+                           "type" : "array"
+                        },
+                        "slug" : {
+                           "description" : "page path, e.g. things-to-do",
+                           "type" : "string"
+                        },
+                        "subtitle" : {
+                           "type" : "string"
+                        },
+                        "title" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "slug"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "create_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : true,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "delete_file"
+                  },
+                  "description" : "Delete a file by site-relative path. A delete ends the file's content history thread (a later file at the same path starts clean). To RELOCATE a file, use move_file, not delete-then-recreate, so its history follows.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "delete_file",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : true,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "delete_page"
+                  },
+                  "description" : "Delete a page by slug or by path (either works) - its brief store entry goes with it - and report where its slug is still referenced (nav, other pages) so you can clean up. Generated indexes (sitemap/llms/feeds) refresh automatically. A delete ends the page content history thread; to RELOCATE a page use rename_page (not delete-then-recreate) so its history follows.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "Or the page path as read_page spells it (/about.md) - either identifier works",
+                           "type" : "string"
+                        },
+                        "slug" : {
+                           "description" : "The page slug (about, or docs/install)",
+                           "type" : "string"
+                        }
+                     },
+                     "type" : "object"
+                  },
+                  "name" : "delete_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "describe_capabilities"
+                  },
+                  "description" : "Return the full capability map: the four channels (all enforced), every capability and what it unlocks (which MCP tools, control-API actions and WebDAV paths), task recipes for common jobs, the engine-owned paths you must not write, under \"docs\" an index of the documentation this site publishes, and - under \"holds\" - what THIS account currently has. Call this first to learn what you may do, then READ THE BRIEFINGS listed under docs.briefings before designing anything: \"capabilities\" is what lazysite offers and \"holds\" is only what you were granted, so a capability you lack is a grant to ask the sysop for, never a feature that is missing.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {},
+                     "type" : "object"
+                  },
+                  "name" : "describe_capabilities",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : true,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "discard_copy"
+                  },
+                  "description" : "Throw a page's open copy away. The page is untouched and its content history shows nothing of the copy. Use it when a proposal is not wanted, or to take a fresh copy after a publish was refused because the page changed.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "The page, or its copy's path",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "discard_copy",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "display_names"
+                  },
+                  "description" : "Resolve logins you already hold to their display names. Give the logins your page is about; you get back a map holding an entry for each one that HAS a name, and display_names_readable saying whether the account store could be read (when it is false, a missing entry means \"could not tell\", not \"no name set\"). This is not a listing of accounts - it answers only for the logins you send.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "logins" : {
+                           "items" : {
+                              "type" : "string"
+                           },
+                           "type" : "array"
+                        }
+                     },
+                     "required" : [
+                        "logins"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "display_names",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "get_permissions"
+                  },
+                  "description" : "Read the access-control list for a path (owner + per-user / @group read & write grants). For a page, asked by its path or its stem (/about for about.md), it answers the rule that governs the page; `key` names the key that holds it (and `keys` both, when the page and its stem each hold part). Call this before set_permissions to see the current state.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "get_permissions",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "invalidate_cache"
+                  },
+                  "description" : "Drop the cached HTML for a page so it re-renders on the next request. A normal write already clears the saved page; use this to force a refresh or to rebuild pages that embed another (pass \"*\" to clear every page).",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "Page path (e.g. /enquire), or \"*\" for all pages",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "invalidate_cache",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "list_briefs"
+                  },
+                  "description" : "List every brief in the store: path, size, mtime, and whether it is an ORPHAN (no content answers its key - the brief was written for a path that never existed, or its page predates the engine carrying briefs through renames and deletes). The discovery half of the lifecycle: read_brief needs a path you already know; this answers WHICH paths have one.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {},
+                     "type" : "object"
+                  },
+                  "name" : "list_briefs",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "list_content_history"
+                  },
+                  "description" : "List every file under content history with per-file statistics: number of recorded versions, date of the first and latest version, and the last author - plus a site-level summary (total files, total revisions). This is the overview complement of list_versions (which lists one file's versions): use it to see where change is happening across the site. Works when the site's Content history extension is enabled - if enabled:false, nothing is being recorded.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "cursor" : {
+                           "description" : "The next_cursor of the previous reply, exactly as given (opaque - do not build one). Absent next_cursor means the end of the list. A cursor from another list, or one altered, is refused as invalid.",
+                           "type" : "string"
+                        },
+                        "limit" : {
+                           "description" : "How many to return in one page: 1 to 500, default 50 when a cursor is sent. Leave `limit` and `cursor` out and the list is answered as it always was. When a page is not the end of the list, the reply carries next_cursor. The summary always describes every file you may see, not the page.",
+                           "type" : "integer"
+                        }
+                     },
+                     "type" : "object"
+                  },
+                  "name" : "list_content_history",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "list_files"
+                  },
+                  "description" : "List files and folders under a site-relative directory path (default \"/\"; for a grant confined to a scope, the default is its scope roots). A served copy of a theme (under a lazysite-assets folder) is marked `served_copy`: its `source`, the path to write instead, and `served_by`, the hosts that serve it, each with `theme_active`. A served copy is not writable; it follows its source.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "Directory path, e.g. /content",
+                           "type" : "string"
+                        }
+                     },
+                     "type" : "object"
+                  },
+                  "name" : "list_files",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "list_pages"
+                  },
+                  "description" : "List the site pages with their title, public URL, and which registries (sitemap/llms/feed) each is in. A page-level view rather than a raw file list. A grant confined to a scope is answered the pages within its scope. Walks at most 1,000 pages: \"truncated\" says whether it stopped there, and when it did \"page_cap\" is that limit and \"count\" covers only the pages walked, never the site's total.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {},
+                     "type" : "object"
+                  },
+                  "name" : "list_pages",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "list_versions"
+                  },
+                  "description" : "List a file's recorded versions (content history): newest first, each with a version id, author, date and message. Works when the site's Content history extension is enabled - if the result says enabled:false, versions are not being recorded and there is nothing to restore (ask the sysop to enable the extension).",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "cursor" : {
+                           "description" : "The next_cursor of the previous reply, exactly as given (opaque - do not build one). Absent next_cursor means the end of the list. A cursor from another list, or one altered, is refused as invalid.",
+                           "type" : "string"
+                        },
+                        "limit" : {
+                           "description" : "How many to return in one page: 1 to 500, default 50 when a cursor is sent. Leave `limit` and `cursor` out and the list is answered as it always was. When a page is not the end of the list, the reply carries next_cursor. Without limit or cursor: the newest 50 (at most 200).",
+                           "type" : "integer"
+                        },
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "list_versions",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "move_file"
+                  },
+                  "description" : "Rename or move a file: re-keys its ACL and PRESERVES its content history across the move. Always use this (or rename_page for a page) to relocate a file - never write a new file at the destination and delete the old one, which starts a fresh history and loses the past.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "from" : {
+                           "type" : "string"
+                        },
+                        "to" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "from",
+                        "to"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "move_file",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "page_status"
+                  },
+                  "description" : "Publish status for a page: whether the source exists, when it was last modified, whether the public HTML render is pending (cache dropped after an edit - it re-renders on the next visit), and the public URL. Use after an edit to confirm it will reach visitors.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "page path, e.g. /enquire.md",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "page_status",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "preview_page"
+                  },
+                  "description" : "Render a page server-side (fresh, bypassing the cache) and return its HTML, so you can verify layout / nav / form output in-channel - no web fetch needed. Renders the public view; a protected page shows the auth gate. Pass `content` to render a DRAFT before saving it: the draft is rendered at `path`, which decides the domain, layout, theme, navigation and access rules that apply, and NOTHING is written - no file, no cache, no content history; the saved page is untouched. A draft is refused for anything a save of it at that path would be refused for (not UTF-8, a form you do not reach, a template that does not parse, raw HTML, the path's own write rules), and is limited to 512 KiB. Pass `theme` to render the page (or the draft) with an INSTALLED theme that is not the active one, so a theme can be checked on real pages before it is activated: it replaces the site's, the section's and the page's own theme for this render only, nothing is written, and it is refused for a theme that is not installed for the layout the page renders with. `theme` also needs manage_themes or manage_layouts - the capability that already lets a manager preview a theme in the browser (preview-grant). Pass a page's COPY path (lazysite/copies/pages/..., from copy_page) to see the copy rendered exactly as the page would be, at the page's path.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "content" : {
+                           "description" : "draft page source (front matter + Markdown) to render at path instead of the saved page; nothing is saved",
+                           "type" : "string"
+                        },
+                        "path" : {
+                           "description" : "page path, e.g. /enquire - with content, where the draft is rendered (domain, layout, theme, nav, access rules)",
+                           "type" : "string"
+                        },
+                        "theme" : {
+                           "description" : "an installed theme (list_themes) to render with instead of the active one; nothing is activated or written. Needs manage_themes or manage_layouts as well",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "preview_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "preview_public_page"
+                  },
+                  "description" : "Render ONE page exactly as an anonymous visitor would receive it - no session, no token, under the Host that owns the path - and report whether it is publicly visible, which layout and theme were actually used, and an excerpt. Use this to CONFIRM a change rather than assuming it: what a page should look like is a question about configuration, and what a visitor got is a question about the response, and they come apart. A page that renders through the built-in fallback reports no layout, which is itself the answer to \"why does this look wrong\". Read-only: nothing is published and no cache is written.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "The page path, e.g. /about or /clients/index. Omitted means the home page, \"/\" - the same default the control API applies, so the two surfaces answer identically.",
+                           "type" : "string"
+                        }
+                     },
+                     "type" : "object"
+                  },
+                  "name" : "preview_public_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "read_brief"
+                  },
+                  "description" : "Read the authoring brief for a content path - the \"why\" record SM073 invented, held out of band in the engine-owned brief store since SM245 (no .brief sidecar exists any more; migrated sites moved theirs into the store). Answers exists:false with an empty brief for a path nobody has briefed.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "The content path the brief is about",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "read_brief",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "read_file"
+                  },
+                  "description" : "Read the contents of a text file by site-relative path. With manage_forms and not manage_content, this tool reaches a form's own configuration, lazysite/forms/<name>.conf, and nothing else (SM1392, ruling 152).",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "read_file",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "read_nav"
+                  },
+                  "description" : "Read a site navigation as a structured list (top-level items with optional children), plus which nav_file it came from and whether that is INHERITED from the primary site. WITHOUT `host` this reads the primary site. WITH `host` it reads that one configured domain. Call list_domains first if the instance may serve more than one site. Read this before set_nav to modify it.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "host" : {
+                           "description" : "configured domain to read; omit for the primary site",
+                           "type" : "string"
+                        },
+                        "name" : {
+                           "description" : "a named nav to read (lazysite/navs/<name>.conf), placed with [% navs.<name>.html %]; omit for the site menu. The reply lists every named nav in `navs`. Items carry `who`: the users and @groups that see the item, blank for everyone. Hiding a link is not access control: the page's own ACL decides who may open it.",
+                           "type" : "string"
+                        }
+                     },
+                     "type" : "object"
+                  },
+                  "name" : "read_nav",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "read_page"
+                  },
+                  "description" : "Read a page as structured data: parsed front matter, the Markdown body, whether it has an authoring brief, and its public URL. Higher-level than read_file for editing a page.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "description" : "page path, e.g. /enquire.md",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "read_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "regenerate_registries"
+                  },
+                  "description" : "Clear the generated registries - sitemap.xml, llms.txt, robots.txt and the feeds - so they rebuild from current content on the next request. Use after deleting or renaming a page when you want to VERIFY the result: a delete removes the page immediately but the registries are rebuilt asynchronously, so checking the sitemap straight afterwards can still show the old URL. Clears every content root, so a multi-domain instance is handled in one call. Fetch the registry afterwards to force the rebuild.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {},
+                     "type" : "object"
+                  },
+                  "name" : "regenerate_registries",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : true,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "remove_permissions"
+                  },
+                  "description" : "Remove the access rule on a file OR a folder prefix (a path ending in /), or the site-wide rule (\"/\"): its owner, read/write lists, draft flag and address profiles all go, and the path is then governed by whatever rule sits above it, or by none. Only the rule's owner (or an operator) may remove it. Removing a draft or read rule PUBLISHES what it held back. A path with no rule answers removed: 0. Use set_permissions to change a rule instead of removing it.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "remove_permissions",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "rename_page"
+                  },
+                  "description" : "Rename / move a page: carries its brief store entry + ACL and PRESERVES its content history across the rename. Always use this to relocate a page - never write a new page at the new path and delete the old one, which loses the history. With update_links:true, rewrites internal links to the old path across pages (best-effort - verify with preview_page; nav.conf is not rewritten). The link rewrite walks at most 1,000 pages: with update_links the result says \"truncated\", and when it is true \"page_cap\" is that limit and pages past it were not rewritten. The result always reports alias_suggested - the old URL, which should be added to the new page so the retired URL keeps working; pass add_alias:true to have it written for you. A published URL that starts 404ing is the most common avoidable cost of a rename.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "add_alias" : {
+                           "description" : "Add the old URL to the new page's aliases: so the retired URL keeps working. Creates the front-matter block if the page has none. The result reports alias_added (it was written), or alias_present (it was already there), so you can tell the two apart.",
+                           "type" : "boolean"
+                        },
+                        "new" : {
+                           "type" : "string"
+                        },
+                        "old" : {
+                           "type" : "string"
+                        },
+                        "update_links" : {
+                           "type" : "boolean"
+                        }
+                     },
+                     "required" : [
+                        "old",
+                        "new"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "rename_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "replace_text"
+                  },
+                  "description" : "Edit a file by replacing exact text - safer than rewriting the whole file for a small change to a page with HTML / front matter / scripts. Replaces every occurrence of \"old\" with \"new\"; errors if \"old\" is not present. read_file first to copy the exact text (including whitespace).",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "new" : {
+                           "description" : "replacement text",
+                           "type" : "string"
+                        },
+                        "old" : {
+                           "description" : "exact text to find (must match including whitespace)",
+                           "type" : "string"
+                        },
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path",
+                        "old",
+                        "new"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "replace_text",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "restore_version"
+                  },
+                  "description" : "Restore a file to one of its recorded versions. The historic content is written back through the normal save path (page cache refreshed), and the restore itself becomes the newest recorded version - nothing is ever lost by restoring. Use list_versions / view_version first to pick the version.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "type" : "string"
+                        },
+                        "version" : {
+                           "description" : "version id from list_versions",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path",
+                        "version"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "restore_version",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "search_files"
+                  },
+                  "description" : "Search the site text files for a string (case-insensitive). Returns matching files with line numbers and snippets - use to find pages mentioning a term, links to a path, or duplicated text. Excludes the lazysite/ infrastructure and binary/asset files, and every file you may not read. A grant confined to a scope searches only within it, and by default its scope roots. \"count\" is how many matches this response CARRIES, never how many exist; no total is available, because the search stops early by design and counting them all would mean reading every file. When \"truncated\" is true, \"truncated_reason\" says what stopped it: \"match_limit\" - there are more matches, so page on with \"offset\" or narrow the query; \"file_budget\" - the tree was too large to finish, so narrow \"path\" instead. Paging re-walks the tree each call, so a result set that changes underneath you can skip or repeat an entry.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "limit" : {
+                           "description" : "maximum matches to return (default 200, maximum 500)",
+                           "type" : "integer"
+                        },
+                        "offset" : {
+                           "description" : "matches to skip, for paging past a truncated result (default 0)",
+                           "type" : "integer"
+                        },
+                        "path" : {
+                           "description" : "directory to search under (default /, or your scope roots when your grant is confined to a scope)",
+                           "type" : "string"
+                        },
+                        "query" : {
+                           "description" : "text to search for",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "query"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "search_files",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : true,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "set_permissions"
+                  },
+                  "description" : "Set the ACL for a file OR a folder prefix: owner, read/write lists (users or @groups), the draft flag, and the address profiles that limit it by the address a visitor comes from (addresses, addresses_deny). A folder prefix (a path ending in /) gates or hides every page and asset beneath it. PARTIAL UPDATE: fields you omit keep their current value - so setting a read list on a DRAFT section leaves it draft (still a 404). The API equivalent of the Publish button is {\"draft\": false} alongside your grants.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "addresses" : {
+                           "description" : "Comma-separated names of the address profiles to ALLOW: the path is served only to a visitor whose address is in one of them (and every enclosing folder rule that names profiles says the same). A profile has no kind of its own: the same profile may be allowed here and denied elsewhere. A name the store does not hold is refused, naming it: choose from list_address_profiles. Omit to leave the current setting alone; empty clears it.",
+                           "type" : "string"
+                        },
+                        "addresses_deny" : {
+                           "description" : "Comma-separated names of the existing address profiles (list_address_profiles) to DENY: a visitor whose address is in one of them is refused, whatever else allows it. Omit to leave the current setting alone; empty clears it.",
+                           "type" : "string"
+                        },
+                        "draft" : {
+                           "description" : "Hide this path outright: 404 to the public and absent from the sitemap, feeds and every listing, previewable by a signed-in editor. Omit to leave the current setting alone; false clears it and publishes.",
+                           "type" : "boolean"
+                        },
+                        "history" : {
+                           "description" : "SM1324: keep a version history for this protected FOLDER, in a private repository beside the private store (never the public one). History reads (list_versions, view_version, restore_version) apply the folder's read rule. It covers the rules nested in the folder; false on a nested rule takes that path out (ruling 100), and false on the folder stops recording. Omit to leave the current setting alone, or to inherit. What was recorded is kept; only the operator deletes it (lazysite acl purge-history). Off by default.",
+                           "type" : "boolean"
+                        },
+                        "path" : {
+                           "type" : "string"
+                        },
+                        "read" : {
+                           "description" : "comma-separated users / @groups",
+                           "type" : "string"
+                        },
+                        "write" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "set_permissions",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "upload_file"
+                  },
+                  "description" : "Upload a BINARY file (base64-encoded): a webfont, an image, a favicon.ico, a PDF, a JavaScript library. Use this whenever the bytes are not text - write_file is text-only and will corrupt them. This is how you SELF-HOST assets instead of linking a CDN or hotlinking a remote image, which the site briefings require: upload the woff2 and reference it from the theme CSS, upload the photograph and reference it from the page. Same permissions as write_file (manage_content, or manage_themes/manage_layouts for a path under a layout or theme) and the same refusals - engine-owned paths, executable extensions and your scope confinement all apply unchanged. Give `content_base64` as standard base64; the size cap is the site's upload limit and is named in the refusal if you exceed it.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "content_base64" : {
+                           "description" : "The file bytes, base64-encoded",
+                           "type" : "string"
+                        },
+                        "path" : {
+                           "description" : "Site-relative destination, e.g. assets/fonts/inter.woff2 or favicon.ico",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path",
+                        "content_base64"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "upload_file",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "validate_page"
+                  },
+                  "description" : "Check page content before saving: malformed/unterminated front matter, missing title, invalid form-field rules, and a PUBLIC-DATA warning (Wi-Fi passwords, postcodes/addresses, phone numbers) so private operational details are not published by accident. Pass content to check a draft, or path to check a saved file.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "content" : {
+                           "description" : "draft content to validate instead of a saved file",
+                           "type" : "string"
+                        },
+                        "path" : {
+                           "description" : "page to validate",
+                           "type" : "string"
+                        }
+                     },
+                     "type" : "object"
+                  },
+                  "name" : "validate_page",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "view_version"
+                  },
+                  "description" : "View one recorded version of a file: its full content at that version plus a unified diff against the current file. Get the version id from list_versions first.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "path" : {
+                           "type" : "string"
+                        },
+                        "version" : {
+                           "description" : "version id from list_versions",
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path",
+                        "version"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "view_version",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : false,
+                     "readOnlyHint" : true,
+                     "sensitiveHint" : false,
+                     "title" : "whoami"
+                  },
+                  "description" : "Report the calling partner identity, capabilities, and the active layout/theme.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {},
+                     "type" : "object"
+                  },
+                  "name" : "whoami",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               },
+               {
+                  "annotations" : {
+                     "changesAccessHint" : false,
+                     "destructiveHint" : false,
+                     "openWorldHint" : true,
+                     "readOnlyHint" : false,
+                     "sensitiveHint" : false,
+                     "title" : "write_file"
+                  },
+                  "description" : "Create or overwrite a text file with the given content. TO CHANGE A FILE ANOTHER WRITER MAY ALSO BE CHANGING, pass `base_mtime`: the `mtime` read_file returned (read_page calls it `modified`). If the file has been saved since that read, nothing is written and the answer is a conflict (kind conflict) naming the file's current mtime: read it again, make the change on what it holds now, and write with the new mtime. Without base_mtime the file is written whatever it holds. FOR A FORM: never hand-write <form>/<input> HTML or point at a third-party form service (Formspree, Google Forms) - that has no sysop-vetted handler and routes visitor data off-instance. Use create_form, or a native :::form block + bind_form. With manage_forms and not manage_content, this tool reaches a form's own configuration, lazysite/forms/<name>.conf, and nothing else (SM1392, ruling 152): its targets must name existing handlers.",
+                  "inputSchema" : {
+                     "additionalProperties" : false,
+                     "properties" : {
+                        "base_mtime" : {
+                           "description" : "The mtime read_file returned for this file (read_page: modified). Given, the write is refused as a conflict if the file was saved since; absent, the file is written whatever it holds.",
+                           "type" : "integer"
+                        },
+                        "content" : {
+                           "type" : "string"
+                        },
+                        "path" : {
+                           "type" : "string"
+                        }
+                     },
+                     "required" : [
+                        "path",
+                        "content"
+                     ],
+                     "type" : "object"
+                  },
+                  "name" : "write_file",
+                  "outputSchema" : {
+                     "type" : "object"
+                  }
+               }
+            ]
+         }
+      },
+      "headers" : [
+         "Content-Type: application/json",
+         "MCP-Protocol-Version: 2025-11-25",
+         "Cache-Control: no-store, private"
+      ],
+      "status" : "200"
+   },
+   "door_list_dir" : {
+      "body" : {
+         "id" : "N",
+         "jsonrpc" : "2.0",
+         "result" : {
+            "content" : [
+               {
+                  "text" : {
+                     "entries" : [
+                        {
+                           "empty" : false,
+                           "mtime" : "TIME",
+                           "name" : "lazysite",
+                           "path" : "/lazysite",
+                           "size" : 0,
+                           "store" : "public",
+                           "type" : "dir"
+                        }
+                     ],
+                     "ok" : true,
+                     "path" : "/"
+                  },
+                  "type" : "text"
+               }
+            ],
+            "isError" : false,
+            "structuredContent" : {
+               "entries" : [
+                  {
+                     "empty" : false,
+                     "mtime" : "TIME",
+                     "name" : "lazysite",
+                     "path" : "/lazysite",
+                     "size" : 0,
+                     "store" : "public",
+                     "type" : "dir"
+                  }
+               ],
+               "ok" : true,
+               "path" : "/"
+            }
+         }
+      },
+      "headers" : [
+         "Content-Type: application/json",
+         "MCP-Protocol-Version: 2025-11-25",
+         "Cache-Control: no-store, private"
+      ],
+      "status" : "200"
+   },
+   "door_nosuch" : {
+      "body" : {
+         "error" : {
+            "code" : -32602,
+            "message" : "Unknown tool: no_such_tool"
+         },
+         "id" : "N",
+         "jsonrpc" : "2.0"
+      },
+      "headers" : [
+         "Content-Type: application/json",
+         "MCP-Protocol-Version: 2025-11-25",
+         "Cache-Control: no-store, private"
+      ],
+      "status" : "200"
+   },
+   "door_old_token" : {
+      "body" : {
+         "error" : {
+            "code" : -32001,
+            "data" : {
+               "reason" : "token-invalid"
+            },
+            "message" : "The connector access token is not recognised (revoked, or the site auth secret was rotated, invalidating existing tokens) - reconnect the connector."
+         },
+         "id" : "N",
+         "jsonrpc" : "2.0"
+      },
+      "headers" : [
+         "WWW-Authenticate: Bearer resource_metadata=\"https://site.example/.well-known/oauth-protected-resource\"",
+         "Content-Type: application/json",
+         "MCP-Protocol-Version: 2025-11-25",
+         "Cache-Control: no-store, private"
+      ],
+      "status" : "401"
+   },
+   "door_whoami" : {
+      "body" : {
+         "id" : "N",
+         "jsonrpc" : "2.0",
+         "result" : {
+            "content" : [
+               {
+                  "text" : {
+                     "account" : {
+                        "claim_pending" : false,
+                        "claim_purpose" : null,
+                        "comment" : null,
+                        "created_at" : null,
+                        "created_by" : null,
+                        "dav_scopes" : [],
+                        "disabled" : false,
+                        "display_name" : null,
+                        "email" : null,
+                        "expires_at" : "TIME",
+                        "groups" : [
+                           "role-claude.ai"
+                        ],
+                        "home_domain" : null,
+                        "interactive_login" : true,
+                        "managed_by" : null,
+                        "mfa_enrolled" : false,
+                        "mfa_pending" : false,
+                        "mfa_required" : false,
+                        "passkeys" : 0,
+                        "phone" : null,
+                        "scope_ceiling" : [],
+                        "scope_independent" : false,
+                        "token_expires_at" : null,
+                        "token_ttl" : null,
+                        "top_level" : true
+                     },
+                     "active_layout" : "",
+                     "active_theme" : "",
+                     "auth" : {
+                        "expires_at" : "TIME",
+                        "method" : "oauth"
+                     },
+                     "capabilities" : {
+                        "analytics" : false,
+                        "api" : false,
+                        "approve_accounts" : false,
+                        "audit" : false,
+                        "audit_switch" : false,
+                        "create_sub_users" : false,
+                        "delegate_sub_user_creation" : false,
+                        "delete_submissions" : false,
+                        "housekeeping" : false,
+                        "maintenance_access" : false,
+                        "manage_briefs" : false,
+                        "manage_config" : false,
+                        "manage_connectors" : false,
+                        "manage_content" : true,
+                        "manage_data" : false,
+                        "manage_domains" : false,
+                        "manage_forms" : false,
+                        "manage_layouts" : false,
+                        "manage_nav" : false,
+                        "manage_notifications" : false,
+                        "manage_services" : false,
+                        "manage_themes" : false,
+                        "manage_users" : false,
+                        "mcp" : true,
+                        "notifications" : false,
+                        "publish_copies" : false,
+                        "purge" : false,
+                        "read_submissions" : false,
+                        "run_jobs" : false,
+                        "ui" : false,
+                        "webdav" : false,
+                        "write_content" : false,
+                        "write_data" : false
+                     },
+                     "engine_version" : null,
+                     "grant" : {
+                        "note" : "Capabilities are resolved from your account's groups at each request. A grant added or removed at the account applies from your next request; no new pairing key or token is needed. If a tool you have just been granted is missing, your client is showing the tool list it fetched when it connected: list tools again (or reconnect the connector).",
+                        "source" : "account"
+                     },
+                     "implied" : {},
+                     "ok" : true,
+                     "reachable" : {
+                        "manage_content" : {
+                           "requires" : [
+                              "api"
+                           ],
+                           "via" : [
+                              "mcp"
+                           ]
+                        }
+                     },
+                     "roles" : {
+                        "beyond" : [
+                           "mcp",
+                           "manage_content"
+                        ],
+                        "roles" : []
+                     },
+                     "services" : {
+                        "api" : false,
+                        "mcp" : true,
+                        "oauth" : true,
+                        "webdav" : false
+                     },
+                     "tools" : [
+                        "audit_site",
+                        "connector_call",
+                        "copy_file",
+                        "copy_page",
+                        "create_form",
+                        "create_page",
+                        "delete_file",
+                        "delete_page",
+                        "describe_capabilities",
+                        "discard_copy",
+                        "display_names",
+                        "get_permissions",
+                        "invalidate_cache",
+                        "list_briefs",
+                        "list_content_history",
+                        "list_files",
+                        "list_pages",
+                        "list_versions",
+                        "move_file",
+                        "page_status",
+                        "preview_page",
+                        "preview_public_page",
+                        "read_brief",
+                        "read_file",
+                        "read_nav",
+                        "read_page",
+                        "regenerate_registries",
+                        "remove_permissions",
+                        "rename_page",
+                        "replace_text",
+                        "restore_version",
+                        "search_files",
+                        "set_permissions",
+                        "upload_file",
+                        "validate_page",
+                        "view_version",
+                        "whoami",
+                        "write_file"
+                     ],
+                     "tools_by_reach" : {
+                        "anywhere" : [
+                           "audit_site",
+                           "connector_call",
+                           "copy_file",
+                           "copy_page",
+                           "create_form",
+                           "create_page",
+                           "delete_file",
+                           "delete_page",
+                           "describe_capabilities",
+                           "discard_copy",
+                           "display_names",
+                           "get_permissions",
+                           "invalidate_cache",
+                           "list_briefs",
+                           "list_content_history",
+                           "list_files",
+                           "list_pages",
+                           "list_versions",
+                           "move_file",
+                           "page_status",
+                           "preview_page",
+                           "preview_public_page",
+                           "read_brief",
+                           "read_file",
+                           "read_nav",
+                           "read_page",
+                           "regenerate_registries",
+                           "remove_permissions",
+                           "rename_page",
+                           "replace_text",
+                           "restore_version",
+                           "search_files",
+                           "set_permissions",
+                           "upload_file",
+                           "validate_page",
+                           "view_version",
+                           "whoami",
+                           "write_file"
+                        ],
+                        "note" : "Every tool offered is callable on any path this grant reaches.",
+                        "path_only" : [],
+                        "path_only_reach" : {}
+                     },
+                     "user" : "claude.ai"
+                  },
+                  "type" : "text"
+               }
+            ],
+            "isError" : false,
+            "structuredContent" : {
+               "account" : {
+                  "claim_pending" : false,
+                  "claim_purpose" : null,
+                  "comment" : null,
+                  "created_at" : null,
+                  "created_by" : null,
+                  "dav_scopes" : [],
+                  "disabled" : false,
+                  "display_name" : null,
+                  "email" : null,
+                  "expires_at" : "TIME",
+                  "groups" : [
+                     "role-claude.ai"
+                  ],
+                  "home_domain" : null,
+                  "interactive_login" : true,
+                  "managed_by" : null,
+                  "mfa_enrolled" : false,
+                  "mfa_pending" : false,
+                  "mfa_required" : false,
+                  "passkeys" : 0,
+                  "phone" : null,
+                  "scope_ceiling" : [],
+                  "scope_independent" : false,
+                  "token_expires_at" : null,
+                  "token_ttl" : null,
+                  "top_level" : true
+               },
+               "active_layout" : "",
+               "active_theme" : "",
+               "auth" : {
+                  "expires_at" : "TIME",
+                  "method" : "oauth"
+               },
+               "capabilities" : {
+                  "analytics" : false,
+                  "api" : false,
+                  "approve_accounts" : false,
+                  "audit" : false,
+                  "audit_switch" : false,
+                  "create_sub_users" : false,
+                  "delegate_sub_user_creation" : false,
+                  "delete_submissions" : false,
+                  "housekeeping" : false,
+                  "maintenance_access" : false,
+                  "manage_briefs" : false,
+                  "manage_config" : false,
+                  "manage_connectors" : false,
+                  "manage_content" : true,
+                  "manage_data" : false,
+                  "manage_domains" : false,
+                  "manage_forms" : false,
+                  "manage_layouts" : false,
+                  "manage_nav" : false,
+                  "manage_notifications" : false,
+                  "manage_services" : false,
+                  "manage_themes" : false,
+                  "manage_users" : false,
+                  "mcp" : true,
+                  "notifications" : false,
+                  "publish_copies" : false,
+                  "purge" : false,
+                  "read_submissions" : false,
+                  "run_jobs" : false,
+                  "ui" : false,
+                  "webdav" : false,
+                  "write_content" : false,
+                  "write_data" : false
+               },
+               "engine_version" : null,
+               "grant" : {
+                  "note" : "Capabilities are resolved from your account's groups at each request. A grant added or removed at the account applies from your next request; no new pairing key or token is needed. If a tool you have just been granted is missing, your client is showing the tool list it fetched when it connected: list tools again (or reconnect the connector).",
+                  "source" : "account"
+               },
+               "implied" : {},
+               "ok" : true,
+               "reachable" : {
+                  "manage_content" : {
+                     "requires" : [
+                        "api"
+                     ],
+                     "via" : [
+                        "mcp"
+                     ]
+                  }
+               },
+               "roles" : {
+                  "beyond" : [
+                     "mcp",
+                     "manage_content"
+                  ],
+                  "roles" : []
+               },
+               "services" : {
+                  "api" : false,
+                  "mcp" : true,
+                  "oauth" : true,
+                  "webdav" : false
+               },
+               "tools" : [
+                  "audit_site",
+                  "connector_call",
+                  "copy_file",
+                  "copy_page",
+                  "create_form",
+                  "create_page",
+                  "delete_file",
+                  "delete_page",
+                  "describe_capabilities",
+                  "discard_copy",
+                  "display_names",
+                  "get_permissions",
+                  "invalidate_cache",
+                  "list_briefs",
+                  "list_content_history",
+                  "list_files",
+                  "list_pages",
+                  "list_versions",
+                  "move_file",
+                  "page_status",
+                  "preview_page",
+                  "preview_public_page",
+                  "read_brief",
+                  "read_file",
+                  "read_nav",
+                  "read_page",
+                  "regenerate_registries",
+                  "remove_permissions",
+                  "rename_page",
+                  "replace_text",
+                  "restore_version",
+                  "search_files",
+                  "set_permissions",
+                  "upload_file",
+                  "validate_page",
+                  "view_version",
+                  "whoami",
+                  "write_file"
+               ],
+               "tools_by_reach" : {
+                  "anywhere" : [
+                     "audit_site",
+                     "connector_call",
+                     "copy_file",
+                     "copy_page",
+                     "create_form",
+                     "create_page",
+                     "delete_file",
+                     "delete_page",
+                     "describe_capabilities",
+                     "discard_copy",
+                     "display_names",
+                     "get_permissions",
+                     "invalidate_cache",
+                     "list_briefs",
+                     "list_content_history",
+                     "list_files",
+                     "list_pages",
+                     "list_versions",
+                     "move_file",
+                     "page_status",
+                     "preview_page",
+                     "preview_public_page",
+                     "read_brief",
+                     "read_file",
+                     "read_nav",
+                     "read_page",
+                     "regenerate_registries",
+                     "remove_permissions",
+                     "rename_page",
+                     "replace_text",
+                     "restore_version",
+                     "search_files",
+                     "set_permissions",
+                     "upload_file",
+                     "validate_page",
+                     "view_version",
+                     "whoami",
+                     "write_file"
+                  ],
+                  "note" : "Every tool offered is callable on any path this grant reaches.",
+                  "path_only" : [],
+                  "path_only_reach" : {}
+               },
+               "user" : "claude.ai"
+            }
+         }
+      },
+      "headers" : [
+         "Content-Type: application/json",
+         "MCP-Protocol-Version: 2025-11-25",
+         "Cache-Control: no-store, private"
+      ],
+      "status" : "200"
+   },
+   "metadata" : {
+      "oauth-authorization-server" : "---\ntitle: OAuth authorization server\napi: true\ncontent_type: application/json; charset=utf-8\nsearch: false\n---\n{\n  \"issuer\": \"[% site_url %]\",\n  \"authorization_endpoint\": \"[% site_url %]/cgi-bin/lazysite-oauth.pl?action=authorize\",\n  \"token_endpoint\": \"[% site_url %]/cgi-bin/lazysite-oauth.pl?action=token\",\n  \"registration_endpoint\": \"[% site_url %]/cgi-bin/lazysite-oauth.pl?action=register\",\n  \"scopes_supported\": SCOPES,\n  \"response_types_supported\": [\"code\"],\n  \"grant_types_supported\": [\"authorization_code\", \"refresh_token\"],\n  \"code_challenge_methods_supported\": [\"S256\"],\n  \"token_endpoint_auth_methods_supported\": [\"none\"]\n}\n",
+      "oauth-protected-resource" : "---\ntitle: OAuth protected resource\napi: true\ncontent_type: application/json; charset=utf-8\nsearch: false\n---\n{\n  \"resource\": \"[% site_url %]/cgi-bin/lazysite-mcp.pl\",\n  \"authorization_servers\": [\"[% site_url %]\"]\n}\n"
+   },
+   "refresh" : {
+      "body" : {
+         "access_token" : "ACCESS2",
+         "expires_in" : 3600,
+         "refresh_token" : "REFRESH2",
+         "scope" : "mcp",
+         "token_type" : "Bearer"
+      },
+      "headers" : [
+         "Content-Type: application/json; charset=utf-8",
+         "Cache-Control: no-store"
+      ],
+      "status" : "200"
+   },
+   "register" : {
+      "body" : {
+         "client_id" : "CLIENTID",
+         "client_id_issued_at" : "TIME",
+         "grant_types" : [
+            "authorization_code",
+            "refresh_token"
+         ],
+         "redirect_uris" : [
+            "https://claude.ai/api/mcp/auth_callback"
+         ],
+         "response_types" : [
+            "code"
+         ],
+         "token_endpoint_auth_method" : "none"
+      },
+      "headers" : [
+         "Content-Type: application/json; charset=utf-8",
+         "Cache-Control: no-store"
+      ],
+      "status" : "201"
+   },
+   "token" : {
+      "body" : {
+         "access_token" : "ACCESS",
+         "expires_in" : 3600,
+         "refresh_token" : "REFRESH",
+         "scope" : "mcp",
+         "token_type" : "Bearer"
+      },
+      "headers" : [
+         "Content-Type: application/json; charset=utf-8",
+         "Cache-Control: no-store"
+      ],
+      "status" : "200"
+   }
+}
