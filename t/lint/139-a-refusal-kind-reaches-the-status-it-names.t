@@ -54,7 +54,7 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
     extra type value name missing-parameter missing_deps missing_module
     misrouted-argument unknown-principals
     unnamed unbound domain descriptor data manager service
-    extension refused retired csrf anonymous integrity cert-mismatch
+    extension refused retired csrf anonymous scope integrity cert-mismatch
     bad-encoding binary template-parse template-parse-refused not-a-cache
     nav-not-here inherits-nav nav-unsafe-url nav-name nav-who raw-content-refused brief-sidecar-refused
     address-profile-refused address-profile-missing
@@ -89,6 +89,10 @@ my %DELIBERATE_400 = map { $_ => 1 } qw(
 # one hand-off call in Lazysite::Payments::Oom, read by the hand-off job (a person to
 # flag, or a retry) and by Actions.pm, which words its own `unavailable`; `provider-read`
 # is the kind of a recorded event, not a refusal.
+
+# SM1662 step 5: `scope` is GROUP 2 like `anonymous` - the MCP door's refusal of a call outside
+# the scope of an OAuth token (a JSON-RPC error, code -32002, not retryable), sent by
+# lazysite-mcp.pl and never passed to the control API's status map.
 
 # SM1377: `unknown-parameter` is GROUP 2 like `anonymous` and `csrf` - passed to
 # `reply(400, ...)` in lazysite-data.pl, which sets its own status: a query
