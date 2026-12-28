@@ -54,8 +54,8 @@ gets:
     # BEGIN lazysite robots
     # Written by the lazysite robots extension from its crawler list of 2026-12-25. Change the extension's settings, not this block; lines outside it are yours.
 
-    # What a reader may do with this content, as a Content-Signal line: ai-train is training a model, ai-input is use in an AI answer.
-    Content-Signal: ai-input=yes, ai-train=no
+    # What a reader may do with this content, as a Content-Signal line: search is ordinary search, ai-train is training a model, ai-input is use in an AI answer.
+    Content-Signal: search=yes, ai-input=yes, ai-train=no
 
     # AI training crawlers: blocked.
     User-agent: GPTBot
@@ -83,13 +83,17 @@ It is a stated preference, set from the same three settings, and it blocks nothi
 - `ai-input` is content used to make an AI answer, which both the search indexers and
   the agent fetchers do. It is `yes` when `allow_search` and `allow_agents` are both on,
   `no` when both are off, and left out when they differ.
-- `search`, the signal for an ordinary search engine, is never written: the extension
-  has no setting for one.
+- `search` is ordinary search, and is always written as `yes`: the line states that
+  ordinary search engines are welcome. No setting governs it, and it comes first.
 
 The line sits above the block's first `User-agent:` line. If the last lines of your own
 file above the block are a group for one crawler, a reader may take the line as part of
 that group, since a blank line or a comment does not end a group. The block's rules are
 not affected. A `Content-Signal` line of your own outside the block is kept as it is.
+The `search=yes` is a stated preference. If your own lines in the file disallow ordinary
+crawlers, the line says something your rules do not; lazysite neither checks nor changes
+that, and your own lines are never touched. A block written before the line began
+with `search=yes` is shown by `status` as out of date and is rewritten by the next write.
 
 The guidance for agents:
 

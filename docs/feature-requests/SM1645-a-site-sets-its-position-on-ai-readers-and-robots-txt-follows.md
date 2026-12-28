@@ -5,7 +5,7 @@ subtitle: "A robots management extension: each site chooses whether training cra
 brand: plain
 standard-margins: true
 status: shipped
-status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on) and allow_agents (on) write one marked block into robots.txt of each content root from a crawler list shipped with the release; CCBot follows training. ByteDance, Cohere and Microsoft could not be read and stay out; point 5, the Content-Signal line, is built. Tests: t/unit/extensions/1645."
+status-note: "SHIPPED (next release) - the robots extension: allow_training (off), allow_search (on) and allow_agents (on) write one marked block into robots.txt of each content root; CCBot follows training. The Content-Signal line (point 5) always begins search=yes, then ai-input and ai-train from the settings. ByteDance, Cohere and Microsoft stay out. Tests: t/unit/extensions/1645."
 raised: 2026-12-23
 raised-by: "the lazysite sites agent, relaying the owner, 23 December 2026"
 area: extensions
@@ -202,3 +202,17 @@ A site whose extension is on keeps its block until the next write; `status` show
 Test: `t/unit/extensions/1645`, the eight combinations of the three settings, the line's place, and that no `search` signal, group for every crawler, `Allow:` line or legal text is written. The manual page `/docs/robots` and `docs/FEATURES.md` describe the line.
 
 Not shown: whether any crawler reads the line. The proposal's own site was not read, so a rule it states and the announcement does not is not known.
+
+# Ruled on 28 December 2026
+
+Asked whether to keep the mapping of the site's three settings to the Content-Signal line as built, the owner chose "Also write search=yes": the mapping as built is kept (`ai-train` follows `allow_training`; `ai-input` is `yes` when `allow_search` and `allow_agents` are both on, `no` when both are off, left out when they differ), and the line always carries `search=yes`, stating that ordinary search engines are welcome.
+
+# Built on 28 December 2026
+
+`content_signal` in `extensions/robots/lib/Lazysite/Robots.pm` now begins every line with `search=yes`, then the other signals as before, in the proposal's order (`search`, `ai-input`, `ai-train`), separated by a comma and a space. With the defaults the line is `Content-Signal: search=yes, ai-input=yes, ai-train=no`. No setting governs `search`; it is always `yes`.
+
+`search=yes` is a statement of preference. A site whose own hand-written lines in `robots.txt` disallow ordinary crawlers now states a preference its rules contradict. The extension does not detect or resolve that: the site's own lines are untouched, as before, and the manual page says the line is written and what it states.
+
+A block written before this change is shown by `status` as out of date and is rewritten by the next write, enable or save, as after earlier changes.
+
+Test: `t/unit/extensions/1645`, the eight combinations (each line now starts `search=yes`), and a block written without `search=yes` shown as out of date and rewritten by the next write. This replaces the statement of 27 December 2026 that `search` is never written.

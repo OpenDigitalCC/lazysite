@@ -187,12 +187,14 @@ sub content_roots {
 #             and the agent fetchers do this, so yes when both are allowed, no when neither is,
 #             and left out when the two settings differ - one line cannot say both.
 #   search    an ordinary search index and its results, AI summaries excluded. No setting of this
-#             extension speaks for that, so it is never written.
+#             extension speaks for that; the line always says yes (ruled 28 December 2026), stating
+#             that ordinary search engines are welcome. It is a preference: a site whose own lines
+#             disallow ordinary crawlers contradicts it, and that is neither detected nor resolved.
 # The line states a preference about use; it blocks nothing, and the User-agent rules are unchanged.
 sub content_signal {
     my ($set) = @_;
     $set ||= {};
-    my @s;
+    my @s = ('search=yes');
     my ( $search, $agents ) = map { $set->{$_} ? 1 : 0 } qw(allow_search allow_agents);
     push @s, 'ai-input=' . ( $search ? 'yes' : 'no' ) if $search == $agents;
     push @s, 'ai-train=' . ( $set->{allow_training} ? 'yes' : 'no' );
@@ -219,7 +221,7 @@ sub block_lines {
     # block, so it joins no group the block opens (it would otherwise read
     # as part of a blocked crawler's group).
     push @l, '',
-        '# What a reader may do with this content, as a Content-Signal line: ai-train is training a model, ai-input is use in an AI answer.',
+        '# What a reader may do with this content, as a Content-Signal line: search is ordinary search, ai-train is training a model, ai-input is use in an AI answer.',
         content_signal($set);
     for my $c (@classes) {
         my @names = map { $_->{name} } grep { $_->{class} eq $c->{id} } @list;

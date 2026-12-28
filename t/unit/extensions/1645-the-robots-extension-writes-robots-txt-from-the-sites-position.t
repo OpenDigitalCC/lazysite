@@ -258,9 +258,9 @@ for my $t ( 0, 1 ) {
     # Taking the search group out of the file with search off gives the file with search on.
     ( my $cut = $c_off ) =~ s/^# AI search indexers[^\n]*: blocked\.\n(?:User-agent: [^\n]+\n)+Disallow: \/\n/# AI search indexers (a vendor's index for its AI search results): allowed.\n/m;
     # ...and in the Content-Signal line: with search off and agents on the two differ, so ai-input is left out.
-    like( $c_on,  qr/^Content-Signal: ai-input=yes, ai-train=no$/m, 'allow_search on: the signal line says ai-input=yes' );
-    like( $c_off, qr/^Content-Signal: ai-train=no$/m,               'allow_search off, agents on: the signal line leaves ai-input out' );
-    $cut =~ s/^Content-Signal: ai-train=no$/Content-Signal: ai-input=yes, ai-train=no/m;
+    like( $c_on,  qr/^Content-Signal: search=yes, ai-input=yes, ai-train=no$/m, 'allow_search on: the signal line says ai-input=yes' );
+    like( $c_off, qr/^Content-Signal: search=yes, ai-train=no$/m,               'allow_search off, agents on: the signal line leaves ai-input out' );
+    $cut =~ s/^Content-Signal: search=yes, ai-train=no$/Content-Signal: search=yes, ai-input=yes, ai-train=no/m;
     is( $cut, $c_on, 'nothing else changes: the two files differ only in the search group and the signal line' );
 
     # The three classes are written in the table's order.
@@ -284,6 +284,21 @@ for my $t ( 0, 1 ) {
     my $r = act( 'write', $d );
     is( $r->{roots}[0]{state}, 'written', 'a write replaces the old block' );
     is( t_slurp("$d/robots.txt"), $new, 'with the block of this release' );
+}
+
+# --- a block written before search=yes was added is out of date, and the next write rewrites it ----------
+{
+    my $d = mksite();
+    act( 'write', $d );
+    my $new = t_slurp("$d/robots.txt");
+    ( my $old = $new ) =~ s/^Content-Signal: search=yes, /Content-Signal: /m;
+    isnt( $old, $new, 'a block whose Content-Signal line has no search=yes is built for the test' );
+    unlike( $old, qr/search=/, 'and it holds no search signal' );
+    t_spit( "$d/robots.txt", $old );
+    is( act( 'status', $d )->{roots}[0]{state}, 'out-of-date', 'status: a block written before search=yes is out of date' );
+    my $r = act( 'write', $d );
+    is( $r->{roots}[0]{state}, 'written', 'the next write replaces it' );
+    is( t_slurp("$d/robots.txt"), $new, 'with the block that begins its line with search=yes' );
 }
 
 # --- an operator's lines before and after the block survive -------------------------------------
@@ -581,7 +596,7 @@ for my $t ( 0, 1 ) {
     unlike( $c, qr/evil|x=1|User-agent: Bot\b/, 'no request value is in the file' );
     unlike( $c, qr/^Sitemap:/m, 'the request-derived address is not written' );
     my @lines = split /\n/, $c;
-    my @bad   = grep { !( /\A#/ || /\AUser-agent: [A-Za-z0-9][A-Za-z0-9._-]*\z/ || /\ADisallow: \/\z/ || /\AContent-Signal: (?:ai-input=(?:yes|no), )?ai-train=(?:yes|no)\z/ || /\A\z/ ) } @lines;
+    my @bad   = grep { !( /\A#/ || /\AUser-agent: [A-Za-z0-9][A-Za-z0-9._-]*\z/ || /\ADisallow: \/\z/ || /\AContent-Signal: search=yes, (?:ai-input=(?:yes|no), )?ai-train=(?:yes|no)\z/ || /\A\z/ ) } @lines;
     is_deeply( \@bad, [], 'every line is a comment, a listed User-agent, the Disallow, or empty' );
 }
 
@@ -655,17 +670,17 @@ for my $t ( 0, 1 ) {
 # --- the Content-Signal line (point 5, ruled 27 December 2026) -----------------------------------------------------------------------------
 # One line from the three settings. ai-train is the training setting. ai-input (content used in an AI answer) covers both
 # the search indexers and the agent fetchers, so it is yes when both are allowed, no when neither is, and left out when
-# they differ. `search` is ordinary search, which no setting of the extension speaks for, so it is never written.
+# they differ. `search` is always written as yes (ruled 28 December 2026): the line states that ordinary search engines are welcome.
 {
     my %want = (
-        '0 0 0' => 'Content-Signal: ai-input=no, ai-train=no',
-        '0 1 1' => 'Content-Signal: ai-input=yes, ai-train=no',
-        '1 1 1' => 'Content-Signal: ai-input=yes, ai-train=yes',
-        '1 0 0' => 'Content-Signal: ai-input=no, ai-train=yes',
-        '0 1 0' => 'Content-Signal: ai-train=no',
-        '0 0 1' => 'Content-Signal: ai-train=no',
-        '1 1 0' => 'Content-Signal: ai-train=yes',
-        '1 0 1' => 'Content-Signal: ai-train=yes',
+        '0 0 0' => 'Content-Signal: search=yes, ai-input=no, ai-train=no',
+        '0 1 1' => 'Content-Signal: search=yes, ai-input=yes, ai-train=no',
+        '1 1 1' => 'Content-Signal: search=yes, ai-input=yes, ai-train=yes',
+        '1 0 0' => 'Content-Signal: search=yes, ai-input=no, ai-train=yes',
+        '0 1 0' => 'Content-Signal: search=yes, ai-train=no',
+        '0 0 1' => 'Content-Signal: search=yes, ai-train=no',
+        '1 1 0' => 'Content-Signal: search=yes, ai-train=yes',
+        '1 0 1' => 'Content-Signal: search=yes, ai-train=yes',
     );
     for my $k ( sort keys %want ) {
         my ( $t, $s, $a ) = split / /, $k;
@@ -679,9 +694,9 @@ for my $t ( 0, 1 ) {
         ok( !defined $first || $at < $first, "before any User-agent line of the block, so it joins no group of the block ($k)" );
     }
     my $lines = Lazysite::Robots::block_lines( settings => { allow_training => 0, allow_search => 1, allow_agents => 1 } );
-    ok( !( grep { /search=|\AUser-agent: \*|\AAllow:/ } @$lines ), 'no search signal, no group for every crawler and no Allow line is written' );
+    ok( !( grep { /\AUser-agent: \*|\AAllow:/ } @$lines ) && ( grep { /\AContent-Signal: search=yes, / } @$lines ) == 1, 'search=yes is the first signal, no group for every crawler and no Allow line is written' );
     ok( !( grep { /Article 4|2019\/790|reservation/i } @$lines ), 'and the proposal\'s legal text is not' );
-    is( Lazysite::Robots::content_signal( {} ), 'Content-Signal: ai-input=no, ai-train=no', 'unset settings read as not allowed' );
+    is( Lazysite::Robots::content_signal( {} ), 'Content-Signal: search=yes, ai-input=no, ai-train=no', 'unset settings read as not allowed' );
 }
 
 # --- off means off -----------------------------------------------------------------------------------------------------------------------
@@ -1102,7 +1117,7 @@ for my $u ( 'https://exa mple.org', 'https://example.org #x', 'https://example.o
     my $c = t_slurp("$d/robots.txt");
     ( my $show = $u ) =~ s/\r/\\r/g;
     unlike( $c, qr/^Sitemap:/m, "site_url '$show': no Sitemap line" );
-    my @bad = grep { !( /\A#/ || /\AUser-agent: [A-Za-z0-9][A-Za-z0-9._-]*\z/ || /\ADisallow: \/\z/ || /\AContent-Signal: (?:ai-input=(?:yes|no), )?ai-train=(?:yes|no)\z/ || /\A\z/ ) } split /\n/, $c;
+    my @bad = grep { !( /\A#/ || /\AUser-agent: [A-Za-z0-9][A-Za-z0-9._-]*\z/ || /\ADisallow: \/\z/ || /\AContent-Signal: search=yes, (?:ai-input=(?:yes|no), )?ai-train=(?:yes|no)\z/ || /\A\z/ ) } split /\n/, $c;
     is_deeply( \@bad, [], "site_url '$show': every line is one the block writes" );
 }
 
