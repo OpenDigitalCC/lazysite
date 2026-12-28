@@ -100,10 +100,14 @@ is_deeply( \@broken, [], 'every predicate evaluated without dying' );
 # SM943 ruling 2: nav-read - the nav is public, so the structured read takes no
 # capability; what it reaches is the caller's own domains (SM976), decided by
 # the action, not the gate.
+# SM1662 step 3: the five publictools actions answer the same for every capability set
+# because a PUBLIC row is gated as ALWAYS on the control API and each reads for a visitor
+# with no account whoever asks: the answer never depends on the caller's rights.
 my %DELIBERATELY_CONSTANT
     = map { $_ => 1 } qw(whoami describe-capabilities actions-list connector-call display-names nav-read
     odoo-bindings odoo-run odoo-confirm    # SM747 E: the binding decides, as the connector does
-    odoo-resume);    # SM1278: the run's binding decides, as for a confirm
+    odoo-resume    # SM1278: the run's binding decides, as for a confirm
+    publictools-search publictools-read-page publictools-list-tables publictools-read-table publictools-site);
 my @unexpected = grep { !$DELIBERATELY_CONSTANT{$_} } @constant;
 is_deeply( \@unexpected, [], 'no gate silently ignores the capabilities it is given' )
     or diag( "constant-answer gates: @unexpected\n"

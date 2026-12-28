@@ -24,9 +24,9 @@ package Lazysite::Publictools::Child;
 # request's path and query; a failure is answered as a short reason word.
 use strict;
 use warnings;
-use IO::Select ();
-use POSIX      ();
-use Time::HiRes qw(time sleep);
+use IO::Select      ();
+use POSIX           ();
+use Time::HiRes     qw(time sleep);
 use Lazysite::Paths ();
 
 # What the child may have of the door's own environment: where the perl and its
@@ -50,12 +50,12 @@ sub child_env {
     my $query = defined $o{query} ? $o{query} : '';
     %env = (
         %env,
-        DOCUMENT_ROOT      => $o{docroot},
-        GATEWAY_INTERFACE  => 'CGI/1.1',
-        REQUEST_METHOD     => 'GET',
-        REDIRECT_URL       => $o{path},
-        REQUEST_URI        => $o{path} . ( length $query ? "?$query" : '' ),
-        QUERY_STRING       => $query,
+        DOCUMENT_ROOT     => $o{docroot},
+        GATEWAY_INTERFACE => 'CGI/1.1',
+        REQUEST_METHOD    => 'GET',
+        REDIRECT_URL      => $o{path},
+        REQUEST_URI       => $o{path} . ( length $query ? "?$query" : '' ),
+        QUERY_STRING      => $query,
         # The address the door worked out, as the peer. Never a forwarding header.
         ( defined $o{addr} && $o{addr} =~ /\A[0-9A-Fa-f:.]{2,45}\z/ ? ( REMOTE_ADDR => $o{addr} ) : () ),
     );
@@ -80,8 +80,8 @@ sub request {
     if ( !$pid ) {
         close $rd;
         setpgrp( 0, 0 );
-        open STDIN, '<', '/dev/null' or POSIX::_exit(126);
-        open STDOUT, '>&', $wr or POSIX::_exit(126);
+        open STDIN,  '<',  '/dev/null' or POSIX::_exit(126);
+        open STDOUT, '>&', $wr         or POSIX::_exit(126);
         %ENV = %{$env};
         { exec {$^X} $^X, $proc }
         POSIX::_exit(127);
@@ -102,7 +102,7 @@ sub request {
         $buf .= $chunk;
         if ( length $buf > $o{max_bytes} ) {
             $oversize = 1;
-            $buf = substr( $buf, 0, $o{max_bytes} );
+            $buf      = substr( $buf, 0, $o{max_bytes} );
             last;
         }
     }
@@ -113,8 +113,8 @@ sub request {
     if ( !$timed_out && !$oversize ) {
         while (1) {
             my $w = waitpid( $pid, POSIX::WNOHANG() );
-            if ( $w == $pid || $w == -1 ) { $reaped = 1; last }
-            if ( time() >= $deadline ) { $timed_out = 1; last }
+            if ( $w == $pid || $w == -1 ) { $reaped    = 1; last }
+            if ( time() >= $deadline )    { $timed_out = 1; last }
             sleep(0.02);
         }
     }

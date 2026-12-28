@@ -206,9 +206,15 @@ subtest 'and it is subset by grant, not a menu of refusals' => sub {
     # SM943 ruling 2 (2026-10-09): and nav-read - the nav is public, so its
     # structured read needs no capability, and it reads only the caller's own
     # domains (SM976).
+    #
+    # SM1662 step 3: and the five publictools actions - a PUBLIC row is gated as an ALWAYS
+    # row on this door (the specification's C1), and each answers every caller as a visitor
+    # with no account is answered, never reading the caller's rights (t/unit/extensions/1677).
     is_deeply( [ sort @names ],
         [ 'actions-list', 'connector-call', 'describe-capabilities', 'display-names', 'nav-read',
-            'odoo-bindings', 'odoo-confirm', 'odoo-resume', 'odoo-run', 'whoami' ],
+            'odoo-bindings', 'odoo-confirm', 'odoo-resume', 'odoo-run',
+            'publictools-list-tables', 'publictools-read-page', 'publictools-read-table', 'publictools-search', 'publictools-site',
+            'whoami' ],
         'a capless token sees the introspection actions, connector-call, display-names and nav-read' )
         or diag( 'Listing everything would be a list of things to try and be '
             . 'refused - and the refusals then read as defects.' );

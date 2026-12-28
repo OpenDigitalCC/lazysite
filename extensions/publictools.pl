@@ -43,8 +43,8 @@ exit run(@ARGV) if !caller;
 
 sub describe {
     return {
-        id          => 'publictools',
-        name        => 'Public tools',
+        id   => 'publictools',
+        name => 'Public tools',
         description => 'Five read tools for an AI, with no account: search the site, read a page, list the '
             . 'tables a visitor may read, read one, and say what the site is. They answer what a visitor with '
             . 'no account sees on the web: a page that needs a sign-in, a payment, a group, an address, or is a '
@@ -72,7 +72,7 @@ sub describe {
         ],
 
         owns => {
-            config_keys => [ qw(publictools_page_chars publictools_rows publictools_child_seconds publictools_output_kb) ],
+            config_keys => [qw(publictools_page_chars publictools_rows publictools_child_seconds publictools_output_kb)],
 
             # NO `storage`, deliberately: the extension keeps nothing.
             capabilities => [],
@@ -86,7 +86,7 @@ sub describe {
 # What this extension declares to core: five PUBLIC rows, each a read.
 sub hooks {
     my $F    = JSON::PP::false();
-    my $str  = sub { { type => 'string', description => $_[0] } };
+    my $str  = sub { { type => 'string',  description => $_[0] } };
     my $int  = sub { { type => 'integer', description => $_[0] } };
     my $none = { type => 'object', properties => {}, additionalProperties => $F };
 
@@ -94,7 +94,7 @@ sub hooks {
         api_actions => [
             { name => 'publictools-search', mcp => 'publictools_search', handler => 'Lazysite::Publictools::Actions::search',
                 gate => 'PUBLIC', public_reason => 'it finds only what the site\'s own search shows a visitor with no account',
-                title  => 'Search the site',
+                title => 'Search the site',
                 params => [ { name => 'q', in => 'query', required => 1, note => 'the words to look for' } ],
                 description => 'Search this site\'s pages for some words, as a visitor with no account would. Returns at most 20 hits, '
                     . 'each with its address, title, a short description and its date. Then read a hit with publictools_read_page. '
@@ -106,7 +106,7 @@ sub hooks {
             },
             { name => 'publictools-read-page', mcp => 'publictools_read_page', handler => 'Lazysite::Publictools::Actions::read_page',
                 gate => 'PUBLIC', public_reason => 'it returns only what the site\'s own web face shows a visitor with no account',
-                title  => 'Read a page',
+                title => 'Read a page',
                 params => [ { name => 'page', in => 'query', required => 1, note => 'the page\'s address on this site' } ],
                 description => 'Read one page of this site, as a visitor with no account would: its title, subtitle, date, author and its text. '
                     . 'Send the page\'s address on this site, such as /about, as search returns it. A page you may not read, and a page that '
@@ -118,8 +118,8 @@ sub hooks {
             },
             { name => 'publictools-list-tables', mcp => 'publictools_list_tables', handler => 'Lazysite::Publictools::Actions::list_tables',
                 gate => 'PUBLIC', public_reason => 'it lists only the tables the site has published to visitors with no account',
-                title       => 'List the data tables',
-                params      => [],
+                title  => 'List the data tables',
+                params => [],
                 description => 'List the data tables this site has published to anyone: each one\'s name and columns. Read one with publictools_read_table.',
                 input_schema => $none,
             },
@@ -127,8 +127,8 @@ sub hooks {
                 gate => 'PUBLIC', public_reason => 'it returns only the rows of a published table that the site\'s own pages show a visitor with no account',
                 title  => 'Read a data table',
                 params => [
-                    { name => 'table',  in => 'query', required => 1, note => 'the table\'s name, from publictools_list_tables' },
-                    { name => 'limit',  in => 'query', note => 'rows to return' },
+                    { name => 'table', in => 'query', required => 1, note => 'the table\'s name, from publictools_list_tables' },
+                    { name => 'limit', in => 'query', note => 'rows to return' },
                     { name => 'offset', in => 'query', note => 'rows to skip, for the next page of rows' },
                 ],
                 description => 'Read the rows of one published data table, as a visitor with no account would see them. Send the table\'s name; '
@@ -137,8 +137,8 @@ sub hooks {
                 input_schema => {
                     type       => 'object',
                     properties => {
-                        table  => $str->('the table\'s name'),
-                        limit  => $int->('rows to return, at least 1; the site sets the most'),
+                        table => $str->('the table\'s name'),
+                        limit => $int->('rows to return, at least 1; the site sets the most'),
                         offset => $int->('rows to skip'),
                     },
                     required => ['table'], additionalProperties => $F,
@@ -146,8 +146,8 @@ sub hooks {
             },
             { name => 'publictools-site', mcp => 'publictools_site', handler => 'Lazysite::Publictools::Actions::site',
                 gate => 'PUBLIC', public_reason => 'it returns the organisation details the site already publishes in the JSON-LD of its home page',
-                title       => 'About this site',
-                params      => [],
+                title  => 'About this site',
+                params => [],
                 description => 'Say what this site is: its organisation entry (name, kind, address, telephone, email and opening hours, as the '
                     . 'site publishes them) and its web address.',
                 input_schema => $none,
@@ -181,7 +181,7 @@ sub run {
 # whether the site's public switch is on. REPORTS only; never reads a page or a row.
 sub status {
     my ($docroot) = @_;
-    my %out = ( ok => 1 );
+    my %out       = ( ok => 1 );
     my $have = eval { require Lazysite::Publictools::Config; require Lazysite::Util; require Lazysite::Paths; 1 };
     unless ($have) {
         $out{message} = 'Public tools: the lazysite modules could not be loaded';
@@ -190,7 +190,7 @@ sub status {
     my ( $cfg, $why ) = Lazysite::Publictools::Config::load( Lazysite::Paths::lazysite_dir($docroot) );
     my $on = Lazysite::Util::service_enabled( $docroot, 'mcp_public' ) ? 1 : 0;
     $out{public_switch} = $on ? JSON::PP::true() : JSON::PP::false();
-    $out{message} = $cfg
+    $out{message}       = $cfg
         ? 'Public tools: the settings are valid; the public tools switch (mcp_public) is ' . ( $on ? 'on' : 'off' )
         : "Public tools: a setting is wrong ($why)";
     return \%out;

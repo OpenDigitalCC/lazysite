@@ -26,19 +26,19 @@ package Lazysite::Publictools::Actions;
 # stated number, and an answer that was cut says so.
 use strict;
 use warnings;
-use Encode                         ();
-use JSON::PP                       ();
-use Lazysite::Paths                ();
-use Lazysite::Publictools::Child   ();
-use Lazysite::Publictools::Config  ();
-use Lazysite::Util                 ();
+use Encode                        ();
+use JSON::PP                      ();
+use Lazysite::Paths               ();
+use Lazysite::Publictools::Child  ();
+use Lazysite::Publictools::Config ();
+use Lazysite::Util                ();
 
-my $MAX_HITS       = 20;     # the engine's own cap on a search (SEARCH_MAX_HITS)
-my $MAX_Q_CHARS    = 200;    # and its limits on the words asked (SEARCH_MAX_CHARS, _TERMS)
+my $MAX_HITS       = 20;    # the engine's own cap on a search (SEARCH_MAX_HITS)
+my $MAX_Q_CHARS    = 200;   # and its limits on the words asked (SEARCH_MAX_CHARS, _TERMS)
 my $MAX_Q_TERMS    = 8;
-my $MAX_PAGE_CHARS = 200;    # a page address
+my $MAX_PAGE_CHARS = 200;   # a page address
 my $MAX_TABLES     = 100;
-my $MAX_CELL       = 500;    # characters of one cell
+my $MAX_CELL       = 500;   # characters of one cell
 my $MAX_ROWS_BYTES = 100_000;    # what one table read carries, over all its rows
 
 sub _refuse {
@@ -172,7 +172,7 @@ sub _page_path {
     return undef if $page =~ /\.\./;
     return undef unless $page =~ m{\A/[A-Za-z0-9_~./-]*\z} || $page =~ m{\A[A-Za-z0-9_~][A-Za-z0-9_~./-]*\z};
     $page = "/$page" unless $page =~ m{\A/};
-    return '/' if $page eq '/';
+    return '/'   if $page eq '/';
     return undef if $page =~ m{//} || $page =~ m{/\z};
     for my $seg ( split m{/}, $page ) {
         next unless length $seg;
@@ -266,7 +266,7 @@ sub list_tables {
 }
 
 sub read_table {
-    my ( $p, $ctx ) = @_;
+    my ( $p,   $ctx ) = @_;
     my ( $cfg, $bad ) = _config($ctx);
     return $bad unless $cfg;
     my $max = $cfg->{publictools_rows};
@@ -275,7 +275,7 @@ sub read_table {
     my $offset = defined $p->{offset} ? _whole_number( $p->{offset}, 0, 1_000_000 ) : 0;
     return _bad('offset must be a whole number from 0 to 1000000.') unless defined $offset;
 
-    my $d = _readable_table( $ctx, $p->{table} ) or return _no_table();
+    my $d   = _readable_table( $ctx, $p->{table} ) or return _no_table();
     my $ask = $limit + 1;
     my $r = Lazysite::Data::Tables::resolve_binding( $ctx->{docroot}, "$d->{table}(limit=$ask,offset=$offset)",
         { user => '', groups => [] } );
@@ -322,9 +322,9 @@ sub _clean_cell {
 
 sub site {
     my ( $p, $ctx ) = @_;
-    my $lz = Lazysite::Paths::lazysite_dir( $ctx->{docroot} );
+    my $lz   = Lazysite::Paths::lazysite_dir( $ctx->{docroot} );
     my $text = '';
-    if ( open my $fh, '<:utf8', "$lz/lazysite.conf" ) {    # the site's own config, not a store
+    if ( open my $fh, '<:utf8', "$lz/lazysite.conf" ) { # the site's own config, not a store
         local $/;
         $text = <$fh> // '';
         close $fh;
