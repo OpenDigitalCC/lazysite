@@ -147,7 +147,10 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #   179, SM1662 step 3: publictools-search, -read-page, -list-tables, -read-table and -site, gated ALWAYS (a PUBLIC
 #        row is gated as ALWAYS on this door, so a verified caller): the public tools extension's five reads; no
 #        capability, no write, no new grant.
-    is( scalar keys %caps, 179, '179 actions are reachable with a token' )
+#   180, SM1662 step 4: publictools-submit-form, gated ALWAYS: the public tools extension's form tool. It writes
+#        (a listed form's own delivery, as a visitor's browser would), with no capability and no account's rights;
+#        the form handler's own checks and the door's write limit bound it.
+    is( scalar keys %caps, 180, '180 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

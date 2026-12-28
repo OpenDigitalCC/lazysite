@@ -574,11 +574,11 @@ subtest 'with the extension off each tool is the door\'s ordinary 401' => sub {
     my ($on) = mcp_raw( undef, 'tools/list' );
     is_deeply(
         [ sort grep { /\Apublictools_/ } map { $_->{name} } @{ $on->{result}{tools} } ],
-        [qw(publictools_list_tables publictools_read_page publictools_read_table publictools_search publictools_site)],
-        'with it on, tools/list names the five'
+        [qw(publictools_list_tables publictools_read_page publictools_read_table publictools_search publictools_site publictools_submit_form)],
+        'with it on, tools/list names the five reads and the form tool (step 4, test 1678)'
     );
     my %t = map { $_->{name} => $_ } @{ $on->{result}{tools} };
-    for my $name ( grep { /\Apublictools_/ } keys %t ) {
+    for my $name ( grep { /\Apublictools_/ && $_ ne 'publictools_submit_form' } keys %t ) {
         is( $t{$name}{annotations}{readOnlyHint}, JSON::PP::true(), "$name is published read only" );
         ok( !$t{$name}{annotations}{sensitiveHint}, "$name is not sensitive" );
         ok( length $t{$name}{title}, "$name has a title" );

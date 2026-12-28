@@ -13,6 +13,14 @@ package Lazysite::Publictools::Config;
 #   publictools_rows          most rows one table read returns                          50
 #   publictools_child_seconds how long the engine may take to answer one request        10
 #   publictools_output_kb     most kilobytes read from the engine's answer            1024
+#   publictools_forms         the forms a caller with no account may submit (step 4)  (none)
+#
+# THE ONE SETTING THAT NAMES SOMETHING is publictools_forms (step 4): the names of the
+# forms the operator offers to a visitor's AI, separated by commas or spaces. It is a list
+# of names and nothing else, empty by default (the submit tool then refuses every call), at
+# most 50 names of at most 64 letters, digits, underscores and hyphens each (the form
+# handler's own alphabet for a form name). A malformed list is a fault like any other
+# setting: never read in part.
 use strict;
 use warnings;
 use Lazysite::Util qw(cannot_read);
@@ -22,7 +30,11 @@ our %DEFAULT = (
     publictools_rows          => 50,
     publictools_child_seconds => 10,
     publictools_output_kb     => 1024,
+    publictools_forms         => [],
 );
+
+my $MAX_FORMS     = 50;
+my $MAX_FORM_NAME = 64;
 
 # The range each key accepts: [ low, high ]. The high end is the hard maximum.
 my %RANGE = (
@@ -59,19 +71,38 @@ sub load {
     for my $k (@KEYS) {
         my $v = $kv{$k};
         if ( !defined $v || !length $v ) {
-            $c{$k} = $DEFAULT{$k};
+            $c{$k} = ref $DEFAULT{$k} ? [ @{ $DEFAULT{$k} } ] : $DEFAULT{$k};
             next;
         }
         my $why = check( $k, $v );
         return ( undef, "$k: $why" ) if length $why;
-        $c{$k} = $v + 0;
+        $c{$k} = $k eq 'publictools_forms' ? [ form_names($v) ] : $v + 0;
     }
     return ( \%c, '' );
+}
+
+# The names in a forms list, in order, once each.
+sub form_names {
+    my ($v) = @_;
+    my %seen;
+    return grep { !$seen{$_}++ } grep { length } split /[\s,]+/, ( defined $v ? $v : '' );
+}
+
+# '' when the value is a list of form names, else the sentence saying why not.
+sub check_forms {
+    my ($v) = @_;
+    my $say = "must be form names separated by commas or spaces: at most $MAX_FORMS names, each of letters, digits, underscores and hyphens, at most $MAX_FORM_NAME characters";
+    return $say unless defined $v && !ref $v && $v !~ /[^A-Za-z0-9_\s,-]/;
+    my @names = form_names($v);
+    return $say if @names > $MAX_FORMS;
+    return $say if grep { length $_ > $MAX_FORM_NAME } @names;
+    return '';
 }
 
 # '' when the value is one the key may hold, else the sentence saying why not.
 sub check {
     my ( $k, $v ) = @_;
+    return check_forms($v) if $k eq 'publictools_forms';
     my $r = $RANGE{$k} or return 'is not a key of this extension';
     my ( $lo, $hi ) = @$r;
     return "must be a whole number from $lo to $hi" unless defined $v && $v =~ /\A[0-9]{1,9}\z/ && $v >= $lo && $v <= $hi;
@@ -84,5 +115,6 @@ sub validate_page_chars    { return check( 'publictools_page_chars',    $_[0] ) 
 sub validate_rows          { return check( 'publictools_rows',          $_[0] ) }
 sub validate_child_seconds { return check( 'publictools_child_seconds', $_[0] ) }
 sub validate_output_kb     { return check( 'publictools_output_kb',     $_[0] ) }
+sub validate_forms         { return check( 'publictools_forms',         $_[0] ) }
 
 1;

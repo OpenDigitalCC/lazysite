@@ -40,37 +40,58 @@ my @PASS = qw(
     LAZYSITE_CACHE_DIR LAZYSITE_EXTENSION_DIRS LAZYSITE_DEV_SERVER
 );
 
-# The child's environment for one request: { docroot, path, query, addr }.
+# The child's environment for one request: { docroot, path, query, addr } and, for a
+# POST (step 4), { method, content_type, length, accept }. Nothing else is added: the
+# body is the child's STDIN, never a variable.
 sub child_env {
     my (%o) = @_;
     my %env;
     for my $k (@PASS) {
         $env{$k} = $ENV{$k} if defined $ENV{$k} && !ref $ENV{$k};
     }
-    my $query = defined $o{query} ? $o{query} : '';
+    my $query = defined $o{query}                 ? $o{query} : '';
+    my $post  = ( $o{method} // 'GET' ) eq 'POST' ? 1         : 0;
     %env = (
         %env,
         DOCUMENT_ROOT     => $o{docroot},
         GATEWAY_INTERFACE => 'CGI/1.1',
-        REQUEST_METHOD    => 'GET',
+        REQUEST_METHOD    => ( $post ? 'POST' : 'GET' ),
         REDIRECT_URL      => $o{path},
         REQUEST_URI       => $o{path} . ( length $query ? "?$query" : '' ),
         QUERY_STRING      => $query,
+        ( $post
+            ? ( CONTENT_TYPE => $o{content_type}, CONTENT_LENGTH => $o{length}, ( defined $o{accept} ? ( HTTP_ACCEPT => $o{accept} ) : () ) )
+            : ()
+        ),
         # The address the door worked out, as the peer. Never a forwarding header.
         ( defined $o{addr} && $o{addr} =~ /\A[0-9A-Fa-f:.]{2,45}\z/ ? ( REMOTE_ADDR => $o{addr} ) : () ),
     );
     return \%env;
 }
 
-# Ask the engine. %o: docroot, path (an absolute request path), query (already
-# encoded), addr, seconds, max_bytes. Answers
+# Ask the engine, or (step 4) the form handler. %o: docroot, path (an absolute request
+# path), query (already encoded), addr, seconds, max_bytes; for a POST also method,
+# body (bytes: the child's STDIN), content_type and accept; and script, the file run in
+# place of the processor (a real file the caller located). Answers
 #   { ok => 1, status, headers => { lc-name => value }, body, oversize => 0|1 }
 # or { ok => 0, why => 'timeout' | 'fault' }. The why is a word, never a value.
 sub request {
     my (%o) = @_;
-    my $proc = Lazysite::Paths::find_processor( $o{docroot} );
-    return { ok => 0, why => 'fault' } unless defined $proc;
-    my $env = child_env(%o);
+    my $proc = defined $o{script} ? $o{script} : Lazysite::Paths::find_processor( $o{docroot} );
+    return { ok => 0, why => 'fault' } unless defined $proc && -f $proc;
+    my $post = ( $o{method} // 'GET' ) eq 'POST' ? 1        : 0;
+    my $sent = $post && defined $o{body}         ? $o{body} : '';
+    my $env  = child_env( %o, ( $post ? ( length => length $sent ) : () ) );
+
+    # The body is the child's STDIN: an unnamed temporary file, so a body larger than a
+    # pipe holds is never a deadlock between this process and the child.
+    my $in;
+    if ($post) {
+        open $in, '+>', undef or return { ok => 0, why => 'fault' };
+        binmode $in;
+        print {$in} $sent or return { ok => 0, why => 'fault' };
+        seek $in, 0, 0 or return { ok => 0, why => 'fault' };
+    }
 
     pipe( my $rd, my $wr ) or return { ok => 0, why => 'fault' };
     local $SIG{CHLD} = 'DEFAULT';
@@ -80,13 +101,15 @@ sub request {
     if ( !$pid ) {
         close $rd;
         setpgrp( 0, 0 );
-        open STDIN,  '<',  '/dev/null' or POSIX::_exit(126);
-        open STDOUT, '>&', $wr         or POSIX::_exit(126);
+        if   ($post) { open STDIN, '<&', $in         or POSIX::_exit(126) }
+        else         { open STDIN, '<',  '/dev/null' or POSIX::_exit(126) }
+        open STDOUT, '>&', $wr or POSIX::_exit(126);
         %ENV = %{$env};
         { exec {$^X} $^X, $proc }
         POSIX::_exit(127);
     }
     close $wr;
+    close $in if $in;
 
     my $deadline = time() + $o{seconds};
     my ( $buf, $oversize, $timed_out ) = ( '', 0, 0 );

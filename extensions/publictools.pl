@@ -1,5 +1,5 @@
 #!/usr/bin/perl
-# extensions/publictools.pl - the public tools extension (SM1662, step 3).
+# extensions/publictools.pl - the public tools extension (SM1662, steps 3 and 4).
 #
 # A site offers its AI-using visitors five read tools that need no account: search
 # the site, read a page, list the tables a visitor may read, read one, and say what
@@ -18,8 +18,14 @@
 # answered as a visitor with no account: they never use the account's rights.
 #
 # A CONTRACT extension: off until an operator switches it on. It adds no capability
-# and no way to make an account. The five rows are `PUBLIC`: callable with no
+# and no way to make an account. The six rows are `PUBLIC`: callable with no
 # credential once the operator has also switched `mcp_public` on.
+#
+# STEP 4 ADDS ONE TOOL THAT WRITES: publictools_submit_form submits a form the operator has
+# listed (`publictools_forms`), as the form's own page would, by the same two requests a
+# browser makes; the form handler is not changed and every rule it applies to a browser
+# applies to the tool. Its row is `mutates` (class write, charged to the door's write
+# limit before it runs) and is not `sensitive`.
 #
 # The work lives in Lazysite::Publictools::*, in this extension's payload lib
 # (extensions/publictools/lib).
@@ -45,8 +51,9 @@ sub describe {
     return {
         id   => 'publictools',
         name => 'Public tools',
-        description => 'Five read tools for an AI, with no account: search the site, read a page, list the '
-            . 'tables a visitor may read, read one, and say what the site is. They answer what a visitor with '
+        description => 'Five read tools and one form tool for an AI, with no account: search the site, read a page, list the '
+            . 'tables a visitor may read, read one, and say what the site is; and one that submits a form the '
+            . 'operator has listed, as the form\'s own page would. They answer what a visitor with '
             . 'no account sees on the web: a page that needs a sign-in, a payment, a group, an address, or is a '
             . 'draft, is answered as a page that does not exist; search lists what the site\'s own search lists. They are offered to a caller with no '
             . 'credential only when the site\'s public tools switch (mcp_public) is also on. Off by default.',
@@ -69,10 +76,13 @@ sub describe {
             { key => 'publictools_output_kb', label => 'Most kilobytes read from the site\'s answer', type => 'text', default => '1024',
                 validate => 'Lazysite::Publictools::Config::validate_output_kb',
                 note => 'From 16 to 4096. A larger answer is refused, never read in part.' },
+            { key => 'publictools_forms', label => 'Forms an AI may submit', type => 'text', default => '',
+                validate => 'Lazysite::Publictools::Config::validate_forms',
+                note => 'The names of the forms, separated by commas or spaces. Empty offers none. A form is submitted with its own rules, rate limit and delivery, as a visitor\'s browser would.' },
         ],
 
         owns => {
-            config_keys => [qw(publictools_page_chars publictools_rows publictools_child_seconds publictools_output_kb)],
+            config_keys => [qw(publictools_page_chars publictools_rows publictools_child_seconds publictools_output_kb publictools_forms)],
 
             # NO `storage`, deliberately: the extension keeps nothing.
             capabilities => [],
@@ -83,7 +93,7 @@ sub describe {
     };
 }
 
-# What this extension declares to core: five PUBLIC rows, each a read.
+# What this extension declares to core: six PUBLIC rows, five reads and one write.
 sub hooks {
     my $F    = JSON::PP::false();
     my $str  = sub { { type => 'string',  description => $_[0] } };
@@ -152,6 +162,33 @@ sub hooks {
                 description => 'Say what this site is: its organisation entry (name, kind, address, telephone, email and opening hours, as the '
                     . 'site publishes them) and its web address.',
                 input_schema => $none,
+            },
+            { name => 'publictools-submit-form', mcp => 'publictools_submit_form', handler => 'Lazysite::Publictools::Actions::submit_form',
+                gate => 'PUBLIC', mutates => 1,
+                public_reason => 'it submits only a form the operator listed, through the same checks, rate limit and delivery the form applies to a browser',
+                title  => 'Submit a form',
+                params => [
+                    { name => 'page', in => 'body', required => 1, note => 'the address of the page that holds the form' },
+                    { name => 'fields', in => 'body', required => 1, note => 'the form\'s fields, each name with its text' },
+                ],
+                description => 'Submit a form on this site, as a visitor\'s browser would. Send the address of the page that holds the form '
+                    . '(read it with publictools_read_page first to learn its fields) and the fields as an object of names to texts. '
+                    . 'The site\'s own rules apply: required fields, formats, a limit on how often one address may submit, and a hold for a '
+                    . 'confirmation message where the form asks for one. The answer says accepted, held (a message was sent to the address '
+                    . 'given and nothing is delivered until its link is followed) or refused, with a reason and, for an invalid field, its name. '
+                    . 'Only forms the site offers can be submitted; any other is answered as not found. The call waits about three seconds. '
+                    . 'File uploads are not offered. Submit only what the person you act for has asked you to send.',
+                input_schema => {
+                    type       => 'object',
+                    properties => {
+                        page => $str->('the address of the page that holds the form, such as /contact'),
+                        fields => {
+                            type => 'object', additionalProperties => { type => 'string' },
+                            description => 'the form\'s fields: at most 50, each name of letters, digits, underscore, dot or hyphen, each value a text of at most 5000 characters',
+                        },
+                    },
+                    required => [ 'page', 'fields' ], additionalProperties => $F,
+                },
             },
         ],
     };

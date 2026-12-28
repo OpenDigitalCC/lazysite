@@ -210,10 +210,13 @@ subtest 'and it is subset by grant, not a menu of refusals' => sub {
     # SM1662 step 3: and the five publictools actions - a PUBLIC row is gated as an ALWAYS
     # row on this door (the specification's C1), and each answers every caller as a visitor
     # with no account is answered, never reading the caller's rights (t/unit/extensions/1677).
+    # SM1662 step 4: and the sixth, publictools-submit-form (a write: it submits a listed form as
+    # a visitor with no cookie would, whoever asks; t/unit/extensions/1678).
     is_deeply( [ sort @names ],
         [ 'actions-list', 'connector-call', 'describe-capabilities', 'display-names', 'nav-read',
             'odoo-bindings', 'odoo-confirm', 'odoo-resume', 'odoo-run',
             'publictools-list-tables', 'publictools-read-page', 'publictools-read-table', 'publictools-search', 'publictools-site',
+            'publictools-submit-form',
             'whoami' ],
         'a capless token sees the introspection actions, connector-call, display-names and nav-read' )
         or diag( 'Listing everything would be a list of things to try and be '
