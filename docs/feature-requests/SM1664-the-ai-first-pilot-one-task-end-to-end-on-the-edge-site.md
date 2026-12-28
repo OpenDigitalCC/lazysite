@@ -90,6 +90,8 @@ Not shown: that the Inspector, given a server that answers no `401`, calls a too
 
 For the owner: the client is the MCP Inspector in `--cli` mode unless ruled otherwise.
 
+Ruled by the owner on 28 December 2026: the MCP Inspector in its command-line mode is used first, and a person's assistant (a custom connector in Claude) is tried after it passes ("Inspector first").
+
 # Related
 
 - SM1639, SM1662, SM1663, SM1631 (whose world-face pilot is separate).

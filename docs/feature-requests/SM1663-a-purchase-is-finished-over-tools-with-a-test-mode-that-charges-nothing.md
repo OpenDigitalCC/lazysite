@@ -5,7 +5,7 @@ subtitle: "The payments extension gains tools for price and terms, starting a pa
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026 (checkout as tools in the payments extension, with a no-charge test mode). All four points are ruled. Specified on 27 December 2026, simulated provider only; an independent review found five blockers and a third version makes every change the reviewer's second read requires. Six points for the owner. Not built."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 of 23 December 2026. Specified on 27 December 2026, simulated provider only. An independent reviewer read it three times; the third read (28 December) found no blocker and five smaller faults, corrected in the text. The owner accepted the six points and ruled that the build starts after that read. Five steps, each verified; none is on main yet."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: extensions
@@ -206,6 +206,18 @@ By the second report's numbers. N1: a `retrieve_payment` that refuses. N2: the r
 4. **Seller name and refund policy become required for the tools.**
 5. **The payer is the caller's address.** A hosted assistant's users may share one, and then share ten starts an hour. The figure is the operator's to raise.
 6. **The caller's key is the whole protection of an attempt.** With no sign-in there is nothing else to bind an attempt to. The key is held in the assistant's conversation, and its strength is the caller's: two callers that sent the same weak key would see one attempt. The server can require its length, not its randomness.
+
+# Ruled on 28 December 2026, and the third read
+
+Ruled by the owner: the six points for the owner of the third version are accepted ("Accept all six"); and the reviewer reads the third version, then the five steps are built, each verified, and the owner sees all three reports before anything lands ("Third read, then build").
+
+The reviewer's third read, 28 December 2026, kept whole at `tmp/review-s1663-spec-third-read-20261228.md` in the project: all eleven points of the second report hold, no blocker, five smaller faults. It could not check the public door, its limit or C8 against code, since SM1662 was not on main when it read. The corrections below are part of the specification and the build follows them.
+
+- **S1, the lock for the counts.** The text above puts the limits and the accepted line "under one lock for the whole site (the call record's own)". `record_call` takes its own exclusive lock on the call record through a second handle, so a start that held it would wait on itself, and the prune replaces the file, so the lock would not exclude. The counts and the accepted line are instead taken under a lock file of their own in the extension's storage, held from the count to the written line.
+- **S2, `simulated` with `live`.** "Refused by every tool" yields to the replay rule: a replay of a key answers the attempt recorded, whatever the configuration now is. A new start, the quote, and a status or confirmation of an attempt that is not a replay's are refused.
+- **S3, the key file names its provider.** The key file also holds the attempt's provider, and the prune after `payments_simulated_keep_days` removes only a key file whose provider is `simulated`.
+- **S4, the secret.** A secret that does not exist yet is made once, as the extension makes its other secrets; a secret that exists and cannot be read refuses the call and is never replaced.
+- **S5, when it was paid.** The confirmation's time is the paid event's own time, never the attempt's last change.
 
 # Not checked
 

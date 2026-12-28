@@ -5,7 +5,7 @@ subtitle: "Read tools that return what a visitor with no account can see, write 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built on branches: steps 1 to 5 (the PUBLIC gate, the mcp_public switch, the publictools read tools, its form tool, and C6/C7: token scopes, bounded registration). For the owner: a submission holds a worker about 3 s; no uploads; custom-scheme redirects are refused at registration."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built: steps 1 to 5 (the PUBLIC gate, the mcp_public switch, the publictools read tools, its form tool, token scopes and bounded registration). Ruled 28 December 2026: step 5 stands as built, the read limits stand, and a tool that lists a form's fields is added before release."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -383,3 +383,16 @@ After the security read of step 5 (fixed in the same branch; `t/unit/oauth/10`):
 - A site that already holds more clients than `oauth_register_total` from before this change refuses every new registration until the operator raises the total or removes clients, because clients without the marks are never pruned.
 - 500 registrations from 50 addresses inside an hour fill the default total for seven days, since an unused client is pruned only after `oauth_register_unused_days`.
 - Custom-scheme redirect addresses are refused: `cursor://...`, `vscode://...`, `com.example.app:/callback` and the `urn:ietf:wg:oauth:2.0:oob` form. Whether native clients that use them must be admitted is the owner's decision.
+
+# Ruled on 28 December 2026
+
+Ruled by the owner, asked point by point:
+
+- **Custom-scheme return addresses** (`cursor://`, `vscode://` and the like) stay refused at registration ("Keep refusing"). A need shown by a real client in the pilot becomes its own assessed item.
+- **The cap on self-registered clients** stands as built: 500 for a site, the operator's to raise ("Accept as built").
+- **A token store that cannot be decoded** answers 503 until the operator removes the file ("Yes, 503"), by ruling 206.
+- **The public read limits** stand at 120 an hour for a visitor and 2,000 for the site ("Accept 120 / 2,000").
+- **The per-visitor limit and `trusted_proxies`.** Accepted and documented as built. The owner adds, in their own words: "using profiles, the user could choose to modify thir private range for the profile used for visitor limits". Filed as SM1675.
+- **Step 4.** The three-second hold of a worker for each submission and the absence of uploads are accepted. A tool answer that lists a form's fields is added before release ("Add a field listing now"); it is built as its own step after SM1673, which changes the same files.
+- **The platforms.** Refunds and cancellations over tools are their own item, built before any application to Meta. Checkout tools go ahead, and a listing in the Claude directory is not a goal for a site that sells ("Accept both").
+- **SM1672 and SM1673** are ruled in their own filings: search lists a paid page without its text, and both faults of the form handler are fixed.
