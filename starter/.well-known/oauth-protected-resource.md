@@ -6,5 +6,6 @@ search: false
 ---
 {
   "resource": "[% site_url %]/cgi-bin/lazysite-mcp.pl",
+  "scopes_supported": ["mcp", "public:read", "public:write"],
   "authorization_servers": ["[% site_url %]"]
 }

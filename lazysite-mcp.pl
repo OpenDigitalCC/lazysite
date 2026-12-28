@@ -121,6 +121,13 @@ $Lazysite::Audit::LAZYSITE_DIR = $LAZYSITE_DIR;
 # token_expires_at is null).
 my %AUTH_INFO = ( method => 'none', expires_at => undef );
 
+# SM1662 step 5 (C6): the scope the verified bearer holds. `mcp` for every credential but an
+# OAuth access token that was issued for a narrower scope (a static user:token bearer is
+# always `mcp`), set by verify_bearer for the one request this process answers. A bearer
+# that does not verify, or whose token holds a scope that is not one of the three, verifies
+# to nothing at all (verify_bearer returns no account), so this is only read when it did.
+my $AUTH_SCOPE = 'mcp';
+
 # --- output helpers -------------------------------------------------------
 
 # SM1144: the Server-Timing line, with its line ending, or nothing: shown to an
@@ -441,6 +448,7 @@ sub _stats_export {
 # opaque OAuth access token (Claude.ai web, SM076). Some Apache setups expose
 # the forwarded header as REDIRECT_HTTP_AUTHORIZATION.
 sub verify_bearer {
+    $AUTH_SCOPE = 'mcp';
     my $hdr = $ENV{HTTP_AUTHORIZATION} || $ENV{REDIRECT_HTTP_AUTHORIZATION} || '';
     return () unless $hdr =~ /^Bearer\s+(\S.*)$/;
     my $cred = $1;
@@ -480,7 +488,10 @@ sub verify_bearer {
 
     # Opaque OAuth access token: resolve to its partner, then its capabilities
     # (partner-caps also stamps first use for the connector-setup detection).
-    my $partner = Lazysite::Auth::OAuth::validate_token($cred);
+    # SM1662 step 5: the scope the token holds goes with the partner. A token whose record
+    # holds a scope that is not one of the three is no token here (the 401 of an unknown
+    # one); one with none is `mcp`, as every token was before scopes.
+    my ( $partner, $scope ) = Lazysite::Auth::OAuth::validate_token_scope($cred);
     return () unless defined $partner;
     my $r = _users_api( { action => 'partner-caps', username => $partner } );
     {
@@ -491,6 +502,7 @@ sub verify_bearer {
     return () unless $r && $r->{ok};
     %AUTH_INFO = ( method => 'oauth',
         expires_at => Lazysite::Auth::OAuth::token_expiry($cred) );
+    $AUTH_SCOPE = $scope;
     return ( $partner, _narrowed_to_address( $r->{settings} || {}, $partner ) );
 }
 
@@ -4826,7 +4838,12 @@ sub _tool_callable {
 # without saying where it can be called), so it is fixed the same way: in the
 # description, which is what the caller reads.
 sub _listing_reduced_because {
-    my ($caps) = @_;
+    my ( $caps, $scope ) = @_;
+   # SM1662 step 5: a connection that holds a public scope is recognised, and is shown why
+   # its listing is the short one in those words, never as a missing credential.
+    return "this connection holds the '$scope' scope, which reaches only the public tools of "
+        . 'this site, listed here, and none of the tools of the account that authorised it'
+        if defined $scope;
     return 'no credential was recognised - none was sent, or the token is '
         . 'unknown, revoked or rotated out. Send a valid bearer '
         . "('<partner-id>:<lzs_ token>') and this listing shows every tool your "
@@ -4845,8 +4862,8 @@ sub _listing_reduced_because {
 }
 
 sub tool_list {
-    my ( $caps, $public ) = @_;
-    my $reduced = _listing_reduced_because($caps);
+    my ( $caps, $public, $scope ) = @_;
+    my $reduced = _listing_reduced_because( $caps, $scope );
 
     # SM196: when $caps is defined (a resolved session), filter to the tools this
     # session may invoke. SM210: when $caps is undef there is NO resolved identity
@@ -4860,7 +4877,7 @@ sub tool_list {
             next unless _tool_callable( $name, $TOOLS{$name}, $caps );
         }
         elsif ( $INTROSPECTION_TOOLS{$name} ) { }
-        elsif ( $public && _public_tool_open( $TOOLS{$name} ) ) {
+        elsif ( $public && _public_tool_open( $TOOLS{$name} ) && ( !defined $scope || _scope_covers_public( $scope, $name, $TOOLS{$name} ) ) ) {
             $is_public = 1;    # SM1662: a public tool is listed as itself
         }
         else {
@@ -4958,6 +4975,65 @@ sub _public_caller_may {
 # Does tools/list for this request carry the public tools? With the switch on and
 # no header sent, which is when a call would run.
 sub _public_listing { return _public_switch_on() && !_auth_header_sent() ? 1 : 0 }
+
+# SM1662 step 5 (C6): THE SCOPE AT THE DOOR. A token of `mcp` is the account's own and goes
+# the way it always went. A token of `public:write` or `public:read` is not an account's at
+# all: it lists, and may call, only the public tools of extensions that are on (a read
+# only, for `public:read`: no tool that mutates and none that is sensitive), and what it
+# calls runs as the PUBLIC caller - no user, no capability, no group, no reach - counted
+# by the same hourly limits and written to the audit log as the same `public-call`. It is
+# never given the account's capabilities, groups or reach for anything.
+#
+# May a token of this public scope call this tool? The tool must be public with its
+# extension on; `public:read` takes a read that is not sensitive.
+sub _scope_covers_public {
+    my ( $scope, $name, $tool ) = @_;
+    return 0 unless _public_tool_open($tool);
+    return 1 if $scope eq 'public:write';
+    return 0 unless $scope eq 'public:read';
+    return ( ( $ANNOTATE{$name} || [] )->[0] && !$tool->{sensitive} ) ? 1 : 0;
+}
+
+# The refusal of a call outside the scope: one sentence, fixed but for the scope the token
+# holds, the code of a capability refusal, kind `scope`, not retryable. It is the answer to
+# a tool that exists and is not public, to one that does not exist, to a public one the
+# scope does not cover and to any public one with `mcp_public` off: nothing in it says
+# which (SM521: no tool-name oracle for a token either).
+sub _send_scope_refusal {
+    my ( $id, $scope, $user ) = @_;
+    audit_log( $user, 'scope-refusal', '', _request_ip(), 'fail', 'mcp', "denied: scope $scope" );
+    send_json( { jsonrpc => '2.0', id => $id,
+            error => { code => -32002,
+                message => "This connection holds the '$scope' scope, which does not cover this call. Do not retry.",
+                data => { kind => 'scope', scope => $scope, retryable => JSON::PP::false } } } );
+}
+
+# whoami and describe_capabilities for a token of a public scope: that the caller is a
+# token of that scope, and what it may call. Nothing of the account that authorised it
+# (not its name, groups, capabilities, reach, grant or settings), and nothing of the
+# site's configuration beyond what a listing shows.
+sub _scoped_introspection {
+    my ( $id, $scope ) = @_;
+    my @names = map { $_->{name} } @{ tool_list( undef, _public_switch_on(), $scope ) };
+    _tool_answer( $id, {
+            ok     => 1,
+            public => JSON::PP::true,
+            scope  => $scope,
+            tools  => \@names,
+            note => "This connection holds the '$scope' scope. It is a visitor with no account: it may call "
+                . 'only the tools listed here, and carries none of the capabilities, groups or reach of the '
+                . 'account that authorised it.',
+    } );
+}
+
+# A request whose bearer is a token of a public scope. Exits.
+sub _scoped_call {
+    my ( $id, $name, $tool, $params, $user, $scope ) = @_;
+    _scoped_introspection( $id, $scope ) if $INTROSPECTION_TOOLS{$name};
+    _send_scope_refusal( $id, $scope, $user )
+        unless _public_switch_on() && _scope_covers_public( $scope, $name, $tool );
+    _public_call( $id, $name, $tool, $params );
+}
 
 # What the instructions and the discovery document add when the switch is on.
 sub _mcp_public_note {
@@ -5282,6 +5358,10 @@ elsif ( $method eq 'tools/list' ) {
     my ( $lu, $lcaps ) = verify_bearer();
     Lazysite::Timing::operator(1) if defined $lu;    # SM1144: a verified connector
     Lazysite::Timing::to('render');
+    # SM1662 step 5 (C6): a token of a public scope lists what it may call, which is not
+    # the account's.
+    rpc_result( $id, { tools => tool_list( undef, _public_switch_on(), $AUTH_SCOPE ) } )
+        if defined $lu && $AUTH_SCOPE ne 'mcp';
     rpc_result( $id, { tools => tool_list( ( defined $lu ? $lcaps : undef ), ( defined $lu ? 0 : _public_listing() ) ) } );
 }
 elsif ( $method eq 'tools/call' ) {
@@ -5305,6 +5385,9 @@ elsif ( $method eq 'tools/call' ) {
         _public_call( $id, $name, $tool, $params ) if _public_caller_may($tool);
         send_401($id);
     }
+   # SM1662 step 5 (C6): a token of a public scope is not an account's: whatever it asks
+   # for is answered here, before the tool name is looked up for it, as the public caller.
+    _scoped_call( $id, $name, $tool, $params, $user, $AUTH_SCOPE ) if $AUTH_SCOPE ne 'mcp';
     send_maintenance( $id, $caps );    # SM1118: after the credential, before any tool
     Lazysite::Timing::operator(1);    # SM1144: a verified connector is shown the phases
     Lazysite::Timing::to('render');

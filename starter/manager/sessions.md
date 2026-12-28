@@ -282,6 +282,11 @@ function renderKeys(d) {
       if (k.token_expires_at) status += ' <span class="mg-tag mg-tag-auto">expires '
         + escHtml(new Date(k.token_expires_at * 1000).toLocaleDateString()) + '</span>';
     }
+    // SM1662 step 5: the scope each live OAuth grant of the account holds. A public scope
+    // is a grant that reaches only the site's public tools, and is shown as that.
+    (k.oauth_scopes || []).forEach(function(sc) {
+      status += ' <span class="mg-tag ' + (sc === 'mcp' ? 'mg-tag-auto' : 'mg-tag-on') + '" title="Scope of an OAuth grant">OAuth: ' + escHtml(sc) + '</span>';
+    });
     if (k.disabled) status += ' <span class="mg-tag mg-tag-off">account disabled</span>';
     if (k.expires_at && k.expires_at < now) status += ' <span class="mg-tag mg-tag-off">account expired</span>';
     // SM212: token lifetime. Default (24h) is a hard window from issue; a longer

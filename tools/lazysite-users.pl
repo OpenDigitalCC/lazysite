@@ -4132,7 +4132,9 @@ sub cmd_keys_list {
             ( $oauth->{$u}
                 ? ( oauth_grants => $oauth->{$u}{grants} + 0,
                     oauth_expires_at => $oauth->{$u}{exp} + 0,
-                    oauth_refresh_at => $oauth->{$u}{refresh_exp} + 0 )
+                    oauth_refresh_at => $oauth->{$u}{refresh_exp} + 0,
+                    # SM1662 step 5: the scope each live grant holds, listed once each.
+                    oauth_scopes => [ @{ $oauth->{$u}{scopes} || [] } ] )
                 : () ),
             };
     }

@@ -25,8 +25,9 @@ use Lazysite::Auth::Credential qw(generate_random_hex);
 use Exporter 'import';
 
 our @EXPORT_OK = qw(
-    register_client get_client mint_code redeem_code
-    issue_token validate_token refresh_access revoke_partner
+    register_client register_limits get_client mint_code redeem_code
+    issue_token validate_token validate_token_scope token_scope parse_scope
+    refresh_access revoke_partner
 );
 
 our $LAZYSITE_DIR;
@@ -34,6 +35,47 @@ our $LAZYSITE_DIR;
 our $CODE_TTL    = 120;           # authorization code: seconds
 our $ACCESS_TTL  = 3600;          # access token: 1 hour
 our $REFRESH_TTL = 30 * 86400;    # refresh token: 30 days
+
+# SM1662 step 5 (C6): THE SCOPE A GRANT HOLDS. Three, and they are ranked: `mcp` is the
+# account's own tools and the public ones, `public:write` is the public tools only (the
+# ones that change something too), `public:read` is the public tools that only read. A
+# request that names several is granted the widest of them, so that what is granted is one
+# of the three and never a list.
+#
+# A RECORD IS READ BY ONE RULE (record_scope): a record with NO `scope` is `mcp` - every
+# grant made before scopes existed is one, and a store is never rewritten for it - and a
+# record that HAS a scope that is not one of the three is NOTHING: no access, not `mcp`.
+# A value that is there and unreadable is a record that was damaged or changed by hand,
+# and the answer to that is the narrow one. The absent and the unrecognised are different
+# cases and are kept so.
+my %SCOPE_RANK = ( 'public:read' => 1, 'public:write' => 2, 'mcp' => 3 );
+our $MAX_SCOPE_LENGTH = 100;
+
+# The scope a request asks for, as it is granted: `mcp` when none is asked (absent or
+# empty), the widest member of a space-separated list of known scopes, and undef
+# (invalid_scope) for anything else. The list is one space between members, no more.
+sub parse_scope {
+    my ($asked) = @_;
+    return 'mcp' unless defined $asked && length $asked;
+    return undef if ref $asked || length $asked > $MAX_SCOPE_LENGTH;
+    return undef unless $asked =~ /\A[A-Za-z:]+(?: [A-Za-z:]+)*\z/;
+    my $best;
+    for my $member ( split / /, $asked ) {
+        my $rank = $SCOPE_RANK{$member} or return undef;
+        $best = $member if !defined $best || $rank > $SCOPE_RANK{$best};
+    }
+    return $best;
+}
+
+# The scope a stored record holds: see above. Absent is mcp; present and not one of the
+# three, a null, a list, or anything but exactly one name, is undef.
+sub _record_scope {
+    my ($rec) = @_;
+    return undef unless ref $rec eq 'HASH';
+    return 'mcp' unless exists $rec->{scope};
+    my $v = $rec->{scope};
+    return ( defined $v && !ref $v && exists $SCOPE_RANK{$v} ) ? $v : undef;
+}
 
 sub _now  { time }
 sub _hash { sha256_hex( $_[0] ) }
@@ -83,8 +125,8 @@ sub save_store {
 
 # Drop expired codes/tokens whenever we write (cheap housekeeping).
 sub _gc {
-    my ($m) = @_;
-    my $now = _now();
+    my ( $m, $now ) = @_;
+    $now //= _now();
     for my $k ( keys %{ $m->{codes} } ) {
         delete $m->{codes}{$k} if ( $m->{codes}{$k}{exp} || 0 ) < $now;
     }
@@ -98,16 +140,227 @@ sub _gc {
 
 # --- clients (RFC 7591) ---------------------------------------------------
 
+# SM1662 step 5 (C7): REGISTRATION IS BOUNDED. Anyone may register a client (a connector
+# has no account to register as), so what bounds it is a shape and two counts.
+#
+# THE SHAPE of a redirect address is https with a host, or http on a loopback host
+# (127.0.0.1, [::1], localhost), with no fragment and no user information, printable ASCII,
+# bounded in length; at most five addresses to a client; a client name of at most 100
+# characters holding no control character. Anything else is RFC 7591's
+# invalid_redirect_uri or invalid_client_metadata. The custom schemes a native application
+# registers (an address that is neither https nor a loopback address) are refused by C7.
+#
+# THE COUNTS are the registrations from one address in an hour, and the clients in the
+# store. Both are settings in lazysite.conf (oauth_register_per_address_hour,
+# oauth_register_total) with a default and a hard maximum, a value that is not a whole
+# number in range taking the default and never "no limit". The count and the write are
+# done under one lock (the store's sidecar), so two registrations at one moment cannot
+# both pass at the limit. A count that cannot be taken - a store that is there and will not
+# open, decode, or hold a clients map - refuses, and the store is not written.
+#
+# NOT A LOCK-OUT. Nothing pruned clients, so a site that reached its total would have
+# refused every connector for ever. When the total is reached, a client that never completed
+# an authorisation and is older than the age (oauth_register_unused_days, 7) goes first. A
+# client is known to have never completed one only when it carries the marks this change
+# writes (`reg_addr` at registration, `authorised` when a code is redeemed): a client from
+# before them might hold a grant that a token record cannot be traced back to (a token does
+# not name its client), so it is kept. Never a client that holds a live grant.
+#
+# THE REFUSAL IS WRITTEN TO THE AUDIT LOG ONCE AN HOUR FOR AN ADDRESS and kind, from a
+# mark kept in the store (`reg_marks`, held to MAX_MARKS), so a flood grows nothing but at
+# most that many marks; the line says a fixed reason and nothing the client sent.
+my %REG_DEFAULT = ( per_address => 10,  total => 500,  unused_days => 7 );
+my %REG_MAX     = ( per_address => 100, total => 5000, unused_days => 365 );
+my %REG_SETTING = (
+    per_address => 'oauth_register_per_address_hour',
+    total       => 'oauth_register_total',
+    unused_days => 'oauth_register_unused_days',
+);
+my %REG_LOGKIND = ( per_address => 'oauth-setting-per-address', total => 'oauth-setting-total', unused_days => 'oauth-setting-unused-days' );
+our $MAX_REDIRECTS    = 5;
+our $MAX_REDIRECT_LEN = 512;
+our $MAX_NAME_LEN     = 100;
+my $MAX_MARKS = 200;
+my $LOCK_WAIT = 10;
+my $REDIRECT_WORDS
+    = 'redirect_uris must be https addresses, or http addresses on a loopback host, with no fragment and no user information';
+my $NAME_WORDS = 'client_name is too long or holds a control character';
+
+# The three limits, from lazysite.conf: { per_address, total, unused_days }.
+sub register_limits {
+    my ( $lazysite_dir, $now ) = @_;
+    my $text = '';
+    if ( defined $lazysite_dir && length $lazysite_dir ) {
+        my $path = "$lazysite_dir/lazysite.conf";
+        if ( open my $fh, '<', $path ) {
+            local $/;
+            $text = <$fh> // '';
+            close $fh;
+        }
+        else {
+            cannot_read( 'lazysite.conf', $path ) unless $!{ENOENT};
+        }
+    }
+    my %out;
+    for my $k ( sort keys %REG_SETTING ) {
+        my $v = Lazysite::Util::conf_text_value( $text, $REG_SETTING{$k} );
+        if ( defined $v && $v =~ /\A[1-9]\d{0,3}\z/ && $v <= $REG_MAX{$k} ) {
+            $out{$k} = 0 + $v;
+            next;
+        }
+        if ( defined $v && length $v ) {
+            require Lazysite::PublicCalls;
+            Lazysite::PublicCalls::warn_hourly( $lazysite_dir, $REG_LOGKIND{$k},
+                "$REG_SETTING{$k} is not a whole number from 1 to $REG_MAX{$k}, so the default $REG_DEFAULT{$k} is used", $now );
+        }
+        $out{$k} = $REG_DEFAULT{$k};
+    }
+    return \%out;
+}
+
+# A host: an IPv6 literal in brackets, or a name or IPv4 address of letters, digits, dots and hyphens.
+my $HOST_WORDS = qr/ \[ [0-9A-Fa-f:.]+ \] | [A-Za-z0-9] (?: [A-Za-z0-9.-]* [A-Za-z0-9] )? /x;
+
+# One redirect address: is it of the shape C7 allows?
+sub _redirect_ok {
+    my ($u) = @_;
+    return 0 if !defined $u || ref $u || length $u > $MAX_REDIRECT_LEN;
+    return 0 unless $u =~ /\A[\x21-\x7e]+\z/;
+    my ( $scheme, $authority, $rest ) = $u =~ m{\A([A-Za-z][A-Za-z0-9+.-]*)://([^/?#]*)(.*)\z}s or return 0;
+    $scheme = lc $scheme;
+    return 0 unless $scheme eq 'https' || $scheme eq 'http';
+    return 0 if $rest =~ /#/ || $authority =~ /@/;
+    my ( $host, $port ) = $authority =~ / \A ( $HOST_WORDS ) (?: : ( [0-9]{1,5} ) )? \z /x or return 0;
+    return 0 if defined $port && ( $port < 1 || $port > 65535 );
+    return 1 if $scheme eq 'https';
+    return ( lc $host eq '127.0.0.1' || lc $host eq '[::1]' || lc $host eq 'localhost' ) ? 1 : 0;
+}
+
+# The shape of a registration: () when it is allowed, else ( $error, $description ).
+sub _registration_shape {
+    my ( $uris, $name ) = @_;
+    return ( 'invalid_redirect_uri', 'redirect_uris required' ) unless ref $uris eq 'ARRAY' && @$uris;
+    return ( 'invalid_redirect_uri', $REDIRECT_WORDS ) if @$uris > $MAX_REDIRECTS;
+    for my $u (@$uris) { return ( 'invalid_redirect_uri', $REDIRECT_WORDS ) unless _redirect_ok($u) }
+    if ( defined $name ) {
+        return ( 'invalid_client_metadata', $NAME_WORDS )
+            if ref $name || length $name > $MAX_NAME_LEN || $name =~ /[\x00-\x1f\x7f]/;
+    }
+    return ();
+}
+
+# The store for a count: ( \%store ) or () when it cannot be told. An absent file is a
+# site with no clients; a file that is there and will not open, or does not decode to a
+# map with maps of clients, codes and tokens, is a count that cannot be taken.
+sub _load_store_strict {
+    my $p     = _path();
+    my $empty = { clients => {}, codes => {}, tokens => {} };
+    open my $fh, '<', $p or return ( $!{ENOENT} ? ($empty) : do { cannot_read( 'oauth.json', $p ); () } );
+    my $raw = do { local $/; <$fh> };
+    close $fh;
+    my $m = eval { JSON::PP::decode_json( $raw // '' ) };
+    return () unless ref $m eq 'HASH';
+    for my $k (qw(clients codes tokens)) {
+        return () if exists $m->{$k} && ref $m->{$k} ne 'HASH';
+    }
+    return ( { %$empty, %$m } );
+}
+
+# The first refusal of a kind for an address in an hour: true once, and the mark is kept in
+# the store (the caller saves it). False when it is already marked or the marks are full.
+sub _mark_first {
+    my ( $m, $hour, $kind, $ah ) = @_;
+    my $marks = $m->{reg_marks} = ref $m->{reg_marks} eq 'HASH' ? $m->{reg_marks} : {};
+    for my $k ( keys %$marks ) { delete $marks->{$k} if ( $k =~ /\A(\d+)\|/ ? $1 : 0 ) < $hour }
+    my $key = "$hour|$kind|$ah";
+    return 0 if $marks->{$key};
+    return 0 if keys %$marks >= $MAX_MARKS;
+    $marks->{$key} = 1;
+    return 1;
+}
+
+# Drop the clients that never completed an authorisation and are older than $days.
+sub _prune_unused_clients {
+    my ( $m, $now, $days ) = @_;
+    my %coded = map { ( $_->{client_id} // '' ) => 1 } grep { ref $_ eq 'HASH' } values %{ $m->{codes} };
+    my $n = 0;
+    for my $id ( keys %{ $m->{clients} } ) {
+        my $c = $m->{clients}{$id};
+        next unless ref $c eq 'HASH' && defined $c->{reg_addr} && !$c->{authorised};
+        next if $coded{$id};
+        next unless ( $c->{created} || 0 ) < $now - $days * 86400;
+        delete $m->{clients}{$id};
+        $n++;
+    }
+    return $n;
+}
+
+# Register a client. $ip is the request address (the visitor, not the proxy). %opt: now.
+# Returns the client id; on a refusal, undef and, in list context, a hash of
+# { error, status, description, audit } where `audit` is the fixed line for the audit log
+# when this is the first refusal of its kind for the address in the hour, else undef.
 sub register_client {
-    my ( $redirect_uris, $name ) = @_;
-    my $id = 'lzcid_' . generate_random_hex(16);
-    my $m  = load_store();
-    $m->{clients}{$id} = {
-        redirect_uris => $redirect_uris,
-        client_name   => ( $name // '' ),
-        created       => _now(),
+    my ( $redirect_uris, $name, $ip, %opt ) = @_;
+    my $now = $opt{now} // _now();
+    my $dir = $LAZYSITE_DIR;
+    require Lazysite::PublicCalls;
+    my $ah     = substr( sha256_hex( Lazysite::PublicCalls::address_key($ip) ), 0, 16 );
+    my $hour   = int( $now / 3600 );
+    my $lim    = register_limits( $dir, $now );
+    my $refuse = sub {
+        my ( $status, $error, $why, $kind, $text, $m ) = @_;
+        my $audit;
+        if ($m) {
+            if ( _mark_first( $m, $hour, $kind, $ah ) ) {
+                $audit = $text;
+                save_store($m);
+            }
+        }
+        elsif ( Lazysite::PublicCalls::once_an_hour( $dir, "oauth-register-$kind", $now ) ) {
+            $audit = $text;
+        }
+        my %r = ( status => $status, error => $error, description => $why, audit => $audit );
+        return wantarray ? ( undef, \%r ) : undef;
     };
-    save_store( _gc($m) );
+
+    my @bad  = _registration_shape( $redirect_uris, $name );
+    my $dirp = dirname( _path() );
+    make_path($dirp) unless -d $dirp;
+    my $lock  = Lazysite::Util::store_lock( _path(), $LOCK_WAIT );
+    my @store = $lock ? _load_store_strict() : ();
+    unless (@store) {
+        Lazysite::PublicCalls::warn_hourly( $dir, 'oauth-register-count',
+            'the OAuth store cannot be counted, so no client is registered: it will not open or decode, or its lock is held', $now );
+        return $refuse->( 503, 'temporarily_unavailable', 'This site is not accepting new registrations just now.', 'count',
+            'refused: registrations cannot be counted' );
+    }
+    my $m = $store[0];
+
+    return $refuse->( 400, $bad[0], $bad[1], 'invalid', 'refused: invalid registration', $m ) if @bad;
+
+    my $used = grep { ref $_ eq 'HASH' && ( $_->{reg_addr} // '' ) eq $ah && ( $_->{created} || 0 ) > $now - 3600 } values %{ $m->{clients} };
+    return $refuse->( 429, 'temporarily_unavailable', 'Too many registrations from this address. Try again later.', 'address',
+        'refused: address limit', $m )
+        if $used >= $lim->{per_address};
+
+    if ( keys %{ $m->{clients} } >= $lim->{total} ) {
+        _prune_unused_clients( $m, $now, $lim->{unused_days} );
+        return $refuse->( 503, 'temporarily_unavailable', 'This site is not accepting new registrations just now.', 'total',
+            'refused: site limit', $m )
+            if keys %{ $m->{clients} } >= $lim->{total};
+    }
+
+    my $id = 'lzcid_' . generate_random_hex(16);
+    $m->{clients}{$id} = {
+        redirect_uris => [@$redirect_uris],
+        client_name   => ( $name // '' ),
+        created       => $now,
+        reg_addr      => $ah,
+    };
+    unless ( save_store( _gc( $m, $now ) ) ) {
+        return $refuse->( 503, 'temporarily_unavailable', 'This site is not accepting new registrations just now.', 'count',
+            'refused: registrations cannot be counted' );
+    }
     return $id;
 }
 
@@ -115,8 +368,12 @@ sub get_client { return load_store()->{clients}{ $_[0] } }
 
 # --- authorization codes (PKCE-bound) -------------------------------------
 
+# $scope is the scope the grant is made for (see parse_scope); none is mcp. A scope that is
+# not one of the three mints no code.
 sub mint_code {
-    my ( $client_id, $partner, $challenge, $redirect_uri ) = @_;
+    my ( $client_id, $partner, $challenge, $redirect_uri, $scope ) = @_;
+    $scope = 'mcp' unless defined $scope;
+    return undef unless exists $SCOPE_RANK{$scope};
     my $code = 'lzac_' . generate_random_hex(24);
     my $m    = load_store();
     $m->{codes}{ _hash($code) } = {
@@ -124,38 +381,54 @@ sub mint_code {
         partner      => $partner,
         challenge    => $challenge,
         redirect_uri => $redirect_uri,
+        scope        => $scope,
         exp          => _now() + $CODE_TTL,
     };
     save_store( _gc($m) );
     return $code;
 }
 
-# Validate + consume a code. Returns the partner on success, or undef. Checks
-# the client, the redirect_uri, expiry, and the PKCE S256 verifier.
+# Validate + consume a code. Returns the partner on success, or undef; in list context the
+# partner and the scope the code was minted for. Checks the client, the redirect_uri,
+# expiry, and the PKCE S256 verifier. A code that holds a scope that is not one of the
+# three (a store changed by hand) redeems for nothing. A code with none (minted before
+# scopes) is mcp. A code that is redeemed marks its client as having completed an
+# authorisation, which is what keeps it from being pruned (C7).
 sub redeem_code {
     my ( $code, $client_id, $verifier, $redirect_uri ) = @_;
     my $m   = load_store();
     my $k   = _hash( $code // '' );
     my $rec = $m->{codes}{$k} or return undef;
     delete $m->{codes}{$k};    # single use, even on failure
-    save_store($m);
-    return undef if ( $rec->{exp} || 0 ) < _now();
-    return undef unless ( $rec->{client_id}    // '' ) eq ( $client_id    // '' );
-    return undef unless ( $rec->{redirect_uri} // '' ) eq ( $redirect_uri // '' );
-    return undef unless defined $verifier
+    my $answer = sub {
+        save_store($m);
+        return undef unless @_;
+        return wantarray ? @_ : $_[0];
+    };
+    return $answer->() if ( $rec->{exp} || 0 ) < _now();
+    return $answer->() unless ( $rec->{client_id}    // '' ) eq ( $client_id    // '' );
+    return $answer->() unless ( $rec->{redirect_uri} // '' ) eq ( $redirect_uri // '' );
+    return $answer->() unless defined $verifier
         && _b64url( sha256($verifier) ) eq ( $rec->{challenge} // '' );
-    return $rec->{partner};
+    my $scope = _record_scope($rec);
+    return $answer->() unless defined $scope;
+    $m->{clients}{$client_id}{authorised} = _now() if ref $m->{clients}{$client_id} eq 'HASH';
+    return $answer->( $rec->{partner}, $scope );
 }
 
 # --- access / refresh tokens ----------------------------------------------
 
+# $scope: the scope granted (none is mcp). A scope that is not one of the three issues nothing.
 sub issue_token {
-    my ($partner) = @_;
-    my $access    = 'lzat_' . generate_random_hex(32);
-    my $refresh   = 'lzrt_' . generate_random_hex(32);
-    my $m         = load_store();
+    my ( $partner, $scope ) = @_;
+    $scope = 'mcp' unless defined $scope;
+    return () unless exists $SCOPE_RANK{$scope};
+    my $access  = 'lzat_' . generate_random_hex(32);
+    my $refresh = 'lzrt_' . generate_random_hex(32);
+    my $m       = load_store();
     $m->{tokens}{ _hash($access) } = {
         partner      => $partner,
+        scope        => $scope,
         exp          => _now() + $ACCESS_TTL,
         refresh_hash => _hash($refresh),
         refresh_exp  => _now() + $REFRESH_TTL,
@@ -173,12 +446,35 @@ sub _token_rec {
     return load_store()->{tokens}{ _hash($access) };
 }
 
-# Resolve a presented access token to its partner, or undef if unknown/expired.
+# Resolve a presented access token to its partner and the scope it holds, or () if it is
+# unknown, expired, or holds a scope that is not one of the three (see _record_scope).
+# THE MCP DOOR is the one caller that may take a token that is not `mcp`.
+sub validate_token_scope {
+    my ($access) = @_;
+    my $rec = _token_rec($access) or return ();
+    return () if ( $rec->{exp} || 0 ) < _now();
+    my $scope = _record_scope($rec);
+    return () unless defined $scope;
+    return ( $rec->{partner}, $scope );
+}
+
+# Resolve a presented access token to its partner, or undef if unknown/expired. ONLY A
+# TOKEN OF SCOPE `mcp` IS AN ACCOUNT'S: a `public:read` or `public:write` token resolves to
+# nothing here, so that any program that turns a token into an account (there is one, the
+# MCP door, which asks validate_token_scope instead) can never give a narrower token the
+# standing of a full one by forgetting to ask.
 sub validate_token {
     my ($access) = @_;
+    my ( $partner, $scope ) = validate_token_scope($access);
+    return ( defined $partner && $scope eq 'mcp' ) ? $partner : undef;
+}
+
+# The scope a known token holds (an expired one too), or undef if it is unknown or holds
+# a scope that is not one of the three.
+sub token_scope {
+    my ($access) = @_;
     my $rec = _token_rec($access) or return undef;
-    return undef if ( $rec->{exp} || 0 ) < _now();
-    return $rec->{partner};
+    return _record_scope($rec);
 }
 
 # The access token's expiry (epoch), so a caller can surface the session
@@ -200,8 +496,17 @@ sub token_status {
 }
 
 # Exchange a refresh token for a fresh access (+ rotated refresh) token.
+#
+# SM1662 step 5 (C6): THE SCOPE IS KEPT, AND NEVER WIDENED. The new pair holds the scope the
+# old record held (an absent one as mcp). A refresh request may carry a `scope`: the same
+# scope as the grant is honoured (and changes nothing); a wider one, a narrower one, or one
+# that is not a scope is ( undef, 'invalid_scope' ) and the refresh token is NOT spent. A
+# narrower one is refused rather than honoured for that access token alone: honouring it
+# needs a second scope on the record (what this access token holds, apart from what the
+# grant holds) read by the door, which is more than the narrowing is worth. A record whose
+# scope is not one of the three refreshes nothing (invalid_grant: it is no grant).
 sub refresh_access {
-    my ($refresh) = @_;
+    my ( $refresh, $asked ) = @_;
     return () unless defined $refresh && length $refresh;
     my $m  = load_store();
     my $rh = _hash($refresh);
@@ -210,9 +515,15 @@ sub refresh_access {
         if ( ( $m->{tokens}{$k}{refresh_hash} // '' ) eq $rh ) { $key = $k; $rec = $m->{tokens}{$k}; last }
     }
     return () unless $rec && ( $rec->{refresh_exp} || 0 ) >= _now();
+    my $scope = _record_scope($rec);
+    return () unless defined $scope;
+    if ( defined $asked && length $asked ) {
+        my $want = parse_scope($asked);
+        return ( undef, 'invalid_scope' ) unless defined $want && $want eq $scope;
+    }
     delete $m->{tokens}{$key};    # rotate
     save_store($m);
-    return issue_token( $rec->{partner} );
+    return issue_token( $rec->{partner}, $scope );
 }
 
 # SM439: drop every OAuth grant belonging to a partner. Returns how many.
@@ -256,10 +567,14 @@ sub partner_grants {
         next if ( $rec->{exp} || 0 ) < $now && ( $rec->{refresh_exp} || 0 ) < $now;
         $by{$p} ||= { grants => 0, exp => 0, refresh_exp => 0 };
         $by{$p}{grants}++;
+        # SM1662 step 5: the scope each grant holds, listed once each (an absent one as
+        # mcp, one that is not a scope as `unrecognised`), for the manager's list.
+        $by{$p}{scopes}{ _record_scope($rec) // 'unrecognised' } = 1;
         for my $k (qw(exp refresh_exp)) {
             $by{$p}{$k} = $rec->{$k} if ( $rec->{$k} || 0 ) > $by{$p}{$k};
         }
     }
+    for my $p ( keys %by ) { $by{$p}{scopes} = [ sort keys %{ $by{$p}{scopes} } ] }
     return \%by;
 }
 

@@ -55,7 +55,7 @@ for my $um ( 0000, 0002, 0022 ) {
     umask $um;
     unlink $store;
     @CHMODS = @RENAMES = ();
-    my $c = Lazysite::Auth::OAuth::register_client( { redirect_uris => ['https://c.example/cb'], client_name => 'x' } );
+    my $c = Lazysite::Auth::OAuth::register_client( ['https://c.example/cb'], 'x' );
     my $label = sprintf 'umask %04o', $um;
     ok( -f $store, "$label: the store was written" );
     is( sprintf( '%04o', mode_of($store) ), '0660', "$label: a new store is 0660" );
@@ -71,7 +71,7 @@ for my $um ( 0000, 0002, 0022 ) {
 # (0664, a umask or an operator's chmod) is narrowed by it.
 umask 0002;
 chmod 0664, $store;
-Lazysite::Auth::OAuth::register_client( { redirect_uris => ['https://c.example/cb'], client_name => 'y' } );
+Lazysite::Auth::OAuth::register_client( ['https://c.example/cb'], 'y' );
 is( sprintf( '%04o', mode_of($store) ), '0660', 'a 0664 store is 0660 after the next save' );
 
 # --- the helper, for any mode ----------------------------------------------

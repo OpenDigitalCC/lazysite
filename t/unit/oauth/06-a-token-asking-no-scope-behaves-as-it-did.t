@@ -178,7 +178,7 @@ sub metadata {
     my %m;
     for my $n (qw(oauth-authorization-server oauth-protected-resource)) {
         my $t = slurp("$root/starter/.well-known/$n.md");
-        $t =~ s/"scopes_supported":[^\n]*/"scopes_supported": SCOPES,/;
+        $t =~ s/^[ \t]*"scopes_supported":[^\n]*\n//m;    # the list of scopes the metadata gained (step 5), left out
         $m{$n} = $t;
     }
     return \%m;
