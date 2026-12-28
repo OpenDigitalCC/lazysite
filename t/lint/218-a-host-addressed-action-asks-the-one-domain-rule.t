@@ -275,6 +275,9 @@ my %MUT    = Lazysite::ControlApi::Actions::mutating();
 my $OPERATOR_ONLY = 'needs manage_users on the cookie channel, which makes the caller the '
     . 'operator (Acl::_is_operator), and no token reaches it';
 my %NOT_INSTANCE_WIDE = (
+    # SM1662 step 4: submits a form the operator listed in publictools_forms, as a visitor's
+    # browser would, under the form's own rules and the door's write limit; it changes no setting.
+    'publictools-submit-form' => 'submits a form the operator listed, under the form\'s own rules; it changes no setting',
     'connector-call' => 'calls a connector an operator configured, which decides who may '
         . '(Connectors::may_call); it changes no setting',
     # SM747 E: an Odoo binding an operator configured decides who may run it

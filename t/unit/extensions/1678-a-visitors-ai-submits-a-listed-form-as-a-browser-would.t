@@ -494,7 +494,9 @@ subtest 'a page with two forms, none, another action or another host is refused 
 
     my %seen;
     for my $action ( 'https://evil.example/cgi-bin/form-handler.pl', '//evil.example/cgi-bin/form-handler.pl', '/cgi-bin/other.pl',
-        '/cgi-bin/form-handler.pl?x=1', '/cgi-bin/form-handler.pl/', '/elsewhere', 'form-handler.pl', '', 'javascript:alert(1)' )
+        '/cgi-bin/form-handler.pl?x=1', '/cgi-bin/form-handler.pl/', '/elsewhere', 'javascript:alert(1)', '',
+        'form-handler.pl',    # bare-name-on-purpose: a relative action is not the site's handler path
+    )
     {
         stub_page( 'stub-act', form => 'stubform', action => $action );
         my ($j) = submit( undef, '/stub-act', $GOOD, env => \%STUB );
