@@ -4,8 +4,8 @@ title: "SM1674: a client name with an accented letter emptied the OAuth store"
 subtitle: "The store was written as characters and read as UTF-8, so a registered client named with a letter such as `é` left a file that no longer decoded, and the store then read as empty: every client and grant on the site was lost."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - found on 28 December 2026 by the security read of SM1662 step 5 and shown through the registration endpoint on a scratch site. Fixed on the branch: the store is written as UTF-8. Client registration needs no account, so one request could do it."
+status: shipped
+status-note: "SHIPPED (0.17.23): CANDIDATE - found on 28 December 2026 by the security read of SM1662 step 5 and shown through the registration endpoint on a scratch site. Fixed on the branch: the store is written as UTF-8. Client registration needs no account, so one request could do it."
 raised: 2026-12-28
 raised-by: "the lazysite dev agent, from the security read of SM1662 step 5"
 area: auth

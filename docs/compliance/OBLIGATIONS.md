@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.22
+reviewed_at_version: 0.17.23
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-27
+reviewed_on:         2026-12-28
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.23: what a person must confirm
+
+Patch-walked on 2026-12-28 by tools/release-material.pl for 0.17.23, an **edge patch** of 0.17.22, against the
+diff alone (`git diff v0.17.22 HEAD`, 88 files). Runtime files it changes: `UPGRADE.md`, `extensions/publictools.pl`, `extensions/publictools/lib/Lazysite/Publictools/Actions.pm`, `extensions/publictools/lib/Lazysite/Publictools/Child.pm`, `extensions/publictools/lib/Lazysite/Publictools/Config.pm`, `extensions/robots/lib/Lazysite/Robots.pm`, `install.pl`, `lazysite-mcp.pl`, `lazysite-oauth.pl`, `lazysite-processor/output.pm`, `lazysite-processor/pipeline.pm`, `lazysite-processor/registries.pm`, `lib/Lazysite/Auth/OAuth.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/Extensions/Declared.pm`, `lib/Lazysite/Extensions/Hooks.pm`, `lib/Lazysite/PublicCalls.pm`, `lib/Lazysite/Stores.pm`, `lib/Lazysite/Util.pm`, `starter/.well-known/oauth-authorization-server.md`, `starter/.well-known/oauth-protected-resource.md`, `starter/lazysite/templates/docs/ai-connector-setup.md`, `starter/lazysite/templates/docs/ai-connector-tools.md`, `starter/lazysite/templates/docs/payment.md`, `starter/lazysite/templates/docs/robots.md`, `starter/manager/sessions.md`, `tools/lazysite-users.pl`.
+Register entries it carries: 2026-12-27 - SM1662 step 2 (0.17.23, PENDING): a caller with no account may call a tool an extension declares public; 2026-12-28 - SM1662 step 3 (0.17.23, PENDING): the publictools extension answers a caller with no account what a visitor's browser would read; 2026-12-28 - SM1662 step 4 (0.17.23, PENDING): the publictools extension submits a listed form for a caller with no account; 2026-12-28 - SM1662 step 5 (0.17.23, PENDING): an OAuth token's scope is stored and checked at the MCP door, and client registration is bounded. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.22.
 
 # Walked for 0.17.22: what a person must confirm
 

@@ -4,8 +4,8 @@ title: "SM1662: a site offers a public tool set to a visitor's AI, apart from th
 subtitle: "Read tools that return what a visitor with no account can see, write tools held to the limits of the web forms, each classified read, write or sensitive, behind a switch that is off until the operator turns it on."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built: steps 1 to 5 (the PUBLIC gate, the mcp_public switch, the publictools read tools, its form tool, token scopes and bounded registration). Ruled 28 December 2026: step 5 stands as built, the read limits stand, and a tool that lists a form's fields is added before release."
+status: shipped
+status-note: "SHIPPED (0.17.23): CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built: steps 1 to 5 (the PUBLIC gate, the mcp_public switch, the publictools read tools, its form tool, token scopes and bounded registration). Ruled 28 December 2026: step 5 stands as built, the read limits stand, and a tool that lists a form's fields is added before release."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture

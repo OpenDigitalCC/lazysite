@@ -4,8 +4,8 @@ title: "SM1671: a registry template the installer has no record of stays at an e
 subtitle: "An upgrade replaces a registry template the installer laid and the site has not changed. A copy it has no record of is kept for good, and the release notes say every seeded copy is kept."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - raised by the testing agent from the edge site on 27 December 2026; the first reading (no upgrade replaces a registry template) was wrong and is corrected. Built 27 December: a copy that is byte for byte an earlier shipped template is replaced with or without a state entry, with a test. Open: lazysite check does not report a differing template."
+status: shipped
+status-note: "SHIPPED (0.17.23): CANDIDATE - raised by the testing agent from the edge site on 27 December 2026; the first reading (no upgrade replaces a registry template) was wrong and is corrected. Built 27 December: a copy that is byte for byte an earlier shipped template is replaced with or without a state entry, with a test. Open: lazysite check does not report a differing template."
 raised: 2026-12-27
 raised-by: "the lazysite testing agent, from the edge site, 27 December 2026"
 area: installers

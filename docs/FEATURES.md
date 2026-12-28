@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.22"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.23"
 brand: plain
 ---
 
@@ -2605,6 +2605,20 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.23** (2026-12-28, edge) - **A site can offer public tools to a
+  visitor's AI, behind a switch that is off.** An extension can declare a tool
+  public, and with mcp_public on a caller with no account may list and call
+  those tools, counted by the hour for each address and for the site (SM1662).
+  The new publictools extension gives five read tools (search, read a page,
+  list and read tables, the site) and one that submits a form the operator has
+  listed (SM1662). An OAuth token carries a scope that is stored and checked at
+  the MCP door, and client registration is bounded (SM1662). A client name with
+  an accented letter no longer empties the OAuth store (SM1674). Search lists a
+  page behind a payment by its title, subtitle and date and shows none of its
+  text (SM1672). The robots block carries a Content-Signal line, which always
+  says search=yes (SM1645). A page's Markdown source returns its date and
+  author (SM1665). An upgrade replaces a registry template left at an earlier
+  release's text (SM1671).
 - **0.17.22** (2026-12-27, edge) - **The account editor is its own page, a site
   sets its position on AI readers, and the visitor statistics answer in bounded
   time.** The manager's account editor is a page of its own at /manager/user,
