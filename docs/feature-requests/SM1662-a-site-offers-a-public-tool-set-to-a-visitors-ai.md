@@ -374,3 +374,12 @@ Seen and left:
 - `t/unit/oauth/05` called `register_client` with a hash where the list of addresses belongs; it now passes a list, which the bounds require.
 - A client in the middle of a consent screen whose registration is older than the age and never completed an authorisation can be pruned if the total is reached at that moment; its connector registers again.
 - A native client's refresh with a narrower `scope` (some send it) is refused as `invalid_scope` and not honoured.
+
+After the security read of step 5 (fixed in the same branch; `t/unit/oauth/10`):
+
+- The store was written without `->utf8` and read as UTF-8, so one anonymous registration with a name such as `café` (a letter up to U+00FF and none above) made `oauth.json` undecodable, and with C7 every later registration a 503. The store is now written as UTF-8; no other program reads or writes it. The client-name check now also refuses C1 controls (U+0080 to U+009F), U+2028 and U+2029. A zero-byte `oauth.json` is an empty store again (a file with content that will not decode is still a fault, 503). A refresh whose new record cannot be read back answers `server_error` and states no scope; that branch needs a race to reach, so no test drives it.
+- A consent POST with the hidden `scope` field removed is granted `mcp`, as an authorisation that asks no scope is.
+- Refresh tokens are not bound to a client, as before.
+- A site that already holds more clients than `oauth_register_total` from before this change refuses every new registration until the operator raises the total or removes clients, because clients without the marks are never pruned.
+- 500 registrations from 50 addresses inside an hour fill the default total for seven days, since an unused client is pruned only after `oauth_register_unused_days`.
+- Custom-scheme redirect addresses are refused: `cursor://...`, `vscode://...`, `com.example.app:/callback` and the `urn:ietf:wg:oauth:2.0:oob` form. Whether native clients that use them must be admitted is the owner's decision.

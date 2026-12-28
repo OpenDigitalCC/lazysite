@@ -244,7 +244,7 @@ sub _registration_shape {
     for my $u (@$uris) { return ( 'invalid_redirect_uri', $REDIRECT_WORDS ) unless _redirect_ok($u) }
     if ( defined $name ) {
         return ( 'invalid_client_metadata', $NAME_WORDS )
-            if ref $name || length $name > $MAX_NAME_LEN || $name =~ /[\x00-\x1f\x7f]/;
+            if ref $name || length $name > $MAX_NAME_LEN || $name =~ /[\x00-\x1f\x7f-\x9f\x{2028}\x{2029}]/;
     }
     return ();
 }
@@ -258,7 +258,10 @@ sub _load_store_strict {
     open my $fh, '<', $p or return ( $!{ENOENT} ? ($empty) : do { cannot_read( 'oauth.json', $p ); () } );
     my $raw = do { local $/; <$fh> };
     close $fh;
-    my $m = eval { JSON::PP::decode_json( $raw // '' ) };
+    # A zero-byte file is an empty store, as load_store has always read it; a file with
+    # content that will not decode stays a fault.
+    return ($empty) unless length( $raw // '' );
+    my $m = eval { JSON::PP::decode_json($raw) };
     return () unless ref $m eq 'HASH';
     for my $k (qw(clients codes tokens)) {
         return () if exists $m->{$k} && ref $m->{$k} ne 'HASH';

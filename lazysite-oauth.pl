@@ -58,8 +58,8 @@ $Lazysite::Audit::LAZYSITE_DIR       = $LAZYSITE_DIR;
 sub respond_json {
     my ( $code, $obj ) = @_;
     my %reason = ( 200 => 'OK', 201 => 'Created', 400 => 'Bad Request',
-        401 => 'Unauthorized',    404 => 'Not Found', 429 => 'Too Many Requests',
-        501 => 'Not Implemented', 503 => 'Service Unavailable' );
+        401 => 'Unauthorized',          404 => 'Not Found', 429 => 'Too Many Requests',
+        500 => 'Internal Server Error', 501 => 'Not Implemented', 503 => 'Service Unavailable' );
     binmode STDOUT;    # encode_json emits UTF-8 bytes; do not re-encode
     print "Status: $code " . ( $reason{$code} // 'Status' ) . "\r\n";
     print "Content-Type: application/json; charset=utf-8\r\nCache-Control: no-store\r\n\r\n";
@@ -334,7 +334,10 @@ elsif ( $action eq 'token' ) {
             respond_json( 400, { error => 'invalid_grant' } );
         }
         my ( $partner, $scope ) = validate_token_scope($access);
-        $scope //= 'mcp';
+        # Fail closed: a scope that cannot be read back from the record just written is
+        # never reported as mcp.
+        respond_json( 500, { error => 'server_error', error_description => 'The grant could not be read back.' } )
+            unless defined $scope;
         # Material: the connector renewed its access token (the "still active" beat).
         audit_log( $partner // '', 'oauth-refresh', '',
             _request_ip(), 'ok', 'mcp' );
