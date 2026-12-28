@@ -73,3 +73,12 @@ Seen and left:
 
 - SM1662: the public tool set; its step 3 section records this under "Seen and left".
 - SM1139, SM181, SM993: the scan's other rules.
+
+# Verified from the code alone (28 December 2026)
+
+A separate verifier read the change and ran the engine on a scratch site, without reading this filing.
+
+- Fifteen spellings of a paid page were tried against the 402 gate. Wherever the gate charges, the listing shows the title only or leaves the page out; a body word finds none of them. An indented `payment:` line is no payment key to the gate either, so that page is ordinary to both.
+- With the guard removed in a scratch copy, test 1679 failed all four subtests and test 1677 three of eighteen.
+- **A page rendered before the upgrade.** The search index and results are cached renders. An upgrade through the installer marks them stale, and the verifier saw the body text gone after it. On a site with no `.install-state.json` (a development checkout) the old render, with the body text, is served until its source or configuration changes or its 3600 seconds run out. A persistent worker keeps the old engine until it is restarted. Left as it is.
+- Not checked: a private-twin store page, and an extension that builds its own list from the scan.
