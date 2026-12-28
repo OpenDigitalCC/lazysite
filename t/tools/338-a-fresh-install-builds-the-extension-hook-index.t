@@ -62,9 +62,9 @@ like( $out, qr/hooks indexed: odoo/, 'and the install says so' );
 
 # X1's rule: nothing installed declares, nothing is written. The same call the
 # install makes, against the first site with Odoo taken away - and the OIDC
-# extension (SM1351), the payments one (SM1158) and the AI forms one (SM1578),
-# whose checks and capabilities are a declaration too.
-unlink "$root/extensions/$_.pl" or die "remove $_.pl: $!" for qw(odoo oidc payments aiforms);
+# extension (SM1351), the payments one (SM1158), the AI forms one (SM1578) and the
+# public tools one (SM1662), whose checks, capabilities and tools are a declaration too.
+unlink "$root/extensions/$_.pl" or die "remove $_.pl: $!" for qw(odoo oidc payments aiforms publictools);
 unlink $index if -e $index;
 my $cmd = join ' ', map { quotemeta } ( $^X, "-I$root/lib", '-MLazysite::Manager::Extensions', '-e',
     'exit Lazysite::Manager::Extensions::rebuild_hook_index_main(@ARGV)', $docroot );
