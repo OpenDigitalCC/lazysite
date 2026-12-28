@@ -5,7 +5,7 @@ subtitle: "The per-visitor limits of the public tools read the visitor's address
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's remark of 28 December 2026 on SM1662's per-visitor limits. Not specified: what a profile is here, and where the choice is stored, are open."
+status-note: "CANDIDATE - filed from the owner's remark of 28 December 2026 on SM1662's per-visitor limits. Ruled the same day: an existing address profile, governing every per-visitor limit. Folded into SM1677, whose step 5 (trusted_proxies by profile name) delivers it."
 raised: 2026-12-28
 raised-by: "the lazysite dev agent, from the owner's remark on SM1662, 28 December 2026"
 area: security
@@ -34,6 +34,8 @@ A setting of the public door that names an address profile; when set, the per-vi
 
 1. Whether "profiles" means the existing address profiles or the hosting profiles of the installer.
 2. Whether the choice applies to the public tools' limits only, or to every per-visitor limit (forms, payments).
+
+Ruled by the owner on 28 December 2026. Point 1: the existing address profiles ("Address profiles"). Point 2: every per-visitor limit, not the public tools alone ("Every per-visitor limit"). Every such limit reads the visitor's address through one reader under `trusted_proxies`, so the ruling is met when that setting names a profile; this is step 5 of SM1677, and nothing is built under this number.
 
 # Not checked
 
