@@ -1,6 +1,6 @@
 # Owner decisions open on spec draft 4
 
-Status: **the twelve phase-0 decisions in section 1 are ruled (18 December 2026, as recommended); every other decision is open.**
+Status: **the twelve phase-0 decisions in section 1 are ruled (18 December 2026, as recommended); the eleven phase-1 decisions in section 2 are ruled (28 December 2026, as recommended); the decisions of section 3 are open.**
 
 The phase order: phase 1 follows phase 0 (owner, 20 December 2026, 12:24 UTC: "phase 1 follows phase 0"). The next stable decision is at the end of refactor phase 5, and there is no feature freeze (owner, 21 December 2026; the rulings are quoted below). The full table with history (amended,
 reversed, withdrawn) is `00-viability.md` section 7; D-numbers are stable and
@@ -54,19 +54,29 @@ yet ruled.
 
 ## 2. Blocking phase 1 (contract and tooling)
 
+Ruled on 28 December 2026. Asked how to rule the eleven decisions below, the
+owner chose "Accept all eleven (Recommended)": each row is ruled as
+recommended, and the recommendation in the row is now the ruling.
+
+- D22's second-party reviewer, asked the same day: "You, with an independent
+  agent's report (Recommended)". An independent reviewer agent, which did not
+  write the module, reads it from the code alone and reports; the owner rules.
+- When phase 1 starts, asked the same day: "After SM1663 (Recommended)". The
+  form field listing of SM1662 and the five steps of SM1663 come first.
+
 | # | Question | Recommendation | If ruled otherwise | Depends |
 |---|---|---|---|---|
-| D4 | Static JSON manifest replaces `--describe` descriptors | Yes; descriptors generated until phase 9 | The registry cannot be built without running module code; schema checks and the generated conformance file lose their input | MS 3, schema |
-| D5 | Vocabulary: "module" in code and docs; `extensions:` config key kept | Yes | Renaming the key breaks a frozen surface (ADR 0008 item 1) | MS 1 |
-| D1 | Ratify ADR 0008 and freeze core API 1.0 once the first modules ship | Yes; additive-only after 1.0 | Module authors (agents) work against a moving contract | MS 16 |
-| D22 | Gates and review owned by core; a second-party reviewer who is not the authoring agent | Yes; the owner or a reviewer the owner names | Gates become self-attested again (F-CRIT-2, review 08 section 1.1) | MS 10.5, 14.3 |
-| D11 | Who rules on the elevated-capability allowlist; out-of-tree modules wait for signing | Owner rules each entry | Elevated grants without a named ruler drift | MAP 7, MS 10.1, 10.5 |
-| D35 | Module code in versioned root-owned directories with a root-owned release manifest and `min_version` | Yes | Site users can swap or roll back module code on root hosts | CORE 5.8.5, MS 10.5 |
-| D42 | Regex in in-process modules bounded by lint F-24, `RLIMIT_CPU` and review, no engine sandbox | Accept | A regex sandbox means a second engine or a process per match; no Perl-native option exists (MS 11.3 RE-6) | MS 11.3, 17 |
-| D33 | `$ctx->crypto` with keys core holds per module; `$ctx->random_bytes` | Yes | Modules hold key material in their own storage, readable by any defect in them | CORE 5.16, MS 8.6 |
-| D32, D39 | CSRF for anonymous public POSTs: core's hourly visitor token baked into the page (`vt2`), with origin checks | Yes | Draft 3's per-serve filling costs every cache hit (V3-M5); with no token, public forms rely on origin headers alone | CORE 5.16, MS 7.1 RT-3 |
-| D14 | Module-defined points for system and bundled modules only | Yes | Separate modules could define points the core review never saw | MS 6.4 |
-| D16 | No durable writes in a pool page worker; read-only contexts there | Yes | Page workers would need write locks and lose the hit-path guarantee | MS 10.4 |
+| D4 (ruled 28 Dec 2026, as recommended) | Static JSON manifest replaces `--describe` descriptors | Yes; descriptors generated until phase 9 | The registry cannot be built without running module code; schema checks and the generated conformance file lose their input | MS 3, schema |
+| D5 (ruled 28 Dec 2026, as recommended) | Vocabulary: "module" in code and docs; `extensions:` config key kept | Yes | Renaming the key breaks a frozen surface (ADR 0008 item 1) | MS 1 |
+| D1 (ruled 28 Dec 2026, as recommended) | Ratify ADR 0008 and freeze core API 1.0 once the first modules ship | Yes; additive-only after 1.0 | Module authors (agents) work against a moving contract | MS 16 |
+| D22 (ruled 28 Dec 2026, as recommended) | Gates and review owned by core; a second-party reviewer who is not the authoring agent | Yes; the owner or a reviewer the owner names | Gates become self-attested again (F-CRIT-2, review 08 section 1.1) | MS 10.5, 14.3 |
+| D11 (ruled 28 Dec 2026, as recommended) | Who rules on the elevated-capability allowlist; out-of-tree modules wait for signing | Owner rules each entry | Elevated grants without a named ruler drift | MAP 7, MS 10.1, 10.5 |
+| D35 (ruled 28 Dec 2026, as recommended) | Module code in versioned root-owned directories with a root-owned release manifest and `min_version` | Yes | Site users can swap or roll back module code on root hosts | CORE 5.8.5, MS 10.5 |
+| D42 (ruled 28 Dec 2026, as recommended) | Regex in in-process modules bounded by lint F-24, `RLIMIT_CPU` and review, no engine sandbox | Accept | A regex sandbox means a second engine or a process per match; no Perl-native option exists (MS 11.3 RE-6) | MS 11.3, 17 |
+| D33 (ruled 28 Dec 2026, as recommended) | `$ctx->crypto` with keys core holds per module; `$ctx->random_bytes` | Yes | Modules hold key material in their own storage, readable by any defect in them | CORE 5.16, MS 8.6 |
+| D32, D39 (ruled 28 Dec 2026, as recommended) | CSRF for anonymous public POSTs: core's hourly visitor token baked into the page (`vt2`), with origin checks | Yes | Draft 3's per-serve filling costs every cache hit (V3-M5); with no token, public forms rely on origin headers alone | CORE 5.16, MS 7.1 RT-3 |
+| D14 (ruled 28 Dec 2026, as recommended) | Module-defined points for system and bundled modules only | Yes | Separate modules could define points the core review never saw | MS 6.4 |
+| D16 (ruled 28 Dec 2026, as recommended) | No durable writes in a pool page worker; read-only contexts there | Yes | Page workers would need write locks and lose the hit-path guarantee | MS 10.4 |
 
 ## 3. Needed before a later phase
 

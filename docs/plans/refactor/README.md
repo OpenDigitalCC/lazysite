@@ -6,7 +6,7 @@ control, with every feature (core features included) as a module that declares
 what it contributes in a static manifest. It is a study of lazysite 0.17.13,
 read only; nothing here changes the lazysite tree.
 
-Status: **spec draft 4; the twelve phase-0 decisions ruled 18 December 2026 as recommended; phase 1 follows phase 0 (owner, 20 December 2026); the next stable decision is at the end of refactor phase 5 and there is no feature freeze (owner, 21 December 2026); phase 0 is reported (`PHASE-0-REPORT.md`) and its rulings of 23 December 2026 (N1, N3 to N6) are carried into the spec by the edit pass of 24 December 2026, with N2 (the work-area form) not decided; the rest open.**
+Status: **spec draft 4; the twelve phase-0 decisions ruled 18 December 2026 as recommended; phase 1 follows phase 0 (owner, 20 December 2026); the next stable decision is at the end of refactor phase 5 and there is no feature freeze (owner, 21 December 2026); phase 0 is reported (`PHASE-0-REPORT.md`) and its rulings of 23 December 2026 (N1, N3 to N6) are carried into the spec by the edit pass of 24 December 2026, with N2 (the work-area form) not decided; the eleven phase-1 decisions ruled 28 December 2026 as recommended, phase 1 to start after SM1663; the later-phase decisions open.**
 The owner's requirement it is written to: security and performance enforceable
 for every module.
 
