@@ -155,6 +155,9 @@ MCP
   HTTP 401 with a `WWW-Authenticate` challenge so an OAuth client starts the
   sign-in flow. That is what the endpoint does unless the operator has set
   `mcp_public: true` in `lazysite.conf` (see [Public tools](/docs/ai-connector-tools#publictools)).
+  The `publictools` extension, once switched on, gives such a caller five read tools: search,
+  read a page, list and read the published tables, and the site's details
+  (see [The public tools extension](/docs/ai-connector-tools#the-public-tools-extension)).
 
 WebDAV
 : `https://YOUR-SITE/dav/` - content, assets, layout/theme files, and

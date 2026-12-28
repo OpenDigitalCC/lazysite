@@ -654,6 +654,51 @@ A handler's own refusal may carry `retryable` (0 or 1), which the endpoint
 passes on; without it the endpoint marks a refusal retryable only for the
 kinds `lock-held`, `locked`, `rate-limited` and `busy`.
 
+### The public tools extension
+
+The `publictools` extension (off until an operator switches it on on the Extensions
+page) declares five public read tools. It needs `mcp_public: true` as well before a
+caller with no credential can reach them; a verified account may call them too, and
+is answered exactly as a visitor with no account is. Its rights are never used.
+
+| Tool | Arguments | Returns |
+|---|---|---|
+| `publictools_search` | `q`: up to 8 words and 200 characters | at most 20 hits, each with `address`, `title`, `description`, `date` |
+| `publictools_read_page` | `page`: an address on this site, such as `/about` | `address`, `title`, `subtitle`, `date`, `author`, `text` and `truncated` |
+| `publictools_list_tables` | none | each table a visitor may read, with `name` and `columns` |
+| `publictools_read_table` | `table`; optional `limit` and `offset` | `table`, `columns`, `rows`, `limit`, `offset` and `more` |
+| `publictools_site` | none | `organisation` (the entry the site publishes in its JSON-LD) and `site_url` |
+
+The extension holds no rule of its own about what is public. A page is read by asking
+the site's own engine for it as a browser with no account would: no cookie, no
+credential, the caller's address as the peer. Anything but a plain `200` is answered
+`not-found` with no reason, so a page that needs a sign-in, a group, a payment, an
+address or an ACL grant, a draft and a page that does not exist read alike. A table is
+readable when it is published (`public: true`) and no read list excludes a visitor with
+no account, the data extension is on, and the table's own row condition applies. The
+rows carry the table's declared columns only. A table that may not be read answers as
+a table that does not exist. A `page` is a site-relative address of letters, digits and
+`_ ~ . / -`: no `..`, no scheme, host or query, no trailing slash and no ending of
+`.md`, `.html` or `.url`.
+
+Search returns what the engine's own `/search-results` page shows a visitor with no
+account. That page lists a page that only asks for a payment, with its title and an
+excerpt of its text, though reading the page is refused; it leaves out a page with
+`auth`, `auth_groups`, an ACL read list, an address rule, `search: false` or a draft.
+A site that shows the title and excerpt of a paid page in its search does so on the web
+as well. The search tool reads the markup of the site's `search-results` page as the
+starter ships it; a site that has replaced that page's result markup returns no hits.
+
+Every answer is bounded. The settings, in `lazysite/publictools.conf` or on the
+Extensions page, each a whole number within its hard maximum (a value outside it is a
+fault the tools report, not a default): `publictools_page_chars` (20000, at most
+100000), `publictools_rows` (50, at most 200), `publictools_child_seconds` (10, at most
+30) and `publictools_output_kb` (1024, at most 4096). A page longer than its setting is
+cut and `truncated` is true. A request the engine does not answer in time is refused as
+`unavailable` and may be retried; an answer larger than the output cap is refused as
+`too-large`. Each call runs the engine once, so it counts against the limits above; the
+engine treats that request as it treats any request from the caller's address.
+
 ## Error model
 
 A failed tool result is `{ ok: 0, error, kind }`. The `kind` lets an agent tell

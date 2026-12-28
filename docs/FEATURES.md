@@ -1904,6 +1904,27 @@ hour; none for maintenance, `instance_wide`, non-object arguments or with
 from a private peer unless `trusted_proxies` says otherwise. A handler's refusal may say
 `retryable`, which the endpoint passes on.
 
+**The public tools extension (SM1662 step 3, `publictools`, off by default).** Five read
+tools for an AI with no account, which the site's operator switches on in the Extensions
+page and which a caller with no credential reaches only when `mcp_public` is also on:
+`publictools_search` (at most 20 hits: address, title, description, date),
+`publictools_read_page` (title, subtitle, date, author, the page's text cut at a setting
+with a mark that it was cut, and the page's address), `publictools_list_tables` and
+`publictools_read_table` (the tables a visitor with no account may read, with a row limit,
+a mark that more exist, and the table's own row condition applied) and `publictools_site`
+(the organisation entry and `site_url`). The extension holds no rule of its own about what
+is public: a page is read by running the site's own engine as a child process with the
+request an anonymous browser would make, so a page that needs a sign-in, a group, a
+payment, an address or an ACL grant, and a draft, is answered exactly as a page that does
+not exist. The child's environment is built from a short allow-list, so no identity
+variable reaches it; it runs for at most `publictools_child_seconds` (10, up to 30) and
+at most `publictools_output_kb` (1024, up to 4096) kilobytes are read from it. A verified
+account that calls the tools is answered as a visitor with no account. Search returns what
+the engine's own `/search-results` shows such a visitor, which today includes a page that
+only asks for a payment (its title and an excerpt); reading that page is answered as not
+found. Settings:
+`publictools_page_chars` (20000, up to 100000), `publictools_rows` (50, up to 200).
+
 The tools, by group (unauthenticated `tools/list` is filtered to the invocable
 subset - see connector reliability below):
 

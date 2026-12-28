@@ -5,7 +5,7 @@ subtitle: "Read tools that return what a visitor with no account can see, write 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built on branches: step 1 (the PUBLIC gate, title, sensitive) and step 2 (the mcp_public switch, the public caller at the MCP door, the hourly limits and audit line, retryable on a refusal). Steps 3 to 5 (the extension, its form tool, scopes) are not built."
+status-note: "CANDIDATE - filed from the owner's ruling on SM1639 (23 December 2026), specified 27 December 2026. Built on branches: step 1 (the PUBLIC gate, title, sensitive), step 2 (the mcp_public switch and the public caller) and step 3 (the publictools extension's five read tools). Steps 4 and 5 (its form tool, scopes) are not built."
 raised: 2026-12-24
 raised-by: "the lazysite dev agent, from the owner's ruling on SM1639, 23 December 2026"
 area: architecture
@@ -285,3 +285,29 @@ Seen and left:
 # Related
 
 - SM1639 (AI first), SM1631 (three faces), SM1578 (AI forms), SM1544 (booking request), SM1663 (checkout as tools), SM1664 (the pilot).
+
+# Built on 28 December 2026: step 3 (the `publictools` extension's five read tools)
+
+Built on the branch `claude/sm1662-the-publictools-extension-reads-what-a-visitor-can`, on top of step 2. Core is not changed. With the extension off (the default), or with `mcp_public` off, nothing in the door changes; with both on, a caller with no account may call the five tools.
+
+Built:
+
+- `extensions/publictools.pl` and its payload `extensions/publictools/lib/Lazysite/Publictools/`: a contract extension, off by default, with five `PUBLIC` rows (`publictools_search`, `publictools_read_page`, `publictools_list_tables`, `publictools_read_table`, `publictools_site`), each a read with a title and a `public_reason`. Four settings in `lazysite/publictools.conf`, each with a default and a hard maximum, a value outside it reported as a fault and never replaced by a guess: page text 20000 characters (at most 100000), rows 50 (200), child time 10 seconds (30), child output 1024 KB (4096).
+- The two page tools run the site's own engine as a child process, found by `Lazysite::Paths::find_processor` (no third finder): a GET of `/search-results?q=` or `<page>.md`, no cookie, no credential, `REMOTE_ADDR` the caller's address. The child's environment is a new hash made from an allow-list, never the door's with names removed. List-form exec, its own process group, a time limit, a cap on the bytes read, kill and reap. Anything but a `200` (and, for a read, a `text/markdown` answer) is `not-found` with a fixed sentence; a redirect is not followed. A page address is validated before anything runs and is only ever a request path.
+- The table tools ask `Lazysite::Data::Access::may_read` with `{ user => '', groups => [] }`, which is what a page binding asks of a visitor, then `resolve_binding` with the same identity, so the table's `public`, its read list, its row condition and its dated-row window apply; the data extension must be on. A table that cannot be read answers as one that does not exist. Rows carry the declared columns only.
+- `publictools_site` returns the organisation entry (`Lazysite::Data::StructuredData::organisation`, from the site's own details, under the rule the page's JSON-LD uses) and `site_url`.
+- Every answer is bounded, and every tool answers a verified account as it answers the public.
+- Documents: the security register, the features list, the connector manuals. The payload is classified in `dist/config/classification.json`; lint 98's token-reachable count moves from 174 to 179 for the five rows.
+- Test: `t/unit/extensions/1677-the-public-tools-read-what-a-visitor-with-no-account-can-read.t`, against the real door and the real engine; ten sabotages, each seen red and restored.
+
+Not built: `publictools_submit_form` (step 4), C6 and C7.
+
+Seen and left:
+
+- **A page behind a payment IS found by the engine's search**, which the specification's "none is found by search" says it is not. `_scan_hidden` (`lazysite-processor/sources.pm`) leaves out `auth`, `auth_groups`, an ACL read list, an address rule, a draft and, by the filter, `search: false`; it has no test for `payment: required`. The starter's `/search-results` therefore shows a paid page's title and an excerpt of its text to a browser with no account (the page itself answers `402`), and `publictools_search` returns what that page shows. The extension was not made to differ from the engine, and its test leaves the paid page out of the search assertion with a comment; reading the paid page is held to answer as an absent page. The change is in the scan, which is core and was not part of this step. It needs a ruling.
+- The brief said a table has "hidden columns" that apply as on a page. A descriptor has no such thing: it has `where:` (the row condition), and a page binding returns every column of a row, the stamp columns (`created_by`, `created_at`) among them when `timestamps` is on. The tool returns the declared columns only, which leaves those out; that choice is the extension's, not the page's.
+- A draft is declared in the ACL store (`"draft": true` on an entry), not in a page's front matter; a page with `draft: true` in its front matter is an ordinary page.
+- Search reads the starter's result markup. A site that changed `search-results.md`'s markup gets no hits, not a wrong answer.
+- A search with a quoted or accented term, an ampersand or a space travels percent-encoded; a term with a control character (a newline included) is refused before any child runs.
+- The engine writes its own log lines for the child's request (a refusal by address names the request path). The path is validated to safe characters; the search term is not logged by the engine at the default level (shown by the test). The extension writes nothing.
+- A verified account's call runs the same code with `ctx.user` set; nothing reads it. A change that did would be caught by the account-as-public subtest and the sabotage of passing the name to the engine.
