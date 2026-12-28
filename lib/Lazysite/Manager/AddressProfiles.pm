@@ -43,7 +43,7 @@ use Lazysite::Auth::Acl             ();
 use Lazysite::Auth::AddressProfiles ();
 use Lazysite::Manager::Common       ();
 
-our @EXPORT_OK = qw(address_profiles address_profile_set address_profile_delete);
+our @EXPORT_OK = qw(address_profiles address_profile_names address_profile_set address_profile_delete);
 
 # address-profiles / list_address_profiles.
 sub address_profiles {
@@ -79,6 +79,47 @@ sub address_profiles {
         note => 'an entry is a single address or a CIDR range (IPv4 or IPv6) with a note. A profile '
             . 'has no kind: each rule that names one allows it (addresses) or denies it '
             . '(addresses_deny). Profiles are changed by the operator in the manager.' };
+}
+
+# address-profile-names (SM1677, step 1): the names alone, for a page that offers a profile
+# as a choice. No entry, no note and no count: a caller who may edit a setting that names
+# a profile needs the names to pick from, and the site's network map stays with
+# address-profiles (manage_users).
+#
+# THE GATE. A capability reaches the names only if it can edit some setting that names a
+# profile: manage_users, manage_config (the Config page and an extension's settings),
+# manage_content (the Files page), manage_domains (what it already had through
+# `principals`), and the capability of any handler type whose schema declares a field of
+# type address_profiles. That last set is read from the handler type registry when the
+# request is made, by field type and never by an extension's name (ruling 370), so a
+# type an extension declares brings its own capability in while the extension is on and
+# takes it out when it is off. A holder of manage_forms, manage_data, manage_connectors or
+# manage_notifications has no such setting among the built-in handler types and is refused.
+# The operator is not asked.
+sub address_profile_names {
+    my (%who) = @_;
+    return { ok => 0, kind => 'forbidden',
+        error => 'Address profile names are listed for a signed-in account, and no account is asking.' }
+        unless length( $who{actor} // '' );
+    unless ( $who{operator} ) {
+        my $held = ref $who{held} eq 'HASH' ? $who{held} : {};
+        require Lazysite::Handlers;
+        my %reach = map { $_ => 1 } qw(manage_users manage_config manage_content manage_domains),
+            grep { defined } map { Lazysite::Handlers::cap_for_type($_) } keys %{ Lazysite::Handlers::address_profile_fields() };
+        return { ok => 0, kind => 'forbidden',
+            error => 'The address profile names are read by an account that can edit a setting naming '
+                . 'one: this account holds none of the permissions of such a page.' }
+            unless grep { $held->{$_} } sort keys %reach;
+    }
+    local $Lazysite::Auth::AddressProfiles::AUTH_DIR = Lazysite::Auth::Acl::settings_dir();
+   # The fault is set by the read, so the names are read first (as address_profiles does).
+    my @names = Lazysite::Auth::AddressProfiles::profile_names();
+    my $fault = Lazysite::Auth::AddressProfiles::store_fault();
+    return { ok => 0, kind => 'cannot-tell',
+        error => Lazysite::Auth::AddressProfiles::fault_text($fault)
+            . '; every rule that names an address profile refuses until it is repaired.' }
+        if $fault;
+    return { ok => 1, names => \@names };
 }
 
 sub _write_refusal {

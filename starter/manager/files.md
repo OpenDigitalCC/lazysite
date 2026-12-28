@@ -64,7 +64,6 @@ search: false
 var API = '/cgi-bin/lazysite-manager-api.pl';
 var currentDir = '/';
 var PRINCIPALS = { users: [], groups: [] };   // SM077: assignable users + @groups
-var ADDRESS_PROFILES = [];                    // SM1139: [{ name }] the rule may name
 
 // SM019: must mirror %TEXT_EXTENSIONS in lazysite-manager-api.pl.
 var TEXT_EXTENSIONS = {
@@ -109,19 +108,23 @@ function showStatus(msg, isError) {
 
 // SM077: fetch the assignable principals once (best-effort) for the pickers.
 function loadPrincipals() {
+  // SM1677: the address profiles a rule may name are read by the one route every page
+  // uses (mgLoadProfiles), in step with the people and groups.
+  var profilesRead = mgLoadProfiles();
   return fetch(API + '?action=principals')
     .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
       if (!d || !d.ok) return;
       PRINCIPALS = { users: d.users || [], groups: d.groups || [] };
-      // n785 (T-113): the address profiles a rule may name, with the other pickers
-      // rather than beside a listing's entries (SM1404).
-      ADDRESS_PROFILES = d.address_profiles || [];
       // SM305: hand the same lists to the shared picker, so every control on
       // this page that names a principal is built from one source.
       if (window.mgSetPrincipals) mgSetPrincipals(PRINCIPALS.users, PRINCIPALS.groups);
     })
-    .catch(function() { /* pickers fall back to the file's current entries */ });
+    .catch(function() { /* pickers fall back to the file's current entries */ })
+    // The first directory is drawn once the names are in, so a card never opens on a picker
+    // that says it has none (SM1677); a read that failed says so in the picker.
+    .then(function() { return profilesRead; })
+    .then(function() {});
 }
 
 function loadDir(dir) {
@@ -610,30 +613,15 @@ function protectionBlock(f) {
     + '</div>' + acts;
 }
 
-// SM1139, SM1344 (0.16.5): the address profiles a rule may name, as ONE picker of the
-// permissions card: a row per profile, each chosen Allow, Deny or neither. A profile
-// has no kind (SM1343): which it is, is this rule's choice, so the same profile may be
-// allowed here and denied on another card. A name the rule already carries that the
-// store does not hold keeps its choice and is marked, so saving the card does not
-// silently drop it. A name the rule both allows and denies (written by hand) shows
-// as Deny, which is what decides for it: deny wins.
+// SM1139, SM1344 (0.16.5), SM1677: the address profiles a rule may name, as ONE picker of
+// the permissions card: a row per profile, each chosen Allow, Deny or neither. The rows
+// are the shared layout's (mgProfileSelect, mode allowdeny): a profile has no kind
+// (SM1343), so which it is, is this rule's choice; a name the rule already carries that
+// the store does not hold keeps its choice and is marked, so saving the card does not
+// silently drop it; a name the rule both allows and denies (written by hand) shows as
+// Deny, which is what decides for it.
 function addressRows(f) {
-  var allow = f.addresses || [], deny = f.addresses_deny || [];
-  var names = [], seen = {};
-  ADDRESS_PROFILES.forEach(function(l) { if (!seen[l.name]) { seen[l.name] = 'store'; names.push(l.name); } });
-  allow.concat(deny).forEach(function(n) { if (!seen[n]) { seen[n] = 'ghost'; names.push(n); } });
-  if (!names.length) return '<div class="mg-perms-hint">No address profiles yet (Access &rarr; Address profiles).</div>';
-  return names.map(function(n) {
-    var use = deny.indexOf(n) >= 0 ? 'deny' : allow.indexOf(n) >= 0 ? 'allow' : '';
-    var opt = function(v, label) {
-      return '<option value="' + v + '"' + (use === v ? ' selected' : '') + '>' + label + '</option>';
-    };
-    return '<div class="mg-perms-owner"><label>' + escHtml(n)
-      + (seen[n] === 'ghost' ? ' (no such profile)' : '') + '</label>'
-      + '<select data-addr-profile="' + escHtml(n) + '" data-impact="edit">'
-      +   opt('', 'Not used') + opt('allow', 'Allow') + opt('deny', 'Deny')
-      + '</select></div>';
-  }).join('');
+  return mgProfileSelect({ mode: 'allowdeny', allow: f.addresses, deny: f.addresses_deny });
 }
 
 function addressBlock(f) {
@@ -644,14 +632,7 @@ function addressBlock(f) {
 
 // The profiles a card allows and denies, from its one picker.
 function chosenAddresses(card) {
-  var out = { addresses: [], addresses_deny: [] };
-  var sels = card.querySelectorAll('select[data-addr-profile]');
-  for (var i = 0; i < sels.length; i++) {
-    var n = sels[i].getAttribute('data-addr-profile');
-    if (sels[i].value === 'allow') out.addresses.push(n);
-    else if (sels[i].value === 'deny') out.addresses_deny.push(n);
-  }
-  return out;
+  return mgProfileChosen(card);
 }
 
 // The per-file config card (collapsed by default; one open at a time).

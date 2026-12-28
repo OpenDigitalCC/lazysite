@@ -9495,3 +9495,25 @@ ADR 0007 trigger
 
 verdict
 : awaiting the release manager's confirmation.
+
+### 2026-12-28 - SM1677 step 1 (0.17.24, PENDING): the manager offers the address profiles as a list wherever it names one, and one new read action gives the names to a holder of any capability whose page names a profile
+
+Assessment drafted by the developer agent (SM1677); awaiting the release manager's confirmation. Changes manager pages (Config, Files, Groups, Handlers, an extension's settings), the shared manager layout, one extension descriptor (`extensions/bad-url-blocker.pl`), the handler field check (`Lazysite::Handlers`) and the manager API (one new action, `address-profile-names`). The address-profile store, every rule that names a profile and every server-side check of a name are unchanged.
+
+what changed
+: Every control that names an address profile is drawn by one helper, `mgProfileSelect()`, from the profiles that exist, so a name is picked and not typed. What is saved is the value the text box held. The Files and Groups pages' two copies of the allow and deny rows are replaced by it. An extension can declare a field of type `address_profiles`; the blocker's `bad_url_exempt` does. A handler field's profile name is checked by `Lazysite::Auth::AddressProfiles::valid_name`, the store's rule, in place of a looser copy (capitals and dots were let through and could never name a profile). The new action `address-profile-names` answers `{ ok, names }` and nothing else, to the cookie door only, for a caller holding manage_users, manage_config, manage_content or manage_domains, or the capability of a handler type whose schema declares a field of type `address_profiles` (read from the type registry by field type, naming no extension; today that is the Odoo binding's own capability while that extension is on, and no built-in type), or the operator. A capability reaches the names only if it can edit a setting that names a profile; manage_forms, manage_data, manage_connectors and manage_notifications reach them only through such a type. `kind` is no longer a declared parameter of `address-profile-set`; the dispatch still refuses a `kind` sent.
+
+threat delta
+: Information disclosure, narrowed in effect and widened in reach. The profile names were already given to a holder of manage_content or manage_domains (`principals`, `acl-get`) and, with counts, to a holder of manage_users (`address-profiles`). A holder of manage_config who held none of those can now read the names, and so can the holder of a handler capability whose type has an address-profile field. A name says that a network is called `office` or `vpn` and reveals no address, note, count or time; the entries stay with manage_users, and the confined caller of `address-profiles` is unchanged. The picker cannot name a profile that does not exist, so a mistyped name that the server would have refused is not offered; the server still refuses it. No write is added, and `address-profile-names` is no MCP tool and no token's. A value a page already holds that no profile carries is kept as it was and is refused by the server on the save that names it, as before.
+
+controls
+: `t/unit/extensions/2680` (a fixture handler type with an address-profile field lets its capability in while its extension is on, and takes it out when off; one without does not; each of manage_forms, manage_data, manage_connectors and manage_notifications alone is refused otherwise; a held name the store's rule refuses is refused naming the field and the name only), `t/unit/manager/2679` (the answer is the names and the one key `ok`, no address or note anywhere in it for the manager of config, the operator and a confined caller; an unreadable store is `cannot-tell` and not an empty list; the four fixed capabilities read, each dropped one is refused, and the operator is not asked; `kind` is not declared and still refused; the handler rule is the store's), `t/unit/extensions/73` (a handler field with a capital or a dot is refused), `t/unit/manager/2678` (the picker's shapes, what it saves, the Config keys, the blocker's field and a handler's field), `t/lint/2677` (every control that names a profile is the helper's, from one list), and the existing tests of the Files and Groups rows (`t/unit/manager/360`, `440`). `t/lint/14` and `98` hold the action's declaration (it decides for itself, with its reason).
+
+residual risk
+: A holder of manage_config alone learns what the site calls its address profiles. A site that names a profile after what it protects (`finance-office`) tells such a holder that it exists. The picker is checked in node with a stand-in document and not in a browser.
+
+ADR 0007 trigger
+: None: no new interface, sign-in method or dependency, and no new processing of restricted data. Whether `new-external-interface` fires for a new cookie-door read action is the release manager's to confirm.
+
+verdict
+: awaiting the release manager's confirmation.

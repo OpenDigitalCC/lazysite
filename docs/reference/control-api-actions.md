@@ -74,7 +74,8 @@ tone: medium
 `acl-set` | manage_content | path (query_or_body), read (body), write (body), owner (body), draft (body), addresses (body), addresses_deny (body), history (body), paths (body)
 `actions-list` | any authenticated |  
 `address-profile-delete` | cookie only | name (body)
-`address-profile-set` | cookie only | name (body), kind (body), entries (body)
+`address-profile-names` | cookie only |  
+`address-profile-set` | cookie only | name (body), entries (body)
 `address-profiles` | manage_users |  
 `aiforms-agent-notes` | aiforms_manage | form (query), since (query)
 `aiforms-answer` | aiforms_submit | id (body), text (body)

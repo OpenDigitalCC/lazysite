@@ -69,7 +69,7 @@ subtest 'neither the manager API nor MCP list_files asks a listing for pickers' 
     open my $fh, '<', "$root/starter/manager/files.md" or die $!;
     my $page = do { local $/; <$fh> };
     close $fh;
-    like( $page, qr/ADDRESS_PROFILES = d\.address_profiles/, 'the Files page reads the choices with the principals' );
+    like( $page, qr/mgLoadProfiles\(\)/, 'the Files page reads the choices by the one route (SM1677), with the principals' );
 };
 
 done_testing;

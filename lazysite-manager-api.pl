@@ -2593,12 +2593,17 @@ elsif ( $action eq 'address-profiles' ) {
     # confined to some domains is shown names only (the profiles are the instance's).
     $result = Lazysite::Manager::AddressProfiles::address_profiles( _groups_who() );
 }
+elsif ( $action eq 'address-profile-names' ) {
+    # SM1677: the names alone, for every page that offers a profile as a choice.
+    $result = Lazysite::Manager::AddressProfiles::address_profile_names( _groups_who() );
+}
 elsif ( $action eq 'address-profile-set' ) {
     # SM1138: the operator's, cookie-only; the users tool owns the store.
     my $req = _json_body();
-    # SM1343 (ruling 108): a profile has no kind; one sent is refused by name, so a
-    # caller does not believe it made an allow or a deny list.
-    $result = exists $req->{kind}
+# SM1343 (ruling 108): a profile has no kind; one sent is refused by name, so a
+# caller does not believe it made an allow or a deny list. The key is looked for
+# among the request's keys and not read as a parameter: it is refused, so it is not declared.
+    $result = ( grep { $_ eq 'kind' } keys %{$req} )
         ? { ok => 0, kind => 'invalid', field => 'kind',
         error => 'An address profile has no kind (SM1343): each rule that names it allows it '
             . '(addresses) or denies it (addresses_deny). Send the name and the entries only.' }

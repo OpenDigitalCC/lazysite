@@ -82,6 +82,26 @@ Negative
   handler still called by a form or the schedule cannot be deleted; the refusal
   names what uses it.
 
+## A handler field that names address profiles
+
+Where
+: Setup -> Extensions -> Handlers -> a handler whose type has an address-profile
+  field (the Odoo binding's *Address profile*, *Session binding: only from* and
+  *Session binding: never from*)
+
+Do
+: Choose profiles from the list, and save. Then, for a handler saved by an earlier
+  release whose field holds a name with a capital letter or a dot, open it.
+
+Expect
+: The profiles that exist are offered and none is typed. The old value is shown as
+  a chip marked "(no such profile)", because a profile name is lower-case letters,
+  digits, `-` and `_` (one rule, the store's), so that name could never have named
+  a profile. Saving is refused with the field and the name
+  (`from_profiles: 'Office' is not the name of an address profile`) until the chip is
+  removed or replaced. Only an account that holds the capability of a handler type
+  with such a field is offered the names; the built-in types have none.
+
 ## After an upgrade from before 0.13.13
 
 Do

@@ -84,7 +84,7 @@ is_deeply( $pr->{address_profiles}, [ { name => 'zz81-allow' } ],
 open my $fh, '<', "$root/starter/manager/files.md" or die $!;
 my $page = do { local $/; <$fh> };
 close $fh;
-like( $page, qr/ADDRESS_PROFILES = d\.address_profiles/, 'the Files page reads them from principals' );
-unlike( $page, qr/ADDRESS_PROFILES = data\.address_profiles/, 'and not from a listing' );
+like( $page, qr/mgLoadProfiles\(\)/, 'the Files page reads them by the one route (SM1677)' );
+unlike( $page, qr/address_profiles = data\.address_profiles/i, 'and not from a listing' );
 
 done_testing();

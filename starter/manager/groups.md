@@ -47,7 +47,6 @@ function showProxyWarning(msg) {
 var API = '/cgi-bin/lazysite-manager-api.pl';
 var allGroups = {};   // {group: {label, manager, assignable, caps:{}, members:[]}}
 var viewerOperator = false;   // SM1135: is the caller the operator? gates the directory_grants tick
-var addressProfiles = [];     // SM1140: [{name}] the address profiles a group can be limited by
 var allUsers  = [];   // [username]
 var CAP_GRANTS = {};        // SM427: {capability: plain sentence}, served
 var channelServices = {};   // SM180: {channel: 0|1} - is each channel's SITE service enabled
@@ -176,14 +175,16 @@ function loadGroups() {
       return (d.ok && d.groups) ? d.groups : {};
     })
     .catch(function() { return {}; });
-  // SM1140: the address profiles, for the operator's chooser; a failure just offers none.
-  var al = fetch(API + '?action=address-profiles', { credentials: 'same-origin' })
-    .then(function(r) { return window.mgJson(r); })
-    .then(function(d) {
-      addressProfiles = (d.ok && d.profiles) ? d.profiles : [];
-      showProxyWarning(d.ok ? d.proxy_warning : '');    // SM1192
-    })
-    .catch(function() { addressProfiles = []; });
+  // SM1140, SM1677: the address profiles for the operator's chooser come by the one route
+  // every page uses (mgLoadProfiles); a failure leaves them unread and the group's own
+  // names stay. The full listing is read for the front-end warning alone (SM1192).
+  var al = Promise.all([
+    mgLoadProfiles(),
+    fetch(API + '?action=address-profiles', { credentials: 'same-origin' })
+      .then(function(r) { return window.mgJson(r); })
+      .then(function(d) { showProxyWarning(d.ok ? d.proxy_warning : ''); })    // SM1192
+      .catch(function() { /* no warning shown */ })
+  ]);
   var up = apiCall({ action: 'list' })
     .then(function(d) { return (d.ok && d.users) ? d.users : []; })
     .catch(function() { return []; });
@@ -783,46 +784,26 @@ function setDirectoryGrants(group, on) {
     .catch(function(e) { showStatus('Error: ' + e.message, true); });
 }
 
-// SM1140, SM1344 (ruling 107): the operator-only address limit on a group, as ONE
-// picker like the Files card's: a row per profile, each chosen Allow, Deny or Not
-// used. A profile has no kind (SM1343), so every row offers every choice. A name
-// the group carries that the store does not hold keeps its choice and is marked;
-// one a hand edit both allows and denies shows Deny, which decides for it.
+// SM1140, SM1344 (ruling 107), SM1677: the operator-only address limit on a group, as ONE
+// picker like the Files card's, and the shared layout's (mgProfileSelect, mode allowdeny):
+// a row per profile, each chosen Allow, Deny or Not used. A profile has no kind (SM1343),
+// so every row offers every choice. A name the group carries that the store does not hold
+// keeps its choice and is marked; one a hand edit both allows and denies shows Deny, which
+// decides for it.
 function groupAddressRows(g, info) {
   var ge = escHtml(g);
-  var allow = info.addresses || [], deny = info.addresses_deny || [];
-  var names = [], seen = {};
-  addressProfiles.forEach(function(l) { if (!seen[l.name]) { seen[l.name] = 'store'; names.push(l.name); } });
-  allow.concat(deny).forEach(function(n) { if (!seen[n]) { seen[n] = 'ghost'; names.push(n); } });
-  var r = '<div class="mg-line"><label class="mg-line-lbl">Limited by address profile</label>'
-        + '<span data-addr-group="' + ge + '">';
-  if (!names.length) r += '<span class="mg-acc-note">No address profiles yet (Access, Address profiles).</span>';
-  names.forEach(function(n) {
-    var use = deny.indexOf(n) >= 0 ? 'deny' : allow.indexOf(n) >= 0 ? 'allow' : '';
-    var opt = function(v, label) {
-      return '<option value="' + v + '"' + (use === v ? ' selected' : '') + '>' + label + '</option>';
-    };
-    r += '<label class="mg-chk">' + escHtml(n) + (seen[n] === 'ghost' ? ' (no such profile)' : '')
-       + ' <select data-addr-profile="' + escHtml(n) + '" data-impact="edit"'
-       + ' onchange="setGroupAddresses(\'' + ge + '\')">'
-       + opt('', 'Not used') + opt('allow', 'Allow') + opt('deny', 'Deny') + '</select></label> ';
-  });
-  return r + ' <span class="mg-acc-note">&mdash; Allow: this group counts only for a request from those '
+  return '<div class="mg-line"><label class="mg-line-lbl">Limited by address profile</label>'
+    + '<span data-addr-group="' + ge + '">'
+    + mgProfileSelect({ mode: 'allowdeny', layout: 'inline', allow: info.addresses, deny: info.addresses_deny,
+        onchange: "setGroupAddresses('" + ge + "')" })
+    + ' <span class="mg-acc-note">&mdash; Allow: this group counts only for a request from those '
     + 'addresses (none allowed: any address). Deny: it never counts from them, whatever is allowed. '
     + 'Operator only.</span></span></div>';
 }
 
 // The group's picker read back as the two settings.
 function chosenGroupAddresses(group) {
-  var out = { addresses: [], addresses_deny: [] };
-  var box = document.querySelector('[data-addr-group="' + group + '"]');
-  if (!box) return out;
-  box.querySelectorAll('select[data-addr-profile]').forEach(function(s) {
-    var n = s.getAttribute('data-addr-profile');
-    if (s.value === 'allow') out.addresses.push(n);
-    else if (s.value === 'deny') out.addresses_deny.push(n);
-  });
-  return out;
+  return mgProfileChosen(document.querySelector('[data-addr-group="' + group + '"]'));
 }
 
 // One change is ONE request carrying both lists (key address_limit): the server

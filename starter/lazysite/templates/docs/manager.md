@@ -319,7 +319,9 @@ that names it chooses. A page's `addresses:` allows the profiles it names and
 `addresses_deny:` denies them; an access rule on the Files page, a group, the
 manager and sign-in limits do the same, so one `office` profile can let the
 office into one page and keep it out of another. A rule names a profile by
-choosing an existing one from a list; a name no profile carries is refused when the
+choosing an existing one from a list (on the Files and Groups pages, the Config
+page's address keys, the bad-URL blocker's *Never block* and a handler's
+address-profile fields alike, with no name typed); a name no profile carries is refused when the
 rule is saved, by the manager, the control API, MCP and the command line alike.
 Where an address is in a profile allowed and in one denied, deny wins. An address that is not a valid
 address, or a profile store the site cannot read, is refused where a rule names

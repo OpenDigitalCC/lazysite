@@ -31,13 +31,15 @@ chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;
 
 my $page = PageScript::page_source("$root/starter/manager/files.md");
+# SM1677: the rows are the shared layout's picker, so it is part of what the page runs.
 my $fns  = join "\n",
+    PageScript::profile_picker_js(),
     map { PageScript::extract_function( $page, $_ ) }
     qw(escHtml addressRows addressBlock chosenAddresses savePerms);
 my $dir = File::Temp->newdir;
 
 my $js = <<'JS';
-var ADDRESS_PROFILES = [ { name: 'office' }, { name: 'vpn' }, { name: 'blocked' } ];
+mgSetProfiles([ { name: 'office' }, { name: 'vpn' }, { name: 'blocked' } ]);
 function out(o) { console.log(JSON.stringify(o)); }
 
 // The choice a row shows, read from the HTML the block made.
@@ -59,9 +61,9 @@ out({ step: 'block',
       ghostMarked: /<label>ghost \(no such profile\)<\/label>/.test(block),
       choices: /<option value=""[^>]*>Not used<\/option><option value="allow"[^>]*>Allow<\/option><option value="deny"[^>]*>Deny<\/option>/.test(addressBlock({})),
       impact: (block.match(/data-impact="edit"/g) || []).length });
-ADDRESS_PROFILES = [];
+mgSetProfiles([]);
 out({ step: 'none', text: addressBlock({}) });
-ADDRESS_PROFILES = [ { name: 'office' }, { name: 'vpn' }, { name: 'blocked' } ];
+mgSetProfiles([ { name: 'office' }, { name: 'vpn' }, { name: 'blocked' } ]);
 
 function Sel(name, value) { this.name = name; this.value = value; }
 Sel.prototype.getAttribute = function (a) { return a === 'data-addr-profile' ? this.name : null; };

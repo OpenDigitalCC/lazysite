@@ -351,8 +351,15 @@ function loadConfig(extension) {
     var b = document.getElementById('extension-modal-body');
     if (!b) return;
     if (!data.ok) { b.textContent = data.error || 'Could not read this extension\'s configuration'; return; }
-    b.innerHTML = renderForm(extension, data.values || {});
-    applyShowWhen(b);
+    // SM1677: a field of type address_profiles is picked from the profiles that exist, so
+    // the names are read before the form is drawn - and only when a field asks for them.
+    var wantsProfiles = (extension.config_schema || []).some(function(f) { return f.type === 'address_profiles'; });
+    return (wantsProfiles ? mgLoadProfiles() : Promise.resolve(null)).then(function() {
+      var box = document.getElementById('extension-modal-body');
+      if (!box) return;
+      box.innerHTML = renderForm(extension, data.values || {});
+      applyShowWhen(box);
+    });
   })
   .catch(function(e) {
     var b = document.getElementById('extension-modal-body');
@@ -391,6 +398,10 @@ function renderForm(extension, values) {
       // autocomplete=new-password: stop the browser pair-autofilling these extension
       // credential fields with the operator's own saved site login.
       html += '<input type="password" name="'+f.key+'" placeholder="leave blank to keep" autocomplete="new-password">';
+    } else if (f.type === 'address_profiles') {
+      // SM1677: the one picker for a field that names address profiles. The extension
+      // declares the field type; the page does not know which extension it belongs to.
+      html += mgProfileSelect({ name: f.key, value: v, none: !!f.none });
     } else if (f.type === 'readonly') {
       html += '<span class="mg-readonly-value">'+esc(v)+'</span>';
     } else {

@@ -1044,10 +1044,13 @@ sub validate_handler {
             # SM1369 X3: names of address profiles, comma separated, kept as
             # one trimmed list. Whether each names a profile in the store is
             # the check's question (AddressRefs finds them by this type).
+            # SM1677: THE NAME RULE IS THE STORE'S, the one rule for a profile name
+            # (a name this check let through but the store cannot hold named nothing).
+            require Lazysite::Auth::AddressProfiles;
             my @n = grep { length } map { s/\A\s+|\s+\z//gr } split /,/, $v;
             for my $n (@n) {
                 return ( undef, "$k: '$n' is not the name of an address profile", $k )
-                    unless $n =~ /\A[A-Za-z0-9][A-Za-z0-9_.-]{0,63}\z/;
+                    unless Lazysite::Auth::AddressProfiles::valid_name($n);
             }
             $v = join ',', @n;
             next unless length $v;

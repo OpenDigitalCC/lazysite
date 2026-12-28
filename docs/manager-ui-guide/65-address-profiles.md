@@ -60,6 +60,34 @@ Expect
   and nothing is written. A rule that already carries a profile removed from the
   store is refused on its next save, naming it, until the name is set to Not used.
 
+## Every setting that names a profile is picked from a list
+
+Where
+: Site settings (Config) -> Manager user interface, the four keys *Manager only
+  from*, *Manager never from*, *Sign-in only from* and *Sign-in never from*;
+  Extensions -> Bad-URL auto-blocker -> *Never block*; Handlers -> a handler
+  whose type has an address-profile field (the Odoo binding's *Address profile*
+  and *Session binding* fields); Files and Groups, as above.
+
+Do
+: Open each and look for a way to type a name. Choose a profile from the list,
+  then remove it with its cross and choose another. Save.
+
+Expect
+: Each offers the profiles that exist and no text box. A chosen profile is a
+  chip with a cross; the list offers the profiles not yet chosen. *Never block*
+  also offers `none`, which stands alone. A profile named in the saved value that
+  the store no longer holds is still shown, marked "(no such profile)", and is
+  saved as it was until you remove it; the server still refuses a value naming a
+  profile that does not exist. An account that may edit the setting but not
+  list the profiles (Site settings alone, say) sees the names, and only the names;
+  an account that holds only Forms, Data, Connectors or Notifications is given none,
+  because no setting it can edit names a profile. A handler value saved before the
+  one name rule that holds a capital or a dot stays shown as "(no such profile)" and
+  its save is refused, naming the field and the name, until it is removed. The profile page keeps its text boxes, because that is where
+  addresses are entered. The proxies a site trusts (`trusted_proxies`) are
+  addresses and are still typed.
+
 ## A profile in use is not deleted by accident
 
 Where

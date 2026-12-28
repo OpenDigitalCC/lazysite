@@ -188,8 +188,11 @@ works on staging and production.
   profile `blocked`, and deny wins. A profile has no kind: the key that names it
   decides whether it allows or denies. A refused visitor is told "This page is not available
   from your address." The sign-in pages are outside the manager and stay
-  reachable. Comma separated; empty means any address. Set from the Config page by
-  a signed-in session (a value that would shut your own address out is refused).
+  reachable. Comma separated in the file; empty means any address. The Config page
+  offers the profiles that exist as a list to choose from, so no name is typed; a
+  name it holds that no profile carries is shown marked and kept until you remove
+  it. Set from the Config page by a signed-in session (a value that would shut your
+  own address out is refused).
   The address is the visitor's, worked out with `trusted_proxies`: behind a front
   end that is not listed there every visitor looks like the proxy and the rule
   means nothing. A group can be limited the same way on the Groups page.
@@ -205,7 +208,8 @@ works on staging and production.
   available from your address." Each address is recorded once an hour as
   `address-refused signin`. A session already open is untouched, and signing out
   is never refused. It is a compensating control beside a second factor, not a
-  second factor. Comma separated; empty means any address. Set from the Config
+  second factor. Comma separated in the file; empty means any address. The Config
+  page offers the profiles that exist as a list to choose from. Set from the Config
   page by a signed-in session (a value that would shut your own address out of
   signing in is refused). The address is the visitor's, worked out with
   `trusted_proxies`, as for `manager_addresses`.

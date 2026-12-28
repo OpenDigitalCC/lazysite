@@ -93,6 +93,7 @@ my %BESPOKE = map { $_ => 1 } qw(
     user-revoke
     me me-sessions me-notices
     me-passkeys me-push
+    address-profile-names
 );
 my %PREAUTH = map { $_ => 1 } qw( csrf-token );
 

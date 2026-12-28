@@ -677,6 +677,189 @@
       return USERS.indexOf(name) >= 0 || GROUPS.indexOf(name) >= 0;
     };
 
+    // SM1677 (step 1): ONE way to name an address profile, shared by every page that
+    // names one - the Config page, an extension's settings, a handler's fields, and
+    // the Files and Groups pages. The owner's rule (28 December 2026): "wherever they
+    // are used, the named profiles are offered as a dropdown ... so we dont need to
+    // have ip addresses manually set". The operator picks from the profiles that
+    // exist; no profile name is typed. As with mgPrincipalSelect, this is the
+    // affordance and not the enforcement: the server re-checks every name on write.
+    //
+    // Pages call mgLoadProfiles() once (or mgSetProfiles(names)), then
+    // mgProfileSelect() wherever a profile is named. Three shapes, one helper:
+    //   mode 'multi' (the default) - a list of names kept in one hidden field of the
+    //        given name/id, shown as chips with an add-dropdown; opts.none offers the
+    //        word `none` where the setting takes it;
+    //   mode 'single' - one <select> of the given name/id;
+    //   mode 'allowdeny' - a row per profile, each Not used, Allow or Deny, the shape
+    //        the Files and Groups pages read back with mgProfileChosen().
+    // A name already held that is not a profile is still shown, marked
+    // "(no such profile)", and is kept by what is saved: a save never drops it
+    // silently. Names not read (PROFILES null) are not called missing.
+    var PROFILES = null;
+
+    function profileItems(v) {
+      var src = Array.isArray(v) ? v : String(v === null || v === undefined ? '' : v).split(',');
+      var out = [];
+      src.forEach(function(x) {
+        x = String(x === null || x === undefined ? '' : x).replace(/^\s+|\s+$/g, '');
+        if (x && out.indexOf(x) < 0) out.push(x);
+      });
+      return out;
+    }
+
+    function profileMissing(name) {
+      return PROFILES !== null && name !== 'none' && PROFILES.indexOf(name) < 0;
+    }
+
+    // `names` is a list of names or of { name } rows; null says they could not be read.
+    window.mgSetProfiles = function(names) {
+      if (!names) { PROFILES = null; return; }
+      PROFILES = profileItems(names.map(function(n) {
+        return (n && typeof n === 'object') ? n.name : n;
+      }));
+    };
+
+    // The one route: the names alone, for any page that offers a profile (the
+    // address-profile-names action, open to every capability whose page names one).
+    window.mgLoadProfiles = function() {
+      return fetch('/cgi-bin/lazysite-manager-api.pl?action=address-profile-names', { credentials: 'same-origin' })
+        .then(function(r) { return window.mgJson(r); })
+        .then(function(d) {
+          window.mgSetProfiles(d && d.ok && d.names ? d.names : null);
+          return PROFILES;
+        })
+        .catch(function() { window.mgSetProfiles(null); return null; });
+    };
+
+    // The list after one change: add or remove one name. `none` stands alone: adding
+    // it clears the rest, and adding a profile clears it.
+    window.mgProfileNext = function(current, how, name) {
+      var list = profileItems(current);
+      if (how === 'remove') return list.filter(function(x) { return x !== name; }).join(',');
+      if (name === 'none') return 'none';
+      list = list.filter(function(x) { return x !== 'none'; });
+      if (list.indexOf(name) < 0) list.push(name);
+      return list.join(',');
+    };
+
+    // What an allow/deny picker holds, read back as the two settings.
+    window.mgProfileChosen = function(root) {
+      var out = { addresses: [], addresses_deny: [] };
+      if (!root) return out;
+      var sels = root.querySelectorAll('select[data-addr-profile]');
+      for (var i = 0; i < sels.length; i++) {
+        var n = sels[i].getAttribute('data-addr-profile');
+        if (sels[i].value === 'allow') out.addresses.push(n);
+        else if (sels[i].value === 'deny') out.addresses_deny.push(n);
+      }
+      return out;
+    };
+
+    function profileAllowDeny(opts) {
+      var allow = profileItems(opts.allow), deny = profileItems(opts.deny);
+      var names = (PROFILES || []).slice();
+      allow.concat(deny).forEach(function(n) { if (names.indexOf(n) < 0) names.push(n); });
+      if (!names.length) {
+        return '<span class="mg-acc-note mg-profile-none">'
+          + (PROFILES === null ? 'The address profiles could not be read.'
+                               : 'No address profiles yet (Access &rarr; Address profiles).')
+          + '</span>';
+      }
+      return names.map(function(n) {
+        var use = deny.indexOf(n) >= 0 ? 'deny' : allow.indexOf(n) >= 0 ? 'allow' : '';
+        var opt = function(v, label) {
+          return '<option value="' + v + '"' + (use === v ? ' selected' : '') + '>' + label + '</option>';
+        };
+        var label = esc(n) + (profileMissing(n) ? ' (no such profile)' : '');
+        var sel = '<select data-addr-profile="' + esc(n) + '" data-impact="edit"'
+          + (opts.onchange ? ' onchange="' + esc(opts.onchange) + '"' : '') + '>'
+          + opt('', 'Not used') + opt('allow', 'Allow') + opt('deny', 'Deny') + '</select>';
+        return opts.layout === 'inline'
+          ? '<label class="mg-chk">' + label + ' ' + sel + '</label> '
+          : '<div class="mg-perms-owner"><label>' + label + '</label>' + sel + '</div>';
+      }).join('');
+    }
+
+    window.mgProfileSelect = function(opts) {
+      opts = opts || {};
+      if (opts.mode === 'allowdeny') return profileAllowDeny(opts);
+      var chosen = profileItems(opts.value);
+      var nameAttr = opts.name ? ' name="' + esc(opts.name) + '"' : '';
+      var idAttr = opts.id ? ' id="' + esc(opts.id) + '"' : '';
+      var none = opts.none ? '<option value="none"' + (chosen.indexOf('none') >= 0 ? ' selected' : '')
+        + '>none</option>' : '';
+      if (opts.mode === 'single') {
+        var o = '<option value="">' + esc(opts.placeholder || '(choose)') + '</option>' + none;
+        (PROFILES || []).forEach(function(p) {
+          o += '<option value="' + esc(p) + '"' + (chosen[0] === p ? ' selected' : '') + '>' + esc(p) + '</option>';
+        });
+        if (chosen.length && chosen[0] !== 'none' && profileMissing(chosen[0])) {
+          o += '<option value="' + esc(chosen[0]) + '" selected>' + esc(chosen[0]) + ' (no such profile)</option>';
+        }
+        else if (chosen.length && chosen[0] !== 'none' && PROFILES === null) {
+          o += '<option value="' + esc(chosen[0]) + '" selected>' + esc(chosen[0]) + '</option>';
+        }
+        return '<select class="mg-inp mg-profile-one"' + nameAttr + idAttr + '>' + o + '</select>';
+      }
+      // multi: the value is what is saved, so a value that came in as a string is
+      // kept as it came in until the operator changes it.
+      var held = typeof opts.value === 'string' ? opts.value : chosen.join(',');
+      var chips = chosen.map(function(n) {
+        var gone = profileMissing(n);
+        return '<span class="mg-chip' + (gone ? ' mg-chip-missing' : '') + '" data-profile="' + esc(n) + '">'
+          + '<span class="mg-chip-name">' + esc(n) + (gone ? ' (no such profile)' : '') + '</span>'
+          + '<button type="button" class="mg-chip-x" data-impact="edit" data-name="' + esc(n)
+          + '" onclick="mgProfileRemove(this)" title="remove" aria-label="remove ' + esc(n) + '">&times;</button>'
+          + '</span>';
+      }).join('');
+      var offer = (PROFILES || []).filter(function(p) { return chosen.indexOf(p) < 0; });
+      var addOpts = offer.map(function(p) { return '<option value="' + esc(p) + '">' + esc(p) + '</option>'; }).join('');
+      if (opts.none && chosen.indexOf('none') < 0) addOpts += '<option value="none">none</option>';
+      var lead = addOpts ? (opts.placeholder || '+ add address profile…')
+        : (PROFILES === null ? 'address profiles could not be read'
+          : chosen.length ? 'every address profile is chosen' : 'No address profiles yet');
+      return '<span class="mg-profile-pick" data-profile-pick="1" data-name="' + esc(opts.name || '') + '"'
+        + (opts.id ? ' data-id="' + esc(opts.id) + '"' : '')
+        + (opts.none ? ' data-none="1"' : '')
+        + (opts.placeholder ? ' data-placeholder="' + esc(opts.placeholder) + '"' : '') + '>'
+        + '<input type="hidden"' + nameAttr + idAttr + ' value="' + esc(held) + '">'
+        + '<span class="mg-profile-chips">' + chips + '</span>'
+        + '<select class="mg-inp mg-profile-add" data-impact="edit" onchange="mgProfileAdd(this)"'
+        + (addOpts ? '' : ' disabled') + '>'
+        + '<option value="">' + esc(lead) + '</option>' + addOpts + '</select>'
+        + '</span>';
+    };
+
+    // The picker is drawn again from the one list after a change, so what is shown and
+    // what is saved are never two things. The hidden field fires `change`, which the
+    // page's own dirty tracking and save already listen for.
+    function profileRedraw(from, how, name) {
+      var wrap = from && from.closest ? from.closest('[data-profile-pick]') : null;
+      if (!wrap) return;
+      var held = wrap.querySelector('input[type="hidden"]');
+      var html = window.mgProfileSelect({
+        name: wrap.getAttribute('data-name') || undefined,
+        id: wrap.getAttribute('data-id') || undefined,
+        none: wrap.getAttribute('data-none') === '1',
+        placeholder: wrap.getAttribute('data-placeholder') || undefined,
+        value: window.mgProfileNext(held ? held.value : '', how, name)
+      });
+      wrap.insertAdjacentHTML('beforebegin', html);
+      var fresh = wrap.previousElementSibling;
+      wrap.parentNode.removeChild(wrap);
+      var h = fresh.querySelector('input[type="hidden"]');
+      if (h && h.dispatchEvent) h.dispatchEvent(new Event('change', { bubbles: true }));
+      var s = fresh.querySelector('select');
+      if (s && s.focus) s.focus();
+    }
+    window.mgProfileAdd = function(sel) {
+      if (sel && sel.value) profileRedraw(sel, 'add', sel.value);
+    };
+    window.mgProfileRemove = function(btn) {
+      if (btn) profileRedraw(btn, 'remove', btn.getAttribute('data-name'));
+    };
+
     /* SM678: the rights editor, shared.
      *
      * These were inside files.md, rendered into a FILE's expander. They are

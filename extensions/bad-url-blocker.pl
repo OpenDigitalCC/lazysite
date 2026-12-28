@@ -56,12 +56,12 @@ if ( grep { $_ eq '--describe' } @ARGV ) {
                     note    => 'Rolling window over which probe hits are counted.',
                 },
                 {
-                    key     => 'bad_url_extra',
-                    label   => 'Extra probe paths',
-                    type    => 'text',
-                    default => '',
+                    key      => 'bad_url_extra',
+                    label    => 'Extra probe paths',
+                    type     => 'text',
+                    default  => '',
                     validate => 'Lazysite::BadUrl::validate_extra',
-                    note    => 'Comma-separated substrings to treat as probes on top of '
+                    note     => 'Comma-separated substrings to treat as probes on top of '
                         . 'the built-ins. A pattern that would block one of the site\'s own '
                         . 'pages, or nearly every address, is refused. An agent holding '
                         . 'the Config capability can add to this list too.',
@@ -81,12 +81,15 @@ if ( grep { $_ eq '--describe' } @ARGV ) {
                 },
                 # SM1321 (rulings 48, 83, 84): address profiles never counted or refused.
                 {
-                    key      => 'bad_url_exempt',
-                    label    => 'Never block',
-                    type     => 'text',
+                    key   => 'bad_url_exempt',
+                    label => 'Never block',
+                 # SM1677: picked from the address profiles that exist; `none` is offered
+                 # because this key takes it. The validator below still checks every name.
+                    type     => 'address_profiles',
+                    none     => 1,
                     default  => '',
                     validate => 'Lazysite::BadUrl::validate_exempt',
-                    note => 'Comma-separated names of address profiles (Access -> Address profiles) '
+                    note     => 'The address profiles (Access -> Address profiles) '
                         . 'whose addresses are never counted or blocked. Loopback (127.0.0.0/8, ::1) '
                         . 'is always exempt; the value none exempts nothing, loopback included. '
                         . 'A path to a file the site has is never counted.',

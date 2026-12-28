@@ -25,7 +25,7 @@ use strict;
 use warnings;
 use Exporter 'import';
 
-our @EXPORT_OK = qw(extract_function try_extract page_source layout_js fake_response_js);
+our @EXPORT_OK = qw(extract_function try_extract page_source layout_js profile_picker_js fake_response_js);
 
 # The page's source, front matter stripped. Dies if it is not there, because a
 # test naming a page that does not exist is a broken test, not a skip.
@@ -95,6 +95,32 @@ sub layout_js {
         push @js, $def, "var $name = window.$name;";
     }
     return join "\n", @js;
+}
+
+# SM1677: the shared address-profile picker (mgSetProfiles, mgLoadProfiles, mgProfileSelect,
+# mgProfileNext, mgProfileChosen, mgProfileAdd, mgProfileRemove) as JavaScript a page's
+# extracted functions can call under node. The helpers share the layout's private list of
+# names and its escaping, so the block is taken whole (from `var PROFILES` to the rights
+# editor that follows it) and run on a stand-in `window` beside the layout's own `esc`,
+# each helper then bound to a global of the same name as a browser makes it.
+sub profile_picker_js {
+    require FindBin;
+    my $path;
+    for my $up ( '..', '../..', '../../..' ) {
+        my $p = "$FindBin::Bin/$up/starter/lazysite/manager/layout.tt";
+        if ( -f $p ) { $path = $p; last }
+    }
+    die "PageScript: cannot find the manager layout from $FindBin::Bin\n" unless defined $path;
+    my $src = page_source($path);
+    my ($block) = $src =~ /(    var PROFILES = null;.*?)(?=\n    \/\* SM678: the rights editor)/s;
+    die "PageScript: the manager layout has no address-profile picker block\n" unless defined $block;
+    my ($esc) = $src =~ /(    function esc\(s\) \{.*?\n    })/s;
+    die "PageScript: the manager layout has no esc helper\n" unless defined $esc;
+    my @names = qw(mgSetProfiles mgLoadProfiles mgProfileNext mgProfileChosen mgProfileSelect mgProfileAdd mgProfileRemove);
+    return join "\n",
+        'var window = (typeof window === "undefined") ? {} : window;',
+        '(function(){', $esc, $block, '})();',
+        ( map { "var $_ = window.$_;" } @names );
 }
 
 # SM1616: a fake fetch answer that carries what the real helper (mgJson) reads: ok, status,

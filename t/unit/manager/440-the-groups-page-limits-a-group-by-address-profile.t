@@ -30,13 +30,15 @@ chomp( my $node = `sh -c 'command -v node || command -v nodejs' 2>/dev/null` );
 plan skip_all => 'node not installed' unless length $node && -x $node;
 
 my $page = PageScript::page_source("$root/starter/manager/groups.md");
+# SM1677: the rows are the shared layout's picker, so it is part of what the page runs.
 my $fns  = join "\n",
+    PageScript::profile_picker_js(),
     map { PageScript::extract_function( $page, $_ ) }
     qw(escHtml groupAddressRows chosenGroupAddresses setGroupAddresses);
 my $dir = File::Temp->newdir;
 
 my $js = <<'JS';
-var addressProfiles = [ { name: 'office' }, { name: 'vpn' }, { name: 'blocked' } ];
+mgSetProfiles([ { name: 'office' }, { name: 'vpn' }, { name: 'blocked' } ]);
 function out(o) { console.log(JSON.stringify(o)); }
 function shown(html, name) {
   var m = new RegExp('data-addr-profile="' + name + '"[^>]*>(.*?)</select>').exec(html);
@@ -54,9 +56,9 @@ out({ step: 'rows',
       ghost: shown(html, 'ghost'), both: shown(html, 'both'),
       ghostMarked: /ghost \(no such profile\)/.test(html),
       choices: /<option value=""[^>]*>Not used<\/option><option value="allow"[^>]*>Allow<\/option><option value="deny"[^>]*>Deny<\/option>/.test(html),
-      onchange: (html.match(/onchange="setGroupAddresses\('g-ed'\)"/g) || []).length,
+      onchange: (html.match(/onchange="setGroupAddresses\((?:'|&#39;)g-ed(?:'|&#39;)\)"/g) || []).length,
       impact: (html.match(/data-impact="edit"/g) || []).length });
-addressProfiles = [];
+mgSetProfiles([]);
 out({ step: 'none', text: groupAddressRows('g-x', {}) });
 
 function Sel(name, value) { this.name = name; this.value = value; }

@@ -203,6 +203,11 @@ subtest 'save: core checks the schema, the extension checks the shape and the de
     is( $r->{handler}{from_profiles}, 'office,hq', 'an address_profiles is kept as one trimmed list' );
     $r = save( id => 'h2', target => 'inbox', from_profiles => 'not a name!' );
     like( $r->{error}, qr/from_profiles: 'not a name!' is not the name of an address profile/, 'and its names are checked' );
+    # SM1677: the rule is the store's ([a-z0-9_-]{1,64}), not a looser one of its own.
+    for my $bad ( 'Office', 'hq.net' ) {
+        $r = save( id => 'h2', target => 'inbox', from_profiles => $bad );
+        like( $r->{error}, qr/from_profiles: '\Q$bad\E' is not the name of an address profile/, "'$bad' is no name the store can hold" );
+    }
     like( slurp("$d/lazysite/forms/handlers.conf"), qr/^\s+type: probe$/m, 'handlers.conf holds the type as any other' );
 
     $r = Lazysite::Handlers::action_handler_delete( 'h1', unconstrained => 1 );

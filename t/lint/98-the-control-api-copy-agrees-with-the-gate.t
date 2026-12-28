@@ -169,7 +169,9 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #   73 cookie-only, SM1352: me-passkeys, me-passkey-begin, -add, -remove - a person's own passkeys. No gate was added.
 #   76 cookie-only, SM1363: me-push, me-push-subscribe, -unsubscribe - a person's own devices. No gate was added.
 #   77 cookie-only, SM1363 ruling 196: me-phone - a person's own phone. No gate was added.
-    is( scalar @cookie_only, 77, '77 are cookie-only' );
+    #   78 cookie-only, SM1677: address-profile-names - a read of the names alone, for the pages that
+    #        name a profile. No gate was added.
+    is( scalar @cookie_only, 78, '78 are cookie-only' );
 
     # Three spot checks, one per capability state, so a wholesale re-derivation
     # cannot pass by producing a table of the right size.

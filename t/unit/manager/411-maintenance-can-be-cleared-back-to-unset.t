@@ -63,7 +63,7 @@ subtest 'the Config page\'s switch, off, sends the empty value' => sub {
     my $fn  = PageScript::extract_function( $src, 'renderSiteForm', 'config.md' );
     my $dir = site_tempdir();
     open my $js, '>', "$dir/p.js" or die $!;
-    print {$js} "var location = { protocol: 'https:', host: 'x' }; var availableLayouts = [];\n"
+    print {$js} PageScript::profile_picker_js() . "\nvar location = { protocol: 'https:', host: 'x' }; var availableLayouts = [];\n"
         . "function esc(s) { return String(s); }\n$schema\n$presets\n$fn\n"
         . "['', 'off', 'on'].forEach(function (v) {\n"
         . "  var h = renderSiteForm({ maintenance: v });\n"

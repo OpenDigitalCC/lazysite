@@ -222,6 +222,7 @@ subtest 'parity: config-set accepts exactly the pages the engine puts in the wor
 subtest 'the Config page offers both' => sub {
     my $src = page_source("$root/starter/manager/config.md");
     my $js  = join "\n",
+        PageScript::profile_picker_js(),    # SM1677: the address keys are drawn by the shared picker
         ( $src =~ /(var SITE_SCHEMA = \[.*?\n\];)/s )[0]     // die('no SITE_SCHEMA'),
         ( $src =~ /(var SERVICE_PRESETS = \{.*?\n\};)/s )[0] // die('no presets'),
         extract_function( $src, 'esc' ),

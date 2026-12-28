@@ -121,6 +121,7 @@ var FLOOR = 300;
 // may not have. Where the list is unknown the field stays a text box and says
 // so, and a configured value missing from the list is kept and marked.
 var TABLES = null;
+var PROFILES_READY = Promise.resolve();    // SM1677: the address-profile names, read before an editor is drawn
 var CONNECTORS = null;
 
 function escHtml(s) {
@@ -186,6 +187,7 @@ function cleanEditor(key) { mgDirtyGuard.clear(key); }
 // --- loading ----------------------------------------------------------------
 
 function loadChoices() {
+  PROFILES_READY = mgLoadProfiles();    // SM1677: the address profiles an address_profiles field is picked from
   fetch(API + '?action=data-tables')
     .then(function(r) { return window.mgJson(r); })
     .then(function(d) {
@@ -206,6 +208,8 @@ function loadChoices() {
 function load() {
   fetch(API + '?action=handler-list')
     .then(function(r) { return window.mgJson(r); })
+    // An editor is drawn from what is read here, so the profile names are read first (SM1677).
+    .then(function(d) { return PROFILES_READY.then(function() { return d; }); })
     .then(function(d) {
       if (!d.ok) { showStatus(d.error, true); return; }
       HANDLERS = d.handlers || [];
@@ -388,6 +392,13 @@ function fieldFor(key, f, value) {
     return pickField(id, f.label || f.key, f.type === 'table' ? TABLES : CONNECTORS, String(cur), help,
       f.type === 'table' ? 'The table list could not be read (it needs Data), so type the name.'
                          : 'The connector list could not be read (it needs Connectors), so type the id.');
+  }
+  if (f.type === 'address_profiles') {
+    // SM1677: names of address profiles are picked from the profiles that exist, never
+    // typed. The hidden field carries the id the save reads (collectHandler).
+    return '<div class="mg-field"><label for="' + id + '">' + escHtml(f.label || f.key) + '</label>'
+      + mgProfileSelect({ name: id, id: id, value: String(cur) })
+      + (help ? '<span class="mg-muted">' + escHtml(help) + '</span>' : '') + '</div>';
   }
   return '<div class="mg-field"><label for="' + id + '">' + escHtml(f.label || f.key) + '</label>'
     + '<input class="mg-inp" type="' + (f.type === 'email' ? 'email' : 'text') + '" id="' + id + '" value="' + escHtml(cur) + '">'

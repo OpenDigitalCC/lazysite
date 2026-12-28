@@ -5,7 +5,7 @@ subtitle: "A review of where an operator still types an address. Every address s
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - the owner's request of 28 December 2026, with a survey of the code on main (5a6cda483) and a design in five steps. All eight points are ruled. Step 1 (one picker, a lint, an extension field type) is built now; steps 2 to 5 follow SM1663. SM1675 is folded in. Nothing is built yet."
+status-note: "CANDIDATE - the owner's request of 28 December 2026, with a survey of the code and a design in five steps. All eight points are ruled. Step 1 is built on a branch: one picker for every control that names an address profile, a lint, and an extension field type. Steps 2 to 5 (nesting, presets, dynamic profiles, trusted_proxies by name) follow SM1663. SM1675 is folded in."
 raised: 2026-12-28
 raised-by: "the owner, 28 December 2026"
 area: security
@@ -162,3 +162,33 @@ Ruled by the owner on 28 December 2026, asked point by point:
 # Related
 
 - SM1675 (folded in), SM929, SM1134, SM1141, SM1321, SM1435, SM1662.
+
+# Built on 28 December 2026: step 1 (part A)
+
+Built on the branch `claude/sm1677-an-address-profile-is-picked-from-a-list-everywhere`, on top of the branch that files this item. Only part A. The store, nesting, presets, dynamic profiles, `trusted_proxies` and `auth_proxy_trusted_from` are untouched.
+
+What was built:
+
+- `mgProfileSelect()` in the shared manager layout, beside `mgPrincipalSelect()`, with `mgSetProfiles`, `mgLoadProfiles`, `mgProfileNext`, `mgProfileChosen`, `mgProfileAdd` and `mgProfileRemove`. Three shapes from the one helper: a multiple choice (chips with a cross and an add list, the value kept in one hidden field of the setting's name), a single choice, and the allow/deny rows the Files and Groups pages read back with `mgProfileChosen`. A name held that no profile carries is shown marked "(no such profile)" and saved as it was until the operator removes it. `none` is offered where the setting takes it (`bad_url_exempt`) and stands alone. Names that could not be read are not called missing.
+- Every control that names a profile uses it: the four Config keys (`manager_addresses`, `manager_addresses_deny`, `signin_addresses`, `signin_addresses_deny`, now type `address_profiles`), `bad_url_exempt`, a handler's fields of type `address_profiles`, and the Files and Groups pages, whose two copies of the rows and of the read-back are gone. What is saved is the comma list the text box held, and a value that came in as a string is held exactly until it is changed, so the page's unchanged-value check still sees no change.
+- A field type for extensions: the extension settings page draws a descriptor field of type `address_profiles` with the picker and reads the names only when a field asks. `extensions/bad-url-blocker.pl` declares `bad_url_exempt` with it (and `none => 1`) and keeps its validator. The page knows the type, not the extension.
+- One route for the names: the `address-profile-names` action, cookie-door only, gated by the capabilities that can edit a setting naming a profile: manage_users, manage_config, manage_content, manage_domains, and the capability of any handler type whose schema declares an `address_profiles` field, read from the type registry by field type when the request is made (today the Odoo binding's, while that extension is on; no built-in type has one). It answers the names and nothing else. Every page reads it by `mgLoadProfiles`. No capability was added.
+- One name rule: a handler field's profile name is checked by `Lazysite::Auth::AddressProfiles::valid_name`, the store's. No value found in the shipped tree or the tests is let through by the old looser rule and refused by the store's (the one with a capital, a test's `Office HQ`, was refused by both).
+- `kind` is gone from the declared parameters of `address-profile-set` and from `docs/reference/control-api-actions.md`; the dispatch still refuses a `kind` sent, by name.
+- `t/lint/2677` holds the pages to the helper, from one list of the settings and field types that take profile names. `t/unit/manager/2678` and `2679` hold the picker and the route; 360, 440 and 73 were extended.
+
+Not built: everything in parts B to F.
+
+Who could see no names: a holder of manage_config alone (the Config page and an extension's settings), and the holder of the capability of a handler type with an address-profile field, could edit a setting that names a profile and reach neither `principals` and `acl-get` (manage_content or manage_domains) nor `address-profiles` (manage_users). They are now given the names, never the entries, by `address-profile-names`.
+
+Seen and left:
+
+- `principals` and `acl-get` still carry `address_profiles`, which no page reads now. They are left as they are for any caller that reads them; removing them is a change to two answers that this step did not need.
+- `address-profile-names` is not an MCP tool: `list_address_profiles` (manage_users, names and counts for a confined caller) is the agent's route and is unchanged.
+- The Config page's `placeholder` of the four keys is no longer drawn.
+- A handler's editor opened before the names arrive says the profiles could not be read, and a second open shows them; the handlers page has the same race for its tables and connectors.
+- A handler value saved under the old looser rule with an upper-case letter or a dot could never have named a profile; its chip shows "(no such profile)" and the save is refused, naming the field and the name and echoing nothing else, until the chip is removed. Kept as it is, and said in the manual.
+- The lint reads a page's wiring by rendering a field of type `address_profiles` through each page's own drawing function. It cannot find a new free-text control whose key, type and description do not say it names profiles.
+- Files and Handlers wait for the names before drawing a card. A real read failure still shows "could not be read" in the picker.
+- The first changelog line says every capability whose page names a profile reads the names; the gate is now narrower (only a capability that can edit such a setting). Left as written; the squash may reword it.
+- The picker is checked in node with a stand-in document, as the Files and Groups rows were; it was not driven in a browser.
