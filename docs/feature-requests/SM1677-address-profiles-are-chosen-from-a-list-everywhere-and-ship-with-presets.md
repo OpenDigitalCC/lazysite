@@ -5,7 +5,7 @@ subtitle: "A review of where an operator still types an address. Every address s
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - the owner's request of 28 December 2026, with a survey of the code on main (5a6cda483) and a proposed design in six steps. Eight points for the owner. SM1675 is folded in. Nothing is built."
+status-note: "CANDIDATE - the owner's request of 28 December 2026, with a survey of the code on main (5a6cda483) and a design in five steps. All eight points are ruled. Step 1 (one picker, a lint, an extension field type) is built now; steps 2 to 5 follow SM1663. SM1675 is folded in. Nothing is built yet."
 raised: 2026-12-28
 raised-by: "the owner, 28 December 2026"
 area: security
@@ -141,6 +141,17 @@ Steps 5 and 6 change who a site believes about a visitor's address and identity,
 6. **`auth_proxy_trusted_from` by profile name** as step 6. Recommended, after step 5 has been in a release.
 7. **Literal addresses in the settings after the move.** Recommended: refused at save with a sentence naming the profile page, and still read from a hand-edited file with a `lazysite check` warning, so a site is never locked out by an upgrade.
 8. **A dynamic profile as a general mechanism**, or only `blocked-remotes` for now. Recommended: build the mechanism with one user, the blocker; the login limiter follows as its own item.
+
+Ruled by the owner on 28 December 2026, asked point by point:
+
+- Point 1: the three presets, as named and as listed ("Accept all three").
+- Point 2: presets are not editable ("Not editable").
+- Points 3 and 4: the profile is `blocked-remotes`; a block lasts until unblocked, with a setting for an end that is off by default ("blocked-remotes, no end").
+- Point 5: `local-proxies`, holding `private-networks` where nothing was set, with typed addresses moved in once ("Accept").
+- Point 6: `auth_proxy_trusted_from` takes profile names **in the same step** as `trusted_proxies` ("Yes, in the same step"). The dev agent had recommended a later step. Steps 5 and 6 of the order above are therefore one step, with one independent review before release.
+- Point 7: a typed address is refused at save, and still read from a hand-edited file with a `lazysite check` warning ("Refuse at save, still read").
+- Point 8: dynamic profiles are a general mechanism, with the blocker as the first user ("General, blocker first").
+- The order: step 1 is built now; the rest follows SM1663 ("Step 1 now, rest after SM1663").
 
 # Not checked
 
