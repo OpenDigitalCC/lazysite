@@ -144,7 +144,10 @@ subtest 'THE RESOLVED GATE IS WHAT IT WAS BEFORE THE MOVE' => sub {
 #        reads and delete; the later slices add rows.
 #   169, SM1578: the AI forms extension's rows, gated by its own capabilities (aiforms_submit for the person's
 #   174, SM1578: the AI forms extension's rows, gated by its own capabilities (aiforms_submit for the person's
-    is( scalar keys %caps, 174, '174 actions are reachable with a token' )
+#   179, SM1662 step 3: publictools-search, -read-page, -list-tables, -read-table and -site, gated ALWAYS (a PUBLIC
+#        row is gated as ALWAYS on this door, so a verified caller): the public tools extension's five reads; no
+#        capability, no write, no new grant.
+    is( scalar keys %caps, 179, '179 actions are reachable with a token' )
         or diag( 'The count moved. Either an action gained or lost a gate, or '
             . 'the move dropped one - and this table decides who may do what.' );
 

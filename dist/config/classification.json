@@ -944,6 +944,26 @@
       "path": "{DOCROOT}/../extensions/robots/lib/Lazysite/Robots",
       "mode": "0755",
       "why": "as ../lib - SM1645, the crawler list (Lazysite::Robots::Crawlers)"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/publictools",
+      "mode": "0755",
+      "why": "as ../extensions - SM1662, the public tools extension's payload beside its descriptor. Code and read-only; the extension keeps no store of its own"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/publictools/lib",
+      "mode": "0755",
+      "why": "as ../lib - the public tools extension's own modules (its payload lib, the X1 layout)"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/publictools/lib/Lazysite",
+      "mode": "0755",
+      "why": "as ../lib"
+    },
+    {
+      "path": "{DOCROOT}/../extensions/publictools/lib/Lazysite/Publictools",
+      "mode": "0755",
+      "why": "as ../lib - SM1662, the settings, the child-process runner and the five read tools (Lazysite::Publictools::Config, Child, Actions)"
     }
   ]
 }
