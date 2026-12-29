@@ -38,7 +38,9 @@ sub run {
     delete $ENV{BENCH_SURFACES_CONSTRAINED};
     delete $ENV{BENCH_COUNTERS_STUB};
     delete $ENV{BENCH_COUNTERS_CLONE_OF};
-    my $r = run_child( [ '/bin/bash', $sh, '--counters', '--n', 2, '--surface', 'page', @args ], stderr => 'merge', timeout => 600 );
+# A counters run is about 20 s of work alone. Its bound is what keeps the file inside the gate's 900 s: the file
+# starts two real runs, so a run that waits on something fails here by name, with what it printed, in 2 x 240 s.
+    my $r = run_child( [ '/bin/bash', $sh, '--counters', '--n', 2, '--surface', 'page', @args ], stderr => 'merge', timeout => 240 );
     return ( $? >> 8, $r->{out} );
 }
 
@@ -89,7 +91,7 @@ sub json_file { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return dec
 
 # --- R1: the baseline is a clone's, in a fresh directory that is gone afterwards
 SKIP: {
-    skip 'strace is not installed on this host', 7 unless on_path('strace');
+    skip 'strace is not installed on this host', 6 unless on_path('strace');
     my $base = "$d/clean";
     make_path($base);
     my $file = "$d/baseline.json";
@@ -102,19 +104,26 @@ SKIP: {
     is( scalar @left, 0, '...and the clone is removed afterwards' ) or diag("@left");
     ok( -f $file, '...and the baseline is written where it was asked to be' );
 
-# a place with no lib above it is the gate's: the baseline and a check of the same tree agree
-    my ( $rc2, $out2 ) = run( $base, '--check', '--counters-file', $file );
-    is( $rc2, 0, 'a check against that baseline passes, whichever directory the tree sits in' ) or diag($out2);
+# This test's subject is WHERE the baseline is taken, and its counts: processes, failed stats, modules. cpu_ms
+# is the host's, not the place's: the same tree measured twice, minutes apart, gave 240 ms and 365 ms on the gate
+# machine with six jobs side by side (the clock of a busy host, not the code), so the check here is made against a
+# copy of the baseline that holds the counts alone. The real gate keeps its cpu_ms margin (tools/bench-surfaces.pl).
+    my $counts = json_file($file);
+    delete $_->{cpu_ms} for values %{ $counts->{surfaces} || {} };
+    my $file_counts = "$d/baseline-counts.json";
+    open my $cf, '>', $file_counts or die "$file_counts: $!";
+    print {$cf} JSON::PP->new->canonical->encode($counts);
+    close $cf;
 
-    # the same count from another depth of the clean place
+# one check, from a deeper clean place than the baseline's: the baseline and a check of the same tree agree
+# whichever directory the tree sits in (a second baseline there, as this test once took, doubled the runs)
     my $deep = "$d/a/b/c/clean";
     make_path($deep);
-    my $file2 = "$d/baseline2.json";
-    my ( $rc3, $out3 ) = run( $deep, '--baseline', '--counters-file', $file2 );
-    is( $rc3, 0, 'a baseline taken from a deeper clean place' ) or diag($out3);
-    my $one = -f $file  ? json_file($file)  : {};
-    my $two = -f $file2 ? json_file($file2) : {};
-    is( $two->{surfaces}{'page/cgi'}{failed_stats}, $one->{surfaces}{'page/cgi'}{failed_stats}, '...counts the same failed stats' );
+    my ( $rc2, $out2 ) = run( $deep, '--check', '--counters-file', $file_counts );
+    is( $rc2, 0, 'a check against that baseline passes, whichever directory the tree sits in' ) or diag($out2);
+    my ($deep_stats) = $out2 =~ m{^\s*page/cgi\s.*?failed_stats (\d+)}m;
+    my $one = json_file($file);
+    is( $deep_stats, $one->{surfaces}{'page/cgi'}{failed_stats}, '...counting the same failed stats as the baseline' );
 }
 
 # --- R3: the processor's lookup stops at the first candidate that has the module

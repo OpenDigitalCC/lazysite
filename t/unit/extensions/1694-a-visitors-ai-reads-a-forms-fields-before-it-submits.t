@@ -434,11 +434,17 @@ subtest 'a verified account gets what the public gets; the call is a read at the
 
     # No wait of three seconds, even for a page whose token is fresh.
     stub_page( 'fresh', form => 'contact', ts => int( time() ) );
+    # The floor is 3 s; the call is timed against the same call on a page whose token is old, so a slow host moves both.
+    stub_page( 'old', form => 'contact' );
+    my $t00  = time();
+    my ($q0) = fields_of( undef, '/old', env => \%STUB );
+    my $base = time() - $t00;
+    ok( res($q0)->{ok}, 'a page with an old token is answered' ) or diag explain $q0;
     my $t0   = time();
     my ($q)  = fields_of( undef, '/fresh', env => \%STUB );
     my $took = time() - $t0;
     ok( res($q)->{ok}, 'a page with a fresh token is answered' ) or diag explain $q;
-    ok( $took < 2.5,   "and the call does not wait for the handler's floor ($took s)" );
+    ok( $took < $base + 2, sprintf( "and the call does not wait for the handler's floor (%.2f s, against %.2f s for a page with an old token; a wait adds 3 s)", $took, $base ) );
 
     # The read limit counts it; the write limit does not.
     set_conf( "$d/lazysite/lazysite.conf", mcp_public_read_per_address_hour => 2, mcp_public_write_per_address_hour => 1 );
@@ -651,28 +657,45 @@ subtest 'a hostile page costs time in proportion to its length' => sub {
         my ($j) = fields_of( undef, "/$name", env => \%STUB );
         return ( $j, time() - $t0 );
     };
-    my $limit = 4;
-    my ( $j, $s );
-    ( $j, $s ) = $time->( 'hsel', fields => '<select name="a">' x 15_000 );
+
+    # Wall seconds on a busy host measure the host, so a page is timed at one size and at a larger one
+    # and the cost may grow by no more than twice the growth of the page (linear is 1 times, a
+    # quadratic scan the square). Each ratio is between two calls in this one test, so a host that is
+    # slow for both moves neither; the fixed cost of a call only lowers a ratio. The absolute backstop
+    # stays at 30 s a call: a quadratic scan takes minutes on 1 MB, and these take well under 2 s here.
+    my $backstop = 30;
+    my $pair     = sub {
+        my ( $what, $grow, $small, $big ) = @_;
+        my $ratio = $small > 0 ? $big / $small : 0;
+        ok( $big < $backstop, sprintf( '%s: %.2f s (backstop %d s)', $what, $big, $backstop ) );
+        ok( $ratio < 2 * $grow, sprintf( '%s: %.1f times the page costs %.2f times the time (%.2f s to %.2f s; ceiling %.0f times)', $what, $grow, $ratio, $small, $big, 2 * $grow ) );
+    };
+    my ( $j, $s, $s0 );
+    ( $j, $s0 ) = $time->( 'hsel', fields => '<select name="a">' x 15_000 );
     ok( res($j)->{ok}, 'unclosed selects inside the form (255 KB): answered' ) or diag explain $j;
-    ok( $s < $limit, sprintf( '... in %.2f s', $s ) );
     ( $j, $s ) = $time->( 'hsel1', fields => '<select name="a">' x 61_000 );
     ok( $j->{result}, '1 MB of unclosed selects inside the form: answered, or refused' );
-    ok( $s < $limit,  sprintf( '... in %.2f s', $s ) );
-    ( $j, $s ) = $time->( 'hinp', fields => '<input ' x 20_000 );
+    $pair->( 'unclosed selects', 61 / 15, $s0, $s );
+    ( $j, $s0 ) = $time->( 'hinp', fields => '<input ' x 20_000 );
     ok( $j->{result}, 'unclosed inputs inside the form (140 KB): answered, or refused' );
-    ok( $s < $limit,  sprintf( '... in %.2f s', $s ) );
     ( $j, $s ) = $time->( 'hinp1', fields => '<input ' x 150_000 );
     ok( $j->{result}, '1 MB of unclosed inputs inside the form: answered, or refused' );
-    ok( $s < $limit,  sprintf( '... in %.2f s', $s ) );
-    ( $j, $s ) = $time->( 'hafter', after => '<input ' x 150_000 );
+    $pair->( 'unclosed inputs', 150 / 20, $s0, $s );
+    ( $j, $s0 ) = $time->( 'hafter0', after => '<input ' x 75_000 );
+    ( $j, $s )  = $time->( 'hafter',  after => '<input ' x 150_000 );
     ok( res($j)->{ok} && @{ res($j)->{fields} } == 2, 'a form closed before 1 MB of unclosed inputs: still listed' ) or diag explain $j;
-    ok( $s < $limit, sprintf( '... in %.2f s', $s ) );
-    stub_page( q(hsub), form => q(contact), after => q(<input ) x 150_000 );
-    my $t0 = time();
-    my ($k) = submit( undef, q(/hsub), { name => q(x) }, env => \%STUB );
-    ok( $k->{result},          q(publictools_submit_form reads the same page) );
-    ok( time() - $t0 < $limit, sprintf( q(... in %.2f s), time() - $t0 ) );
+    $pair->( 'a form closed before the unclosed inputs', 2, $s0, $s );
+    my $sub = sub {
+        my ( $name, $n ) = @_;
+        stub_page( $name, form => q(contact), after => q(<input ) x $n );
+        my $t0 = time();
+        my ($r) = submit( undef, "/$name", { name => q(x) }, env => \%STUB );
+        return ( $r, time() - $t0 );
+    };
+    my ( $k0, $c0 ) = $sub->( q(hsub0), 75_000 );
+    my ( $k,  $c )  = $sub->( q(hsub),  150_000 );
+    ok( $k->{result}, q(publictools_submit_form reads the same page) );
+    $pair->( 'publictools_submit_form', 2, $c0, $c );
     set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact', publictools_output_kb => undef );
 };
 
@@ -738,21 +761,40 @@ subtest 'a form past 500,000 characters is read, and the scan\'s field bound, th
     is( scalar( () = $pf->( "<form>$hid<input name=a x=\"" . ( 'b' x 300_000 ) . '"></form>' ) ), 1, 'a quoted value of 300,000 bytes is read' );
     my ($q) = $pf->("<form>$hid<input name=a title=\"x>y\"><input name=b></form>");
     is_deeply( [ map { $_->{name} } @{ $q->{fields} } ], [qw(a b)], 'a ">" inside a quoted value does not end the tag' );
+
+    # A fixed ceiling on CPU seconds measures the host (six jobs side by side lifted a 0.7 s scan past
+    # 1 s). What a scan must not do is cost more than its input: twice the input costs about twice the
+    # CPU (2.0 to 2.1 measured on the inputs below), a quadratic scan four times. So
+    # each input is run at its size and at twice its size, the best of three runs each (a busy host
+    # only adds time to a run, never takes it away), and the ratio must stay under 3. One generous
+    # absolute backstop per input stays: 20 s of CPU at the input's size (a quadratic scan takes
+    # minutes on 1 MB; the same scan takes 0.07 to 0.73 s here).
     my $cpu = sub { my ($h) = @_; my ( $u0, $s0 ) = times; my @f = Lazysite::Publictools::Actions::_page_forms($h); my ( $u1, $s1 ) = times; return ( $u1 - $u0 ) + ( $s1 - $s0 ) };
-    my $c6 = $cpu->( "<form>$hid<label for=a>" . ( 'a<b>' x 250_000 ) . '</label></form>' );
-    ok( $c6 < 1, sprintf( '1 MB of "a<b>" in one label, label and form closed: %.2f s of CPU', $c6 ) );
-    my $c7 = $cpu->( '<input' . ( ' x' x 500_000 ) . '>' );
-    ok( $c7 < 1, sprintf( '1 MB of " x" in one tag: %.2f s of CPU', $c7 ) );
-    my $c1 = $cpu->( "<form>$hid" . ( '<input name=a>' x 71_000 ) . '</form>' );
-    ok( $c1 < 1, sprintf( '1 MB of inputs: %.2f s of CPU', $c1 ) );
-    my $c2 = $cpu->( '<' x 1_000_000 );
-    ok( $c2 < 0.6, sprintf( '1 MB of "<": %.2f s of CPU', $c2 ) );
-    my $c3 = $cpu->( "<form>$hid<template>" . ( '<input name=a>' x 71_000 ) . '</template></form>' );
-    ok( $c3 < 1, sprintf( '1 MB of inputs inside a template: %.2f s of CPU', $c3 ) );
-    my $flagged = "<form>$hid" . ( q(<select name=a>) x 61_000 ) . q(</form>);
-    utf8::upgrade($flagged);
-    my $c4 = $cpu->($flagged);
-    ok( $c4 < 1, sprintf( q(1 MB of selects as a string of characters (as the page arrives): %.2f s of CPU), $c4 ) );
+    my $best = sub {
+        my ($h) = @_;
+        my $m;
+        for ( 1 .. 3 ) { my $c = $cpu->($h); $m = $c if !defined $m || $c < $m }
+        return $m;
+    };
+    my $grows_in_proportion = sub {
+        my ( $what, $make, $scale ) = @_;
+        my $at_size  = $best->( $make->(1) );
+        my $at_twice = $best->( $make->(2) );
+        my $ratio    = $at_size > 0 ? $at_twice / $at_size : 0;
+        ok( $at_size < 20, sprintf( '%s: %.2f s of CPU (backstop 20 s)', $what, $at_size ) );
+        ok( $ratio < 3, sprintf( '%s: twice the input costs %.2f times the CPU (%.2f s to %.2f s; linear is 2, quadratic 4; ceiling 3)', $what, $ratio, $at_size, $at_twice ) );
+    };
+    $grows_in_proportion->( '1 MB of "a<b>" in one label, label and form closed', sub { "<form>$hid<label for=a>" . ( 'a<b>' x ( 250_000 * $_[0] ) ) . '</label></form>' } );
+    $grows_in_proportion->( '1 MB of " x" in one tag', sub { '<input' . ( ' x' x ( 500_000 * $_[0] ) ) . '>' } );
+    $grows_in_proportion->( '1 MB of inputs', sub { "<form>$hid" . ( '<input name=a>' x ( 71_000 * $_[0] ) ) . '</form>' } );
+
+    # "<" costs 0.07 s per MB, a few ticks of the 0.01 s CPU clock, so its ratio is rougher (2.0 to 2.3 measured); a quadratic scan is far past 3 all the same.
+    $grows_in_proportion->( '1 MB of "<"', sub { '<' x ( 1_000_000 * $_[0] ) } );
+    $grows_in_proportion->( '1 MB of inputs inside a template', sub { "<form>$hid<template>" . ( '<input name=a>' x ( 71_000 * $_[0] ) ) . '</template></form>' } );
+    $grows_in_proportion->(
+        q(1 MB of selects as a string of characters (as the page arrives)),
+        sub { my $f = "<form>$hid" . ( q(<select name=a>) x ( 61_000 * $_[0] ) ) . q(</form>); utf8::upgrade($f); $f }
+    );
 };
 
 subtest 'a tag name ends only at white space, a slash or ">": another element is not input, and another end tag does not close the form' => sub {
