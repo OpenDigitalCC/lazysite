@@ -211,6 +211,25 @@ var SITE_SCHEMA = [
     on: 'enabled', off: 'disabled', default: 'disabled',
     group: 'Services: agent and CLI access (Claude Code, Desktop, scripts)',
     note: 'How an agent turns the one-time PAIRING KEY from "Generate agent brief" into a working token, and how it rotates one later. Off by default; when off the key cannot be redeemed, so a brief you issue cannot be used. Enable while provisioning agents; it can go off again afterwards, though rotation stops with it.' },
+  // SM1686 (ruled 29 December 2026): the public switch and its four hourly limits, set here
+  // as the door switches above are. The switch opens the MCP door to a caller with no account;
+  // an empty limit leaves the engine's default (the placeholder).
+  { key: 'mcp_public', label: 'Public tools (callers with no account)', type: 'toggle',
+    on: 'true', off: 'false', default: 'false',
+    group: 'Services: public tools for callers with no account',
+    note: 'On: callers with no account may list and call the tools extensions declare public, counted by the hour for each address and for the site, while the MCP connector is on.' },
+  { key: 'mcp_public_write_per_address_hour', placeholder: '10', label: 'Writes an hour, for each address', type: 'text', default: '',
+    group: 'Services: public tools for callers with no account',
+    note: 'A whole number from 1 to 100000; blank uses 10. Calls that change something, counted for each address (an IPv6 address by its /64).' },
+  { key: 'mcp_public_write_per_hour', placeholder: '200', label: 'Writes an hour, for the site', type: 'text', default: '',
+    group: 'Services: public tools for callers with no account',
+    note: 'A whole number from 1 to 100000; blank uses 200. Calls that change something, counted for the whole site.' },
+  { key: 'mcp_public_read_per_address_hour', placeholder: '120', label: 'Reads an hour, for each address', type: 'text', default: '',
+    group: 'Services: public tools for callers with no account',
+    note: 'A whole number from 1 to 100000; blank uses 120. Calls that only read, counted for each address.' },
+  { key: 'mcp_public_read_per_hour', placeholder: '2000', label: 'Reads an hour, for the site', type: 'text', default: '',
+    group: 'Services: public tools for callers with no account',
+    note: 'A whole number from 1 to 100000; blank uses 2000. Calls that only read, counted for the whole site.' },
   // SM698: which stylesheet the manager itself wears. A NAME from a closed set,
   // resolved by the processor - the value reaches a <link href> on every manager
   // page, so a free-form string here would be a stylesheet-injection surface.
@@ -362,7 +381,9 @@ function loadSiteSettings() {
 
       var values = data.config || {};
       loadedValues = values;
+      publicOffer = data.public_offer || null;
       container.innerHTML = renderSiteForm(values);
+      refreshPublicHalf();
       applyShowWhen(container);
       refreshServiceCounts();      // fills in if the counts already arrived
       loadCapabilityHolders();
@@ -664,6 +685,8 @@ function renderSiteForm(values) {
     // rather than being held by anyone) - which is why this is driven by the
     // server's channel_for_key map rather than by the group heading.
     html += '<div class="mg-config-help mg-holder-line" id="cfg-holders-' + esc(f.key) + '"></div>';
+    // SM1686: which half of the public tools is missing; filled by refreshPublicHalf.
+    if (f.key === 'mcp_public') html += '<div class="mg-config-help" id="cfg-public-half"></div>';
     html += '</div>';
   });
   // Close the last group's card before the actions, which sit outside the
@@ -694,7 +717,32 @@ function applyShowWhen(container) {
 // warn on leaving) via the shared mgDirtyGuard in the manager layout - the same
 // guard every explicit-save manager page uses. Programmatic population doesn't
 // fire these.
-function markSiteDirty()  { mgDirtyGuard.set('site-settings', 'site-dirty'); }
+function markSiteDirty()  { mgDirtyGuard.set('site-settings', 'site-dirty'); refreshPublicHalf(); }
+
+// SM1686: the public tools need two halves, the switch and an extension that offers them.
+// config-read says which extensions declare public tools and whether each is on (by the
+// name each declares); this says which half is missing. Core names no extension: the names
+// are the extensions' own. Text only, never markup.
+var publicOffer = null;
+function publicHalfText(switchValue, offer) {
+  if (!offer) return '';
+  var on = offer.on || [], off = offer.off || [];
+  var isOn = String(switchValue) === 'true';
+  if (isOn && !on.length) {
+    return off.length
+      ? 'The switch is on, but no extension that offers public tools is on, so callers with no account are shown nothing. Turn on, on the Extensions page: ' + off.join(', ') + '.'
+      : 'The switch is on, but no installed extension offers public tools, so callers with no account are shown nothing.';
+  }
+  if (!isOn && on.length) {
+    return 'On and offering public tools: ' + on.join(', ') + '. The switch is off, so callers with no account are not shown them.';
+  }
+  return '';
+}
+function refreshPublicHalf() {
+  var el = document.getElementById('cfg-public-half');
+  var h = document.getElementById('cfg-mcp_public');
+  if (el && h) el.textContent = publicHalfText(h.value, publicOffer);
+}
 function clearSiteDirty() { mgDirtyGuard.clear('site-settings'); }
 
 // SM114: aggregate the checked group boxes into the hidden comma-separated value.

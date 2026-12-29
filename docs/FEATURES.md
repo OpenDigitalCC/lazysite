@@ -1890,7 +1890,11 @@ incomplete" vs "credential expired/revoked". A token client is never an operator
 per-file ACLs bind it as over WebDAV; each tool declares a required capability;
 reads are not audited unless refused or failed, writes are recorded as material events.
 
-**Public tools (SM1662, off by default).** With `mcp_public: true` in `lazysite.conf`,
+**Public tools (SM1662, off by default).** With `mcp_public` on (SM1686: the public
+tools switch and its four hourly limits are set on the manager's Config page, beside the
+other door switches, or by `config-set`, under the Services capability `manage_services`
+that `mcp_enabled` needs, and the change is audited; `mcp_public: true` in
+`lazysite.conf` reads the same),
 a request that sends no `Authorization` header at all is listed, and may call, the
 tools an extension declares public (`gate => 'PUBLIC'`), and only those: any other
 name answers the same `401`, and a header that does not verify is refused, never

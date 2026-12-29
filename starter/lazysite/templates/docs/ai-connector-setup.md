@@ -160,8 +160,8 @@ MCP
   [Tools](/docs/ai-connector-tools#tools)). `initialize` and `tools/list` are
   open (discovery); a `tools/call` requires authentication. An unauthenticated tool call returns
   HTTP 401 with a `WWW-Authenticate` challenge so an OAuth client starts the
-  sign-in flow. That is what the endpoint does unless the operator has set
-  `mcp_public: true` in `lazysite.conf` (see [Public tools](/docs/ai-connector-tools#publictools)).
+  sign-in flow. That is what the endpoint does unless the operator has turned on
+  the public tools switch on the manager's Config page (`mcp_public: true` in `lazysite.conf`; see [Public tools](/docs/ai-connector-tools#publictools)).
   The `publictools` extension, once switched on, gives such a caller five read tools: search,
   read a page, list and read the published tables, and the site's details,
   and one that submits a form the site lists (see [The public tools extension](/docs/ai-connector-tools#thepublictoolsextension)).

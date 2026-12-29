@@ -595,7 +595,8 @@ different instance) -> site_apply on the target -> verify.**
 
 An extension may declare a tool public (a row with `gate => 'PUBLIC'`). It is
 for what a site already offers every visitor: a search, a page, a price. It is
-off unless the operator sets `mcp_public: true` in `lazysite.conf`; with it off
+off unless the operator turns it on, with the public tools switch on the manager's
+Config page (or `mcp_public: true` in `lazysite.conf`); with it off
 nothing here applies and every answer of the endpoint is as described above.
 
 With it on:
@@ -616,8 +617,10 @@ A public call is counted, once it is past the maintenance and instance-wide chec
 /64) and for the site, in the last hour, as a read or a write (a tool that
 changes something, a sensitive one included). Past a limit the call is a
 JSON-RPC error with `error.data.kind` `rate`, `retryable` true and `retry_after`
-in seconds. The limits are set in `lazysite.conf`, whole numbers from 1 to
-100000, and each takes its default when the value is anything else:
+in seconds. The limits are set on the manager's Config page, beside the switch,
+or in `lazysite.conf`: whole numbers from 1 to 100000. The Config page refuses
+anything else when you save; a value written into the file by hand that is
+anything else takes the default:
 
 | Setting | Default |
 |---|---|
@@ -657,7 +660,7 @@ kinds `lock-held`, `locked`, `rate-limited` and `busy`.
 ### The public tools extension
 
 The `publictools` extension (off until an operator switches it on on the Extensions
-page) declares six public read tools and one that submits a form (see Submitting a form, below). It needs `mcp_public: true` as well before a
+page) declares six public read tools and one that submits a form (see Submitting a form, below). It needs the public tools switch on the Config page (`mcp_public: true`) as well before a
 caller with no credential can reach them; a verified account may call them too, and
 is answered exactly as a visitor with no account is. Its rights are never used.
 

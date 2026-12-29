@@ -73,13 +73,20 @@ sub action_config_read {
         app_offline_pages app_update
         maintenance maintenance_page maintenance_until
         permissions_policy_allow audit_reads
-        mcp_enabled oauth_enabled control_api_enabled token_exchange_enabled);
+        mcp_enabled oauth_enabled control_api_enabled token_exchange_enabled
+        mcp_public mcp_public_write_per_address_hour mcp_public_write_per_hour
+        mcp_public_read_per_address_hour mcp_public_read_per_hour);
     if ( open my $fh, '<', "$LAZYSITE_DIR/lazysite.conf" ) {
         while ( my $line = <$fh> ) {
             next unless $line =~ /^(\w+)\s*:\s*(.*?)\s*$/;
             $out{$1} = $2 if exists $out{$1};
         }
         close $fh;
+    }
+    # SM1686: the page's toggle carries true or false; the engine reads a switch in any of
+    # its spellings (Util::_conf_bool), so a value written by hand is shown as it is read.
+    if ( length $out{mcp_public} ) {
+        $out{mcp_public} = lc( $out{mcp_public} ) =~ /\A(?:1|on|yes|true|enabled)\z/ ? 'true' : 'false';
     }
     # SM917: %out keeps its declared defaults when the conf will not open, so the
     # manager would show the DEFAULTS as though they were the site's settings.
@@ -90,7 +97,14 @@ sub action_config_read {
     no warnings 'once';
     local $Lazysite::Auth::AddressProfiles::AUTH_DIR = "$LAZYSITE_DIR/auth";
     my $proxy = Lazysite::Auth::AddressProfiles::front_end_warning();
-    return { ok => 1, config => \%out, ( defined $proxy ? ( proxy_warning => $proxy ) : () ) };
+    # SM1686: which extensions offer tools to a caller with no account, as they declare
+    # themselves, so the page can say which half of the public tools is missing.
+    my $offer = eval {
+        require Lazysite::Extensions::Declared;
+        Lazysite::Extensions::Declared::public_offer($DOCROOT);
+    };
+    return { ok => 1, config => \%out, ( defined $proxy ? ( proxy_warning => $proxy ) : () ),
+        ( $offer ? ( public_offer => $offer ) : () ) };
 }
 
 # SM179 P6: translation-coverage status for a language set. Read-only. `group`
@@ -311,13 +325,18 @@ sub action_config_set {
     # is instance-wide and unpleasant, and the manager UI survives it - so an
     # operator can undo it from inside the product. Disabling the manager is
     # the one that removes the undo.
+    # SM1686 (ruled 29 December 2026): and the public switch with its four hourly limits,
+    # which decide whether a caller with no account may use the MCP door and how often. The
+    # same capability gates them, no wider; they are settable over a token as mcp_enabled is.
     # SM633: the five that turn a SURFACE on or off, as opposed to the ones that
     # change what the site looks like or is called. Named once, here, and read
     # by the capability check below - a second list would be the way the two
     # halves of this rule start disagreeing.
     my %SERVICE_KEY = map { $_ => 1 }
         qw(webdav_enabled mcp_enabled oauth_enabled control_api_enabled
-        token_exchange_enabled);
+        token_exchange_enabled
+        mcp_public mcp_public_write_per_address_hour mcp_public_write_per_hour
+        mcp_public_read_per_address_hour mcp_public_read_per_hour);
 
     my %allow = map { $_ => 1 }
         qw(site_name site_url search_default webdav_enabled layout theme nav_file
@@ -331,7 +350,9 @@ sub action_config_set {
         app_offline_pages app_update
         maintenance maintenance_page maintenance_until
         permissions_policy_allow audit_reads
-        mcp_enabled oauth_enabled control_api_enabled token_exchange_enabled);
+        mcp_enabled oauth_enabled control_api_enabled token_exchange_enabled
+        mcp_public mcp_public_write_per_address_hour mcp_public_write_per_hour
+        mcp_public_read_per_address_hour mcp_public_read_per_hour);
 
     # SM612: settable, but NOT BY A TOKEN CLIENT. The operator toggles the
     # manager on its own Config page over a cookie session; a partner grant
@@ -399,6 +420,30 @@ sub action_config_set {
         && defined $value && $value !~ /^(?:enabled|disabled)$/ )
     {
         return { ok => 0, error => "$key must be 'enabled' or 'disabled'" };
+    }
+    # SM1686 (ruled 29 December 2026): the public switch and its four hourly limits are set
+    # here, under the capability the other door switches need (above). The switch takes the
+    # spellings the engine reads (Util::_conf_bool) and is kept as true or false; a spelling the
+    # engine would read as off by accident (a typo) is refused. A limit takes what
+    # Lazysite::PublicCalls::limits takes (a whole number from 1 to 100000, no leading zero);
+    # anything else it would silently replace by the default, so it is refused here. Empty
+    # clears a limit back to the default.
+    if ( $key eq 'mcp_public' ) {
+        my $v = lc( $value // '' );
+        $v =~ s/\A\s+|\s+\z//g;
+        if    ( $v =~ /\A(?:true|on|yes|1|enabled)\z/ )   { $value = 'true' }
+        elsif ( $v =~ /\A(?:false|off|no|0|disabled)\z/ ) { $value = 'false' }
+        else {
+            return { ok => 0, kind => 'invalid', field => $key,
+                error => 'mcp_public must be true or false (on, yes, 1 and enabled also mean true; off, no, 0 and disabled mean false)' };
+        }
+    }
+    if ( $key =~ /\Amcp_public_(?:write|read)_per_(?:address_)?hour\z/ ) {
+        $value = '' unless defined $value;
+        $value =~ s/\A\s+|\s+\z//g;
+        return { ok => 0, kind => 'invalid', field => $key,
+            error => "$key must be a whole number from 1 to 100000 (empty uses the default)" }
+            if length $value && !( $value =~ /\A[1-9]\d{0,5}\z/ && $value <= 100_000 );
     }
     if ( $key eq 'manager' && defined $value && $value !~ /^(?:enabled|disabled)$/ ) {
         return { ok => 0, error => "manager must be 'enabled' or 'disabled'" };
@@ -575,7 +620,9 @@ sub action_config_set {
         app_name app_short_name app_scope app_start_url app_theme_colour app_background_colour
         app_icon_64 app_icon_192 app_icon_512 app_icon_maskable app_shell
         app_offline_pages app_update maintenance maintenance_page maintenance_until
-        permissions_policy_allow audit_reads);
+        permissions_policy_allow audit_reads
+        mcp_public_write_per_address_hour mcp_public_write_per_hour
+        mcp_public_read_per_address_hour mcp_public_read_per_hour);
     return { ok => 0,
         error => "A value is required: '$key' has no default to fall back to, so it "
             . 'cannot be cleared (the keys that can are '

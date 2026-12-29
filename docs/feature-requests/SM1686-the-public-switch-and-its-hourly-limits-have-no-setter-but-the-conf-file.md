@@ -4,8 +4,8 @@ title: "SM1686: the public switch and its hourly limits have no setter but the c
 subtitle: "mcp_public, and the four hourly limits of the public tools, are not in the Config page, the config-read list or the config-set allow-list. An operator with the manager and no host access cannot switch the public tools on."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - raised by the testing agent from the edge test site, 29 December 2026 (0.17.23). Confirmed at this commit: mcp_public and the four limits are in none of the manager's key lists or pages. Whether the manager may set the switch is the owner's to rule; both positions are set out and none is recommended."
+status: shipped
+status-note: "SHIPPED (next release) - ruled by the owner on 29 December 2026: the manager sets it. config-read and config-set take mcp_public and the four hourly limits under manage_services as mcp_enabled is, limits refused outside 1 to 100000, the change audited; the Config page shows them and says which half is missing; the door follows at once. Tests: manager/1686, manager/1687, mcp/1686."
 raised: 2026-12-29
 raised-by: "the lazysite testing agent, from the edge test site, 29 December 2026"
 area: manager
@@ -37,23 +37,16 @@ Read at `31ce57498`.
 - The operator's documents say the file: `docs/FEATURES.md:1893` ("With `mcp_public: true` in `lazysite.conf`") and `starter/lazysite/templates/docs/ai-connector-tools.md:598` ("off unless the operator sets `mcp_public: true` in `lazysite.conf`") and `:603-627` (the four limits "are set in `lazysite.conf`, whole numbers from 1 to 100000").
 - So the documents say the file and no document says the manager is meant not to set it, or meant to.
 
-# The two positions
+# The ruling
 
-Neither is recommended here. The ruling is the owner's.
+The owner ruled on 29 December 2026: **the manager sets it.** The Config page and `config-set` set `mcp_public` and its four hourly limits as they set `mcp_enabled` and the other door switches, under the same capability (`manage_services`, with `manage_config`), over a cookie session or a token as `mcp_enabled` is, and the change is audited as every `config-set` is. The four limits follow the switch, each held to the range `PublicCalls.pm` reads (a whole number from 1 to 100000) and refused at save outside it.
 
-**Position A, the manager sets it.** The other switches that decide whether a surface answers (`webdav_enabled`, `mcp_enabled`, `oauth_enabled`, `control_api_enabled`, `token_exchange_enabled`) are set on the Config page and by `config-set` under their own capability, `manage_services` (SM633, `Config.pm:318-321` and `:388`), and the manager survives their being switched off, so an operator can undo it from inside the product (the comment at `Config.pm:296-312`). `mcp_public` is read as `mcp_enabled` is. An operator with the manager and no shell account (a hosted site) has no other way. The key could be made one that only a cookie session may set, as `manager` and the address lists are (`%cookie_only_key`, `Config.pm:342-343`), so a token cannot switch it.
+# What was built
 
-**Position B, the file only.** The switch opens a door to a caller who holds no account and no credential, a different kind of decision from the five surface switches, which admit callers who hold one. Setting it by editing a file on the host puts it behind host access, which is the owner's, and no account or token held by anyone with the manager, nor an AI acting through one, can change it. The documents already name the file. The cost is the one the testing agent met: an operator without the host cannot use the public tools, and a test of them needs a host-side step.
-
-# What is not settled
-
-- Whether the four limits follow the switch or are ruled apart. They have validation of their own (whole numbers 1 to 100000, else the default) in `PublicCalls.pm`.
-- Whether the manager page for the extension should state that the switch is set on the host, if position B stands. At present its message reports the state and says nothing about where it is set (`extensions/publictools.pl:233`).
-
-# The smallest change under each ruling
-
-- A: add `mcp_public` to the `%out` and `%allow` lists, to `%SERVICE_KEY` (so it needs `manage_services`) and to `%cookie_only_key` if a token may not set it, with a toggle on the Config page beside `mcp_enabled`; the four limits get number fields or stay in the file. The lint that holds the Config page and the allow-list in step (`t/lint/18-config-key-parity.t`, named in `Config.pm:63`) names the lists to change together.
-- B: say in the Extensions message, the SM1662 section of `docs/SECURITY.md` and the operator's guide that the switch is set in `lazysite.conf` on the host and by no other door, and give the test plan a host-side step.
+- `config-read` lists the five; `config-set` takes them, the five in `%SERVICE_KEY`; the switch takes the spellings the engine reads and is kept as `true` or `false`.
+- The Config page has a card after the door switches with the switch, one sentence on what it does, the four limits with their defaults as placeholders, and a line saying which half of the public tools is missing, read from what the extensions declare (`config-read` answers `public_offer`), with no extension named in core.
+- The Extensions page's message for the public tools extension points at the Config page.
+- Tests: `t/unit/manager/1686`, `1687`, `t/unit/mcp/1686`.
 
 # Related
 

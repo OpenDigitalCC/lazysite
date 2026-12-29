@@ -212,6 +212,26 @@ sub _extension_state {
     return ( $on, $label );
 }
 
+# SM1686: WHICH EXTENSIONS OFFER TOOLS TO A CALLER WITH NO ACCOUNT, as the site's index has
+# them: every extension with a row gated PUBLIC, by the name it declares itself under, in
+# two lists, those that are on and those that are off. The Config page says from this which
+# half of the public tools is missing (the switch, or an extension); core names none.
+sub public_offer {
+    my ($docroot) = @_;
+    my $lz    = Lazysite::Paths::lazysite_dir($docroot);
+    my $index = Lazysite::Extensions::Hooks::read_index($lz);
+    my $decl  = ref $index->{declared} eq 'HASH' ? $index->{declared} : {};
+    my ( @on, @off );
+    for my $id ( sort keys %$decl ) {
+        my $e    = $decl->{$id};
+        my $rows = ref $e eq 'HASH' && ref $e->{api_actions} eq 'ARRAY' ? $e->{api_actions} : [];
+        next unless grep { ref $_ eq 'HASH' && defined $_->{gate} && !ref $_->{gate} && $_->{gate} eq 'PUBLIC' } @$rows;
+        my ( $on, $label ) = _extension_state( $docroot, $id );
+        push @{ $on ? \@on : \@off }, $label;
+    }
+    return { on => \@on, off => \@off };
+}
+
 # RUN ONE DECLARED ACTION, from either door. $name is the control-API action
 # (the twin's row is the same row); \%params are its declared parameters as the
 # door read them; \%ctx is who is asking (user, caps, groups, ip, channel,

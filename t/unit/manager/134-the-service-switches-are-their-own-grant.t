@@ -106,8 +106,8 @@ sub conf {
     ok( $svc, 'the service keys are named in one place' );
     my @svc = sort split ' ', ( $svc // '' );
     is_deeply( \@svc,
-        [qw(control_api_enabled mcp_enabled oauth_enabled token_exchange_enabled webdav_enabled)],
-        'all five switches, and only those' );
+        [qw(control_api_enabled mcp_enabled mcp_public mcp_public_read_per_address_hour mcp_public_read_per_hour mcp_public_write_per_address_hour mcp_public_write_per_hour oauth_enabled token_exchange_enabled webdav_enabled)],
+        'the five switches, the public switch and its four limits, and only those' );
 
     my ($allow) = $api =~ /my %allow = map \{ \$_ => 1 \}\s*\n\s*qw\((.*?)\)/s;
     my %allowed = map  { $_ => 1 } split ' ', ( $allow // '' );

@@ -247,7 +247,8 @@ sub status {
     my $on = Lazysite::Util::service_enabled( $docroot, 'mcp_public' ) ? 1 : 0;
     $out{public_switch} = $on ? JSON::PP::true() : JSON::PP::false();
     $out{message}       = $cfg
-        ? 'Public tools: the settings are valid; the public tools switch (mcp_public) is ' . ( $on ? 'on' : 'off' )
+        ? 'Public tools: the settings are valid; the public tools switch (mcp_public) is '
+            . ( $on ? 'on' : 'off, and is turned on on the manager\'s Config page' )
         : "Public tools: a setting is wrong ($why)";
     return \%out;
 }
