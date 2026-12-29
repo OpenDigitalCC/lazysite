@@ -218,12 +218,12 @@ sub _extension_state {
 # half of the public tools is missing (the switch, or an extension); core names none.
 sub public_offer {
     my ($docroot) = @_;
-    my $lz    = Lazysite::Paths::lazysite_dir($docroot);
-    my $index = Lazysite::Extensions::Hooks::read_index($lz);
-    my $decl  = ref $index->{declared} eq 'HASH' ? $index->{declared} : {};
+    my $lz        = Lazysite::Paths::lazysite_dir($docroot);
+    my $index     = Lazysite::Extensions::Hooks::read_index($lz);
+    my $decl      = ref $index->{declared} eq 'HASH' ? $index->{declared} : {};
     my ( @on, @off );
     for my $id ( sort keys %$decl ) {
-        my $e    = $decl->{$id};
+        my $e = $decl->{$id};
         my $rows = ref $e eq 'HASH' && ref $e->{api_actions} eq 'ARRAY' ? $e->{api_actions} : [];
         next unless grep { ref $_ eq 'HASH' && defined $_->{gate} && !ref $_->{gate} && $_->{gate} eq 'PUBLIC' } @$rows;
         my ( $on, $label ) = _extension_state( $docroot, $id );

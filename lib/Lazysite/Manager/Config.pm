@@ -325,9 +325,6 @@ sub action_config_set {
     # is instance-wide and unpleasant, and the manager UI survives it - so an
     # operator can undo it from inside the product. Disabling the manager is
     # the one that removes the undo.
-    # SM1686 (ruled 29 December 2026): and the public switch with its four hourly limits,
-    # which decide whether a caller with no account may use the MCP door and how often. The
-    # same capability gates them, no wider; they are settable over a token as mcp_enabled is.
     # SM633: the five that turn a SURFACE on or off, as opposed to the ones that
     # change what the site looks like or is called. Named once, here, and read
     # by the capability check below - a second list would be the way the two
@@ -421,14 +418,7 @@ sub action_config_set {
     {
         return { ok => 0, error => "$key must be 'enabled' or 'disabled'" };
     }
-    # SM1686 (ruled 29 December 2026): the public switch and its four hourly limits are set
-    # here, under the capability the other door switches need (above). The switch takes the
-    # spellings the engine reads (Util::_conf_bool) and is kept as true or false; a spelling the
-    # engine would read as off by accident (a typo) is refused. A limit takes what
-    # Lazysite::PublicCalls::limits takes (a whole number from 1 to 100000, no leading zero);
-    # anything else it would silently replace by the default, so it is refused here. Empty
-    # clears a limit back to the default.
-    if ( $key eq 'mcp_public' ) {
+    if ( $key eq 'mcp_public' ) { # SM1686: the engine's own spellings, kept as true or false
         my $v = lc( $value // '' );
         $v =~ s/\A\s+|\s+\z//g;
         if    ( $v =~ /\A(?:true|on|yes|1|enabled)\z/ )   { $value = 'true' }
@@ -438,7 +428,7 @@ sub action_config_set {
                 error => 'mcp_public must be true or false (on, yes, 1 and enabled also mean true; off, no, 0 and disabled mean false)' };
         }
     }
-    if ( $key =~ /\Amcp_public_(?:write|read)_per_(?:address_)?hour\z/ ) {
+    if ( $key =~ /\Amcp_public_(?:write|read)_per_(?:address_)?hour\z/ ) { # SM1686: PublicCalls' own range
         $value = '' unless defined $value;
         $value =~ s/\A\s+|\s+\z//g;
         return { ok => 0, kind => 'invalid', field => $key,

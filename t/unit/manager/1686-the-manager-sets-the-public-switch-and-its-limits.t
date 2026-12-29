@@ -20,14 +20,13 @@
 use strict;
 use warnings;
 use Test::More;
-use File::Temp qw(tempdir);
 use File::Path qw(make_path);
 use JSON::PP qw(encode_json decode_json);
 use MIME::Base64 qw(encode_base64);
 use FindBin;
 use lib "$FindBin::Bin/../../lib";
 use lib "$FindBin::Bin/../../../lib";
-use TestHelper qw(repo_root grant_caps run_child);
+use TestHelper qw(repo_root grant_caps run_child site_tempdir);
 use Lazysite::PublicCalls ();
 
 my $root  = repo_root();
@@ -57,7 +56,7 @@ sub basic { 'Basic ' . encode_base64( "$_[0]:$_[1]", '' ) }
 sub slurp { open my $f, '<', $_[0] or return ''; local $/; my $t = <$f>; close $f; return $t // '' }
 sub conf  { slurp("$_[0]/lazysite/lazysite.conf") }
 
-my $d = tempdir( CLEANUP => 1 );
+my $d = site_tempdir();
 make_path("$d/lazysite/auth");
 open my $cf, '>', "$d/lazysite/lazysite.conf" or die $!;
 print {$cf} "site_name: My Site\ncontrol_api_enabled: true\n";
