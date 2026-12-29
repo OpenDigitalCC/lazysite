@@ -197,6 +197,13 @@ before work starts.
 - **The packaged vhost tools cannot find their modules** - filed as [[SM1571]] (SM1556's deb-smoke: /usr/bin/lazysite-nginx-vhost looks in /usr/lib and the system @INC, the deb puts lib in /usr/share/lazysite; Can't locate Lazysite/DomainRewrites.pm).
 - **The build runs in lazysite's own image on the container host** - filed as [[SM1560]] (the suite, gate, coverage, bench and soak run inside a build image on aidev-ctr-1, built there; a new tool is a Dockerfile line, not a machine remake).
 - **Retention keeps the newest snapshot taken in the same second** - filed as [[SM1564]] (build image, t/unit/manager/64: retention ordered by whole-second mtime, so snapshots of one second tied and directory order could expire the one just taken; it orders by the sub-second mtime, then the name).
+- **An upgrade leaves the generated registries at the earlier release's output** - filed as [[SM1683]] (edge test of 0.17.23, 29 December 2026: the upgrade drops rendered .html and no registry output, which rebuild after four hours or a clear; four sightings beside it).
+- **The public tools leave out a page named with a space and list one named with an ampersand that they refuse** - filed as [[SM1684]] (edge test of 0.17.23: search keeps an address with no whitespace, the read tool takes only letters, digits and `_ ~ . / -`).
+- **Encoded and doubled-slash spellings of the engine tree answer 403 behind a real Apache** - filed as [[SM1685]] (edge test of 0.17.23: the Hestia nginx and Apache templates deny the tree before the front door; SM1638's 404 was measured on the one-rule templates).
+- **The public switch and its hourly limits have no setter but the conf file** - filed as [[SM1686]] (edge test of 0.17.23: in no key list or manager page; whether the manager may set it is the owner's to rule, two positions set out).
+- **The search index gives every front-matter key of a listed page where the Markdown source withholds them** - filed as [[SM1687]] (edge test of 0.17.23: the scan behind /search-index applies no private list; the source gives five keys; any visitor can read the index).
+- **The Odoo endpoint's binding answers carry no Server-Timing header** - filed as [[SM1688]] (BOOM Lab rig, 0.17.19: the endpoint writes the header behind the shared gate; the basket's call phase has no oomd or in-process word).
+- **An uploaded image is kept at a size fit for its use, and the original is kept** - filed as [[SM1689]] (sites agent, asked by the owner: a news site served 5.6 GB with icons stored at megabytes; the choices to settle first are listed, nothing is designed).
 
 
 ## Notes
