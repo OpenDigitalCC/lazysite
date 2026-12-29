@@ -109,7 +109,7 @@ my %DELIBERATELY_CONSTANT
     odoo-bindings odoo-run odoo-confirm    # SM747 E: the binding decides, as the connector does
     odoo-resume    # SM1278: the run's binding decides, as for a confirm
     publictools-search publictools-read-page publictools-list-tables publictools-read-table publictools-site
-    publictools-submit-form);
+    publictools-submit-form publictools-form-fields);
 my @unexpected = grep { !$DELIBERATELY_CONSTANT{$_} } @constant;
 is_deeply( \@unexpected, [], 'no gate silently ignores the capabilities it is given' )
     or diag( "constant-answer gates: @unexpected\n"

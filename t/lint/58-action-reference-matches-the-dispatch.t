@@ -215,7 +215,7 @@ subtest 'and it is subset by grant, not a menu of refusals' => sub {
     is_deeply( [ sort @names ],
         [ 'actions-list', 'connector-call', 'describe-capabilities', 'display-names', 'nav-read',
             'odoo-bindings', 'odoo-confirm', 'odoo-resume', 'odoo-run',
-            'publictools-list-tables', 'publictools-read-page', 'publictools-read-table', 'publictools-search', 'publictools-site',
+            'publictools-form-fields', 'publictools-list-tables', 'publictools-read-page', 'publictools-read-table', 'publictools-search', 'publictools-site',
             'publictools-submit-form',
             'whoami' ],
         'a capless token sees the introspection actions, connector-call, display-names and nav-read' )

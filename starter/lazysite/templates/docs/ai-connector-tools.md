@@ -657,7 +657,7 @@ kinds `lock-held`, `locked`, `rate-limited` and `busy`.
 ### The public tools extension
 
 The `publictools` extension (off until an operator switches it on on the Extensions
-page) declares five public read tools and one that submits a form (see Submitting a form, below). It needs `mcp_public: true` as well before a
+page) declares six public read tools and one that submits a form (see Submitting a form, below). It needs `mcp_public: true` as well before a
 caller with no credential can reach them; a verified account may call them too, and
 is answered exactly as a visitor with no account is. Its rights are never used.
 
@@ -668,6 +668,7 @@ is answered exactly as a visitor with no account is. Its rights are never used.
 | `publictools_list_tables` | none | each table a visitor may read, with `name` and `columns` |
 | `publictools_read_table` | `table`; optional `limit` and `offset` | `table`, `columns`, `rows`, `limit`, `offset` and `more` |
 | `publictools_site` | none | `organisation` (the entry the site publishes in its JSON-LD) and `site_url` |
+| `publictools_form_fields` | `page`: the address of the page that holds a listed form | the form's `form` name and, for each field a person fills, its `name`, `label`, `type`, `required` and the limits the site applies (see Listing a form's fields) |
 
 The extension holds no rule of its own about what is public. A page is read by asking
 the site's own engine for it as a browser with no account would: no cookie, no
@@ -699,6 +700,42 @@ cut and `truncated` is true. A request the engine does not answer in time is ref
 `too-large`. Each call runs the engine once, so it counts against the limits above; the
 engine treats that request as it treats any request from the caller's address.
 
+#### Listing a form's fields
+
+`publictools_form_fields` takes `page` (as `publictools_submit_form` does) and answers
+only for a form that `publictools_submit_form` would accept: the same page, the same
+single form of the engine's own, the same listing by the operator, and the same
+`not-found` word for word wherever that tool gives it (a form that is not listed, a page
+that needs a sign-in, an absent page, and a site whose form handler is switched off). It
+sends nothing and does not wait. It counts as a read at the door.
+
+The answer holds `form` (the form's name), `rules_declared`, `fields`, `count` and
+`truncated`. Each field has `name`, `label` (as the page shows it), `type` (`text`,
+`email`, `url`, `number` or `choice`: only a type the handler checks is named, so a date or a password is `text`) and `required`,
+and, where the form declares them: `max_length` (a text field; 1000 when the form says
+nothing), `min` and `max` (a number field), `pattern` (only a pattern the handler applies, and
+only if it is at most 300 characters and plain; otherwise `pattern_omitted` is true), and for a choice `choices` (at most 30, each listed exactly as the handler compares it;
+a choice of more than 100 characters, or with a control character or a run of spaces, is left out and
+`choices_truncated` is true), `multiple` (a checklist takes several, sent joined by `; `) and
+`quantities` (a checklist that takes a number for each choice). The fields listed are the ones the page's own form shows (names, labels and choices are the page's);
+the limits are read from the rules the site's form handler validates a submission against, and are used only when the rules name every field the page carries (repeats and the hidden, file and underscore names too) and the same choices. Where they are not used, a chooser still lists the page's option values. If a page carries two form blocks of one name with the same fields and choices, one hidden from visitors, the limits of the hidden one (required, type, length, least, most, pattern, multiple, quantities) could still be given. `publictools_submit_form` sends one text for each field: for a checklist send the ticked options joined by `; `, and where `quantities` is true put `=N` after each (`Red=2; Green=1`). The answer is held to 60,000 bytes (UTF-8) of one copy, and at most 50 fields; the reply carries the answer twice (as text and as structured content). An option with no `value` attribute is not listed when no rules are used. A field that is not for a
+visitor (a hidden field, a file field, and any name beginning with `_`) is not listed, nor
+is any setting of the form's delivery, mail, spam checks or rate limit. At most 50 fields
+are listed, and `truncated` says when more exist. A form whose rules file the site has not
+written yet, or was not written by this page on this host (another page or host that shares the form's name wrote it), is listed from its page
+alone, with `rules_declared` false and no limits.
+
+The page is read once, by the browser's rules for tags, comments, raw text elements and scripts
+(not by the whole of a browser's parser), and `publictools_submit_form` reads it the same way.
+Where the two differ, the page shows no form or the form the earlier tool would have picked: a comment
+ended by `--!>`, a control character after a tag name, named entities beyond the common ones, foreign
+content such as svg and math, and a form inside a select or a frameset. A page that cannot be read to
+its end (a tag or quote that never closes, a comment or script with no end) is refused with the answer
+that this form cannot be submitted through this tool, never read in part. A form with more than 500
+fields, 2,000 names, 1,000 choices to a chooser, 20,000 choices in all or 2,000 labels is listed from
+its page alone, with `truncated` true, no limits and `rules_declared` false. A tag has no length limit,
+and the read holds no more memory than the longest value it keeps.
+
 #### Submitting a form
 
 The sixth public tool, `publictools_submit_form`, writes: it submits a form on the site
@@ -709,7 +746,7 @@ as a visitor's browser would.
 | `page` | the address of the page that holds the form, such as `/contact` |
 | `fields` | an object of the form's field names to texts: at most 50 fields, each name of letters, digits, `_`, `.` or `-` and not beginning with `_`, each text at most 5000 characters |
 
-Read the page first (`publictools_read_page`) to learn the form's fields. No file can be
+Learn the form's fields first with `publictools_form_fields` (see below). No file can be
 sent. The answer is one of:
 
 | `outcome` | Meaning |

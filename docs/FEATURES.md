@@ -1949,6 +1949,28 @@ no form, with more than one form of the engine's own, or whose form posts anywhe
 site's own handler is refused. The door's write limit (10 an address, 200 a site, an hour)
 applies first.
 
+**A visitor's AI reads a listed form's fields (SM1662 step 6, `publictools_form_fields`).**
+The public tools extension gains a seventh tool, a read, that takes `page` and lists the
+fields of the form on it: its name and, for each field a person fills, its name, label,
+type, whether it is required and the limits the site applies (a most length, a least and
+most for a number, a pattern, the choices). It answers only for a form
+`publictools_submit_form` would accept, by the same code, and answers `not-found` in the
+same words wherever that tool does (not listed, gated, absent, the form handler off). The
+fields listed are the fetched page's own (names, labels, choices, also when no rules are used); the limits come from the rules
+file the engine writes beside the form's conf, which the form handler validates a submission
+against. The file is used only when every name it holds equals every name the page form carries (repeats and the hidden, file and underscore names included), its choices equal the
+ones the page shows, its `page` is the one
+source the engine serves the address from (`/x` is `x.md` alone) and its `page_root` is the host's
+content root, so a gated page, or another host's page, that shares a form's name does not show its
+fields (SM1678); otherwise, or when that cannot be told, the page's own fields are listed with no
+limits. One residue: two same-named form blocks on one page with the same field names and choices, one hidden from the anonymous viewer, could still give the hidden block's required, type, length, least, most, pattern, multiple or quantities for a field the page shows. `multiple` and `quantities` are stated; a caller sends a checklist as one text, the ticked options joined by `; `, each followed by `=N` under `quantities`. The page is read in one pass that costs its length (under 1 s of CPU on 1 MB of hostile markup, and extra memory of the longest value kept, about 3.9 MB for one 4 MB quoted value, with a whole-process peak seen of 28.5 MB) by the browser's rules for tag names, comments, raw text elements and scripts, not by the whole of the browser's parser: nothing inside a comment, template, script, style, noscript, textarea, title, xmp, iframe, noembed or noframes makes a field or a form, and `<plaintext>` ends the page. White space is the HTML white space (tab, line feed, form feed, carriage return, space; a vertical tab is none of them). Known differences: a comment ended by `--!>` (a browser ends it there and shows a form after it; the scan does not), a control character after a tag name, named entities beyond the five, foreign content such as svg and math, and a form inside a select or a frameset. Every difference found errs toward no form or the form 0.17.23 would pick. There is no bound on a tag or a form's size. A page the scan cannot read to its end (a tag or quote that never closes, a comment or raw text element with no end; `<plaintext>` is the browser's own rule and does not count) is unreadable: the listing and the submission both refuse with the unavailable answer, never a form, so a form 0.17.23 accepted can be refused on a page that ends inside one. A form past 500 fields, 2,000 names, 1,000 choices to a chooser, 20,000 choices in all or 2,000 labels is listed from its page alone, with `truncated` true and the rules file not used; a field whose label was lost is still listed. The same read serves `publictools_submit_form`, which against 0.17.23 now reads unquoted and uppercase attributes, no longer picks a form inside any of those, and drops a form that is never closed. The answer is held to 60,000 UTF-8 bytes on one copy (the reply carries it twice, as text and structured content), and an option with no `value` attribute is not listed when no rules are used. Only a type the handler checks (email,
+url, number) is named, a pattern it ignores is not listed, and a choice is listed exactly as the
+handler compares it or left out. The protocol fields, the honeypot, a
+hidden field, a file field and every setting of the form's conf are not listed. At most 50
+fields, each text cut, the whole bounded. It counts as a read at the door and does not
+wait.
+
+
 The tools, by group (unauthenticated `tools/list` is filtered to the invocable
 subset - see connector reliability below):
 

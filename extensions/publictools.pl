@@ -18,7 +18,7 @@
 # answered as a visitor with no account: they never use the account's rights.
 #
 # A CONTRACT extension: off until an operator switches it on. It adds no capability
-# and no way to make an account. The six rows are `PUBLIC`: callable with no
+# and no way to make an account. The seven rows are `PUBLIC`: callable with no
 # credential once the operator has also switched `mcp_public` on.
 #
 # STEP 4 ADDS ONE TOOL THAT WRITES: publictools_submit_form submits a form the operator has
@@ -26,6 +26,9 @@
 # browser makes; the form handler is not changed and every rule it applies to a browser
 # applies to the tool. Its row is `mutates` (class write, charged to the door's write
 # limit before it runs) and is not `sensitive`.
+#
+# STEP 6 ADDS publictools_form_fields: the fields of a listed form, from the rules the form handler validates
+# against, so a caller knows what to send. A read; the same checks as the form tool, the same not-found.
 #
 # The work lives in Lazysite::Publictools::*, in this extension's payload lib
 # (extensions/publictools/lib).
@@ -51,8 +54,8 @@ sub describe {
     return {
         id   => 'publictools',
         name => 'Public tools',
-        description => 'Five read tools and one form tool for an AI, with no account: search the site, read a page, list the '
-            . 'tables a visitor may read, read one, and say what the site is; and one that submits a form the '
+        description => 'Six read tools and one form tool for an AI, with no account: search the site, read a page, list the '
+            . 'tables a visitor may read, read one, say what the site is, and list the fields of a form; and one that submits a form the '
             . 'operator has listed, as the form\'s own page would. They answer what a visitor with '
             . 'no account sees on the web: a page that needs a sign-in, a payment, a group, an address, or is a '
             . 'draft, is answered as a page that does not exist; search lists what the site\'s own search lists, and lists '
@@ -94,7 +97,7 @@ sub describe {
     };
 }
 
-# What this extension declares to core: six PUBLIC rows, five reads and one write.
+# What this extension declares to core: seven PUBLIC rows, six reads and one write.
 sub hooks {
     my $F    = JSON::PP::false();
     my $str  = sub { { type => 'string',  description => $_[0] } };
@@ -163,6 +166,20 @@ sub hooks {
                 description => 'Say what this site is: its organisation entry (name, kind, address, telephone, email and opening hours, as the '
                     . 'site publishes them) and its web address.',
                 input_schema => $none,
+            },
+            { name => 'publictools-form-fields', mcp => 'publictools_form_fields', handler => 'Lazysite::Publictools::Actions::form_fields',
+                gate => 'PUBLIC', public_reason => 'it lists only the fields a visitor\'s browser is shown in a form the operator listed, with the limits the form declares',
+                title => 'List a form\'s fields',
+                params => [ { name => 'page', in => 'query', required => 1, note => 'the address of the page that holds the form' } ],
+                description => 'List the fields of a form on this site that you may submit: send the address of the page that holds it, such as /contact. '
+                    . 'The answer gives the form\'s name and, for each field a person fills, its name, label, type, whether it is required and the limits '
+                    . 'the site applies (a most length, a least and most for a number, a pattern, the choices to pick from; a checklist takes several '
+                    . 'choices joined by "; "). Then send the values with publictools_submit_form, which is the call that sends anything. '
+                    . 'File uploads are not offered. A form the site does not offer, a page you may not read and a page that does not exist are all answered as not found.',
+                input_schema => {
+                    type => 'object', properties => { page => $str->('the address of the page that holds the form, such as /contact') },
+                    required => ['page'], additionalProperties => $F,
+                },
             },
             { name => 'publictools-submit-form', mcp => 'publictools_submit_form', handler => 'Lazysite::Publictools::Actions::submit_form',
                 gate => 'PUBLIC', mutates => 1,

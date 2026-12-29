@@ -279,6 +279,7 @@ tone: medium
 `preview-public` | manage_content | path (query)
 `principals` | cookie only |  
 `protected-sections` | cookie only | path (query)
+`publictools-form-fields` | any authenticated | page (query)
 `publictools-list-tables` | any authenticated |  
 `publictools-read-page` | any authenticated | page (query)
 `publictools-read-table` | any authenticated | table (query), limit (query), offset (query)

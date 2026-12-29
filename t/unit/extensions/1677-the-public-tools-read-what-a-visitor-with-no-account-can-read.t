@@ -587,8 +587,8 @@ subtest 'with the extension off each tool is the door\'s ordinary 401' => sub {
     my ($on) = mcp_raw( undef, 'tools/list' );
     is_deeply(
         [ sort grep { /\Apublictools_/ } map { $_->{name} } @{ $on->{result}{tools} } ],
-        [qw(publictools_list_tables publictools_read_page publictools_read_table publictools_search publictools_site publictools_submit_form)],
-        'with it on, tools/list names the five reads and the form tool (step 4, test 1678)'
+        [qw(publictools_form_fields publictools_list_tables publictools_read_page publictools_read_table publictools_search publictools_site publictools_submit_form)],
+        'with it on, tools/list names the six reads and the form tool (steps 4 and 6, tests 1678 and 1694)'
     );
     my %t = map { $_->{name} => $_ } @{ $on->{result}{tools} };
     for my $name ( grep { /\Apublictools_/ && $_ ne 'publictools_submit_form' } keys %t ) {
