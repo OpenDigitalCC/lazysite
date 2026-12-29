@@ -206,6 +206,7 @@ before work starts.
 - **An uploaded image is kept at a size fit for its use, and the original is kept** - filed as [[SM1689]] (sites agent, asked by the owner: a news site served 5.6 GB with icons stored at megabytes; the choices to settle first are listed, nothing is designed).
 - **A holder of manage_users can do account work in the manager and its agent can do none of it over a token** - filed as [[SM1691]] (sites agent, relaying a site owner, to be confirmed: the account actions are served over a cookie session only, no MCP tool reads one account, and no command of the account tool shows an address; what an agent may do is the owner's to rule, nothing is designed).
 - **Forgot password gives an account with no email address the same answer as an unknown one, so its owner cannot recover it** - filed as [[SM1692]] (sites agent, relaying a site owner, to be confirmed: the reset answers it as an unknown name and only the log and audit say so; the disclosure, the request and the approver's action are the owner's to rule, nothing is designed).
+- **A site answers 500 while it is upgraded** - filed as [[SM1693]] (owner, 29 December 2026: a visitor saw a 500 during a per-site Hestia upgrade to 0.17.23; the deploy holds no request and shows no page while engine files are replaced one by one and the pool restarts; wait or page, the longest wait, the page and the templates are the owner's to rule).
 
 
 ## Notes
