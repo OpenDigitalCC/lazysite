@@ -37,7 +37,7 @@ sub post {
     my ($fields) = @_;
     $fields = '&name=Ada&message=Hi' unless defined $fields;
     my $ts = time() - 10;
-    my $tk = hmac_sha256_hex( $ts, $SECRET );
+    my $tk = TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' );
     my $body = "_form=contact&_ts=$ts&_tk=$tk&_hp=$fields";
     my $bf = "$d/.body";
     open my $w, '>:raw', $bf or die $!; print {$w} $body; close $w;

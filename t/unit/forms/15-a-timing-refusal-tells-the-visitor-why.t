@@ -40,9 +40,6 @@ my $SECRET  = 'b' x 64;
 # is taken only from before the moment the new code first ran. A stamp of right now is the
 # new kind's, so these submissions carry the handler's own token function's (lifted, not
 # copied) for form `contact` with no page.
-my $hsrc = do { open my $hf, '<', $handler or die $!; local $/; <$hf> };
-my $tokcode = join "\n", map { $hsrc =~ /^(sub $_ \{.*?^\})/ms ? $1 : die "no $_" } qw(_token_bytes form_token);
-eval "package SM1673Tok; use Digest::SHA qw(hmac_sha256_hex); $tokcode\n1" or die "compile: $@";
 
 make_path("$docroot/lazysite/forms");
 make_path("$docroot/lazysite/auth");
@@ -64,7 +61,7 @@ close $fs;
 sub submit {
     my (%o)  = @_;
     my $ts   = defined $o{ts} ? $o{ts} : time - 10;
-    my $tk   = defined $o{tk} ? $o{tk} : SM1673Tok::form_token( $ts, $SECRET, 'contact', '' );
+    my $tk   = defined $o{tk} ? $o{tk} : TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' );
     my %f    = ( _form => 'contact', name => 'x', _hp => '', _ts => $ts, _tk => $tk );
     my $body = join '&', map { "$_=$f{$_}" } sort keys %f;
     my $bf   = "$docroot/.body";

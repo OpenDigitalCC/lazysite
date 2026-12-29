@@ -41,7 +41,7 @@ sub post_form {
     my $ts   = time() - 10;
     ( my $m = $message ) =~ s/ /+/g;
     my $body = join '&', map { "$_->[0]=$_->[1]" } (
-        [ _form => 'contact' ], [ _ts => $ts ], [ _tk => hmac_sha256_hex( $ts, $SECRET ) ],
+        [ _form => 'contact' ], [ _ts => $ts ], [ _tk => TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' ) ],
         [ _hp => '' ], [ name => 'Ada' ], [ message => $m ] );
     spit( "$d/post.txt", $body );
     local $ENV{REQUEST_METHOD} = 'POST';

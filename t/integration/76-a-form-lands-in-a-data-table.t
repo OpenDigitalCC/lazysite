@@ -89,8 +89,9 @@ sub post {
 }
 
 sub tokens {
+    my ($form) = @_;
     my $ts = time - 10;
-    return ( $ts, hmac_sha256_hex( $ts, $SECRET ) );
+    return ( $ts, TestHelper::bound_form_token( $SECRET, $ts, $form, '' ) );
 }
 
 sub rows { return read_rows( $docroot, 'enquiries', as => 'operator' )->{rows} || [] }
@@ -103,7 +104,7 @@ sub jsonl {
 }
 
 subtest 'an accepted submission is a row AND a stored record' => sub {
-    my ( $ts, $tk ) = tokens();
+    my ( $ts, $tk ) = tokens('contact');
     my $out = post("_form=contact&_ts=$ts&_tk=$tk&_hp=&ref=E1&name=Ada&when=2026-09-01");
     like( $out, qr/"ok":1/, 'the visitor is thanked' );
 
@@ -118,7 +119,7 @@ subtest 'an accepted submission is a row AND a stored record' => sub {
 };
 
 subtest 'a submission the types refuse leaves no row, and says so' => sub {
-    my ( $ts, $tk ) = tokens();
+    my ( $ts, $tk ) = tokens('contact');
     my $out = post("_form=contact&_ts=$ts&_tk=$tk&_hp=&ref=E2&name=Bob&when=the+32nd");
     like( $out, qr/"ok":0/, 'the visitor is told the submission failed, not thanked' );
 
@@ -149,7 +150,7 @@ subtest 'a table with no key of its own keeps every enquiry (SM843)' => sub {
     close $f2;
 
     for my $msg (qw(first second)) {
-        my ( $ts, $tk ) = tokens();
+        my ( $ts, $tk ) = tokens('ask');
         like( post("_form=ask&_ts=$ts&_tk=$tk&_hp=&email=ada%40example.test&message=$msg"),
             qr/"ok":1/, "the $msg enquiry is accepted" );
     }

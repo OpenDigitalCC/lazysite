@@ -23,7 +23,7 @@ our @EXPORT_OK = qw(
     run_processor run_script run_dav
     setup_dav_site dav_users_tool setup_multi_domain_site
     grant_caps add_account revoke_caps
-    env_passthrough list_form_handler
+    env_passthrough list_form_handler bound_form_token
     repo_manifest_guard repo_root_lock cannot_run
     run_cmd run_child child_timeout feed_child reap_child
     time_scale wait_until
@@ -575,6 +575,34 @@ sub list_form_handler {
     print {$out} @lines;
     close $out;
     return;
+}
+
+# SM1673: THE TOKEN A FORM POST CARRIES, MADE BY THE HANDLER'S OWN FUNCTION. The token of the
+# old kind (an HMAC of the stamp alone) is taken only for a stamp earlier than the moment the
+# handler first ran on the site, so a test that posts with one passes or fails by how long the
+# test has been running. A test that posts as a browser would posts this: the token for the
+# secret, the stamp, the form name (`_form`) and the page (`_page`, '' when the post carries
+# none). The function is lifted from extensions/form-handler.pl and compiled, so the encoding
+# is the product's and is written nowhere else (t/unit/forms/1690 holds that the render makes
+# the same token).
+my $FORM_TOKEN_READY;
+
+sub bound_form_token {
+    my ( $secret, $ts, $form, $page ) = @_;
+    unless ($FORM_TOKEN_READY) {
+        my $path = repo_root() . '/extensions/form-handler.pl';
+        open my $in, '<', $path or die "TestHelper: cannot read $path: $!\n";
+        local $/;
+        my $src = <$in>;
+        close $in;
+        my ($bytes) = $src =~ /^(sub _token_bytes \{.*?^\})/ms;
+        my ($token) = $src =~ /^(sub form_token \{.*?^\})/ms;
+        die "TestHelper: $path has no form_token or _token_bytes\n" unless $bytes && $token;
+        eval "package TestHelper::FormToken; use strict; use warnings; use Digest::SHA qw(hmac_sha256_hex); $bytes\n$token\n1"
+            or die "TestHelper: cannot compile form_token: $@";
+        $FORM_TOKEN_READY = 1;
+    }
+    return TestHelper::FormToken::form_token( $ts, $secret, $form, $page // '' );
 }
 
 # Coverage passthrough (review D3): a test that rebuilds %ENV from scratch for

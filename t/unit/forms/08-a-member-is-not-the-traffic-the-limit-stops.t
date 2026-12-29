@@ -61,7 +61,7 @@ sub mint_cookie {
 sub submit {
     my (%extra) = @_;
     my $ts      = time - 10;    # past the too-fast floor, inside the window
-    my $tk      = hmac_sha256_hex( $ts, 'b' x 64 );
+    my $tk      = TestHelper::bound_form_token( 'b' x 64, $ts, 'contact', '' );
     my $body    = "_form=contact&name=x&_hp=&_ts=$ts&_tk=$tk";
     my $bf      = "$docroot/.body";
     open my $b, '>', $bf or die $!;

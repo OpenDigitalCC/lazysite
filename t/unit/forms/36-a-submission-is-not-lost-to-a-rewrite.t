@@ -45,7 +45,7 @@ sub site {
 sub post_in_child {
     my ( $d, $message ) = @_;
     my $ts = time() - 10;
-    my $body = join '&', "_form=contact", "_ts=$ts", '_tk=' . hmac_sha256_hex( int $ts, $SECRET ),
+    my $body = join '&', "_form=contact", "_ts=$ts", '_tk=' . TestHelper::bound_form_token( $SECRET, int $ts, 'contact', '' ),
         '_hp=', 'name=Late', "message=$message";
     # the token is over the integer timestamp the form renders
     $body =~ s/_ts=[\d.]+/_ts=@{[ int $ts ]}/;

@@ -58,8 +58,8 @@ sub stored {
 sub submit {
     my (%extra) = @_;
     my $ts      = time - 10;
-    my $tk      = hmac_sha256_hex( $ts, 'b' x 64 );
     my $page    = delete $extra{_page};
+    my $tk      = TestHelper::bound_form_token( 'b' x 64, $ts, 'contact', $page );
     my $body = "_form=contact&name=x&_hp=&_ts=$ts&_tk=$tk" . ( defined $page ? "&_page=$page" : '' );
     my $bf = "$docroot/.body";
     open my $b, '>', $bf or die $!;

@@ -134,7 +134,7 @@ subtest 'forms: failed submission write reports failure, not success' => sub {
     my $before = -s "$d/subs/contact.jsonl";
 
     my $ts = time() - 10;
-    my $tk = hmac_sha256_hex( $ts, $SECRET );
+    my $tk = TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' );
     my $body = "_form=contact&_ts=$ts&_tk=$tk&_hp=&name=Ada&message=Hello";
 
     local %ENV = %ENV;

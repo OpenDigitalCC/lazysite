@@ -1317,7 +1317,12 @@ run_all() {
         if [ "$EV_RECONCILE" -eq 0 ]; then
             local f
             for f in "$CONF" "$ALWAYS_ON" "$REDIRECTS" "$RUN/hold"; do
-                if [ -e "$f" ] && [ "$f" -nt "$RUN/reconciled" ]; then EV_RECONCILE=1; fi
+                # Not OLDER than the last reconcile's start: a file's time comes from a clock
+                # that ticks no finer than a jiffy (a second on some file systems), so a change
+                # in the tick the reconcile began in has the same time as it, and `-nt` (strictly
+                # newer) never sees it. One extra reconcile for an equal time is the price; the
+                # next one begins in a later tick.
+                if [ -e "$f" ] && ! [ "$f" -ot "$RUN/reconciled" ]; then EV_RECONCILE=1; fi
             done
         fi
         if [ "$EV_RECONCILE" -eq 1 ]; then

@@ -969,7 +969,7 @@ subtest 'SM1534: a form post, a manager call and a signed-in page reach the pool
 
         # THE FORM POST.
         my $ts = time - 10;
-        my $tk = Digest::SHA::hmac_sha256_hex( $ts, 'b' x 64 );
+        my $tk = TestHelper::bound_form_token( 'b' x 64, $ts, 'contact', '' );
         my $form = $get->( 'POST', '/cgi-bin/form-handler.pl', "_form=contact&name=x&_hp=&_ts=$ts&_tk=$tk",
             'Content-Type: application/x-www-form-urlencoded', 'Accept: application/json' );
         like( $form->{body}, qr/"ok"\s*:\s*1/, 'a form post is accepted' ) or diag $form->{head}, $form->{body};

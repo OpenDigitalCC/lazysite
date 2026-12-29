@@ -80,7 +80,7 @@ sub last_record {
 }
 
 my $ts   = time - 10;
-my $tk   = hmac_sha256_hex( $ts, $SECRET );
+my $tk   = TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' );
 my $NAME = 'Hervé Ümläut';                                # characters (use utf8)
 my $utf8 = do { my $b = $NAME; utf8::encode($b); $b };    # the bytes a browser sends
 

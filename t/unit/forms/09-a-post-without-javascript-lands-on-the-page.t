@@ -40,7 +40,7 @@ close $fs;
 sub submit {
     my (%o) = @_;
     my $ts  = time - 10;
-    my $tk  = hmac_sha256_hex( $ts, 'b' x 64 );
+    my $tk  = TestHelper::bound_form_token( 'b' x 64, $ts, 'contact', ( $o{fields} || {} )->{_page} );
     my %f   = ( _form => 'contact', name => 'x', _hp => '', _ts => $ts, _tk => $tk,
         %{ $o{fields} || {} } );
     my $body = join '&', map { "$_=$f{$_}" } sort keys %f;

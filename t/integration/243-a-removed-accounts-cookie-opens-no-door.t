@@ -127,7 +127,7 @@ sub form_post {
     my ( $d, $c, $comment ) = @_;
     TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed
     my $ts = time - 10;
-    my $b = "_form=comment&post=p1&comment=$comment&_hp=&_ts=$ts&_tk=" . hmac_sha256_hex( $ts, 'b' x 64 );
+    my $b = "_form=comment&post=p1&comment=$comment&_hp=&_ts=$ts&_tk=" . TestHelper::bound_form_token( 'b' x 64, $ts, 'comment', '' );
     my ( undef, undef, $err ) = run( [$form], { DOCUMENT_ROOT => $d, REQUEST_METHOD => 'POST',
             CONTENT_TYPE => 'application/x-www-form-urlencoded', CONTENT_LENGTH => length $b,
             REMOTE_ADDR => '203.0.113.9', HTTP_COOKIE => "lazysite_auth=$c" }, $b );

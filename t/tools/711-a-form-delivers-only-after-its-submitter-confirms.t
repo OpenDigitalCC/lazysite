@@ -75,7 +75,7 @@ sub post {
     $ip++;
     my $ts   = time() - 10;
     my $body = '';
-    for my $pair ( [ '_form', 'eval' ], [ '_ts', $ts ], [ '_tk', hmac_sha256_hex( $ts, $SECRET ) ], [ '_hp', '' ],
+    for my $pair ( [ '_form', 'eval' ], [ '_ts', $ts ], [ '_tk', TestHelper::bound_form_token( $SECRET, $ts, 'eval', '' ) ], [ '_hp', '' ],
         map { [ $_, $fields{$_} ] } sort keys %fields )
     {
         $body .= "--$BOUNDARY\r\nContent-Disposition: form-data; name=\"$pair->[0]\"\r\n\r\n$pair->[1]\r\n";

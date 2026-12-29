@@ -91,7 +91,7 @@ my $IP = 0;
 sub submit {
     my ( $name, %o ) = @_;
     my $ts = time - 10;
-    my $tk = hmac_sha256_hex( $ts, 'c' x 64 );
+    my $tk = TestHelper::bound_form_token( 'c' x 64, $ts, $name, "/$name" );
     my %f  = ( _form => $name, name => 'Ada', _hp => '', _ts => $ts, _tk => $tk,
         _page => "/$name" );
     my $body = join '&', map { "$_=$f{$_}" } sort keys %f;

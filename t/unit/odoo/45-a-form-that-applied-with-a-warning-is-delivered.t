@@ -46,7 +46,7 @@ put( "$d/lazysite/forms/expo.conf", "rate_limit: 0\ntargets:\n  - handler: lead\
 sub submit {
     my (%o) = @_;
     my $ts  = time - 10;
-    my %f   = ( _form => 'expo', _hp => '', _ts => $ts, _tk => hmac_sha256_hex( $ts, $SECRET ),
+    my %f   = ( _form => 'expo', _hp => '', _ts => $ts, _tk => TestHelper::bound_form_token( $SECRET, $ts, 'expo', '/expo' ),
         _page => '/expo', product => 2 );
     my $body = join '&', map { "$_=$f{$_}" } sort keys %f;
     put( "$d/.body", $body );

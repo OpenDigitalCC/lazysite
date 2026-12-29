@@ -59,7 +59,7 @@ sub post {
     my $ts = time() - 10;    # inside the 3s..7200s window
     my @pairs = (
         [ '_form', 'contact' ], [ '_ts', $ts ],
-        [ '_tk', hmac_sha256_hex( $ts, $SECRET ) ], [ '_hp', '' ],
+        [ '_tk', TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' ) ], [ '_hp', '' ],
         map { [ $_, $f{$_} ] } sort keys %f
     );
     my $body = join '&', map {

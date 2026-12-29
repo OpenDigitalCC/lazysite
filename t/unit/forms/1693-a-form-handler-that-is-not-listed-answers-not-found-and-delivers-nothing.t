@@ -39,18 +39,13 @@ spit( "$forms/handlers.conf", "handlers:\n  - id: store\n    type: file\n    nam
 spit( "$forms/contact.conf", "rate_limit: 1\ntargets:\n  - handler: store\n" );
 spit( "$forms/.secret", $SECRET );
 
-my $src = slurp($handler);
-my ($sub)  = $src =~ /^(sub form_token \{.*?^\})/ms;
-my ($bsub) = $src =~ /^(sub _token_bytes \{.*?^\})/ms;
-eval "package SM1673Off; use Digest::SHA qw(hmac_sha256_hex); $bsub\n$sub\n1" or die "compile: $@";
-
 sub conf_without { spit( "$d/lazysite/lazysite.conf", "site_name: T\n" ) }
 sub conf_with    { spit( "$d/lazysite/lazysite.conf", "site_name: T\nextensions:\n  - extensions/form-handler.pl\n" ) }
 
 sub post {
     my (%o) = @_;
     my $ts   = time - 10;
-    my $tk   = SM1673Off::form_token( $ts, $SECRET, 'contact', '/p' );
+    my $tk   = TestHelper::bound_form_token( $SECRET, $ts, 'contact', '/p' );
     my $body = "_form=contact&_page=/p&_ts=$ts&_tk=$tk&_hp=&name=Ada";
     spit( "$d/.body", $body );
     local %ENV = ( env_passthrough(),

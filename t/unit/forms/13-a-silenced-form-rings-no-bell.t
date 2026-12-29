@@ -50,7 +50,7 @@ write_form( 'quiet', "notify: off\n" );
 sub submit {
     my ($form) = @_;
     my $ts     = time - 10;
-    my $tk     = hmac_sha256_hex( $ts, 'b' x 64 );
+    my $tk     = TestHelper::bound_form_token( 'b' x 64, $ts, $form, '' );
     my $body   = "_form=$form&name=x&_hp=&_ts=$ts&_tk=$tk";
     my $bf     = "$docroot/.body";
     open my $b, '>', $bf or die $!;

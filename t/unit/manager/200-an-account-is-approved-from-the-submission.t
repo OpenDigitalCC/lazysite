@@ -44,7 +44,7 @@ sub post {
     $ip++;
     my $ts   = time() - 10;
     my $body = join '&', map { "$_->[0]=$_->[1]" } (
-        [ _form => $form ], [ _ts => $ts ], [ _tk => hmac_sha256_hex( $ts, $SECRET ) ],
+        [ _form => $form ], [ _ts => $ts ], [ _tk => TestHelper::bound_form_token( $SECRET, $ts, $form, '' ) ],
         [ _hp => '' ], map { [ $_ => $f{$_} ] } sort keys %f );
     spit( "$d/post.txt", $body );
     TestHelper::list_form_handler($d);    # SM1673: the handler is on when it is listed

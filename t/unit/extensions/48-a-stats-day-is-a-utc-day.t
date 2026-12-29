@@ -133,7 +133,7 @@ subtest 'a form outcome is recorded on the UTC day' => sub {
     close $fs;
 
     my $ts   = time - 10;
-    my $tk   = hmac_sha256_hex( $ts, $SECRET );
+    my $tk   = TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' );
     my $body = "_form=contact&_hp=&_ts=$ts&_tk=$tk&name=x";
     my $bf   = "$docroot/.body";
     open my $b, '>', $bf or die $!;

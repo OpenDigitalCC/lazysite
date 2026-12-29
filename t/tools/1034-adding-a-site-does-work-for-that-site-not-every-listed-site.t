@@ -303,8 +303,16 @@ is( block_state('alpha'), $before{alpha}, 'alpha is still byte-identical' );
 # Each of these leaves the supervisor with a site whose block, guard or start is not what
 # the cache says; the block must be written again (the full path), whatever the cache holds.
 sub touch_conf {    # a reconcile is asked for by the file's change, as the loop notices it
+    # The change is given the SAME modification time (to the nanosecond) as the moment the
+    # last reconcile began (run/reconciled): the worst a real change can do, since a file's
+    # time is read from a clock that ticks no finer than a jiffy (a second on some file
+    # systems) and the loop's only sight of the change is that time. The loop must see it
+    # however the ticks fall; the test does not rely on the host being fast enough to put
+    # a tick between them.
     sleep 0.1;
-    utime undef, undef, "$sites/sites.conf" or die "utime: $!";
+    # `touch -r` copies the time exactly; a float through Time::HiRes::utime is off in the
+    # last digits and could land a hair on either side.
+    system( 'touch', '-r', "$run/reconciled", "$sites/sites.conf" ) == 0 or die "touch -r: $?";
 }
 
 sub rewritten {     # the site's block was written again within 20 s

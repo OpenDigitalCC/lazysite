@@ -40,7 +40,7 @@ sub held_by_handler {
     $ip++;
     my $ts   = time() - 10;
     my $body = join '&', map { "$_->[0]=$_->[1]" } (
-        [ _form => 'contact' ], [ _ts => $ts ], [ _tk => hmac_sha256_hex( $ts, $SECRET ) ],
+        [ _form => 'contact' ], [ _ts => $ts ], [ _tk => TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' ) ],
         [ _hp => '' ], [ name => 'Ada' ],
         [ message => 'see+https://one.example.com/a+and+https://two.example.org/b' ] );
     spit( "$d/post.txt", $body );

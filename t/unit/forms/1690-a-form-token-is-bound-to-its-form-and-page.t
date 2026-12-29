@@ -119,20 +119,24 @@ subtest 'a token is good for the form and the page it was made for' => sub {
 };
 
 subtest 'an old-kind token is accepted only from before the moment on record' => sub {
-    spit( $marker, ( time - 6 ) . "\n" );
-    like( submit( old => 1, ts => time - 10 ), qr/"ok":1/, 'a stamp before the record: accepted' );
-    like( submit( old => 1, ts => time - 4 ),  qr/"ok":0/, 'a stamp after it: refused' );
-    like( submit( old => 1, ts => time - 6, page => '/x' ), qr/"ok":0/, 'a stamp at the moment itself: refused' );
-    like( submit( ts => time - 4 ), qr/"ok":1/, 'a new-kind token after it: accepted' );
+    # Every stamp is worked from the one moment $t, taken once, and the record is set 20 s
+    # before it, so how long the test has been running moves neither side of the record.
+    my $t   = time;
+    my $rec = $t - 20;
+    spit( $marker, "$rec\n" );
+    like( submit( old => 1, ts => $rec - 4 ), qr/"ok":1/, 'a stamp before the record: accepted' );
+    like( submit( old => 1, ts => $rec + 4 ), qr/"ok":0/, 'a stamp after it: refused' );
+    like( submit( old => 1, ts => $rec, page => '/x' ), qr/"ok":0/, 'a stamp at the moment itself: refused' );
+    like( submit( ts => $rec + 4 ), qr/"ok":1/, 'a new-kind token after it: accepted' );
 
     spit( $marker, "not a time\n" );
-    like( submit( old => 1, ts => time - 10 ), qr/"ok":0/, 'a record that is not a time: old tokens refused' );
-    like( submit( ts => time - 10 ), qr/"ok":1/, 'and a new-kind token still works' );
+    like( submit( old => 1, ts => $rec - 4 ), qr/"ok":0/, 'a record that is not a time: old tokens refused' );
+    like( submit( ts => $rec - 4 ), qr/"ok":1/, 'and a new-kind token still works' );
 
     unlink $marker;
     mkdir $marker or die "mkdir $marker: $!";
-    like( submit( old => 1, ts => time - 10 ), qr/"ok":0/, 'a record that cannot be read: old tokens refused' );
-    like( submit( ts => time - 10 ), qr/"ok":1/, 'and a new-kind token still works' );
+    like( submit( old => 1, ts => $rec - 4 ), qr/"ok":0/, 'a record that cannot be read: old tokens refused' );
+    like( submit( ts => $rec - 4 ), qr/"ok":1/, 'and a new-kind token still works' );
     rmdir $marker;
 };
 
@@ -149,7 +153,7 @@ subtest 'the first run records the moment, once' => sub {
     is( slurp($marker), $rec, 'a second run leaves it alone' );
     my @left = glob("$forms/.token-binding-since.*");
     is( scalar @left, 0, 'no temporary name is left beside it' );
-    like( submit( old => 1, ts => time - 10 ), qr/"ok":1/, 'an old token from before it is accepted' );
+    like( submit( old => 1, ts => $t0 - 10 ), qr/"ok":1/, 'an old token from before it is accepted' );
 };
 
 done_testing();

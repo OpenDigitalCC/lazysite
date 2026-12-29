@@ -53,7 +53,7 @@ ok( -f "$lz/db/data.sqlite", 'into the store beside the docroot' );
 
 subtest 'a form bound to the table stores its row' => sub {
     my $ts   = time - 10;
-    my $tk   = hmac_sha256_hex( $ts, 'b' x 64 );
+    my $tk   = TestHelper::bound_form_token( 'b' x 64, $ts, 'join', '' );
     my $body = "_form=join&name=Ada&_hp=&_ts=$ts&_tk=$tk";
     my $bf   = "$base/.body";
     spit( $bf, $body );

@@ -33,7 +33,7 @@ my $BOUNDARY = 'Xbnd123';
 sub multipart {
     my ($files) = @_;          # arrayref of [field, filename, ctype, bytes]
     my $ts = time() - 10;      # age 10s: passes the 3s..7200s window
-    my $tk = hmac_sha256_hex( $ts, $SECRET );
+    my $tk = TestHelper::bound_form_token( $SECRET, $ts, 'contact', '' );
     my @fields = ( [ '_form', 'contact' ], [ '_ts', $ts ], [ '_tk', $tk ],
         [ '_hp', '' ], [ 'name', 'Ada' ] );
     my $b = '';
