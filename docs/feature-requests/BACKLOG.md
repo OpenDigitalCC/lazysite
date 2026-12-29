@@ -204,6 +204,8 @@ before work starts.
 - **The search index gives every front-matter key of a listed page where the Markdown source withholds them** - filed as [[SM1687]] (edge test of 0.17.23: the scan behind /search-index applies no private list; the source gives five keys; any visitor can read the index).
 - **The Odoo endpoint's binding answers carry no Server-Timing header** - filed as [[SM1688]] (BOOM Lab rig, 0.17.19: the endpoint writes the header behind the shared gate; the basket's call phase has no oomd or in-process word).
 - **An uploaded image is kept at a size fit for its use, and the original is kept** - filed as [[SM1689]] (sites agent, asked by the owner: a news site served 5.6 GB with icons stored at megabytes; the choices to settle first are listed, nothing is designed).
+- **A holder of manage_users can do account work in the manager and its agent can do none of it over a token** - filed as [[SM1691]] (sites agent, relaying a site owner, to be confirmed: the account actions are served over a cookie session only, no MCP tool reads one account, and no command of the account tool shows an address; what an agent may do is the owner's to rule, nothing is designed).
+- **Forgot password gives an account with no email address the same answer as an unknown one, so its owner cannot recover it** - filed as [[SM1692]] (sites agent, relaying a site owner, to be confirmed: the reset answers it as an unknown name and only the log and audit say so; the disclosure, the request and the approver's action are the owner's to rule, nothing is designed).
 
 
 ## Notes
