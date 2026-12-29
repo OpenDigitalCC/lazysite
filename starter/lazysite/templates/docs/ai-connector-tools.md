@@ -617,10 +617,12 @@ A public call is counted, once it is past the maintenance and instance-wide chec
 /64) and for the site, in the last hour, as a read or a write (a tool that
 changes something, a sensitive one included). Past a limit the call is a
 JSON-RPC error with `error.data.kind` `rate`, `retryable` true and `retry_after`
-in seconds. The limits are set on the manager's Config page, beside the switch,
-or in `lazysite.conf`: whole numbers from 1 to 100000. The Config page refuses
-anything else when you save; a value written into the file by hand that is
-anything else takes the default:
+in seconds. The limits are set on the manager's Config page, in the same card as the
+switch, or in `lazysite.conf`: whole numbers from 1 to 100000. The Config page
+refuses anything else when you save. A value written into the file by hand that
+is anything else (0, 100001, `abc`) is shown as written on the Config page, and
+the engine uses the default. If `lazysite.conf` holds two `mcp_public` lines the
+engine reads the first, as it does for `mcp_enabled`:
 
 | Setting | Default |
 |---|---|

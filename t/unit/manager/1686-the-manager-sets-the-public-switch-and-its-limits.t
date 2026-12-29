@@ -160,7 +160,7 @@ sub read_cfg {
 {
     my $before = conf($d);
     for my $k (@LIMIT) {
-        for my $bad ( '0', '100001', '1000000', '-1', 'abc', '007', '1.5', '1e3', '12 34', '+5' ) {
+        for my $bad ( '0', '100001', '1000000', '-1', 'abc', '007', '1.5', '1e3', '12 34', '+5', "1\x{662}", "1\x{FF12}", "\x{661}\x{662}" ) {
             my $r = strong_set( $k => $bad );
             ok( !$r->{ok}, "$k: '$bad' is refused" );
             like( $r->{error} // '', qr/\Q$k\E.*whole number from 1 to 100000/, "and the message names the key and the range" );

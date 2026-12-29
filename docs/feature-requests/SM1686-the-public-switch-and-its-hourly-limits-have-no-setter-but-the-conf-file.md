@@ -47,6 +47,8 @@ The owner ruled on 29 December 2026: **the manager sets it.** The Config page an
 - The Config page has a card after the door switches with the switch, one sentence on what it does, the four limits with their defaults as placeholders, and a line saying which half of the public tools is missing, read from what the extensions declare (`config-read` answers `public_offer`), with no extension named in core.
 - The Extensions page's message for the public tools extension points at the Config page.
 - Tests: `t/unit/manager/1686`, `1687`, `t/unit/mcp/1686`.
+- Seen and left: saving the Config page for another field writes `mcp_public: false` on a site that never set it, as every other service switch already does, so a user with `manage_config` and no `manage_services` gets that save refused as before.
+- A limit written by hand that the engine does not read (0, 100001, `abc`) is shown as written on the Config page while the engine uses the default; with two `mcp_public` lines the engine reads the first, as for `mcp_enabled`.
 
 # Related
 

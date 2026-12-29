@@ -138,7 +138,7 @@ sub limits {
         for my $axis ( sort keys %{ $SETTING{$class} } ) {
             my $key = $SETTING{$class}{$axis};
             my $v   = Lazysite::Util::conf_text_value( $text, $key );
-            if ( defined $v && $v =~ /\A[1-9]\d{0,5}\z/ && $v <= 100_000 ) {
+            if ( defined $v && $v =~ /\A[1-9][0-9]{0,5}\z/ && $v <= 100_000 ) {
                 $out{$class}{$axis} = 0 + $v;
                 next;
             }

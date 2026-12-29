@@ -433,7 +433,7 @@ sub action_config_set {
         $value =~ s/\A\s+|\s+\z//g;
         return { ok => 0, kind => 'invalid', field => $key,
             error => "$key must be a whole number from 1 to 100000 (empty uses the default)" }
-            if length $value && !( $value =~ /\A[1-9]\d{0,5}\z/ && $value <= 100_000 );
+            if length $value && !( $value =~ /\A[1-9][0-9]{0,5}\z/ && $value <= 100_000 );
     }
     if ( $key eq 'manager' && defined $value && $value !~ /^(?:enabled|disabled)$/ ) {
         return { ok => 0, error => "manager must be 'enabled' or 'disabled'" };
