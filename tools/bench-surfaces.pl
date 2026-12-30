@@ -158,7 +158,18 @@ if ( $opt{counters} && !defined $ENV{BENCH_COUNTERS_STUB} ) {
             print "bench-counters: measuring a clone of the tree's commit at $tree, as the gate stages it\n";
             my $dirty = `git -C \Q$real\E status --porcelain --untracked-files=no 2>/dev/null`;
             print "bench-counters: NOTE uncommitted changes in $real are not in the clone and are not measured\n" if length $dirty;
-            system( 'git', 'clone', '--quiet', $real, $tree ) == 0 or die "bench-surfaces: cannot clone $real into $tree\n";
+# The tree's commit is unpacked with `git archive`, as the gate stages a tree. A `git clone` of a tree copies the
+# whole history through upload-pack (and when the tree is a linked work tree, that of the repository it belongs
+# to): on a build machine's disk that was minutes of disk wait for files nothing here reads. The measured copy
+# needs no .git: nothing in it reads one, and place_problem() above refuses a place that sits in a work tree.
+            die "bench-surfaces: tar is not installed on this host, so the tree's commit cannot be unpacked\n"
+                unless grep { -x "$_/tar" } split /:/, $ENV{PATH} // q();
+            make_path($tree);
+            my $tarfile = "$dir/tree.tar";
+            system( 'git', '-C', $real, 'archive', '--format=tar', '-o', $tarfile, 'HEAD' ) == 0
+                or die "bench-surfaces: cannot take the tree's commit out of $real (git archive failed)\n";
+            system( 'tar', '-xf', $tarfile, '-C', $tree ) == 0 or die "bench-surfaces: cannot unpack the tree's commit into $tree\n";
+            unlink $tarfile;
             local $ENV{BENCH_COUNTERS_CLONE_OF} = $real;
             my @pass = @ORIG_ARGV;
 # SM1545: the clone's own dist/config is not the repository's: say which file is this host's.

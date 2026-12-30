@@ -257,7 +257,11 @@ subtest 'with no form listed the tool refuses; a listed form is submitted where 
     ok( !-e "$d/child-ran" && !-e "$d/handler-ran", 'no child ran for either' );
     is( scalar @{ rows('contact') }, 0, 'nothing was stored' );
 
-    set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact, limited optin' );
+# publictools_child_seconds is the engine's own limit on one page render (10 by default, 30 at most): a render
+# that takes longer is answered "The site did not answer in time". A slow host (the build machine's CPU is
+# halved at night) needs the most it allows; set_conf leaves it in place for every later set_conf, and only
+# the subtest below that tests the limit sets it lower (to 1), then puts it back to 30.
+    set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact, limited optin', publictools_child_seconds => 30 );
     my $t0 = time();
     my ( $j, undef, undef, $err ) = submit( undef, '/contact', $GOOD, addr => '192.0.2.10' );
     my $took = time() - $t0;
@@ -594,7 +598,7 @@ subtest 'every sentence the handler\'s own table can say maps to a small fixed s
     is( res($slow)->{kind}, 'unavailable', 'a handler past its time limit is unavailable' ) or diag explain $slow;
     ok( !res($slow)->{retryable}, 'and the call is not to be repeated blindly' );
     like( res($slow)->{error}, qr/may or may not|may have/i, 'and the sentence says it may have been received' );
-    set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact, limited optin', publictools_child_seconds => undef );
+    set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact, limited optin', publictools_child_seconds => 30 );
 };
 
 # ---- the list is a setting that is checked -----------------------------------------------------------------------------------------

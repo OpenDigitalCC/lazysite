@@ -138,7 +138,15 @@ sub run {
 # A counters run is about 20 s of work alone. Its bound keeps the file inside the gate's 900 s: the file starts
 # two real runs, so one that waits on something is written out (what it printed, the processes under it) and
 # fails by name in 2 x 240 s.
-    my ( $rc, $out ) = run_bounded( 240, '/bin/bash', $sh, '--counters', '--n', 2, '--surface', 'page', @args );
+    my ( $rc, $out, $killed ) = run_bounded( 240, '/bin/bash', $sh, '--counters', '--n', 2, '--surface', 'page', @args );
+
+# A run that was killed cannot remove the place it staged its copy in: the test does, and says what it removed,
+# so that nothing outlives the file and a later step does not find it.
+    if ($killed) {
+        my @staged = glob("$base_dir/bench-counters-*");
+        diag( 'the killed run left ' . join( ' ', @staged ) . '; removed' ) if @staged;
+        File::Path::remove_tree(@staged) if @staged;
+    }
     return ( $rc, $out );
 }
 
