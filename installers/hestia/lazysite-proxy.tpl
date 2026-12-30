@@ -1,4 +1,4 @@
-# lazysite-template-rev: 2026-11-28
+# lazysite-template-rev: 2026-12-29
 #=========================================================================#
 # lazysite-proxy Web Proxy Template (nginx in front of Apache)            #
 # Shipped by the lazysite-hestia package; copy to                         #
@@ -75,8 +75,22 @@ server {
     # outside this prefix to prove the refusal is about the path and not the
     # file type. ^~ is belt and braces: it costs nothing and keeps the deny
     # correct if a top-level regex location is ever added below.
+    #
+    # SM1685: it answers 404, as the engine's own front door does (SM1638), so a
+    # request for the tree has the status 404 whichever layer meets it first.
+    # The body differs: here it is nginx's own not-found page, and the engine's
+    # 404 is the site's themed page. nginx matches a
+    # location on the path after it has decoded the percent escapes and merged
+    # runs of slashes: the phase 0 vhost check (docs/plans/refactor/phase0/
+    # VHOST-CHECK.md) saw an encoded first letter, a doubled slash, a dot
+    # segment and a dot-dot segment matched by this kind of block. The prefix does not match the bare name,
+    # which reached the engine and got its 403, so the exact location below
+    # answers it too. `return 404` names nothing of the engine in its body.
     location ^~ /lazysite/ {
-        deny all;
+        return 404;
+    }
+    location = /lazysite {
+        return 404;
     }
 
     # The two script surfaces are Apache's (ScriptAlias in the web template)

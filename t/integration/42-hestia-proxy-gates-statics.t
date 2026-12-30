@@ -122,7 +122,7 @@ subtest 'with NO ACL store, statics are served by nginx as before' => sub {
 subtest 'the engine directory is never served, whatever its extension' => sub {
     my ( $code, $body )
         = get('/lazysite/backups/preinstall-20260811T000000Z.tar.gz');
-    is( $code, 403, 'a pre-install snapshot is refused' );
+    is( $code, 404, 'a pre-install snapshot is refused, with the 404 the engine\'s front door gives (SM1685)' );
     unlike( $body, qr/SNAPSHOT/, 'and its bytes never appear' );
 
     # The control that makes the refusal mean something. Same extension, same

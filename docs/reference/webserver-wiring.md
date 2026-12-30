@@ -100,7 +100,8 @@ Whatever the server, a correct front end does exactly this:
    pattern behind SM248, SM268 H17 and SM283. Strip them anyway if you
    can: defence in depth is worth having, and it keeps the headers out
    of logs upstream.
-5. **Deny `/lazysite/`** at the origin (engine internals), and **hand the
+5. **Deny `/lazysite/`** at the origin (engine internals), answering 404 as the
+   engine's front door does (the body is the web server's own not-found page), and **hand the
    engine's source types to the engine** - never serve them from disk, whether
    or not the file exists. They are `md url brief bak swp swo orig old tmp conf ini env pem key pl pm cgi fcgi phtml php php3 php4 php5 phps phar htaccess htpasswd`: the engine's own static-serve
    refusals less `.shtml`/`.shtm`, a legacy SSI page being the front end's to
@@ -233,7 +234,8 @@ server {
     server_name example.com;
     root /srv/www/example.com/public_html;
     index index.htm index.shtml;        # NOT index.html (contract item 1)
-    location ^~ /lazysite/ { deny all; }          # contract item 5
+    location ^~ /lazysite/ { return 404; }        # contract item 5 (404, as the engine's front door)
+    location = /lazysite   { return 404; }        # the bare name is not matched by the prefix
     location ~* ^/(?!cgi-bin/|dav(?:/|$)).*\.(?:md|url|brief|bak|swp|swo|orig|old|tmp|conf|ini|env|pem|key|pl|pm|cgi|fcgi|phtml|php|php3|php4|php5|phps|phar|htaccess|htpasswd)$ {
         try_files /dev/null @lazysite;               # contract item 5
     }
@@ -282,7 +284,8 @@ example.com {
     request_header -X-Payment-Payer
     # Contract item 5. Refused here rather than rendered; give @source its
     # own reverse_proxy to the pool, as @miss has, to render /about.md.
-    respond /lazysite/* 403
+    respond /lazysite/* 404
+    respond /lazysite 404
     @source {
         path_regexp (?i)\.(?:md|url|brief|bak|swp|swo|orig|old|tmp|conf|ini|env|pem|key|pl|pm|cgi|fcgi|phtml|php|php3|php4|php5|phps|phar|htaccess|htpasswd)$
         not path /cgi-bin/* /dav /dav/*
@@ -325,7 +328,10 @@ $HTTP["host"] == "example.com" {
     setenv.set-request-header = ("X-Remote-User" => "", "X-Remote-Groups" => "",
         "X-Remote-Name" => "", "X-Remote-Email" => "",
         "X-Payment-Verified" => "", "X-Payment-Payer" => "")
-    # Contract item 5 (refused rather than handed to the engine).
+    # Contract item 5 (refused rather than handed to the engine). lighttpd's
+    # url.access-deny refuses with the server's own 403; this guide quotes no
+    # lighttpd directive that answers 404 for a path, so on this server the
+    # engine tree answers 403 where the other wirings here answer 404.
     $HTTP["url"] =~ "^/lazysite/" { url.access-deny = ("") }
     $HTTP["url"] !~ "^/(cgi-bin|dav)(/|$)" {
         $HTTP["url"] =~ "(?i)\.(md|url|brief|bak|swp|swo|orig|old|tmp|conf|ini|env|pem|key|pl|pm|cgi|fcgi|phtml|php|php3|php4|php5|phps|phar|htaccess|htpasswd)$" { url.access-deny = ("") }

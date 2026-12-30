@@ -825,7 +825,7 @@ subtest 'lazysite-fcgi.tpl in real Apache sends pages to the real pool, and the 
         unlike( $r->{body}, qr/<h1>Not Found<\/h1>/, 'not the stock page' );
 
         is( $get->('/static.txt')->{body}, "STATIC-FILE\n", 'a file on disk is still served from disk' );
-        is( $get->('/lazysite/lazysite.conf')->{status}, 403, '/lazysite/ is still denied, and never reaches the pool' );
+        is( $get->('/lazysite/lazysite.conf')->{status}, 404, '/lazysite/ is still refused, with the 404 the template\'s own first rule gives (SM1685), and never reaches the pool' );
         like( $get->('/legacy/')->{body}, qr/LEGACY-HOME/, 'a directory with a DirectoryIndex file is still answered by Apache' );
         # The rewrite runs before mod_alias: Hestia's own Alias directories must not be taken by it.
         is( $get->('/vstats/report.txt')->{body}, "STATS-FILE\n", '/vstats/ is still Hestia\'s statistics Alias' );

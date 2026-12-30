@@ -167,7 +167,10 @@ sub http_get {
     }
     my $s    = $class->new(%args) or return ( 0, '', {} );
     my $host = $o{host} || 'lazysite.test';
-    print {$s} "GET $path HTTP/1.0\r\nHost: $host\r\nConnection: close\r\n\r\n";
+    # SM1685: `method` asks with another verb (a PUT or a PROPFIND without a body).
+    my $method = $o{method} || 'GET';
+    my $clen   = $method =~ /\A(?:PUT|POST|PROPPATCH)\z/ ? "Content-Length: 0\r\n" : '';
+    print {$s} "$method $path HTTP/1.0\r\nHost: $host\r\n${clen}Connection: close\r\n\r\n";
     my ( $raw, $why ) = SocketRead::read_all( $s, deadline => $o{deadline}, what => "GET $path on port $port" );
     close $s;
     if ( !defined $raw ) {

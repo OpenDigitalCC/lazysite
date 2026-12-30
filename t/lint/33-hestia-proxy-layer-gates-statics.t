@@ -106,8 +106,10 @@ for my $rel ( sort keys %PROXY ) {
         # static-extension regex is nested; `^~` is defence against a future
         # top-level regex. t/integration/42 establishes which is which against
         # a running server - this file can only see that the line is here.
-        like( $code, qr{location\s+\^~\s+/lazysite/\s*\{[^\}]*deny all},
-            'denies the engine directory' );
+        # SM1685: the refusal answers 404, as the engine's front door does
+        # (t/lint/2790 pins it in every shipped template).
+        like( $code, qr{location\s+\^~\s+/lazysite/\s*\{[^\}]*return 404},
+            'refuses the engine directory with a 404' );
 
         # SM073/SM797 and SM248, which live in the Apache template and are
         # equally unreachable when the proxy answers first. The source types

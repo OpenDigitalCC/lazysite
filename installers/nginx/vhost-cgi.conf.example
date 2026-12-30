@@ -54,8 +54,21 @@ server {
 
     # The lazysite engine directory is never served raw (config, auth,
     # logs live under it). ^~ so no regex location can override it.
+    #
+    # SM1685: it answers 404, as the engine's own front door does (SM1638), so
+    # every spelling of the tree has the status 404 (the body is nginx's own
+    # not-found page here, the site's themed page from the engine). nginx matches a location on
+    # the path after it has decoded the percent escapes and merged runs of
+    # slashes (the phase 0 vhost check, docs/plans/refactor/phase0/VHOST-CHECK.md,
+    # saw an encoded first letter and a doubled slash matched by this block).
+    # The prefix does not
+    # match the bare name, which reached the engine and got its 403, so the
+    # exact location below answers it too.
     location ^~ /lazysite/ {
-        deny all;
+        return 404;
+    }
+    location = /lazysite {
+        return 404;
     }
     # SM1583: a DOT PATH is never served - any segment of the path starting with
     # a dot (.git/config, .hidden.json, a/.cache/x.png), whatever its extension.

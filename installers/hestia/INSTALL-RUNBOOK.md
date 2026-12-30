@@ -116,7 +116,8 @@ summary and exit statuses; the release is `/usr/share/lazysite`, so there is no
   Hestia web templates. Installing/upgrading a deb never touches a
   site tree.
 - The Hestia **web template** owns the Apache vhost (routing, header
-  strips, the `/lazysite/` deny). Two patterns ship:
+  strips, the `/lazysite/` refusal, which answers 404 as the engine's own
+  front door does, SM1685). Two patterns ship:
   - `lazysite-cgi` — plain CGI; every page request routes through the
     cookie-auth wrapper via `FallbackResource`. Zero extra moving
     parts.
@@ -250,7 +251,12 @@ domain cannot route `/cgi-bin/` or `/dav`.
    as `NAME.EXT.bak-TIMESTAMP`, rebuilds the domains on it, and fails
    loudly when it cannot write), or repeat the `cp` of steps 2 and 3
    and `v-rebuild-web-domain <user> <domain>` by hand.
-   `lazysite-hestia-domain` reports a copy that differs as STALE. Probe:
+   `lazysite-hestia-domain` reports a copy that differs as STALE, and the
+   note names the one command: `lazysite-hestia-domain rollout --rebuild`.
+   The release that moves the engine tree's refusal from a 403 to a 404 in
+   every spelling (SM1685, in both the nginx proxy template and the Apache
+   web templates) needs this once; until it is run, the rollout's VHOST
+   column reads `rebuild` for each site. Probe:
 
    ```bash
    grep -n "X-Forwarded-For" /usr/local/hestia/data/templates/web/nginx/lazysite-proxy.*tpl

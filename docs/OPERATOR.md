@@ -43,6 +43,20 @@ sudo bash installers/hestia/lazysite-hestia-update-all.sh --list   # fleet previ
 sudo bash installers/hestia/lazysite-hestia-update-all.sh          # fleet code+content
 ```
 
+Hestia renders a vhost from its own copy of lazysite's templates, so a release that
+changes a template reaches a site only after that copy is replaced and the vhost
+rebuilt. The rollout's VHOST column says `rebuild` for each site still on an older
+template. One command does both for every site (on a deb host,
+`lazysite-hestia-domain rollout --rebuild`):
+
+```bash
+sudo bash installers/hestia/lazysite-hestia-update-all.sh --rebuild
+```
+
+It keeps each replaced copy beside the new one as `NAME.EXT.bak-TIMESTAMP`. The
+release that makes the Hestia templates answer 404 for `/lazysite/` in every
+spelling, where they answered 403 (SM1685), needs this once.
+
 Upgrades preserve edited content (the seed/conffile model) and skip unwritable
 files non-fatally.
 
@@ -313,8 +327,8 @@ systemctl restart lazysite@<domain>
 On the Hestia `lazysite-fcgi` template **every dynamic request goes through the
 pool** (SM1534, ruling 341; 0.17.11): pages, the auth wrapper's requests (a
 session cookie, a source-type URL, a protected file), the form handler, the
-manager API, MCP, OAuth and `/dav`. Apache serves static files, denies
-`/lazysite/`, and keeps Hestia's `/vstats/` and `/error/` aliases; it runs no CGI.
+manager API, MCP, OAuth and `/dav`. Apache serves static files, refuses
+`/lazysite/` with a 404 (SM1685; it was a 403), and keeps Hestia's `/vstats/` and `/error/` aliases; it runs no CGI.
 The pool's front door (`FRONT_DOOR=1` in the pool conf, which the deploy and
 `lazysite-hestia-domain add --fcgi` write) decides which surface a request is,
 and every store file any of them writes is written by the site user, so

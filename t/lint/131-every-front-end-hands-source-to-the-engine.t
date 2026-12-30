@@ -126,7 +126,7 @@ for my $rel ( sort keys %APACHE ) {
         # Ordering: every other RewriteRule ends in [L], so a hand-off after one
         # of them never runs for the files that rule serves.
         my $at = index( $code, 'RewriteRule \.(?:' );
-        for my $other ( $code =~ m{^[ \t]*(RewriteRule[ \t]+(?!\\\.\(\?:)\S+[^\n]*\[[^\]]*\bL\b[^\]]*\])}mg ) {
+        for my $other ( $code =~ m{^[ \t]*(RewriteRule[ \t]+(?!\\\.\(\?:|\^/\+lazysite\(\?:)\S+[^\n]*\[[^\]]*\bL\b[^\]]*\])}mg ) {
             cmp_ok( $at, '<', index( $code, $other ), "ahead of '$other'" );
         }
     };

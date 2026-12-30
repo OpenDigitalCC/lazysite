@@ -445,11 +445,12 @@ CONF
             $reset->();
             my $conf = $fetch->('/lazysite/lazysite.conf');
             unlike( $conf->{body}, qr/site_name/, '/lazysite/ is not served' );
-            if ( $tp->{front_door} ) { ok( !$ran->(), '/lazysite/ is the front door\'s denial, in the worker (SM1534)' ) }
-            else {
-                like( $ran->() || '', qr{/lazysite/lazysite\.conf},
-                    '/lazysite/ keeps the route it had (the auth wrapper)' );
-            }
+            # SM1685: the template's own first rewrite rule answers 404 for the engine tree, on
+            # every template and with an ACL store, before any rule that routes to the wrapper or
+            # the pool. (Before it, a non-pooled template sent the file to the wrapper, which
+            # refused it, and a pooled one had the front door refuse it in the worker.)
+            is( $conf->{status}, '404', '/lazysite/ is answered 404 by the template\'s own rule (SM1685)' );
+            ok( !$ran->(), 'and neither the auth wrapper nor the pool is reached for it' );
 
             $reset->();
             $fetch->('/cgi-bin/lazysite-auth.pl');

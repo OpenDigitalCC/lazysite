@@ -1,4 +1,4 @@
-# lazysite-template-rev: 2026-11-28
+# lazysite-template-rev: 2026-12-29
 #=========================================================================#
 # lazysite Web Domain Template                                            #
 # Markdown-driven pages with Template Toolkit rendering                   #
@@ -48,6 +48,14 @@
     # Before every rule that ends in [L]. /cgi-bin/ and /dav are the script
     # surfaces; /lazysite/ keeps its own deny.
     RewriteEngine On
+    # SM1685: the engine tree answers 404, as the engine's own front door does
+    # (SM1638), and this rule is FIRST so that no rule below can send the tree
+    # anywhere else. A rule of this kind answering 404 ahead of the Location
+    # block above is what the phase 0 vhost check saw for the dot-file rule
+    # (docs/plans/refactor/phase0/VHOST-CHECK.md). The `+` takes a doubled
+    # leading slash and the bare name is matched too. The Location block stays
+    # as the second layer.
+    RewriteRule ^/+lazysite(?:/|$) - [R=404,L]
     RewriteCond %{REQUEST_URI} !^/(?:cgi-bin|dav|lazysite)(?:/|$)
     RewriteRule \.(?:md|url|brief|bak|swp|swo|orig|old|tmp|conf|ini|env|pem|key|pl|pm|cgi|fcgi|phtml|php|php3|php4|php5|phps|phar|htaccess|htpasswd)$ /cgi-bin/lazysite-processor.pl [NC,PT,L]
     <Directory %home%/%user%/web/%domain%/stats>

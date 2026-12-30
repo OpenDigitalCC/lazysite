@@ -1,4 +1,4 @@
-# lazysite-template-rev: 2026-11-30
+# lazysite-template-rev: 2026-12-29
 #=========================================================================#
 # lazysite-fcgi Web Domain Template (FastCGI pool pattern)                #
 # Shipped by the lazysite-hestia package (SM139 increment 4); copy to     #
@@ -39,6 +39,14 @@
     # name is therefore the pool's front door too, never a CGI Apache starts.
     # Needs mod_rewrite.
     RewriteEngine On
+    # SM1685: the engine tree answers 404, as the engine's own front door does
+    # (SM1638), and this rule is FIRST so that no rule below can send the tree
+    # anywhere else. A rule of this kind answering 404 ahead of the Location
+    # block below is what the phase 0 vhost check saw for the dot-file rule
+    # (docs/plans/refactor/phase0/VHOST-CHECK.md). The `+` takes a doubled
+    # leading slash and the bare name is matched too. The Location block stays
+    # as the second layer.
+    RewriteRule ^/+lazysite(?:/|$) - [R=404,L]
     # The pool's relay may run as long as RELAY_TIMEOUT (120 s); Apache's own
     # proxy timeout must be longer or it gives up on a slow upload first.
     ProxyTimeout 150

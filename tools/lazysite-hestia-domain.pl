@@ -581,7 +581,13 @@ sub cmd_add {
         . "$user $domain "
         . ( $o{fcgi} ? 'lazysite-fcgi' : 'lazysite-cgi' )
         . " yes\n";
-    template_hint( $o{fcgi} ? 'lazysite-fcgi' : 'lazysite-cgi' );
+    my $applying = $o{fcgi} ? 'lazysite-fcgi' : 'lazysite-cgi';
+    template_hint($applying);
+
+    # SM1685: and the template pair the domain is on now, when it is another lazysite one
+    # (lazysite-app, or the plain lazysite template): its copy goes stale the same way.
+    my ($on_now) = hestia_domain_templates( $user, $domain );
+    template_hint($on_now) if $on_now =~ /\Alazysite(?:-app)?\z/;
 
     # SM283. Printed as a second step rather than folded into the line above,
     # because it is a second LAYER: the web template is Apache's and carries
@@ -791,8 +797,13 @@ sub template_hint {
     return if $state eq 'current';
     if ( $state eq 'stale' ) {
         print "NOTE: $tpl in $hestia_tpl is STALE: it differs from this release's copy,\n"
-            . "      so Hestia renders the OLD vhost on every rebuild. Refresh it, then\n"
-            . "      rebuild every domain on it (the updater does both: --rebuild):\n"
+            . "      so Hestia renders a vhost that is not this release's on every rebuild.\n"
+            . "      This release's copy answers 404 for /lazysite/ (SM1685); a copy that\n"
+            . "      differs, older or edited by hand, may answer 403 there. One command\n"
+            . "      replaces it (the old copy is kept as NAME.EXT.bak-TIMESTAMP) and\n"
+            . "      rebuilds every domain on it:\n"
+            . "    lazysite-hestia-domain rollout --rebuild\n"
+            . "      or by hand, refresh it, then rebuild every domain on it:\n"
             . "    cp /usr/share/lazysite-hestia/templates/$tpl.* $hestia_tpl/\n"
             . "    v-rebuild-web-domain USER DOMAIN\n"
             # SM1236: a rebuild resets the docroot permissions (SM270).
@@ -814,8 +825,12 @@ sub proxy_template_hint {
     if ( $state eq 'stale' ) {
         print "NOTE: lazysite-proxy in $hestia_tpl is STALE: it differs from this\n"
             . "      release's copy (an old one passes a visitor's X-Forwarded-For\n"
-            . "      through, SM929). Refresh it, then rebuild every domain on it\n"
-            . "      (the updater does both: --rebuild):\n"
+            . "      through, SM929). This release's copy answers 404 for /lazysite/\n"
+            . "      (SM1685); a copy that differs, older or edited by hand, may answer\n"
+            . "      403 there. One command replaces it (the old copy is kept as\n"
+            . "      NAME.EXT.bak-TIMESTAMP) and rebuilds every domain on it:\n"
+            . "    lazysite-hestia-domain rollout --rebuild\n"
+            . "      or by hand, refresh it, then rebuild every domain on it:\n"
             . "    cp /usr/share/lazysite-hestia/templates/lazysite-proxy.* $hestia_tpl/\n"
             . "    v-rebuild-web-domain USER DOMAIN\n"
             . '    ' . cli_spelling() . " repair --domain DOMAIN\n";

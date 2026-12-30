@@ -347,7 +347,7 @@ alias (`aliases:` for 301s, `aliases_temp:` for 302s - SM134 + follow-ups).
   docroot.
 - **No directory listing**: a directory resolves only if it contains `index.md`,
   else 404 - there is no autoindex anywhere in the processor.
-- **System-dir & sidecar deny**: `/lazysite/*` → 403; `*.brief` authoring sidecars →
+- **System-dir & sidecar deny**: `/lazysite/*` → 404 (SM1685: the shipped web server templates and the front door agree); `*.brief` authoring sidecars →
   404 (and excluded from scans/registries).
 - **Source is never served from disk** (SM797): every shipped front end (Apache,
   Hestia's proxy and origin, nginx, and the generated per-domain rules) hands the

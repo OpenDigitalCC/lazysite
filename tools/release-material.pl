@@ -106,6 +106,7 @@ my @LINTS = qw(
     t/lint/310- t/lint/311-
     t/lint/320-
     t/lint/1005-
+    t/lint/2790-
     t/unit/tools/71-
 );
 

@@ -1,4 +1,4 @@
-# lazysite-template-rev: 2026-11-28
+# lazysite-template-rev: 2026-12-29
 #=========================================================================#
 # lazysite-app Web Domain Template (SSL)                                  #
 # Markdown-driven pages with Template Toolkit rendering                   #
@@ -29,6 +29,14 @@
     # LAZYSITE_PROCESSOR. Excludes auth.pl (recursion); /dav does its own
     # Basic auth. Needs mod_rewrite.
     RewriteEngine On
+    # SM1685: the engine tree answers 404, as the engine's own front door does
+    # (SM1638), and this rule is FIRST so that no rule below can send the tree
+    # anywhere else. A rule of this kind answering 404 ahead of the Location
+    # block below is what the phase 0 vhost check saw for the dot-file rule
+    # (docs/plans/refactor/phase0/VHOST-CHECK.md). The `+` takes a doubled
+    # leading slash and the bare name is matched too. The Location block stays
+    # as the second layer.
+    RewriteRule ^/+lazysite(?:/|$) - [R=404,L]
     RewriteRule ^/cgi-bin/(lazysite-(?:processor|manager-api)\.pl)$ /cgi-bin/lazysite-auth.pl [E=LAZYSITE_PROCESSOR:%home%/%user%/web/%domain%/cgi-bin/$1,PT]
     Alias /vstats/ %home%/%user%/web/%domain%/stats/
     Alias /error/ %home%/%user%/web/%domain%/document_errors/
