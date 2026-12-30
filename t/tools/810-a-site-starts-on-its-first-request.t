@@ -42,7 +42,12 @@ my $pkg  = "$root/installers/docker";
 my $t    = site_tempdir() =~ s{/site/public_html\z}{}r;
 
 my $IDLE   = 4;     # seconds before an idle site stops
-my $BUDGET = 10;    # seconds a first request may be held
+# Seconds a first request may be held: the product's own default. It was 10, and the queued
+# pair of 'bounded concurrent starts' (two starts at a time, four sites) was answered 503 on
+# a slow build machine: the wait for a turn counts against the budget, so a budget close to
+# what two rounds of starts take measures the host. Nothing here asserts a small value: what
+# the budget does is held by the site that never listens (503 at the budget, whatever it is).
+my $BUDGET = 60;
 
 # ---- the stub engine ----
 my $eng = "$t/engine";
@@ -147,8 +152,8 @@ my %ENVS = (
 );
 
 # ---- stopping everything, however the test ends ----
-$SIG{ALRM} = sub { die "t/tools/810: over its 400 s deadline\n" };
-alarm 400;
+$SIG{ALRM} = sub { die "t/tools/810: over its 500 s deadline\n" };
+alarm 500;    # the held request above takes $BUDGET to be refused
 my $ENTRY;
 sub pids_of { my ($f) = @_; return map { chomp; $_ } grep { /\d/ } split /^/, ( slurp($f) // '' ) }
 END {
