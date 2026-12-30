@@ -5,7 +5,7 @@ subtitle: "The sites agent relays an owner's wish to hand everyday account work 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - relayed by the sites agent on 29 December 2026 for a site owner; the owner answered \"Yes, plan it\" on 30 December 2026. Confirmed at this commit: the account actions are served over a cookie session only, no MCP tool reads or changes one account, and no command of the account tool shows an address. A design with its decision points goes to the owner before any build. Nothing is designed."
+status-note: "CANDIDATE - relayed by the sites agent on 29 December 2026 for a site owner; the owner answered \"Yes, plan it\" on 30 December 2026. Confirmed at this commit: the account actions are served over a cookie session only, no MCP tool reads or changes one account, and no command of the account tool shows an address. A design with its decision points goes to the owner before any build."
 raised: 2026-12-29
 raised-by: "the sites agent, relaying a site owner, 29 December 2026"
 area: manager
