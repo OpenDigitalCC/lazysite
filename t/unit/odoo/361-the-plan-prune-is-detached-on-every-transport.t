@@ -39,12 +39,17 @@ use Lazysite::Daemon::Service::Oomd         ();
 use Lazysite::Daemon::Service::OdooEndpoint ();
 
 my $root  = repo_root();
-# SM1610: both bounds scale by one factor (TestHelper::time_scale, 4 under
-# Devel::Cover). A fixed 5 s hold was shorter than a covered request, so the prune
-# had finished before the answer arrived and "still running" was never true.
+# SM1610: the hold scales by TestHelper::time_scale (4 under Devel::Cover). A fixed 5 s
+# hold was shorter than a covered request, so the prune had finished before the answer
+# arrived and "still running" was never true.
+#
+# WHAT SHOWS THE ANSWER DID NOT WAIT IS THE ORDER, NOT THE CLOCK: at the moment the
+# answer is complete the prune still holds its lock and the expired plan is still there.
+# An answer that waited for the pass arrives after both are gone. An elapsed-time bound
+# on top of that measured the host (3.23 s against 3 s on a slow build machine, with the
+# prune still running), so there is none; the time is printed.
 my $SCALE = time_scale();
-my $DELAY = 5 * $SCALE > 30 ? 30 : 5 * $SCALE;    # seconds the test double holds the pass (the pass accepts at most 30); an answer must come well inside it
-my $FAST  = $DELAY * 0.6;    # an answer slower than this waited for the prune
+my $DELAY = 5 * $SCALE > 30 ? 30 : 5 * $SCALE;    # seconds the test double holds the pass (the pass accepts at most 30)
 
 my $SCRIPT = '/cgi-bin/lazysite-odoo.pl';
 my ( $PLANS, $STAMP, $LOG, $SITE );
@@ -117,7 +122,7 @@ subtest 'plain CGI: the script\'s stdout reaches EOF while the prune still runs'
     my $took = Time::HiRes::time() - $t0;
     waitpid $pid, 0;
     like( $out, qr/\AStatus: \d{3}/, 'the endpoint answered (a binding call, which loads the engine; the pack is not on this CGI path, so the status is not the point)' ) or diag $out;
-    cmp_ok( $took, '<', $FAST, "the pipe reached EOF in ${took}s, well inside the ${DELAY}s prune" );
+    note("the pipe reached EOF in ${took}s; the prune holds for ${DELAY}s");
     ok( -d $plan, 'the expired plan is still there when the answer is complete' );
     ok( lock_held(), 'and the prune is still running (it holds the stamp\'s lock)' );
     ok( wait_free(), 'the prune completes afterwards' );
@@ -192,7 +197,7 @@ subtest 'warm-fork: the answer arrives while the prune is still running' => sub 
     my $res = Lazysite::WarmFork::Wire::request( $sock, \%params, undef, timeout => 30 * $SCALE );
     my $took = Time::HiRes::time() - $t0;
     like( $res->{out} // '', qr/\AStatus: 200/, 'the warm-fork child answered' ) or diag $res->{out};
-    cmp_ok( $took, '<', $FAST, "the answer took ${took}s, well inside the ${DELAY}s prune" );
+    note("the answer took ${took}s; the prune holds for ${DELAY}s");
     ok( -d "$wplans/$id", 'the expired plan is still there when the answer is in' );
     my $held = do { open my $fh, '<', $wstamp or die "no stamp: $!"; flock( $fh, LOCK_EX | LOCK_NB ) ? 0 : 1 };
     ok( $held, 'and the prune is still running' );
