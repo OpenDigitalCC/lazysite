@@ -125,7 +125,10 @@ unmirror();
 ok( toggle( \&action_extension_enable, 'extensions/form-handler.pl' )->{ok}, 'the form handler is on' );
 my $en = toggle( \&action_extension_enable, 'extensions/publictools.pl' );
 ok( $en->{ok}, 'the public tools extension is on' ) or diag explain $en;
-spit( "$d/lazysite/publictools.conf", "publictools_forms: fa fb fc fd fe fv fw fp fq fr\n" );
+# publictools_child_seconds is the engine's own limit on one page render (10 by default, 30 at most): a render
+# that takes longer is answered "The site did not answer in time". A slow host (the build machine's CPU is
+# halved at night) needs the most it allows; no test here is about that limit.
+spit( "$d/lazysite/publictools.conf", "publictools_forms: fa fb fc fd fe fv fw fp fq fr\npublictools_child_seconds: 30\n" );
 
 my $rpc = 0;
 

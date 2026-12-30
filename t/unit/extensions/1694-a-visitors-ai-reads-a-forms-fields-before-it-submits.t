@@ -238,7 +238,11 @@ sub stub_page {
 sub by_name { my ($r) = @_; return map { $_->{name} => $_ } @{ res($r)->{fields} || [] } }
 
 # The first render writes the form's rules file; the secret is made by it too.
-set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact' );
+# publictools_child_seconds is the engine's own limit on one page render (10 by default, 30 at most): a render
+# that takes longer is answered "The site did not answer in time". A slow host (the build machine's CPU is
+# halved at night) needs the most it allows; set_conf leaves it in place for every later set_conf, and no test
+# here is about that limit.
+set_conf( "$d/lazysite/publictools.conf", publictools_forms => 'contact', publictools_child_seconds => 30 );
 
 # ---- a listed form ---------------------------------------------------------------------
 
