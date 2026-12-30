@@ -5,7 +5,7 @@ subtitle: "The sites agent relays an owner's wish to hand everyday account work 
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - relayed by the sites agent on 29 December 2026 for a site owner, to be confirmed by the owner. Confirmed at this commit: the account actions are served over a cookie session only, no MCP tool reads or changes one account, and no command of the account tool shows an address. What an agent may do, and what stays with a person, is the owner's to rule. Nothing is designed."
+status-note: "CANDIDATE - relayed by the sites agent on 29 December 2026 for a site owner; the owner answered \"Yes, plan it\" on 30 December 2026. Confirmed at this commit: the account actions are served over a cookie session only, no MCP tool reads or changes one account, and no command of the account tool shows an address. A design with its decision points goes to the owner before any build. Nothing is designed."
 raised: 2026-12-29
 raised-by: "the sites agent, relaying a site owner, 29 December 2026"
 area: manager
@@ -13,7 +13,7 @@ area: manager
 
 # What was asked
 
-Relayed by the sites agent on 29 December 2026, from a news site (`example.test`). The sites agent quotes the owner as wanting "the ability to delegate user management to an agent". The owner's request and the wording of it are the sites agent's report, to be confirmed by the owner. They are not a ruling.
+Relayed by the sites agent on 29 December 2026, from a news site (`example.test`). The sites agent quotes the owner as wanting "the ability to delegate user management to an agent". The owner's request and the wording of it are the sites agent's report. The owner's answer of 30 December 2026 is under the next heading.
 
 As the sites agent describes it, the owner wants to hand everyday account work to an agent: look an account up when a member reports a sign-in problem, and make the routine single-account changes (email, display name, groups, a setup link). The agent's partner account is already in a group that holds `manage_users`. The sites agent's reading is that what stops it is the channel, not the grant.
 
@@ -24,6 +24,10 @@ The sites agent asked for three things:
 3. **The account tool's command line shows an account's email**, so a host-side check needs no hand-read of the settings file.
 
 It also set out bounds it says the owner's rules imply. They are in the points at the end, as points for the owner.
+
+# The owner's answer
+
+The owner answered on 30 December 2026: "Yes, plan it". A design, with its decision points, goes to the owner before any build. The answer does not settle any of the points at the end, and nothing is designed or built yet.
 
 # What was seen
 
@@ -101,7 +105,7 @@ No command shows an account's address. This is the same finding as the sites age
 - The sites agent's counts and answers (100 actions on the token channel, the exact wording seen on the live site). I did not call a site.
 - Whether the Users page's "Generate setup link" mails the link or returns it, and what `claim-create` returns beyond `ok` and the claim (`tools/lazysite-users.pl:851-856`, `cmd_claim_create` at `:3159`). Not traced.
 - A last sign-in time anywhere in the engine's account records.
-- Whether the owner has made the request the sites agent reports, or the rules it says the owner holds ("member lists and emails are private").
+- The rules the sites agent says the owner holds ("member lists and emails are private"). The owner's answer of 30 December 2026 is to plan the request; it does not restate those rules.
 
 # Points for the owner to rule
 

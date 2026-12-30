@@ -5,7 +5,7 @@ subtitle: "A site moved from an older one holds many accounts with no address. F
 brand: plain
 standard-margins: true
 status: candidate
-status-note: "CANDIDATE - relayed by the sites agent on 29 December 2026 for a site owner, to be confirmed by the owner. Confirmed at this commit: the reset answers a no-address account as an unknown name; only the log and audit say so. The approver's action asked for does not exist for an existing account. The disclosure and the request are the owner's to rule. Nothing is designed."
+status-note: "CANDIDATE - relayed by the sites agent on 29 December 2026; the owner answered \"As relayed, configurable\" on 30 December 2026: a plain no-email answer and a request form that reaches the manager, behind a site setting. The setting's default is not ruled. Confirmed at this commit: the reset answers a no-address account as an unknown name. Nothing is designed."
 raised: 2026-12-29
 raised-by: "the sites agent, relaying a site owner, 29 December 2026"
 area: auth
@@ -15,7 +15,7 @@ area: auth
 
 Relayed by the sites agent on 29 December 2026, from a news site (`example.test`). The sites agent quotes the owner as ruling, on 29 December: "As there are so many, if no email is registered, that should be stated - not what the email is but just that it is an account without an email address. Then we need an action - such as to notify of their requested email, then it's a human job to validate that the account belongs to the requester."
 
-This is relayed by the sites agent on 29 December 2026, to be confirmed by the owner. It is the sites agent's report of a ruling, not a ruling the repository records.
+The owner confirmed it on 30 December 2026: "As relayed, configurable". That is the plain "no email on file" answer, and a request form that reaches the manager, both behind a site setting. Which way the setting defaults is not ruled yet.
 
 As the sites agent set it out, four things are asked:
 
@@ -101,7 +101,7 @@ So today's control is a documented, tested non-disclosure of whether a username 
 
 These come from the note and from what the code shows. They are listed, not answered.
 
-1. **The disclosure.** Whether the reset page says, for a username that names an interactive, enabled account with no address, that it has none, and so confirms that the username exists. The note relays the owner's acceptance for one site. Whether this is a per-site setting, and whether its default is off (today's behaviour) or on, is the owner's. The note says the owner wants it on for this site.
+1. **The disclosure.** Whether the reset page says, for a username that names an interactive, enabled account with no address, that it has none, and so confirms that the username exists. The note relays the owner's acceptance for one site. Whether this is a per-site setting, and whether its default is off (today's behaviour) or on, is the owner's. The note says the owner wants it on for this site. The owner's answer of 30 December 2026 makes it a site setting; the default is not ruled.
 2. **What an address identifier does.** The note keeps the generic answer for an identifier that is an address. Whether that stands.
 3. **The request form.** Which fields (the note names the account name, the address wanted, and a free-text "how we can tell it is you"), their limits, whether the address wanted is checked or confirmed by mail, and the rate limits (the note says "like the reset itself", which is the shared 5 in 300 seconds above, with its extension switched on).
 4. **Who is notified.** The note says the site's account approvers, "a group setting, as registrations use". Which group, set where, and by which channel (mail, the bell, a notice); and what an approver is told, bearing in mind that the request holds an address a stranger typed.
