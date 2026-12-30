@@ -326,7 +326,11 @@ for my $n (@NAMES) { ok( -e "$run/lines/$n", "run/lines/$n holds the line its bl
 unlink "$t/vhost-writes.log";
 unlink "$t/nginx.d/alpha.conf";
 touch_conf();
-ok( rewritten('alpha') && -f "$t/nginx.d/alpha.conf", 'a deleted block file is written again' );
+# The write is recorded by the sed stand-in BEFORE the real sed runs, and the block is put in
+# place by a rename after that: so the file is waited for, not looked for the moment the
+# record appears (on a slow host the look fell between the two).
+ok( rewritten('alpha') && wait_for( 'alpha block to be in place', 20, sub { -f "$t/nginx.d/alpha.conf" } ),
+    'a deleted block file is written again' );
 
 # A missing guard.
 unlink "$t/vhost-writes.log";
