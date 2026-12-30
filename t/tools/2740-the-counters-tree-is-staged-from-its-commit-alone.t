@@ -31,7 +31,6 @@ my $d    = tempdir( CLEANUP => 1 );
 sub on_path { my $n = shift; return scalar grep { -x "$_/$n" } split /:/, $ENV{PATH} }
 
 plan skip_all => 'git is not installed on this host' unless on_path('git');
-plan skip_all => 'tar is not installed on this host' unless on_path('tar');
 
 sub slurp { open my $fh, '<', $_[0] or die "$_[0]: $!"; local $/; return scalar <$fh> }
 
