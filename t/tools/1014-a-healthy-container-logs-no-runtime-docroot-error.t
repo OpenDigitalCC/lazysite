@@ -193,16 +193,27 @@ subtest 'a container with no site starts no runtime and logs no such line' => su
 };
 
 # A runtime that keeps failing is not tried again at a fixed interval (SM1604).
+#
+# THE DELAY IS READ, NOT TIMED. The gap between two starts is the delay plus whatever the
+# host takes to start a runtime (5.9 s for a 2 s delay on a slow build machine), so the
+# supervisor's `sleep` is a stand-in that writes what it was asked for and then sleeps it.
+# The delays are the only whole-number sleeps in the supervisor while a runtime fails (its
+# own loop sleeps 0.5 and its waits 0.1).
 sub times_of { my ($n) = @_; return map { $_ + 0 } split /\n/, slurp("$t/daemon-$n.times") // '' }
-sub gaps_of { my @x = @_; return map { $x[$_] - $x[ $_ - 1 ] } 1 .. $#x }
+my ($real_sleep) = grep { -x $_ } map { "$_/sleep" } split /:/, $ENV{PATH};
+make_path("$t/sleepbin");
+spit( "$t/sleepbin/sleep", qq(#!/bin/bash\nprintf '%s\\n' "\$1" >> "\$LAZYSITE_STUB_SLEEPS"\nexec $real_sleep "\$@"\n) );
+chmod 0755, "$t/sleepbin/sleep";
+sub delays_of { return grep {/\A\d+\z/} split /\n/, slurp("$t/sleeps.log") // '' }
 
 sub failing_container {
     my ( $tag, %env ) = @_;
     my $sd = "$t/sites-$tag";
     make_path($sd);
     spit( "$sd/sites.conf", "alpha alpha.example.test\n" );
-    unlink "$t/daemon-alpha.args", "$t/daemon-alpha.times";
-    my %keep = map { $_ => $ENVS{$_} } keys %env;
+    unlink "$t/daemon-alpha.args", "$t/daemon-alpha.times", "$t/sleeps.log";
+    local $ENVS{PATH}                = "$t/sleepbin:" . ( $ENVS{PATH} // $ENV{PATH} );
+    local $ENVS{LAZYSITE_STUB_SLEEPS} = "$t/sleeps.log";
     @ENVS{ keys %env } = values %env;
     $ENVS{LAZYSITE_TEST_FAIL} = 1;
     start_container( $sd, "$t/run-$tag" );
@@ -214,11 +225,8 @@ sub failing_container {
 subtest 'a runtime that fails at once: the delay doubles, up to the cap' => sub {
     failing_container( 'g', LAZYSITE_DAEMON_FAIL_WAIT => 1, LAZYSITE_DAEMON_RETRY => 4 );
     ok( wait_for( 'five starts', sub { scalar( () = times_of('alpha') ) >= 5 } ), 'it is tried again, five times' );
-    my @g = gaps_of( times_of('alpha') );
-    cmp_ok( $g[1], '>', $g[0] * 1.5, 'the second gap is longer than the first (1 s, then 2 s)' ) or diag "gaps: @g";
-    cmp_ok( $g[2], '>', $g[1] * 1.5, 'the third is longer again (4 s)' ) or diag "gaps: @g";
-    cmp_ok( $g[3], '<=', 4.8, 'and the fourth is capped by LAZYSITE_DAEMON_RETRY (4 s, not 8)' ) or diag "gaps: @g";
-    cmp_ok( $g[3], '>=', 3.5, 'and is still that long' ) or diag "gaps: @g";
+    my @d = ( delays_of() )[ 0 .. 3 ];
+    is_deeply( \@d, [ 1, 2, 4, 4 ], 'the delay is 1 s, then 2 and 4, and is capped by LAZYSITE_DAEMON_RETRY (4 s, not 8)' );
     is( stop_container(), 0, 'stopped' );
 };
 
@@ -231,24 +239,25 @@ subtest 'a runtime that ran for the long-run time starts the delay again' => sub
         LAZYSITE_TEST_RUNFOR      => 3
     );
     ok( wait_for( 'four starts', sub { scalar( () = times_of('alpha') ) >= 4 } ), 'it is tried again, four times' );
-    my @g = gaps_of( times_of('alpha') );
-    is( scalar( grep { $_ < 3.5 || $_ > 5.2 } @g[ 0 .. 2 ] ), 0, 'each gap is the 3 s it ran and the first delay (1 s): the delay did not grow' ) or diag "gaps: @g";
+    my @d = ( delays_of() )[ 0 .. 2 ];
+    is_deeply( \@d, [ 1, 1, 1 ], 'after each run of 3 s the delay is the first delay (1 s) again: it did not grow' );
     is( stop_container(), 0, 'stopped' );
 };
 
 subtest 'lazysite-sites restart NAME starts the delay again' => sub {
     my $sd = failing_container( 'x', LAZYSITE_DAEMON_FAIL_WAIT => 1, LAZYSITE_DAEMON_RETRY => 16 );
-    ok( wait_for( 'four starts', sub { scalar( () = times_of('alpha') ) >= 4 } ), 'it is tried again (0, 1, 3, 7 s)' );
-    my $at = Time::HiRes::time();
-    my $rc = do {
+    ok( wait_for( 'four starts and four delays', sub { scalar( () = times_of('alpha') ) >= 4 && scalar( () = delays_of() ) >= 4 } ), 'it is tried again (delays 1, 2, 4, 8 s)' );
+    my $before = scalar( () = delays_of() );
+    my $at     = Time::HiRes::time();
+    my $rc     = do {
         local %ENV = ( %ENV, %ENVS, LAZYSITE_SITES => $sd, LAZYSITE_RUN_DIR => "$t/run-x" );
         delete $ENV{PERL5LIB};
         system("bash \Q$pkg\E/lazysite-sites restart alpha > \Q$t\E/restart.out 2>&1") >> 8;
     };
     is( $rc, 0, 'restart exits 0' ) or diag slurp("$t/restart.out");
     ok( wait_for( 'two starts after the restart', sub { scalar( grep { $_ > $at } times_of('alpha') ) >= 2 } ), 'it is started again' );
-    my @after = grep { $_ > $at } times_of('alpha');
-    cmp_ok( $after[1] - $after[0], '<', 2.5, 'and the next try is after the first delay (1 s), not the grown one (8 s)' ) or diag "after: @after";
+    my @after = delays_of();
+    is( $after[$before], 1, 'and the next try is after the first delay (1 s), not the grown one (8 s)' ) or diag "delays: @after";
     is( stop_container(), 0, 'stopped' );
 };
 
@@ -262,8 +271,8 @@ subtest 'the retry settings are positive whole numbers, or the default is used a
     is( stop_container(),                 0, 'stopped' );
     failing_container( 'c', LAZYSITE_DAEMON_FAIL_WAIT => 9, LAZYSITE_DAEMON_RETRY => 2 );
     ok( wait_for( 'three starts', sub { scalar( () = times_of('alpha') ) >= 3 } ), 'a first delay over the cap is capped: three starts' );
-    my @g = gaps_of( times_of('alpha') );
-    cmp_ok( $g[0], '<', 3.5, 'the first gap is the cap (2 s), not 9' ) or diag "gaps: @g";
+    my @d = ( delays_of() )[ 0 .. 1 ];
+    is_deeply( \@d, [ 2, 2 ], 'the delay is the cap (2 s), not 9' );
     is( stop_container(), 0, 'stopped' );
 };
 
