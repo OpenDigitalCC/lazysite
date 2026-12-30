@@ -17,6 +17,7 @@ use File::Copy         qw(copy);
 use File::Basename     qw(dirname);
 use Cwd                qw(realpath);
 use POSIX              ();
+use Fcntl              qw(O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
 use Lazysite::Util     qw(log_event unlink_host_copies clear_host_cache);
 use Lazysite::Paths    ();
 use Lazysite::PageCopy ();    # SM1354: the copies folder's rules
@@ -1022,13 +1023,16 @@ sub action_save_binary {
     }
 
     if ( my $d = _acl_denied( $result->{rel}, 'write', $username ) ) { return $d }
+    if ( my $d = _store_leaf_link_refusal($full) )                   { return $d }
 
     my $dir = dirname($full);
     my ( $mok, $merr ) = _mkpath_checked($dir);
     return { ok => 0, error => "$merr (parent folder)" } unless $mok;
 
     my $tmp = "$full.$$.tmp";
-    open my $fh, '>', $tmp or return { ok => 0, error => "Cannot write file: $!" };
+    unlink $tmp;    # SM1679: a stale or planted name goes; O_EXCL, O_NOFOLLOW
+    sysopen( my $fh, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666 )
+        or return { ok => 0, error => "Cannot write file: $!" };
     binmode $fh;
     unless ( print {$fh} $bytes ) {
         my $e = "$!";
@@ -1234,6 +1238,7 @@ sub action_save {
 
     # SM074: per-file ACL write gate (sysops bypass).
     if ( my $d = _acl_denied( $result->{rel}, 'write', $username ) ) { return $d }
+    if ( my $d = _store_leaf_link_refusal($full) )                   { return $d }
 
     # Create parent directories
     my $dir = dirname($full);
@@ -1426,6 +1431,18 @@ sub action_delete {
     return { ok => 1, path => $rel_path, follow_source( $result->{rel} ) };    # SM1335
 }
 
+# SM1679: a name in the private store that is a link, dangling or not, is not written,
+# moved onto or replaced by a manager writer, as WebDAV refuses it (the answer is the
+# manager's). `-e` is false for a dangling link, so the name looked free and the writer
+# replaced the link. Undef when the name is not a link in the store.
+sub _store_leaf_link_refusal {
+    my ($full) = @_;
+    my $sroot = Lazysite::Private::private_root($DOCROOT);
+    return undef unless defined $full && defined $sroot && index( $full, "$sroot/" ) == 0 && -l $full;
+    return { ok => 0, kind => 'refused',
+        error => 'Refused: a link stands at this name in the private store, and nothing is written through a link. Nothing was changed.' };
+}
+
 # SM530: make_path that RETURNS rather than dies - the Private::_mkpath shape.
 #
 # File::Path::make_path CROAKS on failure, so `make_path($full) or return`
@@ -1436,6 +1453,17 @@ sub action_delete {
 # directory exists afterwards, else (0, message) for a refusal hash.
 sub _mkpath_checked {
     my ($dir) = @_;
+
+    # SM1679: a folder in the private store is made by the walk that follows no link,
+    # and a store folder that EXISTS is walked too - a link in the chain leads a write
+    # outside the store whether or not the folder is there.
+    my $sroot = Lazysite::Private::private_root($DOCROOT);
+    if ( defined $sroot && ( $dir eq $sroot || index( $dir, "$sroot/" ) == 0 ) ) {
+        my ( $ok, $why ) = Lazysite::Private::safe_mkpath( $DOCROOT, $dir );
+        return (1) if $ok;
+        return ( 0, "Refused: $why" ) if $why;
+        return ( 0, "Cannot create directory: $!" );
+    }
     return (1) if -d $dir;
     my $err;
     make_path( $dir, { error => \$err } );
@@ -1506,6 +1534,7 @@ sub action_move {
     return _refused( 'exists', "target '$d->{rel}' already exists",
         'choose another target, or delete it first' )
         if -e $dst_full;
+    if ( my $dl = _store_leaf_link_refusal($dst_full) ) { return $dl }
 
     # SM976 Q15e: a page moved is a new binding where it lands.
     if ( my $g = form_bind_tree_guard( $d->{rel}, $src_full, _both_trees( $s->{rel} ) ) ) { return $g }
@@ -1721,6 +1750,8 @@ sub action_copy {
     my $dst_dir = dirname($dst_full);
     my ( $mok, $merr ) = _mkpath_checked($dst_dir);
     return { ok => 0, error => "$merr (target folder)" } unless $mok;
+    return { ok => 0, error => "Refused: a link stands at that name, and nothing is written through a link" } # SM1679
+        if -l $dst_full;
     copy( $src_full, $dst_full )
         or return { ok => 0, error => "Copy failed: $!" };
 
@@ -3307,6 +3338,9 @@ sub action_acl_set {
     }
     elsif ( $existing && exists $existing->{history} ) {
         $rec{history} = $existing->{history} ? JSON::PP::true() : JSON::PP::false();
+    }
+    if ( my $bad = Lazysite::Auth::Acl::key_text_refusal($rel) ) {
+        return { ok => 0, kind => 'invalid', field => 'path', error => $bad };
     }
     return { ok => 1, dry_run => 1, path => $rel } if ref $opts eq 'HASH' && $opts->{dry_run};
     $acls->{$rel} = \%rec;

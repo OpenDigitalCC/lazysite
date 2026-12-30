@@ -489,7 +489,7 @@ sub bind_asks_in {
 # verb => the write it must come before.
 my %WRITER = (
     action_save             => qr/write_file_checked\(\s*\$full/,
-    action_save_binary      => qr/open my \$fh, '>', \$tmp/,
+    action_save_binary      => qr/(?:sysopen\( my \$fh, \$tmp,|open my \$fh, '>', \$tmp)/,
     action_move             => qr/\brename\(\s*\$/,
     action_copy             => qr/copy\(\s*\$src_full, \$dst_full\s*\)/,
     action_migrate_to_local => qr/write_file_checked\(\s*\$md_full/,

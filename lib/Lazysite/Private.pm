@@ -40,7 +40,8 @@ use Errno          qw(EXDEV);
 use Exporter 'import';
 
 our @EXPORT_OK = qw(private_root private_path resolve resolve_for_write
-    write_root is_private move_in move_out stray_public count_private ensure_store);
+    write_root is_private move_in move_out stray_public count_private ensure_store
+    public_parent_dir ensure_private_parent safe_mkpath);
 
 # The store's directory name. A leading dot would hide it from a sysop
 # looking at the tree, and the point is that they can see where their private
@@ -207,6 +208,90 @@ sub write_root {
     return ( $where // '' ) eq 'private' ? private_root($docroot) : $docroot;
 }
 
+# SM1679: does the PARENT folder of $rel exist in the document root? A new path a
+# rule holds back is written to the store (resolve_for_write), where the folder
+# of the site is not yet - the site's folders are in the docroot. A writer that
+# asks "is the parent there" of the store alone answers no for a folder the site
+# plainly has. Confined to the docroot; a `.` or `..` segment answers no, so the
+# store's chain is only ever made for a name the docroot already holds. The
+# docroot itself is the parent of a top-level name.
+sub public_parent_dir {
+    my ( $docroot, $rel ) = @_;
+    return 0 unless defined $docroot && length $docroot && defined $rel && length $rel;
+    $rel =~ s{\A/+}{};
+    return 0 if grep { $_ eq '' || $_ eq '.' || $_ eq '..' } split m{/}, $rel, -1;
+    my $parent = dirname($rel);
+    my $droot  = realpath($docroot);
+    return 0 unless defined $droot;
+    return -d $droot ? 1 : 0 if $parent eq '.';
+    my $rp = realpath("$droot/$parent");
+    return 0 unless defined $rp && -d $rp;
+    return ( $rp eq $droot || index( $rp, "$droot/" ) == 0 ) ? 1 : 0;
+}
+
+# SM1679: make the store's copy of $rel's parent chain, so a file or folder a rule
+# holds back can be created there.
+#
+# Returns ( 1 ) when the folder is there, ( 0, $why ) when the store holds a link or
+# a file where a folder of the chain belongs ($why says so, naming no path outside
+# the request's own), ( 0 ) for any other failure ($! says which).
+sub ensure_private_parent {
+    my ( $docroot, $rel ) = @_;
+    return (0) unless public_parent_dir( $docroot, $rel );
+    $rel =~ s{\A/+}{};
+    my $p = private_path( $docroot, dirname($rel) eq '.' ? '' : dirname($rel) );
+    return (0) unless defined $p;
+    return safe_mkpath( $docroot, $p );
+}
+
+# SM1679: make a folder chain INSIDE THE STORE, one segment at a time, refusing a
+# link at any segment (lstat, never stat). File::Path::make_path follows a link
+# that is already in the chain, so a store holding `news` as a link to another
+# directory made folders there and the write that followed landed outside the
+# store. Same rule as the installer's (SM268 H5, _refuse_symlink): the engine
+# never writes through a link it did not make. After the walk the real path of the
+# folder must lie inside the real store root, so a store root that is itself the
+# sysop's link (a layout choice, resolved once) still confines what is made.
+#
+# Returns ( 1 ), ( 0, $why ) for a refused chain, or ( 0 ) for an ordinary failure.
+sub safe_mkpath {
+    my ( $docroot, $dir ) = @_;
+    my $root = private_root($docroot);
+    return (0) unless defined $root && defined $dir;
+    return ( 0, 'a folder outside the private store was asked for' )
+        unless $dir eq $root || index( $dir, "$root/" ) == 0;
+    return (0) unless -d $root || _mkpath( $root, $docroot );
+    my $rroot = realpath($root) or return (0);
+    my $walk  = $root;
+    my $seen  = '';
+    for my $seg ( grep { length } split m{/}, substr( $dir, length $root ) ) {
+        return ( 0, 'a folder name in the chain is not a plain name' ) if $seg eq '.' || $seg eq '..';
+        $walk .= "/$seg";
+        $seen .= "/$seg";
+        if ( lstat $walk ) {
+            return ( 0, "the private store holds a link at $seen, and the engine writes through no link" )
+                if -l _;
+            return ( 0, "the private store holds a file at $seen where a folder belongs" ) unless -d _;
+            next;
+        }
+        unless ( mkdir $walk ) {
+            my $e = $!;
+            if ( lstat $walk ) {    # made by a request that ran beside this one
+                return ( 0, "the private store holds a link at $seen, and the engine writes through no link" )
+                    if -l _;
+                next if -d _;
+            }
+            $! = $e;
+            return (0);
+        }
+        _store_perms( $docroot, $walk );
+    }
+    my $real = realpath($dir);
+    return ( 0, "the folder at $seen resolves outside the private store" )
+        unless defined $real && ( $real eq $rroot || index( $real, "$rroot/" ) == 0 );
+    return (1);
+}
+
 # A path that exists in BOTH trees. Always a fault: the private copy is the one
 # the engine governs and the public one is reachable without asking it. Surfaced
 # rather than silently repaired, because deleting content is not a repair a tool
@@ -303,6 +388,14 @@ sub _store_perms {
 
 sub _mkpath {
     my ( $dir, $docroot ) = @_;
+    # SM1679: a folder inside the store is made by the walk, which follows no link.
+    if ( defined $docroot ) {
+        my $sroot = private_root($docroot);
+        if ( defined $sroot && index( $dir, "$sroot/" ) == 0 ) {
+            my ($made) = safe_mkpath( $docroot, $dir );
+            return $made ? 1 : 0;
+        }
+    }
     return 1 if -d $dir;
     my $err;
     File::Path::make_path( $dir, { error => \$err } );
@@ -432,7 +525,8 @@ sub move_in {
     return ( 0, 'cannot resolve the private store' ) unless defined $dst;
 
     my $parent = dirname($dst);
-    _mkpath( $parent, $docroot );
+    my ( $made, $why ) = safe_mkpath( $docroot, $parent );   # SM1679: no link is followed
+    return ( 0, $why ) if !$made && defined $why;
 
     # SM307: whatever the store cannot do, a file and a folder describe it the
     # same way. This branch is where a SINGLE FILE failed on the host that
@@ -462,6 +556,8 @@ sub move_in {
     # store lacks moves in; what both hold is decided by _merge_in (the store's
     # copy wins, the public one is kept as a recoverable backup outside both
     # trees). Never exposed, never deleted.
+    # SM1679: a link at the name itself is never written through, dangling or not.
+    return ( 0, 'the private store holds a link at that name; nothing was moved' ) if -l $dst;
     return _merge_in( $docroot, $rel, $src, $dst ) if -e $dst;
 
     return ( 1, undef ) if rename $src, $dst;
@@ -586,6 +682,7 @@ sub move_out {
 
     my $dst = "$docroot/$rel";
     return ( 0, 'the docroot already holds this path' ) if -e $dst;
+    return ( 0, 'a link stands where the content would go; nothing was moved' ) if -l $dst; # SM1679
 
     my $parent = dirname($dst);
     _mkpath($parent);

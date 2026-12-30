@@ -24,7 +24,7 @@ use Cwd            qw(realpath);
 use File::Path     qw(make_path remove_tree);
 use File::Basename ();
 use File::Copy     qw(copy);
-use Fcntl          qw(:flock O_RDWR O_CREAT);
+use Fcntl          qw(:flock O_RDWR O_CREAT O_WRONLY O_EXCL O_NOFOLLOW);
 use POSIX          qw(strftime);
 use Errno          ();
 
@@ -251,16 +251,27 @@ sub main {
     unless ( defined $rel ) {
         return send_status( 400, body => "Bad request path\n" );
     }
-    my $scope    = scope_for($user);
+    $rel = Lazysite::Auth::Acl::real_rel_key( $DOCROOT, $rel ); # SM1680: key from the real folder
+    my $scope = scope_for($user);
     # SM992 (ruled 2026-10-12, "Lock needs write access"): UNLOCK is authorised
     # as a write too, as LOCK always was: a caller the path's rule does not let
     # write is refused UNLOCK as it is refused LOCK - the lock's own holder too,
     # once the rule stops naming it.
     my $is_write = ( $method =~ /^(?:PUT|DELETE|MKCOL|MOVE|COPY|LOCK|UNLOCK)$/ );
-    if ( my $code = authorise( $rel, $scope, $is_write, $conf, $user ) ) {
+    # SM1680: a link at the name is ruled by its own name AND by every file it leads to
+    # (each hop, to the real file): refused if any one refuses, the more restrictive.
+    my $gk;
+    my $deny_code;
+    $deny_code = authorise( $rel, $scope, $is_write, $conf, $user );
+    $gk        = $rel if $deny_code;
+    for my $k ( $deny_code ? () : _link_governor_keys($rel) ) {
+        $deny_code = authorise( $k, $scope, $is_write, $conf, $user );
+        if ($deny_code) { $gk = $k; last }
+    }
+    if ($deny_code) {
         my $reason = $DENY_REASON;
         log_event( 'WARN', $user, 'dav path denied',
-            path => $rel, status => $code,
+            path => $gk, status => $deny_code,
             ( defined $reason ? ( reason => $reason ) : () ) );
         # RI-002: name the reason so a partner agent knows what to fix, rather
         # than retrying blindly. Plain body for a human/curl; a stable
@@ -274,9 +285,9 @@ sub main {
         audit_log( $user, lc($method), $rel, $ip, 'fail', 'dav',
             defined $DENY_DETAIL ? $DENY_DETAIL
             : defined $reason    ? "forbidden: $reason"
-            :                      "http $code" )
+            :                      "http $deny_code" )
             if $is_write;
-        return send_status( $code, body => $body,
+        return send_status( $deny_code, body => $body,
             ( defined $reason ? ( headers => ["X-Lazysite-Deny-Reason: $reason"] ) : () ) );
     }
 
@@ -664,6 +675,14 @@ sub do_put {
         return send_status( 415, body => "$err\n" );
     }
 
+    # SM1679: nothing is written through a link at the name itself, in either tree.
+    if ( my $c = _leaf_link_refusal($r) ) { return $c }
+    # SM1679: the folder the rule sends this file to may be only in the docroot.
+    if ( $r->{make_parent} ) {
+        my $c = _make_private_parent( $a{rel}, $r->{abs} );
+        return $c if $c;
+    }
+
     # Size gate before reading the body.
     my $max  = max_bytes( $a{conf} );
     my $clen = $ENV{CONTENT_LENGTH};
@@ -841,8 +860,12 @@ sub do_put {
 # on every failure here, exactly as before.
 sub _stream_body {
     my ( $tmp, $max, $clen ) = @_;
-    open my $out, '>:raw', $tmp
+    # SM1679: O_EXCL|O_NOFOLLOW - a link planted at the temp name is not written through.
+    unlink $tmp if -l $tmp;
+    my $out;
+    sysopen( $out, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666 )
         or return { failed => 'create', errno => $! };
+    binmode $out, ':raw';
     binmode STDIN;
     my $written = 0;
     my $buf;
@@ -1018,6 +1041,70 @@ sub _after_put {
     return;
 }
 
+# SM1679: ONE check for every verb that creates or writes a name (PUT, MKCOL, the
+# destination of COPY and MOVE, LOCK-create), in both trees: a link AT the name,
+# dangling or not, is refused with the fixed answer and nothing is written. `-e`
+# is false for a dangling link and File::Copy and open follow it, so the check is
+# lstat's, on the name as the request spelt it (the resolved path of a link that
+# exists is its target's).
+sub _leaf_link_refusal {
+    my ($r) = @_;
+    my $leaf = $r->{leaf};
+    return undef unless defined $leaf && -l $leaf;
+    $REFUSAL_DETAIL = 'a link stands at the name';
+    return send_status( 403,
+        body => "Refused: a link stands at this name, and nothing is written through a link.\n" );
+}
+
+# SM1680: the rule keys of every file a link at the name leads to, hop by hop, down to
+# the real file, in either tree (docroot or private store). Each is a key as the rules
+# store holds it (relative to the root the file is in). A link that leaves both roots, or
+# one that dangles with no key to name, adds nothing: resolve_under_docroot already
+# refuses the first and the second has no file.
+sub _link_governor_keys {
+    my ($rel) = @_;
+    return () if !defined $rel || $rel =~ m{\Alazysite(?:/|\z)};
+    my @roots = grep { defined && length } ( realpath($DOCROOT), realpath( Lazysite::Private::private_root($DOCROOT) ) );
+    my ( @keys, %seen );
+    $seen{$rel} = 1;
+    for my $root (@roots) {
+        my $abs  = "$root/$rel";
+        my $hops = 0;
+        while ( -l $abs && $hops++ < 8 ) {
+            my $t = readlink $abs;
+            last unless defined $t;
+            $t = File::Basename::dirname($abs) . "/$t" unless $t =~ m{\A/};
+            my ( $dir, $base ) = ( File::Basename::dirname($t), File::Basename::basename($t) );
+            my $rdir = realpath($dir);
+            last unless defined $rdir;
+            $abs = "$rdir/$base";
+            my $key;
+            for my $r2 (@roots) {
+                if ( index( $abs, "$r2/" ) == 0 ) { $key = substr( $abs, length($r2) + 1 ); last }
+            }
+            last unless defined $key;
+            push @keys, $key unless $seen{$key}++;
+        }
+    }
+    return @keys;
+}
+
+# SM1679: make the private store's copy of a path's parent chain (see
+# Private::ensure_private_parent). The parent is known to exist in the docroot.
+sub _make_private_parent {
+    my ( $rel, $abs ) = @_;
+    my ( $ok,  $why ) = Lazysite::Private::ensure_private_parent( $DOCROOT, $rel );
+    return undef if $ok;
+    # A link or a file where the store needs a folder: a fixed refusal, nothing written.
+    if ($why) {
+        $REFUSAL_DETAIL = $why;
+        log_event( 'WARN', undef, 'dav private store chain refused', path => $rel, why => $why );
+        return send_status( 403,
+            body => "Refused: the private store holds a link or a file where a folder of this path belongs. Nothing was written.\n" );
+    }
+    return _write_failure( 'create the folder', $!, $abs );
+}
+
 sub do_mkcol {
     my (%a) = @_;
     # A body on MKCOL is unsupported (no extended-mkcol).
@@ -1036,6 +1123,11 @@ sub do_mkcol {
             . "exist. Create it first.\n" )
         unless $r->{parent_ok};
     return send_status( 405, body => "Already exists\n" ) if -e $r->{abs};
+    if ( my $c = _leaf_link_refusal($r) ) { return $c }
+    if ( $r->{make_parent} ) {
+        my $c = _make_private_parent( $a{rel}, $r->{abs} );
+        return $c if $c;
+    }
 
     # The other one was a server fault dressed as a client error. It goes to the
     # shared helper, which answers 507 when the parent is unwritable.
@@ -1107,7 +1199,10 @@ sub do_delete {
 
     my ( $ok, $partial ) = (1);
     for my $t (@targets) {
-        if ( -d $t->{abs} && !-l $t->{abs} ) {
+        # SM1680: a link at the name is removed as the link it is (its resolved path
+        # is the TARGET's, and unlink on that deleted the governed file).
+        my $victim = ( defined $t->{leaf} && -l $t->{leaf} ) ? $t->{leaf} : $t->{abs};
+        if ( -d $victim && !-l $victim ) {
             remove_tree( $t->{abs}, { safe => 1, error => \my $err } );
             next unless -e $t->{abs};
             $ok = 0;
@@ -1119,7 +1214,7 @@ sub do_delete {
             $partial //= _partial_delete( $t->{abs}, $err, $t->{root} ) if $err && @$err;
         }
         else {
-            unlink $t->{abs} or $ok = 0;
+            unlink $victim or $ok = 0;
         }
     }
     # SM284: removing an entry is a write to the directory that CONTAINS it, so
@@ -1296,7 +1391,7 @@ sub _partial_delete_answer {
             . "permissions, then the DELETE can be sent again.\n" );
 }
 
-sub _dav_acl_key { my ($r) = @_; $r =~ s{\A/+}{}; return $r }
+sub _dav_acl_key { my ($r) = @_; $r =~ s{\A/+}{}; return Lazysite::Auth::Acl::canonical_acl_key($r) }
 
 # CF-2: put the bytes where the rule now says they belong.
 #
@@ -1487,11 +1582,19 @@ sub do_copy_move {
         }
     }
 
+    if ( my $c = _leaf_link_refusal($dst) ) { return $c }
     _remove_entry( $dst->{abs} ) if $dst_exists;
+    # SM1679: a destination a rule holds back may have its folder only in the docroot.
+    if ( $dst->{make_parent} ) {
+        my $c = _make_private_parent( $drel, $dst->{abs} );
+        return $c if $c;
+    }
 
     my $ok;
     if ($move) {
-        $ok = _move_bytes( $src->{abs}, $dst->{abs} );
+        # SM1680: a MOVE of a link moves the link, never the file it leads to.
+        my $from = ( defined $src->{leaf} && -l $src->{leaf} ) ? $src->{leaf} : $src->{abs};
+        $ok = _move_bytes( $from, $dst->{abs} );
         remove_lock( $a{rel} ) if $ok;
     }
     else {
@@ -1646,6 +1749,11 @@ sub do_lock {
     unless ( -e $r->{abs} ) {
         return send_status( 409, body => "Parent collection missing\n" )
             unless $r->{parent_ok};
+        if ( my $c = _leaf_link_refusal($r) ) { return $c }
+        if ( $r->{make_parent} ) {
+            my $c = _make_private_parent( $a{rel}, $r->{abs} );
+            return $c if $c;
+        }
         open my $fh, '>:raw', $r->{abs}
             or return _write_failure( 'create the file', $!, $r->{abs} );
         close $fh;
@@ -1911,8 +2019,12 @@ sub sanitise_path {
     $path =~ s{^/+}{};                         # strip leading slashes
     $path =~ s{/+$}{};                         # strip trailing slashes
     return '' if $path eq '';
-    for my $seg ( split m{/}, $path ) {
-        return undef if $seg eq '..';          # traversal
+    # SM1680: a `.` segment or a doubled slash names the file its canonical spelling
+    # names, but an access rule is keyed by the spelling, so it is refused as `..` is
+    # (a 400, before any rule is looked up or any file touched). Leading and trailing
+    # slashes were stripped above and are the same path.
+    for my $seg ( split m{/}, $path, -1 ) {
+        return undef if $seg eq '..' || $seg eq '.' || $seg eq ''; # traversal, and the aliases
     }
     return $path;
 }
@@ -2327,8 +2439,19 @@ sub resolve_under_docroot {
     # realpath() resolves the existing prefix and appends a missing
     # trailing component without erroring, so an existence check on the
     # resolved parent is required to detect a genuinely-missing parent.
-    return { abs => $abs, parent => $parent, parent_ok => 0, root => $droot }
-        unless defined $rp && -d $rp;
+    unless ( defined $rp && -d $rp ) {
+        # SM1679: a NEW path a rule holds back lands in the private store (SM981),
+        # and the folders of the site are in the docroot, not in the store. The
+        # parent exists when EITHER tree holds it; the store's copy of the chain
+        # is made when the write happens (_make_private_parent). A parent that is
+        # in neither tree is still missing - the 409 is the real check.
+        my $engine = $rel =~ m{\Alazysite(?:/|\z)};
+        if ( !defined $in_root && !$engine && Lazysite::Private::public_parent_dir( $DOCROOT, $rel ) ) {
+            return { abs => $abs, parent => $parent, parent_ok => 1, root => $droot,
+                make_parent => $parent, leaf => $abs };
+        }
+        return { abs => $abs, parent => $parent, parent_ok => 0, root => $droot };
+    }
     return { err => 403 }
         unless $rp eq $droot || index( $rp, "$droot/" ) == 0;
     my $full = "$rp/$base";
@@ -2378,7 +2501,7 @@ sub resolve_under_docroot {
             }
         }
     }
-    return { abs => $full, parent => $rp, parent_ok => 1, root => $droot };
+    return { abs => $full, parent => $rp, parent_ok => 1, root => $droot, leaf => "$rp/$base" };
 }
 
 # Parse the Destination header (COPY/MOVE) into a docroot-relative path
@@ -2393,7 +2516,8 @@ sub destination_rel {
     return undef unless $dest eq $prefix || index( $dest, "$prefix/" ) == 0;
     my $path = substr( $dest, length $prefix );
     $path =~ s/%([0-9A-Fa-f]{2})/chr hex $1/ge;    # url-decode
-    return sanitise_path($path);
+    my $clean = sanitise_path($path);
+    return defined $clean ? Lazysite::Auth::Acl::real_rel_key( $DOCROOT, $clean ) : undef; # SM1680: the key of the real folder
 }
 
 # ---------------------------------------------------------------------

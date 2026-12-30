@@ -175,6 +175,7 @@ sub _acl_entry_for {
     my ( $map, $rel, $mode ) = @_;
     $mode //= '';
     $rel =~ s{\A/+}{};
+    $rel = _canon_acl_key($rel);    # SM1681: the one canonical key every lookup asks for
 
     # SM268 H10: an entry with no list for the mode we are deciding is NOT a
     # tighter rule - it is NO rule, and it must not win the longest match.
@@ -487,6 +488,91 @@ sub _path_under_content {
     return _path_under( $real, $twin ) ? 1 : 0;
 }
 
+# SM1680: THE PROCESSOR'S COPY of Lazysite::Auth::Acl::canonical_acl_map (every sub here is a copy). A RULE'S KEY IS THE ONE CANONICAL SPELLING OF ITS PATH. The doors derive the
+# key of the file a request reaches from its real path, so `pub/bp.txt` is the only
+# key that governs that file; a rule the store holds under another spelling
+# (`pub//bp.txt`, `pub/./bp.txt`, `pub/bp.txt/` - the old manager wrote the first when
+# a file did not exist yet) governed nothing, and the file it was set on was open. The
+# store is read canonically: every key is made canonical in memory (here, and in the
+# processor's own copy), so the old key governs its file again, and the next write of
+# the store writes canonical keys. A key that is only root spellings ('/', '', '.') is
+# left as it is.
+sub _canon_acl_key {
+    my ($k) = @_;
+    return $k unless defined $k && !ref $k;
+    utf8::encode($k) if utf8::is_utf8($k);    # SM1681: a key is the name's UTF-8 bytes
+    my @seg = grep { length && $_ ne '.' } split m{/}, $k;
+    return $k unless @seg;
+    # A prefix (section) key ends in a slash and keeps it.
+    return join( '/', @seg ) . ( $k =~ m{/\z} ? '/' : '' );
+}
+
+# Two stored keys that become one canonical key are merged by the MORE RESTRICTIVE
+# outcome: `draft` if either has it; each allow list (read, write, addresses) is the
+# INTERSECTION of the lists given (one list alone stands; none leaves it open); the
+# deny list of addresses is the UNION; history is kept if either keeps it. Where no
+# restrictive outcome exists - two lists with nobody in common, or two different
+# owners - the pair is a CONFLICT: the key becomes a rule nobody satisfies (a draft
+# whose owner, readers and writers are the name '!rule-conflict', which no account
+# can hold), so the path is refused to every caller, and `lazysite check` names the
+# pair. Returns ( $canonical_map, \%stored_keys_by_canonical_key ).
+sub _canon_acl_map {
+    my ($m) = @_;
+    return ( $m, {} ) unless ref $m eq 'HASH';
+    my ( %out, %from );
+    for my $k ( sort keys %$m ) {
+        my $c = _canon_acl_key($k);
+        push @{ $from{$c} }, $k;
+        $out{$c} = exists $out{$c} ? _merge_canon_acl_rules( $out{$c}, $m->{$k} ) : $m->{$k};
+    }
+    return ( \%out, \%from );
+}
+
+sub _canon_acl_list {
+    my ($v) = @_;
+    return @$v if ref $v eq 'ARRAY';
+    return grep { length } split /[,\s]+/, $v if defined $v && !ref $v;
+    return ();
+}
+
+sub _merge_canon_acl_rules {
+    my ( $a, $b ) = @_;
+    return $a unless ref $b eq 'HASH';
+    return $b unless ref $a eq 'HASH';
+    my %r        = ( %$b, %$a );
+    my $conflict = 0;
+    $r{draft} = JSON::PP::true() if $a->{draft} || $b->{draft};
+    for my $f (qw(read write addresses)) {
+        my @la = _canon_acl_list( $a->{$f} );
+        my @lb = _canon_acl_list( $b->{$f} );
+        if ( @la && @lb ) {
+            my %in   = map  { $_ => 1 } @lb;
+            my @both = grep { $in{$_} } @la;
+            if   (@both) { $r{$f}    = \@both }
+            else         { $conflict = 1 }
+        }
+        elsif (@la) { $r{$f} = [@la] }
+        elsif (@lb) { $r{$f} = [@lb] }
+    }
+    {
+        my %seen;
+        my @deny = grep { !$seen{$_}++ } _canon_acl_list( $a->{addresses_deny} ), _canon_acl_list( $b->{addresses_deny} );
+        $r{addresses_deny} = \@deny if @deny;
+    }
+    $r{history} = JSON::PP::true() if $a->{history} || $b->{history};
+    my ( $oa, $ob ) = ( $a->{owner} // '', $b->{owner} // '' );
+    if    ( $oa eq $ob || !length $ob ) { $r{owner} = $oa }
+    elsif ( !length $oa )               { $r{owner} = $ob }
+    else                                { $conflict = 1 }
+    if ($conflict) {
+        return {
+            owner => '!rule-conflict', read => ['!rule-conflict'], write => ['!rule-conflict'],
+            draft => JSON::PP::true(), conflict => 1,
+        };
+    }
+    return \%r;
+}
+
 # SM1068: THE RULE STORE, decoded once per CHANGE rather than once per reader.
 #
 # Returns the decoded map, or 0 for a store that exists and will not open or
@@ -535,7 +621,7 @@ sub _path_under_content {
                 return $ACL_MAP_CACHE = 0;
             }
             my $map = eval { JSON::PP::decode_json($raw) };
-            $got = ref $map eq 'HASH' ? $map : 0;
+            $got = ref $map eq 'HASH' ? ( _canon_acl_map($map) )[0] : 0;    # SM1680
             if ( length $key && $st[10] < time() - 1 ) {
                 %_acl_store = () if keys %_acl_store > 4;
                 $_acl_store{$key} = $got;
@@ -691,6 +777,7 @@ sub _address_chain {
     my ( $map, $rel ) = @_;
     return [] unless ref $map eq 'HASH';
     $rel =~ s{\A/+}{};
+    $rel = _canon_acl_key($rel);    # SM1681: the same key as _acl_entry_for
     my ( @out, %seen );
     my $take = sub {
         my ($k) = @_;

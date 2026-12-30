@@ -71,6 +71,10 @@ sub tmps {
     my $drv = "$d/driver.pl";
     open my $fh, '>', $drv or die $!;
     print {$fh} <<'PERL';
+# SM1679: the temp is opened O_EXCL|O_NOFOLLOW, so the full device cannot be reached through a
+# link at the temp name (that is the point). The failing write is produced by opening the
+# device itself in sysopen's place; the code under test is _stream_body's write handling.
+BEGIN { *CORE::GLOBAL::sysopen = sub (*$$;$) { return open( $_[0], ">", "/dev/full" ) } }
 $ENV{LAZYSITE_DAV_LOAD_ONLY} = 1;
 do "$ARGV[0]/lazysite-dav.pl" or die $@ || $!;
 open STDIN, '<', $0 or die;

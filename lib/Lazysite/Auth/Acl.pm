@@ -10,6 +10,9 @@ use warnings;
 use JSON::PP                 ();
 use File::Path               qw(make_path);
 use File::Basename           qw(dirname);
+use Cwd                      ();
+use Fcntl                    qw(O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
+use Encode                   ();
 use Lazysite::Auth::Identity ();    # SM1131: the one reader of the request's groups
 use Lazysite::Util ();    # SM289: secure_write_perms - root must not own this store
 use Exporter 'import';
@@ -189,6 +192,8 @@ our $ACLS_FAULT = 0;
             return {};
         }
 
+        $m = ( canonical_acl_map($m) )[0];    # SM1680: keys are read canonically
+
         if ( length $key && @st && $st[9] < time() - 1 ) {
             %_acls_cache = () if keys %_acls_cache > 8;
             $_acls_cache{$key} = $m;
@@ -196,6 +201,128 @@ our $ACLS_FAULT = 0;
         }
         return $m;
     }
+}
+
+# SM1680: A RULE'S KEY IS THE ONE CANONICAL SPELLING OF ITS PATH. The doors derive the
+# key of the file a request reaches from its real path, so `pub/bp.txt` is the only
+# key that governs that file; a rule the store holds under another spelling
+# (`pub//bp.txt`, `pub/./bp.txt`, `pub/bp.txt/` - the old manager wrote the first when
+# a file did not exist yet) governed nothing, and the file it was set on was open. The
+# store is read canonically: every key is made canonical in memory (here, and in the
+# processor's own copy), so the old key governs its file again, and the next write of
+# the store writes canonical keys. A key that is only root spellings ('/', '', '.') is
+# left as it is.
+sub canonical_acl_key {
+    my ($k) = @_;
+    return $k unless defined $k && !ref $k;
+    utf8::encode($k) if utf8::is_utf8($k); # SM1681: a key is the name's UTF-8 bytes, as a request and the file system spell it
+    my @seg = grep { length && $_ ne '.' } split m{/}, $k;
+    return $k unless @seg;
+    # A prefix (section) key ends in a slash and keeps it: `upcoming/` is a rule for the
+    # folder's pages, a different key from the file `upcoming`.
+    return join( '/', @seg ) . ( $k =~ m{/\z} ? '/' : '' );
+}
+
+# Two stored keys that become one canonical key are merged by the MORE RESTRICTIVE
+# outcome: `draft` if either has it; each allow list (read, write, addresses) is the
+# INTERSECTION of the lists given (one list alone stands; none leaves it open); the
+# deny list of addresses is the UNION; history is kept if either keeps it. Where no
+# restrictive outcome exists - two lists with nobody in common, or two different
+# owners - the pair is a CONFLICT: the key becomes a rule nobody satisfies (a draft
+# whose owner, readers and writers are the name '!rule-conflict', which no account
+# can hold), so the path is refused to every caller, and `lazysite check` names the
+# pair. Returns ( $canonical_map, \%stored_keys_by_canonical_key ).
+sub canonical_acl_map {
+    my ($m) = @_;
+    return ( $m, {} ) unless ref $m eq 'HASH';
+    my ( %out, %from );
+    for my $k ( sort keys %$m ) {
+        my $c = canonical_acl_key($k);
+        push @{ $from{$c} }, $k;
+        $out{$c} = exists $out{$c} ? _merge_acl_rules( $out{$c}, $m->{$k} ) : $m->{$k};
+    }
+
+    # A conflicting pair keeps the rules as they were stored, under their stored
+    # spellings, so that the next write of the store puts both back (_acl_map_as_text)
+    # and the conflict stays until an operator removes or resets the key.
+    for my $c ( keys %out ) {
+        next unless ref $out{$c} eq 'HASH' && $out{$c}{conflict};
+        $out{$c}{conflict_from} = { map { $_ => $m->{$_} } @{ $from{$c} } };
+    }
+    return ( \%out, \%from );
+}
+
+sub _acl_rule_list {
+    my ($v) = @_;
+    return @$v if ref $v eq 'ARRAY';
+    return grep { length } split /[,\s]+/, $v if defined $v && !ref $v;
+    return ();
+}
+
+sub _merge_acl_rules {
+    my ( $a, $b ) = @_;
+    return $a unless ref $b eq 'HASH';
+    return $b unless ref $a eq 'HASH';
+    my %r        = ( %$b, %$a );
+    my $conflict = 0;
+    $r{draft} = JSON::PP::true() if $a->{draft} || $b->{draft};
+    for my $f (qw(read write addresses)) {
+        my @la = _acl_rule_list( $a->{$f} );
+        my @lb = _acl_rule_list( $b->{$f} );
+        if ( @la && @lb ) {
+            my %in   = map  { $_ => 1 } @lb;
+            my @both = grep { $in{$_} } @la;
+            if   (@both) { $r{$f}    = \@both }
+            else         { $conflict = 1 }
+        }
+        elsif (@la) { $r{$f} = [@la] }
+        elsif (@lb) { $r{$f} = [@lb] }
+    }
+    {
+        my %seen;
+        my @deny = grep { !$seen{$_}++ } _acl_rule_list( $a->{addresses_deny} ), _acl_rule_list( $b->{addresses_deny} );
+        $r{addresses_deny} = \@deny if @deny;
+    }
+    $r{history} = JSON::PP::true() if $a->{history} || $b->{history};
+    my ( $oa, $ob ) = ( $a->{owner} // '', $b->{owner} // '' );
+    if    ( $oa eq $ob || !length $ob ) { $r{owner} = $oa }
+    elsif ( !length $oa )               { $r{owner} = $ob }
+    else                                { $conflict = 1 }
+    if ($conflict) {
+        return {
+            owner => '!rule-conflict', read => ['!rule-conflict'], write => ['!rule-conflict'],
+            draft => JSON::PP::true(), conflict => 1,
+        };
+    }
+    return \%r;
+}
+
+# SM1680: THE RULE KEY OF A PATH A REQUEST NAMES, derived from the REAL location of its
+# parent folder - what the manager's `validate_path` does for every file it reaches. A
+# symlink in the docroot to a folder that holds a rule is a second spelling of that
+# folder: `lnk/bp.txt` is the file `pub/bp.txt`, so the rule keyed `pub/bp.txt` has to
+# govern it. The parent is resolved through its nearest existing ancestor (the path may
+# be new), and the NAME is kept as spelt: a link AT the name is the write door's to
+# refuse (SM1679), not a second route to another file's rule. A parent whose real
+# location lies outside the docroot is returned unchanged, so the door's own refusal
+# of it stays as it was. `lazysite/...` is the engine tree, keyed by the request.
+sub real_rel_key {
+    my ( $docroot, $rel ) = @_;
+    my $c = canonical_acl_key($rel);
+    return $rel unless defined $c && length $c && !ref $c;
+    return $c if $c =~ m{\Alazysite(?:/|\z)};
+    my $droot = Cwd::realpath($docroot);
+    return $c unless defined $droot;
+    my @seg    = split m{/}, $c;
+    my $leaf   = pop @seg;
+    my $dir    = join '/', $droot, @seg;
+    my $anchor = $dir;
+    $anchor = File::Basename::dirname($anchor) until -e $anchor || $anchor eq '/';
+    my $real = Cwd::realpath($anchor);
+    return $c unless defined $real && ( $real eq $droot || index( $real, "$droot/" ) == 0 );
+    my $parent = $real . substr( $dir, length $anchor );
+    $parent =~ s{\A\Q$droot\E/?}{};
+    return length $parent ? "$parent/$leaf" : $leaf;
 }
 
 # Ruling 206 (item 1 of the 0.16.9 fault survey): A RULE IS NEVER WRITTEN OVER A
@@ -225,6 +352,47 @@ sub acls_write_refusal {
     };
 }
 
+# The map as UTF-8 text, or undef when a key is not text. Keys are bytes in memory
+# (canonical_acl_key); the encoder is given characters and writes UTF-8 bytes.
+sub _acl_map_as_text {
+    my ($map) = @_;
+    my %chars;
+    my $put = sub {
+        my ( $k, $rule ) = @_;
+        my $b = $k;
+        utf8::encode($b) if utf8::is_utf8($b);
+        my $c = eval { Encode::decode( 'UTF-8', $b, Encode::FB_CROAK() | Encode::LEAVE_SRC() ) };
+        return 0 unless defined $c;
+        $chars{$c} = $rule;
+        return 1;
+    };
+    for my $k ( keys %$map ) {
+        my $rule = $map->{$k};
+
+        # SM1680: a conflicting pair is written as the stored rules, each under its
+        # stored spelling, never as the marker that stands for them.
+        if ( ref $rule eq 'HASH' && $rule->{conflict} && ref $rule->{conflict_from} eq 'HASH' ) {
+            for my $sk ( keys %{ $rule->{conflict_from} } ) {
+                $put->( $sk, $rule->{conflict_from}{$sk} ) or return undef;
+            }
+            next;
+        }
+        $put->( $k, $rule ) or return undef;
+    }
+    return JSON::PP->new->utf8->canonical->pretty->encode( \%chars );
+}
+
+# SM1681: the sentence for a key that is not valid UTF-8 text (undef when it is), so a
+# rule that cannot be stored says why before anything is written.
+sub key_text_refusal {
+    my ($key) = @_;
+    return undef unless defined $key;
+    my $b = $key;
+    utf8::encode($b) if utf8::is_utf8($b);
+    return undef if eval { Encode::decode( 'UTF-8', $b, Encode::FB_CROAK() | Encode::LEAVE_SRC() ); 1 };
+    return 'The path is not valid UTF-8, so no rule can be stored for it (the rule store is UTF-8 text). Nothing was changed.';
+}
+
 sub save_acls {
     my ($map) = @_;
     my $path = _acls_path();
@@ -239,8 +407,20 @@ sub save_acls {
     make_path($dir) unless -d $dir;
     my $tmp = "$path.tmp.$$";
     my $_store_umask = Lazysite::Util::store_umask(); # SM1518: a store file is born 0660 at most, whatever the web server's umask
-    open my $fh, '>', $tmp or return 0;
-    print {$fh} JSON::PP->new->canonical->pretty->encode($map);
+     # SM1681: keys are held as the UTF-8 bytes of the name; the file holds the same name as
+     # UTF-8 text. A key that is not valid UTF-8 would make a file that does not decode, so
+     # it is refused here, before anything is written.
+    my $text = _acl_map_as_text($map);
+    unless ( defined $text ) {
+        Lazysite::Util::log_event( 'WARN', 'acl',
+            'refused to write acls.json: the path is not valid UTF-8, so the file would not decode',
+            file => 'lazysite/auth/acls.json' );
+        return 0;
+    }
+    unlink $tmp;    # SM1679: a stale or planted name goes; O_EXCL, O_NOFOLLOW
+    sysopen( my $fh, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666 ) or return 0;
+    binmode $fh;
+    print {$fh} $text;
     close $fh;
 
     # SM215/SM289: never leave a root-owned acls.json behind.
@@ -459,7 +639,15 @@ sub page_rule {
 }
 
 # Strip leading slashes so an ACL key matches the manager's relative paths.
-sub _acl_norm { my $r = shift; $r =~ s{^/+}{} if defined $r; return $r }
+# SM1681: and make it the canonical key (canonical_acl_key: UTF-8 bytes for a name sent as
+# characters, doubled slashes and dot segments dropped), so every lookup and every write
+# below, and the callers that import this, ask for the key the store holds.
+sub _acl_norm {
+    my $r = shift;
+    return $r unless defined $r;
+    $r =~ s{^/+}{};
+    return canonical_acl_key($r);
+}
 
 # Normalise a list value (arrayref or comma/space string) to an arrayref,
 # or undef if not provided.
@@ -646,7 +834,7 @@ sub _acl_map_or_state {
 
     my $map = eval { JSON::PP::decode_json( length $raw ? $raw : '{}' ) };
     return ( undef, 'unknown' ) unless ref $map eq 'HASH';
-    return ( $map,  '' );
+    return ( ( canonical_acl_map($map) )[0], '' );    # SM1680
 }
 
 sub gating_for {

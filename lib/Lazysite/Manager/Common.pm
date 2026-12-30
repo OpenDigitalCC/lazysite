@@ -14,7 +14,7 @@ use Errno          ();                  # %! (errno names) for the permission-fa
 use File::Basename qw(dirname basename);
 use File::Path     ();
 use File::Temp     ();
-use Fcntl          qw(:flock);
+use Fcntl          qw(:flock O_WRONLY O_CREAT O_EXCL O_NOFOLLOW);
 use IPC::Open2     qw(open2);           # SM944 S22b: the users-tool client
 use JSON::PP       ();
 use Lazysite::Json    qw(encode_json decode_json);    # n879 (SM1497)
@@ -463,6 +463,19 @@ sub validate_path {
     if ( my $bad = path_char_fault($rel_path) ) { return $bad }
 
     $rel_path =~ s{^/+}{};
+
+    # SM1680: the path is made canonical BEFORE anything is keyed on it. A doubled
+    # slash or a `.` segment reaches the file its canonical spelling names, but the
+    # access rule, the blocklist and the audit line are keyed by the spelling:
+    # `pub//h.txt` was a new file with no rule, written public under a draft rule
+    # on `pub/h.txt`. A trailing slash is kept for the code below, which drops it.
+    # A path that is nothing but dots and slashes is left as it was (the callers
+    # that mean the docroot say so their own way).
+    {
+        my $trail = $rel_path =~ m{/\z} ? '/' : '';
+        my $canon = join '/', grep { length && $_ ne '.' } split m{/}, $rel_path;
+        $rel_path = $canon . $trail if length $canon;
+    }
 
     # SEC-2026-07 (F1): reject any ".." path segment outright. A legitimate
     # manager path is always docroot-relative and forward; a spelling like
@@ -2066,7 +2079,8 @@ sub write_file_checked {
     my ( $path, $content ) = @_;
     my $tmp = "$path.$$.tmp";
     my $fh;
-    unless ( open $fh, '>:utf8', $tmp ) {
+    unlink $tmp;    # SM1679: a stale or planted name goes; O_EXCL, O_NOFOLLOW
+    unless ( sysopen( $fh, $tmp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0666 ) && binmode( $fh, ':utf8' ) ) {
         my $err = "$!";
         return ( 0, ( $!{EACCES} || $!{EPERM} )
             ? _perm_diagnosis( 'Cannot write file', $err, $tmp )

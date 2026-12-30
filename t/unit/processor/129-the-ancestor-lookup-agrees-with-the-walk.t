@@ -27,6 +27,10 @@ sub walk {
     my ( $map, $rel, $mode ) = @_;
     $mode //= '';
     $rel =~ s{\A/+}{};
+
+    # SM1680: the lookup now asks for the canonical path (a doubled slash and a dot
+    # segment collapse), so the reference is asked for the same one.
+    $rel = main::_canon_acl_key($rel);
     my $governs = sub {
         my ($e) = @_;
         return 0 unless ref $e eq 'HASH';

@@ -3062,6 +3062,36 @@ sub report_rules_without_an_owner {
     return;
 }
 
+# SM1680: a stored key that is not the canonical spelling of its path - `pub//x.txt`,
+# `pub/./x.txt`, `pub/x.txt/` - is read as the canonical one (the rule still governs its
+# file), and is rewritten as such by the next change to the store. Two stored keys that
+# become one are merged by the more restrictive outcome; a pair with none (two read
+# lists with nobody in common, two owners) refuses the path to everyone, and is a FAIL.
+sub report_noncanonical_acl_keys {
+    my ($map) = @_;
+    return unless ref $map eq 'HASH';
+    require Lazysite::Auth::Acl;
+    my ( $canon, $from ) = Lazysite::Auth::Acl::canonical_acl_map($map);
+    for my $c ( sort keys %$from ) {
+        my @stored = @{ $from->{$c} };
+        next if @stored == 1 && $stored[0] eq $c;
+        my $names = join ', ', map { "'$_'" } @stored;
+        if ( ref $canon->{$c} eq 'HASH' && $canon->{$c}{conflict} ) {
+            report( 'FAIL',
+                "acls.json holds $names, which are one path ('$c') with rules that have no "
+                    . 'common outcome - the path is refused to every account until one is removed',
+                "remove the rule with 'lazysite acl remove' (it takes every spelling of the path) and set the one you mean" );
+        }
+        else {
+            report( 'WARN',
+                "acls.json holds a rule under a key that is not the canonical spelling of its "
+                    . "path: $names (read as '$c')",
+                "nothing is lost: the rule governs its file, and the next change to the store writes the canonical key" );
+        }
+    }
+    return;
+}
+
 sub report_group_acl_reach {
     my $d = $opt{docroot};
     # SM551: through the engine-tree resolver, never "$d/lazysite/..." by hand -
@@ -3090,6 +3120,8 @@ sub report_group_acl_reach {
             "repair the JSON in '$f', or restore it from a backup" );
         return;
     }
+
+    report_noncanonical_acl_keys($map);    # SM1680
 
     # Every @group named by any entry, in any mode.
     return unless keys %$map;
