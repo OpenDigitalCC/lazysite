@@ -43,7 +43,8 @@ plan skip_all => "$root has a .git that git does not read as a work tree (git re
 
 # The processes under $pid (its children, theirs, and anything left in its process group), one `ps` line each
 # with the state, the nice value, the CPU it last ran on and what it waits in the kernel on. A process that ended
-# between the list and the kill is not an error.
+# between the list and the kill is not an error. This test drives the child itself (run_bounded below): it signals
+# it and reads it while it runs, which run_child cannot do, so its `ps` is read here, a one-shot list.
 sub process_tree {
     my ($pid) = @_;
     my $fmt = 'pid=,ppid=,pgid=,ni=,psr=,stat=,wchan:20=,etime=,time=,args=';
