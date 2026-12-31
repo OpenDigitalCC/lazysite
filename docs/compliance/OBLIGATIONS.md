@@ -25,9 +25,9 @@ cutting a release, not something to remember afterwards.
 :::
 
 ```yaml
-reviewed_at_version: 0.17.23
+reviewed_at_version: 0.17.24
 content_sha:         c8547d3d824105d1
-reviewed_on:         2026-12-28
+reviewed_on:         2026-12-31
 next_review:         at the next release, whichever channel
 owner:               release manager
 ```
@@ -109,6 +109,13 @@ A site's own scripts that send the data endpoint, or `data-rows`, a parameter it
 CE marking applied | 2027-12-11 | OPEN | docs/POLICY.md
 Support period ends | 2031-07-10 | running | docs/POLICY.md - five years from 0.7.0, cut 2026-07-10. The absolute date is written here so the commitment does not depend on anyone recalling which release was first stable
 ```
+
+# Walked for 0.17.24: what a person must confirm
+
+Patch-walked on 2026-12-31 by tools/release-material.pl for 0.17.24, an **edge patch** of 0.17.23, against the
+diff alone (`git diff v0.17.23 HEAD`, 204 files). Runtime files it changes: `UPGRADE.md`, `extensions/bad-url-blocker.pl`, `extensions/form-handler.pl`, `extensions/publictools.pl`, `extensions/publictools/lib/Lazysite/Publictools/Actions.pm`, `install.pl`, `installers/apache/vhost-cgi.conf.example`, `installers/apache/vhost-fcgi.conf.example`, `installers/docker/entrypoint.sh`, `installers/hestia/INSTALL-RUNBOOK.md`, `installers/hestia/lazysite-app.stpl`, `installers/hestia/lazysite-app.tpl`, `installers/hestia/lazysite-cgi.stpl`, `installers/hestia/lazysite-cgi.tpl`, `installers/hestia/lazysite-fcgi.stpl`, `installers/hestia/lazysite-fcgi.tpl`, `installers/hestia/lazysite-proxy.stpl`, `installers/hestia/lazysite-proxy.tpl`, `installers/hestia/lazysite.stpl`, `installers/hestia/lazysite.tpl`, `installers/nginx/vhost-cgi.conf.example`, `installers/nginx/vhost-fcgi.conf.example`, `lazysite-dav.pl`, `lazysite-manager-api.pl`, `lazysite-processor/acl.pm`, `lazysite-processor/output.pm`, `lib/Lazysite/Auth/Acl.pm`, `lib/Lazysite/ControlApi/Actions.pm`, `lib/Lazysite/Extensions/Declared.pm`, `lib/Lazysite/Handlers.pm`, `lib/Lazysite/Manager/AddressProfiles.pm`, `lib/Lazysite/Manager/Common.pm`, `lib/Lazysite/Manager/Config.pm`, `lib/Lazysite/Manager/Files.pm`, `lib/Lazysite/Private.pm`, `lib/Lazysite/PublicCalls.pm`, `starter/lazysite.conf.example`, `starter/lazysite/manager/layout.tt`, `starter/lazysite/templates/docs/ai-connector-setup.md`, `starter/lazysite/templates/docs/ai-connector-tools.md`, `starter/lazysite/templates/docs/configuration.md`, `starter/lazysite/templates/docs/manager.md`, `starter/manager/config.md`, `starter/manager/extension-config.md`, `starter/manager/files.md`, `starter/manager/groups.md`, `starter/manager/handlers.md`, `tools/lazysite-check.pl`.
+Register entries it carries: 2026-12-28 - SM1662 step 6 (0.17.23, PENDING): the publictools extension tells a caller with no account the fields of a listed form; 2026-12-28 - SM1673 (0.17.23, PENDING): a form's time token is bound to its form and its page; 2026-12-28 - SM1676 (0.17.23, PENDING): the form handler's redirect after a post is refused for a value a browser reads as another host; 2026-12-28 - SM1677 step 1 (0.17.24, PENDING): the manager offers the address profiles as a list wherever it names one, and one new read action gives the names to a holder of any capability whose page names a profile; 2026-12-29 - SM1686 (0.17.24, PENDING): the manager sets the public switch and its four hourly limits. The stamp says the diff was read against the register,
+not that a row was re-read: every row the diff does not touch stands as walked for 0.17.23.
 
 # Walked for 0.17.23: what a person must confirm
 

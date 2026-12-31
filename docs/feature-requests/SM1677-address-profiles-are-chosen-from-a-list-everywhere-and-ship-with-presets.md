@@ -4,8 +4,8 @@ title: "SM1677: address profiles are chosen from a list everywhere, ship with pr
 subtitle: "A review of where an operator still types an address. Every address setting names a profile picked from a list; the product ships localhost and non-routable profiles; blocked remotes and local proxies are profiles; a profile may hold other profiles and may be kept by the system."
 brand: plain
 standard-margins: true
-status: candidate
-status-note: "CANDIDATE - the owner's request of 28 December 2026, with a survey of the code and a design in five steps. All eight points are ruled. Step 1 is built on a branch: one picker for every control that names an address profile, a lint, and an extension field type. Steps 2 to 5 (nesting, presets, dynamic profiles, trusted_proxies by name) follow SM1663. SM1675 is folded in."
+status: shipped
+status-note: "SHIPPED (0.17.24): CANDIDATE - the owner's request of 28 December 2026, with a survey of the code and a design in five steps. All eight points are ruled. Step 1 is built on a branch: one picker for every control that names an address profile, a lint, and an extension field type. Steps 2 to 5 (nesting, presets, dynamic profiles, trusted_proxies by name) follow SM1663. SM1675 is folded in."
 raised: 2026-12-28
 raised-by: "the owner, 28 December 2026"
 area: security

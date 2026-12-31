@@ -1,6 +1,6 @@
 ---
 title: "Lazysite - Complete Feature Reference"
-subtitle: "Everything lazysite has and does, and why - as of v0.17.23"
+subtitle: "Everything lazysite has and does, and why - as of v0.17.24"
 brand: plain
 ---
 
@@ -2634,6 +2634,21 @@ The recurring design principles, drawn from the feature-request record:
 
 Newest first; releases are git tags.
 
+- **0.17.24** (2026-12-31, edge) - **A form's token is bound to its form and
+  page, and a visitor's AI lists a form's fields.** A visitor's AI can list a
+  listed form's fields before it submits: name, label and choices from the
+  page, and the limits the form handler enforces when the form's rules file
+  agrees with the page (SM1662). A form's time token is bound to its form and
+  its page, so a token from one page is refused for another form (SM1673). The
+  form handler is on when its extension is listed; the installer lists it once
+  on install and upgrade, and a removed line switches the site's forms off
+  (SM1673). The redirect after a form post goes only to a path on the site
+  (SM1676). The manager offers the address profiles as a list wherever a
+  setting names one, and an extension can declare a field of that type
+  (SM1677). The manager's Config page and config-set set the public tools
+  switch (mcp_public) and its four hourly limits, gated and audited as the MCP
+  switch is (SM1686). The container's supervisor sees a change to sites.conf
+  made in the same clock tick its last reconcile began in (SM1611).
 - **0.17.23** (2026-12-28, edge) - **A site can offer public tools to a
   visitor's AI, behind a switch that is off.** An extension can declare a tool
   public, and with mcp_public on a caller with no account may list and call
